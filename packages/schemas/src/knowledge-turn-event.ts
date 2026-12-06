@@ -47,7 +47,7 @@ export const knowledgeTurnRulesCheckedEventPayloadSchema = {
         required: ["itemId", "reason"],
       },
     },
-    /** Selected rules beyond what one turn's record keeps, counted and not named. */
+    /** Distinct selected rules beyond the 64 one record names, counted and not named. */
     uncountedRules: count,
     occurredAt: timestampSchema,
   },

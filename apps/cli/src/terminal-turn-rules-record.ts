@@ -1,37 +1,122 @@
-// A turn's boundaries in the session's state and its rule checks' records (pli_c15a8772): a prompt
-// starts a turn and ends one whose Stop never ran, a Stop ends it, a write whose hook did not
-// finish is counted, and the observer that runs after a `Stop` records each ended turn as
-// `knowledge.turn.rules_checked`.
+// Where a turn's rule checks are kept and recorded (pli_c15a8772). They never share the session's
+// state file, which several processes rewrite whole: each checked or unchecked write appends one
+// line to the session's running turn file, a `Stop` or the next prompt renames that file to an
+// ended one, and the observer that runs after a `Stop` records each ended file as
+// `knowledge.turn.rules_checked` and removes it. An append and a rename lose no other writer's
+// line, so a hook of the next turn, a hook past its deadline, and the observer cannot undo each
+// other.
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
-  sha256,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
   recordKnowledgeTurnRulesChecked,
   turnRulesCheckedWritable,
-  type KnowledgeTurnRuleMissing,
+  type KnowledgeTurnRulesChecked,
 } from "@lervo/repository-knowledge-runtime";
 
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
-  listEndedTurnRuleChecks,
-  readTerminalKnowledgeSession,
+  knowledgeDeliveryStateDirectory,
+  knowledgeSessionKey,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import {
-  withTurnChecksEnded,
-  withUncheckedWrite,
-  type EndedTurnRuleChecks,
+  endedTurnRecord,
+  parseTurnWriteLine,
+  uncheckedWriteLine,
+  type TurnWriteLine,
 } from "./terminal-turn-rules.js";
 
+/** A running turn file stops growing here; later writes of that turn count nothing. */
+export const MAXIMUM_TURN_FILE_BYTES = 4 * 1024 * 1024;
+/** Ended turns that wait for the observer; older ones are removed unrecorded. */
+export const MAXIMUM_ENDED_TURNS = 64;
+
+const ENDED = /^ended-\d{15}-[a-f0-9]{32}-[a-f0-9]{8}-(stop|next_prompt)\.jsonl$/u;
+
+async function turnDirectory(root: string, create: boolean): Promise<string | null> {
+  const parent = await knowledgeDeliveryStateDirectory(root, create);
+  if (parent === null) return null;
+  const directory = resolve(parent, "turns");
+  if (create)
+    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+  const stats = await lstat(directory).catch(() => null);
+  if (stats === null) return null;
+  if (!stats.isDirectory() || stats.isSymbolicLink())
+    throw new Error("Unsafe knowledge turn state directory.");
+  return directory;
+}
+
+const runningName = (key: string) => `running-${key}.jsonl`;
+
+/** Appends one line to the session's running turn, unless the file reached its bound. */
+export async function appendTurnWriteLine(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+  line: TurnWriteLine | null,
+): Promise<void> {
+  if (line === null) return;
+  const directory = (await turnDirectory(root, true))!;
+  const path = resolve(directory, runningName(knowledgeSessionKey(provider, providerSessionId)));
+  const handle = await open(
+    path,
+    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
+    0o600,
+  );
+  try {
+    if ((await handle.stat()).size >= MAXIMUM_TURN_FILE_BYTES) return;
+    // One write per line, so lines of concurrent hooks never interleave.
+    await handle.write(`${JSON.stringify(line)}\n`);
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
- * A prompt of a session whose pre-tool hook ran starts a turn: the paths a change lists are only
- * the ones this turn writes, and a turn whose Stop never ran ends here. With `reset`, a provider
+ * Ends the session's running turn, if it wrote: its file is renamed, so a later write starts the
+ * next turn. A hook that opened the file just before keeps its line in the ended turn.
+ */
+export async function endTurnRuleChecks(input: {
+  evidenceRoot: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  endedBy: KnowledgeTurnRulesChecked["endedBy"];
+  now: Date;
+}): Promise<void> {
+  const directory = await turnDirectory(input.evidenceRoot, false);
+  if (directory === null) return;
+  const key = knowledgeSessionKey(input.provider, input.providerSessionId);
+  const nonce = Math.floor(Math.random() * 0x1_0000_0000)
+    .toString(16)
+    .padStart(8, "0");
+  const time = String(input.now.getTime()).padStart(15, "0");
+  const ended = `ended-${time}-${key}-${nonce}-${input.endedBy}.jsonl`;
+  try {
+    await rename(resolve(directory, runningName(key)), resolve(directory, ended));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const waiting = (await readdir(directory)).filter((name) => ENDED.test(name)).sort();
+  for (const name of waiting.slice(0, Math.max(0, waiting.length - MAXIMUM_ENDED_TURNS)))
+    await rm(resolve(directory, name), { force: true });
+}
+
+/**
+ * A prompt of a session whose pre-tool hook ran starts a turn: a turn whose Stop never ran ends
+ * here, and the paths a change lists are only the ones this turn writes. With `reset`, a provider
  * with no observable compaction starts the prompt from an empty delivered set, and its tool calls
  * bring the rules again.
  */
@@ -41,49 +126,17 @@ export async function startPromptTurn(input: {
   providerSessionId: string;
   current: TerminalKnowledgeSession;
   reset: boolean;
+  now: Date;
 }): Promise<void> {
-  const { writtenPaths, ...rest } = input.current;
-  const next = withTurnChecksEnded(rest, {
-    provider: input.provider,
-    providerSessionId: input.providerSessionId,
-    endedBy: "next_prompt",
-  });
-  if (
-    writtenPaths === undefined &&
-    next === rest &&
-    !(input.reset && Object.keys(input.current.delivered).length > 0)
-  )
+  await endTurnRuleChecks({ ...input, endedBy: "next_prompt" }).catch(() => undefined);
+  const { writtenPaths, ...next } = input.current;
+  if (writtenPaths === undefined && !(input.reset && Object.keys(next.delivered).length > 0))
     return;
   await writeTerminalKnowledgeSession(
     input.evidenceRoot,
     input.provider,
     input.providerSessionId,
     input.reset ? { ...next, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION } : next,
-  );
-}
-
-/** Ends the session's running turn, if it wrote, so the observer records it. */
-export async function endTurnRuleChecks(input: {
-  evidenceRoot: string;
-  provider: TerminalIntegrationProvider;
-  providerSessionId: string;
-  endedBy: EndedTurnRuleChecks["endedBy"];
-}): Promise<void> {
-  const current = await readTerminalKnowledgeSession(
-    input.evidenceRoot,
-    input.provider,
-    input.providerSessionId,
-  );
-  if (current.turnChecks === undefined) return;
-  await writeTerminalKnowledgeSession(
-    input.evidenceRoot,
-    input.provider,
-    input.providerSessionId,
-    withTurnChecksEnded(current, {
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      endedBy: input.endedBy,
-    }),
   );
 }
 
@@ -104,37 +157,13 @@ export async function endTurnRuleChecksAtStop(input: {
     "turn_rules_end",
     async () => {
       const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
-      await endTurnRuleChecks({ ...input, evidenceRoot, endedBy: "stop" });
+      await endTurnRuleChecks({ ...input, evidenceRoot, endedBy: "stop", now: new Date() });
     },
   ).catch(() => undefined);
 }
 
 /** How long counting a write that ran unchecked may add to a hook that already ran out. */
 const UNCHECKED_WRITE_MS = 1_000;
-
-/** Adds each write of `calls` to the running turn as one that ran without a check. */
-export async function addUncheckedWrites(input: {
-  evidenceRoot: string;
-  provider: TerminalIntegrationProvider;
-  providerSessionId: string;
-  calls: readonly TerminalKnowledgeCall[];
-  now: Date;
-}): Promise<void> {
-  const writes = input.calls.filter((call) => call.kind === "write").length;
-  if (writes === 0) return;
-  let session = await readTerminalKnowledgeSession(
-    input.evidenceRoot,
-    input.provider,
-    input.providerSessionId,
-  );
-  for (let index = 0; index < writes; index += 1) session = withUncheckedWrite(session, input.now);
-  await writeTerminalKnowledgeSession(
-    input.evidenceRoot,
-    input.provider,
-    input.providerSessionId,
-    session,
-  );
-}
 
 /**
  * Counts each write of a call the pre-tool hook let run without finishing its check (owner rule
@@ -148,72 +177,58 @@ export async function countUncheckedWrites(input: {
   calls: readonly TerminalKnowledgeCall[];
   now: Date;
 }): Promise<void> {
-  if (!input.calls.some((call) => call.kind === "write")) return;
+  const line = uncheckedWriteLine({ ...input, adapter: input.provider });
+  if (line === null) return;
   await withinTerminalDeadline(
     performance.now() + UNCHECKED_WRITE_MS,
     "unchecked_write",
     async () => {
       const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
-      await addUncheckedWrites({ ...input, evidenceRoot });
+      await appendTurnWriteLine(evidenceRoot, input.provider, input.providerSessionId, line);
     },
   ).catch(() => undefined);
 }
 
-/** The event's fields for one ended turn: rules held in full, and the rest with their reason. */
-export function endedTurnRecord(ended: EndedTurnRuleChecks) {
-  const entries = Object.entries(ended.rules);
-  return {
-    sessionDigest: sha256(ended.providerSessionId),
-    agentId: ended.agentId,
-    adapter: ended.provider,
-    turnDigest: sha256(`${ended.providerSessionId}\0turn:${ended.startedAt}`),
-    endedBy: ended.endedBy,
-    version: ended.version,
-    writtenPaths: ended.writtenPaths,
-    uncheckedWrites: ended.uncheckedWrites,
-    heldRuleIds: entries.filter(([, state]) => state === "held").map(([ruleId]) => ruleId),
-    missingRules: entries.flatMap(([itemId, state]) =>
-      state === "held" ? [] : [{ itemId, reason: state as KnowledgeTurnRuleMissing }],
-    ),
-    uncountedRules: ended.uncountedSelections,
-  };
+/** The ended turn files waiting for the observer, oldest first. */
+export async function listEndedTurns(root: string): Promise<string[]> {
+  const directory = await turnDirectory(root, false);
+  if (directory === null) return [];
+  return (await readdir(directory))
+    .filter((name) => ENDED.test(name))
+    .sort()
+    .map((name) => resolve(directory, name));
+}
+
+/** An ended turn's lines; a line that does not read counts nothing. */
+async function endedTurnLines(path: string): Promise<TurnWriteLine[]> {
+  const stats = await lstat(path).catch(() => null);
+  if (stats === null || !stats.isFile() || stats.size > 2 * MAXIMUM_TURN_FILE_BYTES) return [];
+  return (await readFile(path, "utf8")).split("\n").flatMap((text) => {
+    const line = text === "" ? null : parseTurnWriteLine(text);
+    return line === null ? [] : [line];
+  });
 }
 
 /**
- * Records every ended turn of this checkout's sessions and takes it out of the session's state.
- * Below writer schema 23 nothing records it, so ended turns are dropped: the record starts once
- * the repository selects 23. A turn recorded again, because a hook's state write brought it back,
- * is the same event.
+ * Records every ended turn of this checkout's sessions and removes its file. Below writer schema
+ * 23 nothing records it, so ended turns are removed unrecorded: the record starts once the
+ * repository selects 23. A turn recorded again is the same event.
  */
 export async function recordEndedTurnRuleChecks(
   storage: KnowledgeStoreStorage,
   evidenceRoot: string,
   now: Date,
 ): Promise<number> {
-  const ended = await listEndedTurnRuleChecks(evidenceRoot);
   const writable = turnRulesCheckedWritable(storage);
   let recorded = 0;
-  for (const turn of ended) {
-    if (writable) {
-      recordKnowledgeTurnRulesChecked(storage, endedTurnRecord(turn), now);
+  for (const path of await listEndedTurns(evidenceRoot)) {
+    const endedBy = path.endsWith("-stop.jsonl") ? "stop" : "next_prompt";
+    const record = writable ? endedTurnRecord(await endedTurnLines(path), endedBy) : null;
+    if (record !== null) {
+      recordKnowledgeTurnRulesChecked(storage, record, now);
       recorded += 1;
     }
-    // Re-read, so a turn the session ended meanwhile stays.
-    const current = await readTerminalKnowledgeSession(
-      evidenceRoot,
-      turn.provider,
-      turn.providerSessionId,
-    );
-    const rest = (current.endedTurnChecks ?? []).filter(
-      (entry) => entry.startedAt !== turn.startedAt,
-    );
-    const { endedTurnChecks: _recorded, ...session } = current;
-    await writeTerminalKnowledgeSession(
-      evidenceRoot,
-      turn.provider,
-      turn.providerSessionId,
-      rest.length === 0 ? session : { ...session, endedTurnChecks: rest },
-    );
+    await rm(path, { force: true });
   }
   return recorded;
 }

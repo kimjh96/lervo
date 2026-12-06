@@ -17,7 +17,6 @@ import {
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   acquireKnowledgeObserver,
-  listEndedTurnRuleChecks,
   listPendingKnowledgeObservations,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
@@ -26,7 +25,7 @@ import {
 } from "./terminal-knowledge-session.js";
 import { withoutUnobservedDeliveries } from "./terminal-knowledge-unobserved.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { recordEndedTurnRuleChecks } from "./terminal-turn-rules-record.js";
+import { listEndedTurns, recordEndedTurnRuleChecks } from "./terminal-turn-rules-record.js";
 
 /** The most transcript one session's observation reads; a longer stretch leaves the rest unknown. */
 const MAXIMUM_TRANSCRIPT_BYTES = 16 * 1024 * 1024;
@@ -192,8 +191,7 @@ function observedTurns(storage: Awaited<ReturnType<typeof openKnowledgeStoreStor
 export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new Date()) {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
   const observations = await listPendingKnowledgeObservations(evidenceRoot);
-  if (observations.length === 0 && (await listEndedTurnRuleChecks(evidenceRoot)).length === 0)
-    return 0;
+  if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) return 0;
   // One observer per checkout; another one running settles the same deliveries.
   const release = await acquireKnowledgeObserver(evidenceRoot);
   if (release === null) return 0;

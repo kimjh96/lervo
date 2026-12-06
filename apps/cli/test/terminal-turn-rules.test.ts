@@ -1,30 +1,36 @@
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import {
+  EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
-  EMPTY_TERMINAL_KNOWLEDGE_SESSION,
 } from "../src/terminal-knowledge-session.js";
 import {
+  checkedWriteLine,
+  endedTurnRecord,
   MAXIMUM_TURN_RULES,
-  turnRuleCheckFields,
-  withCheckedWrites,
-  withTurnChecksEnded,
-  withUncheckedWrite,
-  type TurnRuleCheckState,
-  type TurnRuleChecks,
+  parseTurnWriteLine,
+  turnRuleState,
+  uncheckedWriteLine,
+  type TurnWriteLine,
 } from "../src/terminal-turn-rules.js";
-import { endTurnRuleChecksAtStop, endedTurnRecord } from "../src/terminal-turn-rules-record.js";
+import {
+  appendTurnWriteLine,
+  countUncheckedWrites,
+  endTurnRuleChecksAtStop,
+  listEndedTurns,
+} from "../src/terminal-turn-rules-record.js";
 import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
 const now = new Date("2026-12-06T08:00:00.000Z");
-const empty: TurnRuleCheckState = {};
+const agentId = `agt_${"c".repeat(24)}`;
 
 function rule(id: string, fields: Partial<KnowledgeRuleProfile> = {}): KnowledgeRuleProfile {
   return {
@@ -40,26 +46,54 @@ function rule(id: string, fields: Partial<KnowledgeRuleProfile> = {}): Knowledge
   };
 }
 
-const write = (...paths: string[]) => ({ kind: "write", paths }) as const;
-/** The running turn after one call that writes `paths`; every such call starts one. */
-const checks = (
+/** The line of one call that writes `paths`, judged against `delivered`. */
+function line(
   rules: readonly KnowledgeRuleProfile[],
   delivered: Record<string, string>,
   paths = ["apps/a.ts"],
-): TurnRuleChecks =>
-  withCheckedWrites(empty, {
+  at = now,
+): TurnWriteLine {
+  return checkedWriteLine({
     rules,
-    triggers: [write(...paths)],
+    triggers: [{ kind: "write", paths }],
     delivered,
     version: 7,
+    adapter: "claude",
+    providerSessionId: "session-1",
     agentId: null,
-    now,
-  }).turnChecks!;
+    now: at,
+  })!;
+}
+
+const turnFiles = async (root: string) =>
+  readdir(resolve(root, ".lervo/state/terminal-integration/knowledge-delivery/turns")).catch(
+    () => [],
+  );
+
+const endTurn = (root: string) =>
+  endTurnRuleChecksAtStop({
+    workingDirectory: root,
+    provider: "claude",
+    providerSessionId: "session-1",
+  });
+
+/** Edits `apps/a.ts` until the hook lets the write run (ADR-0729 holds it until rules arrive). */
+async function editUntilAllowed(root: string) {
+  const edit = () =>
+    tool(root, "Edit", { file_path: resolve(root, "apps/a.ts"), old_string: "x", new_string: "y" });
+  let answer = await edit();
+  for (
+    let retry = 0;
+    answer.hookSpecificOutput?.permissionDecision === "deny" && retry < 5;
+    retry++
+  )
+    answer = await edit();
+  expect(answer.hookSpecificOutput?.permissionDecision).not.toBe("deny");
+}
 
 describe("which owner rules a turn's writes were checked against (pli_c15a8772)", () => {
   it("counts a rule as held only when the session held its current full text before the call", () => {
     const held = rule("a");
-    const missing = rule("b");
     const older = rule("c");
     const named = rule("d");
     const titled = rule("e", { weight: "reference" });
@@ -69,130 +103,91 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
       [named.ruleId]: `named:${named.contentHash}`,
       [titled.ruleId]: titled.contentHash,
     };
-    expect(checks([held, missing, older, named, titled], delivered)?.rules).toEqual({
-      [held.ruleId]: "held",
-      [missing.ruleId]: "not_received",
-      [older.ruleId]: "older_text",
-      [named.ruleId]: "title_only",
-      [titled.ruleId]: "title_only",
-    });
+    expect(turnRuleState(held, delivered)).toBe("held");
+    expect(turnRuleState(rule("b"), delivered)).toBe("not_received");
+    expect(turnRuleState(older, delivered)).toBe("older_text");
+    expect(turnRuleState(named, delivered)).toBe("title_only");
+    expect(turnRuleState(titled, delivered)).toBe("title_only");
+    // A rule named by ID when its text was older was still only named, never held in full.
+    expect(turnRuleState(named, { [named.ruleId]: "named:sha256:old" })).toBe("title_only");
   });
 
-  it("leaves out rules for every action, rules for other paths, and retired rules", () => {
+  it("leaves out rules for every action, rules for other paths, retired rules, and reads", () => {
     const everywhere = rule("a", { scope: { paths: [], roles: [], phases: [], actions: [] } });
     const elsewhere = rule("b", {
       scope: { paths: ["docs/**"], roles: [], phases: [], actions: [] },
     });
     const retired = rule("c", { state: "retired" });
-    expect(checks([everywhere, elsewhere, retired], {})?.rules).toEqual({});
+    expect(line([everywhere, elsewhere, retired], {})).toMatchObject({ rules: {} });
     expect(
-      withCheckedWrites(
-        {},
-        {
-          rules: [],
-          triggers: [{ kind: "read", paths: ["apps/a.ts"] }],
-          delivered: {},
-          version: 1,
-          agentId: null,
-          now,
-        },
-      ),
-    ).toEqual({});
+      checkedWriteLine({
+        rules: [rule("d")],
+        triggers: [{ kind: "read", paths: ["apps/a.ts"] }],
+        delivered: {},
+        version: 1,
+        adapter: "claude",
+        providerSessionId: "session-1",
+        agentId: null,
+        now,
+      }),
+    ).toBeNull();
   });
 
   it("keeps a rule missing for the turn once any write ran without it, with its first reason", () => {
     const scoped = rule("a");
-    const first = checks([scoped], {});
-    const second = withCheckedWrites(
-      { turnChecks: first },
-      {
-        rules: [scoped],
-        triggers: [write("apps/b.ts", "apps/a.ts")],
-        delivered: { [scoped.ruleId]: scoped.contentHash },
-        version: 8,
-        agentId: `agt_${"c".repeat(24)}`,
-        now,
-      },
-    ).turnChecks;
-    expect(second).toMatchObject({
-      startedAt: now.toISOString(),
-      version: 8,
-      agentId: `agt_${"c".repeat(24)}`,
-      paths: ["apps/a.ts", "apps/b.ts"],
-      rules: { [scoped.ruleId]: "not_received" },
-    });
-  });
-
-  it("counts selections beyond the rules one record keeps, and writes the hook could not check", () => {
-    const many = Array.from({ length: MAXIMUM_TURN_RULES + 2 }, (_, index) =>
-      rule("a", { ruleId: `rule_${index.toString(16).padStart(24, "0")}` }),
+    const later = new Date(now.getTime() + 1000);
+    const held = line(
+      [scoped],
+      { [scoped.ruleId]: scoped.contentHash },
+      ["apps/b.ts", "apps/a.ts"],
+      later,
     );
-    const turn = checks(many, {});
-    expect(Object.keys(turn!.rules)).toHaveLength(MAXIMUM_TURN_RULES);
-    expect(turn!.uncountedSelections).toBe(2);
-    expect(
-      withUncheckedWrite(withUncheckedWrite(empty, now), now).turnChecks?.uncheckedWrites,
-    ).toBe(2);
-  });
-
-  it("ends a turn into an event of IDs and counts only, and reads it back from the state", () => {
-    const held = rule("a");
-    const missing = rule("b");
-    const ended = withTurnChecksEnded<TurnRuleCheckState>(
-      { turnChecks: checks([held, missing], { [held.ruleId]: held.contentHash }, ["apps/x.ts"]) },
-      { provider: "claude", providerSessionId: "session-1", endedBy: "stop" },
+    const lines: TurnWriteLine[] = [
+      line([scoped], {}),
+      { ...held, agentId },
+      uncheckedWriteLine({
+        calls: [{ kind: "write" }, { kind: "read" }],
+        adapter: "claude",
+        providerSessionId: "session-1",
+        now: later,
+      })!,
+    ];
+    const record = endedTurnRecord(
+      lines.map((entry) => parseTurnWriteLine(JSON.stringify(entry))!),
+      "stop",
     );
-    expect(ended.turnChecks).toBeUndefined();
-    expect(turnRuleCheckFields(JSON.parse(JSON.stringify(ended)))).toEqual(ended);
-    const record = endedTurnRecord(ended.endedTurnChecks![0]!);
     expect(record).toMatchObject({
+      agentId,
       adapter: "claude",
       endedBy: "stop",
       version: 7,
-      writtenPaths: 1,
-      uncheckedWrites: 0,
-      heldRuleIds: [held.ruleId],
-      missingRules: [{ itemId: missing.ruleId, reason: "not_received" }],
+      writtenPaths: 2,
+      uncheckedWrites: 1,
+      heldRuleIds: [],
+      missingRules: [{ itemId: scoped.ruleId, reason: "not_received" }],
       uncountedRules: 0,
     });
-    expect(JSON.stringify(record)).not.toContain("apps/x.ts");
+    expect(JSON.stringify(record)).not.toContain("apps/");
     expect(JSON.stringify(record)).not.toContain("session-1");
-    expect(
-      withTurnChecksEnded({}, { provider: "claude", providerSessionId: "s", endedBy: "stop" }),
-    ).toEqual({});
+    expect(endedTurnRecord([], "stop")).toBeNull();
+    expect(parseTurnWriteLine('{"at":"x"}')).toBeNull();
+    expect(parseTurnWriteLine("{not json")).toBeNull();
+  });
+
+  it("counts the distinct rules beyond what one record names", () => {
+    const many = Array.from({ length: MAXIMUM_TURN_RULES + 2 }, (_, index) =>
+      rule("a", { ruleId: `rule_${index.toString(16).padStart(24, "0")}` }),
+    );
+    const record = endedTurnRecord([line(many, {}), line(many, {})], "next_prompt");
+    expect(record!.missingRules).toHaveLength(MAXIMUM_TURN_RULES);
+    expect(record!.uncountedRules).toBe(2);
   });
 
   it("records the rules a written path selected after Stop once the writer selects 23", async () => {
     const root = await repository(23);
-    const edit = () =>
-      tool(root, "Edit", {
-        file_path: resolve(root, "apps/a.ts"),
-        old_string: "x",
-        new_string: "y",
-      });
-    // ADR-0729: the write is denied until the session holds every rule its path selects.
-    let answer = await edit();
-    for (
-      let retry = 0;
-      answer.hookSpecificOutput?.permissionDecision === "deny" && retry < 5;
-      retry++
-    )
-      answer = await edit();
-    expect(answer.hookSpecificOutput?.permissionDecision).not.toBe("deny");
-    const session = await readTerminalKnowledgeSession(root, "claude", "session-1");
-    expect(session.turnChecks).toMatchObject({
-      paths: ["apps/a.ts"],
-      rules: { [pathRule]: "held" },
-    });
-    expect(session.turnChecks!.rules[required]).toBeUndefined();
-
-    await endTurnRuleChecksAtStop({
-      workingDirectory: root,
-      provider: "claude",
-      providerSessionId: "session-1",
-    });
-    const ended = (await readTerminalKnowledgeSession(root, "claude", "session-1")).endedTurnChecks;
-    expect(ended).toHaveLength(1);
+    await editUntilAllowed(root);
+    await endTurn(root);
+    expect(await listEndedTurns(root)).toHaveLength(1);
     await observeTerminalKnowledgeDeliveries(root, now);
     const recorded = await storeEvents(root, "knowledge.turn.rules_checked");
     expect(recorded).toEqual([
@@ -207,16 +202,9 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
         uncountedRules: 0,
       }),
     ]);
-    expect(
-      (await readTerminalKnowledgeSession(root, "claude", "session-1")).endedTurnChecks,
-    ).toBeUndefined();
-    // A hook that brings the ended turn back records nothing new.
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-      ...(await readTerminalKnowledgeSession(root, "claude", "session-1")),
-      endedTurnChecks: ended!,
-    });
-    await observeTerminalKnowledgeDeliveries(root, now);
-    expect(await storeEvents(root, "knowledge.turn.rules_checked")).toHaveLength(1);
+    // The rule for every action is not one the path's scope selects.
+    expect(JSON.stringify(recorded)).not.toContain(required);
+    expect(await turnFiles(root)).toEqual([]);
   });
 
   it("judges a write by what the session held before the answer that let it run", async () => {
@@ -235,24 +223,87 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
     // The answer that let the write run carried the title line after the write was made.
     expect(answer.hookSpecificOutput?.permissionDecision).toBeUndefined();
     expect(answer.hookSpecificOutput?.additionalContext).toContain("Keep notes short");
-    const session = await readTerminalKnowledgeSession(root, "claude", "session-1");
-    expect(session.turnChecks?.rules).toEqual({ [reference]: "not_received" });
+    await endTurn(root);
+    await observeTerminalKnowledgeDeliveries(root, now);
+    expect(await storeEvents(root, "knowledge.turn.rules_checked")).toEqual([
+      expect.objectContaining({
+        heldRuleIds: [],
+        missingRules: [{ itemId: reference, reason: "not_received" }],
+      }),
+    ]);
   });
 
-  it("drops ended turns unrecorded while the writer is below 23", async () => {
-    const root = await repository(22);
-    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
-      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
-      ...withTurnChecksEnded(
-        { turnChecks: checks([rule("a")], {}) },
-        { provider: "claude", providerSessionId: "session-1", endedBy: "stop" },
-      ),
+  it("keeps the next turn's write when the observer records the ended turn at the same time", async () => {
+    const root = await repository(23);
+    await editUntilAllowed(root);
+    await endTurn(root);
+    // The next turn writes without the rule while the observer records the turn before it.
+    const missing = rule("b");
+    await Promise.all([
+      observeTerminalKnowledgeDeliveries(root, now),
+      appendTurnWriteLine(root, "claude", "session-1", line([missing], {})),
+    ]);
+    await endTurn(root);
+    await observeTerminalKnowledgeDeliveries(root, now);
+    const recorded = await storeEvents(root, "knowledge.turn.rules_checked");
+    expect(recorded).toHaveLength(2);
+    expect(recorded[0]).toMatchObject({ heldRuleIds: [pathRule], missingRules: [] });
+    expect(recorded[1]).toMatchObject({
+      heldRuleIds: [],
+      missingRules: [{ itemId: missing.ruleId, reason: "not_received" }],
     });
+  });
+
+  it("keeps an unchecked write when the hook's delivery writes the session after its deadline", async () => {
+    const root = await repository(23);
+    const calls = [{ kind: "write", paths: [resolve(root, "apps/a.ts")] }] as const;
+    let counted: Promise<void> = Promise.resolve();
+    await deliverTerminalKnowledge({
+      evidenceRoot: root,
+      executionRoot: root,
+      provider: "claude",
+      providerSessionId: "session-1",
+      calls,
+      characterLimit: 1500,
+      occasion: "late",
+      agentId: null,
+      now,
+      // Right after the delivery read the session, the hook gives up and counts the write; the
+      // delivery then writes the session it read, as a first pre-tool call does.
+      session: (current) => {
+        counted = countUncheckedWrites({
+          workingDirectory: root,
+          provider: "claude",
+          providerSessionId: "session-1",
+          calls,
+          now,
+        });
+        return { ...current, preToolHookObservedAt: now.toISOString() };
+      },
+      enforcement: {
+        agent: { status: "none" },
+        versionVerification: "verified",
+        answering: () => false,
+      },
+    });
+    await counted;
+    expect(
+      (await readTerminalKnowledgeSession(root, "claude", "session-1")).preToolHookObservedAt,
+    ).toBe(now.toISOString());
+    await endTurn(root);
+    await observeTerminalKnowledgeDeliveries(root, now);
+    expect(await storeEvents(root, "knowledge.turn.rules_checked")).toEqual([
+      expect.objectContaining({ uncheckedWrites: 1, writtenPaths: 0, heldRuleIds: [] }),
+    ]);
+  });
+
+  it("removes ended turns unrecorded while the writer is below 23", async () => {
+    const root = await repository(22);
+    await appendTurnWriteLine(root, "claude", "session-1", line([rule("a")], {}));
+    await endTurn(root);
     await observeTerminalKnowledgeDeliveries(root, now);
     expect(await storeEvents(root, "knowledge.turn.rules_checked")).toEqual([]);
-    expect(
-      (await readTerminalKnowledgeSession(root, "claude", "session-1")).endedTurnChecks,
-    ).toBeUndefined();
+    expect(await turnFiles(root)).toEqual([]);
   });
 
   it("ends a turn whose Stop never ran at the next prompt", async () => {
@@ -261,8 +312,8 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
       ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
       preToolHookObservedAt: now.toISOString(),
       writtenPaths: ["apps/a.ts"],
-      turnChecks: checks([rule("a")], {}),
     });
+    await appendTurnWriteLine(root, "claude", "session-1", line([rule("a")], {}));
     await promptKnowledge({
       evidenceRoot: root,
       executionRoot: root,
@@ -274,9 +325,8 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
     });
     const session = await readTerminalKnowledgeSession(root, "claude", "session-1");
     expect(session.writtenPaths).toBeUndefined();
-    expect(session.turnChecks).toBeUndefined();
-    expect(session.endedTurnChecks).toEqual([
-      expect.objectContaining({ endedBy: "next_prompt", writtenPaths: 1 }),
-    ]);
+    const ended = await listEndedTurns(root);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatch(/-next_prompt\.jsonl$/u);
   });
 });

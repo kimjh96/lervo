@@ -327,7 +327,8 @@ export async function promptKnowledge(input: {
       input.providerSessionId,
     );
     if (current.preToolHookObservedAt !== null) {
-      await startPromptTurn({ ...input, current, reset: contextResets(input.provider, "prompt") });
+      const reset = contextResets(input.provider, "prompt");
+      await startPromptTurn({ ...input, current, reset });
       return null;
     }
     return deliverTerminalKnowledge({

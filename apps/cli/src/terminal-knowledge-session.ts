@@ -13,14 +13,7 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
-import {
-  turnRuleCheckFields,
-  type EndedTurnRuleChecks,
-  type TurnRuleCheckState,
-} from "./terminal-turn-rules.js";
-
-export interface TerminalKnowledgeSession
-  extends KnowledgeDeliverySessionState, TurnRuleCheckState {
+export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState {
   /**
    * When this session's pre-tool hook first ran. Until then its prompts carry its rules
    * (`knowledgeChangeDelivery: consequential_action_only`); after, its tool calls do.
@@ -96,17 +89,30 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   preToolHookObservedAt: null,
 };
 
+/** The 32 hex digits that name one provider session's host-private files. */
+export function knowledgeSessionKey(
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): string {
+  return sha256(`${provider}\0${providerSessionId}`).slice("sha256:".length, 39);
+}
+
 function sessionFile(
   root: string,
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): string {
-  const digest = sha256(`${provider}\0${providerSessionId}`).slice("sha256:".length, 39);
-  return resolve(root, ...SEGMENTS, `${digest}.json`);
+  return resolve(root, ...SEGMENTS, `${knowledgeSessionKey(provider, providerSessionId)}.json`);
 }
 
-/** Each level owner-only and never a link, as the session epochs are. */
-async function stateDirectory(root: string, create: boolean): Promise<string | null> {
+/**
+ * The directory of knowledge delivery state, each level owner-only and never a link, as the
+ * session epochs are; null when it does not exist and `create` is false.
+ */
+export async function knowledgeDeliveryStateDirectory(
+  root: string,
+  create: boolean,
+): Promise<string | null> {
   let directory = root;
   for (const segment of SEGMENTS) {
     directory = resolve(directory, segment);
@@ -203,41 +209,28 @@ function observationField(value: unknown): { observation?: TerminalKnowledgeObse
   };
 }
 
-/** Each stored session's state as parsed, skipping any file that does not read. */
-async function storedSessions(root: string): Promise<Record<string, unknown>[]> {
-  const directory = await stateDirectory(root, false);
+/** Every session with deliveries still to observe, for the observer that runs after a turn. */
+export async function listPendingKnowledgeObservations(
+  root: string,
+): Promise<TerminalKnowledgeObservation[]> {
+  const directory = await knowledgeDeliveryStateDirectory(root, false);
   if (directory === null) return [];
-  const found: Record<string, unknown>[] = [];
+  const found: TerminalKnowledgeObservation[] = [];
   for (const name of await readdir(directory)) {
     if (!/^[a-f0-9]{32}\.json$/u.test(name)) continue;
     const stats = await lstat(resolve(directory, name)).catch(() => null);
     if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES) continue;
     try {
-      const parsed: unknown = JSON.parse(await readFile(resolve(directory, name), "utf8"));
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
-        found.push(parsed as Record<string, unknown>);
+      const { observation } = observationField(
+        (JSON.parse(await readFile(resolve(directory, name), "utf8")) as Record<string, unknown>)
+          .observation,
+      );
+      if (observation !== undefined && observation.pending.length > 0) found.push(observation);
     } catch {
       continue;
     }
   }
   return found;
-}
-
-/** Every session with deliveries still to observe, for the observer that runs after a turn. */
-export async function listPendingKnowledgeObservations(
-  root: string,
-): Promise<TerminalKnowledgeObservation[]> {
-  return (await storedSessions(root)).flatMap((parsed) => {
-    const { observation } = observationField(parsed.observation);
-    return observation !== undefined && observation.pending.length > 0 ? [observation] : [];
-  });
-}
-
-/** Every ended turn still to record, for the same observer (pli_c15a8772). */
-export async function listEndedTurnRuleChecks(root: string): Promise<EndedTurnRuleChecks[]> {
-  return (await storedSessions(root)).flatMap(
-    (parsed) => turnRuleCheckFields(parsed).endedTurnChecks ?? [],
-  );
 }
 
 /** The session's state; a session never seen, or one whose file is unreadable, received nothing. */
@@ -246,7 +239,8 @@ export async function readTerminalKnowledgeSession(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): Promise<TerminalKnowledgeSession> {
-  if ((await stateDirectory(root, false)) === null) return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  if ((await knowledgeDeliveryStateDirectory(root, false)) === null)
+    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
   const path = sessionFile(root, provider, providerSessionId);
   const stats = await lstat(path).catch(() => null);
   if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES)
@@ -266,7 +260,6 @@ export async function readTerminalKnowledgeSession(
       ...enforcementFields(parsed),
       ...observationField(parsed.observation),
       ...redeliveredField(parsed.redelivered),
-      ...turnRuleCheckFields(parsed),
     };
   } catch {
     return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
@@ -301,7 +294,7 @@ export async function writeTerminalKnowledgeSession(
   providerSessionId: string,
   session: TerminalKnowledgeSession,
 ): Promise<void> {
-  const directory = (await stateDirectory(root, true))!;
+  const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
   const path = sessionFile(root, provider, providerSessionId);
   const stored = { ...session, deliveredSetRevision: DELIVERED_SET_REVISION };
   await replaceFile(path, `${JSON.stringify(stored)}\n`, { mode: 0o600, syncDirectory: false });
@@ -324,7 +317,7 @@ function processIsAlive(processId: number): boolean {
 export async function acquireKnowledgeObserver(
   root: string,
 ): Promise<(() => Promise<void>) | null> {
-  const directory = (await stateDirectory(root, true))!;
+  const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
   const path = resolve(directory, "observer.lock");
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
