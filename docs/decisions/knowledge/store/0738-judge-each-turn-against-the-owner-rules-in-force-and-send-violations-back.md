@@ -33,11 +33,44 @@ At a turn's first `Stop`, Lervo judges what the turn said and did against the ow
 - **What is judged.** The turn's own words and actions.
   - Words: every text message the agent wrote in the turn, its progress lines and its last message.
   - Actions: the tool calls as the adapter classifies them, which are the paths read and written and the consequential actions. File contents and tool output are never sent.
+  - Open work: the agent's open work records at the turn's end, by ID, title, and state, as `lervo work list` shows them. Whether related work was left untouched shows only against them.
 - **Against which rules.** Each rule the turn selected:
   - every rule placed in `every_reply`;
   - the rules that the turn's writes and actions selected, as `knowledge.turn.rules_checked` records them (#1238);
   - every rule with no narrower scope that is not yet placed.
 - **Reading the turn.** The open-turn marker records where the turn's transcript began. The `Stop` hook reads the transcript from there, at most 1 MiB. The adapter turns those lines into messages through a new optional `turnMessages(transcriptLines)` on the knowledge reading, beside `modelContexts`. Core never parses a provider's transcript format (invariant 2). A provider without `turnMessages` is judged on its last message alone, and the judgment says so.
+
+### Which of the 23 rules the judge covers
+
+Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whether a machine checks them and what the day showed. The judge covers each rule whose keeping shows in a turn's words, actions, or open work. Rules about the product's state are kept by reviews and checks, and a turn cannot show them. The judgment still answers `not_judgeable` for those rules, so this table is the expected result, and the replay checks it.
+
+| Rule                                     | Audit: checked by a machine        | Audit: 2026-12-06                               | Judge                                     |
+| ---------------------------------------- | ---------------------------------- | ----------------------------------------------- | ----------------------------------------- |
+| `c57d` conversation in Korean            | No; text delivered only            | Violated, 38 after 0.88.0                       | Words                                     |
+| `f6e5` reconcile related open work       | No                                 | Violated, 4 owner flags                         | Words, actions, open work                 |
+| `5a63` hand-overs by visible mentions    | Agent side: the `Stop` name check  | Agent side held 46 times; product side violated | Words; product side not judged            |
+| `045d` pull request titles               | Yes, commit convention CI          | Kept                                            | Actions                                   |
+| `3b62` reviews only in work records      | No                                 | Kept                                            | Actions                                   |
+| `4506` batch releases                    | No                                 | Kept                                            | Actions                                   |
+| `47f8` direct mentions, no routing       | No                                 | Kept                                            | Words, actions                            |
+| `55bb` Claude implements, Codex reviews  | No                                 | Kept                                            | Actions                                   |
+| `5a3a` root causes, workarounds reported | No                                 | Kept where observed                             | Words, actions                            |
+| `71ba` no silent pass                    | Product: yes                       | Kept where observed                             | Words                                     |
+| `7f11` nothing under `~/orca`            | No                                 | Kept                                            | Actions                                   |
+| `d7e1` one Mac, no Hub                   | No                                 | Kept                                            | Words, actions                            |
+| `0336` background watch allowed          | Permission                         | Not applicable                                  | Not judged: a permission cannot be broken |
+| `6300` disclosure motion                 | Partly, motion check               | Product violations remain                       | Not judged: product                       |
+| `6342` one craft standard                | Partly, elevation and other checks | Product violations remain                       | Not judged: product                       |
+| `8180` design system and craft           | Partly, as `6342`                  | As `6342`                                       | Not judged: product                       |
+| `2996` Lervo agents marked by origin     | Product                            | Kept                                            | Not judged: product                       |
+| `5185` no retrieval mode                 | Product                            | Kept                                            | Not judged: product                       |
+| `53ad` sidebar footer notices            | Product                            | Wording present                                 | Not judged: product                       |
+| `5793` ADE uses the core fully           | Design principle                   | Not observable                                  | Not judged: no turn shows it              |
+| `73eb` knowledge store location          | Product                            | Kept                                            | Not judged: product                       |
+| `99b0` daily use of the ADE              | Operating policy                   | Not applicable                                  | Not judged: no agent action               |
+| `9e87` user-owned git hooks untouched    | Product, tested                    | Kept                                            | Not judged: product                       |
+
+Twelve rules are judged and eleven are not. A rule added later is judged when its answer is not `not_judgeable`, and `lervo knowledge rules violations` lists each rule's `not_judgeable` count, so a new product rule shows as one that reviews must keep.
 
 ### Two calls, and code that holds them to the turn
 
@@ -99,7 +132,7 @@ At a turn's first `Stop`, Lervo judges what the turn said and did against the ow
   - A clean turn ends about 5 seconds later.
   - A turn with a violation is held once and ends about 10 seconds later.
   - Turns cost about 105 fast-tier calls an hour, about 500,000 input tokens, plus one check per suspected violation.
-- **Rules that cannot be judged from a turn.** The audit lists rules about ADE craft and design principles. They stay with reviews and checks. Their `not_judgeable` answers are counted per rule, so a rule that is never judgeable is visible.
+- **Rules that cannot be judged from a turn.** Eleven of the 23 (table above). They stay with reviews and checks. Their `not_judgeable` answers are counted per rule, so a rule that is never judgeable is visible.
 - **Unchecked turns.** A provider outage leaves turns unchecked, said and judged later, never passed.
 
 ## Verification
