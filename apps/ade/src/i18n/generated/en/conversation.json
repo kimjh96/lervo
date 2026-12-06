@@ -624,16 +624,6 @@
       "value": "Jump to latest"
     }
   ],
-  "conversation.lervo.failed": [
-    {
-      "type": 1,
-      "value": "command"
-    },
-    {
-      "type": 0,
-      "value": " failed"
-    }
-  ],
   "conversation.lervo.found": [
     {
       "type": 1,
@@ -657,7 +647,7 @@
   "conversation.lervo.help.root": [
     {
       "type": 0,
-      "value": "Looked up Lervo's commands"
+      "value": "Looked up the commands"
     }
   ],
   "conversation.lervo.more": [
@@ -676,20 +666,10 @@
       "value": "stale"
     }
   ],
-  "conversation.lervo.unknown": [
-    {
-      "type": 0,
-      "value": "Ran "
-    },
-    {
-      "type": 1,
-      "value": "command"
-    }
-  ],
   "conversation.lervo.version": [
     {
       "type": 0,
-      "value": "Checked Lervo's version"
+      "value": "Checked the version"
     }
   ],
   "conversation.mention.backedLabel": [
@@ -3091,7 +3071,7 @@
   "lervo.command.application.serve": [
     {
       "type": 0,
-      "value": "Started the Lervo application"
+      "value": "Started the app"
     }
   ],
   "lervo.command.assignment.acknowledge": [
@@ -3199,7 +3179,7 @@
   "lervo.command.doctor": [
     {
       "type": 0,
-      "value": "Checked Lervo's health"
+      "value": "Ran a health check"
     }
   ],
   "lervo.command.environment.query": [
@@ -3265,13 +3245,13 @@
   "lervo.command.host.upgrade": [
     {
       "type": 0,
-      "value": "Upgraded Lervo on this computer"
+      "value": "Upgraded the install on this Mac"
     }
   ],
   "lervo.command.init": [
     {
       "type": 0,
-      "value": "Set up Lervo in the repository"
+      "value": "Set up the repository"
     }
   ],
   "lervo.command.knowledge.ack": [
@@ -3915,25 +3895,25 @@
   "lervo.command.state.prune": [
     {
       "type": 0,
-      "value": "Pruned Lervo's state"
+      "value": "Pruned the state"
     }
   ],
   "lervo.command.state.reset": [
     {
       "type": 0,
-      "value": "Reset Lervo's state"
+      "value": "Reset the state"
     }
   ],
   "lervo.command.state.restore": [
     {
       "type": 0,
-      "value": "Restored Lervo's state"
+      "value": "Restored the state"
     }
   ],
   "lervo.command.state.status": [
     {
       "type": 0,
-      "value": "Checked Lervo's state"
+      "value": "Checked the state"
     }
   ],
   "lervo.command.terminal.budget": [
@@ -3981,7 +3961,7 @@
   "lervo.command.upgrade": [
     {
       "type": 0,
-      "value": "Upgraded the repository's Lervo files"
+      "value": "Upgraded the repository"
     }
   ],
   "lervo.command.work.ask": [
@@ -4023,7 +4003,7 @@
   "lervo.command.work.wait": [
     {
       "type": 0,
-      "value": "Handed Lervo a wait"
+      "value": "Set a wait"
     }
   ],
   "lervo.command.workspace.cleanup": [

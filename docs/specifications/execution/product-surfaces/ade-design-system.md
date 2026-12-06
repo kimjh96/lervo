@@ -122,6 +122,7 @@ Each role has one purpose. The [visual language](ade-visual-language.md) lists t
 | `color.status.working`  | The working line and an agent's working ring                                                                                                                 | Anything not in progress                                                              |
 | `color.status.needsYou` | What waits for the person: the dot, an agent's ring, the question bar, and the places [craft rules](ade-craft.md) 21 lists                                   | Warnings that need no action                                                          |
 | `color.status.failed`   | A stage, request, session, or restart that failed, at the place it failed, the sidebar footer included                                                       | Destructive buttons or emphasis                                                       |
+| `color.status.info`     | A Lervo notice that informs, where nothing was lost and nothing is asked: its icon and its faint tint                                                        | Links, actions, or anything pressable                                                 |
 | `color.diff.*`          | Added and removed lines in diffs                                                                                                                             | Success or failure                                                                    |
 
 - Color never carries meaning alone. Every status has a word or an accessible name beside it.

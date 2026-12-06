@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_865adb5bb42dd7a01f839879"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The shell-line reader tells a flag the line typed, such as -h or --version, from a help lookup the line only implies, so the ADE never shows a flag nobody typed."

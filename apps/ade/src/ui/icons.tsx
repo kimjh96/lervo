@@ -171,3 +171,36 @@ export function PinIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** An "i" in a circle: a notice that only informs. */
+export function InfoIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.2}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5" />
+      <path d="M12 7.5h.01" />
+    </Icon>
+  );
+}
+
+/** A triangle with a "!": a notice of something that may not happen unless the person acts. */
+export function WarningIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.2}>
+      <path d="M12 4 2.5 20h19z" />
+      <path d="M12 10v4" />
+      <path d="M12 17.5h.01" />
+    </Icon>
+  );
+}
+
+/** A "!" in a circle: a notice of something that did not happen. */
+export function FailureIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.2}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v5" />
+      <path d="M12 16h.01" />
+    </Icon>
+  );
+}

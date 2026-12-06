@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dd771cc926f013580a24624c"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "Tool lines share one name column, Lervo's own lines are named Lervo and never repeat it, cut paths start where their place starts, and Lervo notices show their severity as an icon on a faint tint instead of a bold Lervo."

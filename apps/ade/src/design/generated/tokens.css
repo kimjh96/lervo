@@ -31,6 +31,7 @@
   --color-status-working: #3A64D8;
   --color-status-needs-you: #975C06;
   --color-status-failed: #B42318;
+  --color-status-info: #3B6E8F;
   --color-diff-added: #1A7F5A;
   --color-diff-removed: #B42318;
   --color-mark-1: #576BD7;
@@ -126,6 +127,9 @@
   --opacity-tint-dropping: 0.05;
   --opacity-tint-selection: 0.3;
   --opacity-tint-shimmer: 0.1;
+  --opacity-tint-notice: 0.09;
+  --opacity-tint-notice-failure: 0.08;
+  --opacity-tint-notice-active: 0.14;
   --filter-image-hover: 1.08;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
@@ -204,6 +208,7 @@
     --color-status-working: #7AA2F7;
     --color-status-needs-you: #F2B661;
     --color-status-failed: #F29A8E;
+    --color-status-info: #8DB8D6;
     --color-diff-added: #8FD3B6;
     --color-diff-removed: #F29A8E;
     --color-mark-1: #576BD7;
@@ -251,6 +256,7 @@
   --color-status-working: #7AA2F7;
   --color-status-needs-you: #F2B661;
   --color-status-failed: #F29A8E;
+  --color-status-info: #8DB8D6;
   --color-diff-added: #8FD3B6;
   --color-diff-removed: #F29A8E;
   --color-mark-1: #576BD7;
