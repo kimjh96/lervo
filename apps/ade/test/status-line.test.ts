@@ -14,7 +14,13 @@ import {
   type LinePause,
 } from "../src/features/conversation/model/line-content";
 import type { LineAgent } from "../src/features/conversation/model/working-line";
-import { going, moveMsOf, separatorsOf } from "../src/features/conversation/view/clause-change";
+import {
+  going,
+  moveMsOf,
+  same,
+  separatorsOf,
+  unseenAfterOf,
+} from "../src/features/conversation/view/clause-change";
 import { linePause, lineWords } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
 
@@ -138,6 +144,39 @@ describe("what the status line says", () => {
     expect(read(content)[0]).toBe("Yuna and Orin · Need you");
   });
 
+  it("names who needs the owner beside the one at work, never the worker's activity alone", () => {
+    // One agent at work reads as its activity only while nobody else is on the line (Orin, Q3).
+    const content = contentOf([haru, orin]);
+    expect(read(content)[0]).toBe("Orin · Needs you, Haru · Read is running");
+    expect(content?.marks).toEqual(["agt_Haru", "agt_Orin"]);
+  });
+
+  it("shows each agent's mark once, even while it works in the background too", () => {
+    // An agent on the line and in the background keeps one mark (Orin, Q9).
+    expect(contentOf([yuna], background("Yuna", "Haru"))?.marks).toEqual(["agt_Yuna", "agt_Haru"]);
+  });
+
+  it("reads a lead without a mark that needs the owner as needing, in amber", () => {
+    // While the workspace is created, the lead has no mark; its need still reads as one (Orin, Q11).
+    const content = contentOf([agent(null, "", { lead: true, needsYou: true })]);
+    expect(content?.tone).toBe("attention");
+    expect(content?.forms[0]?.[0]?.kind).toBe("needs");
+  });
+
+  it("keeps one who needs the owner by name in the short form, never as a count of one", () => {
+    // Only two or more who need the owner shorten to a count (Orin, Q11).
+    const content = contentOf([haru, sena, orin], background("Mira", "Kian"));
+    expect(read(content).at(-1)).toBe("Orin · Needs you, 2 working, 2 in background");
+  });
+
+  it("names one who needs the owner while retrying in the needs clause alone", () => {
+    // Needing the owner comes first; the same agent is not also a retry (Orin, Q12).
+    const both = agent("Juno", "Needs you", { needsYou: true, retrying: true });
+    const content = contentOf([haru, both]);
+    expect(content?.forms[0]?.map((part) => part.key)).toEqual(["needs", "work"]);
+    expect(read(content)[0]).toBe("Juno · Needs you, Haru · Read is running");
+  });
+
   it("leaves off the agents the shown team does not name", () => {
     expect(read(contentOf([yuna, agent(null, "Thinking")]))).toEqual(["Thinking"]);
   });
@@ -151,6 +190,8 @@ describe("what the status line says", () => {
       "Stopped · reply to start again",
     ]);
     expect(contentOf([], null, null)).toBeNull();
+    // Words that are already short have no second form (Orin, Q10).
+    expect(read(contentOf([], null, { full: "Stopped", short: "Stopped" }))).toEqual(["Stopped"]);
   });
 });
 
@@ -200,6 +241,26 @@ describe("how the sentence changes", () => {
     ]);
   });
 
+  it("holds the old words, separator included, in every place that was on screen", () => {
+    // The first half shows what was; the new words and separators come in the second (Orin, C4).
+    const old = [item("needs", "Orin · Needs you", false), item("work", "Yuna · Thinking", true)];
+    const next = [item("work", "Yuna · Read", false)];
+    const work = going(old, next).find((clause) => clause.key === "work");
+    expect(work?.fate).toBe("changes");
+    expect(work?.held).toEqual(old[1]);
+    expect(work?.shown).toEqual(old[1]);
+  });
+
+  it("sees a sentence as the same only with the same keys, words, and separators", () => {
+    // A change of words or of a separator alone is a change to play (Orin, C1 and C2).
+    const now = [item("needs", "Orin · Needs you", false), item("work", "Yuna · Thinking", true)];
+    expect(same(now, [...now])).toBe(true);
+    expect(same(now, [now[0]!, { ...now[1]!, text: "Yuna · Read" }])).toBe(false);
+    expect(same(now, [now[0]!, { ...now[1]!, comma: false }])).toBe(false);
+    expect(same(now, [now[0]!, { ...now[1]!, key: "retry" }])).toBe(false);
+    expect(same(now, [now[0]!])).toBe(false);
+  });
+
   describe("the separator after each place while places move (rule 6)", () => {
     const [ben, cleo, ada] = [
       item("ben", "Ben", false),
@@ -224,6 +285,12 @@ describe("how the sentence changes", () => {
 
     it("fades one whose words on a side change, so no separator stands alone", () => {
       expect(afterOf([ben, { ...cleo, text: "Dan" }])).toEqual({ ben: "fades", cleo: "fades" });
+      // The words before it changing fade it too, while the one between two that stay is whole
+      // (Orin, C6).
+      expect(afterOf([{ ...ben, text: "Dan" }, cleo, ada])).toEqual({
+        ben: "fades",
+        cleo: "whole",
+      });
     });
 
     it("keeps one whole while a clause arrives after it, before words that stay", () => {
@@ -237,6 +304,13 @@ describe("how the sentence changes", () => {
         Object.fromEntries(separatorsOf(going(old, next), next, new Set(), new Set(["cleo"]))),
       ).toEqual({ ben: "whole", cleo: "hidden" });
     });
+  });
+
+  it("counts as unseen after the first half each new separator that was not whole, never the last clause's", () => {
+    // The last clause has no separator after it to be unseen (Orin, C10).
+    const next = [item("ben", "Ben", false), item("cleo", "Cleo", true)];
+    expect(unseenAfterOf(next, new Map([["ben", "whole"]]))).toEqual(new Set());
+    expect(unseenAfterOf(next, new Map([["ben", "fades"]]))).toEqual(new Set(["ben"]));
   });
 
   it("moves its places as long as the old words take to go, and longer only for a long way", () => {
