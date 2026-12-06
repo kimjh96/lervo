@@ -83,6 +83,7 @@ function RowItem(props: {
   return (
     <>
       <SpeakerPlace
+        item={item}
         history={props.history}
         agentId={room.changes.has(item.itemId) ? (room.speakers.get(item.itemId) ?? "") : undefined}
       />
@@ -112,10 +113,20 @@ function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
  * was already read, and so does a page of history that adds one: the place starts again with each
  * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28).
  */
-function SpeakerPlace(props: { history: string | undefined; agentId: string | undefined }) {
+function SpeakerPlace(props: {
+  history: string | undefined;
+  agentId: string | undefined;
+  item: ConversationItem;
+}) {
+  const { item } = props;
+  // A message from another conversation ends its sender's line with where it came from.
+  const origin =
+    item.kind === "peer_message" && item.origin !== undefined
+      ? { origin: item.origin, sentAtMs: item.createdAtMs }
+      : undefined;
   return (
     <Presence key={props.history} enterOnMount={false}>
-      {props.agentId === undefined ? null : <SpeakerLine agentId={props.agentId} />}
+      {props.agentId === undefined ? null : <SpeakerLine agentId={props.agentId} origin={origin} />}
     </Presence>
   );
 }
