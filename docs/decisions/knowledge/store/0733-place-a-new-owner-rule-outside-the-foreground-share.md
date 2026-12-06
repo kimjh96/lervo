@@ -30,6 +30,7 @@ The resident applies the stored rules before its scope cycle (ADR-0732). A captu
 - **Purpose `owner_rule_placement`** in the host admission request. Privacy: a closed code. Failure meaning: none of its own. A refusal is `knowledge_foreground_yield` (another call in flight) or `knowledge_provider_paused`, as for any call.
 - **Admission mode `owner_rule_placement`.** It enters the admission observation hash and adds no event field.
 - **`placements`** in the attempt record: per rule, the marked `contentHash` and the number of `calls` made outside the share. Privacy: no text, only the rule ID and hash. Failure meaning: an unreadable record reads as empty, so marks are lost and those texts are derived through the share.
+- **One writer at a time.** Intake marks texts while the resident's cycle, which holds the record across provider calls, may be running. Every write of the attempt record therefore takes the lock file `.lervo/state/knowledge/rule-scope-attempts.json.lock` and applies only the writer's own changes to what the record holds then. A count applies only to the text it was counted for, so a newer mark for a restated rule stays, and an entry is dropped for a rule gone from the store only when the writer read it (Orin's review of #1260).
 
 ## Rejected alternatives
 

@@ -540,6 +540,35 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
     expect(first).toEqual(["aaa:false"]);
   });
 
+  it("keeps a newer mark for a rule restated in new words while a cycle ran (Orin, #1260)", async () => {
+    const root = await stored();
+    await markCurrentTexts(root, [koreanId]);
+    const restated = korean.replace("is Korean.", "is Korean in every reply.");
+    let wrote = false;
+    // The cycle's first call is the marked rule's; intake restates it and marks the new text then.
+    const restating = (): KnowledgeRuleScopeAsk => async () => {
+      if (!wrote) {
+        wrote = true;
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_restated",
+            ruleId: koreanId,
+            text: restated,
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [koreanId]);
+      }
+      return { status: "failed" };
+    };
+    await scopeCycle(root, restating);
+    // The failed call counted against the old text, never the new one, whose mark stays whole.
+    expect((await readKnowledgeRuleScopeState(root)).placements[koreanId]).toEqual({
+      contentHash: sha256(new TextEncoder().encode(restated)),
+      calls: 0,
+    });
+  });
+
   it("keeps a mark intake left for a new rule while a cycle or rules derive ran (Orin, #1260)", async () => {
     const root = await stored();
     const newId = `rule_${"c".repeat(24)}`;

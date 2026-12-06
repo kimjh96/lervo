@@ -18,7 +18,7 @@ import {
 
 import {
   readKnowledgeRuleScopeState,
-  writeKnowledgeRuleScopeStateKeepingMarks,
+  writeKnowledgeRuleScopeChanges,
   type KnowledgeRuleScopeAttempt,
 } from "./knowledge-rule-scope-attempts.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
@@ -237,7 +237,6 @@ export async function deriveKnowledgeRuleScopeNow(input: {
     input.repositoryRoot,
   );
   const state = await readKnowledgeRuleScopeState(input.repositoryRoot);
-  const knownMarks = new Set(Object.keys(state.placements));
   const why = knowledgeRuleScopeDue(rule, profile, repository.trackedPaths);
   if (
     why === null ||
@@ -259,21 +258,16 @@ export async function deriveKnowledgeRuleScopeNow(input: {
   // A decision for a text the rule no longer has was never stored, so it is no attempt either.
   if (written.dropped.includes(rule.ruleId))
     return { placement: { status: "not_placed", reason: "rule_changed" }, version: null };
-  // Read again just before writing, so an attempt the resident recorded meanwhile is kept.
-  const latest = await readKnowledgeRuleScopeState(input.repositoryRoot);
-  delete latest.held[rule.ruleId];
+  // Only this rule's own entries change; whatever the resident wrote meanwhile stays.
+  const changed = structuredClone(state);
+  delete changed.held[rule.ruleId];
   const { inputsDigest } = placement.write.derivation;
   if (inputsDigest !== undefined)
-    latest.attempts[rule.ruleId] = {
+    changed.attempts[rule.ruleId] = {
       contentHash: rule.contentHash,
       inputsDigest,
       at: input.now.toISOString(),
     };
-  await writeKnowledgeRuleScopeStateKeepingMarks(
-    input.repositoryRoot,
-    latest,
-    read.ruleIds,
-    knownMarks,
-  );
+  await writeKnowledgeRuleScopeChanges(input.repositoryRoot, state, changed, read.ruleIds);
   return { placement, version: written.version };
 }

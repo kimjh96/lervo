@@ -19,9 +19,8 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import {
-  mergeKnowledgeRuleScopePlacements,
   readKnowledgeRuleScopeState,
-  writeKnowledgeRuleScopeStateKeepingMarks,
+  writeKnowledgeRuleScopeChanges,
   type KnowledgeRuleScopeState,
 } from "./knowledge-rule-scope-attempts.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
@@ -265,10 +264,11 @@ export async function runKnowledgeRuleScopeCycle(
     const now = context.now();
     const repository = await (options.readRepository ?? readKnowledgeRuleScopeRepository)(root);
     const state = await readKnowledgeRuleScopeState(root);
-    const knownMarks = new Set(Object.keys(state.placements));
+    // What this cycle read; it writes back only what it changed (writeKnowledgeRuleScopeChanges).
+    const base = structuredClone(state);
     const { due, ruleIds, dropped } = await dueRules(store, repository, state, now);
     if (due.length === 0) {
-      if (dropped) await writeKnowledgeRuleScopeStateKeepingMarks(root, state, ruleIds, knownMarks);
+      if (dropped) await writeKnowledgeRuleScopeChanges(root, base, state, ruleIds);
       return { status: "idle" };
     }
     let written: Awaited<ReturnType<typeof recordKnowledgeRuleScopes>> | null;
@@ -313,13 +313,15 @@ export async function runKnowledgeRuleScopeCycle(
           : await recordKnowledgeRuleScopes(store, [...writes.values()], now);
     } catch (error) {
       // Nothing was stored, but placement calls were spent: keep their count (ADR-0733).
-      const latest = await readKnowledgeRuleScopeState(root);
-      mergeKnowledgeRuleScopePlacements(latest.placements, state.placements);
-      await writeKnowledgeRuleScopeStateKeepingMarks(root, latest, ruleIds, knownMarks);
+      await writeKnowledgeRuleScopeChanges(
+        root,
+        base,
+        { ...base, placements: state.placements },
+        ruleIds,
+      );
       throw error;
     }
-    // A text intake marked while this cycle ran keeps its mark, a new rule's included.
-    await writeKnowledgeRuleScopeStateKeepingMarks(root, state, ruleIds, knownMarks);
+    await writeKnowledgeRuleScopeChanges(root, base, state, ruleIds);
     const stored = [...writes.values()].filter((write) => written?.ruleIds.includes(write.ruleId));
     const derivedCount = stored.filter((write) => write.derivation.outcome === "derived").length;
     return {
