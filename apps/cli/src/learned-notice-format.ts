@@ -32,6 +32,8 @@ function describe(entry: LearnedNoticeEntry): string {
     if (scope.outcome === "unsure")
       return `kept owner rule ${id} for every action: its scope derivation was unsure (${scope.reasonIds.join(", ")})`;
     const where = [...scope.paths, ...scope.actions];
+    if (scope.everyReply === true)
+      return `placed owner rule ${id} in every reply: it ends each prompt and tool answer (undo: lervo knowledge rules restore ${id} --scope)`;
     return where.length === 0
       ? `confirmed owner rule ${id} applies to every action`
       : `scoped owner rule ${id} to ${where.slice(0, 2).join(", ")}${where.length > 2 ? ` and ${where.length - 2} more` : ""} (undo: lervo knowledge rules restore ${id} --scope)`;

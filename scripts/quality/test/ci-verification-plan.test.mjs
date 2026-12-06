@@ -121,8 +121,12 @@ describe("CI admission", () => {
       });
     };
     const intent = ".changes/relint_0123456789abcdef01234567.yaml";
+    // A root path is outside every unit, so the pull request runs the whole suite (ADR-0725).
     expect(await pullRequest("code", { "main.ts": "export const value = 2;\n" })).toMatchObject({
       coverage: "full",
+      testSelection: "full",
+      testUnits: "[]",
+      testSelectionReason: "path_outside_units",
     });
     // ADR-0690: adding release intent no longer defers tests. #812 and #822 both broke main after
     // their pull request runs skipped the shards this way.
@@ -136,7 +140,12 @@ describe("CI admission", () => {
       await pullRequest("intent-only", {
         ".changes/relint_76543210fedcba9876543210.yaml": '"schemaVersion": 1\n',
       }),
-    ).toMatchObject({ coverage: "full" });
+    ).toMatchObject({
+      coverage: "full",
+      // Intent alone runs the release tooling's tests; main's full run covers the rest.
+      testSelection: "affected",
+      testUnits: JSON.stringify(["scripts/quality", "scripts/release"]),
+    });
     // An intent already waiting on the base belongs to the base, not to a later pull request.
     git("checkout", "--quiet", "main");
     await writeFile(resolve(root, intent), '"schemaVersion": 1\n');

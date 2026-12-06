@@ -1,6 +1,15 @@
 import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
+import type {
+  SessionBlockLargeAttentionItemV1,
+  SessionBlockUncheckedAttentionItemV1,
+  SessionBlockUnsupportedAttentionItemV1,
+} from "./session-block-attention.js";
+import type {
+  ConversationLanguageMismatchAttentionItemV1,
+  EveryReplyRulesLargeAttentionItemV1,
+} from "./every-reply-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type { GhPrMergeReleaseHeldAttentionItemV1 } from "./merge-release-attention.js";
 import type {
@@ -470,6 +479,11 @@ export type OperatingAttentionItemV1 =
   | GitPushVerifySkippedAttentionItemV1
   | GhPrMergeReleaseHeldAttentionItemV1
   | RepositoryRuleSetMissedAttentionItemV1
+  | SessionBlockLargeAttentionItemV1
+  | SessionBlockUnsupportedAttentionItemV1
+  | SessionBlockUncheckedAttentionItemV1
+  | ConversationLanguageMismatchAttentionItemV1
+  | EveryReplyRulesLargeAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1

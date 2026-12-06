@@ -16,12 +16,13 @@ import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime"
 
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
-import { knowledgeReading } from "./terminal-knowledge-hooks.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   loadRepositoryRuleSet,
   type LoadedRepositoryRuleSet,
 } from "./terminal-repository-rule-set.js";
 import { writeRulePartEvidence, type RulePartEvidenceRule } from "./terminal-rule-part-evidence.js";
+import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -104,6 +105,26 @@ export function repositoryRulePart(
 }
 
 /**
+ * ADR-0728: the set without the rules the session's system prompt holds at their current content,
+ * when the hook's environment names the launch that put them there. A rule that changed since,
+ * and every rule of a session without such a launch, stays in the set.
+ */
+export function withoutLaunchCarried(
+  loaded: LoadedRepositoryRuleSet,
+  carried: readonly { ruleId: string; contentHash: string }[],
+): LoadedRepositoryRuleSet {
+  if (loaded.set === null || carried.length === 0) return loaded;
+  const held = new Map(carried.map((rule) => [rule.ruleId, rule.contentHash]));
+  return {
+    ...loaded,
+    set: {
+      ...loaded.set,
+      rules: loaded.set.rules.filter((rule) => held.get(rule.ruleId) !== rule.contentHash),
+    },
+  };
+}
+
+/**
  * Answers one part handler of a session start, then leaves what it printed as evidence. Only part
  * 1 records a miss, since every handler of the start finds the same one. A handler that fails says
  * so in the session when it is part 1, and leaves no evidence, so a later call sends its rules.
@@ -114,6 +135,7 @@ export async function answerRulePart(
   input: Pick<ParsedSessionStartInput, "providerSessionId" | "transcriptPath">,
   part: number,
   now: Date = new Date(),
+  environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const reading = knowledgeReading(provider);
   if (reading === null) {
@@ -137,7 +159,17 @@ export async function answerRulePart(
       now,
       record: part === 1,
     });
-    answer = repositoryRulePart(loaded, part, reading.contextCharacterLimit);
+    const launch = await readSessionPromptEvidence({
+      evidenceRoot: roots.evidenceRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      environment,
+    }).catch(() => null);
+    answer = repositoryRulePart(
+      withoutLaunchCarried(loaded, launch?.rules ?? []),
+      part,
+      reading.contextCharacterLimit,
+    );
   } catch {
     answer = { text: part === 1 ? notDelivered("hook_failed") : null, rules: [] };
   }

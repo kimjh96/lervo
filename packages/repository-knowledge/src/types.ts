@@ -81,6 +81,13 @@ export interface RepositoryKnowledgePolicy {
     maxNavigationEntries: number;
     maxNavigationBytes: number;
   };
+  /**
+   * The language of the conversation with agents, as the owner's rule sets it (ADR-0726). Lervo's
+   * own words in a session, such as the restored working state, use it; absent means English.
+   */
+  conversation?: {
+    language: import("./conversation-language.js").ConversationLanguage;
+  };
   normalization?: { exclude: string[] };
   /** Optional workstream staleness thresholds; defaults apply when absent. */
   workstream?: import("./workstream-freshness.js").WorkstreamFreshnessPolicy;

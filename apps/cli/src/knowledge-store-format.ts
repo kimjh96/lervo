@@ -7,6 +7,7 @@ import {
   KNOWLEDGE_RULE_SCOPE_GONE,
   KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS,
   KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
+  knowledgeRuleEveryReply,
   knowledgeRuleUnscoped,
   type KnowledgeUseCount,
   type KnowledgeUseMeasurement,
@@ -60,16 +61,18 @@ function unsureRetry(reasonIds: readonly string[]): string {
  */
 export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProfile): string {
   const { scope } = profile;
-  const where = knowledgeRuleUnscoped(scope)
-    ? "every action (repository-wide)"
-    : [
-        scope.paths.length === 0 ? "" : `paths ${scope.paths.join(", ")}`,
-        scope.actions.length === 0 ? "" : `actions ${scope.actions.join(", ")}`,
-        scope.roles.length === 0 ? "" : `roles ${scope.roles.join(", ")}`,
-        scope.phases.length === 0 ? "" : `phases ${scope.phases.join(", ")}`,
-      ]
-        .filter((part) => part !== "")
-        .join("; ");
+  const where = knowledgeRuleEveryReply(profile)
+    ? "every action, and every reply: placed in every_reply, so it ends each prompt and tool answer"
+    : knowledgeRuleUnscoped(scope)
+      ? "every action (no narrower scope; not placed in every_reply)"
+      : [
+          scope.paths.length === 0 ? "" : `paths ${scope.paths.join(", ")}`,
+          scope.actions.length === 0 ? "" : `actions ${scope.actions.join(", ")}`,
+          scope.roles.length === 0 ? "" : `roles ${scope.roles.join(", ")}`,
+          scope.phases.length === 0 ? "" : `phases ${scope.phases.join(", ")}`,
+        ]
+          .filter((part) => part !== "")
+          .join("; ");
   const lines = ["--- Where it applies ---", `Scope: ${where}.`];
   if ((profile.documents ?? []).length > 0)
     lines.push(`Documents it names: ${profile.documents!.join(" · ")}`);
@@ -81,11 +84,11 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
   else if (derivation.outcome === "derived") {
     lines.push(
       `How: derived by ${derivation.by === "owner" ? "the owner" : "Lervo"} from the rule's words, ${
-        // A check's response is the second evidence digest; a repository-wide proposal naming no
-        // documents changes nothing and is not checked.
+        // A check's response is the second evidence digest. Before ADR-0729 a repository-wide
+        // proposal naming no documents was not checked.
         derivation.evidenceRefs.length > 1
           ? "and cross-checked"
-          : "as repository-wide with no documents, which needs no check"
+          : "as repository-wide with no documents, which then needed no check"
       }, ${derivation.decidedAt.slice(0, 16).replace("T", " ")}Z · ${undo}`,
     );
     for (const ground of derivation.grounds) lines.push(`  ${ground.target}: "${ground.quote}"`);

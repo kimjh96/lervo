@@ -3,6 +3,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import type { KnowledgeToolAction } from "@lervo/adapter-contract";
 import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 
 /** A tool call's effect before its paths are made repository-relative. */
@@ -12,7 +13,7 @@ export type TerminalKnowledgeCall =
   | { kind: "read" | "write"; paths: readonly string[] }
   | {
       kind: "action";
-      action: "commit" | "push" | "merge" | "claim";
+      action: KnowledgeToolAction;
       hooksSkipped?: true;
       /** The pull request a `gh pr merge` names (ADR-0712). */
       pullRequest?: number;

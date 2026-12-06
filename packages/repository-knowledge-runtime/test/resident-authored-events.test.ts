@@ -8,7 +8,10 @@ import { observeConvergenceQueue, residentWakeKey } from "../src/convergence-que
 import {
   foreignEventsHead,
   RESIDENT_AUTHORED_EVENT_TYPES,
+  UNWORKED_EVENT_TYPES,
+  WORK_RECORD_CHANGE_EVENT_TYPE,
 } from "../src/resident-authored-events.js";
+import { WORK_LEDGER_EVENT_TYPES } from "../src/work-record-store.js";
 import { notifyEventStoreChange } from "@lervo/event-store-sqlite";
 import { watchResidentEventChanges } from "../src/resident-event-wakeup.js";
 
@@ -64,6 +67,46 @@ it("names the resident's own outcome records and nothing that carries an obligat
   ]);
   expect(RESIDENT_AUTHORED_EVENT_TYPES).not.toContain("repository.knowledge.convergence.recorded");
   expect(RESIDENT_AUTHORED_EVENT_TYPES).not.toContain("knowledge.convergence.owner.changed");
+});
+
+it("lists no type that gives a full cycle work the fence sees nowhere else (ADR-0727)", () => {
+  for (const type of [
+    "repository.change.completed",
+    "repository.knowledge.resolved",
+    "repository.knowledge.convergence.recorded",
+    "repository.knowledge.baseline.requested",
+    "knowledge.materialization.applied",
+    "knowledge.convergence.owner.changed",
+    WORK_RECORD_CHANGE_EVENT_TYPE,
+  ])
+    expect(UNWORKED_EVENT_TYPES, type).not.toContain(type);
+  // Every work-record type is accounted for: the change is conditional, the rest never wake.
+  expect(
+    WORK_LEDGER_EVENT_TYPES.filter(
+      (type) => type !== WORK_RECORD_CHANGE_EVENT_TYPE && !UNWORKED_EVENT_TYPES.includes(type),
+    ),
+  ).toEqual([]);
+});
+
+it("keeps team records, and work records while no message waits, out of the head (ADR-0727)", () => {
+  const events = log();
+  events.append("run.requested");
+  const head = foreignEventsHead(events as never);
+  // A turn's prompt, tool calls, mentions, lease changes, and the resident's skill assessment.
+  for (const type of UNWORKED_EVENT_TYPES) events.append(type);
+  events.append("plan.work.changed");
+  expect(foreignEventsHead(events as never)).toBe(head);
+  expect(observeConvergenceQueue(events as never).eventsHead).toBe(head);
+  // While an owner's messages wait for their open record, a record change can release them.
+  expect(foreignEventsHead(events as never, { exchangeWaiting: true })).toBe(events.latestHash());
+  expect(observeConvergenceQueue(events as never, { exchangeWaiting: true }).eventsHead).toBe(
+    events.latestHash(),
+  );
+  expect(residentWakeKey(events as never, true, false)).not.toBe(
+    residentWakeKey(events as never, true, true),
+  );
+  events.append("repository.change.completed");
+  expect(foreignEventsHead(events as never)).toBe(events.latestHash());
 });
 
 it("keeps the fence head on foreign events, so a resident's own records never change it", () => {

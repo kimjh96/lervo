@@ -12,6 +12,8 @@ import {
 } from "@lervo/adapter-contract";
 import {
   claimHandlerCovered,
+  EVERY_REPLY_HOOK_TOOLS,
+  everyReplyHandlerCovered,
   missingTerminalHookEvents,
   PROVIDERS,
   providerHookSettingsFiles,
@@ -64,15 +66,24 @@ function terminalProvider(provider: string): TerminalIntegrationProvider | null 
     : null;
 }
 
+/** What a hosted launch's settings file proves it added, as its launch record keeps it. */
+export interface WrittenTerminalHooks {
+  readonly events: string[];
+  readonly via: HostedTerminalHookPlan["via"];
+  /** The every-reply group runs its command for the plan's tools (ADR-0728). */
+  readonly everyReply?: true;
+}
+
 /**
  * What a hosted launch's settings file proves it added: the plan's events whose handlers in the
- * written `settings` run the plan's command, or its claim command for `PreToolUse`. Nothing, when
- * the adapter wrote none of them.
+ * written `settings` run the plan's command, or its claim command for `PreToolUse`, and whether a
+ * `PreToolUse` group runs its every-reply command for its tools. Nothing, when the adapter wrote
+ * none of them.
  */
 export function writtenTerminalHooks(
   plan: HostedTerminalHookPlan,
   settings: { readonly content: string } | null,
-): { events: string[]; via: HostedTerminalHookPlan["via"] } | undefined {
+): WrittenTerminalHooks | undefined {
   if (settings === null) return undefined;
   const commands = [plan.command, plan.claimCommand].filter(
     (command): command is string => command !== undefined,
@@ -85,7 +96,13 @@ export function writtenTerminalHooks(
   const events = plan.events
     .filter((event) => running.has(`${event.name}\0${event.matcher ?? ""}`))
     .map((event) => event.name);
-  return events.length === 0 ? undefined : { events, via: plan.via };
+  const everyReply =
+    plan.everyReply !== undefined &&
+    terminalHookEventsRunning(settings.content, plan.everyReply.command).some(
+      (event) => event.name === "PreToolUse" && event.matcher === plan.everyReply?.matcher,
+    );
+  if (events.length === 0 && !everyReply) return undefined;
+  return { events, via: plan.via, ...(everyReply ? { everyReply: true as const } : {}) };
 }
 
 /**
@@ -94,6 +111,7 @@ export function writtenTerminalHooks(
  * adapter takes no hooks. They run `terminalHookCommandOf`'s command, and the plan says which.
  * With `claims`, the session also claims its writes: the plan adds the claim handler for the
  * adapter's tools when no merged file runs it (Lervo ADE coordination, "Where the handler runs").
+ * The every-reply group joins for the provider's tools when no merged file runs it (ADR-0728).
  */
 export async function hostedTerminalHooks(
   adapter: HostedSessionAdapter,
@@ -132,7 +150,10 @@ export async function hostedTerminalHooks(
   const claims = options.claims === true && answersClaims(adapter) ? adapter.claimTools : null;
   if (claims !== null && !claimHandlerCovered(settings, claims))
     events.push({ name: "PreToolUse", matcher: claims });
-  if (events.length === 0) return undefined;
+  const everyReplyTools = everyReplyHandlerCovered(settings, repositoryLauncher)
+    ? undefined
+    : EVERY_REPLY_HOOK_TOOLS[provider];
+  if (events.length === 0 && everyReplyTools === undefined) return undefined;
   const { command, via } = await terminalHookCommandOf(provider, options);
   return {
     command,
@@ -141,6 +162,9 @@ export async function hostedTerminalHooks(
     ...(events.some((event) => event.name === "PreToolUse")
       ? { claimCommand: `${command} --claim` }
       : {}),
+    ...(everyReplyTools === undefined
+      ? {}
+      : { everyReply: { command: `${command} --every-reply`, matcher: everyReplyTools } }),
   };
 }
 

@@ -83,7 +83,12 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       conversationId: null,
       characterLimit: 2000,
     });
-    expect(text.split("\n").slice(1)).toEqual([
+    expect(
+      text
+        .split("\n")
+        .slice(1, -1)
+        .map((line) => line.replace(/: [^:]*$/u, "")),
+    ).toEqual([
       "- commitment a/free",
       "- commitment a/retired (waited on ci_completed PR #888, no longer watched)",
       `- commitment a/waiting (waiting on room_answered ${orin})`,

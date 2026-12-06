@@ -40,6 +40,15 @@ const STAGED_PATHS_TIMEOUT_MS = 1_000;
 const MAXIMUM_STAGED_PATHS = 256;
 
 export type KnowledgeGateAction = KnowledgeActionCheck["action"];
+const GATED_ACTIONS: readonly string[] = ["commit", "push", "merge", "claim"];
+
+/**
+ * Whether the acknowledgement gate holds `action` (delivery, "Enforcement points"): a commit, push,
+ * merge, or claim. The actions ADR-0729 added only bring their rules; the gate never holds them.
+ */
+export function knowledgeGateAction(action: string): action is KnowledgeGateAction {
+  return GATED_ACTIONS.includes(action);
+}
 export type KnowledgeVersionVerification = KnowledgeActionCheck["versionVerification"];
 
 /**

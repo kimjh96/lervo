@@ -32,7 +32,8 @@ export interface KnowledgeRuleScopeWrite {
 
 /**
  * Whether a decision changes nothing delivery reads or the notice says: the same scope, documents,
- * outcome, and reasons for the same text. A version for it would only ask every session to
+ * outcome, reasons, reach, and conversation language for the same text. A decision under the new reaches
+ * (ADR-0729) always differs from one made before them, so a re-derivation is stored. A version for it would only ask every session to
  * acknowledge again, so none is published (Bora's review of #1060, B2).
  */
 function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScopeWrite): boolean {
@@ -41,11 +42,17 @@ function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScop
     before !== undefined &&
     before.basedOn === write.derivation.basedOn &&
     before.outcome === write.derivation.outcome &&
+    before.reachScheme === write.derivation.reachScheme &&
+    before.reach === write.derivation.reach &&
+    canonicalJson(languageGrounds(before)) === canonicalJson(languageGrounds(write.derivation)) &&
     canonicalJson(before.reasonIds) === canonicalJson(write.derivation.reasonIds) &&
     canonicalJson(current.scope) === canonicalJson(write.scope) &&
     canonicalJson(current.documents ?? []) === canonicalJson(write.documents)
   );
 }
+
+const languageGrounds = (derivation: KnowledgeRuleScopeDerivation) =>
+  derivation.grounds.filter((ground) => ground.target.startsWith("language:"));
 
 /** How often a batch is decided again when another write changed the store under it. */
 const ATTEMPTS = 3;

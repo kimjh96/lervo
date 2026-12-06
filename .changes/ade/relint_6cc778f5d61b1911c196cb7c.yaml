@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6cc778f5d61b1911c196cb7c"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message the agent sends again word for word after the Stop hook held its turn end shows once, where the later copy stands"

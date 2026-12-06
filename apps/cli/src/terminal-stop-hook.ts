@@ -26,6 +26,7 @@ import {
 } from "./terminal-workspace-lifecycle.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
+import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 
 /**
  * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which
@@ -59,6 +60,37 @@ function launchWithin<T>(
 ): Promise<T> {
   const deadline = timing.observationDeadlineMs ?? performance.now() + 1000;
   return withinTerminalDeadline(deadline, "stop_launch", launch);
+}
+
+/**
+ * The knowledge work after a `Stop`: the turn's rule checks end (pli_c15a8772), then the workers
+ * start that record them and the rest. ADR-0542: background work runs in the bound full CLI,
+ * never in the hook runtime, and only where no host resident serves the checkout.
+ */
+async function launchKnowledgeWorkAfterStop(turn: {
+  root: string;
+  executionRoot: string;
+  provider: TerminalIntegrationProvider;
+  input: ParsedTerminalHookInput;
+  timing: TerminalStageObservationPort;
+  io: CliIo;
+}): Promise<void> {
+  const { root, executionRoot, provider, timing } = turn;
+  const hookRuntime = process.env.LERVO_TERMINAL_HOOK_RUNTIME;
+  await endTurnRuleChecksAtStop({
+    workingDirectory: turn.io.cwd,
+    provider,
+    providerSessionId: turn.input.providerSessionId,
+  });
+  await launchWithin(timing, () => startStopKnowledgeWorker({ root, provider })).catch(
+    () => "failed",
+  );
+  // Prepare the next compact prompt's knowledge snapshot after this turn's final bytes, and
+  // (ADR-0687) observe which delivered rules this turn's transcript shows the model received.
+  for (const args of hookRuntime === undefined ? [] : [["prefetch-context"], ["observe-knowledge"]])
+    await launchWithin(timing, () =>
+      launchDetachedKnowledgeWorker({ root: executionRoot, entry: hookRuntime!, args }),
+    ).catch(() => false);
 }
 
 export async function completeTerminalHookTurn({
@@ -159,18 +191,7 @@ export async function completeTerminalHookTurn({
       return { capturePending: false };
     }),
   );
-  const hookRuntime = process.env.LERVO_TERMINAL_HOOK_RUNTIME;
-  // ADR-0542: background work runs in the bound full CLI, never in the hook runtime, and only
-  // where no host resident serves the checkout.
-  await launchWithin(timing, () => startStopKnowledgeWorker({ root, provider })).catch(
-    () => "failed",
-  );
-  // Prepare the next compact prompt's knowledge snapshot after this turn's final bytes, and
-  // (ADR-0687) observe which delivered rules this turn's transcript shows the model received.
-  for (const args of hookRuntime === undefined ? [] : [["prefetch-context"], ["observe-knowledge"]])
-    await launchWithin(timing, () =>
-      launchDetachedKnowledgeWorker({ root: executionRoot, entry: hookRuntime!, args }),
-    ).catch(() => false);
+  await launchKnowledgeWorkAfterStop({ root, executionRoot, provider, input, timing, io });
   // A turn an earlier worker never settled: the session's next hook picks it up.
   await launchWithin(timing, () => launchTerminalTurnSettlements(root, executionRoot)).catch(
     () => false,

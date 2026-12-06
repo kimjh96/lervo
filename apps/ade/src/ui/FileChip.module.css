@@ -33,6 +33,18 @@
   border-color: var(--color-border-default);
 }
 
+/* In an input card, which draws no edge, the chip draws none either and stands on the quiet fill,
+   which deepens under the pointer (ADE craft rules, 1 and 2). */
+.chip[data-edgeless] .open {
+  border: 0;
+  background: var(--color-surface-hover-filled);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.chip[data-edgeless] .open:hover:not(:disabled) {
+  background: var(--color-surface-selected-filled);
+}
+
 .open:disabled {
   cursor: default;
 }

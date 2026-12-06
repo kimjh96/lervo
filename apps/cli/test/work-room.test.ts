@@ -78,7 +78,6 @@ class Host {
   /** The first turn of a conversation an agent started, until its session opens. */
   /** How often nothing can be written. */
   failing = 0;
-  readonly notes: string[][] = [];
   /** What each turn's end said of its names, by session. */
   readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
   readonly unrecorded: string[] = [];
@@ -143,7 +142,6 @@ class Host {
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId, since) =>
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
-      note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
       newItemId: () => id(this.next++),
@@ -1031,25 +1029,6 @@ describe("calls that do not arrive (ADR-0700)", () => {
     other.host.restart();
     expect(await other.host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     expect(other.host.ledger.records.get(other.work)).toMatchObject({ again: false });
-  });
-});
-
-describe("the note of a result (ADR-0700)", () => {
-  it("is the last message of the turn that gave it, and of no other turn", async () => {
-    const host = new Host();
-    await host.owner("yuna");
-    const work = host.assign("yuna", "juno", [...host.ledger.records.keys()][0]!);
-    const [turn] = await host.end("yuna");
-    await host.deliver([turn!]);
-    await host.end("juno", "I could not finish.");
-    expect(host.notes).toEqual([]);
-    await host.deliver(await host.room.due());
-    host.done("juno", work);
-    const back = await host.end("juno", "The store keeps every event.");
-    expect(host.notes).toEqual([["agt_juno", work, "The store keeps every event."]]);
-    await host.deliver(back);
-    await host.end("yuna", "Good.");
-    expect(host.notes).toHaveLength(1);
   });
 });
 

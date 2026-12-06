@@ -1,7 +1,7 @@
 # Owner rule scope: replay of recorded sessions
 
 Status: `measured`
-As of: 2026-12-04
+As of: 2026-12-06
 
 This page records what [deriving scope](../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) and the [delivered form](../../specifications/knowledge/knowledge-store/delivery.md#before-an-action) change for agents. The measure is a replay of recorded sessions through the delivery code, before and after.
 
@@ -68,11 +68,49 @@ Control, 4 sessions outside the ADE:
 - Each rule still comes in full once per context window, 14 times over these sessions, which is the once-per-session contract.
 - Coverage of ADE writes was already high in the replay, because a session that runs long enough eventually receives every rule. In the baseline, the rule usually arrived as the tail of a queue sorted by ID, not because the session touched the ADE. In the after arm, one write went uncovered. The five ADE rules come to about 3,600 characters together, and the 1,500-character budget needs at least three deliveries to carry them all, so a write that comes before all of them arrive can go uncovered. A deny holds a write whose scope has a rule the session has not received, but only once per scope per session.
 
+## A write held until its rules arrive whole (2026-12-06)
+
+[ADR-0729, "Writes too"](../../decisions/knowledge/store/0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md#writes-too) changed the case left open above: a write is now denied again, with the next rules in full, while any rule its path scope selects is undelivered (#1234). This replay measures that change on recorded sessions.
+
+**Method.**
+
+- **Replay.** The script now repeats a denied call until it runs, as an agent does when the hook denies it, and counts each repeat (`repeatedCalls`, `repeatedPrefixWrites`). A write counts as covered when the rule's full text reached the session before the call that ran. A call still denied after `--max-repeats` tries, 10 by default, never ran: it is counted in `neverRun` and `neverRunPrefixWrites`, and none of its writes is covered.
+- **Arms.** Before: delivery as `main` had it at `449d3d3c9`, just before #1234. After: `main` at `e314529a1`, with #1234. Both use the same rules: the 23 in force at store version 591, with the scopes derived on 2026-12-04, which version 588 gave the same counts. The craft rule (`rule_63422dba`) and the sidebar footer rule (`rule_53ad90c7`) cover `apps/ade/**` and the ADE specifications.
+- **Sessions.** These 13 Claude Code transcripts, by session ID:
+
+  ```text
+  017db2f1-ce35-41cd-90b6-96dcbc5c2dc1  38fc3e36-dc15-4a30-b685-8f9917f6f452
+  60e011ac-929e-418c-b521-3ddfbc003062  642b8496-8b17-411e-b700-3a77fcc9ef41
+  6f290423-5604-4d0f-a9b7-d15f246845b5  6f9723fa-8314-4345-9125-6603ed9cea54
+  73f4e330-5cbd-45bd-8704-460dabe1b613  7a92cf2c-83a6-4009-b32b-badb5b60c6c8
+  82b87885-c8fe-4eab-8074-2f831f52314d  87898e38-88b8-4515-9486-44cb5d5f42c1
+  b23e95d9-ce17-46ec-9afc-c8027052e0a4  b8b2ea37-c957-4ae0-8bcb-e307871f63e5
+  f2d185eb-5ef5-44d4-b94f-22a62d75d5a0
+  ```
+
+  They were chosen on 2026-12-06. The criterion was each transcript file under `~/.claude/projects/` modified on or after 2026-11-29 00:00 local time, of at least 10,000 bytes, with at least 5 `Edit`, `Write`, `MultiEdit`, or `NotebookEdit` calls outside sidechains whose `file_path` contains `/apps/ade/`. Two kinds were left out: the 44 copies of `f2d185eb` under `/private/tmp/noel-ab-repo` made for the [progress line language replay](progress-line-language-replay.md), and the Orca checkout's session `2c9f270b`, whose transcript is too large for the script to read whole. The criterion depends on when it is applied, because sessions keep changing their files, and it counts writes differently from the replay. So the list above, not the criterion, defines the set. The replay's own counts use the Claude adapter's reading (`claudeKnowledgeToolCalls`), shell writes included, relative to each call's working directory: 8,513 tool calls and 221 writes under `apps/ade/`.
+
+**Results.**
+
+| Arm    | ID lines, all rules | Craft rule: full / ID | Footer rule: full / ID | Craft rule held at ADE writes | Repeated calls (at ADE writes) | Never run |
+| ------ | ------------------: | --------------------: | ---------------------: | ----------------------------: | -----------------------------: | --------: |
+| Before |                 163 |               23 / 48 |                 24 / 1 |                     221 / 221 |                         10 (2) |         0 |
+| After  |                 163 |               23 / 48 |                 24 / 1 |                     221 / 221 |                         14 (4) |         0 |
+
+With `--max-repeats 1`, the after arm counts 14 calls that never ran, 2 of them ADE writes, and 219 covered writes: the count shows a call the replay gave up on.
+
+**Reading.**
+
+- In these sessions every write under `apps/ade/` came after a read there, and the read had brought the ADE rules. So both arms held them at every ADE write, and the change cost 4 repeated calls, 2 of them at ADE writes.
+- The change matters when a write comes first, as with a new file or a shell command that writes without reading. The delivery tests cover that case: five ADE rules of about 3,600 characters hold a write until all five arrived in full, and none is named by ID.
+- ID lines are unchanged, because they come at reads, and a read still names what does not fit and never holds anything. All 48 ID lines for the craft rule came at reads.
+
 ## Limits
 
 - The replay holds the 2026-12-04 rule set fixed. The recorded deliveries ran against the rule set of their day, which had more rules, so their counts are worse than the baseline here.
 - "Held" assumes that the model keeps a delivered rule until its context resets. Whether an agent follows the rule is measured by acknowledgements, not here.
 - Only Claude Code sessions replay. Codex has no knowledge reading of its transcript.
+- The 2026-12-06 replay's sessions differ from the 2026-12-04 ones, whose list was not kept, so the two sets of tables do not compare with each other.
 - The 1,500-character action budget is unchanged. These numbers are the measured hit rate the delivery page asks for before any budget change.
 
 ## Reproducing
@@ -83,3 +121,16 @@ node scripts/evaluation/run-knowledge-delivery-replay.mjs --derive --provider cl
 node scripts/evaluation/run-knowledge-delivery-replay.mjs --transcript <session.jsonl>... \
   --focus rule_63422dba20862ac6ceb883ae --path-prefix apps/ade/ [--scopes decisions.json] [--dist-root <checkout at the base>]
 ```
+
+The 2026-12-06 replay, with a checkout built at `449d3d3c9` for the before arm:
+
+```bash
+ids="017db2f1-ce35-41cd-90b6-96dcbc5c2dc1 38fc3e36-dc15-4a30-b685-8f9917f6f452 60e011ac-929e-418c-b521-3ddfbc003062 642b8496-8b17-411e-b700-3a77fcc9ef41 6f290423-5604-4d0f-a9b7-d15f246845b5 6f9723fa-8314-4345-9125-6603ed9cea54 73f4e330-5cbd-45bd-8704-460dabe1b613 7a92cf2c-83a6-4009-b32b-badb5b60c6c8 82b87885-c8fe-4eab-8074-2f831f52314d 87898e38-88b8-4515-9486-44cb5d5f42c1 b23e95d9-ce17-46ec-9afc-c8027052e0a4 b8b2ea37-c957-4ae0-8bcb-e307871f63e5 f2d185eb-5ef5-44d4-b94f-22a62d75d5a0"
+args=()
+for id in ${=ids}; do args+=(--transcript "$(find ~/.claude/projects -name "$id.jsonl" | head -1)"); done
+focus=(--focus rule_63422dba20862ac6ceb883ae --focus rule_53ad90c706c3bb565c226236 --path-prefix apps/ade/)
+node scripts/evaluation/run-knowledge-delivery-replay.mjs --dist-root <checkout at 449d3d3c9> "${args[@]}" "${focus[@]}"
+node scripts/evaluation/run-knowledge-delivery-replay.mjs "${args[@]}" "${focus[@]}"
+```
+
+The loop is written for zsh; in bash, use `for id in $ids`.

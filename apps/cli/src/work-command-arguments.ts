@@ -9,9 +9,9 @@ export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
-  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--root <path>] [--json]",
-  "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--root <path>] [--json]",
-  "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--root <path>] [--json]",
+  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
   "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
@@ -21,6 +21,7 @@ export const workUsage = [
   "    wait hands your work a wait that outlives your session: Lervo runs the program apart from it, such as a long",
   "    measurement or your own pull request's check watch, or waits for the time (a timestamp, or 90m or 2h). Your next",
   "    turn starts when it ends, within 24 hours; end your turn after it.",
+  "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson, replacing one you were shown; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
 export const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
@@ -85,6 +86,11 @@ function parseOptions(args: string[]) {
       run: { type: "boolean" },
       within: { type: "string" },
       until: { type: "string" },
+      learned: { type: "string" },
+      "learned-kind": { type: "string" },
+      "learned-path": { type: "string", multiple: true },
+      "learned-subject": { type: "string" },
+      "learned-new-subject": { type: "string" },
       root: { type: "string" },
       json: { type: "boolean" },
     },
@@ -95,12 +101,20 @@ type Option = Exclude<keyof WorkValues, "root" | "json">;
 
 export type WorkAction = "assign" | "done" | "ask" | "return" | "drop" | "wait";
 
+const LEARNED: readonly Option[] = [
+  "learned",
+  "learned-kind",
+  "learned-path",
+  "learned-subject",
+  "learned-new-subject",
+];
+
 const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   list: [],
   assign: ["to", "in", "title", "done-when", "parent", "after", "reviews"],
-  done: ["commit", "branch", "approve", "problem"],
-  ask: ["to", "title", "done-when"],
-  return: ["commit", "branch"],
+  done: ["commit", "branch", "approve", "problem", ...LEARNED],
+  ask: ["to", "title", "done-when", ...LEARNED],
+  return: ["commit", "branch", ...LEARNED],
   drop: ["aside"],
   wait: ["run", "within", "until"],
 };
@@ -121,6 +135,26 @@ export function checkWorkArguments(
   const allowed: readonly string[] = [...OPTIONS[action as WorkAction], "root", "json"];
   const other = Object.keys(values).find((name) => !allowed.includes(name));
   if (other !== undefined) throw new WorkUsageError(`${action} takes no --${other}.`);
+  checkLearned(action, values);
+}
+
+/**
+ * ADR-0726 decision 1: a result with a commit, and a fix sent back with one, say what was learned,
+ * or `--learned none`; the other --learned options go only with --learned.
+ */
+function checkLearned(action: string, values: WorkValues): void {
+  const verdict = values.approve === true || values.problem === true;
+  const due =
+    values.commit !== undefined && ((action === "done" && !verdict) || action === "return");
+  if (due && values.learned === undefined)
+    throw new WorkUsageError(
+      "Say what you learned or decided with --learned <text>, or --learned none.",
+    );
+  const extra = LEARNED.find((name) => name !== "learned" && values[name] !== undefined);
+  if (extra !== undefined && values.learned === undefined)
+    throw new WorkUsageError(`--${extra} goes with --learned.`);
+  if (values["learned-subject"] !== undefined && values["learned-new-subject"] !== undefined)
+    throw new WorkUsageError("Give one of --learned-subject and --learned-new-subject.");
 }
 
 export function lineOf(value: string | undefined, option: string): string {

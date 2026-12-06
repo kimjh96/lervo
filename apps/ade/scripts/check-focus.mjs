@@ -16,6 +16,13 @@ const SCROLLS_THROUGH_ITS_CONTROLS = new Set([
   "src/ui/PopoverMenu.module.css .rows",
 ]);
 
+/**
+ * The stylesheets of input cards, which draw the ring for their field only while the focus came
+ * from the keyboard (`data-keyboard-focus`), since a text field matches `:focus-visible` on every
+ * press of the pointer too (ADE patterns, "Focus is always visible"; owner, 2026-12-05).
+ */
+const INPUT_CARDS = new Set(["src/ui/InputCard.module.css"]);
+
 const SCROLLS = /(?:^|[;{\s])overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b/u;
 
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -85,6 +92,26 @@ export function overlayViolations(source, file) {
   return violations;
 }
 
+/**
+ * The violations of an input card's stylesheet: its ring for the field waits for focus that came
+ * from the keyboard, and it draws one at all.
+ */
+export function keyboardRingViolations(css, stylesheet) {
+  if (!INPUT_CARDS.has(stylesheet)) return [];
+  const rings = [...withoutComments(css).matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)].filter(
+    ([, selector, body]) =>
+      /:has\([^)]*:focus/u.test(selector) &&
+      /(?:^|[;\s])outline\s*:\s*(?![\s0]|none\b)/u.test(body),
+  );
+  if (rings.length === 0) return [`${stylesheet}: an input card draws no ring for its field`];
+  return rings
+    .filter(([, selector]) => !selector.includes("[data-keyboard-focus]"))
+    .map(
+      ([, selector]) =>
+        `${stylesheet}: ${selector.trim()} rings the field on a press of the pointer, not only from the keyboard`,
+    );
+}
+
 /** The classes a stylesheet lets scroll. */
 export function scrollingClasses(css) {
   const classes = new Set();
@@ -151,6 +178,7 @@ export async function checkFocus(root) {
         .map(([styles]) => ({ file, source, styles })),
     );
     violations.push(...scrollViolations(css, relative(root, path), users));
+    violations.push(...keyboardRingViolations(css, relative(root, path)));
   }
   return violations;
 }

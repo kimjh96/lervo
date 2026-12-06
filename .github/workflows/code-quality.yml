@@ -53,6 +53,9 @@ jobs:
       reuseTests: ${{ steps.reuse.outputs.reuseTests }}
       reuseDistribution: ${{ steps.reuse.outputs.reuseDistribution }}
       reuseLookup: ${{ steps.reuse.outputs.reuseLookup }}
+      # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
+      testSelection: ${{ steps.plan.outputs.testSelection }}
+      testUnits: ${{ steps.plan.outputs.testUnits }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -478,9 +481,10 @@ jobs:
 
   test:
     name: Tests (shard ${{ matrix.shard }}/4)
-    # Shards still wait for lint, which finishes before the build, so a lint failure spends no shard time.
-    needs: [plan, quality, release-artifacts]
-    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.quality.result == 'success' && needs.release-artifacts.result == 'success' }}
+    # Shards start once the build is shared, without waiting for lint, which takes longer than the
+    # build (ADR-0725); a lint failure still fails the run.
+    needs: [plan, release-artifacts]
+    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -492,6 +496,8 @@ jobs:
       # Observe-only test input ledger (ADR-0565). Set the repository variable to `off` to stop
       # recording without a commit; it never changes which tests run or the verdict.
       LERVO_CI_TEST_LEDGER: ${{ vars.LERVO_CI_TEST_LEDGER || 'on' }}
+      # The units a pull request affects (ADR-0725); empty runs the full suite.
+      LERVO_CI_TEST_UNITS: ${{ needs.plan.outputs.testSelection == 'affected' && needs.plan.outputs.testUnits || '' }}
     steps:
       - name: Reuse verified tests for identical content
         if: env.REUSED_RUN != ''
@@ -570,7 +576,8 @@ jobs:
     # cancels the whole run, which continue-on-error does not absorb and which blocks release
     # preparation, so the comparison has its own shorter deadline and ends as a failed step.
     needs: [plan, release-artifacts, test]
-    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.reuseTests == '' && needs.release-artifacts.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    # An affected selection's ledgers cover part of the suite, so only a full one is compared.
+    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.testSelection == 'full' && needs.plan.outputs.reuseTests == '' && needs.release-artifacts.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -734,7 +741,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish the tests receipt
-        if: needs.plan.outputs.reuseTests == '' && needs.test.result == 'success'
+        # Only a full selection proves every test file; reuse must never take an affected run.
+        if: needs.plan.outputs.reuseTests == '' && needs.plan.outputs.testSelection == 'full' && needs.test.result == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: lervo-ci-tests-${{ needs.plan.outputs.testDigest }}

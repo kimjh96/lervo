@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-30
+Amended by: [ADR-0725](../../operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (main's full suite covers pending intent)
 Supersedes: [ADR-0592](0592-leave-pull-requests-with-release-intent-to-the-preparation-run.md) (a pull request with pending intent ran only quality checks on its own events)
 
 ## Context

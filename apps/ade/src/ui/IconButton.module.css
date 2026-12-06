@@ -28,3 +28,21 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }
+
+/* The reply card's: a circle at the smaller control size. While it cannot act it takes the quiet
+   fill and the quiet icon, so the accent fills it only once it can send (composer mockup v4 B). */
+.button[data-round] {
+  width: var(--size-control-md);
+  height: var(--size-control-md);
+  border-radius: var(--radius-full);
+  transition:
+    color var(--motion-duration-color) var(--motion-easing-standard),
+    background-color var(--motion-duration-color) var(--motion-easing-standard);
+  will-change: auto;
+}
+
+.button[data-round]:disabled {
+  color: var(--color-text-tertiary);
+  background: var(--color-surface-hover-filled);
+  opacity: 1;
+}

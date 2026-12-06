@@ -35,6 +35,7 @@ import { runWorkCommand } from "../src/work-command.js";
 import type { StartRunner } from "../src/work-wait.js";
 import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-files.js";
 import { runHandedProgram, writeHandedRunEnd } from "../src/work-wait-runner.js";
+import { withLearned } from "./work-learned-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
 import { ownWork } from "../src/work-own-records.js";
 import {
@@ -49,16 +50,6 @@ import {
 
 useSessionFixture();
 
-/** When set, the reason the next agent memory is not kept; otherwise memory is written as usual. */
-const memoryMiss = vi.hoisted(() => ({ reason: null as string | null }));
-vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
-  const actual = await original<typeof import("@lervo/repository-knowledge-runtime")>();
-  return {
-    ...actual,
-    recordWorkMemory: async (...args: Parameters<typeof actual.recordWorkMemory>) =>
-      memoryMiss.reason ?? actual.recordWorkMemory(...args),
-  };
-});
 /** When set, runs once just before Git is next asked what merges land, as another command would. */
 const beforeLanded = vi.hoisted(() => ({ run: null as (() => Promise<void>) | null }));
 vi.mock("../src/work-landed.js", async (original) => {
@@ -104,7 +95,11 @@ async function setup() {
   };
   const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
     const session = io(root);
-    const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
+    const code = await runWorkCommand(
+      [...withLearned(args), "--json"],
+      session.value,
+      caller(agentId),
+    );
     const text = session.stdout.join("") + session.stderr.join("");
     const output = session.stdout.join("");
     return { code, text, ...(output === "" ? {} : (JSON.parse(output) as object)) };
@@ -485,16 +480,11 @@ describe("lervo work (ADR-0700)", () => {
       code: 0,
       record: { state: "done" },
     });
-    // ADR-0701: the worker's result is its memory; the reviewer's approval of it is none of its own.
+    // ADR-0726: the record already holds the result and its approval, so neither writes memory;
+    // a lesson comes only from what the agent says it learned (`--learned none` here).
     const memory = await openKnowledgeStoreStorage(at.root);
     try {
-      expect((await readAgentMemory(memory, at.juno)).entries.map(({ entry }) => entry)).toEqual([
-        expect.objectContaining({
-          kind: "result",
-          subject: `plan/${own.record!.itemId.slice(4)}`,
-          source: expect.objectContaining({ evidence: [{ kind: "commit", sha: made }] }),
-        }),
-      ]);
+      expect((await readAgentMemory(memory, at.juno)).entries).toEqual([]);
       expect((await readAgentMemory(memory, at.orin)).entries).toEqual([]);
     } finally {
       await memory.close();
@@ -1123,7 +1113,11 @@ describe("lervo work (ADR-0700)", () => {
     /** Runs one command and reads stdout as exactly one JSON value, with nothing on stderr. */
     const refused = async (agentId: string, ...args: string[]) => {
       const session = io(at.root);
-      const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
+      const code = await runWorkCommand(
+        [...withLearned(args), "--json"],
+        session.value,
+        caller(agentId),
+      );
       expect(session.stderr.join("")).toBe("");
       return { code, ...(JSON.parse(session.stdout.join("")) as object) };
     };
@@ -1222,32 +1216,32 @@ describe("lervo work (ADR-0700)", () => {
   });
 
   it.each([true, false])(
-    "says that no memory was kept, in the answer with --json (%s) and on stderr as text (pli_b8a1cd3b)",
+    "says what happened to the lesson, as a warning with --json (%s) and on stdout as text (ADR-0726)",
     async (json) => {
       const at = await setup();
       const record = await given(at);
       const made = await at.committed("one");
-      memoryMiss.reason = "agent_memory_evidence_missing";
       const session = io(at.root);
       const code = await runWorkCommand(
-        ["done", "--commit", made, ...(json ? ["--json"] : [])],
+        ["done", "--commit", made, "--learned", "Fixed it.", ...(json ? ["--json"] : [])],
         session.value,
         caller(at.orin),
-      ).finally(() => (memoryMiss.reason = null));
+      );
       const stdout = session.stdout.join("");
       const stderr = session.stderr.join("");
+      // The change is made whatever happens to the lesson.
       expect(code, stdout + stderr).toBe(0);
+      const said =
+        "What you learned was not kept: it is under 40 characters, too short to say what was learned.";
       if (json) {
         expect(stderr).toBe("");
         expect(JSON.parse(stdout)).toMatchObject({
           record: { itemId: record.itemId },
-          memory: { kept: false, reason: "agent_memory_evidence_missing" },
+          warnings: [said],
         });
       } else {
-        expect(stderr).toBe(
-          "Lervo kept no agent memory of this change (agent_memory_evidence_missing).\n",
-        );
         expect(stdout).toContain(`Recorded the result of ${record.itemId}`);
+        expect(stdout).toContain(said);
       }
     },
   );
