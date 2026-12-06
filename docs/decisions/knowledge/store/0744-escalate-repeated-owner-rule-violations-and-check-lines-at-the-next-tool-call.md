@@ -9,19 +9,19 @@ Related: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md), [owner 
 
 CLI 0.90.0 shipped the turn judge of ADR-0738 (#1299). At each turn's first `Stop`, a judgment and an independent check decide each owner rule as `kept`, `violated`, or `not_judgeable` from the turn's own words. A confirmed violation holds the turn once.
 
-The figures come from copies of the host-private judgment record and the room agents' transcripts for 13:43 to 14:55 UTC on 2026-12-06. The [enforcement baseline](../../../evidence/quality/owner-rule-enforcement-baseline.md) has the tables. [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) places a check for every rule. This ADR covers what happens when a check finds a breach again, when a turn never reaches its check, and when a hold's correction goes unrecorded.
+The figures come from copies of the host-private judgment record and the project's Claude transcripts for 13:43 to 14:55 UTC on 2026-12-06. The [enforcement baseline](../../../evidence/quality/owner-rule-enforcement-baseline.md) has the tables. [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) places a check for every rule. This ADR covers what happens when a check finds a breach again, when a turn never reaches its check, and when a hold's correction goes unrecorded.
 
 ### Held turns repeat
 
 From 13:42 to 14:42, 13 confirmed violations named three rules: `c57d` (language) 11 times, `f6e5` (reconcile open work) once, and `5a63` (hand-overs) once. A hold sends a violation back, but nothing follows a second or a third. Eren's turns were held for `c57d` at 14:08, 14:14, 14:22, and 14:25. Juno's last three language violations each came after an earlier one had been sent back.
 
-Only the language rule has enough violations to measure, so the rates below are for it. They show what a hold changes. The confirmed lines were short progress lines written right after an English tool answer, such as a command's output or Lervo's own rule text. From the room agents' transcripts:
+Only the language rule has enough violations to measure, so the rates below are for it. They show what a hold changes. The confirmed lines were short progress lines written right after an English tool answer, such as a command's output or Lervo's own rule text. From every transcript of the project's conversations:
 
-- Before the judge shipped (08:58 to 13:43), 208 of 765 lines were English (27.2%). After it, from 13:43 to 14:42, 20 of 343 (5.8%).
-- After it, 20 of 315 lines right after a tool answer were English (6.3%); 0 of 17 lines right after a user message.
-- 4 of 66 lines 2 to 15 lines after a hold were English (6.1%), against 15 of 259 with no recent hold (5.8%).
-- 10 of 184 lines within 10 lines of a compaction were English (5.4%), against 10 of 159 later lines (6.3%).
-- 19 of 268 lines after a Bash answer with Lervo's English context were English (7.1%), against 1 of 39 without it (2.6%).
+- Before the judge shipped (08:58 to 13:43), 364 of 1443 lines were English (25.2%). After it, from 13:43 to 14:42, 30 of 392 (7.7%).
+- After it, 30 of 363 lines right after a tool answer were English (8.3%); 0 of 17 lines right after a user message.
+- 5 of 69 lines 2 to 15 lines after a hold were English (7.2%), against 24 of 302 with no recent hold (7.9%).
+- 17 of 220 lines within 10 lines of a compaction were English (7.7%), against 13 of 172 later lines (7.6%).
+- 29 of 313 lines after a Bash answer with Lervo's English context were English (9.3%), against 1 of 39 without it (2.6%).
 
 The cause, from these transcripts: a hold puts right the line it quotes but does not change the rate of the lines after it, and nothing acts on a second or third breach of the same rule by the same agent. No line is checked before its turn ends. Compaction does not explain it.
 
@@ -87,7 +87,7 @@ The first `Stop` that holds marks its own turn's entry as `held` whenever it hol
 
 ## Rejected alternatives
 
-- **Treat repeats as a language problem and write Lervo's own context in the conversation language.** Two of 13 violations named other rules, and the rates above do not show that Lervo's English text causes the lines: 7.1% after it against 2.6% without it, on 39 lines. It stays open as follow-up, but it is not the cause.
+- **Treat repeats as a language problem and write Lervo's own context in the conversation language.** Two of 13 violations named other rules, and the rates above do not show that Lervo's English text causes the lines: 9.3% after it against 2.6% without it, where the 2.6% is one line in 39. It stays open as follow-up, but it is not the cause.
 - **Count English characters in each line.** ADR-0738 rules out keyword and character-count matching of model output.
 - **Wait for the line check inside `PreToolUse`.** One judgment takes 4 to 6 seconds; the hook has 3.
 - **Hold every ADE message until it is checked.** At about 340 lines an hour, every agent's every line would draw 4 to 6 seconds late, and outside the ADE no such point exists. The hold is spent only on agents who repeated a rule.

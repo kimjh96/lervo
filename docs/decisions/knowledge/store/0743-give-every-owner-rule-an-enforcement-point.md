@@ -9,7 +9,7 @@ Related: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines
 
 CLI 0.90.0 shipped the turn judge of ADR-0738 (#1299). At each turn's first `Stop`, a judgment and an independent check decide each owner rule as `kept`, `violated`, or `not_judgeable` from the turn's own words. A confirmed violation holds the turn once.
 
-The figures come from a copy of the host-private judgment record and the room agents' transcripts for 13:43 to 14:31 UTC on 2026-12-06: 64 turns, 62 judged and 2 `unchecked`. The [enforcement baseline](../../../evidence/quality/owner-rule-enforcement-baseline.md) has the tables.
+The figures come from a copy of the host-private judgment record and the project's Claude transcripts for 13:43 to 14:31 UTC on 2026-12-06: 64 turns, 62 judged and 2 `unchecked`. The [enforcement baseline](../../../evidence/quality/owner-rule-enforcement-baseline.md) has the tables.
 
 ### Most rules are not judged by most turns
 
