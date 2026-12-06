@@ -10,7 +10,9 @@
   flex-direction: column;
   box-sizing: border-box;
   min-width: var(--layout-menu-width);
-  padding: var(--space-4);
+  /* Its sides only: above and below, the rows hold the room inside their scrolling region, so they
+     scroll to the menu's edge (ADE craft rules, 29). */
+  padding-inline: var(--space-4);
   border: 1px solid var(--color-border-window);
   border-radius: var(--radius-md);
   background: var(--color-surface-floating);
@@ -36,12 +38,16 @@
 
 /* The rows scroll inside the menu, which the window caps, and the edge that hides rows fades them
    over the scroll edges' one length, as the sidebar's list does; an edge with nothing beyond it
-   stays sharp (`useScrollEdges`). The menu's border and shadow never fade. */
+   stays sharp (`useScrollEdges`). The menu's border and shadow never fade. The room before the
+   first row and after the last is inside the scrolling region, so a scrolled row reaches the
+   menu's edge, clipped by its corner, where the fade starts, and no empty band shows above it
+   (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 7). */
 .rows {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-height: 0;
+  padding-block: var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
