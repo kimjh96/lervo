@@ -38,7 +38,7 @@ Scope derivation chooses one of two reaches for each rule. The `repository` reac
 
 **An unsure derivation** keeps the scope the rule's text names, as now. When the text names no scope, the rule applies to every action.
 
-**What `every_reply` changes.** Every rule with no narrower scope is in the session block, whether it was placed in `every_reply` or is still unsure. Only rules placed in `every_reply` also ride at the end of each prompt answer ([ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)). The independent check therefore decides which rules ride with every prompt. A proposal of `every_reply` needs the check's agreement. A rule whose check disagreed (`check_disagreed`) stays in the session block and in ADR-0719's delivery, and does not ride with prompts.
+**What `every_reply` changes.** Every rule with no narrower scope is in the session block, whether it was placed in `every_reply` or is still unsure. Only rules placed in `every_reply` also ride at the end of each prompt and tool answer ([ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)). The independent check therefore decides which rules end every prompt and tool answer. A proposal of `every_reply` needs the check's agreement. A rule whose check disagreed (`check_disagreed`) stays in the session block and in ADR-0719's delivery, and does not ride with those answers.
 
 ### The conversation language is checked, not derived
 
@@ -52,11 +52,6 @@ Lervo reads the conversation language only from `conversation.language` in `.ler
 
 - **One rule.** A narrowed rule is never named in place of its text because of space. When the rules an action selects do not fit the 1,500 characters of an action answer, the answer carries as many as fit, at least one whole rule, and the action is denied.
 - **Denied again while rules remain.** Each retry is denied with the next rules for as long as any selected rule is undelivered, and the action runs only once the session holds them all. Today a session is denied at most once per scope, and later calls carry the rules in their context ([delivery, "Before an action"](../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)). Under that rule a second retry would run with a third rule still undelivered. Every denial delivers at least one more whole rule, so the retries end.
-- **Two rules.** Two confirmed rules that fix different languages produce the same item, naming both.
-
-### Rules at their actions arrive whole
-
-- **One rule.** A narrowed rule is never named in place of its text because of space. When the rules an action selects do not fit the 1,500 characters of an action answer, the answer carries as many as fit, at least one whole rule. The action is denied once with those rules, and the retried action carries the next ones. The action runs once the session holds them all, as ADR-0719's catch-up already works.
 - **Two rules.** `rule_5a3a21b0d1523f57de058652` is delivered as 1,070 characters and `rule_3b62d85bafe2540aa3698853` as 357, so a `review` action that selects both fits one answer with 73 characters to spare. A third rule would not fit. It would then come in full with the retried action, never as an ID.
 
 ### Dormancy covers only scopes the owner stated
@@ -71,7 +66,7 @@ A rule goes dormant after 60 days with no matching action only when the owner's 
 ## Consequences
 
 - **Rescoped rules.** Rules about pull requests, reviews, releases, and handing work over arrive whole before those actions, not at every session start.
-- **Derivation.** Re-deriving the old decisions costs one provider call per full cycle, and a rule that needs a check takes two cycles, so about 36 cycles for 18 rules. Until a rule is placed, it rides in the block and in ADR-0719's delivery, but not with every prompt.
+- **Derivation.** Re-deriving the old decisions costs one provider call per full cycle, and a rule that needs a check takes two cycles, so about 36 cycles for 18 rules. Until a rule is placed, it rides in the block and in ADR-0719's delivery, but not at the end of each prompt and tool answer.
 
 ## Verification
 

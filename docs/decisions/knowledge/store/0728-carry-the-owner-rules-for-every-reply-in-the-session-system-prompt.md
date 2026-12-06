@@ -58,14 +58,15 @@ The first line names only the rule-set digest and the instructions' digest. The 
 - **Every launch.** A start, a reopen, and a room participant's launch each build the block again from the set and the agent's current instructions.
 - **Codex.** Codex keeps `systemPromptFile: false` until a real Codex session shows that `developer_instructions` reaches the model. This follow-up is a step of pli_e717ff27, held by Noel.
 
-### Every-reply rules end each prompt answer and each tool answer
+### Every-reply rules end each prompt and tool answer
 
 - **Where progress lines are written.** In Eren's whole session `f2d185eb`, 789 of 937 progress lines came straight after a tool result, and so did 511 of its 584 English ones (Bora, review of #1227). Only the first line of a turn follows the prompt.
 - **What.** Two answers end with the full text of each rule placed in `every_reply`, after all other Lervo context:
   - the prompt hook's answer;
-  - the pre-tool hook's answer to every tool call. Claude Code shows that answer's added context with the tool's result, so the rules sit just before the next progress line.
+  - the pre-tool hook's answer to a tool call. Claude Code shows that answer's added context with the tool's result, so the rules sit just before the next progress line.
 - **Size.** On 2026-12-06 the rules would be the language rule alone, 157 characters a prompt or tool call.
-- **When.** Every prompt and tool call in every session: hosted or started in a terminal, Claude or Codex, and whether or not the session block reached it. A provider that does not show a pre-tool answer to the model gets the prompt ending only.
+- **Which tools.** Lervo's pre-tool handler runs only for `Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit`, and its answer ends with the rules. A second Lervo `PreToolUse` group covers `Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*` and prints only the rules, with no delivery selection or claim. Project settings and a hosted launch's settings both get it, merged as the part handlers of ADR-0719 are. A tool in neither list gets no ending, and the scan counts lines after it apart.
+- **When.** Every prompt and every covered tool call in every session: hosted or started in a terminal, Claude or Codex, and whether or not the session block reached it.
 - **Unchanged when the hook fails.** An answer whose hook failed or was not served carries no owner rule, as ADR-0719 says, and says so.
 - **What the replay tested.** Condition C's prompt answer held the language rule alone. The decision puts the rules after Lervo's English context instead, and after tool results too. The replay tested neither. The scan after release is that test, run on the shipped placement (Verification).
 
@@ -96,7 +97,7 @@ The first line names only the rule-set digest and the instructions' digest. The 
 
 ## Consequences
 
-- **Every prompt and tool call.** Each prompt and tool answer in every session ends with the every-reply rules, today the language rule. The replay suggests this placement turns progress lines Korean.
+- **Every prompt and covered tool call.** Each prompt and covered tool answer in every session ends with the every-reply rules, today the language rule. The replay suggests this placement turns progress lines Korean.
 - **Hosted sessions.** A hosted Claude session holds every rule with no narrower scope, and its owner instructions, in its system prompt from its first request, after each compaction, and after each reopen.
 - **Cache.** A reopen renders the system prompt fresh. When the rendering matches the last one and the provider's cache is still alive, the reopen reads the cache. A `haiku` session resumed within the cache's lifetime with the same block read 24,242 tokens and wrote 431 with the snapshot `off`, and wrote 494 with it `on`. A reopen after the cache expired, or with a changed block, writes the whole conversation again. That was 669,114 to 745,441 tokens for the replayed session. Whether Claude Code's dynamic sections change the rendering between reopens was not measured. If they do, the next step is `--exclude-dynamic-system-prompt-sections`, which moves them into the first user message.
 - **ADR-0719's follow-up** for hosted sessions without part handlers is replaced: their start carries the block instead.
@@ -110,7 +111,7 @@ The first line names only the rule-set digest and the instructions' digest. The 
 - **Hooks.**
   - `apps/cli` hook tests: with evidence and a matching launch ID, part handlers print none of its rules. Without the launch ID in the environment, they deliver as ADR-0719 says. A changed rule is delivered in full.
   - A superseded rule is told as no longer applying, with its successor.
-  - The prompt answer and every pre-tool answer end with every `every_reply` rule in full, in a session with or without a block.
+  - The prompt answer and the pre-tool answer for a file tool, `Bash`, `WebFetch`, and an `mcp__` tool each end with every `every_reply` rule in full, in a session with or without a block. The second group's answer carries nothing else.
 - **Attention items.**
   - `session_block_large` and `every_reply_rules_large` appear above their thresholds and clear at or under them.
   - With the policy's `conversation.language` set and no rule placed in `every_reply` that fixes it, `conversation_language_mismatch` appears (ADR-0729).
