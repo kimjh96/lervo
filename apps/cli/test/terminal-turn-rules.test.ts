@@ -1,7 +1,7 @@
 import { readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { KnowledgeRuleProfile } from "@lervo/repository-knowledge";
+import { sha256, type KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
@@ -9,6 +9,7 @@ import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  knowledgeSessionKey,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
@@ -26,6 +27,8 @@ import {
   countUncheckedWrites,
   endTurnRuleChecksAtStop,
   listEndedTurns,
+  MAXIMUM_ENDED_TURNS,
+  MAXIMUM_RUNNING_TURNS,
 } from "../src/terminal-turn-rules-record.js";
 import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
@@ -296,6 +299,28 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
       expect.objectContaining({ uncheckedWrites: 1, writtenPaths: 0, heldRuleIds: [] }),
     ]);
   });
+
+  it("ends the turns of sessions that never come back, so turn files stay bounded and recorded", async () => {
+    const root = await repository(23);
+    // 260 sessions each write once and never send a Stop or another prompt.
+    for (let index = 0; index < 260; index++)
+      await appendTurnWriteLine(root, "claude", `gone-${index}`, {
+        ...line([rule("a")], {}),
+        sessionDigest: sha256(`gone-${index}`),
+      });
+    const files = await turnFiles(root);
+    const running = files.filter((name) => name.startsWith("running-"));
+    const ended = files.filter((name) => name.startsWith("ended-"));
+    expect(running).toHaveLength(MAXIMUM_RUNNING_TURNS);
+    expect(ended).toHaveLength(MAXIMUM_ENDED_TURNS);
+    expect(ended.every((name) => name.endsWith("-abandoned.jsonl"))).toBe(true);
+    // The newest session's turn keeps running.
+    expect(running).toContain(`running-${knowledgeSessionKey("claude", "gone-259")}.jsonl`);
+    await observeTerminalKnowledgeDeliveries(root, now);
+    const recorded = await storeEvents(root, "knowledge.turn.rules_checked");
+    expect(recorded).toHaveLength(MAXIMUM_ENDED_TURNS);
+    expect(recorded.every((event) => event.endedBy === "abandoned")).toBe(true);
+  }, 60_000);
 
   it("removes ended turns unrecorded while the writer is below 23", async () => {
     const root = await repository(22);

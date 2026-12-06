@@ -7,7 +7,7 @@
 // other.
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -37,11 +37,18 @@ import {
 } from "./terminal-turn-rules.js";
 
 /** A running turn file stops growing here; later writes of that turn count nothing. */
-export const MAXIMUM_TURN_FILE_BYTES = 4 * 1024 * 1024;
+export const MAXIMUM_TURN_FILE_BYTES = 1024 * 1024;
+/**
+ * Running turns kept at once. A session that never sends another `Stop` or prompt, such as one
+ * closed in the middle of a turn, would keep its file forever; past this bound the least recently
+ * written are ended as `abandoned`, so they are recorded and the files stay bounded.
+ */
+export const MAXIMUM_RUNNING_TURNS = 64;
 /** Ended turns that wait for the observer; older ones are removed unrecorded. */
 export const MAXIMUM_ENDED_TURNS = 64;
 
-const ENDED = /^ended-\d{15}-[a-f0-9]{32}-[a-f0-9]{8}-(stop|next_prompt)\.jsonl$/u;
+const RUNNING = /^running-([a-f0-9]{32})\.jsonl$/u;
+const ENDED = /^ended-\d{15}-[a-f0-9]{32}-[a-f0-9]{8}-(stop|next_prompt|abandoned)\.jsonl$/u;
 
 async function turnDirectory(root: string, create: boolean): Promise<string | null> {
   const parent = await knowledgeDeliveryStateDirectory(root, create);
@@ -69,7 +76,9 @@ export async function appendTurnWriteLine(
 ): Promise<void> {
   if (line === null) return;
   const directory = (await turnDirectory(root, true))!;
-  const path = resolve(directory, runningName(knowledgeSessionKey(provider, providerSessionId)));
+  const name = runningName(knowledgeSessionKey(provider, providerSessionId));
+  const path = resolve(directory, name);
+  const starts = (await lstat(path).catch(() => null)) === null;
   const handle = await open(
     path,
     constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
@@ -82,6 +91,50 @@ export async function appendTurnWriteLine(
   } finally {
     await handle.close();
   }
+  if (starts) await abandonIdleTurns(directory, name, new Date(line.at));
+}
+
+/** Ends the least recently written running turns beyond `MAXIMUM_RUNNING_TURNS`, except `keep`. */
+async function abandonIdleTurns(directory: string, keep: string, now: Date): Promise<void> {
+  const running = (await readdir(directory)).filter((name) => RUNNING.test(name));
+  if (running.length <= MAXIMUM_RUNNING_TURNS) return;
+  const dated = await Promise.all(
+    running
+      .filter((name) => name !== keep)
+      .map(async (name) => ({
+        name,
+        modifiedAt: (await lstat(resolve(directory, name)).catch(() => null))?.mtimeMs ?? 0,
+      })),
+  );
+  dated.sort((left, right) => left.modifiedAt - right.modifiedAt);
+  for (const { name } of dated.slice(0, running.length - MAXIMUM_RUNNING_TURNS))
+    await endRunningFile(directory, RUNNING.exec(name)![1]!, "abandoned", now);
+}
+
+/** Renames one running turn file to an ended one; false when it was already gone. */
+async function endRunningFile(
+  directory: string,
+  key: string,
+  endedBy: KnowledgeTurnRulesChecked["endedBy"],
+  now: Date,
+): Promise<boolean> {
+  const nonce = Math.floor(Math.random() * 0x1_0000_0000)
+    .toString(16)
+    .padStart(8, "0");
+  const time = String(now.getTime()).padStart(15, "0");
+  try {
+    await rename(
+      resolve(directory, runningName(key)),
+      resolve(directory, `ended-${time}-${key}-${nonce}-${endedBy}.jsonl`),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+  const waiting = (await readdir(directory)).filter((name) => ENDED.test(name)).sort();
+  for (const name of waiting.slice(0, Math.max(0, waiting.length - MAXIMUM_ENDED_TURNS)))
+    await rm(resolve(directory, name), { force: true });
+  return true;
 }
 
 /**
@@ -98,20 +151,7 @@ export async function endTurnRuleChecks(input: {
   const directory = await turnDirectory(input.evidenceRoot, false);
   if (directory === null) return;
   const key = knowledgeSessionKey(input.provider, input.providerSessionId);
-  const nonce = Math.floor(Math.random() * 0x1_0000_0000)
-    .toString(16)
-    .padStart(8, "0");
-  const time = String(input.now.getTime()).padStart(15, "0");
-  const ended = `ended-${time}-${key}-${nonce}-${input.endedBy}.jsonl`;
-  try {
-    await rename(resolve(directory, runningName(key)), resolve(directory, ended));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
-  const waiting = (await readdir(directory)).filter((name) => ENDED.test(name)).sort();
-  for (const name of waiting.slice(0, Math.max(0, waiting.length - MAXIMUM_ENDED_TURNS)))
-    await rm(resolve(directory, name), { force: true });
+  await endRunningFile(directory, key, input.endedBy, input.now);
 }
 
 /**
@@ -222,7 +262,7 @@ export async function recordEndedTurnRuleChecks(
   const writable = turnRulesCheckedWritable(storage);
   let recorded = 0;
   for (const path of await listEndedTurns(evidenceRoot)) {
-    const endedBy = path.endsWith("-stop.jsonl") ? "stop" : "next_prompt";
+    const endedBy = ENDED.exec(basename(path))![1] as KnowledgeTurnRulesChecked["endedBy"];
     const record = writable ? endedTurnRecord(await endedTurnLines(path), endedBy) : null;
     if (record !== null) {
       recordKnowledgeTurnRulesChecked(storage, record, now);

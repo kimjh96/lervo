@@ -23,8 +23,11 @@ export const knowledgeTurnRulesCheckedEventPayloadSchema = {
     adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
     /** sha256 of the provider session ID and the time the turn's first write was checked. */
     turnDigest: sha256Schema,
-    /** `stop` for a Stop hook; `next_prompt` for a turn whose Stop never ran. */
-    endedBy: { enum: ["stop", "next_prompt"] },
+    /**
+     * `stop` for a Stop hook; `next_prompt` for a turn whose Stop never ran; `abandoned` for one
+     * whose session sent neither, ended when newer turns needed the room.
+     */
+    endedBy: { enum: ["stop", "next_prompt", "abandoned"] },
     /** The store version at the turn's last checked write. */
     version: { type: "integer", minimum: 0 },
     /** Distinct paths the turn's checked writes wrote; the paths stay on the host. */

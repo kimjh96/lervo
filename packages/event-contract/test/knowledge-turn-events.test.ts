@@ -61,6 +61,8 @@ describe("a turn's rule check (schema 23, pli_c15a8772)", () => {
       validateSchema("knowledgeTurnRulesCheckedEventPayload", payload as never).valid;
     expect(valid(checked)).toBe(true);
     expect(valid({ ...checked, agentId: null, endedBy: "next_prompt" })).toBe(true);
+    expect(valid({ ...checked, endedBy: "abandoned" })).toBe(true);
+    expect(valid({ ...checked, endedBy: "closed" })).toBe(false);
     for (const field of Object.keys(checked))
       expect(valid({ ...checked, [field]: undefined }), field).toBe(false);
     expect(valid({ ...checked, paths: ["apps/cli/src/index.ts"] })).toBe(false);

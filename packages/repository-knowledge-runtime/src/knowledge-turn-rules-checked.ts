@@ -19,7 +19,7 @@ export interface KnowledgeTurnRulesChecked {
   agentId: string | null;
   adapter: string;
   turnDigest: string;
-  endedBy: "stop" | "next_prompt";
+  endedBy: "stop" | "next_prompt" | "abandoned";
   version: number;
   writtenPaths: number;
   uncheckedWrites: number;
