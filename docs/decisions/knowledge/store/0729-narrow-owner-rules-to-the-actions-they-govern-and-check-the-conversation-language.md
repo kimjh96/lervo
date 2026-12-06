@@ -1,4 +1,4 @@
-# ADR-0729: Narrow owner rules to the actions they govern and record the conversation language
+# ADR-0729: Narrow owner rules to the actions they govern and check the conversation language
 
 Status: `proposed`
 Decision date: 2026-12-06
@@ -13,7 +13,7 @@ Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-sy
 - **A derived decision is never revisited.** A rule derived as repository-wide is not derived again until its text changes, so a better instruction alone would change nothing.
 - **Narrowed rules can arrive as IDs.** An action answer holds 1,500 characters. A rule that does not fit is named by ID, once, and never sent in full (Bora, review of #1227).
 - **Narrowed rules can go dormant.** A rule with a narrower scope goes dormant after 60 days with no matching action, and a dormant rule is delivered as its title. A rule narrowed to a rare action, such as a release, would go dormant (Bora).
-- **Readers need the conversation language.** Juno's restore block (ADR-0726, pull request #1218) writes its own fixed sentences in the conversation's language. Without a recorded value it would judge the language from the transcript, and an English-only Lervo notice as the last message would read as English.
+- **The conversation language has one place.** The repository policy `.lervo/knowledge/policy.yaml` sets `conversation.language` (pull request #1218, ADR-0726), next to `publication.language`. Lervo reads it for the words it puts in front of an agent. A person writes it from the owner's language rule, so it can fall behind when the owner changes that rule.
 
 ## Decision
 
@@ -38,15 +38,13 @@ Scope derivation chooses one of two reaches for each rule. The `repository` reac
 
 **What `every_reply` changes.** Every rule with no narrower scope is in the session block, whether it was placed in `every_reply` or is still unsure. Only rules placed in `every_reply` also ride at the end of each prompt answer ([ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)). The independent check therefore decides which rules ride with every prompt. A proposal of `every_reply` needs the check's agreement. A rule whose check disagreed (`check_disagreed`) stays in the session block and in ADR-0719's delivery, and does not ride with prompts.
 
-### The conversation language
+### The conversation language is checked, not derived
 
-The derivation also records the conversation language, as Juno's restore block (ADR-0726, pull request #1218) and Lervo's own fixed sentences need it.
+Lervo reads the conversation language only from `conversation.language` in `.lervo/knowledge/policy.yaml`. Derivation records no second value. Two values could disagree, and a reader would have to choose between them.
 
-- **Name.** `conversationLanguage`: a BCP 47 primary language tag such as `ko`, or `null`.
-- **Who decides.** The derivation session proposes it with the rule's reach, when it judges that the rule fixes the language of the conversation. It quotes the rule's words as ground, and the quote must appear in the rule's text.
-- **Independent check.** The check session confirms it like the reach. A disagreement leaves `null` for that rule.
-- **Where it is read.** The repository rule set file of ADR-0719 records `conversationLanguage` and the rule ID it came from. The loader in `apps/cli/src/terminal-repository-rule-set.ts` returns both with the set.
-- **When there is none.** With no such rule, or when two `every_reply` rules name different languages, the value is `null`. A reader with `null` keeps its present behavior and never guesses the language from text. Two different languages also add the `conversation_language_conflict` attention item (`observed`, non-blocking, `actionOwner: agent`, `requiresUserAction: false`), which names both rules.
+- **The check.** When derivation places a rule in `every_reply`, the same proposal states whether the rule fixes the conversation's language, and which one, as a BCP 47 primary tag with a quote from the rule. The independent check confirms it with the reach. A disagreement leaves the language unjudged for that rule.
+- **A mismatch.** When a confirmed language differs from the policy's, or the policy names none while a rule fixes one, the attention report shows one `conversation_language_mismatch` item (`observed`, non-blocking, `actionOwner: agent`, `requiresUserAction: false`). It names the rule, its language, and the policy's value. An agent then updates the policy in a reviewed change. Lervo never writes the policy itself, and readers keep using the policy's value until it changes.
+- **Two rules.** Two confirmed rules that fix different languages produce the same item, naming both.
 
 ### Rules at their actions arrive whole
 
@@ -73,7 +71,7 @@ A rule goes dormant after 60 days with no matching action only when the owner's 
   - `packages/adapter-contract/test/shell-actions.test.ts`: each command listed for the new actions is found. `gh pr edit --add-label release` is `release` as well as `pull_request`. Look-alikes are not found: `gh pr view`, `lervo work done` without a verdict, `git tag -l`, `pnpm release:attestation:prepare`, `pnpm release:completion:check`.
   - `packages/repository-knowledge` delivery tests: three rules narrowed to `review` whose texts together exceed 1,500 characters reach `lervo work done --approve` in full over the denied and retried calls, and none is ever named in place of its text.
 - **Derivation.**
-  - `packages/repository-knowledge` derivation tests: `every_reply` and `conversationLanguage` need an agreeing check.
+  - `packages/repository-knowledge` derivation tests: `every_reply` and the language a rule fixes need an agreeing check.
   - A decision without `reachScheme: 2` and with no narrower scope is due at once, a narrower one is not, and a held scheme-1 proposal is dropped.
   - A rule narrowed by derivation is never made dormant, and one whose text states its scope is.
-  - `conversation_language_conflict` appears when two rules name different languages, and `conversationLanguage` is then `null`.
+  - `conversation_language_mismatch` appears when a confirmed rule's language differs from `conversation.language`, when the policy names none, or when two rules differ. It clears when they agree, and nothing but the policy is ever read as the language.

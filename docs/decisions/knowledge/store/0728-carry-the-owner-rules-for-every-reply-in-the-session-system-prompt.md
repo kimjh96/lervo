@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-06
 Amends: [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (hosted sessions, and the prompt answer)
-Related: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-record-the-conversation-language.md) (which rules are for every reply), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md), [progress line language replay](../../../evidence/quality/progress-line-language-replay.md)
+Related: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (which rules are for every reply), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md), [progress line language replay](../../../evidence/quality/progress-line-language-replay.md)
 
 ## Context
 
@@ -11,7 +11,7 @@ The owner's language rule is `rule_c57d6e8be3fe72776cb83c26`: "All language in t
 
 pli_8054b728 explained it this way: progress lines follow English tool output, and the rule reaches a session once, as hook output, at its start or when the rules change. Two more facts bear on that explanation.
 
-- **Almost every rule applies to every action.** On 2026-12-06, 18 of the 23 rules in force had no narrower scope, 8,870 characters in all. [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-record-the-conversation-language.md) narrows them, and places the few that govern every reply in `every_reply`.
+- **Almost every rule applies to every action.** On 2026-12-06, 18 of the 23 rules in force had no narrower scope, 8,870 characters in all. [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) narrows them, and places the few that govern every reply in `every_reply`.
 - **Placement near the reply decides; the system prompt alone does not.** This was tested by replaying the moment the failure was recorded (below).
 
 ### What the runs showed
@@ -39,7 +39,7 @@ The replay shows that the system prompt keeps these rules in every request, thro
 
 ## Decision
 
-A rule placed in `every_reply` is one that derivation and its independent check judged to govern every reply ([ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-record-the-conversation-language.md)). A rule with no narrower scope is either placed there or still unplaced.
+A rule placed in `every_reply` is one that derivation and its independent check judged to govern every reply ([ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md)). A rule with no narrower scope is either placed there or still unplaced.
 
 ### The session block
 
