@@ -33,6 +33,7 @@ import { runAgentCommand } from "../src/agent-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
 import { branchRefs, callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { checkLearnedFirst } from "../src/work-learned-command.js";
 import type { StartRunner } from "../src/work-wait.js";
 import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-files.js";
 import { runHandedProgram, writeHandedRunEnd } from "../src/work-wait-runner.js";
@@ -66,6 +67,12 @@ vi.mock("../src/work-landed.js", async (original) => {
       return actual.landedBy(...args);
     },
   };
+});
+
+// The check a lesson gets before the change, wrapped so a test can write between it and the write.
+vi.mock("../src/work-learned-command.js", async (original) => {
+  const actual = await original<typeof import("../src/work-learned-command.js")>();
+  return { ...actual, checkLearnedFirst: vi.fn(actual.checkLearnedFirst) };
 });
 
 const execute = promisify(execFile);
@@ -1161,6 +1168,56 @@ describe("lervo work (ADR-0700)", () => {
     expect(await memory(at.root, at.orin)).toMatchObject([
       { subject: "core-link/notices", text: lesson },
     ]);
+  });
+
+  it("says to keep a lesson by itself, not to run the command again, when it became unkeepable after the change (Bora, #1276)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const lesson =
+      "Gate a new notice code behind a capability, since the installed app shows unknown codes as warnings.";
+    // Between the check and the write, another session leaves a lesson on the subject, at rest.
+    vi.mocked(checkLearnedFirst).mockImplementationOnce(async (...args) => {
+      const actual = await vi.importActual<typeof import("../src/work-learned-command.js")>(
+        "../src/work-learned-command.js",
+      );
+      await actual.checkLearnedFirst(...args);
+      const storage = await openKnowledgeStoreStorage(at.root, { home: sessionStateDirectory() });
+      try {
+        await recordAgentMemory(storage, {
+          entry: {
+            schemaVersion: 1,
+            agentId: at.orin,
+            workspaceId: CONVERSATION,
+            subject: "core-link/notices",
+            kind: "decision",
+            text: "Another session's lesson, written meanwhile and put to rest.",
+            scope: { paths: [], actions: [] },
+            source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+            anchors: [],
+            closesOn: [],
+            level: "agent",
+            recordedAt: "2026-12-06T07:00:00.000Z",
+            dormant: { reason: "retired", at: "2026-12-06T07:10:00.000Z" },
+          },
+          checkEvidence: async () => ({ verdict: "verified" }),
+        });
+      } finally {
+        await storage.close();
+      }
+    });
+    const done = await at.run(
+      at.orin,
+      "done",
+      "--learned",
+      lesson,
+      "--learned-new-subject",
+      "core-link/notices",
+    );
+    expect(done, done.text).toMatchObject({ code: 0, record: { itemId: record.itemId } });
+    const said = (done as { warnings?: string[] }).warnings?.join("\n") ?? "";
+    expect(said).toMatch(/^The work changed, but what you learned was not kept: your lesson/u);
+    expect(said).toContain("Keep it with `lervo agent memory record`");
+    expect(said).not.toContain("Run the same command again");
   });
 
   it("hands work over, drops it, and puts it aside", async () => {

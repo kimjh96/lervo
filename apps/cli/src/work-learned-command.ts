@@ -10,7 +10,13 @@ import { CommandFailure } from "./command-error-output.js";
 import { markMemoryShown, readSeenMemory } from "./agent-memory-seen.js";
 import type { WorkValues } from "./work-command-arguments.js";
 import type { WorkCaller } from "./work-caller.js";
-import { prepareLearned, writeLearned, type LearnedRequest } from "./work-learned.js";
+import {
+  notKeptAfterChangeText,
+  prepareLearned,
+  refusedFirstText,
+  writeLearned,
+  type LearnedRequest,
+} from "./work-learned.js";
 
 export interface LearnedContext {
   readonly storage: ProjectStorage;
@@ -74,12 +80,7 @@ export async function checkLearnedFirst(
         plan.shown.itemId,
         plan.shown.contentHash,
       ).catch(() => undefined);
-    throw new CommandFailure(
-      "work_learned_not_kept",
-      plan.shown === undefined
-        ? `Nothing was changed: what you learned cannot be kept: ${plan.refusal} Fix --learned, or give --learned none, and run the same command again.`
-        : `Nothing was changed: ${plan.refusal}`,
-    );
+    throw new CommandFailure("work_learned_not_kept", refusedFirstText(plan));
   } finally {
     await storage.close();
   }
@@ -100,8 +101,7 @@ export async function learnedLine(
     const request = { ...(await requestOf(context, roots, record, values)), storage };
     const plan = await prepareLearned(request);
     if ("none" in plan) return "";
-    if ("refusal" in plan)
-      return `The work changed, but what you learned was not kept: ${plan.refusal}\nKeep it with \`lervo agent memory record\`: ${request.text.trim()}`;
+    if ("refusal" in plan) return notKeptAfterChangeText(plan.refusal, request.text);
     const kept = await writeLearned(request, plan);
     // Unmarked, the session's next write on the lesson keeps both texts: nothing is lost.
     if (kept.shown !== null)

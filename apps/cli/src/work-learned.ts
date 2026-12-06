@@ -316,16 +316,27 @@ export async function keepLearned(request: LearnedRequest): Promise<LearnedOutco
 }
 
 /**
- * Why a lesson waits for the session to see the one it would replace, with that lesson's text:
- * once shown, the same command run again replaces it (Bora, #1276).
+ * Why a lesson waits for the session to see the one it would replace, with that lesson's text. What
+ * to do next depends on whether the work changed, so the caller says it (Bora, #1276).
  */
 function unseenLine(subject: string, existing: StoredAgentMemory): string {
   const resting = (existing.entry.dormant ?? null) === null ? "" : " (dormant)";
   return [
     `your lesson "${subject}"${resting} holds text this session had not seen, so it was not replaced. Its text now:`,
     existing.entry.text,
-    "Run the same command again to replace it with your lesson, which then must say all of it; or give --learned none.",
   ].join("\n");
+}
+
+/** What a refusal before any change says: run the same command again, now that it was shown. */
+export function refusedFirstText(plan: Extract<LearnedPlan, { refusal: string }>): string {
+  return plan.shown === undefined
+    ? `Nothing was changed: what you learned cannot be kept: ${plan.refusal} Fix --learned, or give --learned none, and run the same command again.`
+    : `Nothing was changed: ${plan.refusal}\nRun the same command again to replace it with your lesson, which then must say all of it; or give --learned none.`;
+}
+
+/** What a lesson that became unkeepable after the work changed says: keep it by itself. */
+export function notKeptAfterChangeText(refusal: string, text: string): string {
+  return `The work changed, but what you learned was not kept: ${refusal}\nKeep it with \`lervo agent memory record\`: ${text.trim()}`;
 }
 
 async function learnedEntry(

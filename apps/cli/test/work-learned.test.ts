@@ -10,6 +10,8 @@ import {
   keepLearned,
   learnedFillerReason,
   lessonPaths,
+  notKeptAfterChangeText,
+  refusedFirstText,
 } from "../src/work-learned.js";
 
 const record = {
@@ -159,5 +161,16 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     expect(lessonPaths(files)).toEqual(["apps/cli/src/", "packages/schemas/src/"]);
     expect(lessonPaths(["a.ts", "b.ts"])).toEqual(["a.ts", "b.ts"]);
     expect(lessonPaths(Array.from({ length: 40 }, (_, at) => `f${at}.ts`))).toEqual(["./"]);
+  });
+
+  it("asks for the same command again only before the work changed (Bora, #1276)", () => {
+    const refusal =
+      'your lesson "a" holds text this session had not seen, so it was not replaced. Its text now:\nOld.';
+    const shown = { itemId: "memory_a", contentHash: "sha256:a" };
+    expect(refusedFirstText({ refusal, shown })).toContain("Run the same command again");
+    const after = notKeptAfterChangeText(refusal, " Gate a new code behind a capability. ");
+    expect(after).toMatch(/^The work changed, but what you learned was not kept: your lesson/u);
+    expect(after).toContain("Keep it with `lervo agent memory record`: Gate a new code");
+    expect(after).not.toContain("Run the same command again");
   });
 });
