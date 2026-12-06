@@ -330,25 +330,31 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
 
 describe("the commas of the working line's names (ADE motion, rule 6)", () => {
   const entries = (...leaving: boolean[]) => leaving.map((each) => ({ leaving: each }));
+  /** Each entry as its commas and a dot: ",." holds one before, ".," one after. */
+  const read = (...leaving: boolean[]) =>
+    commasOf(entries(...leaving))
+      .map((commas) => `${commas.before ? "," : ""}.${commas.after ? "," : ""}`)
+      .join(" ");
 
   it("gives every name that stays after the first the comma before it", () => {
-    expect(commasOf(entries(false, false, false))).toEqual([null, "before", "before"]);
+    expect(read(false, false, false)).toBe(". ,. ,.");
   });
 
   it("lets the last name take the comma before it, and keeps one comma between the others", () => {
-    expect(commasOf(entries(false, false, true))).toEqual([null, "before", "before"]);
+    expect(read(false, false, true)).toBe(". ,. ,.");
   });
 
-  it("lets a middle name take the comma before it", () => {
-    expect(commasOf(entries(false, true, false))).toEqual([null, "before", "before"]);
+  it("lets a middle name take the comma after it, and keeps the one before it on the name before", () => {
+    expect(read(false, true, false)).toBe("., ., .");
   });
 
   it("lets the first name take the comma after it, which the next name gives up", () => {
-    expect(commasOf(entries(true, false, false))).toEqual(["after", null, "before"]);
+    expect(read(true, false, false)).toBe("., . ,.");
   });
 
-  it("leaves a lone leaving name, and names leaving around it, without a comma of their own", () => {
-    expect(commasOf(entries(true))).toEqual([null]);
-    expect(commasOf(entries(true, true, false))).toEqual(["after", "after", null]);
+  it("gives one comma to each leaving name, and one between each two that stay", () => {
+    expect(read(true)).toBe(".");
+    expect(read(true, true, false)).toBe("., ., .");
+    expect(read(false, false, true, false)).toBe(". ,., ., .");
   });
 });

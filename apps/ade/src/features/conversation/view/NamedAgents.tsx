@@ -30,7 +30,7 @@ export function Named(props: { agents: readonly LineAgent[]; measuring: boolean 
       key={agent.agentId}
       arrived={!initial.has(agent.agentId) && !props.measuring}
       leaving={leaving}
-      comma={commas[index] ?? null}
+      commas={commas[index] ?? { before: false, after: false }}
     >
       <LinePresence measuring={props.measuring} contentKey={`${agent.needsYou}${agent.activity}`}>
         <span className={agent.needsYou ? styles.waits : styles.works}>
@@ -46,24 +46,34 @@ export function Named(props: { agents: readonly LineAgent[]; measuring: boolean 
   ));
 }
 
-/** Where an entry's comma stands: before its name, after it, or nowhere. */
-export type CommaSide = "before" | "after" | null;
+/** The commas an entry holds: one before its name, one after it, or neither. */
+export interface Commas {
+  readonly before: boolean;
+  readonly after: boolean;
+}
 
 /**
- * The comma each entry holds, so a leaving entry takes exactly one comma next to it and the
- * entries that stay keep one between each two (ADE motion, rule 6). An entry that stays holds the
- * comma before it, unless it is the first to stay. A leaving entry holds the comma before it when
- * an entry that stays comes before it, and otherwise the one after it, when one stays after it.
- * The comma a leaving first entry takes was the next entry's, which gives it up in the same frame:
- * it stands in the same place, so nothing moves.
+ * The commas each entry holds, so a leaving entry takes exactly one comma next to it and the
+ * entries that stay keep one between each two (ADE motion, rule 6). A leaving entry takes the comma
+ * after it when an entry that stays follows it, and otherwise the one before it. Between two
+ * entries that stay, the one comma belongs to the earlier entry when entries leave between them,
+ * so it stays against that entry's words while the gap closes, and otherwise to the later one. A
+ * comma that moves from one entry to the next as the gap closes stands in the same place, so
+ * nothing moves.
  */
-export function commasOf(shown: readonly { readonly leaving: boolean }[]): CommaSide[] {
-  const firstStaying = shown.findIndex((entry) => !entry.leaving);
-  const lastStaying = shown.findLastIndex((entry) => !entry.leaving);
+export function commasOf(shown: readonly { readonly leaving: boolean }[]): Commas[] {
+  const stays = (index: number) => shown[index]?.leaving === false;
+  const staysAfter = (index: number) => shown.slice(index + 1).some((entry) => !entry.leaving);
+  const staysBefore = (index: number) => shown.slice(0, index).some((entry) => !entry.leaving);
   return shown.map((entry, index) => {
-    if (!entry.leaving) return index === firstStaying ? null : "before";
-    if (firstStaying >= 0 && firstStaying < index) return "before";
-    return lastStaying > index ? "after" : null;
+    if (entry.leaving) {
+      const after = staysAfter(index);
+      return { before: !after && staysBefore(index), after };
+    }
+    return {
+      before: index > 0 && stays(index - 1) && staysBefore(index),
+      after: shown[index + 1]?.leaving === true && staysAfter(index + 1),
+    };
   });
 }
 
@@ -77,7 +87,7 @@ export function commasOf(shown: readonly { readonly leaving: boolean }[]): Comma
 function NamedEntry(props: {
   arrived: boolean;
   leaving: boolean;
-  comma: CommaSide;
+  commas: Commas;
   children: ReactNode;
 }) {
   // Whether it arrived is read once, when it mounts: the entries already shown stay still.
@@ -97,10 +107,10 @@ function NamedEntry(props: {
       aria-hidden={props.leaving ? true : undefined}
     >
       {/* motion: Separators */}
-      {props.comma === "before" ? comma : null}
+      {props.commas.before ? comma : null}
       {props.children}
       {/* motion: Separators */}
-      {props.comma === "after" ? comma : null}
+      {props.commas.after ? comma : null}
     </span>
   );
 }
