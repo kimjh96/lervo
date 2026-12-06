@@ -26,18 +26,43 @@ export interface PeerShown extends PeerReads {
   readonly fromAgentId?: string | null | undefined;
 }
 
+/**
+ * A peer message as the core shows it: with the agent that sent it, which only the core names, from
+ * its own record of a delivery (pli_79b5ffe8). An adapter's content has no such field.
+ */
+export type RoomPeerMessage = Extract<HostedDecodedContent, { kind: "peer_message" }> & {
+  readonly fromAgentId?: string;
+};
+
+/** The peer messages whose `fromAgentId` the core named; no other item leaves it with one. */
+const named = new WeakSet<RoomPeerMessage>();
+
 /** A delivered turn as its sender's peer message. */
 export function peerMessageOf(
   read: NonNullable<ReturnType<typeof readEnvelope>>,
   { origin, sender, fromAgentId }: PeerShown,
-): Extract<HostedDecodedContent, { kind: "peer_message" }> {
-  return {
+): RoomPeerMessage {
+  const message: RoomPeerMessage = {
     kind: "peer_message",
     from: read.from,
     text: read.message,
     ...(origin === true && read.origin !== undefined ? { origin: read.origin } : {}),
     ...(sender === true && fromAgentId != null ? { fromAgentId } : {}),
   };
+  if (message.fromAgentId !== undefined) named.add(message);
+  return message;
+}
+
+/**
+ * An item as it leaves the core: a peer message keeps `fromAgentId` only when the core named it
+ * from its record. One that came any other way, such as from an adapter that set it, loses it, so
+ * the sender never rests on what an adapter or a session wrote (Orin on #1266).
+ */
+export function withRecordedSender(content: HostedDecodedContent): HostedDecodedContent {
+  if (content.kind !== "peer_message" || named.has(content)) return content;
+  if (!("fromAgentId" in content)) return content;
+  const { fromAgentId: _unrecorded, ...shown } = content as RoomPeerMessage;
+  return shown;
 }
 
 /** The text of a delivered turn, whose sender Lervo's records may name; null for any other item. */

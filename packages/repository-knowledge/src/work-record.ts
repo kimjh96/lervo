@@ -500,10 +500,6 @@ export function withWorker(record: WorkRecord, agent: WorkAgent): boolean {
   );
 }
 
-/**
- * The agent a change by `by` calls: the one whose move the open record is now, when the change
- * called it or the record holds a result for it. Null when it calls nobody but `by`.
- */
 type Mutable<T> = T extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never;
 
 /**
@@ -538,6 +534,10 @@ function foldCalled(
   else if (missed?.final === true && missed.revision === revision) undelivered.delete(itemId);
 }
 
+/**
+ * The agent a change by `by` calls: the one whose move the open record is now, when the change
+ * called it or the record holds a result for it. Null when it calls nobody but `by`.
+ */
 function calledAgent(record: WorkRecord, by: WorkParty): string | null {
   const { state, with: to } = record;
   if (state !== "open" || to.kind !== "agent" || by.kind !== "agent") return null;
