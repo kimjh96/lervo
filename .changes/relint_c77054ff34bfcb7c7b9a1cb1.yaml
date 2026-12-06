@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c77054ff34bfcb7c7b9a1cb1"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Judge each turn against the owner rules it selected at its first Stop, with an independent check; hold a confirmed violation once with the rule and the quote, and show violations in attention and lervo knowledge rules violations."
