@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6cc437e40212b0e5c3be79b1"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Every turn of a conversation's agent names the records behind its next steps, or none: lervo work next and --next on each move, checked as records, and a turn that named none is held once at its end."
