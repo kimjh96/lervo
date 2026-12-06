@@ -10,7 +10,7 @@ import {
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
-import { mentionsShown } from "./work-notices.js";
+import { mentionsShown, nextShown } from "./work-notices.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
 import { WorkRoom } from "./work-room.js";
@@ -80,6 +80,7 @@ export function residentWorkLink(
       (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
       (sessionId) => notice(sessionId, "work_turn_unrecorded"),
       (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
+      (sessionId, next) => notice(sessionId, "work_next", nextShown(next)),
     ),
   );
   // Before anything is recorded or given out, every repository gets records, and the old ones become

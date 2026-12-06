@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7062cb90a4c73b5f81e87fcf"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Place a just-captured owner rule's scope in the cycle that captures it: its proposal and check run outside the 15-minute foreground share, at most two calls per rule text, still one at a time and never while the provider is paused."

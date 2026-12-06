@@ -47,6 +47,7 @@ function residentObservers(
       residentFingerprint({
         repositoryRoot,
         events: storage.events,
+        paths: storage.paths,
         wakeOffsetMilliseconds,
         owner,
       }),

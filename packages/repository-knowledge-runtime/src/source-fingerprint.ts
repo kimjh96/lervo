@@ -4,9 +4,11 @@ import { resolve } from "node:path";
 
 import { canonicalJson, recordSynchronousGitProcess, sha256 } from "@lervo/repository-knowledge";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
+import type { ProjectStorage } from "@lervo/project-storage";
 import type { OutboxStore } from "@lervo/storage-contract";
 
 import { observeConvergenceQueue } from "./convergence-queue-observation.js";
+import { captureExchangeFence } from "./instruction-capture-exchange-wait.js";
 import { repositoryHeadIdentity } from "./repository-head-identity.js";
 import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
@@ -229,6 +231,8 @@ function residentRepositoryDigest(root: string, owner: boolean): string {
 export function convergenceSourceFingerprint(input: {
   repositoryRoot: string;
   events: OutboxStore;
+  /** The store's paths, so its work ledger read is reused across observations (ADR-0736). */
+  paths?: ProjectStorage["paths"];
   /** ADR-0597: this resident's delay for the shared day-boundary wake. */
   wakeOffsetMilliseconds?: number;
   /**
@@ -245,10 +249,14 @@ export function convergenceSourceFingerprint(input: {
     input.wakeOffsetMilliseconds ?? 0,
   );
   const offset = input.wakeOffsetMilliseconds ?? 0;
-  // ADR-0727: work records count only while an owner's messages wait for their open record.
+  // ADR-0727, ADR-0736: work records count only while an owner's messages wait for their open
+  // records, and then only those records' states.
   const queue = observeConvergenceQueue(input.events, {
     owner: input.owner !== false,
-    exchangeWaiting: exchange.waiting,
+    exchange: captureExchangeFence(
+      { events: input.events, ...(input.paths === undefined ? {} : { paths: input.paths }) },
+      exchange,
+    ),
   });
   return {
     fingerprint: sha256(

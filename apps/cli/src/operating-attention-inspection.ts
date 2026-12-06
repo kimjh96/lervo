@@ -69,7 +69,7 @@ function readLifecycleAttention(
       ? readTerminalKnowledgeLifecycleCacheEntry({
           root: input.repositoryRoot,
           repositoryRevision,
-          supplementalSources: [],
+          supplementalSources: "as_recorded",
         }).then((cached) => {
           if (cached === null) throw new Error("Lifecycle cache unavailable.");
           return { issues: cached.issues, knowledgeAdvisories: cached.advisories };

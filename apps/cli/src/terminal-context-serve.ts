@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
-import { TERMINAL_HOOK_BUDGET_MS } from "./terminal-hook-budget.js";
+import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
   TERMINAL_CONTEXT_SERVER_READY,
@@ -187,7 +187,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       release();
       exitAfterOverrun(1, reason, kind, running);
     },
-    runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
+    runLimitMs: TERMINAL_CONTEXT_RUN_LIMIT_MS,
   });
   await server.ready;
   release = () => server.releaseSocket();
@@ -233,7 +233,7 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
       // Exit so the server starts a fresh lane: abandoned work must not reach the next request. The
       // code tells the server that this lane did not crash, so it replaces the lane at once.
       onOverrun: (reason, kind, running) => exitAfterOverrun(lane, reason, kind, running),
-      runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
+      runLimitMs: TERMINAL_CONTEXT_RUN_LIMIT_MS,
     },
     onFinish: stop,
   });

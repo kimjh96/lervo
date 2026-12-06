@@ -22,6 +22,8 @@ export interface WatchedSessions {
   readonly messageIds?: boolean;
   /** The app reads `core.notices`. */
   readonly notices?: boolean;
+  /** The app reads the `work_next` line, so it shows no warning for it (ADR-0731). */
+  readonly nextSteps?: boolean;
 }
 
 export interface TurnWatch {
@@ -65,12 +67,13 @@ export class TurnPushLink {
       unknown,
       messageIds = false,
       notices = false,
+      nextSteps = false,
     } = request as unknown as WatchedSessions;
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
     this.watch ??= this.start(
       (turns) => this.push(turns),
-      { running, unknown, messageIds, notices },
+      { running, unknown, messageIds, notices, nextSteps },
       (line) => {
         if (!this.stopped) this.write(line);
       },
