@@ -114,7 +114,10 @@
   padding-block: 0;
 }
 
-.row[data-kind="agent_message"] {
+/* Another session's message is its sender's message, so it keeps an agent's room, not the room
+   its card once needed (pli_2d319229). */
+.row[data-kind="agent_message"],
+.row[data-kind="peer_message"] {
   padding-block-start: var(--space-6);
 }
 
