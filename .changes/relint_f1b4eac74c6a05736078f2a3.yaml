@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f1b4eac74c6a05736078f2a3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Refuse an event payload whose schema check throws, such as an entry with its own valueOf key, as invalid_payload instead of leaving the turn end unrecorded."
