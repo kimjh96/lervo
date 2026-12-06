@@ -145,7 +145,8 @@ impl LinkDecoder {
         } else if self.held.as_ref().map(|held| held.generation) != Some(self.generation) {
             self.held = pin
                 .filter(|pin| pin.generation == self.generation)
-                .or_else(|| self.core.link.pin(self.generation));
+                .or_else(|| self.core.link.pin(self.generation))
+                .map(Pin::for_turn);
         }
     }
 

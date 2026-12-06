@@ -59,11 +59,27 @@ pub enum Route {
 pub(crate) struct Pin {
     link: Arc<Link>,
     pub(crate) generation: u64,
+    /// Whether the pin holds a decoder's turn rather than one request; `core.swapped` counts
+    /// only these as `held`.
+    turn: bool,
+}
+
+impl Pin {
+    /// The same pin, now holding the decoder's turn.
+    pub(crate) fn for_turn(mut self) -> Self {
+        if !self.turn {
+            if let Some(process) = self.link.residents().find(self.generation) {
+                process.hold_turn();
+            }
+            self.turn = true;
+        }
+        self
+    }
 }
 
 impl Drop for Pin {
     fn drop(&mut self) {
-        self.link.release(self.generation);
+        self.link.release(self.generation, self.turn);
     }
 }
 
@@ -167,15 +183,16 @@ impl Link {
         Some(Pin {
             link: Arc::clone(self),
             generation,
+            turn: false,
         })
     }
 
     /// A pin on the process of `generation` dropped. A draining process that nothing holds or
     /// waits on then ends.
-    fn release(&self, generation: u64) {
+    fn release(&self, generation: u64, turn: bool) {
         let mut residents = self.residents();
         if let Some(process) = residents.find(generation) {
-            process.release();
+            process.release(turn);
         }
         residents.retire_idle();
     }
@@ -336,25 +353,34 @@ mod tests {
         let deadline = Duration::from_secs(10);
         let ask = |route| link.request(list(), deadline, route, false);
         let (_, first) = ask(Route::Current).await.unwrap();
-        let pin = link.pin(first).unwrap();
-        let mut text = std::fs::read_to_string(&program).unwrap();
-        text.push_str("# upgraded\n");
-        std::fs::write(&program, text).unwrap();
+        let pin = link.pin(first).unwrap().for_turn();
+        // A decoder's request pin, taken in a turn or outside one, is not a turn of its own.
+        let request = link.pin(first).unwrap();
+        let upgrade = || {
+            let mut text = std::fs::read_to_string(&program).unwrap();
+            text.push_str("# upgraded\n");
+            std::fs::write(&program, text).unwrap();
+        };
+        upgrade();
         assert!(matches!(
             link.follow(deadline).await,
             Followed::Swapped(generation, _) if generation == first + 1
         ));
         assert!(link.runs(first), "a held process drains");
+        drop(request);
+        assert!(link.runs(first), "the turn still holds it");
         // The log says why the old process still runs: one decoder's turn holds it.
-        let swapped: Vec<_> = reported
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|report| matches!(report, CoreReport::CoreSwapped { .. }))
-            .cloned()
-            .collect();
+        let swapped = || -> Vec<_> {
+            reported
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|report| matches!(report, CoreReport::CoreSwapped { .. }))
+                .cloned()
+                .collect()
+        };
         assert_eq!(
-            swapped,
+            swapped(),
             [CoreReport::CoreSwapped {
                 generation: first + 1,
                 replaced: first,
@@ -378,5 +404,24 @@ mod tests {
         ));
         assert!(link.pin(first).is_none(), "an ended process takes no pin");
         assert_eq!(link.follow(deadline).await, Followed::Current);
+        // A request pin alone, with no turn, keeps the process until it drops but holds no turn.
+        let request = link.pin(first + 1).unwrap();
+        upgrade();
+        assert!(matches!(
+            link.follow(deadline).await,
+            Followed::Swapped(generation, _) if generation == first + 2
+        ));
+        assert_eq!(
+            swapped().last(),
+            Some(&CoreReport::CoreSwapped {
+                generation: first + 2,
+                replaced: first + 1,
+                held: 0,
+                waiting: 0,
+            })
+        );
+        assert!(link.runs(first + 1), "a pinned request drains");
+        drop(request);
+        assert!(!link.runs(first + 1));
     }
 }
