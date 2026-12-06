@@ -2,4 +2,4 @@
 "intentId": "relint_7d402866db6d206762dce548"
 "package": "@lervo/ade"
 "impact": "patch"
-"summary": "Menus, Jump to latest, and the floating cards read as glass across their whole body, showing what lies behind them softly, while the window behind a dialog stays strongly blurred."
+"summary": "Menus, popovers, Jump to latest, and the floating cards read as one sheet of glass, showing what lies behind them softly with no line around the edge, while the window behind a dialog stays strongly blurred."

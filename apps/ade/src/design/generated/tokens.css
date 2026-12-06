@@ -22,7 +22,6 @@
   --color-surface-code: rgba(20,30,50,0.05);
   --color-border-subtle: rgba(20,30,50,0.07);
   --color-border-default: rgba(20,30,50,0.10);
-  --color-border-window: rgba(255,255,255,0.75);
   --color-text-primary: #161B26;
   --color-text-secondary: #454D5C;
   --color-text-tertiary: #4C5361;
@@ -203,7 +202,6 @@
     --color-surface-code: rgba(255,255,255,0.06);
     --color-border-subtle: rgba(255,255,255,0.06);
     --color-border-default: rgba(255,255,255,0.12);
-    --color-border-window: rgba(255,255,255,0.10);
     --color-text-primary: #ECEEF3;
     --color-text-secondary: #B4BAC7;
     --color-text-tertiary: #A3AAB7;
@@ -253,7 +251,6 @@
   --color-surface-code: rgba(255,255,255,0.06);
   --color-border-subtle: rgba(255,255,255,0.06);
   --color-border-default: rgba(255,255,255,0.12);
-  --color-border-window: rgba(255,255,255,0.10);
   --color-text-primary: #ECEEF3;
   --color-text-secondary: #B4BAC7;
   --color-text-tertiary: #A3AAB7;

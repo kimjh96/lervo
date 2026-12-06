@@ -54,13 +54,12 @@
     forwards;
 }
 
-/* The window is glass: the floating tint over the blurred window, with the window edge's light
-   instead of a dark line, and the window's shadow. */
+/* The window is glass: the floating tint over the blurred window, with no drawn edge, and the
+   window's shadow, which gives it its shape (ADE craft rules, 1). */
 .sheet {
   position: relative;
   width: var(--layout-panel-width);
   max-width: 100%;
-  border: 1px solid var(--color-border-window);
   border-radius: var(--radius-xl);
   background: var(--color-surface-floating);
   box-shadow: var(--shadow-window);

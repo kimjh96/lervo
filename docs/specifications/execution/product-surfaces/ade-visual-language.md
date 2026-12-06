@@ -66,7 +66,6 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.surface.userMessage`    | `rgba(255,255,255,0.08)`  | `rgba(20,30,50,0.06)`    | The user's messages in the conversation                                            |
 | `color.border.subtle`          | `rgba(255,255,255,0.06)`  | `rgba(20,30,50,0.07)`    | Dividers                                                                           |
 | `color.border.default`         | `rgba(255,255,255,0.12)`  | `rgba(20,30,50,0.10)`    | Inputs and controls                                                                |
-| `color.border.window`          | `rgba(255,255,255,0.10)`  | `rgba(255,255,255,0.75)` | The window edge                                                                    |
 | `color.text.primary`           | `#ECEEF3`                 | `#161B26`                | Body text and titles                                                               |
 | `color.text.secondary`         | `#B4BAC7`                 | `#454D5C`                | Supporting text                                                                    |
 | `color.text.tertiary`          | `#A3AAB7`                 | `#4C5361`                | Labels, hints, and timestamps                                                      |

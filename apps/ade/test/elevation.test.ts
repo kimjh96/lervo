@@ -31,13 +31,28 @@ describe("the elevation check", () => {
     ]);
   });
 
+  it("rejects floating glass, or a surface on a floating shadow, with a drawn edge", () => {
+    expect(
+      elevationViolations(
+        `.menu { ${glass} border: 0; box-shadow: var(--shadow-menu); }\n` +
+          `.popover { ${glass} border: 1px solid var(--color-border-subtle); box-shadow: var(--shadow-menu); }\n` +
+          `.list { background: var(--color-surface-sunken); border-top: 1px solid var(--color-border-default); box-shadow: var(--shadow-menu); }\n` +
+          `.row { border-bottom: 1px solid var(--color-border-subtle); }`,
+        "src/ui/Menu.module.css",
+      ),
+    ).toEqual([
+      "src/ui/Menu.module.css: .popover floats with a drawn edge",
+      "src/ui/Menu.module.css: .list floats with a drawn edge",
+    ]);
+  });
+
   it("holds a floating card to its own shadow and no drawn edge", () => {
     const card = "background: var(--color-surface-floating-card);";
     expect(
       elevationViolations(
         `.ok { ${card} border: 0; box-shadow: var(--shadow-floating-card); }\n` +
           `.flat { ${card} }\n` +
-          `.edged { ${card} border: 1px solid var(--color-border-window); box-shadow: var(--shadow-floating-card); }`,
+          `.edged { ${card} border: 1px solid var(--color-border-subtle); box-shadow: var(--shadow-floating-card); }`,
         "src/features/conversation/view/QuestionCard.module.css",
       ),
     ).toEqual([

@@ -1,8 +1,9 @@
 // The stylesheet check for elevation (ADE design system, "Elevation and material"; the owner's
 // choice A, 2026-12-04): a window over the app, a dialog, a sheet, or the image viewer takes
 // `shadow.window`; a menu, popover, list, or floating button takes `shadow.menu`; and every floating
-// glass surface takes one of them, so it reads as lifted in both modes. The floating reply card and
-// the question card docked above it are floating cards: on `color.surface.floatingCard` with
+// glass surface takes one of them, so it reads as lifted in both modes. No floating surface draws an
+// edge: its shadow gives it its shape (owner, 2026-12-06). The floating reply card and the question
+// card docked above it are floating cards: on `color.surface.floatingCard` with
 // `shadow.floatingCard` and no drawn edge (owner, 2026-12-05). Every
 // surface the window's body holds (`position: fixed`) also takes its layer from the stacking tokens:
 // a window over the app stacks as a dialog, the launch view in front of all, and any other as an
@@ -20,6 +21,9 @@ const FLOATING_CARDS = new Set([
 ]);
 
 const FLOATING_CARD = /background(?:-color)?\s*:\s*var\(--color-surface-floating-card\)/u;
+
+/** A border that draws a line; `0` and `none` draw none, and a corner's radius is no line. */
+const DRAWN_EDGE = /(?:^|;)\s*border(?!-radius)(?:-[a-z-]+)?\s*:\s*(?!0\b|none\b)\S/u;
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
@@ -47,12 +51,18 @@ export function elevationViolations(css, file) {
       /backdrop-filter\s*:\s*(?!none)/u.test(body);
     if (glass && !/box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u.test(body))
       violations.push(`${file}: ${selector} floats on glass without its layer's shadow`);
+    // Floating glass, and any surface on a floating layer's shadow, takes its shape from that
+    // shadow alone: a line around it read as a band apart from its body (ADE craft rules, 1; owner,
+    // 2026-12-06).
+    const floating = glass || /box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u.test(body);
+    if (floating && DRAWN_EDGE.test(body))
+      violations.push(`${file}: ${selector} floats with a drawn edge`);
     // A floating card, such as the question card docked above the reply card, takes its own
     // shadow and no drawn edge (ADE craft rules, 1).
     const card = FLOATING_CARD.test(body);
     if (card && !/box-shadow\s*:[^;]*--shadow-floating-card\b/u.test(body))
       violations.push(`${file}: ${selector} is a floating card without shadow.floatingCard`);
-    if (card && /(?:^|;)\s*border(?!-radius)(?:-[a-z-]+)?\s*:\s*(?!0\b|none\b)\S/u.test(body))
+    if (card && DRAWN_EDGE.test(body))
       violations.push(`${file}: ${selector} is a floating card with a drawn edge`);
     const stack = /z-index\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
     if (stack !== undefined && !/^var\(--stack-[a-z-]+\)$/u.test(stack))
