@@ -1,5 +1,5 @@
 import { openProjectStorage } from "@lervo/project-storage";
-import { assignWork } from "@lervo/repository-knowledge";
+import { assignWork, sha256, withNextSteps } from "@lervo/repository-knowledge";
 import { moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
@@ -73,19 +73,30 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
     try {
       const at = new Date().toISOString();
       const by = { kind: "agent" as const, agentId: juno, workspaceId: CONVERSATION };
+      const itemId = `pli_${"e".repeat(24)}`;
+      // The move names its next step, as `--next` does (pli_a0cabb24): the review comes back.
       const move = moveWork(
         storage,
         (ledger) =>
-          assignWork(ledger, {
-            itemId: `pli_${"e".repeat(24)}`,
-            by,
-            to: { ...by, agentId: orin },
-            parentId: null,
-            title: "README review",
-            doneWhen: "reviewed",
-            after: [],
-            now: at,
-          }),
+          withNextSteps(
+            assignWork(ledger, {
+              itemId,
+              by,
+              to: { ...by, agentId: orin },
+              parentId: null,
+              title: "README review",
+              doneWhen: "reviewed",
+              after: [],
+              now: at,
+            }),
+            ledger,
+            {
+              agent: by,
+              next: [itemId],
+              itemId: null,
+              providerSessionDigest: sha256(`claude\0${sessionOf(juno)}`),
+            },
+          ),
         { now: at },
       );
       expect(move.ok).toBe(true);

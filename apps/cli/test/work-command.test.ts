@@ -953,6 +953,86 @@ describe("lervo work (ADR-0700)", () => {
     });
   });
 
+  it("names next steps as records that bring the agent back, with a move or alone (pli_a0cabb24)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Orin's own step after its work, recorded with the move that records it.
+    const own = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Check the parser on the install",
+      "--done-when",
+      "Checked",
+      "--after",
+      record.itemId,
+    );
+    expect(own.code, own.text).toBe(0);
+    const next = await at.run(at.orin, "next", own.record!.itemId, record.itemId);
+    expect(next, next.text).toMatchObject({ code: 0, next: [own.record!.itemId, record.itemId] });
+    // Work that does not bring Orin back is refused, and nothing is written.
+    const before = await at.store((storage) =>
+      readWorkLedger(storage).nextNamed.get(digest(at.orin)),
+    );
+    const juno = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.juno,
+      "--title",
+      "Juno's",
+      "--done-when",
+      "Done",
+    );
+    expect(await at.run(at.orin, "next", juno.record!.itemId)).toMatchObject({
+      code: 1,
+      error: { code: "work_next_not_yours" },
+    });
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))),
+    ).toEqual(before);
+    expect(await at.run(at.orin, "next", "none")).toMatchObject({ code: 0, next: [] });
+    expect((await at.run(at.orin, "next", "none", record.itemId)).code).toBe(1);
+    // A move names them in the same write; a refused step refuses the move.
+    expect(
+      await at.run(at.orin, "drop", own.record!.itemId, "--next", juno.record!.itemId),
+    ).toMatchObject({ code: 1, error: { code: "work_next_not_yours" } });
+    expect(await at.run(at.orin, "drop", own.record!.itemId, "--next", "none")).toMatchObject({
+      code: 0,
+      record: { state: "cancelled" },
+    });
+    // An assign names the work it creates with `--next new`, in the same write (Orin, #1252).
+    const created = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Report the parser's install",
+      "--done-when",
+      "Reported",
+      "--next",
+      "new",
+    );
+    expect(created.code, created.text).toBe(0);
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))?.next),
+    ).toEqual([created.record!.itemId]);
+    expect((await at.run(at.orin, "next", "new")).text).toContain(
+      "--next new names the work an assign with --title creates",
+    );
+    // Too many steps say so, never that a step is not the agent's.
+    const many = Array.from(
+      { length: 17 },
+      (_, index) => `pli_${index.toString(16).padStart(24, "0")}`,
+    );
+    expect((await at.run(at.orin, "next", ...many)).text).toContain(
+      "Name at most 16 next steps at once",
+    );
+  });
+
   it("hands work over, drops it, and puts it aside", async () => {
     const at = await setup();
     const record = await given(at);
