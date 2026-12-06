@@ -83,6 +83,8 @@ export interface TurnJudgmentEntry {
   transcript: { path: string; start: number; end: number } | null;
   /** Judgments the knowledge resident attempted on this unchecked turn and could not finish. */
   residentAttempts?: number;
+  /** Judgment calls the knowledge resident made for this turn, including those whose checks were held back. */
+  residentJudgeCalls?: number;
   /** The first `Stop` kept the turn open once for its confirmed violations. */
   held?: true;
   afterHold?: TurnJudgmentAfterHold;

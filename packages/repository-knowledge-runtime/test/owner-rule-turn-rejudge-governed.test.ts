@@ -8,7 +8,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { readTurnJudgments, writeTurnJudgments } from "../src/owner-rule-turn-judgments.js";
 import { runOwnerRuleTurnRejudgeCycle } from "../src/owner-rule-turn-rejudge-cycle.js";
 
-const calls = vi.hoisted(() => ({ purposes: [] as unknown[], prompts: [] as string[] }));
+const calls = vi.hoisted(() => ({
+  purposes: [] as unknown[],
+  prompts: [] as string[],
+  /** Admissions the host grants before it is full; each cycle resets `admitted`. */
+  admitted: 0,
+  capacity: Number.POSITIVE_INFINITY,
+}));
 vi.mock("../src/background-provider.js", () => ({
   admittedBackgroundContext: vi.fn(async (context: unknown) => context),
   backgroundProviderOptions: vi.fn(() => ({})),
@@ -17,6 +23,8 @@ vi.mock("../src/change-review-host.js", () => ({ knowledgeReviewCallCeiling: vi.
 vi.mock("../src/provider-admission.js", () => ({
   acquireKnowledgeProviderAdmission: vi.fn(async (input: { purpose?: unknown }) => {
     calls.purposes.push(input.purpose);
+    if (calls.admitted >= calls.capacity) return null;
+    calls.admitted += 1;
     return { release: async () => undefined, observationHash: `sha256:${"a".repeat(64)}` };
   }),
 }));
@@ -121,4 +129,73 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
     status: "judged",
     violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
   });
+});
+
+it("stops judging a turn again after three judgment calls whose checks were held back (ADR-0738)", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-governed-"));
+  roots.push(root);
+  const path = resolve(root, "session.jsonl");
+  await writeFile(
+    path,
+    `${[assistant("m1", "Now the diffs."), assistant("m2", "Merging it.")].join("\n")}\n`,
+  );
+  await writeTurnJudgments(
+    root,
+    [
+      {
+        turnKey: "t1",
+        at: now.toISOString(),
+        updatedAt: now.toISOString(),
+        agentId: null,
+        sessionDigest: "s",
+        turnDigest: "d",
+        provider: "claude",
+        judge: null,
+        status: "unchecked",
+        reason: "timeout",
+        rules: [],
+        violations: [],
+        transcript: { path, start: 0, end: (await readFile(path)).length },
+      },
+    ],
+    { now, waitMs: 1_000 },
+  );
+  const context = {
+    storage: {
+      paths: { repositoryRoot: root },
+      manifest: { projectId: "prj_test" },
+    } as unknown as ProjectStorage,
+    provider: "claude" as const,
+    signal: new AbortController().signal,
+    liveWorkPending: async () => false,
+    providerQuantum: { remaining: 1 },
+    now: () => now,
+  };
+  const options = {
+    rules: async () => [
+      {
+        ruleId: "rule_a",
+        contentHash: "sha256:a",
+        text: "Owner rule rule_a:\n# Korean\n\nAll language is Korean.",
+      },
+    ],
+  };
+  // The host admits the judgment and is full by the first check, every cycle.
+  calls.capacity = 1;
+  calls.prompts.length = 0;
+  for (let cycle = 0; cycle < 3; cycle += 1) {
+    calls.admitted = 0;
+    expect(await runOwnerRuleTurnRejudgeCycle(context, options)).toEqual({
+      status: "deferred",
+      turnKey: "t1",
+    });
+  }
+  expect((await readTurnJudgments(root, now))[0]).toMatchObject({
+    status: "unchecked",
+    residentJudgeCalls: 3,
+  });
+  calls.admitted = 0;
+  expect(await runOwnerRuleTurnRejudgeCycle(context, options)).toEqual({ status: "idle" });
+  expect(calls.prompts.filter((prompt) => prompt.startsWith("You judge"))).toHaveLength(3);
+  calls.capacity = Number.POSITIVE_INFINITY;
 });
