@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ca8247cb4d3bdc6b59386506"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A sub-conversation whose remaining open work only the owner can move now closes by itself when idle; that work stays open in the owner list, and a stopped one keeps it."
