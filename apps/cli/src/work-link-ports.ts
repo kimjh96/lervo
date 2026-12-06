@@ -50,6 +50,11 @@ export interface WorkLinkPorts {
   watchRecords(changed: () => void): Promise<() => void>;
   /** Shows a line in the session's conversation, with the owner's words when they are its subject. */
   notice(sessionId: string, code: WorkNotice, shown?: NoticeShown): void;
+  /**
+   * Logs why something could not be saved, each try: without it a line such as
+   * `work_turn_unrecorded` says that a save failed but nowhere why (pli_6e2c6336).
+   */
+  failed?(code: WorkNotice, tries: number, error: unknown): void;
   /** Why the repository has no work records yet, or null when that is not known. */
   notRaised?(repositoryRoot: string): string | null;
   /** Keeps the owner's messages until they are with their agent; absent, in memory alone. */
@@ -65,7 +70,7 @@ export interface WorkLinkPorts {
 /**
  * What could not be saved, or cannot be recorded in this repository yet. `work_message_unsure`: nobody
  * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
- * line: it says which names of the turn's last message a record backs (rule_5a63f674); nor does
+ * line: it says which names of the turn's messages a record backs (rule_5a63f674); nor does
  * `work_next`, which says which records the turn named as its next steps (ADR-0731).
  */
 export type WorkNotice =
@@ -87,4 +92,4 @@ export type WorkNotice =
 export type NoticeShown =
   | { readonly text: string; readonly message: string }
   | { readonly reason: string }
-  | Readonly<Record<`mention${number}`, string>>;
+  | (Readonly<Record<`mention${number}`, string>> & { readonly turn?: "true" });
