@@ -34,6 +34,12 @@ import {
 export const OWNER_RULE_TURN_JUDGMENT_STAGE = "owner_rule_turn_judgment";
 /** Judgments the resident attempts on one turn; one that keeps failing waits for its Stop. */
 const RESIDENT_ATTEMPTS = 2;
+/**
+ * Judgment calls the resident makes for one turn, whatever became of them. A turn that starts
+ * while the checks run holds them back, and the judgment's answer is not kept, so each quiet cycle
+ * would judge the turn again; past this many the turn is left to its session's next `Stop`.
+ */
+const RESIDENT_JUDGE_CALLS = 3;
 
 const readings: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
   ["claude", claudeKnowledge],
@@ -112,6 +118,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
       item.status === "unchecked" &&
       item.transcript !== null &&
       (item.residentAttempts ?? 0) < RESIDENT_ATTEMPTS &&
+      (item.residentJudgeCalls ?? 0) < RESIDENT_JUDGE_CALLS &&
       readings.get(item.provider)?.turnMessages !== undefined,
   );
   if (entry === undefined) return { status: "idle" };
@@ -125,10 +132,14 @@ export async function runOwnerRuleTurnRejudgeCycle(
   if (transcript === null || rules === null) return { status: "unavailable" };
   const residentAsk = options.ask ?? governedAsk(context);
   let deferred = false;
+  let judged = false;
   const ask: OwnerRuleTurnAsk = async (call) => {
     if (deferred) return { status: "failed", reason: "call_failed" };
     const answer = await residentAsk(entry, call);
-    if (answer.status === "answered") return answer;
+    if (answer.status === "answered") {
+      if (call.stage === "judge") judged = true;
+      return answer;
+    }
     if (answer.status === "deferred") deferred = true;
     return { status: "failed", reason: "call_failed" };
   };
@@ -150,7 +161,18 @@ export async function runOwnerRuleTurnRejudgeCycle(
   const unchanged = (latest: TurnJudgmentEntry | undefined) => latest?.status === "unchecked";
   // A call the host held back, because a turn started or the host was full, is no attempt: the
   // turn waits as it was for a quieter cycle. A judgment that ran and did not finish spends one.
-  if (deferred) return { status: "deferred", turnKey: entry.turnKey };
+  const judgeCalls = (entry.residentJudgeCalls ?? 0) + (judged ? 1 : 0);
+  if (deferred) {
+    // The judgment ran and its checks were held back: count the call, so it is not repeated
+    // without bound.
+    if (judged)
+      await writeTurnJudgments(
+        root,
+        [{ ...entry, updatedAt: finished.toISOString(), residentJudgeCalls: judgeCalls }],
+        { now: finished, waitMs: 2_000, replaces: unchanged },
+      );
+    return { status: "deferred", turnKey: entry.turnKey };
+  }
   const settled = judgedTurnEntry(
     entry,
     rules,
@@ -165,7 +187,11 @@ export async function runOwnerRuleTurnRejudgeCycle(
   const attempted =
     settled.status === "judged"
       ? settled
-      : { ...settled, residentAttempts: (entry.residentAttempts ?? 0) + 1 };
+      : {
+          ...settled,
+          residentAttempts: (entry.residentAttempts ?? 0) + 1,
+          residentJudgeCalls: judgeCalls,
+        };
   await writeTurnJudgments(root, [attempted], {
     now: finished,
     waitMs: 2_000,
