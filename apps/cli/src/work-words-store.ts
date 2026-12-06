@@ -19,7 +19,8 @@ export const KEPT_EXCHANGES = 8;
 export const EXCHANGE_CHARACTERS = 8_000;
 /** A record's words that no exchange touched for this long are removed. */
 const WORDS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const WORDS_FILE_BYTES = 128 * 1024;
+/** The most bytes a record's file holds: what `readWorkWords` reads, and what a write keeps to. */
+export const WORDS_FILE_BYTES = 128 * 1024;
 
 export interface WorkExchange {
   readonly revision: number;
@@ -81,11 +82,13 @@ export async function keepWorkWords(
       (earlier) => !(earlier.revision === next.revision && earlier.by.agentId === next.by.agentId),
     );
     const text = [...next.text].slice(0, EXCHANGE_CHARACTERS).join("");
-    await writePrivateJsonFile(path, {
-      schemaVersion: 1,
-      itemId,
-      exchanges: [...kept, { ...next, text }].slice(-KEPT_EXCHANGES),
-    });
+    const exchanges = [...kept, { ...next, text }].slice(-KEPT_EXCHANGES);
+    // Long Korean words take three bytes a character: the oldest leave until the file fits what a
+    // read accepts, so a full file never reads as empty and loses every exchange (Bora, #1237).
+    const file = () => ({ schemaVersion: 1, itemId, exchanges });
+    while (exchanges.length > 1 && Buffer.byteLength(JSON.stringify(file())) > WORDS_FILE_BYTES)
+      exchanges.shift();
+    await writePrivateJsonFile(path, file());
   }
   const now = Date.now();
   for (const name of await readdir(directory).catch(() => [] as string[])) {

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,7 @@ import {
   keepWorkWords,
   persistWorkWords,
   readWorkWords,
+  WORDS_FILE_BYTES,
 } from "../src/work-words-store.js";
 
 const roots: string[] = [];
@@ -99,5 +100,19 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
     expect(seen).toEqual([
       { ledger, agent: bora, itemIds: [item], text: "Found a problem: the cap evicts." },
     ]);
+  });
+
+  it("keeps long Korean exchanges readable: the oldest leave until the file fits a read", async () => {
+    const at = await directory();
+    for (let revision = 1; revision <= KEPT_EXCHANGES + 1; revision += 1)
+      await keepWorkWords([item], () => exchange(revision, "가".repeat(EXCHANGE_CHARACTERS)), at);
+    const kept = await readWorkWords(item, at);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.at(-1)!.revision).toBe(KEPT_EXCHANGES + 1);
+    // The newest are kept in order, with no gap.
+    expect(kept.map(({ revision }) => revision)).toEqual(
+      Array.from({ length: kept.length }, (_, index) => KEPT_EXCHANGES + 2 - kept.length + index),
+    );
+    expect((await stat(join(at, `${item}.json`))).size).toBeLessThanOrEqual(WORDS_FILE_BYTES);
   });
 });
