@@ -82,15 +82,21 @@ export function writeMainRed(git, marker, previous, remote = "origin") {
   );
   if ([blob, tree, commit].some(({ status }) => status !== 0))
     throw new Error("main_guard_marker_unwritable");
+  const written = commit.stdout.trim();
   const pushed = git([
     "push",
-    "--quiet",
+    "--porcelain",
     `--force-with-lease=${MAIN_RED_REF}:${previous ?? ""}`,
     remote,
-    `${commit.stdout.trim()}:${MAIN_RED_REF}`,
+    `${written}:${MAIN_RED_REF}`,
   ]);
-  if (pushed.status !== 0) throw new Error("main_guard_marker_push_rejected");
-  return commit.stdout.trim();
+  // Two guards that decide the same step in the same second write the same marker commit. Git
+  // reports the second push as up to date without checking its lease, so it is a lost race too,
+  // unless the lease named that very commit: then the marker was rewritten unchanged.
+  const upToDate = /^=\t/mu.test(pushed.stdout);
+  if (pushed.status !== 0 || (upToDate && previous !== written))
+    throw new Error("main_guard_marker_push_rejected");
+  return written;
 }
 
 /** Deletes the marker read as `previous`; another run's newer marker is left alone. */

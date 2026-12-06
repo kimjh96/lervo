@@ -1,0 +1,175 @@
+{
+  "from": "2026-12-02T21:17:03",
+  "changes": 18,
+  "sessions": 1,
+  "before": [
+    {
+      "name": "Yuna",
+      "activity": "Bash is running"
+    }
+  ],
+  "steps": [
+    [
+      0,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      219,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      515,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      1335,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      1669,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      3127,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      4083,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      4531,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      4721,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      4970,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      5355,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      5617,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      6045,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      6318,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      6882,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      7155,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      7516,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      7806,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        }
+      ]
+    ]
+  ]
+}

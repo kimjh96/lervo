@@ -1,0 +1,303 @@
+{
+  "from": "2026-12-04T02:08:59",
+  "changes": 22,
+  "sessions": 2,
+  "before": [
+    {
+      "name": "Yuna",
+      "activity": "Waiting"
+    },
+    {
+      "name": "Haru",
+      "activity": "Waiting"
+    }
+  ],
+  "steps": [
+    [
+      0,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      343,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      527,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      651,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      935,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      1194,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      1205,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      1516,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      1518,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      2598,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      2848,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      2849,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      3857,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Read is running"
+        }
+      ]
+    ],
+    [
+      4062,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Read is running"
+        }
+      ]
+    ],
+    [
+      4439,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Read is running"
+        }
+      ]
+    ],
+    [
+      4441,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      6088,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      6447,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      7137,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      7232,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      7509,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      7578,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        }
+      ]
+    ]
+  ]
+}

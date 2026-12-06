@@ -71,7 +71,10 @@ describe("routing the owner's turn to the agents it mentions", () => {
     const { commands } = core({ agents: ["agt_arin"] });
     const session = host(["ses_arin"]);
     const members = room({ agt_arin: "ses_arin" });
-    await expect(route({ host: session.host, commands, room: members.room })).resolves.toBe(true);
+    // It names who took the turn, so the line holds the sent reply until that agent works.
+    await expect(route({ host: session.host, commands, room: members.room })).resolves.toEqual([
+      "agt_arin",
+    ]);
     expect(session.sent).toEqual(["ses_arin"]);
     expect(members.followed).toEqual([]);
   });
@@ -79,7 +82,9 @@ describe("routing the owner's turn to the agents it mentions", () => {
   it("joins an agent whose session does not run, with the turn as its instruction", async () => {
     const { commands, calls } = core({ agents: ["agt_arin"] });
     const members = room({ agt_arin: "ses_stopped" });
-    await expect(route({ host: host([]).host, commands, room: members.room })).resolves.toBe(true);
+    await expect(
+      route({ host: host([]).host, commands, room: members.room }),
+    ).resolves.not.toBeNull();
     expect(calls.at(-1)).toEqual({
       command: "room.join",
       input: { workspaceId: "wsp_1", agentId: "agt_arin", instruction: "@Arin look" },
@@ -92,7 +97,9 @@ describe("routing the owner's turn to the agents it mentions", () => {
       const { commands, calls } = core({ agents: ["agt_arin"] });
       const members = room({ agt_arin: "ses_ended" });
       const session = host([], failing);
-      await expect(route({ host: session.host, commands, room: members.room })).resolves.toBe(true);
+      await expect(
+        route({ host: session.host, commands, room: members.room }),
+      ).resolves.not.toBeNull();
       expect(calls.filter(({ command }) => command === "room.join")).toHaveLength(1);
     }
   });
@@ -112,17 +119,17 @@ describe("routing the owner's turn to the agents it mentions", () => {
     const members = room({ agt_arin: "ses_arin" });
     await expect(
       route({ host: host(["ses_arin"]).host, commands: both.commands, room: members.room }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
     await expect(
       route({ host: host([]).host, commands: core({ agents: [] }).commands, room: null }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
   });
 
   it("gives the lead the turn and keeps the core's code when routing fails, until a turn routes", async () => {
     const failing = core({ failing: "application_unavailable" });
     await expect(
       route({ host: host([]).host, commands: failing.commands, room: null }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
     expect(useRoomStore.getState().unrouted).toBe("application_unavailable");
     // The check was asked again after a workspace list before the lead got the turn.
     expect(failing.calls.map((call) => call.command)).toEqual([
@@ -132,7 +139,7 @@ describe("routing the owner's turn to the agents it mentions", () => {
     ]);
     await expect(
       route({ host: host([]).host, commands: core({ agents: [] }).commands, room: null }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
     expect(useRoomStore.getState().unrouted).toBeNull();
   });
 
@@ -144,7 +151,9 @@ describe("routing the owner's turn to the agents it mentions", () => {
     });
     const session = host(["ses_arin"]);
     const members = room({ agt_arin: "ses_arin" });
-    await expect(route({ host: session.host, commands, room: members.room })).resolves.toBe(true);
+    await expect(
+      route({ host: session.host, commands, room: members.room }),
+    ).resolves.not.toBeNull();
     expect(calls.map((call) => call.command)).toEqual([
       "room.route",
       "workspace.list",
@@ -156,7 +165,7 @@ describe("routing the owner's turn to the agents it mentions", () => {
 
   it("does not ask again for a failure that asking again cannot change", async () => {
     const { commands, calls } = core({ agents: ["agt_arin"], failing: "application_failed" });
-    await expect(route({ host: host([]).host, commands, room: null })).resolves.toBe(false);
+    await expect(route({ host: host([]).host, commands, room: null })).resolves.toBeNull();
     expect(calls.map((call) => call.command)).toEqual(["room.route"]);
     expect(useRoomStore.getState().unrouted).toBe("application_failed");
   });

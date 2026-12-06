@@ -5,12 +5,11 @@ import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "../../workspaces";
 import { activityOf, onWorkingLine } from "../model/activity";
 import { useConversationStore } from "../model/store";
-import { activityGroup, activityText } from "./messages";
+import { activityText } from "./messages";
 
-/** What the lead does, as the working line words and groups it. */
+/** What the lead does, in the working line's words. */
 export interface LeadActivity {
   readonly text: string;
-  readonly group: string;
   readonly retrying: boolean;
 }
 
@@ -53,7 +52,6 @@ export function useLeadActivity(input: {
               : activity;
   return {
     text: activityText(intl, doing),
-    group: activityGroup(intl, doing),
     retrying: doing.kind === "retrying",
   };
 }

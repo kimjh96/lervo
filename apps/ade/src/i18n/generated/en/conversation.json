@@ -71,12 +71,6 @@
       }
     }
   ],
-  "conversation.activity.retryingGroup": [
-    {
-      "type": 0,
-      "value": "Retrying"
-    }
-  ],
   "conversation.activity.retryingWait": [
     {
       "type": 5,
@@ -183,22 +177,6 @@
       "value": "Writing a reply"
     }
   ],
-  "conversation.activity.writingGroup": [
-    {
-      "type": 0,
-      "value": "Writing"
-    }
-  ],
-  "conversation.background.count": [
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " in background"
-    }
-  ],
   "conversation.background.elapsed": [
     {
       "type": 5,
@@ -259,150 +237,6 @@
       }
     }
   ],
-  "conversation.background.kind": [
-    {
-      "type": 5,
-      "value": "kind",
-      "options": {
-        "command": {
-          "value": [
-            {
-              "type": 6,
-              "value": "count",
-              "options": {
-                "one": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " command"
-                    }
-                  ]
-                },
-                "other": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " commands"
-                    }
-                  ]
-                }
-              },
-              "offset": 0,
-              "pluralType": "cardinal"
-            }
-          ]
-        },
-        "subagent": {
-          "value": [
-            {
-              "type": 6,
-              "value": "count",
-              "options": {
-                "one": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " subagent"
-                    }
-                  ]
-                },
-                "other": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " subagents"
-                    }
-                  ]
-                }
-              },
-              "offset": 0,
-              "pluralType": "cardinal"
-            }
-          ]
-        },
-        "monitor": {
-          "value": [
-            {
-              "type": 6,
-              "value": "count",
-              "options": {
-                "one": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " monitor"
-                    }
-                  ]
-                },
-                "other": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " monitors"
-                    }
-                  ]
-                }
-              },
-              "offset": 0,
-              "pluralType": "cardinal"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 6,
-              "value": "count",
-              "options": {
-                "one": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " other task"
-                    }
-                  ]
-                },
-                "other": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " other tasks"
-                    }
-                  ]
-                }
-              },
-              "offset": 0,
-              "pluralType": "cardinal"
-            }
-          ]
-        }
-      }
-    }
-  ],
   "conversation.background.kindName": [
     {
       "type": 5,
@@ -443,40 +277,10 @@
       }
     }
   ],
-  "conversation.background.line": [
-    {
-      "type": 1,
-      "value": "names"
-    },
-    {
-      "type": 0,
-      "value": " · In background: "
-    },
-    {
-      "type": 1,
-      "value": "kinds"
-    }
-  ],
-  "conversation.background.lineShort": [
-    {
-      "type": 1,
-      "value": "names"
-    },
-    {
-      "type": 0,
-      "value": " · In background"
-    }
-  ],
   "conversation.background.listLabel": [
     {
       "type": 0,
       "value": "Work left running"
-    }
-  ],
-  "conversation.background.separator": [
-    {
-      "type": 0,
-      "value": "·"
     }
   ],
   "conversation.background.unconfirmed": [
@@ -972,102 +776,16 @@
       "value": " decides, or reply to resume"
     }
   ],
-  "conversation.peer.from": [
+  "conversation.pausedLoopShort": [
     {
       "type": 0,
-      "value": "From "
-    },
-    {
-      "type": 1,
-      "value": "name"
+      "value": "Stopped in a loop · reply to resume"
     }
   ],
-  "conversation.peer.fromConversation": [
+  "conversation.pausedShort": [
     {
-      "type": 5,
-      "value": "relation",
-      "options": {
-        "sub": {
-          "value": [
-            {
-              "type": 0,
-              "value": "From the sub-conversation "
-            },
-            {
-              "type": 8,
-              "value": "link",
-              "children": [
-                {
-                  "type": 1,
-                  "value": "title"
-                }
-              ]
-            }
-          ]
-        },
-        "parent": {
-          "value": [
-            {
-              "type": 0,
-              "value": "From the parent conversation "
-            },
-            {
-              "type": 8,
-              "value": "link",
-              "children": [
-                {
-                  "type": 1,
-                  "value": "title"
-                }
-              ]
-            }
-          ]
-        },
-        "own": {
-          "value": [
-            {
-              "type": 0,
-              "value": "From "
-            },
-            {
-              "type": 8,
-              "value": "link",
-              "children": [
-                {
-                  "type": 1,
-                  "value": "title"
-                }
-              ]
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 0,
-              "value": "From "
-            },
-            {
-              "type": 1,
-              "value": "name"
-            },
-            {
-              "type": 0,
-              "value": ", in "
-            },
-            {
-              "type": 8,
-              "value": "link",
-              "children": [
-                {
-                  "type": 1,
-                  "value": "title"
-                }
-              ]
-            }
-          ]
-        }
-      }
+      "type": 0,
+      "value": "Stopped · reply to start again"
     }
   ],
   "conversation.question.agent": [
@@ -1608,6 +1326,120 @@
     {
       "type": 0,
       "value": "), so only the conversation's lead received it."
+    }
+  ],
+  "conversation.status.backgroundCount": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " in background"
+    }
+  ],
+  "conversation.status.clause": [
+    {
+      "type": 1,
+      "value": "names"
+    },
+    {
+      "type": 0,
+      "value": " · "
+    },
+    {
+      "type": 1,
+      "value": "state"
+    }
+  ],
+  "conversation.status.comma": [
+    {
+      "type": 0,
+      "value": ", "
+    }
+  ],
+  "conversation.status.inBackground": [
+    {
+      "type": 0,
+      "value": "In background"
+    }
+  ],
+  "conversation.status.more": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " more"
+    }
+  ],
+  "conversation.status.needCount": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " need you"
+    }
+  ],
+  "conversation.status.needsYou": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Needs you"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Need you"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "conversation.status.open": [
+    {
+      "type": 1,
+      "value": "sentence"
+    },
+    {
+      "type": 0,
+      "value": ", show everyone on it"
+    }
+  ],
+  "conversation.status.retrying": [
+    {
+      "type": 0,
+      "value": "Retrying"
+    }
+  ],
+  "conversation.status.working": [
+    {
+      "type": 0,
+      "value": "Working"
+    }
+  ],
+  "conversation.status.workingCount": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " working"
     }
   ],
   "conversation.stop": [
@@ -2784,28 +2616,6 @@
       "value": "names"
     }
   ],
-  "conversation.working.chipCount": [
-    {
-      "type": 1,
-      "value": "count"
-    }
-  ],
-  "conversation.working.chipMore": [
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " more"
-    }
-  ],
-  "conversation.working.comma": [
-    {
-      "type": 0,
-      "value": ","
-    }
-  ],
   "conversation.working.elapsed": [
     {
       "type": 5,
@@ -2866,20 +2676,6 @@
       }
     }
   ],
-  "conversation.working.group": [
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " "
-    },
-    {
-      "type": 1,
-      "value": "state"
-    }
-  ],
   "conversation.working.listHeading": [
     {
       "type": 6,
@@ -2938,74 +2734,10 @@
       "pluralType": "cardinal"
     }
   ],
-  "conversation.working.more": [
-    {
-      "type": 1,
-      "value": "shown"
-    },
-    {
-      "type": 0,
-      "value": ", and "
-    },
-    {
-      "type": 1,
-      "value": "more"
-    },
-    {
-      "type": 0,
-      "value": " more"
-    }
-  ],
   "conversation.working.needsYou": [
     {
       "type": 0,
       "value": "Needs you"
-    }
-  ],
-  "conversation.working.open": [
-    {
-      "type": 1,
-      "value": "shown"
-    },
-    {
-      "type": 6,
-      "value": "needs",
-      "options": {
-        "=0": {
-          "value": []
-        },
-        "other": {
-          "value": [
-            {
-              "type": 0,
-              "value": ", "
-            },
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " needs you"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    },
-    {
-      "type": 0,
-      "value": ", show every agent"
-    }
-  ],
-  "conversation.working.other": [
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " other"
     }
   ],
   "lervo.command.agent.context.handoff": [

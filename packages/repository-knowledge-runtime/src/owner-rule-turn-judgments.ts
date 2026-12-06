@@ -1,8 +1,9 @@
 // ADR-0738, "Each violation is recorded per agent and rule": the host-private record of turn
 // judgments. Every `Stop` of the host writes it, so each write holds the file's lock, reads it,
 // merges only the writer's own entries, and writes it back; a reader sees a `pending` entry whose
-// handler was ended as `unchecked` (`hook_ended`), and an entry left `unchecked` for a day as
-// `unjudged`. It keeps the newest 7 days and at most 4,000 judgments.
+// handler was ended as `unchecked` (`hook_ended`), and an entry left `unchecked` for a day, or
+// one whose words no judgment can read again, as `unjudged`. It keeps the newest 7 days and at
+// most 4,000 judgments.
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
@@ -115,17 +116,28 @@ function entryOf(value: unknown): TurnJudgmentEntry | null {
   return value as unknown as TurnJudgmentEntry;
 }
 
-/** What `entry` reads as at `now`: an abandoned `pending` is unchecked, and a day-old unchecked is unjudged. */
+/**
+ * What `entry` reads as at `now`: an abandoned `pending` is unchecked, and an unchecked turn is
+ * unjudged once a day old or when no transcript range names its words (ADR-0745). Such a turn
+ * was judged from its last message alone, which is not kept, so no later judgment can read it.
+ */
 export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJudgmentEntry {
   const age = now.getTime() - Date.parse(entry.updatedAt);
   if (entry.status === "pending" && age > TURN_JUDGMENT_PENDING_MS)
     entry = { ...entry, status: "unchecked", reason: "hook_ended" };
   if (
     entry.status === "unchecked" &&
-    now.getTime() - Date.parse(entry.at) > TURN_JUDGMENT_UNJUDGED_MS
+    (entry.transcript === null || now.getTime() - Date.parse(entry.at) > TURN_JUDGMENT_UNJUDGED_MS)
   )
     return { ...entry, status: "unjudged" };
   return entry;
+}
+
+/** When an `unjudged` turn became so: when it ended if no transcript range names its words, else a day later. */
+export function turnJudgmentUnjudgedAt(entry: TurnJudgmentEntry): string {
+  return entry.transcript === null
+    ? entry.at
+    : new Date(Date.parse(entry.at) + TURN_JUDGMENT_UNJUDGED_MS).toISOString();
 }
 
 async function readFileBounded(path: string): Promise<string | null> {

@@ -100,7 +100,9 @@ describe("a hand-over in text alone, at the turn's Stop (pli_e3e1ed02)", () => {
     expect(reason).toContain("your last message names `@Yuna` (agt_yuna)");
     expect(reason).toContain("a name calls nobody");
     expect(reason).toContain("lervo work assign --to <agent-id>");
-    expect(reason).toContain("remove the `@`");
+    // A shown message cannot be taken back, and the turn end judges every message (pli_6e2c6336).
+    expect(reason).not.toContain("remove the `@`");
+    expect(reason).toContain("does not take it back");
   });
 
   it("keeps Sena's 17:52Z turn open for the name her work did not reach, not the one it did", async () => {

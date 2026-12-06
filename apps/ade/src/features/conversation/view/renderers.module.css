@@ -4,8 +4,7 @@
 .user,
 .userText,
 .agent p,
-.question p,
-.peerText p {
+.question p {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -36,34 +35,6 @@
 .question {
   padding-inline-start: var(--space-12);
   border-inline-start: var(--border-width-strong) solid var(--color-status-needs-you);
-}
-
-/* Another session's message: framed and named, at the start of the line. */
-.peer {
-  display: grid;
-  gap: var(--space-4);
-  justify-self: start;
-  max-width: var(--layout-bubble-max-width);
-  padding-block: var(--space-10);
-  padding-inline: var(--space-14);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
-}
-
-.peerFrom {
-  color: var(--color-text-tertiary);
-  font-size: var(--type-meta-size);
-  line-height: var(--type-meta-line-height);
-}
-
-/* Markdown, as an agent's text renders, in the secondary color and the note's line height. */
-.peerText {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  color: var(--color-text-secondary);
-  font-size: var(--type-body-size);
-  line-height: var(--type-note-line-height);
 }
 
 /* A room line: what the agents' coordination did, quiet and without a source. */

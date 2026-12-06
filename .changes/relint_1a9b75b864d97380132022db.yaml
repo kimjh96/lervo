@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1a9b75b864d97380132022db"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge agent names in every message of a turn, mark the work_mentions line with turn, and log why a turn end could not be saved"
