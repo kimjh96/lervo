@@ -7,6 +7,8 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
+import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
+
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
@@ -192,10 +194,41 @@ it("verifies a pull request again when its base changes, and only then", async (
   );
   const workflow = parse(await readFile(workflowPath, "utf8"));
   assert.deepEqual(caller.on, { pull_request: { types: ["edited"] } });
-  assert.deepEqual(Object.keys(caller.jobs), ["verify"]);
-  const { verify } = caller.jobs;
+  assert.deepEqual(Object.keys(caller.jobs), ["hold", "verify", "settle"]);
+  const { hold, verify, settle } = caller.jobs;
   assert.equal(verify.uses, "./.github/workflows/code-quality.yml");
   assert.equal(verify.if, "github.event.changes.base != null");
+  // GitHub names the called aggregate `Verify on the new base / CI verification (lervo-ci-v1)`,
+  // which `main` does not require, so the caller opens and completes the required check itself
+  // (pli_574b7c27). Settling follows every outcome, so the held check never stays in progress.
+  assert.equal(caller.env.REQUIRED_CHECK, `CI verification (${CI_VERIFICATION_CONTRACT})`);
+  assert.equal(workflow.jobs.verification.name, caller.env.REQUIRED_CHECK);
+  assert.equal(hold.if, "github.event.changes.base != null");
+  assert.deepEqual(settle.needs, ["hold", "verify"]);
+  assert.equal(settle.if, "${{ always() && github.event.changes.base != null }}");
+  for (const job of [hold, settle]) {
+    // One step that checks out nothing, so holding is the run's first API call, and a failure
+    // shows instead of hiding behind continue-on-error.
+    assert.deepEqual(job.permissions, { checks: "write" });
+    assert.equal(job.steps.length, 1);
+    assert.equal(job.steps[0]["continue-on-error"], undefined);
+    assert.equal(job.steps[0].env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+    // The wait for a spent budget fits inside the job.
+    assert.ok(job["timeout-minutes"] * 60 > Number(caller.env.WAIT_SECONDS) + 60);
+  }
+  assert.equal(settle.steps[0].env.CHECK_RUN, "${{ needs.hold.outputs.check-run }}");
+  assert.equal(settle.steps[0].env.VERIFICATION, "${{ needs.verify.outputs.verification }}");
+  assert.equal(settle.steps[0].env.VERIFY_RESULT, "${{ needs.verify.result }}");
+  assert.equal(
+    workflow.on.workflow_call.outputs.verification.value,
+    "${{ jobs.verification.outputs.result }}",
+  );
+  const { verification } = workflow.jobs;
+  assert.equal(verification.outputs.result, "${{ steps.outcome.outputs.result }}");
+  const outcome = verification.steps.at(-1);
+  assert.equal(outcome.id, "outcome");
+  assert.equal(outcome.if, "always()");
+  assert.equal(outcome.run, 'echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"');
   assert.ok("workflow_call" in workflow.on);
   // A push after the base change supersedes it, as it supersedes any pull request run; any other
   // edit must not join that group, or it would cancel the running Code quality and skip itself.
@@ -217,6 +250,165 @@ it("verifies a pull request again when its base changes, and only then", async (
       assert.ok(levels[caller.permissions[scope] ?? "none"] >= levels[level], `${name} ${scope}`);
   for (const [scope, level] of Object.entries(workflow.permissions))
     assert.ok(levels[caller.permissions[scope] ?? "none"] >= levels[level], scope);
+});
+
+describe("base-change required check steps", () => {
+  const HEAD = "c".repeat(40);
+  const NOW = 1_000_000;
+  const readCaller = async () =>
+    parse(
+      await readFile(
+        resolve(repositoryRoot, ".github/workflows/code-quality-base-change.yml"),
+        "utf8",
+      ),
+    );
+
+  // Runs a step's script with fake `gh`, `date`, and `sleep`. `gh` refuses `refusals` calls with
+  // `error` before answering `42`, and reports the budget reset at `reset`.
+  async function runStep(step, caller, { env = {}, refusals = 0, error, reset = NOW + 600 } = {}) {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-base-change-"));
+    try {
+      const trace = resolve(root, "trace.log");
+      const output = resolve(root, "output");
+      await writeFile(trace, "");
+      await writeFile(output, "");
+      await writeFile(resolve(root, "refusals"), String(refusals));
+      await writeFile(
+        resolve(root, "gh"),
+        [
+          "#!/bin/bash",
+          `if [ "$2" = rate_limit ]; then echo ${reset}; exit 0; fi`,
+          `printf '%s\\n' "$*" >>"${trace}"`,
+          `left=$(cat "${root}/refusals")`,
+          `if [ "$left" -gt 0 ]; then echo $((left - 1)) >"${root}/refusals"; echo '${error ?? "gh: API rate limit exceeded for installation (HTTP 403)"}' >&2; exit 1; fi`,
+          "echo 42",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+      await writeFile(resolve(root, "date"), `#!/bin/bash\necho ${NOW}\n`, { mode: 0o755 });
+      await writeFile(resolve(root, "sleep"), `#!/bin/bash\necho "sleep $1" >>"${trace}"\n`, {
+        mode: 0o755,
+      });
+      const result = spawnSync("bash", ["-e", "-c", step.run], {
+        env: {
+          ...process.env,
+          ...caller.env,
+          RUN_URL: "https://github.com/owner/lervo/actions/runs/7",
+          PATH: `${root}:${process.env.PATH}`,
+          GITHUB_REPOSITORY: "owner/lervo",
+          GITHUB_OUTPUT: output,
+          RUNNER_TEMP: root,
+          HEAD_SHA: HEAD,
+          ...env,
+        },
+        encoding: "utf8",
+      });
+      return {
+        status: result.status,
+        calls: (await readFile(trace, "utf8")).trim().split("\n").filter(Boolean),
+        output: await readFile(output, "utf8"),
+        stdout: result.stdout,
+      };
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it("holds the required check in progress, waiting out a spent budget", async () => {
+    const caller = await readCaller();
+    const [step] = caller.jobs.hold.steps;
+    const held = await runStep(step, caller);
+    assert.equal(held.status, 0);
+    assert.equal(held.output, "check-run=42\n");
+    assert.equal(held.calls.length, 1);
+    assert.match(held.calls[0], /^api --method POST repos\/owner\/lervo\/check-runs /u);
+    assert.match(held.calls[0], /-f name=CI verification \(lervo-ci-v1\) /u);
+    assert.match(held.calls[0], new RegExp(`-f head_sha=${HEAD} -f status=in_progress `, "u"));
+
+    // Refused twice for the budget: it sleeps until the reset each time, then holds.
+    const waited = await runStep(step, caller, { refusals: 2 });
+    assert.equal(waited.status, 0);
+    assert.equal(waited.output, "check-run=42\n");
+    assert.deepEqual(
+      waited.calls.filter((call) => call.startsWith("sleep")),
+      ["sleep 605", "sleep 605"],
+    );
+    // A secondary limit with a reset already past still waits a minute before retrying.
+    const secondary = await runStep(step, caller, {
+      refusals: 1,
+      reset: NOW - 10,
+      error: "gh: HTTP 429",
+    });
+    assert.equal(secondary.status, 0);
+    assert.ok(secondary.calls.includes("sleep 60"));
+
+    // A reset beyond the wait fails visibly without holding.
+    const late = await runStep(step, caller, {
+      refusals: 1,
+      reset: NOW + Number(caller.env.WAIT_SECONDS),
+    });
+    assert.equal(late.status, 1);
+    assert.equal(late.output, "");
+    assert.ok(!late.calls.some((call) => call.startsWith("sleep")));
+    // Any other refusal fails at once.
+    const denied = await runStep(step, caller, {
+      refusals: 1,
+      error: "gh: Resource not accessible by integration (HTTP 403)",
+    });
+    assert.equal(denied.status, 1);
+    assert.equal(denied.calls.length, 1);
+    const invalid = await runStep(step, caller, { env: { HEAD_SHA: "main" } });
+    assert.equal(invalid.status, 1);
+    assert.deepEqual(invalid.calls, []);
+  }, 30_000);
+
+  it("settles the required check with the verification job's own outcome", async () => {
+    const caller = await readCaller();
+    const [step] = caller.jobs.settle.steps;
+    const settle = async (VERIFICATION, VERIFY_RESULT, CHECK_RUN = "41", options = {}) =>
+      runStep(step, caller, { env: { VERIFICATION, VERIFY_RESULT, CHECK_RUN }, ...options });
+    for (const [verification, result, conclusion] of [
+      ["success", "success", "success"],
+      // A called job the required check never covered may fail; only verification decides.
+      ["success", "failure", "success"],
+      ["failure", "failure", "failure"],
+      ["cancelled", "cancelled", "cancelled"],
+      ["", "cancelled", "cancelled"],
+      ["", "failure", "failure"],
+      ["", "success", "failure"],
+      ["skipped", "success", "failure"],
+    ]) {
+      const settled = await settle(verification, result);
+      assert.equal(settled.status, 0, `${verification}:${result}`);
+      assert.equal(settled.calls.length, 1);
+      assert.match(
+        settled.calls[0],
+        new RegExp(
+          `^api --method PATCH repos/owner/lervo/check-runs/41 -f status=completed -f conclusion=${conclusion} `,
+          "u",
+        ),
+        `${verification}:${result}`,
+      );
+    }
+    // Without a held check run it creates a completed one under the required name.
+    const created = await settle("success", "success", "");
+    assert.match(
+      created.calls[0],
+      new RegExp(
+        `^api --method POST repos/owner/lervo/check-runs -f name=CI verification \\(lervo-ci-v1\\) -f head_sha=${HEAD} -f status=completed -f conclusion=success `,
+        "u",
+      ),
+    );
+    const waited = await settle("success", "success", "41", { refusals: 1 });
+    assert.equal(waited.status, 0);
+    assert.ok(waited.calls.includes("sleep 605"));
+    const late = await settle("success", "success", "41", {
+      refusals: 1,
+      reset: NOW + Number(caller.env.WAIT_SECONDS),
+    });
+    assert.equal(late.status, 1);
+    assert.equal((await settle("success", "success", "41; rm")).status, 1);
+  }, 30_000);
 });
 
 it("keeps a full daily/manual fallback and rejects stale explicit candidates", async () => {

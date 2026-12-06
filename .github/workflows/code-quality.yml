@@ -19,6 +19,10 @@ on:
   # code-quality-base-change.yml calls this run for a pull request whose base changed; the caller's
   # `pull_request` event and refs apply, so it plans and verifies exactly as a pull request run.
   workflow_call:
+    outputs:
+      verification:
+        description: The aggregate verification job's own outcome, which the caller publishes
+        value: ${{ jobs.verification.outputs.result }}
 
 permissions:
   contents: read
@@ -705,6 +709,8 @@ jobs:
     name: CI verification (lervo-ci-v1)
     needs: [plan, quality, release-artifacts, test, distribution]
     if: ${{ always() }}
+    outputs:
+      result: ${{ steps.outcome.outputs.result }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -759,6 +765,12 @@ jobs:
           path: ${{ runner.temp }}/lervo-ci-receipts/distribution.json
           if-no-files-found: error
           retention-days: 30
+      - name: Report this job's outcome to a calling workflow
+        # The base-change caller publishes it as the required check (pli_574b7c27). An output needs
+        # no API read, and rerunning a failed publication after the token budget resets keeps it.
+        id: outcome
+        if: always()
+        run: echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"
 
   dispatched-status:
     name: Report dispatched verification on the commit
