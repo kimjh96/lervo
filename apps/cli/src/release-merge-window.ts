@@ -45,6 +45,21 @@ export interface ReleaseMergeWindow {
   readonly agentId: string | null;
 }
 
+/**
+ * Whether a merge is the release a window waits for: a head adding a preparation of that release,
+ * merged under the window's pull request number. A merge named by branch cannot be told apart
+ * from Git alone, so it counts as that release; a different number never does, so a commit that
+ * merely looks like a preparation neither passes the window nor moves it.
+ */
+export function sameRelease(
+  window: ReleaseMergeWindow,
+  preparation: ReleasePreparation,
+  pullRequest: number | null,
+): boolean {
+  if (window.release !== preparation.release) return false;
+  return pullRequest === null || window.pullRequest === null || window.pullRequest === pullRequest;
+}
+
 /** The record holds one window per release, the CLI's and the ADE's apart. */
 const MAXIMUM_WINDOWS = 2;
 /** A release whose window ended this long ago, unmerged, was abandoned; a new one starts afresh. */
@@ -215,12 +230,13 @@ export async function openReleaseMergeWindow(
 export async function moveReleaseMergeWindow(
   root: string,
   preparation: ReleasePreparation,
+  pullRequest: number | null,
   now: Date,
 ): Promise<void> {
   const windows = await recordedWindows(root);
   const open = windows.find(
     (window) =>
-      window.release === preparation.release && Date.parse(window.expiresAt) > now.getTime(),
+      sameRelease(window, preparation, pullRequest) && Date.parse(window.expiresAt) > now.getTime(),
   );
   if (open === undefined || open.preparation === preparation.sha) return;
   await writeWindows(

@@ -219,6 +219,23 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
   });
 
+  it("holds a lookalike preparation under another number, and never lets it move the window", async () => {
+    // Orin's probe: a commit that only looks like the release bot's preparation, on current main.
+    const { root, git, preparation } = await releaseBehind();
+    await answer(root, "gh pr merge 7 --merge");
+    await git("switch", "-q", "-c", "spoof", "origin/main");
+    await writeFile(resolve(root, "apps/spoof.txt"), "spoof\n");
+    await git("add", "apps/spoof.txt");
+    await execute("git", ["-C", root, "commit", "-q", "-m", "chore(cli): prepare release"], {
+      env: { ...process.env, ...bot },
+    });
+    await git("push", "-q", "origin", "HEAD:refs/pull/12/head");
+    expect(await answer(root, "gh pr merge 12 --merge")).toContain(
+      "release pull request #7 is being brought up to date",
+    );
+    expect((await readReleaseMergeWindows(root, now))[0]?.preparation).toBe(preparation);
+  });
+
   it("keeps the CLI's and the ADE's windows apart, and reads an ADE preparation by anyone", async () => {
     const { root, git } = await releaseBehind();
     await git("switch", "-q", "-c", "ade-release", "v0.1.0");

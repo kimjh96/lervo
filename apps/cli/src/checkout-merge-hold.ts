@@ -21,6 +21,7 @@ import {
   moveReleaseMergeWindow,
   readReleaseMergeWindows,
   releasePreparation,
+  sameRelease,
   type ReleaseMergeWindow,
 } from "./release-merge-window.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
@@ -119,7 +120,7 @@ async function behindRelease(
     if (preparation === null) continue;
     if (await gitContains(directory, base, head!)) {
       // Up to date: its window, if open, now waits for this preparation to reach the base.
-      await moveReleaseMergeWindow(directory, preparation, now);
+      await moveReleaseMergeWindow(directory, preparation, pullRequest, now);
       continue;
     }
     const opened = await openReleaseMergeWindow(
@@ -200,8 +201,8 @@ async function intoBase(
 
 /**
  * An open window holds every merge into the base until the base contains its preparation, except
- * a merge of that same release, whose head adds a preparation of it, refreshed or not, and a pull
- * request into another branch. A red `main` pauses it. Only a merge the window would hold fetches
+ * a merge of that same release, whose head adds a preparation of it under the window's pull
+ * request number, refreshed or not, and a pull request into another branch. A red `main` pauses it. Only a merge the window would hold fetches
  * its merge ref.
  */
 async function windowHold(
@@ -219,7 +220,11 @@ async function windowHold(
   for (const [index, merge] of merges.entries()) {
     const head = heads[index];
     const preparation = head === null ? null : await releasePreparation(directory, base, head!);
-    if (preparation !== null && open.some((window) => window.release === preparation.release))
+    const pullRequest = merge.pullRequest ?? null;
+    if (
+      preparation !== null &&
+      open.some((window) => sameRelease(window, preparation, pullRequest))
+    )
       continue;
     if (!(await intoBase(directory, merge, index, base, deadline))) continue;
     return {
