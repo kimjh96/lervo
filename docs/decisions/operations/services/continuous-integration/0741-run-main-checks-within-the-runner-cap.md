@@ -21,7 +21,7 @@ Per-file reuse on `main` (ADR-0565) was weighed and rejected (Bora's review, pli
 
 ### 1. A push that is no longer the head skips its tests
 
-A light gate job runs after the release artifacts job and before the test shards. It reads `main`'s head with `git ls-remote` and costs no API request. If the push is no longer the head, the gate cancels its own run, so the test shards never start. Lint, release metadata, and the commit convention have run by then for every push, because they are cheap and name a broken commit directly. A release preparation commit, a dispatched run, and the daily audit never skip.
+A light gate job runs after the release artifacts job and before the test shards. It reads `main`'s head with `git ls-remote`. If the push is no longer the head, the gate cancels its own run with one API request, so the test shards never start. Only the gate job gets `actions: write`; every other job keeps `actions: read`. That is about 40 requests a day at 2026-12-06's volume, inside ADR-0718's budget. Lint, release metadata, and the commit convention have run by then for every push, because they are cheap and name a broken commit directly. A release preparation commit, a dispatched run, and the daily audit never skip.
 
 On 2026-12-06 this gate would have skipped 40 of 69 runs and 1,580 of 2,481 test job-minutes (64%). Deciding at the end of the plan instead would have skipped only 20 runs and 773 job-minutes (31%), because the plan ends long before the shards are queued.
 
@@ -31,16 +31,17 @@ ADR-0712 cancels no `main` push run for any other reason, so a cancelled push ru
 
 - **The guard** neither reruns it, marks `main` red for it, nor clears a red mark with it. Today it reads only `failure` and `timed_out` as failures, so it must also stop reading `cancelled` as a pass.
 - **The revert rule's `parentPassed`** counts a parent as passed only by a successful push run or a successful dispatched full run on that commit (decision 3). A superseded run is neither.
-- **Release preparation** starts a candidate only after a successful push run, as today; a cancelled one starts only the tag-only step of ADR-0725, decision 4.
-- **Release admission** gets `--full`, so it accepts only a commit whose test shards ran and passed, and refuses a superseded run with `release_tests_superseded`. ADR-0712, decision 2 accepted any passing commit that `main` contains. With the merge window, a release admits `main`'s head, which a gate never supersedes.
+- **Release preparation** starts a candidate only after a successful push run, as today. It starts nothing after a run whose receipt says `superseded`, not even ADR-0725's tag-only step: the next head's run tags a merged release.
+- **Release admission** already refuses a run whose conclusion is not `success`. It names a cancelled run whose receipt says `superseded` with `release_tests_superseded`. It does not take `--full`, which would also require the distribution checks that a push with pending release intent skips. With the merge window, a release admits `main`'s head, which a gate never supersedes.
 
 ### 3. The guard finds a red merge only when the head fails
 
-When a head's full run fails twice (ADR-0725, decision 2), the guard finds the newest first-parent commit below it with a full pass, and records the superseded first-parent commits between them in the `refs/lervo/main-red` marker as `pending`, oldest first. It then dispatches Code quality for the oldest one.
+When a head's full run fails twice (ADR-0725, decision 2), the guard finds the newest first-parent commit below it with a full pass, and records the superseded first-parent commits between them in the `refs/lervo/main-red` marker as `pending`, oldest first. It then pushes `lervo/main-guard/probe-<sha12>` at the oldest one and dispatches Code quality on that branch, so the run's `expected_sha` is the branch's head, as for a revert branch. A dispatch on `main` would test `main`'s head and stop with `ci_revision_mismatch`. The probe branch is deleted when its run ends.
 
 - **Waking.** `main-guard.yml` also runs when a dispatched Code quality run on a `main` commit ends, and continues from the marker. No guard job waits for a run.
 - **A pass** counts as that commit's full pass for `parentPassed`, removes it from `pending`, and dispatches the next one.
-- **A first failure** is dispatched once more, as a push run's is today. A second failure makes that commit the red commit, and the existing revert rule applies to it. Its parent always has a full pass, its own or one found here.
+- **A first failure** of a test shard is dispatched once more, as a push run's is today. A second one makes that commit the red commit. A failure outside the test shards, such as the plan, names no commit: the search stops with `cause: unattributed`.
+- **The revert.** The marker exists by then, and `mark()` today opens a revert only when no marker exists. A commit that the search names is reverted anyway when its parent has a full pass, its own or one found here, and the marker moves to it. Otherwise only the marker moves.
 - **Failure meaning.** A dispatched run that is cancelled or cannot start marks `main` red at the head with `selectFull` and `cause: unattributed`, and opens no revert. A marker that cannot be written refuses as today.
 - **Cost.** Only a red head costs these runs; a green head costs none.
 
@@ -58,7 +59,9 @@ When a head's full run fails twice (ADR-0725, decision 2), the guard finds the n
 
 - Workflow tests: the gate cancels when a newer `main` commit exists and lets the shards run when it does not; a release preparation commit, a dispatched run, and a schedule run never skip; the receipt says `superseded`.
 - For a superseded push run: `parentPassed` is false; release admission refuses with `release_tests_superseded`; the guard neither reruns, marks, nor clears.
-- `main-guard.test.mjs`: a dispatched run's pass counts as the parent's pass; a first dispatched failure is dispatched again and a pass moves to the next commit; the `pending` list carries across two guard runs; a cancelled dispatch marks red with `cause: unattributed` and no revert.
+- `main-guard.test.mjs`: a dispatched run's pass counts as the parent's pass; a first dispatched failure is dispatched again and a pass moves to the next commit; the `pending` list carries across two guard runs; a cancelled dispatch, or a dispatch whose plan fails, marks red with `cause: unattributed` and no revert; a probe dispatch's `expected_sha` equals its branch head; with a head marker and `pending`, a commit C that fails twice with a passing parent gets a revert pull request.
+- `ci-release-admission.test.mjs`: a `main` push with pending intent, skipped distribution, and passing shards is `ready`; a cancelled run whose receipt says `superseded` is refused with `release_tests_superseded`.
+- Workflow tests: only the gate job has `actions: write`; a `superseded` run starts no release preparation job.
 - After it ships, one day of `main` push runs is measured the same way. Done when the median and p90 wall time of head runs are reported and no release waits more than 20 minutes for a green head.
 
 ## Rollout
