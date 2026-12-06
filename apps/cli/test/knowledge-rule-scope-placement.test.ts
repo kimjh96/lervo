@@ -62,7 +62,12 @@ const craft = `${header}# Hold every ADE surface to one craft standard\n\nHold e
 const korean = `${header}# Conversation language is Korean\n\nAll language in the conversation is Korean.\n`;
 
 const map: KnowledgeRuleScopeRepository = {
-  map: { areas: [{ path: "apps/ade/", name: "@lervo/ade", description: null }], documents: [] },
+  map: {
+    areas: [
+      { path: "apps/ade/", name: "@lervo/ade", description: null, files: [], filesOmitted: 0 },
+    ],
+    documents: [],
+  },
   trackedPaths: ["apps/ade/src/app.tsx", "apps/cli/src/bin.ts"],
   head: "0".repeat(40),
 };

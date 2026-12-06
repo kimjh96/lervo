@@ -52,7 +52,9 @@ const designSystem = "docs/specifications/execution/product-surfaces/ade-design-
 
 const map: KnowledgeRuleScopeRepository = {
   map: {
-    areas: [{ path: "apps/ade/", name: "@lervo/ade", description: null }],
+    areas: [
+      { path: "apps/ade/", name: "@lervo/ade", description: null, files: [], filesOmitted: 0 },
+    ],
     documents: [{ path: designSystem, title: "ADE design system" }],
   },
   trackedPaths: ["apps/ade/src/app.tsx", "apps/cli/src/bin.ts", designSystem],
