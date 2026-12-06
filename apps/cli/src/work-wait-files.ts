@@ -1,4 +1,4 @@
-// What a run wait's runner keeps on this host (ADR-0727): the request it was started with, its own
+// What a run wait's runner keeps on this host (ADR-0730): the request it was started with, its own
 // process identity, the program's output, and how the program ended. The records hold only IDs and
 // times; these files stay under the repository's Lervo state and are never published.
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";

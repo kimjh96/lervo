@@ -291,7 +291,7 @@ export async function runWorkCommand(
   environment: NodeJS.ProcessEnv = process.env,
   startRunner?: StartRunner,
 ): Promise<number> {
-  // The runner a wait starts (ADR-0727) is this CLI too, and no command an agent types.
+  // The runner a wait starts (ADR-0730) is this CLI too, and no command an agent types.
   if (args[0] === "wait-runner" && args.length === 2) return runWaitRunnerProcess(args[1]!);
   const { head, program } = splitProgram(args);
   const json = head.includes("--json");

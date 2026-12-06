@@ -32,7 +32,7 @@ import type { TurnWords } from "./work-room-words.js";
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
   roots(): Promise<readonly string[]>;
-  /** What the runner of a run wait left (ADR-0727); its files by default. */
+  /** What the runner of a run wait left (ADR-0730); its files by default. */
   handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
   /** The run waits whose files this host keeps; its files by default. */
   handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
@@ -174,7 +174,7 @@ export async function nextRecordTime(
   return times.toSorted()[0] ?? null;
 }
 
-/** Where the program of the record's run wait wrote, for the call its end makes (ADR-0727). */
+/** Where the program of the record's run wait wrote, for the call its end makes (ADR-0730). */
 function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string | null {
   const wait = ledger.waits.get(itemId);
   return wait?.on === "run" ? outputPath(handedWaitDirectory(root, itemId, wait.since)) : null;

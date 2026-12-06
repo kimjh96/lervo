@@ -1510,7 +1510,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
   });
 });
 
-describe("a wait the agent hands Lervo (ADR-0727)", () => {
+describe("a wait the agent hands Lervo (ADR-0730)", () => {
   const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
 
   /** Yuna gives Juno work; Juno's turn hands Lervo a wait and ends with nothing left running. */

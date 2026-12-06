@@ -32,7 +32,7 @@ function handed(on: "run" | "time", hours = 2) {
   return { room, root, work, since, until, move };
 }
 
-describe("a wait the agent hands Lervo (ADR-0727)", () => {
+describe("a wait the agent hands Lervo (ADR-0730)", () => {
   it("holds the record with its worker and calls nobody", () => {
     const { room, work, until, move } = handed("run");
     expect(move.ok).toBe(true);

@@ -58,7 +58,7 @@ export async function endWatchedWaits(
 }
 
 /**
- * Ends each run wait the agent handed Lervo whose end its runner left unwritten (ADR-0727): from its
+ * Ends each run wait the agent handed Lervo whose end its runner left unwritten (ADR-0730): from its
  * exit file when the program ended, as `lost` when the runner is gone without one or is still not
  * done a grace after the deadline. Only the exit file makes a wait met (rule_71ba2fb3). A write that
  * fails leaves the wait held, and the next look tries again.

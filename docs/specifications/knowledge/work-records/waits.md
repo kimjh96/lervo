@@ -44,7 +44,7 @@ When what a session started ends, every wait of that agent in that conversation 
 
 ## A wait the agent hands Lervo
 
-[ADR-0727](../../../decisions/coordination/work-records/0727-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md). The agent hands the turn's record a wait that outlives its session, and ends its turn:
+[ADR-0730](../../../decisions/coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md). The agent hands the turn's record a wait that outlives its session, and ends its turn:
 
 - `lervo work wait [<item-id>] --run [--within <duration>] -- <program> [<argument>...]`: Lervo runs the program apart from the session, and the wait is met when it exits. A pull request's checks are the agent's own watch, such as `gh pr checks 1234 --watch`, run this way. Lervo reads only its exit.
 - `lervo work wait [<item-id>] --until <time>`: the wait is met at that time, a timestamp or a duration such as `90m`.

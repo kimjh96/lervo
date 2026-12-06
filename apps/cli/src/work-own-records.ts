@@ -25,7 +25,7 @@ export interface OwnWork {
   readonly given: readonly WorkRecord[];
   /** The records whose last turn waits for what it left running (pli_cd30d7e1). IDs only. */
   readonly background: readonly string[];
-  /** The records that hold a wait the agent handed Lervo (ADR-0727): what for, and until when. */
+  /** The records that hold a wait the agent handed Lervo (ADR-0730): what for, and until when. */
   readonly handed: readonly HandedWaitLine[];
 }
 

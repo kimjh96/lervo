@@ -1,4 +1,4 @@
-// What an agent reads of a wait it handed Lervo (ADR-0727): the answer to `lervo work wait`, the
+// What an agent reads of a wait it handed Lervo (ADR-0730): the answer to `lervo work wait`, the
 // line `lervo work list` shows while it holds, and why the call that ends it came.
 import type { WorkWait } from "@lervo/repository-knowledge";
 

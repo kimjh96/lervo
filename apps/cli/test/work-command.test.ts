@@ -1247,7 +1247,7 @@ describe("lervo work (ADR-0700)", () => {
   );
 });
 
-describe("lervo work wait: a wait the agent hands Lervo (ADR-0727)", () => {
+describe("lervo work wait: a wait the agent hands Lervo (ADR-0730)", () => {
   /** Runs `lervo work wait` as Orin, with `--json` before the program. */
   async function wait(at: Setup, args: string[], startRunner?: StartRunner): Promise<Answer> {
     const session = io(at.root);

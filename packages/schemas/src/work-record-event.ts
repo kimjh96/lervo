@@ -300,7 +300,7 @@ export const planWorkWaitingEventPayloadSchema = {
     until: timestampSchema,
     /**
      * Null when the wait began; otherwise what ended it. `met` and `lost` end only a wait the agent
-     * handed Lervo (ADR-0727).
+     * handed Lervo (ADR-0730).
      */
     ended: { enum: ["watch", "timeout", "turn", "met", "lost", null] },
     /**
@@ -308,7 +308,7 @@ export const planWorkWaitingEventPayloadSchema = {
      * or null when the end changed nothing.
      */
     revision: { anyOf: [revision, { type: "null" }] },
-    /** What a wait the agent handed Lervo waits for; absent for the core's own wait (ADR-0727). */
+    /** What a wait the agent handed Lervo waits for; absent for the core's own wait (ADR-0730). */
     on: { enum: ["run", "time"] },
     /** With a `met` or `timeout` end of a `run` wait: the program's exit code, or null. */
     exitCode: { anyOf: [{ type: "integer", minimum: 0, maximum: 255 }, { type: "null" }] },

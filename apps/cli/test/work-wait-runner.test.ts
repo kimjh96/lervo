@@ -78,7 +78,7 @@ function ports(end: RunnerPorts["end"] = async () => undefined) {
 
 const node = (script: string) => [process.execPath, "-e", script];
 
-describe("the runner of a wait the agent handed Lervo (ADR-0727)", () => {
+describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
   it("runs the program, keeps its output, writes how it ended, and then the wait's end", async () => {
     const { path } = await requested(node("console.log('measured 2h'); process.exit(3)"));
     const runner = ports();

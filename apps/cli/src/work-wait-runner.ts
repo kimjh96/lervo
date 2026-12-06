@@ -1,4 +1,4 @@
-// The runner of a wait an agent handed Lervo (ADR-0727). It runs the agent's program apart from the
+// The runner of a wait an agent handed Lervo (ADR-0730). It runs the agent's program apart from the
 // agent's session, so the program outlives a provider that rests and ends. It carries Lervo's
 // background mark, so the session host never ends it or what it starts. When the program ends, it
 // writes how, and then the wait's end, which calls the worker. The core writes that end from the

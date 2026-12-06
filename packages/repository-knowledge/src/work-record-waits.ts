@@ -24,7 +24,7 @@ export const MAXIMUM_WAIT_MINUTES = 60;
 /** How many waits one record may have in all, so waiting cannot stand in for work. */
 export const MAXIMUM_WAITS = 3;
 
-/** The longest wait an agent may hand Lervo (ADR-0727). */
+/** The longest wait an agent may hand Lervo (ADR-0730). */
 export const MAXIMUM_HANDED_WAIT_HOURS = 24;
 
 /**
@@ -180,7 +180,7 @@ export function nextWaitEnd(ledger: WorkLedger): string | null {
 }
 
 /**
- * The worker hands its record a wait that outlives its session (ADR-0727): a program Lervo runs
+ * The worker hands its record a wait that outlives its session (ADR-0730): a program Lervo runs
  * apart from it, or a time. Only on its own move as the worker, and within the longest wait. It
  * replaces the wait that holds.
  */

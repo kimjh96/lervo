@@ -1,4 +1,4 @@
-# ADR-0727: Let an agent hand Lervo a wait that outlives its session
+# ADR-0730: Let an agent hand Lervo a wait that outlives its session
 
 Status: `proposed`
 Decision date: 2026-12-05

@@ -1,4 +1,4 @@
-// `lervo work wait` (ADR-0727): the agent hands its record a wait that outlives its session. With
+// `lervo work wait` (ADR-0730): the agent hands its record a wait that outlives its session. With
 // `--run`, Lervo runs the agent's program apart from the session and the wait is met when it exits;
 // with `--until`, the wait is met at that time. The core then starts the agent's next turn. Lervo
 // names no tool: a pull request's checks are the agent's own watch, run with `--run`.

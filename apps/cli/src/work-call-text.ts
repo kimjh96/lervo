@@ -77,7 +77,7 @@ function why(
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
   const wait = waitEnded(ledger, record);
-  // A wait the agent handed Lervo ended (ADR-0727): it says how.
+  // A wait the agent handed Lervo ended (ADR-0730): it says how.
   const handed = wait?.on == null ? null : handedWaitWhy(wait, waitOutput);
   if (handed !== null) return handed;
   const minutes = `${MAXIMUM_WAIT_MINUTES} minutes`;
