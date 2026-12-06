@@ -200,3 +200,16 @@ it("reads a room message as Korean by its Hangul, whatever English framing and i
   expect(messageLanguage("[Lervo room] From Orin:\nApproved #1222 at f55c31905.")).toBe("en");
   expect(messageLanguage("")).toBe("en");
 });
+
+it("reads an unknown language as English instead of losing the block", () => {
+  const text = resumeBlock({
+    sessionId: "s-now",
+    agentId: null,
+    worktree: "/work/juno",
+    checkpoints: [checkpoint({ sessionId: "s-now", language: "ja" as never })],
+    workstream: null,
+    work: [],
+  });
+  expect(text).not.toBeNull();
+  expect(text!.endsWith(RESUME_WORDS.en.closing)).toBe(true);
+});

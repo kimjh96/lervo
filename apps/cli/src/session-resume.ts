@@ -209,7 +209,8 @@ export interface ResumeInput {
 export function resumeBlock(input: ResumeInput): string | null {
   const now = input.now ?? Date.now();
   const resume = checkpointToResume(input.checkpoints, { ...input, now });
-  const words = RESUME_WORDS[input.language ?? resume?.language ?? "en"];
+  // A language without words here, as from a newer release's checkpoint, reads as English.
+  const words = RESUME_WORDS[input.language ?? resume?.language ?? "en"] ?? RESUME_WORDS.en;
   const sections = [
     ...(resume === null ? [] : [leftOffLines(resume, input.sessionId, words)]),
     ...(input.workstream === null

@@ -10,7 +10,7 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { readEnvelope } from "./room-envelope.js";
-import { messageLanguage, type ResumeLanguage } from "./session-resume-words.js";
+import { messageLanguage, RESUME_WORDS, type ResumeLanguage } from "./session-resume-words.js";
 
 export const CHECKPOINT_MESSAGE_CHARACTERS = 600;
 export const CHECKPOINT_COMMANDS = 5;
@@ -161,8 +161,16 @@ function parsed(value: unknown): SessionCheckpoint | null {
     Array.isArray(record.commands) &&
     Array.isArray(record.background) &&
     Array.isArray(record.records)
-    ? (record as SessionCheckpoint)
+    ? withKnownLanguage(record as SessionCheckpoint)
     : null;
+}
+
+/** A language this release has no words for, as a later release may write, is left out. */
+function withKnownLanguage(checkpoint: SessionCheckpoint): SessionCheckpoint {
+  if (checkpoint.language === undefined || Object.hasOwn(RESUME_WORDS, checkpoint.language))
+    return checkpoint;
+  const { language: _unknown, ...known } = checkpoint;
+  return known;
 }
 
 /** Every readable checkpoint, newest first; an unreadable file is left out, never fatal. */

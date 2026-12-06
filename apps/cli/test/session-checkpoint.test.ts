@@ -211,4 +211,68 @@ describe("a session checkpoint (ADR-0726 decision 0)", () => {
       await captureSessionCheckpoint({ ...base, transcriptPath: onlyNotice.path }),
     ).toMatchObject({ language: "ko" });
   });
+
+  it("keeps the session's language through a long turn whose tail holds no received message", async () => {
+    const { checkpoints } = await transcript([]);
+    const base = {
+      provider: "claude" as const,
+      sessionId: "s-long",
+      agentId: null,
+      worktree: "/w",
+      directory: checkpoints,
+    };
+    const korean = await transcript([
+      {
+        type: "user",
+        timestamp: at(1),
+        message: { role: "user", content: "이 PR을 머지까지 이어서 맡아 주세요." },
+      },
+    ]);
+    await captureSessionCheckpoint({
+      ...base,
+      trigger: "stop",
+      transcriptPath: korean.path,
+      directory: checkpoints,
+    });
+    // The turn then fills the context with its own messages and commands only, and compacts.
+    const busy = await transcript([
+      said("Running the checks.", 2),
+      tool("t9", "pnpm test", 3),
+      result("t9", "ok", 4),
+    ]);
+    expect(
+      await captureSessionCheckpoint({
+        ...base,
+        trigger: "pre_compact",
+        transcriptPath: busy.path,
+      }),
+    ).toMatchObject({ language: "ko", lastMessage: "Running the checks." });
+  });
+
+  it("drops a language this release has no words for, so the block still comes in English", async () => {
+    const { checkpoints } = await transcript([]);
+    const file = join(checkpoints, "claude-s-ja.json");
+    await mkdir(checkpoints, { recursive: true });
+    await writeFile(
+      file,
+      JSON.stringify({
+        schemaVersion: 1,
+        provider: "claude",
+        sessionId: "s-ja",
+        agentId: null,
+        worktree: "/w",
+        at: at(1),
+        trigger: "stop",
+        lastMessage: "x",
+        commands: [],
+        background: [],
+        records: [],
+        language: "ja",
+      }),
+      { mode: 0o600 },
+    );
+    const [read] = await readSessionCheckpoints(checkpoints);
+    expect(read).toBeDefined();
+    expect(read!.language).toBeUndefined();
+  });
 });
