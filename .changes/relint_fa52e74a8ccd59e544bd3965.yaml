@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fa52e74a8ccd59e544bd3965"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo work done, return, and ask refuse the whole command when the --learned lesson cannot be kept, change no record, and say what to fix, so the retry keeps both; a change of more than 16 files names their directories in the lesson."

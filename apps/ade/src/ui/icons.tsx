@@ -65,6 +65,25 @@ export function ArrowUpIcon(props: IconProps) {
   );
 }
 
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.4}>
+      <path d="M12 5v14" />
+      <path d="M6 13l6 6 6-6" />
+    </Icon>
+  );
+}
+
+/** Up and away: from another place, such as a message from another conversation. */
+export function ArrowUpRightIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.4}>
+      <path d="M7 17L17 7" />
+      <path d="M8 7h9v9" />
+    </Icon>
+  );
+}
+
 /** From one to the other, such as who gave work to whom. */
 export function ArrowRightIcon(props: IconProps) {
   return (

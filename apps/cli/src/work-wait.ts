@@ -19,6 +19,7 @@ import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { BACKGROUND_MARK } from "./background-mark.js";
 import { CommandFailure } from "./command-error-output.js";
 import { ITEM_ID, WorkUsageError, type WorkValues } from "./work-command-arguments.js";
+import { recordWaitAnswer, waitAnswer } from "./work-wait-text.js";
 import {
   handedWaitDirectory,
   outputPath,
@@ -248,3 +249,19 @@ export const startRunner: StartRunner = async (directory, cwd) => {
   stop();
   return { ok: false, code: line.replace(/^failed /u, "") };
 };
+
+/**
+ * What `lervo work wait` answers: a record wait with `--for`, else a run or a time handed to Lervo.
+ * A refusal of the records is thrown as {@link isWaitRefused} tells.
+ */
+export async function answerWait(
+  input: WaitInput,
+  json: boolean,
+  warnings: readonly string[],
+): Promise<string> {
+  if (input.values.for !== undefined) {
+    const waiting = handRecordWait(input);
+    return recordWaitAnswer(waiting.itemId, waiting.forItemId, json, warnings);
+  }
+  return waitAnswer(await handOverWait(input), input.program, json, warnings);
+}
