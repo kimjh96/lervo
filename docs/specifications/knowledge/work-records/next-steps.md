@@ -42,6 +42,8 @@ The reason asks the agent to:
 2. first record a step of its own with `lervo work assign --to <its agent ID>`, adding `--after <item-id>` when it waits for other work;
 3. or run `lervo work next none`, then end with the same message.
 
+The first `Stop` also holds the turn once when a step the session named since the turn began is an open record that another agent holds, and no change of the turn reached that agent: no record was assigned, asked of, returned, or handed to it (pli_42fc216b). This reads the same `reached` list that backs `@Name`s ([names](names.md)). A change on any of that agent's records backs every step it holds. Steps the agent holds itself, and waits, are never listed. The reason names each record with its holder, as `<item-id> (with <agent-id>)`. It asks the agent to put a new ask on a record and name that record, or to end again when it only waits for that work as it stands.
+
 The second `Stop` lets the turn end.
 
 A check that does not finish within 3 seconds, or cannot read the launch records or the ledger, gives a reason that says so, `next_steps_deadline` or `next_steps_unreadable`, and is never passed as checked.
@@ -57,3 +59,4 @@ Once a turn's end is saved, the core tells that session's conversation which rec
 - An assign names the work it creates with `--next new`. A move with a refused step is refused as a whole. 17 steps are refused as too many.
 - A saved turn end sends `work_next` with the records named, none for `none`, the records of a handed wait when nothing was named, and no line when nothing was; the core link drops it for a session host that did not say `nextSteps: true`.
 - A conversation agent's turn that named none is held once. One that named steps or `none` ends. A session outside a conversation, a turn without a recorded start, and a repository before work records are not asked. A failed read is said.
+- A step whose record another agent holds is held once when the turn left it as it stood, replaying 12:44Z on 2026-12-06. Naming the agent's own record beside it lists only the other. A step passes once the turn assigned, asked, returned, or handed work to its holder. An answer written before the turn began does not count.
