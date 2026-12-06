@@ -29,9 +29,20 @@ export interface KnowledgeRuleScopeHeldProposal {
   at: string;
 }
 
+/**
+ * The calls made outside the foreground share to place one owner rule text no derivation had
+ * decided (ADR-0733). At most two are made per text, so a provider that keeps failing cannot turn
+ * the exemption into a stream of calls; later ones take the share like any derivation.
+ */
+export interface KnowledgeRuleScopePlacementCalls {
+  contentHash: string;
+  calls: number;
+}
+
 export interface KnowledgeRuleScopeState {
   attempts: Record<string, KnowledgeRuleScopeAttempt>;
   held: Record<string, KnowledgeRuleScopeHeldProposal>;
+  placements: Record<string, KnowledgeRuleScopePlacementCalls>;
 }
 
 /** Proposals held at once; one call per cycle leaves one waiting, so this bound is never reached. */
@@ -48,8 +59,9 @@ export async function readKnowledgeRuleScopeState(root: string): Promise<Knowled
     schemaVersion?: unknown;
     attempts?: Record<string, Partial<KnowledgeRuleScopeAttempt>>;
     held?: Record<string, Partial<KnowledgeRuleScopeHeldProposal>>;
+    placements?: Record<string, Partial<KnowledgeRuleScopePlacementCalls>>;
   } | null;
-  if (value?.schemaVersion !== 1) return { attempts: {}, held: {} };
+  if (value?.schemaVersion !== 1) return { attempts: {}, held: {}, placements: {} };
   const entries = <T>(
     record: Record<string, Partial<T>> | undefined,
     keep: (item: Partial<T>) => boolean,
@@ -64,6 +76,13 @@ export async function readKnowledgeRuleScopeState(root: string): Promise<Knowled
     held: entries<KnowledgeRuleScopeHeldProposal>(
       value.held,
       (item) => identified(item) && item.value !== undefined,
+    ),
+    placements: entries<KnowledgeRuleScopePlacementCalls>(
+      value.placements,
+      (item) =>
+        HASH.test(item?.contentHash ?? "") &&
+        Number.isInteger(item?.calls) &&
+        (item?.calls ?? -1) >= 0,
     ),
   };
 }
@@ -84,5 +103,6 @@ export async function writeKnowledgeRuleScopeState(
         .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
         .slice(0, MAXIMUM_HELD),
     ),
+    placements: Object.fromEntries(current(state.placements)),
   });
 }

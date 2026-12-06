@@ -103,12 +103,18 @@ function pauseBypassed(
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
  * While a foreground turn runs, it admits only the foreground share: one call at a time, at most
  * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
- * stays host capacity (ADR-0675).
+ * stays host capacity (ADR-0675). A placement call for a new owner rule text skips the interval
+ * and leaves the share untouched, but still runs one at a time and waits for a pause (ADR-0733).
  */
 export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
-  purpose?: "availability_probe" | "pause_reprobe";
+  /**
+   * `owner_rule_placement`: a scope call for an owner rule text no derivation has decided yet,
+   * which a running turn's share spacing does not hold (ADR-0733). Pauses and the one-call limit
+   * still apply, and it records no share grant.
+   */
+  purpose?: "availability_probe" | "pause_reprobe" | "owner_rule_placement";
   liveWorkPending: () => Promise<boolean>;
   directory?: string;
   now?: () => Date;
@@ -124,7 +130,11 @@ export async function acquireKnowledgeProviderAdmission(input: {
   try {
     db.exec("BEGIN IMMEDIATE");
     transactionOpen = true;
-    const mode: KnowledgeProviderAdmissionMode = liveWorkPending ? "foreground_share" : "idle";
+    const mode: KnowledgeProviderAdmissionMode = !liveWorkPending
+      ? "idle"
+      : input.purpose === "owner_rule_placement"
+        ? "owner_rule_placement"
+        : "foreground_share";
     if (
       mode === "foreground_share" &&
       foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null
@@ -206,7 +216,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
       db.exec("COMMIT");
       transactionOpen = false;
       // The share runs one call at a time; a full host without a running turn is capacity.
-      if (mode === "foreground_share" && active.length >= 1)
+      if (mode !== "idle" && active.length >= 1)
         throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
       return null;
     }

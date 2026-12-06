@@ -38,6 +38,7 @@ import {
   recordKnowledgeRuleScopes,
   type KnowledgeRuleScopeWrite,
 } from "./knowledge-rule-scope-write.js";
+import { OWNER_RULE_PLACEMENT_CALLS } from "./foreground-share.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { knowledgeStoreWritable } from "./knowledge-store-writability.js";
 
@@ -67,7 +68,7 @@ function governedAsk(
   rule: KnowledgeRuleProfile,
   head: string,
 ): KnowledgeRuleScopeAsk {
-  return async ({ stage, systemPrompt, request }) => {
+  return async ({ stage, systemPrompt, request, placement }) => {
     const key = sha256(canonicalJson([rule.ruleId, rule.contentHash, stage]));
     const call = await runGovernedCaptureCall({
       context,
@@ -76,6 +77,7 @@ function governedAsk(
         runPrefix: stage === "derive" ? "rulescope" : "rulescopecheck",
         turnEventPrefix: "krsc",
         stage: KNOWLEDGE_RULE_SCOPE_STAGE,
+        ...(placement === true ? { placement: true } : {}),
       },
       systemPrompt,
       catalogEntries: [],
@@ -90,6 +92,35 @@ interface DueRule {
   rule: KnowledgeRuleProfile;
   /** `held`: a proposal from an earlier call waits for its check, which this cycle runs first. */
   why: NonNullable<ReturnType<typeof knowledgeRuleScopeDue>> | "held";
+  /**
+   * The rule's text was never derived, as a rule just captured or stated, so its calls are made
+   * outside the foreground share while the text has placement calls left (ADR-0733).
+   */
+  placement: boolean;
+}
+
+const placementCallsSpent = (state: KnowledgeRuleScopeState, rule: KnowledgeRuleProfile) =>
+  state.placements[rule.ruleId]?.contentHash === rule.contentHash
+    ? state.placements[rule.ruleId]!.calls
+    : 0;
+
+/**
+ * Marks each call of a rule being placed while its text has placement calls left, and counts
+ * each call that was made, so one text never gets more than two calls outside the share.
+ */
+function placementAsk(
+  ask: KnowledgeRuleScopeAsk,
+  state: KnowledgeRuleScopeState,
+  rule: KnowledgeRuleProfile,
+): KnowledgeRuleScopeAsk {
+  return async (call) => {
+    const spent = placementCallsSpent(state, rule);
+    if (spent >= OWNER_RULE_PLACEMENT_CALLS) return ask(call);
+    const answer = await ask({ ...call, placement: true });
+    if (answer.status !== "deferred" || (answer as { attempted?: boolean }).attempted === true)
+      state.placements[rule.ruleId] = { contentHash: rule.contentHash, calls: spent + 1 };
+    return answer;
+  };
 }
 
 const ORDER = {
@@ -102,8 +133,9 @@ const ORDER = {
 } as const;
 
 /**
- * The rules a derivation is due for: a held proposal's check first, then stale scopes, then rules
- * never derived, then decisions made under the old `repository` reach (ADR-0729), then retries.
+ * The rules a derivation is due for: rule texts being placed first (ADR-0733), then a held
+ * proposal's check, then stale scopes, then rules never derived, then decisions made under the old
+ * `repository` reach (ADR-0729), then retries.
  * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
  * about language before it judges it.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
@@ -133,6 +165,8 @@ async function dueRules(
     if (rule === null) continue;
     const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
     const why = knowledgeRuleScopeDue(rule, profile, repository.trackedPaths);
+    const placement =
+      why === "derive" && placementCallsSpent(state, rule) < OWNER_RULE_PLACEMENT_CALLS;
     const held = state.held[rule.ruleId];
     // A held proposal counts only for the text and inputs it was made on; otherwise it is dropped.
     if (held !== undefined) {
@@ -141,7 +175,7 @@ async function dueRules(
         map: repository.map,
       });
       if (why !== null && held.contentHash === rule.contentHash && held.inputsDigest === current) {
-        due.push({ rule, why: "held" });
+        due.push({ rule, why: "held", placement });
         continue;
       }
       delete state.held[rule.ruleId];
@@ -159,9 +193,13 @@ async function dueRules(
       })
     )
       continue;
-    due.push({ rule, why });
+    due.push({ rule, why, placement });
   }
-  due.sort((left, right) => ORDER[left.why] - ORDER[right.why]);
+  // A text being placed goes first by when it arrived, not by what it says: it was just stated.
+  due.sort(
+    (left, right) =>
+      Number(right.placement) - Number(left.placement) || ORDER[left.why] - ORDER[right.why],
+  );
   return { due, ruleIds, dropped };
 }
 
@@ -213,14 +251,15 @@ export async function runKnowledgeRuleScopeCycle(
       return { status: "idle" };
     }
     const writes = new Map<string, KnowledgeRuleScopeWrite>();
-    for (const { rule, why } of due.slice(0, RULES_PER_CYCLE)) {
+    for (const { rule, why, placement } of due.slice(0, RULES_PER_CYCLE)) {
+      const ask = (options.ask ?? ((each, head) => governedAsk(context, each, head)))(
+        rule,
+        repository.head,
+      );
       const step = await deriveKnowledgeRuleScope({
         rule,
         repository,
-        ask: (options.ask ?? ((each, head) => governedAsk(context, each, head)))(
-          rule,
-          repository.head,
-        ),
+        ask: placement ? placementAsk(ask, state, rule) : ask,
         ...(why === "held" ? { heldProposal: state.held[rule.ruleId]!.value } : {}),
       });
       if (step.status === "waiting") break;

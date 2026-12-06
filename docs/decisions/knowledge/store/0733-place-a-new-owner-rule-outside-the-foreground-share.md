@@ -1,0 +1,49 @@
+# ADR-0733: Place a new owner rule outside the foreground share
+
+Status: `accepted`
+Decision date: 2026-12-06
+Amends: [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (the foreground share's spacing), [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a captured rule's wait), [background convergence admission](../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md)
+Related: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope)
+
+## Context
+
+[ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) places the scope of a rule recorded through intake in the same store version as the rule. A rule the resident captures from the owner's conversation still waited. Its derivation needs two background calls, a proposal and its check. While a foreground turn runs, [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) admits one background call per 15 minutes across all repositories, and capture had spent it. The resident also allows one provider call per worker turn (`maximumProviderCallsPerTurn: 1`). A captured rule therefore waited at least 15 to 30 minutes for its scope, and longer behind held proposals and stale scopes (Orin's review of #1254).
+
+The product owner's decision for pli_af557c32 (Yuna, quoted): "사용자님 규칙은 대부분 대화에서 캡처돼서 들어와요. 그래서 이 경로가 기다리면 근본 해결이 아니에요. 방금 캡처된 소유자 규칙의 범위 판정만은 그 제한과 별도로 바로 돌게 바꿔요." (The owner's rules mostly arrive by capture, so a wait on that path is no root fix. Let the scope derivation of a just-captured owner rule run apart from that limit.) The same decision keeps the provider pause and the one-call limit.
+
+## Decision
+
+### A placement call
+
+A scope call for an owner rule text that no derivation has decided yet is a placement call. Such a text arrives when capture stores a rule, when the owner restates a rule with new words, or when intake could not place a rule's scope itself.
+
+- **Outside the share's spacing.** Admission takes it with the purpose `owner_rule_placement`. While a turn runs, it skips the 15-minute spacing and records no share grant, so the share stays as capture left it for the rest of background work. The admission mode is `owner_rule_placement`.
+- **What still holds.** It runs one call at a time while a turn runs, as the share does, and two without one. It waits while the provider is paused, and it keeps oldest-waiter fairness, the per-repository slot, delegated budgets, upgrade preemption, and the ten-minute admission expiry.
+- **Outside the turn's quantum.** It does not spend the worker turn's one provider call, so it runs in the cycle where capture spent that call.
+- **Two calls per text.** One text gets at most two placement calls, ever: the proposal and its check. The host-private attempt record (`.lervo/state/knowledge/rule-scope-attempts.json`) counts them per rule and content hash. A provider that keeps failing therefore cannot turn the exemption into a stream of calls. Later calls for that text take the share like any derivation.
+- **First in the cycle.** The scope cycle takes a text being placed before every other due rule, by when it arrived, not by what it says. "No rule goes first" ([ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md)) is about meaning, and that still holds.
+
+The resident applies the stored rules before its scope cycle (ADR-0732). A captured rule is therefore placed in the cycle that captures it, unless the provider is paused or another background call is in flight.
+
+### New state
+
+- **Purpose `owner_rule_placement`** in the host admission request. Privacy: a closed code. Failure meaning: none of its own. A refusal is `knowledge_foreground_yield` (another call in flight) or `knowledge_provider_paused`, as for any call.
+- **Admission mode `owner_rule_placement`.** It enters the admission observation hash and adds no event field.
+- **`placements`** in the attempt record: per rule, the `contentHash` and the number of `calls` made outside the share. Privacy: no text, only the rule ID and hash. Failure meaning: an unreadable record reads as empty, which allows at most two more calls per text.
+
+## Rejected alternatives
+
+- **Raise the share for every background call.** The share keeps team turns from competing with knowledge maintenance. A rule just stated is the one call the owner waits on.
+- **Derive the scope within capture's own calls.** That would put the repository map into the capture prompt and its independent check, and couple two judgments that fail apart.
+- **No bound per text.** A provider that fails each time would get a call every cycle while turns run.
+
+## Consequences
+
+- Each new owner rule text costs up to two more background calls beside a running turn, for as long as each call takes.
+- A rule an agent records through intake still places its own scope in the foreground (ADR-0732). The resident places what capture stores.
+
+## Verification
+
+- `packages/repository-knowledge-runtime/test/provider-admission.test.ts`: with the share spent, a placement proposal and its check are admitted and leave the share unchanged. Another call in flight, or a paused provider, holds them.
+- `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`: a spent turn quantum holds an ordinary call but not a placement call, which asks admission with its purpose.
+- `apps/cli/test/knowledge-rule-scope-placement.test.ts`: while a turn runs and the share is spent, a restated rule is placed in `every_reply` in one cycle through the host's real admission. A failing provider gets exactly two placement calls per text, then only ordinary ones.

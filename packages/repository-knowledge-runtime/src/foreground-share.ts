@@ -17,9 +17,14 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
 
 /**
  * How the host admitted a background provider call: `idle` when no foreground turn ran, under the
- * two-call limit; `foreground_share` when one ran, as the single call its share allows.
+ * two-call limit; `foreground_share` when one ran, as the single call its share allows; and
+ * `owner_rule_placement` when one ran and the call places the scope of an owner rule text no
+ * derivation has decided yet, outside the share's spacing but one call at a time (ADR-0733).
  */
-export type KnowledgeProviderAdmissionMode = "idle" | "foreground_share";
+export type KnowledgeProviderAdmissionMode = "idle" | "foreground_share" | "owner_rule_placement";
+
+/** At most this many calls place one owner rule text outside the share: a proposal and its check. */
+export const OWNER_RULE_PLACEMENT_CALLS = 2;
 
 /** One row: the host's latest share grant. Older grants never matter, so nothing accumulates. */
 export function createForegroundShareTable(db: DatabaseSync): void {

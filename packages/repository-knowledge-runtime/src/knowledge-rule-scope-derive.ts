@@ -31,6 +31,8 @@ export type KnowledgeRuleScopeAsk = (call: {
   stage: "derive" | "check";
   systemPrompt: string;
   request: ProviderJsonRequest;
+  /** The resident's call places a new owner rule text outside the foreground share (ADR-0733). */
+  placement?: boolean;
 }) => Promise<KnowledgeRuleScopeAnswer>;
 
 export interface KnowledgeRuleScopeOutcome {
