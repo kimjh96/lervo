@@ -184,12 +184,25 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       violations: [{ quote: "Now the diffs." }],
       afterHold: { status: "judged", violations: [] },
     });
-    // A violation the second Stop still finds is recorded, never held again.
+    // A later Stop without a marker never takes an entry whose second Stop already recorded:
+    // it may be an earlier turn's, as when the next turn's first Stop recorded nothing.
     transcript.lines.push(assistant("m3", "Still English."));
     await expect(turnJudgmentAtReenteredStop(input, ports)).resolves.toBeUndefined();
-    expect((await record(root))[0]!.afterHold?.violations).toMatchObject([
-      { quote: "Still English." },
-    ]);
+    expect(await record(root)).toEqual([entry]);
+  });
+
+  it("records a violation the second Stop still finds, and never holds the turn again", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    closeMarker();
+    transcript.lines.push(assistant("m2", "Still English."));
+    await expect(turnJudgmentAtReenteredStop(input, ports)).resolves.toBeUndefined();
+    expect((await record(root))[0]!.afterHold).toMatchObject({
+      status: "judged",
+      violations: [{ quote: "Still English." }],
+    });
   });
 
   it("never takes an earlier turn's entry the judgment did not hold as the first Stop's", async () => {

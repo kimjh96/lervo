@@ -31,6 +31,7 @@ mod owner_message;
 mod prepare;
 mod range;
 mod reading;
+mod rest;
 
 pub(crate) use brake::Brake;
 pub(crate) use first_input::FirstInput;
@@ -40,13 +41,10 @@ pub(crate) use prepare::{IndexPlace, StartError, prepare};
 use ending::{EXIT_GRACE, Ending, Known};
 use first_turn::FirstTurn;
 use owner_message::HeldMessage;
+use rest::{Holds, Rest};
 
 /// How long the end of a provider that was ended waits for the core, which may be why.
 const LONGEST_CLOSE: Duration = Duration::from_millis(200);
-/// How long a session no one shows and no work holds keeps its provider running (Lervo ADE
-/// sessions, "Idle sessions"). Each provider process holds about 150 MB; reopening the
-/// conversation resumes the session, and a mention joins the agent again.
-const IDLE_STOP: Duration = Duration::from_secs(10 * 60);
 
 /// Called once with the provider's exit code, or none after a signal, when its process ended,
 /// with the run's decoder and the counts of the work it still ran in the background.
@@ -96,10 +94,8 @@ impl<D: StreamDecoder> Native<D> {
         let kill = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(kill);
         let mut ending = Ending::default();
-        // Armed while the session rests: unattended, between turns, asking nothing, owed nothing.
-        let idle = tokio::time::sleep(IDLE_STOP);
-        tokio::pin!(idle);
-        let mut idle_armed = false;
+        // While the session rests: unattended, between turns, asking nothing, owed nothing.
+        let mut rest = Rest::new();
         let mut idled = false;
         // Wakes the loop when unconfirmed background work stops keeping the session from resting.
         let unheld = tokio::time::sleep(Duration::ZERO);
@@ -108,17 +104,15 @@ impl<D: StreamDecoder> Native<D> {
             self.brake.arm(self.decoder.stop_input());
             self.give_held(&mut process).await;
             // Work the provider left running would end with it.
-            let rests = !stopped
-                && !self.fanout.attended()
-                && !self.in_turn
-                && !self.fanout.holds_background()
-                && !self.fanout.needs_user()
-                && self.waiting.is_empty()
-                && self.held.is_empty();
-            if rests && !idle_armed {
-                idle.as_mut().reset(tokio::time::Instant::now() + IDLE_STOP);
-            }
-            idle_armed = rests;
+            rest.note(Holds {
+                stopped,
+                attended: self.fanout.attended(),
+                in_turn: self.in_turn,
+                background: self.fanout.holds_background(),
+                needs_user: self.fanout.needs_user(),
+                waiting: !self.waiting.is_empty(),
+                held: !self.held.is_empty(),
+            });
             let held_until = self
                 .fanout
                 .background_deadline()
@@ -191,11 +185,10 @@ impl<D: StreamDecoder> Native<D> {
                     break;
                 }
                 () = &mut unheld, if held_until.is_some() => {}
-                () = &mut idle, if idle_armed => {
+                () = rest.over() => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
                     idled = true;
-                    idle_armed = false;
                     ending.ask(&mut process, kill.as_mut()).await;
                 }
             }
