@@ -125,6 +125,46 @@ describe("whether a result brings something new (ADR-0700)", () => {
     expect(await isNew(await head(), [first, rebased])).toBe(true);
   });
 
+  describe("a merge the worker committed (pli_4b5dfd7e)", () => {
+    const lines = (...changed: [number, string][]) => {
+      const all = ["a", "b", "c", "d", "e", "f", "g", "h"];
+      for (const [index, text] of changed) all[index] = text;
+      return `${all.join("\n")}\n`;
+    };
+    /** A merge of main the worker commits itself, after `settle` decides each conflict. */
+    async function merged(settle: () => Promise<unknown>): Promise<string> {
+      await gitIn(own, "merge", "-q", "--no-commit", "main").catch(() => undefined);
+      await settle();
+      await gitIn(own, "add", ".");
+      await gitIn(own, "commit", "-q", "--no-edit");
+      return head();
+    }
+
+    it("does with a conflict it resolved, once", async () => {
+      const mine = await commitIn(own, "mine");
+      await commitIn(root, "theirs");
+      const resolved = await merged(() => writeFile(resolve(own, "file.txt"), "both"));
+      expect(await gitIn(own, "log", "-g", "-n1", "--format=%gs")).toMatch(/^commit \(merge\):/u);
+      expect(await isNew(resolved, [mine])).toBe(true);
+      expect(await isNew(resolved, [mine, resolved])).toBe(false);
+      expect(await committedSince(own, past())).toBe(true);
+    });
+
+    it("does not with what Git merged itself, a side it kept, or a reworded merge", async () => {
+      await commitIn(root, lines());
+      await gitIn(own, "merge", "-q", "main");
+      const mine = await commitIn(own, lines([0, "A"]));
+      // Both change the same file in parts apart, which Git merges with no conflict.
+      await commitIn(root, lines([7, "H"]));
+      expect(await isNew(await merged(async () => undefined), [mine])).toBe(false);
+      await gitIn(own, "commit", "-q", "--amend", "-m", "reworded merge");
+      expect(await isNew(await head(), [mine])).toBe(false);
+      await commitIn(root, lines([0, "theirs"], [7, "H"]));
+      const kept = await merged(() => gitIn(own, "checkout", "--theirs", "file.txt"));
+      expect(await isNew(kept, [mine])).toBe(false);
+    });
+  });
+
   it("does with a removed file, once", async () => {
     await gitIn(own, "rm", "-q", "file.txt");
     await gitIn(own, "commit", "-q", "-m", "remove");
