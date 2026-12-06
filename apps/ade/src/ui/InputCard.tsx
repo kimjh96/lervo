@@ -20,16 +20,16 @@ import { moveSpace, sizeOf } from "./space";
 const LAST_LINE = "\n";
 
 /** How an input card lays out its field and its actions. */
-export type InputCardLayout = "stacked" | "line" | "open";
+export type InputCardLayout = "stacked" | "line";
 
 /**
  * A card that holds a text field and its actions, such as the instruction card of the start
  * screen or the reply card of a conversation. `surface` says what it sits on: `input` on the
  * window, `floating` over content that shows through it blurred, as a floating card with no drawn
- * edge. `layout` puts the actions under the field (`stacked`), or rests on one line with its action
- * at the end (`line`) and opens to a taller field with the action on a line below it (`open`), as
- * the reply card does while the person writes; the card's height moves between the two like a
- * disclosure (ADE motion, "Space"). The card draws the focus ring for its field only when the focus
+ * edge. `layout` puts the actions under the field (`stacked`), or keeps the field on one line with
+ * its action at the end of its last line (`line`), growing only as the text wraps or breaks, as the
+ * reply card does; a change of layout moves the card's height like a disclosure (ADE motion,
+ * "Space"). The card draws the focus ring for its field only when the focus
  * came from the keyboard, until the first key (ADE patterns, "Focus is always visible"). While
  * files are dragged over the window, `dropHint` says that the card takes them: the card takes a
  * faint accent tint and the hint takes the place of what waits.

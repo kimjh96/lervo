@@ -30,6 +30,8 @@ describe("shell consequential actions (ADR-0729)", () => {
     expect(actions("gh workflow run -R o/r .github/workflows/cli-release.yml")).toEqual([
       "release",
     ]);
+    // `--json` takes no value, so the workflow after it is still read (Bora, review of #1234).
+    expect(actions("gh workflow run --json release-preparation.yml")).toEqual(["release"]);
     expect(actions("git tag v1.2.3")).toEqual(["release"]);
     expect(actions("git tag -a v1.2.3 -m 'notes'")).toEqual(["release"]);
     expect(actions("lervo work assign --to agt_1 --title t --done-when d")).toEqual(["assign"]);

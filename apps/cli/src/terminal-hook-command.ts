@@ -10,11 +10,7 @@ import {
   TERMINAL_OBSERVATION_POLICY_VERSION,
   unmanagedTerminalCoordinates,
 } from "./terminal-event-coordinates.js";
-import type {
-  ParsedPostToolUseInput,
-  ParsedPreToolUseInput,
-  UnmanagedTerminalCoordinates,
-} from "./terminal-hook-contract.js";
+import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "./terminal-hook-input.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { completeTerminalHookTurn } from "./terminal-stop-hook.js";
@@ -32,7 +28,6 @@ import {
   withinTerminalDeadline,
 } from "./terminal-hook-budget.js";
 import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
-import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
@@ -41,75 +36,12 @@ import {
   TerminalWorkspaceIsolationError,
   type TerminalWorkspaceBinding,
 } from "./terminal-workspace-lifecycle.js";
+import { takeSessionCheckpoint } from "./terminal-checkpoint-hook.js";
+import { answerWithoutTurn, isTurnlessInput } from "./terminal-turnless-hook.js";
 import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
-import { answerAnySessionStart } from "./terminal-session-start-hook.js";
-import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
-import { answerEveryReplyHook } from "./terminal-every-reply-hook.js";
+import { unverifiedClaimAnswer } from "./write-claims.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
-
-/**
- * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes
- * before the hook returns, so its process never exits holding the lock, and a context server
- * answers first and drains it before the next request.
- */
-async function answerClaimAndSettle(
-  input: ParsedPreToolUseInput,
-  provider: TerminalIntegrationProvider,
-  io: CliIo,
-  observation: TerminalStageObservationPort,
-  startedAt: number,
-): Promise<void> {
-  const locked: Promise<unknown>[] = [];
-  const answer = await answerClaimHook(input, provider, io.cwd, {
-    hookStartedAt: startedAt,
-    trackWork: (work, name) => {
-      locked.push(work);
-      observation.trackWork?.(work, name);
-    },
-  });
-  if (io.answer === undefined) io.stdout(answer);
-  else io.answer(answer);
-  await Promise.all(locked);
-}
-
-/**
- * A `PreToolUse` answer: a write's claim, the rules the call's scope selects (ADR-0687), or only
- * the rules for every reply, for the tools the knowledge handler does not send (ADR-0728).
- */
-async function answerPreToolUse(
-  handler: "claim" | "knowledge" | "every-reply" | null,
-  input: ParsedPreToolUseInput,
-  provider: TerminalIntegrationProvider,
-  io: CliIo,
-  observation: TerminalStageObservationPort,
-  startedAt: number,
-): Promise<number> {
-  if (handler === "knowledge") await answerKnowledgeHook(input, provider, io);
-  else if (handler === "every-reply") await answerEveryReplyHook(input, provider, io);
-  else await answerClaimAndSettle(input, provider, io, observation, startedAt);
-  return 0;
-}
-
-/**
- * A tool call's hook: its claim or rules before it. The observation handler is retired (ADR-0700);
- * a session started with CLI 0.80.0 still runs it, and gets an empty answer.
- */
-function answerToolHook(
-  handler: "claim" | "knowledge" | "every-reply" | "observe" | null,
-  input: ParsedPreToolUseInput | ParsedPostToolUseInput,
-  provider: TerminalIntegrationProvider,
-  io: CliIo,
-  observation: TerminalStageObservationPort,
-  startedAt: number,
-): Promise<number> {
-  if (handler !== "observe" && input.event === "PreToolUse")
-    return answerPreToolUse(handler, input, provider, io, observation, startedAt);
-  if (io.answer === undefined) io.stdout("{}\n");
-  else io.answer("{}\n");
-  return Promise.resolve(0);
-}
 
 /**
  * What a hook that failed before answering prints: an empty answer, or for a claim handler, the
@@ -208,10 +140,10 @@ async function executeTerminalHookCommand(
       parseTerminalHookArguments(args, io),
     );
     const { provider, contractId, input } = ingress;
-    if (input.event === "PreToolUse" || input.event === "PostToolUse")
-      return answerToolHook(ingress.handler, input, provider, io, observation, startedAt);
-    if (input.event === "SessionStart")
-      return answerAnySessionStart(ingress.rulePart, io, provider, input, startedAt);
+    if (isTurnlessInput(input))
+      return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt);
+    // ADR-0726 decision 0: every Stop leaves where the session stands, held turn or not.
+    if (input.event === "Stop") await takeSessionCheckpoint(io, provider, input, "stop", startedAt);
     if (input.event === "Stop" && input.stopHookActive)
       return answerReenteredStop(input, provider, io, startedAt);
     const coordinates = unmanagedTerminalCoordinates(provider, input);

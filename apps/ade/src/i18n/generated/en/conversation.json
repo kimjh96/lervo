@@ -3942,6 +3942,12 @@
       "value": "Checked the context budget"
     }
   ],
+  "lervo.command.terminal.checkpoint": [
+    {
+      "type": 0,
+      "value": "Saved where the session left off"
+    }
+  ],
   "lervo.command.terminal.coverage": [
     {
       "type": 0,

@@ -46,7 +46,7 @@ const settings = (events: string[], command = projectCommand, everyReply = true)
       ...(everyReply ? { PreToolUse: [everyReplyGroup(command)] } : {}),
     },
   });
-const EVERY_EVENT = ["SessionStart", "UserPromptSubmit", "Stop"];
+const EVERY_EVENT = ["SessionStart", "PreCompact", "UserPromptSubmit", "Stop"];
 
 /** A user home without Claude settings, and no host launcher, unless a test says otherwise. */
 async function plan(
@@ -76,7 +76,12 @@ describe("the terminal hooks a hosted session adds", () => {
   it("adds every event in a worktree without hooks, through the CLI when no host launcher exists", async () => {
     expect(await plan(await folder({}))).toEqual({
       command: "lervo terminal hook --provider claude --contract 2",
-      events: [{ name: "SessionStart" }, { name: "UserPromptSubmit" }, { name: "Stop" }],
+      events: [
+        { name: "SessionStart" },
+        { name: "PreCompact" },
+        { name: "UserPromptSubmit" },
+        { name: "Stop" },
+      ],
       via: "cli",
       everyReply: {
         command: "lervo terminal hook --provider claude --contract 2 --every-reply",
@@ -183,8 +188,8 @@ describe("the terminal hooks a hosted session adds", () => {
     const noLauncher = await folder({
       ".claude/settings.json": settings(EVERY_EVENT),
     });
-    // The three terminal events and the every-reply group run the missing launcher.
-    expect((await plan(noLauncher))?.events).toHaveLength(3);
+    // The four terminal events and the every-reply group run the missing launcher.
+    expect((await plan(noLauncher))?.events).toHaveLength(4);
     expect((await plan(noLauncher))?.everyReply).toBeDefined();
   });
 
@@ -203,6 +208,7 @@ describe("the terminal hooks a hosted session adds", () => {
     });
     expect((await plan(worktree))?.events).toEqual([
       { name: "SessionStart", matcher: "resume|compact" },
+      { name: "PreCompact" },
     ]);
   });
 
@@ -243,7 +249,7 @@ describe("the terminal hooks a hosted session adds", () => {
     if (planned === undefined) throw new Error("no plan");
     const written = claudeSessionSettings("lervo hosted-hook", planned);
     expect(writtenTerminalHooks(planned, { content: written })).toEqual({
-      events: ["SessionStart", "UserPromptSubmit", "Stop", "PreToolUse"],
+      events: ["SessionStart", "PreCompact", "UserPromptSubmit", "Stop", "PreToolUse"],
       via: "cli",
       everyReply: true,
     });

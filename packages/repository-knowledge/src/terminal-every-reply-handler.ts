@@ -18,7 +18,10 @@ export const EVERY_REPLY_HOOK_TOOLS: Readonly<
 > = {
   claude: "Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*",
 };
-/** The handler reads one built file and prints it, so this bound is never reached. */
+/**
+ * The handler reads the built set and checks it against the store's later events, rebuilding it
+ * when stale, within its own 1.5-second bound, so this bound is never reached.
+ */
 export const EVERY_REPLY_HOOK_TIMEOUT_SECONDS = 10;
 
 /** Whether `command` runs Lervo's terminal hook as the every-reply handler, through any launcher. */

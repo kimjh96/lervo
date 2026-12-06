@@ -132,7 +132,10 @@ function addsReleaseLabel(words: readonly string[], subcommand: string): boolean
   return false;
 }
 
-/** `gh workflow run`'s options whose value is the next word. */
+/**
+ * `gh workflow run`'s options whose value is the next word. `--json` takes none: it reads the
+ * inputs from standard input.
+ */
 const WORKFLOW_TAKES_VALUE = new Set([
   "-f",
   "--raw-field",
@@ -142,7 +145,6 @@ const WORKFLOW_TAKES_VALUE = new Set([
   "--ref",
   "-R",
   "--repo",
-  "--json",
 ]);
 
 /**
