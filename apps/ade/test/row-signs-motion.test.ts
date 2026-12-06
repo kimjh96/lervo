@@ -43,6 +43,13 @@ describe("motion of the row's and the header's marks", () => {
     expect(html).not.toContain("data-leaving");
   });
 
+  it("draws only marks, with no count for the agents it does not show (owner, 2026-12-06)", () => {
+    // Folding a room only folds it: a group past three marks once ended in a count such as "+2".
+    const html = render(createElement(MarkStack, { agents: [arin, ciel] }));
+    expect(html.replace(/<[^>]*>/gu, "")).not.toMatch(/[+0-9]/u);
+    expect(everyMessage).not.toHaveProperty("agents.more");
+  });
+
   it("leaves a row without working agents, and a header without known participants, empty", () => {
     // Server rendering reads the stores' initial state: no statuses and no agents. The marks'
     // presence places then hold nothing, so their space is closed until an agent works or joins.
@@ -70,12 +77,7 @@ describe("motion of the row's and the header's marks", () => {
       match[1] ?? "",
       match[2] ?? "",
     ]))
-      if (/margin/u.test(body)) expect([".mark", ".count"]).toContain(selector.trim());
-    // The count after the marks stands its own gap from the last one and gives back the group's
-    // outer half, also whatever is beside it (Mira, 2026-12-06).
-    expect(rule("\\.count")).toContain(
-      "margin-inline: calc(var(--space-2) + var(--space-4) / 2) calc(var(--space-4) / -2);",
-    );
+      if (/margin/u.test(body)) expect(selector.trim()).toBe(".mark");
     // A mark keeps its cut while any mark after it stays, so the cut holds through a change in
     // between; only a mark with nothing staying after it is whole.
     expect(css).toContain(".mark:has(~ .mark:not([data-leaving]))");
