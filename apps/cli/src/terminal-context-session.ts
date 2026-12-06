@@ -3,7 +3,7 @@
 // child processes behave, and differ between a session and a service, so the server applies the
 // session's values for the duration of one served hook instead of declining.
 
-/** Named session variables; every `GIT_` variable is carried too. */
+/** Named session variables; every `GIT_` variable and each optional name that is set is carried too. */
 export const TERMINAL_CONTEXT_SESSION_NAMES = [
   // Where `git`, `launchctl`, `systemctl`, and `ps` are found.
   "PATH",
@@ -12,7 +12,22 @@ export const TERMINAL_CONTEXT_SESSION_NAMES = [
   "DBUS_SESSION_BUS_ADDRESS",
 ] as const;
 
+/**
+ * Variables carried only when the session sets them, and removed for the hook when it does not:
+ * the launch whose session block the system prompt carries (ADR-0728), which no other session's
+ * hook may take for its own.
+ */
+export const TERMINAL_CONTEXT_SESSION_OPTIONAL_NAMES = ["LERVO_LAUNCH_ID"] as const;
+
 const GIT_VARIABLE = /^GIT_[A-Z0-9_]{1,60}$/u;
+
+/** Whether a variable is carried only when set, and so removed when the session lacks it. */
+function carriedWhenSet(name: string): boolean {
+  return (
+    GIT_VARIABLE.test(name) ||
+    (TERMINAL_CONTEXT_SESSION_OPTIONAL_NAMES as readonly string[]).includes(name)
+  );
+}
 const MAXIMUM_VARIABLES = 48;
 const MAXIMUM_VALUE_BYTES = 16 * 1024;
 
@@ -20,7 +35,7 @@ export type TerminalContextSessionEnvironment = Record<string, string | null>;
 
 function sessionName(name: string): boolean {
   return (
-    (TERMINAL_CONTEXT_SESSION_NAMES as readonly string[]).includes(name) || GIT_VARIABLE.test(name)
+    (TERMINAL_CONTEXT_SESSION_NAMES as readonly string[]).includes(name) || carriedWhenSet(name)
   );
 }
 
@@ -31,7 +46,7 @@ export function terminalContextSessionEnvironment(
   const values: TerminalContextSessionEnvironment = {};
   for (const name of TERMINAL_CONTEXT_SESSION_NAMES) values[name] = environment[name] ?? null;
   for (const [name, value] of Object.entries(environment))
-    if (GIT_VARIABLE.test(name) && value !== undefined) values[name] = value;
+    if (carriedWhenSet(name) && value !== undefined) values[name] = value;
   return values;
 }
 
@@ -57,7 +72,8 @@ export function validTerminalContextSessionEnvironment(value: unknown): boolean 
 /**
  * Gives this process the session's values until the returned function restores its own. The server
  * runs one hook at a time, so the values reach exactly that hook and the work it leaves running
- * until the server drains it. A `GIT_` variable the session lacks is removed for the duration.
+ * until the server drains it. A `GIT_` or optional variable the session lacks is removed for the
+ * duration.
  */
 export function applyTerminalContextSessionEnvironment(
   session: TerminalContextSessionEnvironment | undefined,
@@ -66,7 +82,7 @@ export function applyTerminalContextSessionEnvironment(
   if (session === undefined) return () => undefined;
   const names = new Set([
     ...Object.keys(session),
-    ...Object.keys(environment).filter((name) => GIT_VARIABLE.test(name)),
+    ...Object.keys(environment).filter(carriedWhenSet),
   ]);
   const saved = new Map([...names].map((name) => [name, environment[name]]));
   for (const name of names) {

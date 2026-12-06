@@ -10,6 +10,7 @@ import { everyReplyStep } from "./every-reply-attention.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
+import { sessionBlockStep } from "./session-block-attention.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -112,6 +113,9 @@ export function attributeOperatingAttention(
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
+    case "session_block_large":
+    case "session_block_unsupported":
+    case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
     case "knowledge_convergence_continuity":
@@ -289,7 +293,8 @@ function structuralConceptStep(
 
 /**
  * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
- * file or stops the owner's process.
+ * file, stops the owner's process, or upgrades the owner's provider CLI. A session block that is
+ * only long is the agents' to shorten, and one a probe could not check is asked again (ADR-0728).
  */
 function ownerStep(
   item: Extract<
@@ -299,10 +304,19 @@ function ownerStep(
         | "git_index_lock_stale"
         | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
-        | "cli_resident_stale";
+        | "cli_resident_stale"
+        | "session_block_large"
+        | "session_block_unsupported"
+        | "session_block_unchecked";
     }
   >,
 ) {
+  if (
+    item.kind === "session_block_large" ||
+    item.kind === "session_block_unsupported" ||
+    item.kind === "session_block_unchecked"
+  )
+    return sessionBlockStep(item);
   if (item.kind === "workspace_worktree_foreign")
     return {
       // The directory may hold an agent's work, so Lervo neither removes it nor works around it.

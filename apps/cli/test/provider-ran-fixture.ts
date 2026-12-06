@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 
 import { claudeTranscriptPath } from "@lervo/adapter-claude";
 
-import { locateWorkspaceSession, openWorkspace } from "../src/workspace-launch-service.js";
+import { locateWorkspaceSession } from "../src/workspace-launch-service.js";
+import { openWorkspace } from "../src/workspace-open-service.js";
 
 /**
  * Leaves the record Claude Code writes once a session's first message arrives, under the test's

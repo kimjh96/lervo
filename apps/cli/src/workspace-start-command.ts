@@ -5,10 +5,10 @@ import type { CliIo } from "./types.js";
 import { isWorkLine, ITEM_ID, MAXIMUM_WORK_LINE } from "./work-command-arguments.js";
 import { startAgentConversation } from "./workspace-agent-start.js";
 import {
-  openWorkspace,
   parseConversationMode,
   startWorkspaceFromInstruction,
 } from "./workspace-launch-service.js";
+import { openWorkspace } from "./workspace-open-service.js";
 
 const MAX_INSTRUCTION_BYTES = 256 * 1024;
 
