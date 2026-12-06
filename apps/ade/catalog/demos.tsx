@@ -34,7 +34,7 @@ export function SegmentedDemo(props: { disabled?: boolean }) {
 
 export function CardDemo(props: {
   surface: "input" | "floating";
-  /** `stacked` as the start card; `growing` rests on one line and opens while writing. */
+  /** `stacked` as the start card; `growing` stays one line and grows as its text wraps or breaks. */
   layout: "stacked" | "growing";
   dropHint?: string;
 }) {
@@ -46,14 +46,14 @@ export function CardDemo(props: {
     <div style={{ width: "100%", maxWidth: "var(--layout-start-max-width)" }}>
       <InputCard
         surface={props.surface}
-        layout={stacked ? "stacked" : writing ? "open" : "line"}
+        layout={stacked ? "stacked" : "line"}
         onFocusWithin={setFocused}
         dropHint={props.dropHint}
         onSubmit={() => setText("")}
       >
         <InputField
           size={stacked ? "input" : "body"}
-          rows={stacked || writing ? 3 : 1}
+          rows={stacked ? 3 : 1}
           maxLines={stacked ? undefined : 8}
           label="Instruction"
           placeholder={

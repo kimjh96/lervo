@@ -8,21 +8,24 @@
 /* global document */
 import assert from "node:assert/strict";
 
-/** The reply card's layout: `line` at rest, `open` while the person writes. */
-const replyLayout = (page) =>
-  page.evaluate(() => document.querySelector("textarea")?.closest("form")?.dataset.layout);
+/** The reply card's height, which only its text's wrapping and breaks may change. */
+const replyHeight = (page) =>
+  page.evaluate(
+    () => document.querySelector("textarea")?.closest("form")?.getBoundingClientRect().height,
+  );
 
 /**
  * Puts the caret in the empty reply card with the pointer, then presses its button with the pointer
  * and holds it past the card's closing motion.
  */
 async function pressReplyButton(page, theme, name, settle) {
+  const rest = await replyHeight(page);
   await page.locator("textarea").click();
   await settle(page);
   assert.equal(
-    await replyLayout(page),
-    "open",
-    `${theme}: the pressed field did not open the card`,
+    await replyHeight(page),
+    rest,
+    `${theme}: the pressed field changed the card's height`,
   );
   const card = page.locator("form").filter({ has: page.locator("textarea") });
   const box = await card.getByRole("button", { name, exact: true }).boundingBox();
@@ -30,7 +33,7 @@ async function pressReplyButton(page, theme, name, settle) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(400);
-  assert.equal(await replyLayout(page), "open", `${theme}: the card closed under the press`);
+  assert.equal(await replyHeight(page), rest, `${theme}: the card moved under the press`);
   await page.mouse.up();
   await settle(page);
 }
@@ -59,7 +62,7 @@ export function replyCardChecks(theme, { show, settle }) {
         `${theme}: the image did not go`,
       );
     },
-    [`closing the image viewer gives the caret back and opens the card again, in ${theme}`]: async (
+    [`closing the image viewer gives the caret back to the reply card, in ${theme}`]: async (
       page,
     ) => {
       await show(page, "L2", theme);
@@ -75,7 +78,21 @@ export function replyCardChecks(theme, { show, settle }) {
       await settle(page);
       const at = await page.evaluate(() => document.activeElement?.tagName);
       assert.equal(at, "TEXTAREA", `${theme}: the caret went to ${at}`);
-      assert.equal(await replyLayout(page), "open", `${theme}: the card stayed on its line`);
+    },
+    [`the reply card stays one line while typing and grows at a break, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      const rest = await replyHeight(page);
+      await page.locator("textarea").click();
+      await page.keyboard.type("Looks right.");
+      await settle(page);
+      assert.equal(await replyHeight(page), rest, `${theme}: typing one line grew the card`);
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Ship it.");
+      await settle(page);
+      const broken = await replyHeight(page);
+      assert.ok(broken > rest, `${theme}: a new line left the card at ${broken} px`);
     },
   };
 }

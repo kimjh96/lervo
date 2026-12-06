@@ -36,14 +36,12 @@ import { useMentions } from "./mentions";
 /** Lines the input grows to before it scrolls. */
 const MAX_LINES = 8;
 
-/** Lines the field shows while the person writes, before its text needs more. */
-const OPEN_LINES = 3;
-
 /**
- * The reply card (composer mockup v4 B, without its attach button). At rest, with nothing typed or
- * attached and the focus elsewhere, it is one line: its placeholder alone. Focused or holding text,
- * it opens to three lines with its button alone on a line below. Enter sends; Shift+Enter starts a
- * new line; composition is respected. The input grows with its text, keeps it as a draft under
+ * The reply card (composer mockup v4 B, without its attach button). It is one line, its placeholder
+ * alone at rest, and stays one line while the person types: it grows only when the text wraps or
+ * the person starts a new line, with its button at the end of the last line, as before 0.24.0
+ * (owner, 2026-12-06). Enter sends; Shift+Enter starts a new line; composition is respected. The
+ * input grows with its text, keeps it as a draft under
  * `draftKey`, and a failed send puts the text back. While the agent's turn can be stopped, the
  * empty card's button stops it and Escape does too; typed text turns the button back into send, so
  * a reply can still go. Pasted images wait as thumbnails above the field and go with the next
@@ -149,15 +147,14 @@ export function Composer(props: ComposerProps) {
   };
   const tray = attachments.tray(intl);
   const [focused, setFocused] = useState(false);
-  const opened = focused || text !== "" || busy;
   // At rest the button shows only when it can act: what waits can be sent, or the turn stopped.
-  const acts = opened || stops || attachments.holds;
+  const acts = focused || text !== "" || busy || stops || attachments.holds;
   return (
     // Paste reaches the card from its field, where the person pastes.
     <div className={styles.composer} onPaste={attachments.paste} onBlur={mentions.close}>
       <InputCard
         surface="floating"
-        layout={opened ? "open" : "line"}
+        layout="line"
         onFocusWithin={setFocused}
         onSubmit={send}
         dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
@@ -179,7 +176,7 @@ export function Composer(props: ComposerProps) {
       >
         <InputField
           size="body"
-          rows={opened ? OPEN_LINES : 1}
+          rows={1}
           maxLines={MAX_LINES}
           label={intl.formatMessage({ id: "conversation.reply.label" })}
           placeholder={
@@ -229,7 +226,7 @@ function ReplyButton(props: {
   const intl = useIntl();
   const { stops } = props;
   return (
-    <Presence as="span">
+    <Presence as="span" className={styles.action}>
       {!props.shown ? null : (
         <IconButton
           round
