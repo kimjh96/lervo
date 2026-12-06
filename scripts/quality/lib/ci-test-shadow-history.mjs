@@ -163,6 +163,21 @@ export async function readCiTestHistoryRun({ run, trusted, directory }) {
   };
 }
 
+/** The workflows whose full runs end in a shadow; the base-change workflow calls Code quality. */
+const SHADOW_WORKFLOWS = new Set([WORKFLOW_PATH, ".github/workflows/code-quality-base-change.yml"]);
+
+/**
+ * How many runs that can load a shadow history are in progress, this one included, in one
+ * request; null when a full page leaves the count unknown.
+ */
+export async function countCiTestShadowRuns({ repository, request = readCiTestHistoryApi }) {
+  const { workflow_runs: runs } = await request(
+    `repos/${repository}/actions/runs?status=in_progress&per_page=100`,
+  );
+  if (!Array.isArray(runs)) throw new Error("ci_test_history_unavailable");
+  return runs.length === 100 ? null : runs.filter((run) => SHADOW_WORKFLOWS.has(run.path)).length;
+}
+
 const failureCode = (error) =>
   error?.message?.startsWith("ci_") ? error.message : "ci_test_history_unavailable";
 const shardJob = /^Tests \(shard (\d+)\/4\)$/u;
@@ -180,13 +195,63 @@ function shardsThatRanTests(jobs) {
 }
 
 /**
+ * Guards a shadow's runs against what other work spends while they load. A run counted as not yet
+ * started, and every other workflow, still spends meanwhile. On 2026-12-06 two shadows that each
+ * passed the gate spent the token to its limit by 16:39Z, so release admission was refused at
+ * 16:41Z (pli_f8c11f90). So the budget is read again before every `concurrency` runs start. What
+ * the token lost since the previous reading is divided by the runs this shadow finished meanwhile,
+ * and not by time: a batch whose first run finishes early ends an interval before the others
+ * spend, and an estimate per interval then let the last batches spend into the reserve. Loading
+ * goes on only while what is left above the reserve pays, at that cost per run, for three
+ * batches: the runs in flight, the next batch, and one batch for the age of the reading. Loading
+ * does not resume when the hour resets: the runs it skipped would be missing from a history called
+ * complete. `run(task, skipped)` returns `skipped` for a run started after the budget stopped
+ * paying.
+ */
+function budgetGuard({ budget, concurrency }) {
+  const exposed = 3 * concurrency;
+  let started = 0;
+  let settled = 0;
+  let settledThen = 0;
+  let exhausted = false;
+  let previous = null;
+  const affordable = () => {
+    if (!exhausted && started % concurrency === 0) {
+      const now = budget();
+      const lost = previous === null || now === null ? 0 : Math.max(0, previous - now.remaining);
+      const perRun = Math.max(
+        CI_TEST_HISTORY_REQUESTS_PER_RUN,
+        lost / Math.max(1, settled - settledThen),
+      );
+      exhausted = spendableGitHubApi(now) < exposed * perRun;
+      previous = now?.remaining ?? null;
+      settledThen = settled;
+    }
+    started += 1;
+    return !exhausted;
+  };
+  return {
+    run: (task, skipped) => async (item) => {
+      if (!affordable()) return skipped;
+      try {
+        return await task(item);
+      } finally {
+        settled += 1;
+      }
+    },
+    exhausted: () => exhausted,
+  };
+}
+
+/**
  * Loads every completed run of this workflow created since `since` (milliseconds), except the
  * current run. Loading fails closed: a page, run, job list, ledger or index that cannot be read,
  * a shard that ran tests without a ledger, or more than `maximumPages` pages of runs makes the
  * history incomplete, because the missing run could hold a failure. Runs load `concurrency` at
  * a time. A problem found while listing what runs published returns before any download, with
- * no entries. So does a token whose budget, less the release reserve, cannot pay for listing and
- * loading every run, or that stops paying for the runs in flight while they load. Returns
+ * no entries. So does a token whose budget, less the release reserve, cannot pay for listing, or
+ * for loading every run once per run in progress that may load the same window, or that stops
+ * paying for the runs in flight while they load. Returns
  * `{ complete, entries, problems }`.
  */
 export async function loadCiTestShadowHistory({
@@ -199,6 +264,7 @@ export async function loadCiTestShadowHistory({
   request = readCiTestHistoryApi,
   download = downloadCiTestHistoryArtifacts,
   budget = readGitHubApiBudget,
+  running = countCiTestShadowRuns,
 }) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository))
     throw new Error("ci_test_history_repository_invalid");
@@ -231,59 +297,62 @@ export async function loadCiTestShadowHistory({
     // A fork or another workflow is not this repository's verification at all.
     .filter((run) => classifyCiTestHistoryRun({ run, jobs: [], repository }).use)
     .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
-  if (spendableGitHubApi(budget()) < candidates.length * CI_TEST_HISTORY_REQUESTS_PER_RUN)
+  // Every run in progress may be loading a history of the same window, and a count read at the same
+  // moment by shadows that start together is shared, so the token must pay for that many loads.
+  let sharing;
+  try {
+    sharing = await running({ repository, request });
+  } catch (error) {
+    return { complete: false, entries: [], problems: [{ run: null, code: failureCode(error) }] };
+  }
+  if (
+    sharing === null ||
+    spendableGitHubApi(budget()) <
+      Math.max(1, sharing) * candidates.length * CI_TEST_HISTORY_REQUESTS_PER_RUN
+  )
     return outOfBudget;
-  // That reading is shared: shadows of runs that start together read the same count, each passes,
-  // and each then spends its whole history. On 2026-12-06 two did so from 16:33Z and spent the
-  // token to its limit by 16:39Z, so release admission was refused at 16:41Z (pli_f8c11f90). So
-  // the budget is read again before every `concurrency` runs start, and loading stops unless what
-  // is left above the reserve pays for the runs in flight and the next `concurrency`. It does not
-  // resume when the hour resets: the runs it skipped would be missing from a history called complete.
-  let started = 0;
-  let exhausted = false;
-  const affordable = () => {
-    if (!exhausted && started % concurrency === 0)
-      exhausted = spendableGitHubApi(budget()) < 2 * concurrency * CI_TEST_HISTORY_REQUESTS_PER_RUN;
-    started += 1;
-    return !exhausted;
-  };
+  const guard = budgetGuard({ budget, concurrency });
   // First learn what every run published. An incomplete history reruns every file whatever the
   // other runs hold, so one run that cannot load ends loading before any download.
-  const inspected = await mapBounded(candidates, concurrency, async (run) => {
-    if (!affordable()) return null;
-    try {
-      const [{ artifacts }, { jobs }] = await Promise.all([
-        request(`repos/${repository}/actions/runs/${run.id}/artifacts?per_page=100`),
-        request(`repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`),
-      ]);
-      if (!Array.isArray(artifacts) || !Array.isArray(jobs))
-        throw new Error("ci_test_history_unavailable");
-      const live = artifacts
-        .filter((artifact) => !artifact.expired)
-        .map((artifact) => artifact.name);
-      const ledgers = live.filter((name) => ledgerArtifact.test(name));
-      if (
-        shardsThatRanTests(jobs).some((shard) => !ledgers.includes(`lervo-ci-test-ledger-${shard}`))
-      )
-        throw new Error("ci_test_history_ledger_missing");
-      if (ledgers.length === 0) return null;
-      const { trusted } = classifyCiTestHistoryRun({ run, jobs, repository });
-      const names = [...ledgers];
-      if (trusted && live.includes(CI_TEST_INPUT_INDEX_ARTIFACT))
-        names.push(CI_TEST_INPUT_INDEX_ARTIFACT);
-      return { run, trusted, names };
-    } catch (error) {
-      return { run, problem: failureCode(error) };
-    }
-  });
+  const inspected = await mapBounded(
+    candidates,
+    concurrency,
+    guard.run(async (run) => {
+      try {
+        const [{ artifacts }, { jobs }] = await Promise.all([
+          request(`repos/${repository}/actions/runs/${run.id}/artifacts?per_page=100`),
+          request(`repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`),
+        ]);
+        if (!Array.isArray(artifacts) || !Array.isArray(jobs))
+          throw new Error("ci_test_history_unavailable");
+        const live = artifacts
+          .filter((artifact) => !artifact.expired)
+          .map((artifact) => artifact.name);
+        const ledgers = live.filter((name) => ledgerArtifact.test(name));
+        if (
+          shardsThatRanTests(jobs).some(
+            (shard) => !ledgers.includes(`lervo-ci-test-ledger-${shard}`),
+          )
+        )
+          throw new Error("ci_test_history_ledger_missing");
+        if (ledgers.length === 0) return null;
+        const { trusted } = classifyCiTestHistoryRun({ run, jobs, repository });
+        const names = [...ledgers];
+        if (trusted && live.includes(CI_TEST_INPUT_INDEX_ARTIFACT))
+          names.push(CI_TEST_INPUT_INDEX_ARTIFACT);
+        return { run, trusted, names };
+      } catch (error) {
+        return { run, problem: failureCode(error) };
+      }
+    }, null),
+  );
   for (const { run, problem } of inspected.filter((item) => item?.problem))
     problems.push({ run: String(run.id), code: problem });
   if (problems.length > 0) return { complete: false, entries: [], problems };
   const loaded = await mapBounded(
     inspected.filter(Boolean),
     concurrency,
-    async ({ run, trusted, names }) => {
-      if (!affordable()) return {};
+    guard.run(async ({ run, trusted, names }) => {
       try {
         const runDirectory = resolve(directory, String(run.id));
         await download({ repository, runId: run.id, names, directory: runDirectory });
@@ -291,9 +360,9 @@ export async function loadCiTestShadowHistory({
       } catch (error) {
         return { problem: { run: String(run.id), code: failureCode(error) } };
       }
-    },
+    }, {}),
   );
-  if (exhausted) return outOfBudget;
+  if (guard.exhausted()) return outOfBudget;
   for (const { problem } of loaded) if (problem) problems.push(problem);
   const entries = loaded.filter(({ entry }) => entry).map(({ entry }) => entry);
   return { complete: problems.length === 0, entries, problems };
