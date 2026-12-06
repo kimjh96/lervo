@@ -7,47 +7,52 @@ Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-i
 
 ## Context
 
-A release waits for a green `main` head (ADR-0712, decision 2). On 2026-12-06 that head was slow to turn green, and the product owner named main CI the release bottleneck. The measurements below cover the 69 Code quality push runs on `main` that day. The raw data is kept with the release records (`main-ci-2026-12-06`).
+A release waits for a green `main` head (ADR-0712, decision 2). On 2026-12-06 that head was slow to turn green, and the product owner named main CI the release bottleneck. The measurements below cover the Code quality push runs on `main` that day. The raw data is kept with the release records (`main-ci-2026-12-06`).
 
-- **Wall time.** Median 25.0 minutes, p90 51.9, maximum 58.7.
+- **Wall time.** 69 runs: median 25.0 minutes, p90 51.9, maximum 58.7.
 - **Where a run waits.** The slowest run, `71c3ec6e8` at 07:25Z, waited 5 minutes for its plan job and queued its four test shards for 18 to 24 minutes before they ran for 10 minutes each. Across the day, the p90 queue of a job was 9.2 minutes for test shards and 9.8 minutes for the verification job.
 - **The cap.** The account runs at most 20 Linux jobs at once. From 07:15Z to 08:20Z, 19 to 21 jobs ran every five minutes. In that window, pull request Code quality runs used 844 job-minutes and `main` push runs used 633.
-- **Why `main` costs so much.** Branch protection has no up-to-date rule, so a merged tree differs from the one its pull request verified, and a push finds no tests receipt to reuse. Each of the 12 merges in that window ran all four shards, and they queued behind each other as much as behind pull requests.
-- **The chain.** A test shard needs the release artifacts job, which needs the plan. Even with free runners, tests start about 8 minutes after the push.
+- **Why `main` costs so much.** Branch protection has no up-to-date rule, so a merged tree differs from the one its pull request verified, and a push finds no tests receipt to reuse. Every push ran all four shards: 2,481 test job-minutes over 71 runs.
+- **Most of that work was already stale.** In 41 of those 71 runs, a newer push to `main` existed before the run's first test shard started. Those runs used 1,619 test job-minutes, 65% of the total. Since ADR-0725's merge window, a release takes `main`'s head, so a verdict on a commit that is no longer the head serves only the main guard.
 
-## Options
-
-1. **Superseded pushes skip the suite.** Once a newer push to `main` exists, an older push run that has not started its tests skips them. This saves the most, but the main guard (ADR-0725, decision 2) then cannot tell which merge broke `main`, and it reverts a single merge only when that merge's parent passed.
-2. **Reuse per test file on `main`.** ADR-0565 records what each test file reads. A push reruns only the files whose recorded inputs differ from a passing run on a tree that its pull request or an earlier push verified. Every merge keeps its own verdict, so the guard still names the merge. The shadow job has measured this since ADR-0565 and stopped loading history for lack of API budget (ADR-0718, pli_26f915f5).
-3. **Buy capacity.** Larger or more runners. This costs money each month and does not remove the duplicate work.
+Per-file reuse on `main` (ADR-0565) was weighed and rejected (Bora's review, pli_91bcefe9). Files with unwatched child processes, host reads, or Git in the repository always rerun, so it cannot go below about 61% of test time; it would save at most about 190 job-minutes of that window. It also needs ADR-0565's 14-day gate, which the shadow cannot fill while its history load is off (ADR-0718).
 
 ## Decision
 
-Option 2. It removes the cause, the full suite on a tree that was mostly verified already, and keeps the guard's per-merge verdict that options 1 and 3 do not.
+### 1. A push that is no longer the head skips its tests
 
-- A `main` push plans its tests as a pull request does after ADR-0725, decision 1, with one difference: the baseline is the newest passing tests receipt among the merged pull request's last run and the earlier pushes that `main` contains. A file whose recorded reads are unchanged against that baseline reuses its result; every other file runs.
-- An unreadable baseline, a missing read record, or a changed toolchain digest selects the full suite, as today.
-- Release preparation commits and the daily audit keep the full suite.
-- The shadow job's history load moves to the plan, which reads one baseline instead of 30 hours of runs, so it fits the API reserve of ADR-0718.
+The test shards of a `main` push run start only if the push is still `main`'s head when the plan finishes. A push with a newer one above it ends after its plan and lint jobs with the outcome `superseded`, and its verification check reports that outcome instead of a pass. Lint, release metadata, and the commit convention still run for every push, because they are cheap and name a broken commit directly. A release preparation commit and the daily audit always run the full suite.
+
+### 2. The guard judges a superseded merge only when the head fails
+
+When a head's full run fails twice (ADR-0725, decision 2), the guard no longer needs every commit's own run. It finds the newest commit at or below the red head whose full run passed, then dispatches the full suite on the superseded commits between them, oldest first, and stops at the first failure. That commit is the red commit, and the existing revert rule applies to it unchanged: it reverts only a pull request merge whose parent passed. The parent of the commit it finds always has a full pass, either its own or one that step 2 dispatched, so the revert rule keeps its meaning.
+
+- **Cost.** Only a red head costs these runs; a green head costs none.
+- **Failure meaning.** If a dispatched run is cancelled or cannot start, the guard marks `main` red at the head with `selectFull` and `cause: unattributed`, and opens no revert.
+
+### 3. Releases are unchanged
+
+Admission still needs the exact head's full pass (ADR-0712, decision 2). The merge window keeps the head still while a release is brought up to date (ADR-0725, decision 3), so the head the release needs is never superseded during it.
 
 ## Consequences
 
-- A typical merge runs only the files the other merges since its pull request touched, so most pushes take the plan time and a few minutes of tests.
-- Fewer `main` jobs leave runners for pull requests, so their queue shortens too.
-- A file that reads something its record does not list can pass on `main` while broken. ADR-0565's shadow measured this risk; the daily audit's full suite bounds how long it can hide.
+- On 2026-12-06 this would have removed about 1,600 of 2,481 main test job-minutes, about 65%. In the 07:15Z to 08:20Z window it frees about 400 of the 633 job-minutes that `main` used, which brings demand under the 20-job cap there. That is an estimate from that day's queue, not a measurement.
+- A red `main` takes longer to attribute: one full run per superseded commit, oldest first.
+- A commit that was never fully tested on its own can be the parent of a revert only after step 2 ran it.
 
 ## Limits
 
-- The 20-job cap stays. A burst of more than about five pull request runs at once still queues.
-- The test-artifacts chain stays. Shortening it needs the test build split from release metadata, which is separate work.
+- Pull request load stays. A burst of more than about five pull request runs at once still queues.
+- The plan, lint, and release artifacts chain stays, so a head's tests still start about 8 minutes after its push.
 
 ## Verification
 
-- Plan tests: a push whose merged pull request passed on an older base reruns only the files whose reads differ, a push with no readable baseline runs the full suite, and a release preparation always runs it.
-- After the change ships, one day of `main` push runs is measured the same way as above. Done when the median and p90 wall time are reported and no release waits more than 20 minutes for a green head.
+- Workflow tests: the test shards of a push skip when a newer `main` commit exists at plan time and run when it does not; a release preparation commit and a schedule run never skip; the verification check reports `superseded`.
+- `main-guard.test.mjs`: a red head with two superseded commits below a passing one dispatches the oldest first and stops at the first failure; a cancelled dispatch marks red with `cause: unattributed` and no revert.
+- After it ships, one day of `main` push runs is measured the same way. Done when the median and p90 wall time of head runs are reported and no release waits more than 20 minutes for a green head.
 
 ## Rollout
 
 1. This ADR, reviewed by Bora (Sena).
-2. The plan change and its tests, behind the existing shadow comparison for one day, then enforced (Sena).
+2. The workflow and guard changes with their tests (Sena).
 3. The measurement day, reported on pli_0acad109 (Sena).
