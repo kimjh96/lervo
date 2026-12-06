@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fdb4a6caab5055230971637c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "End an agent's usage-limit holds as soon as one of its turns answers normally instead of waiting for the named reset, and say so when a change leaves a record with a held agent."
