@@ -260,16 +260,27 @@ export function applyKnowledgeItemChanges(
   changes: readonly KnowledgeItemChange[],
 ): Map<string, KnowledgeItem> {
   const next = new Map(items);
+  applyKnowledgeItemChangesTo(next, changes);
+  return next;
+}
+
+/**
+ * Applies `changes` to `items` itself. A fold over every version owns its map and must not copy it
+ * per version: that made each fold cost versions times items (pli_ba42d863).
+ */
+export function applyKnowledgeItemChangesTo(
+  items: Map<string, KnowledgeItem>,
+  changes: readonly KnowledgeItemChange[],
+): void {
   for (const change of changes) {
-    if (change.contentHash === null) next.delete(change.itemId);
+    if (change.contentHash === null) items.delete(change.itemId);
     else
-      next.set(change.itemId, {
+      items.set(change.itemId, {
         itemId: change.itemId,
         kind: change.kind,
         contentHash: change.contentHash,
       });
   }
-  return next;
 }
 
 /** The content hash an item had at a version; `null` when it did not exist then. */
@@ -287,7 +298,7 @@ export function knowledgeItemHashAt(
 }
 
 export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): KnowledgeStoreLedger {
-  let items = new Map<string, KnowledgeItem>();
+  const items = new Map<string, KnowledgeItem>();
   const versions: KnowledgeVersion[] = [];
   const history = new Map<string, { version: number; contentHash: string | null }[]>();
   const requestVersions = new Map<string, number>();
@@ -302,7 +313,7 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
         const { occurredAt, ...rest } = event.payload;
         // Versions are dense and immutable; a replayed or out-of-order record is ignored.
         if (rest.version !== versions.length + 1 || requestVersions.has(rest.requestId)) break;
-        items = applyKnowledgeItemChanges(items, rest.itemChanges);
+        applyKnowledgeItemChangesTo(items, rest.itemChanges);
         for (const change of rest.itemChanges) {
           const entries = history.get(change.itemId) ?? [];
           entries.push({ version: rest.version, contentHash: change.contentHash });
