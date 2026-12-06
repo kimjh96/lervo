@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0a29ac69ed2d80b36af87569"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation header no longer shows the branch icon that copied one branch name, since each agent in a conversation works on its own branch."

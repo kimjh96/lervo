@@ -49,6 +49,10 @@ export function nextFreshnessZeroSuccessHold(
  * usage pause is due to run now. ADR-0598:
  * a debt retry generates again, so it counts only when today's budget can pay for one candidate,
  * like the ADR-0580 pending review; the day in the fence reopens the stage with a new budget.
+ * ADR-0735: a retry runs only for a finding the stage admits, so a debt counts only while the
+ * latest cycle observed its finding (`firstSeen`). A debt whose finding is gone, because the
+ * document changed or detection no longer reports it, can never be retried; counting it reopened
+ * the stage on every cycle. A change that brings the finding back moves the stage's fence.
  */
 export function freshnessBackoffDue(
   state: FreshnessCycleState,
@@ -63,7 +67,11 @@ export function freshnessBackoffDue(
       return retryAt !== null && retryAt <= now;
     }) ||
     ((options.debtAffordable ?? true) &&
-      (state.debt ?? []).some((debt) => Date.parse(debt.retryAt) <= now.getTime())) ||
+      (state.debt ?? []).some(
+        (debt) =>
+          Date.parse(debt.retryAt) <= now.getTime() &&
+          Object.hasOwn(state.firstSeen, debt.findingDigest),
+      )) ||
     (hold !== undefined && hold !== null && Date.parse(hold.until) <= now.getTime()) ||
     // ADR-0604: a provider's paused reviews resume once the pause ends. This is due once: the
     // stage clears the ended pause (`expireUsagePause`) as soon as it reopens.
