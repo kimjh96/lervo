@@ -1,5 +1,8 @@
-import { readdir, readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
@@ -18,6 +21,25 @@ describe("design tokens", () => {
     expect(await read(TOKEN_OUTPUTS.css), hint).toBe(renderTokenCss(tokens));
     expect(await read(TOKEN_OUTPUTS.motion), hint).toBe(renderMotion(tokens));
     expect(await read(TOKEN_OUTPUTS.sizes), hint).toBe(renderSizes(tokens));
+  });
+
+  it("writes the outputs when the build script runs as a command", async () => {
+    // On Node 22.13, the engine floor, `import.meta.main` is undefined, and the command wrote nothing.
+    const copy = await mkdtemp(join(tmpdir(), "ade-tokens-"));
+    try {
+      for (const script of ["build-tokens", "design-tokens", "named-files", "token-file"])
+        await cp(join(root, "scripts", `${script}.mjs`), join(copy, "scripts", `${script}.mjs`));
+      await cp(join(root, TOKEN_FILE), join(copy, TOKEN_FILE));
+      for (const output of Object.values<string>(TOKEN_OUTPUTS)) {
+        await cp(join(root, output), join(copy, output));
+        await writeFile(join(copy, output), "stale\n");
+      }
+      await promisify(execFile)(process.execPath, [join(copy, "scripts", "build-tokens.mjs")]);
+      for (const output of Object.values<string>(TOKEN_OUTPUTS))
+        expect(await readFile(join(copy, output), "utf8"), output).toBe(await read(output));
+    } finally {
+      await rm(copy, { recursive: true, force: true });
+    }
   });
 
   it("resolves aliases to primitives and keeps primitives out of the stylesheet", async () => {

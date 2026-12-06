@@ -1,6 +1,8 @@
 // Writes the generated design outputs. A test fails when the committed outputs are stale.
+import { realpathSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { renderMotion, renderSizes, renderTokenCss } from "./design-tokens.mjs";
 import { missingFiles } from "./named-files.mjs";
@@ -20,4 +22,10 @@ export async function buildTokens(root) {
     await writeFile(join(root, file), RENDERERS[output](tokens));
 }
 
-if (import.meta.main) await buildTokens(ADE_ROOT);
+// `import.meta.main` is undefined on Node 22.13, the engine floor, so compare the entry path instead.
+// Node loads the entry through its real path, so a symlinked path such as macOS /var still matches.
+if (
+  process.argv[1] !== undefined &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+)
+  await buildTokens(ADE_ROOT);
