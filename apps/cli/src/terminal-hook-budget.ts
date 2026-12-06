@@ -10,6 +10,12 @@ import type { TerminalStageObservationPort } from "./terminal-stage-observation.
 /** Leave half the provider's 30-second limit for startup, output, and process teardown. */
 export const TERMINAL_HOOK_BUDGET_MS = 15_000;
 
+/**
+ * How long a context server process lets one served hook and the work it left running take before
+ * it exits instead (resident-context-socket.md).
+ */
+export const TERMINAL_CONTEXT_RUN_LIMIT_MS = TERMINAL_HOOK_BUDGET_MS + 5_000;
+
 export class TerminalHookFailure extends Error {
   constructor(readonly code: TerminalHookFailureReason) {
     super(code);

@@ -40,7 +40,7 @@ import {
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
-import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
+import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { learnedLine } from "./work-learned-command.js";
 import { receiverOf, resultCommit } from "./work-named-inputs.js";
 import {
@@ -184,22 +184,17 @@ function namedItem(context: Context): string {
 
 const giveBack: Action = async (context, ledger) => {
   const itemId = namedItem(context);
-  const named = await resultCommit(context);
   const record = ledger.records.get(itemId);
-  // A fix the result does not name is named by whoever sends it back.
-  const given = named ?? record?.result?.commit ?? null;
-  // The rules count any other commit as something new, so only one that is new reaches them.
-  const isNew =
-    record !== undefined &&
-    given !== null &&
-    (await isNewResult(context, record, given, authorOf(ledger, record)));
+  // A fix the result does not name is named by whoever sends it back. The rules count any other
+  // commit as something new, so only one that is new reaches them.
+  const commit = await sentBackCommit(context, ledger, record, await resultCommit(context));
   return (latest) => {
     if (latest.records.get(itemId)?.revision !== record?.revision) throw new WorkChangedMeanwhile();
     return returnWork(latest, {
       itemId,
       by: context.caller.agent,
       turnItemId: turnItemOf(context, latest),
-      commit: isNew ? given : null,
+      commit,
     });
   };
 };

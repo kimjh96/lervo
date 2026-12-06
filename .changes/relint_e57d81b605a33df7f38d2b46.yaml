@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e57d81b605a33df7f38d2b46"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Refuse an agent's merge of a release pull request that is behind the base, hold other merges in a release merge window until it merges, and treat gh api merges as merges (ADR-0725)."

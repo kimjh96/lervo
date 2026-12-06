@@ -3,7 +3,9 @@ import { expect, it, vi } from "vitest";
 import { withinTerminalDeadline } from "../src/terminal-hook-budget.js";
 
 // The stand-in hook answers early, as a prompt does (ADR-0636), and then does what `mode` says.
-let mode: "finish" | "abandon_briefly" | "abandon_forever" | "records_forever" = "finish";
+let mode:
+  "finish" | "abandon_briefly" | "abandon_through_stall" | "abandon_forever" | "records_forever" =
+  "finish";
 vi.mock("../src/terminal-hook-command.js", () => ({
   runTerminalHookCommand: vi.fn(async (_args: string[], io: { answer?: (m: string) => void }) => {
     io.answer?.("{}\n");
@@ -14,7 +16,9 @@ vi.mock("../src/terminal-hook-command.js", () => ({
     const work =
       mode === "abandon_briefly"
         ? new Promise<void>((done) => setTimeout(done, 150))
-        : new Promise<void>(() => undefined);
+        : mode === "abandon_through_stall"
+          ? new Promise<void>((done) => setTimeout(done, STALLED_WORK_MILLISECONDS))
+          : new Promise<void>(() => undefined);
     await withinTerminalDeadline(performance.now() + 10, "knowledge_delivery", () => work).catch(
       () => undefined,
     );
@@ -23,6 +27,21 @@ vi.mock("../src/terminal-hook-command.js", () => ({
 }));
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
+const { TERMINAL_CONTEXT_RUN_LIMIT_MS } = await import("../src/terminal-hook-budget.js");
+
+/**
+ * Work that ends six seconds after its deadline, as a delivery and a Stop's freshness check did on
+ * 2026-12-06 while every hook on the Mac ran slow for several seconds (pli_c669ef77).
+ */
+const STALLED_WORK_MILLISECONDS = 6_000;
+
+/** The drain's result once fake time reaches `milliseconds`, or undefined while it still waits. */
+async function drainedAfter(drain: Promise<boolean>, milliseconds: number) {
+  let drained: boolean | undefined;
+  void drain.then((value) => (drained = value));
+  await vi.advanceTimersByTimeAsync(milliseconds);
+  return drained;
+}
 
 const request = (elapsed: number) => ({
   version: 1 as const,
@@ -53,13 +72,38 @@ it("waits for work a deadline abandoned, and serves on once it ended", async () 
   expect(answer.running?.()).toEqual([]);
 });
 
-it("exits when work a deadline abandoned still runs after the drain wait, naming it", async () => {
-  mode = "abandon_forever";
-  const answer = await runServedTerminalHook(request(5));
-  expect(await answer.drain?.()).toBe(false);
-  // The exit line names the work, so each replacement can be traced to what was still running.
-  expect(answer.running?.()).toEqual(["knowledge_delivery"]);
-}, 10_000);
+it("waits through a host stall for work a deadline abandoned, and serves on", async () => {
+  // A fixed two-second drain replaced the process whenever the host stalled: the abandoned work
+  // ended seconds later, and a cold process took the next hooks while the stall went on.
+  vi.useFakeTimers();
+  try {
+    mode = "abandon_through_stall";
+    const answering = runServedTerminalHook(request(5));
+    await vi.advanceTimersByTimeAsync(20);
+    const answer = await answering;
+    expect(await drainedAfter(answer.drain!(), STALLED_WORK_MILLISECONDS)).toBe(true);
+    expect(answer.running?.()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("exits when work a deadline abandoned still runs at the run limit, naming it", async () => {
+  vi.useFakeTimers();
+  try {
+    mode = "abandon_forever";
+    const answering = runServedTerminalHook(request(5));
+    await vi.advanceTimersByTimeAsync(20);
+    const answer = await answering;
+    const drain = answer.drain!();
+    expect(await drainedAfter(drain, TERMINAL_CONTEXT_RUN_LIMIT_MS - 1_000)).toBeUndefined();
+    expect(await drainedAfter(drain, 1_000)).toBe(false);
+    // The exit line names the work, so each replacement can be traced to what was still running.
+    expect(answer.running?.()).toEqual(["knowledge_delivery"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it("names the hook itself while its records still run after an early answer", async () => {
   // A prompt or Stop whose records stalled outside any tracked stage reached its run limit with an
