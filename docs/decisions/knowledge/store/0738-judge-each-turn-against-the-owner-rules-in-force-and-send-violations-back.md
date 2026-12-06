@@ -124,3 +124,13 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   - The judgment record keeps 7 days and 4,000 entries, an entry `unchecked` for 24 hours becomes `unjudged`, and the attention items appear and clear.
   - No turn judgment writes `knowledge.rule.violation_observed`.
 - **After install.** One hour of transcripts after the release is installed holds no confirmed violation of a rule judged `kept` or `violated`. The scan reports `not_judgeable` and `unchecked` counts beside it. A turn held once and put right counts as a violation that was sent back, and the scan reports it apart.
+
+## Amendment (2026-12-06): what the implementation and its replay showed
+
+The implementation (PR #1299) and the replay recorded in [the replay evidence](../../../evidence/quality/owner-rule-turn-judge-replay.md) changed three statements above.
+
+- **The time left.** A served `Stop` is ended by the context server at its 20-second run limit, before Claude Code's 30-second timeout. The judgment therefore ends 3 seconds before the earlier of the two limits, which for a served hook is 17 seconds after the hook starts. It starts as the `Stop` starts and runs beside the other checks, so the time they spend does not come out of it.
+- **The cost in time.** With the 23 rules of 2026-12-06, a judgment took a median of about 10 seconds and a check about 3, not the trial's 4 to 6 seconds with one rule; the fast model thinks before it answers, and the CLI offers no way to turn that off. A clean turn therefore ends about 10 seconds later. About one turn in nine ran past the time a served `Stop` leaves; it is recorded `unchecked` and judged later, as "A judgment that could not finish" describes.
+- **The replay target.** The judgment named 36 of the audit's 38 English messages, and no other message, in both final runs. The other two quote Yuna's English done-when inside Korean messages. Quoted text is not the agent's own words, as "Two calls" says, so 36 with those two named is the target the replay meets.
+
+The implementation also makes two points explicit. A judgment whose check of some violation did not finish leaves the turn `unchecked` (`check_unfinished`), so it is judged again and counted, never kept. The narrower rules a turn's consequential actions select are judged with the rules its writes selected, since `knowledge.turn.rules_checked` records writes only.

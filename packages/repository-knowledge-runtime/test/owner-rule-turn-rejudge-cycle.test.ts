@@ -1,11 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { InstructionCaptureContext } from "../src/instruction-capture-assessment.js";
-import { runOwnerRuleTurnRejudgeCycle } from "../src/owner-rule-turn-rejudge-cycle.js";
+import {
+  runOwnerRuleTurnRejudgeCycle,
+  type OwnerRuleTurnResidentAsk,
+} from "../src/owner-rule-turn-rejudge-cycle.js";
 import { readTurnJudgments, writeTurnJudgments } from "../src/owner-rule-turn-judgments.js";
 
 const roots: string[] = [];
@@ -56,4 +59,140 @@ it("judges no turn while a turn runs, so it never needs the foreground share (AD
 
 it("rests when no turn waits for a judgment", async () => {
   expect(await runOwnerRuleTurnRejudgeCycle(await context(false))).toEqual({ status: "idle" });
+});
+
+describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
+  const assistant = (id: string, text: string) =>
+    JSON.stringify({
+      type: "assistant",
+      message: { id, model: "m", content: [{ type: "text", text }] },
+    });
+  const rules = [
+    {
+      ruleId: "rule_a",
+      contentHash: "sha256:a",
+      text: "Owner rule rule_a:\n# Korean\n\nAll language is Korean.",
+    },
+  ];
+
+  async function unchecked() {
+    const idle = await context(false);
+    const root = idle.storage.paths.repositoryRoot;
+    const path = resolve(root, "session.jsonl");
+    const lines = [assistant("m1", "Now the diffs."), assistant("m2", "Merging it.")];
+    await writeFile(path, `${lines.join("\n")}\n`);
+    await writeTurnJudgments(
+      root,
+      [
+        {
+          turnKey: "t1",
+          at: now.toISOString(),
+          updatedAt: now.toISOString(),
+          agentId: null,
+          sessionDigest: "s",
+          turnDigest: "d",
+          provider: "claude",
+          judge: null,
+          status: "unchecked",
+          reason: "timeout",
+          rules: [],
+          violations: [],
+          transcript: { path, start: 0, end: (await readFile(path)).length },
+        },
+        {
+          turnKey: "t2",
+          at: new Date(now.getTime() + 1).toISOString(),
+          updatedAt: now.toISOString(),
+          agentId: null,
+          sessionDigest: "s",
+          turnDigest: "d2",
+          provider: "claude",
+          judge: null,
+          status: "unchecked",
+          reason: "timeout",
+          rules: [],
+          violations: [],
+          transcript: { path, start: 0, end: (await readFile(path)).length },
+        },
+      ],
+      { now, waitMs: 1_000 },
+    );
+    return { idle, root };
+  }
+
+  /** A host that admits one call at a time, as the provider admission does per repository. */
+  function oneAtATime(
+    onCheck: () => "answer" | "defer" = () => "answer",
+  ): OwnerRuleTurnResidentAsk {
+    let inFlight = 0;
+    return async (_entry, { stage }) => {
+      if (inFlight > 0) return { status: "deferred" };
+      inFlight += 1;
+      try {
+        await new Promise((done) => setTimeout(done, 5));
+        if (stage === "judge")
+          return {
+            status: "answered",
+            value: {
+              schemaVersion: 1,
+              kept: [],
+              notJudgeable: [],
+              violated: [
+                {
+                  rule: 0,
+                  violations: [
+                    { kind: "message", index: 0, quote: "Now the diffs." },
+                    { kind: "message", index: 1, quote: "Merging it." },
+                  ],
+                },
+              ],
+            },
+          };
+        return onCheck() === "defer"
+          ? { status: "deferred" }
+          : { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+      } finally {
+        inFlight -= 1;
+      }
+    };
+  }
+
+  it("finishes a turn with two suspected violations on a host that admits one call at a time", async () => {
+    const { idle, root } = await unchecked();
+    const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+      ask: oneAtATime(),
+      rules: async () => rules,
+    });
+    expect(result).toEqual({ status: "judged", turnKey: "t1" });
+    expect(
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+    ).toMatchObject({
+      status: "judged",
+      violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
+    });
+  });
+
+  it("spends an attempt when a call was held back after one ran, and moves on after two", async () => {
+    const { idle, root } = await unchecked();
+    const options = { ask: oneAtATime(() => "defer"), rules: async () => rules };
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+      status: "deferred",
+      turnKey: "t1",
+    });
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+      status: "deferred",
+      turnKey: "t1",
+    });
+    // The first turn has spent its attempts and waits for its session; the next one is judged.
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+      status: "deferred",
+      turnKey: "t2",
+    });
+    expect(
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+    ).toMatchObject({
+      status: "unchecked",
+      residentAttempts: 2,
+    });
+  });
 });

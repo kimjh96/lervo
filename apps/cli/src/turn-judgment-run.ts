@@ -4,14 +4,13 @@
 import type { OwnerRuleTurnEvidence } from "@lervo/repository-knowledge";
 import {
   judgeOwnerRuleTurn,
+  type TurnRangeJudgment,
   turnJudgmentEvidence,
   type OwnerRuleTurnAsk,
-  type OwnerRuleTurnJudgment,
   type TurnJudgmentEntry,
   type TurnTranscript,
 } from "@lervo/repository-knowledge-runtime";
 
-import type { TurnJudgmentJudge } from "./turn-judgment-ask.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import type { TurnJudgmentRule } from "./turn-judgment-rules.js";
 
@@ -27,12 +26,7 @@ export interface TurnJudgmentJob {
   read?: TurnTranscript | null;
 }
 
-export interface TurnRangeJudgment {
-  judgment: OwnerRuleTurnJudgment;
-  /** Where the stretch that was read ends, or null when none was read. */
-  end: number | null;
-  basis: "turn" | "last_message";
-}
+export type { TurnRangeJudgment } from "@lervo/repository-knowledge-runtime";
 
 export async function judgeTurnRange(
   job: TurnJudgmentJob,
@@ -64,43 +58,4 @@ export async function judgeTurnRange(
   });
   const judgment = await judgeOwnerRuleTurn({ rules: job.rules, evidence, ask });
   return { judgment, end: transcript?.end ?? null, basis: evidence.basis };
-}
-
-/** The entry a judgment leaves: judged with each rule's result, or unchecked with its reason. */
-export function judgedEntry(
-  entry: TurnJudgmentEntry,
-  rules: readonly TurnJudgmentRule[],
-  result: TurnRangeJudgment,
-  judge: TurnJudgmentJudge,
-  now: Date,
-): TurnJudgmentEntry {
-  const transcript =
-    entry.transcript === null || result.end === null
-      ? entry.transcript
-      : { ...entry.transcript, end: result.end };
-  const { reason: _reason, ...base } = {
-    ...entry,
-    updatedAt: now.toISOString(),
-    judge,
-    basis: result.basis,
-    transcript,
-  };
-  if (result.judgment.status === "unchecked")
-    return {
-      ...base,
-      status: "unchecked",
-      reason: result.judgment.reason,
-      rules: rules.map(({ ruleId, contentHash }) => ({ ruleId, contentHash, result: "unchecked" })),
-    };
-  const hashes = new Map(rules.map((rule) => [rule.ruleId, rule.contentHash]));
-  return {
-    ...base,
-    status: "judged",
-    rules: result.judgment.rules.map(({ ruleId, result: outcome }) => ({
-      ruleId,
-      contentHash: hashes.get(ruleId) ?? "",
-      result: outcome,
-    })),
-    violations: result.judgment.violations,
-  };
 }

@@ -20,7 +20,11 @@ import {
 } from "./instruction-capture-assessment.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 import { readTurnTranscript, turnJudgmentEvidence } from "./owner-rule-turn-evidence.js";
-import { judgeOwnerRuleTurn, type OwnerRuleTurnAsk } from "./owner-rule-turn-judge.js";
+import {
+  judgedTurnEntry,
+  judgeOwnerRuleTurn,
+  type OwnerRuleTurnAsk,
+} from "./owner-rule-turn-judge.js";
 import {
   readTurnJudgments,
   writeTurnJudgments,
@@ -40,42 +44,40 @@ export type OwnerRuleTurnRejudgeResult =
   | { status: "idle" | "yielded" | "unavailable" }
   | { status: "judged" | "deferred"; turnKey: string };
 
-/** The resident's call: idle-only, governed by the delegation, the host admission, and the budget. */
-function idleAsk(
-  context: InstructionCaptureContext,
+/** One resident call's answer: `deferred` when the host held it back, `attempted` when it ran. */
+export type OwnerRuleTurnResidentAnswer =
+  { status: "answered"; value: unknown } | { status: "failed" } | { status: "deferred" };
+
+export type OwnerRuleTurnResidentAsk = (
   entry: TurnJudgmentEntry,
-): {
-  ask: OwnerRuleTurnAsk;
-  deferred: () => boolean;
-} {
-  let deferred = false;
-  return {
-    deferred: () => deferred,
-    ask: async ({ stage, systemPrompt, request }) => {
-      const key = sha256(canonicalJson([entry.turnKey, stage, canonicalJson(request)]));
-      const call = await runGovernedCaptureCall({
-        context,
-        call: {
-          captureId: `kcap_${key.slice(7, 31)}`,
-          runPrefix: stage === "judge" ? "turnjudge" : "turncheck",
-          turnEventPrefix: "ktjg",
-          stage: OWNER_RULE_TURN_JUDGMENT_STAGE,
-          idleOnly: true,
-        },
-        systemPrompt,
-        catalogEntries: [],
-        sourceRevision: entry.turnDigest,
-        request: async () => request,
-      });
-      if (call.status === "assessed") return { status: "answered", value: call.value };
-      if (call.status === "deferred") deferred = true;
-      return { status: "failed", reason: "call_failed" };
-    },
+  call: Parameters<OwnerRuleTurnAsk>[0],
+) => Promise<OwnerRuleTurnResidentAnswer>;
+
+/** The resident's call: idle-only, governed by the delegation, the host admission, and the budget. */
+function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentAsk {
+  return async (entry, { stage, systemPrompt, request }) => {
+    const key = sha256(canonicalJson([entry.turnKey, stage, canonicalJson(request)]));
+    const call = await runGovernedCaptureCall({
+      context,
+      call: {
+        captureId: `kcap_${key.slice(7, 31)}`,
+        runPrefix: stage === "judge" ? "turnjudge" : "turncheck",
+        turnEventPrefix: "ktjg",
+        stage: OWNER_RULE_TURN_JUDGMENT_STAGE,
+        idleOnly: true,
+      },
+      systemPrompt,
+      catalogEntries: [],
+      sourceRevision: entry.turnDigest,
+      request: async () => request,
+    });
+    if (call.status === "assessed") return { status: "answered", value: call.value };
+    return call.status === "deferred" ? { status: "deferred" } : { status: "failed" };
   };
 }
 
 /** The rules a turn is judged against again: those it recorded, or every rule for every action. */
-async function rulesFor(repositoryRoot: string, entry: TurnJudgmentEntry) {
+async function recordedRules(repositoryRoot: string, entry: TurnJudgmentEntry) {
   const storage = await openReadOnlyKnowledgeStoreStorage(repositoryRoot);
   try {
     const { rules } = await readDeliverableKnowledgeRules(storage, repositoryRoot);
@@ -96,6 +98,11 @@ async function rulesFor(repositoryRoot: string, entry: TurnJudgmentEntry) {
 
 export async function runOwnerRuleTurnRejudgeCycle(
   context: InstructionCaptureContext,
+  /** Test seams: the provider call and the rules a turn is judged against. */
+  options: {
+    ask?: OwnerRuleTurnResidentAsk;
+    rules?: typeof recordedRules;
+  } = {},
 ): Promise<OwnerRuleTurnRejudgeResult> {
   if (await context.liveWorkPending()) return { status: "yielded" };
   const root = context.storage.paths.repositoryRoot;
@@ -114,9 +121,23 @@ export async function runOwnerRuleTurnRejudgeCycle(
     entry.transcript!.start,
     entry.transcript!.end,
   );
-  const rules = await rulesFor(root, entry).catch(() => null);
+  const rules = await (options.rules ?? recordedRules)(root, entry).catch(() => null);
   if (transcript === null || rules === null) return { status: "unavailable" };
-  const { ask, deferred } = idleAsk(context, entry);
+  const residentAsk = options.ask ?? governedAsk(context);
+  let deferred = false;
+  let answered = 0;
+  const ask: OwnerRuleTurnAsk = async (call) => {
+    if (deferred) return { status: "failed", reason: "call_failed" };
+    const answer = await residentAsk(entry, call);
+    if (answer.status === "answered") {
+      answered += 1;
+      return answer;
+    }
+    if (answer.status === "deferred") deferred = true;
+    return { status: "failed", reason: "call_failed" };
+  };
+  // One call at a time: the host admits one call per repository, so parallel checks would be
+  // held back and the turn never finished.
   const judgment = await judgeOwnerRuleTurn({
     rules,
     evidence: turnJudgmentEvidence({
@@ -127,50 +148,34 @@ export async function runOwnerRuleTurnRejudgeCycle(
       openWork: [],
     }),
     ask,
+    checks: "sequential",
   });
   const finished = context.now();
   const unchanged = (latest: TurnJudgmentEntry | undefined) => latest?.status === "unchecked";
-  // A call the host held back is not a failure of the turn's judgment: it stays as it was.
-  if (deferred()) return { status: "deferred", turnKey: entry.turnKey };
-  if (judgment.status !== "judged") {
-    await writeTurnJudgments(
-      root,
-      [
-        {
-          ...entry,
-          updatedAt: finished.toISOString(),
-          reason: judgment.reason,
-          residentAttempts: (entry.residentAttempts ?? 0) + 1,
-        },
-      ],
-      { now: finished, waitMs: 2_000, replaces: unchanged },
-    );
-    return { status: "deferred", turnKey: entry.turnKey };
-  }
-  const hashes = new Map(rules.map((rule) => [rule.ruleId, rule.contentHash]));
-  const { reason: _reason, ...judged } = entry;
-  await writeTurnJudgments(
-    root,
-    [
-      {
-        ...judged,
-        updatedAt: finished.toISOString(),
-        judge: { provider: context.provider, model: null },
-        basis: "turn",
-        status: "judged",
-        rules: judgment.rules.map(({ ruleId, result }) => ({
-          ruleId,
-          contentHash: hashes.get(ruleId) ?? "",
-          result,
-        })),
-        violations: judgment.violations,
-      },
-    ],
+  // A call the host held back before any call ran is no attempt: the turn waits as it was. One
+  // held back after a call ran, or a judgment that did not finish, spends one of its attempts.
+  if (deferred && answered === 0) return { status: "deferred", turnKey: entry.turnKey };
+  const settled = judgedTurnEntry(
+    entry,
+    rules,
     {
-      now: finished,
-      waitMs: 2_000,
-      replaces: unchanged,
+      judgment: deferred ? { status: "unchecked", reason: "call_failed" } : judgment,
+      end: transcript.end,
+      basis: "turn",
     },
+    { provider: context.provider, model: null },
+    finished,
   );
-  return { status: "judged", turnKey: entry.turnKey };
+  const attempted =
+    settled.status === "judged"
+      ? settled
+      : { ...settled, residentAttempts: (entry.residentAttempts ?? 0) + 1 };
+  await writeTurnJudgments(root, [attempted], {
+    now: finished,
+    waitMs: 2_000,
+    replaces: unchanged,
+  });
+  return settled.status === "judged"
+    ? { status: "judged", turnKey: entry.turnKey }
+    : { status: "deferred", turnKey: entry.turnKey };
 }

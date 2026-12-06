@@ -14,6 +14,7 @@ import {
   noteUnrecordedTurnJudgment,
   readTurnJudgments,
   readTurnTranscript,
+  readUnrecordedTurnJudgments,
   readWorkLedger,
   writeTurnJudgments,
   type TurnJudgmentEntry,
@@ -52,6 +53,7 @@ export interface TurnJudgmentStopPorts {
     root: string,
     note: { at: string; sessionDigest: string; agentId: string | null },
   ): Promise<void>;
+  readUnrecorded: typeof readUnrecordedTurnJudgments;
   openAsk: OpenTurnJudgmentAsk;
   /** The `performance.now()` clock, which hook deadlines use. */
   clock(): number;
@@ -109,6 +111,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   readRecord: readTurnJudgments,
   writeRecord: writeTurnJudgments,
   noteUnrecorded: noteUnrecordedTurnJudgment,
+  readUnrecorded: readUnrecordedTurnJudgments,
   clock: () => performance.now(),
   now: () => new Date(),
 };

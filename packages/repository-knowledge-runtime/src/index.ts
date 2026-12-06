@@ -165,7 +165,9 @@ export {
   type TurnTranscript,
 } from "./owner-rule-turn-evidence.js";
 export {
+  judgedTurnEntry,
   judgeOwnerRuleTurn,
+  type TurnRangeJudgment,
   type OwnerRuleTurnAsk,
   type OwnerRuleTurnCallAnswer,
   type OwnerRuleTurnJudgment,

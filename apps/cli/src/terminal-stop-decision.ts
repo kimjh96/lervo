@@ -22,7 +22,7 @@ import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
-import { turnJudgmentAtReenteredStop } from "./turn-judgment-stop.js";
+import { turnJudgmentAtReenteredStop } from "./turn-judgment-after-hold.js";
 
 /**
  * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its

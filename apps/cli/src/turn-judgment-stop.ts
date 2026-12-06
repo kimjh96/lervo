@@ -7,15 +7,15 @@
 import { SQLITE_FILE_LOCK_WAIT_MS } from "@lervo/sqlite-connection";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
+  judgedTurnEntry,
   turnJudgmentTriggers,
-  type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import { turnJudgmentHoldText } from "./turn-judgment-hold-text.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
-import { judgeTurnRange, judgedEntry, type TurnJudgmentJob } from "./turn-judgment-run.js";
+import { judgeTurnRange, type TurnJudgmentJob } from "./turn-judgment-run.js";
 
 /** Claude Code ends a `Stop` handler at 30 seconds (ADR-0738, "Budget from the time left"). */
 const PROVIDER_STOP_LIMIT_MS = 30_000;
@@ -45,7 +45,7 @@ export interface TurnJudgmentStopInput {
   startedAt: number;
 }
 
-interface TurnIdentity {
+export interface TurnIdentity {
   turnKey: string;
   turnDigest: string;
   sessionDigest: string;
@@ -53,7 +53,7 @@ interface TurnIdentity {
   agent: { agentId: string; conversationId: string | null } | null;
 }
 
-async function identify(
+export async function identify(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   now: Date,
@@ -111,8 +111,17 @@ const uncheckedEntry = (
   now: Date,
 ): TurnJudgmentEntry => ({ ...entry, status: "unchecked", reason, updatedAt: now.toISOString() });
 
+const sameViolation = (
+  left: TurnJudgmentEntry["violations"][number],
+  right: TurnJudgmentEntry["violations"][number],
+) =>
+  left.ruleId === right.ruleId &&
+  left.kind === right.kind &&
+  left.index === right.index &&
+  left.quote === right.quote;
+
 /** Writes entries within what the hook has left; false when the record could not be written. */
-async function record(
+export async function record(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   entries: readonly TurnJudgmentEntry[],
@@ -163,7 +172,7 @@ export async function turnJudgmentAtStop(
 }
 
 /** `hold`: the reason is returned and the held entries are marked; otherwise both are not. */
-async function judgeWholeTurn(
+export async function judgeWholeTurn(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   hold: boolean,
@@ -253,13 +262,21 @@ async function judgeWholeTurn(
   );
   const finished = ports.now();
   const entries = jobs.map((job, at) =>
-    judgedEntry(job.entry, job.rules, results[at]!, bound.judge, finished),
+    judgedTurnEntry(job.entry, job.rules, results[at]!, bound.judge, finished),
+  );
+  // An earlier turn already held for a violation is not held for it again.
+  const fresh = entries.map((item, at) =>
+    jobs[at]!.entry.held === true
+      ? item.violations.filter(
+          (violation) => !jobs[at]!.entry.violations.some((held) => sameViolation(held, violation)),
+        )
+      : item.violations,
   );
   const reason = hold
     ? turnJudgmentHoldText(
-        entries.map((item) => ({
+        entries.map((item, at) => ({
           earlierTurnEndedAt: item.turnKey === entry.turnKey ? null : item.at,
-          violations: item.violations,
+          violations: fresh[at]!,
           ruleText: rules.byId,
         })),
       )
@@ -267,78 +284,9 @@ async function judgeWholeTurn(
   await record(
     input,
     ports,
-    entries.map((item) =>
-      reason !== null && item.violations.length > 0 ? { ...item, held: true as const } : item,
+    entries.map((item, at) =>
+      reason !== null && fresh[at]!.length > 0 ? { ...item, held: true as const } : item,
     ),
   );
   return reason;
-}
-
-/**
- * The second `Stop` of a turn its first held: it judges what the turn wrote after the first, when
- * the first judged the turn, and the whole turn otherwise. It records what it finds and never
- * holds the turn again. It never throws.
- */
-export async function turnJudgmentAtReenteredStop(
-  input: TurnJudgmentStopInput,
-  ports: TurnJudgmentStopPorts,
-): Promise<void> {
-  try {
-    await judgeAfterHold(input, ports);
-  } catch {
-    // The turn ends; an entry left pending reads as unchecked.
-  }
-}
-
-async function judgeAfterHold(
-  input: TurnJudgmentStopInput,
-  ports: TurnJudgmentStopPorts,
-): Promise<void> {
-  const now = ports.now();
-  const turn = await identify(input, ports, now);
-  const first = (await ports.readRecord(input.evidenceRoot, now).catch(() => [])).find(
-    (item) => item.turnKey === turn.turnKey,
-  );
-  if (first?.status !== "judged" || first.transcript === null || turn.transcript === null) {
-    await judgeWholeTurn(input, ports, false);
-    return;
-  }
-  const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
-  const after = (afterHold: TurnJudgmentAfterHold) =>
-    record(input, ports, [{ ...first, updatedAt: ports.now().toISOString(), afterHold }]);
-  if (deadline - ports.clock() < TURN_JUDGMENT_MINIMUM_MS) {
-    await after({ status: "unchecked", reason: "budget", violations: [] });
-    return;
-  }
-  const rules = await ports.rules({
-    evidenceRoot: input.evidenceRoot,
-    executionRoot: input.executionRoot,
-    provider: input.provider,
-    providerSessionId: input.providerSessionId,
-    now,
-    include: first.rules.map((rule) => rule.ruleId),
-  });
-  if (rules === null) {
-    await after({ status: "unchecked", reason: "rules_unreadable", violations: [] });
-    return;
-  }
-  const bound = await ports.openAsk(input.provider, deadline);
-  const result = await judgeTurnRange(
-    {
-      entry: first,
-      range: { path: first.transcript.path, start: first.transcript.end, end: turn.transcript.end },
-      lastMessage: input.lastAssistantMessage,
-      openWork: [],
-      rules: first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
-    },
-    input.provider,
-    input.executionRoot,
-    ports,
-    bound.ask,
-  );
-  await after(
-    result.judgment.status === "judged"
-      ? { status: "judged", violations: result.judgment.violations }
-      : { status: "unchecked", reason: result.judgment.reason, violations: [] },
-  );
 }

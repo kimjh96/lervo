@@ -79,6 +79,8 @@ describe("turn judgment attention (ADR-0738)", () => {
       [
         entry({ status: "unchecked", reason: "budget", at: hoursAgo(2) }),
         entry({ status: "unchecked", reason: "timeout", at: hoursAgo(1) }),
+        // A turn whose check did not finish is counted, with its confirmed violations kept.
+        entry({ status: "unchecked", reason: "check_unfinished", at: hoursAgo(1) }),
         entry({ status: "unjudged", reason: "timeout", at: hoursAgo(20) }),
         entry({}),
       ],
@@ -88,10 +90,10 @@ describe("turn judgment attention (ADR-0738)", () => {
     expect(items).toEqual([
       expect.objectContaining({
         kind: "rule_compliance_unchecked",
-        unchecked: 2,
+        unchecked: 3,
         unjudged: 1,
         unrecorded: 1,
-        reasons: { budget: 1, timeout: 1 },
+        reasons: { budget: 1, timeout: 1, check_unfinished: 1 },
         oldestAt: hoursAgo(20),
       }),
     ]);

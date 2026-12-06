@@ -28,7 +28,8 @@ export type TurnJudgmentStatus = "pending" | "judged" | "unchecked" | "unjudged"
  * Why a turn was not judged. `budget`: its `Stop` had under 8 seconds left. `hook_ended`: the
  * handler was ended while it judged. `record_unwritable`: the `pending` entry could not be written
  * in time, so no call was made. `call_failed`, `timeout`, `response_invalid`: a call failed, ran
- * out of time, or answered outside its contract. `transcript_unreadable` and `rules_unreadable`:
+ * out of time, or answered outside its contract. `check_unfinished`: the judgment finished, and
+ * the check of a violation it named did not. `transcript_unreadable` and `rules_unreadable`:
  * what the judgment reads could not be read.
  */
 export type TurnJudgmentUncheckedReason =
@@ -38,6 +39,7 @@ export type TurnJudgmentUncheckedReason =
   | "call_failed"
   | "timeout"
   | "response_invalid"
+  | "check_unfinished"
   | "transcript_unreadable"
   | "rules_unreadable";
 
