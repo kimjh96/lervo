@@ -75,7 +75,7 @@ export const SCENES = [
     reading: {
       names: ["Ada", "Ben", "Cleo"],
       separator: ",",
-      leaving: "[data-entry][data-leaving]",
+      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
     },
     rules: [6],
   },
@@ -87,7 +87,7 @@ export const SCENES = [
     reading: {
       names: ["Ada", "Ben", "Cleo"],
       separator: ",",
-      leaving: "[data-entry][data-leaving]",
+      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
     },
     rules: [6],
   },
@@ -99,7 +99,7 @@ export const SCENES = [
     reading: {
       names: ["Ada", "Ben", "Cleo"],
       separator: ",",
-      leaving: "[data-entry][data-leaving]",
+      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
     },
     rules: [6],
   },

@@ -184,6 +184,28 @@ describe("the motion rules", () => {
       leaving: { opacity: 1 - ramp(t, 0), width: 120 * (1 - ramp(t, 0)) },
     }));
     expect(broken({ rules: [6] }, closesAtOnce)).toEqual([6]);
+    // A scene that names the leaving item but never finds it fails.
+    const reading = { leaving: "[data-leaving]" };
+    expect(
+      broken(
+        { rules: [6], reading },
+        frames(400, () => ({ leaving: null })),
+      ),
+    ).toEqual([6]);
+    // A comma that stays never stands whole after a name that has gone.
+    const floats = frames(400, (t) => ({
+      separators: [
+        {
+          at: 1,
+          before: 1,
+          after: 1,
+          opacity: 1,
+          beside: 1 - ramp(t, 0, 120),
+          previous: 1 - ramp(t, 0, 120),
+        },
+      ],
+    }));
+    expect(broken({ rules: [6] }, floats)).toEqual([6]);
   });
 
   it("lets the baseline only shrink", () => {

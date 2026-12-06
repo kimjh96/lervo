@@ -17,6 +17,8 @@ export interface Frame {
     /** The separator's own opacity, and the lower opacity of the names right beside it. */
     opacity: number;
     beside: number;
+    /** The opacity of the name right before it, which a comma that stays rests against. */
+    previous: number;
   }[];
   /** How many of the followed names show whole, so a driver can count the separators they need. */
   readonly whole: number;
@@ -120,7 +122,8 @@ export function read(place: Element, reading: Reading): Frame {
         texts.slice(index + 1).find((other) => isName(other.text)),
       ].filter((other) => other !== undefined);
       const beside = Math.min(1, ...near.map((other) => other.opacity));
-      separators.push({ at: each.shows, before, after, opacity: each.opacity, beside });
+      const previous = texts.slice(0, index).findLast((other) => isName(other.text))?.opacity ?? 0;
+      separators.push({ at: each.shows, before, after, opacity: each.opacity, beside, previous });
     });
   const boxes: Record<string, [number, number, number, number]> = {};
   for (const probe of place.querySelectorAll<HTMLElement>("[data-probe]"))
