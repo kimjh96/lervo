@@ -23,6 +23,7 @@ import {
 } from "./terminal-knowledge-enforcement.js";
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import { sessionWorkPaths } from "./session-work-paths.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
 import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
 import {
@@ -36,6 +37,7 @@ import {
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { appendCallWrites } from "./terminal-turn-rules-record.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
@@ -122,6 +124,8 @@ export async function deliverTerminalKnowledge(
   try {
     storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   } catch {
+    // pli_c15a8772: a write the pre-tool hook could not check still runs; its turn counts it.
+    if (input.enforcement !== undefined) await appendCallWrites(input, null);
     return NOTHING;
   }
   try {
@@ -180,6 +184,9 @@ export async function deliverTerminalKnowledge(
           executionRoot: input.executionRoot,
           agentId: input.agentId,
           delivered: session.delivered,
+          ...(input.calls.some((call) => call.kind === "session_start")
+            ? { workPaths: sessionWorkPaths }
+            : {}),
           now: input.now,
         }).catch(() => null);
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
@@ -227,6 +234,9 @@ export async function deliverTerminalKnowledge(
       const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
       if (delivery !== null) session = await record({ session, ...delivery });
     }
+    // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead.
+    if (input.enforcement !== undefined && !denied && answering())
+      await appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered });
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
     if (JSON.stringify(kept) !== JSON.stringify(stored))

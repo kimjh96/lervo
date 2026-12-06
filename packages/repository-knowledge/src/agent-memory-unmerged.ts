@@ -83,17 +83,16 @@ export function keepBesideCurrent(
 }
 
 /**
- * The text an entry is delivered with: its own, then each text kept beside it and a line asking
- * its agent to write them as one.
+ * The lines an unmerged entry is delivered with after its own text: each text kept beside it, and
+ * a line asking its agent to write them as one. None for an entry with one text.
  */
-export function agentMemoryDeliveredText(entry: AgentMemoryEntry): string {
+export function agentMemoryUnmergedLines(entry: AgentMemoryEntry): string[] {
   const unmerged = entry.unmerged ?? [];
-  if (unmerged.length === 0) return entry.text;
+  if (unmerged.length === 0) return [];
   return [
-    entry.text,
     ...unmerged.map(
       (other) => `  - also written ${other.recordedAt} (${other.kind}): ${other.text}`,
     ),
     `  These texts were written from the same base by different sessions; write them as one with \`lervo agent memory record --subject ${entry.subject}\`.`,
-  ].join("\n");
+  ];
 }

@@ -4,6 +4,7 @@
 //
 //   node scripts/evaluation/run-knowledge-delivery-replay.mjs --transcript <jsonl>... \
 //     [--dist-root <checkout>] [--scopes <decisions.json>] [--focus <rule-id>]... [--path-prefix <dir/>]
+//     [--max-repeats <n>]
 //   node scripts/evaluation/run-knowledge-delivery-replay.mjs --derive --provider <claude|codex> \
 //     --output <decisions.json>
 //
@@ -24,6 +25,7 @@ const { values } = parseArgs({
     scopes: { type: "string" },
     focus: { type: "string", multiple: true },
     "path-prefix": { type: "string" },
+    "max-repeats": { type: "string" },
     derive: { type: "boolean" },
     provider: { type: "string" },
     output: { type: "string" },
@@ -109,7 +111,20 @@ const total = {
   atPrefixWrites: {},
   /** Writes under the prefix made while the rule's full text was in context, per rule. */
   coveredWrites: {},
+  /** Calls the agent repeats because the hook denied them, and those that write under the prefix. */
+  repeatedCalls: 0,
+  repeatedPrefixWrites: 0,
+  /** Calls still denied after the last repeat: they never ran, so no write of them is covered. */
+  neverRun: 0,
+  neverRunPrefixWrites: 0,
 };
+/**
+ * A call denied this many times in a row is counted in `neverRun`; the selection ends sooner, since
+ * each denial brings at least one more whole rule.
+ */
+const MAXIMUM_REPEATS = Number(values["max-repeats"] ?? 10);
+if (!(Number.isInteger(MAXIMUM_REPEATS) && MAXIMUM_REPEATS >= 1))
+  throw new Error("--max-repeats needs a whole number of at least 1.");
 const count = (table, ruleId, kind) => {
   table[ruleId] ??= emptyCounts();
   table[ruleId][kind] += 1;
@@ -126,37 +141,49 @@ for (const path of values.transcript ?? []) {
   const firstFull = new Map();
   // Rules whose full text the model holds: delivered since the session's context last reset.
   let held = new Set();
+  // A denied call is repeated by the agent, as the hook asks, until it runs: since ADR-0729 a
+  // write or action is denied again while a rule it selects is undelivered. A deny's reason
+  // reaches the model before the repeat; context reaches it only after the call that ran.
   const deliver = (trigger, atPrefixWrite) => {
-    const selection = knowledge.selectKnowledgeDelivery({
-      header,
-      rules: replayed,
-      trigger,
-      actor: { role: null, phase: null },
-      session,
-      characterLimit:
-        trigger.kind === "session_start"
-          ? knowledge.KNOWLEDGE_SESSION_START_CHARACTERS
-          : knowledge.KNOWLEDGE_ACTION_CHARACTERS,
-    });
-    session = selection.session;
-    // A deny's reason reaches the model before the repeated write; context arrives after it.
-    const before = new Set(held);
-    for (const ruleId of selection.loadedRuleIds) held.add(ruleId);
-    if (atPrefixWrite)
-      for (const ruleId of focus)
-        if (before.has(ruleId) || (selection.decision === "deny" && held.has(ruleId)))
-          total.coveredWrites[ruleId] = (total.coveredWrites[ruleId] ?? 0) + 1;
-    const kinds = [
-      ["full", selection.loadedRuleIds],
-      ["title", selection.titleRuleIds],
-      ["id", selection.omittedRules.map((rule) => rule.itemId)],
-    ];
-    for (const [kind, ruleIds] of kinds)
-      for (const ruleId of ruleIds) {
-        count(total.perRule, ruleId, kind);
-        if (atPrefixWrite) count(total.atPrefixWrites, ruleId, kind);
-        if (kind === "full" && !firstFull.has(ruleId)) firstFull.set(ruleId, calls);
+    for (let attempt = 0; ; attempt += 1) {
+      const selection = knowledge.selectKnowledgeDelivery({
+        header,
+        rules: replayed,
+        trigger,
+        actor: { role: null, phase: null },
+        session,
+        characterLimit:
+          trigger.kind === "session_start"
+            ? knowledge.KNOWLEDGE_SESSION_START_CHARACTERS
+            : knowledge.KNOWLEDGE_ACTION_CHARACTERS,
+      });
+      session = selection.session;
+      const runs = selection.decision !== "deny";
+      if (atPrefixWrite && runs)
+        for (const ruleId of focus)
+          if (held.has(ruleId))
+            total.coveredWrites[ruleId] = (total.coveredWrites[ruleId] ?? 0) + 1;
+      for (const ruleId of selection.loadedRuleIds) held.add(ruleId);
+      const kinds = [
+        ["full", selection.loadedRuleIds],
+        ["title", selection.titleRuleIds],
+        ["id", selection.omittedRules.map((rule) => rule.itemId)],
+      ];
+      for (const [kind, ruleIds] of kinds)
+        for (const ruleId of ruleIds) {
+          count(total.perRule, ruleId, kind);
+          if (atPrefixWrite) count(total.atPrefixWrites, ruleId, kind);
+          if (kind === "full" && !firstFull.has(ruleId)) firstFull.set(ruleId, calls);
+        }
+      if (runs) return;
+      if (attempt + 1 >= MAXIMUM_REPEATS) {
+        total.neverRun += 1;
+        if (atPrefixWrite) total.neverRunPrefixWrites += 1;
+        return;
       }
+      total.repeatedCalls += 1;
+      if (atPrefixWrite) total.repeatedPrefixWrites += 1;
+    }
   };
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (line === "") continue;
@@ -228,6 +255,10 @@ process.stdout.write(
       sessions: total.sessions,
       toolCalls: total.toolCalls,
       prefixWrites: total.prefixWrites,
+      repeatedCalls: total.repeatedCalls,
+      repeatedPrefixWrites: total.repeatedPrefixWrites,
+      neverRun: total.neverRun,
+      neverRunPrefixWrites: total.neverRunPrefixWrites,
       allRules: sum(total.perRule),
       focus: [...focus].map((ruleId) => ({
         ruleId,

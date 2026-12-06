@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_063eaea4347a52fe062d9f8f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop team activity and the knowledge worker's own records from waking a full cycle: queued terminal turns fall due in ten-minute batches, and only events that give a cycle work wake it."

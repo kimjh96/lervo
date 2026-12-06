@@ -94,17 +94,30 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   preToolHookObservedAt: null,
 };
 
+/** The 32 hex digits that name one provider session's host-private files. */
+export function knowledgeSessionKey(
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): string {
+  return sha256(`${provider}\0${providerSessionId}`).slice("sha256:".length, 39);
+}
+
 function sessionFile(
   root: string,
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): string {
-  const digest = sha256(`${provider}\0${providerSessionId}`).slice("sha256:".length, 39);
-  return resolve(root, ...SEGMENTS, `${digest}.json`);
+  return resolve(root, ...SEGMENTS, `${knowledgeSessionKey(provider, providerSessionId)}.json`);
 }
 
-/** Each level owner-only and never a link, as the session epochs are. */
-async function stateDirectory(root: string, create: boolean): Promise<string | null> {
+/**
+ * The directory of knowledge delivery state, each level owner-only and never a link, as the
+ * session epochs are; null when it does not exist and `create` is false.
+ */
+export async function knowledgeDeliveryStateDirectory(
+  root: string,
+  create: boolean,
+): Promise<string | null> {
   let directory = root;
   for (const segment of SEGMENTS) {
     directory = resolve(directory, segment);
@@ -210,7 +223,7 @@ function observationField(value: unknown): { observation?: TerminalKnowledgeObse
 export async function listPendingKnowledgeObservations(
   root: string,
 ): Promise<TerminalKnowledgeObservation[]> {
-  const directory = await stateDirectory(root, false);
+  const directory = await knowledgeDeliveryStateDirectory(root, false);
   if (directory === null) return [];
   const found: TerminalKnowledgeObservation[] = [];
   for (const name of await readdir(directory)) {
@@ -236,7 +249,8 @@ export async function readTerminalKnowledgeSession(
   provider: TerminalIntegrationProvider,
   providerSessionId: string,
 ): Promise<TerminalKnowledgeSession> {
-  if ((await stateDirectory(root, false)) === null) return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  if ((await knowledgeDeliveryStateDirectory(root, false)) === null)
+    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
   const path = sessionFile(root, provider, providerSessionId);
   const stats = await lstat(path).catch(() => null);
   if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES)
@@ -291,7 +305,7 @@ export async function writeTerminalKnowledgeSession(
   providerSessionId: string,
   session: TerminalKnowledgeSession,
 ): Promise<void> {
-  const directory = (await stateDirectory(root, true))!;
+  const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
   const path = sessionFile(root, provider, providerSessionId);
   const stored = { ...session, deliveredSetRevision: DELIVERED_SET_REVISION };
   await replaceFile(path, `${JSON.stringify(stored)}\n`, { mode: 0o600, syncDirectory: false });
@@ -314,7 +328,7 @@ function processIsAlive(processId: number): boolean {
 export async function acquireKnowledgeObserver(
   root: string,
 ): Promise<(() => Promise<void>) | null> {
-  const directory = (await stateDirectory(root, true))!;
+  const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
   const path = resolve(directory, "observer.lock");
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3ca14d29c016db4f2d49b0f7"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Put every owner rule for every action and the agent's owner instructions in a hosted Claude Code session's system prompt at each launch, resume included, and report a block above 4,000 characters or a Claude Code too old to take it."

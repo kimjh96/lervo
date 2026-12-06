@@ -33,6 +33,8 @@ export {
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
   knowledgeStoreWritable,
   KnowledgeStoreError,
+  LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
+  launchDeliveryWritable,
   readKnowledgeContent,
   readKnowledgeStore,
   recordKnowledgeDelivery,
@@ -43,6 +45,15 @@ export {
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
+export {
+  TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION,
+  turnRulesCheckedWritable,
+} from "./knowledge-store-writability.js";
+export {
+  recordKnowledgeTurnRulesChecked,
+  type KnowledgeTurnRuleMissing,
+  type KnowledgeTurnRulesChecked,
+} from "./knowledge-turn-rules-checked.js";
 export {
   knowledgeStoreEmptyHost,
   listKnowledgeRules,

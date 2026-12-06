@@ -7,7 +7,7 @@
  * anchors' states.
  */
 import { type AgentMemoryEntry } from "./agent-memory-entry.js";
-import { agentMemoryDeliveredText } from "./agent-memory-unmerged.js";
+import { agentMemoryUnmergedLines } from "./agent-memory-unmerged.js";
 import {
   agentMemoryMark,
   heldAgainstCanon,
@@ -56,13 +56,31 @@ export interface AgentMemorySelection {
   deliveredText: Record<string, string>;
 }
 
-/** At session start, memory takes at most this many characters: five lines' worth. */
-export const AGENT_MEMORY_START_SHARE = 500;
+/**
+ * At session start, memory takes at most this many characters: about five entries' text at their
+ * median length (ADR-0726 decision 2).
+ */
+export const AGENT_MEMORY_START_SHARE = 1_500;
 /** At most this many entries come back on one prompt. */
 export const AGENT_MEMORY_RECALL_LIMIT = 3;
 const START_HEADER =
-  "Your memory (non-canonical, your own earlier work; read one with `lervo agent memory show <subject>`):";
+  "Your memory (non-canonical, your own earlier work; check it against the current state):";
 const TEXT_HEADER = "From your memory (non-canonical; check it against the current state):";
+/** Every delivered entry says how to count it as used (ADR-0726 decision 3). */
+export const AGENT_MEMORY_ACK_LINE =
+  "When one of these changed what you did, say so: `lervo knowledge ack --applied-memory <memory-id>`.";
+
+/**
+ * ADR-0701's entries from work-record fields, a result per closed item and a verdict's feedback.
+ * The record already holds both, so a session's start shows none of them (ADR-0726).
+ */
+function fromWorkRecordFields(entry: AgentMemoryEntry): boolean {
+  return (
+    entry.source.origin === "observed" &&
+    ((entry.kind === "result" && entry.subject.startsWith("plan/")) ||
+      (entry.kind === "feedback" && entry.subject.startsWith("review/")))
+  );
+}
 
 const EMPTY: AgentMemorySelection = {
   text: "",
@@ -98,11 +116,21 @@ export function selectAgentMemoryAtStart(input: {
   conversationId: string | null;
   characterLimit: number;
   share?: number;
+  /** The files the session's work touches, such as its worktree's changes against `main`. */
+  relevantPaths?: readonly string[];
 }): AgentMemorySelection {
-  const awake = input.entries.filter((stored) => !dormant(stored.entry));
+  const awake = input.entries.filter(
+    (stored) => !dormant(stored.entry) && !fromWorkRecordFields(stored.entry),
+  );
   if (awake.length === 0) return EMPTY;
-  // A commitment that waits on nothing first, a waiting one next, then this conversation's.
-  // An entry canon holds back comes first, so its agent supersedes it.
+  const relevant = input.relevantPaths ?? [];
+  const touches = (stored: DeliverableAgentMemory) =>
+    stored.entry.scope.paths.some((glob) =>
+      relevant.some((path) => knowledgeGlobMatch(glob, path) !== null),
+    );
+  // A commitment that waits on nothing first, a waiting one next, then entries on the files the
+  // session's work touches, then this conversation's, then the newest. An entry canon holds back
+  // comes first, so its agent supersedes it.
   const rank = (stored: DeliverableAgentMemory) =>
     heldAgainstCanon(stored.entry)
       ? -1
@@ -110,38 +138,16 @@ export function selectAgentMemoryAtStart(input: {
         ? (stored.entry.waitsOn ?? null) === null
           ? 0
           : 1
-        : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
+        : touches(stored)
           ? 2
-          : 3;
+          : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
+            ? 3
+            : 4;
   const ordered = [...awake].sort(
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
   const limit = Math.min(input.share ?? AGENT_MEMORY_START_SHARE, input.characterLimit);
-  const lines: string[] = [];
-  const loaded: AgentMemoryLoad[] = [];
-  const omitted: AgentMemorySelection["omittedMemory"] = [];
-  let used = START_HEADER.length;
-  for (const stored of ordered) {
-    const line = `- ${stored.entry.kind} ${stored.entry.subject}${canonNote(stored)}${agentMemoryMark(stored.entry, input.states)}`;
-    if (used + 1 + line.length > limit) {
-      omitted.push({ itemId: stored.itemId, reason: "character_limit" });
-      continue;
-    }
-    used += 1 + line.length;
-    lines.push(line);
-    loaded.push({
-      itemId: stored.itemId,
-      form: "subject",
-      anchors: agentMemoryAnchorView(stored.entry, input.states),
-    });
-  }
-  return {
-    text: lines.length === 0 ? "" : [START_HEADER, ...lines].join("\n"),
-    selectedMemoryIds: ordered.map((stored) => stored.itemId),
-    loadedMemory: loaded,
-    omittedMemory: omitted,
-    deliveredText: {},
-  };
+  return textSelection(ordered, input.states, limit, {}, { header: START_HEADER, atStart: true });
 }
 
 /** Whether `entry`'s scope selects it for `trigger`; an unscoped entry never rides on an action. */
@@ -164,23 +170,44 @@ function textSelection(
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
   characterLimit: number,
   delivered: Readonly<Record<string, string>>,
+  options: { readonly header: string; readonly atStart: boolean } = {
+    header: TEXT_HEADER,
+    atStart: false,
+  },
 ): AgentMemorySelection {
+  const header = options.header;
   if (chosen.length === 0) return EMPTY;
   const blocks: string[] = [];
   const loaded: AgentMemoryLoad[] = [];
   const omitted: AgentMemorySelection["omittedMemory"] = [];
   const deliveredText: Record<string, string> = {};
-  let used = TEXT_HEADER.length;
+  let used = header.length + 1 + AGENT_MEMORY_ACK_LINE.length;
   for (const stored of chosen) {
-    // Canon wins over memory: a held entry's text reaches no one.
-    if (heldAgainstCanon(stored.entry)) {
+    // Canon wins over memory: a held entry's text reaches no one. At session start its agent is
+    // still told its subject, held, so it supersedes it (ADR-0693, "Against canon").
+    const held = heldAgainstCanon(stored.entry);
+    if (held && !options.atStart) {
       omitted.push({ itemId: stored.itemId, reason: "against_canon" });
       continue;
     }
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}: ${agentMemoryDeliveredText(stored.entry)}`;
-    if (used + 1 + block.length > characterLimit) {
+    const line = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}`;
+    // Texts another session kept beside this one follow it, so its agent writes them as one.
+    const text = [
+      `${line}: ${stored.entry.text} [${stored.itemId}]`,
+      ...agentMemoryUnmergedLines(stored.entry),
+    ].join("\n");
+    const subject = `${line} [${stored.itemId}]`;
+    // At session start an entry whose text no longer fits is named by its subject line while room
+    // is left (ADR-0726 decision 2); it can be recalled by that subject.
+    const block =
+      !held && used + 1 + text.length <= characterLimit
+        ? text
+        : (held || options.atStart) && used + 1 + subject.length <= characterLimit
+          ? subject
+          : null;
+    if (block === null) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
     }
@@ -188,13 +215,13 @@ function textSelection(
     blocks.push(block);
     loaded.push({
       itemId: stored.itemId,
-      form: "text",
+      form: block === text ? "text" : "subject",
       anchors: agentMemoryAnchorView(stored.entry, states),
     });
-    deliveredText[stored.itemId] = stored.contentHash;
+    if (block === text) deliveredText[stored.itemId] = stored.contentHash;
   }
   return {
-    text: blocks.length === 0 ? "" : [TEXT_HEADER, ...blocks].join("\n"),
+    text: blocks.length === 0 ? "" : [header, ...blocks, AGENT_MEMORY_ACK_LINE].join("\n"),
     selectedMemoryIds: chosen.map((stored) => stored.itemId),
     loadedMemory: loaded,
     omittedMemory: omitted,
