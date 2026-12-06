@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
-      "contentHash": "sha256:11829de82f8499f305eaa6ca6677937999eeadff15756ba3aa9883af2d1892b4",
+      "contentHash": "sha256:dcdc768290541677d6451340c10d4e787d4c2561b6b17220b3224520a5fd37dd",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
       "rationale": "Repositories commit this file alone as .lervo/generated/terminal-hooks/runtime-v2.mjs and run it before any runtime exists, so it cannot import sibling modules; its verification, delegation, socket client for each served hook event, launch relay, the offer outcome it leaves the runtime, the cached-base answer it prints when the server cannot take a prompt (ADR-0645), and the claim it decides in process when no server takes it (ADR-0652) share the store checks and must ship as one file.",
       "disposition": "cohesive"
@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:af5385f2d663b07bf05bd2cc8f9b1c8790de8ea03f9d84d80f937840a129a451",
+      "contentHash": "sha256:7bc5de850b232b5266743f35615b5e3c2f99aa485e985c171ad2e3624c8985cc",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"

@@ -285,6 +285,32 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       reasons: { missing: 1, unchecked: 1 },
     },
+    session_block_large: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "session_block_large",
+      state: "observed",
+      itemId: "session_block_large",
+      characters: 9200,
+      threshold: 4000,
+      rules: 18,
+      instructions: 2,
+      largestRules: [{ ruleId: "rule_a", characters: 1200 }],
+      unplacedRules: 18,
+      launchedAt: healthNow.toISOString(),
+    },
+    session_block_unsupported: {
+      ...base,
+      actionOwner: "user",
+      requiresUserAction: true,
+      kind: "session_block_unsupported",
+      state: "observed",
+      itemId: "session_block_unsupported:claude",
+      provider: "claude",
+      version: "2.0.9",
+      launchedAt: healthNow.toISOString(),
+    },
     terminal_texts_unread: {
       ...base,
       kind: "terminal_texts_unread",
@@ -474,6 +500,9 @@ describe("attention authority at consequential effects", () => {
     ["gh_pr_merge_release_held", "provider hook", false],
     // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
     ["repository_rule_set_missed", "knowledge hook", false],
+    // ADR-0728: agents shorten a long block; only the owner upgrades the provider CLI.
+    ["session_block_large", "knowledge derivation", false],
+    ["session_block_unsupported", "owner", true],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.

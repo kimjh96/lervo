@@ -9,6 +9,7 @@ import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { roomBlock } from "./room-context.js";
+import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
@@ -130,8 +131,11 @@ export async function answerSessionStart(
   const room =
     agent === null
       ? null
-      : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "room_block", () =>
-          roomBlock(input.providerSessionId),
+      : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "room_block", async () =>
+          roomBlock(
+            input.providerSessionId,
+            await launchInstructions(io.cwd, provider, input, environment),
+          ),
         ).catch(() => null);
   const context = [additionalContext, room].filter((part) => part !== null).join("\n\n");
   io.stdout(
@@ -141,6 +145,26 @@ export async function answerSessionStart(
   );
   // Schema 12: a resumed session whose last turn no Stop closed settles that turn now.
   await settleOnSessionStart(io.cwd, provider, input).catch(() => false);
+}
+
+/**
+ * ADR-0728: the instructions' digest the session's system prompt carries, when the hook's
+ * environment names the launch that put it there; otherwise none, and the room text keeps them.
+ */
+async function launchInstructions(
+  cwd: string,
+  provider: TerminalIntegrationProvider,
+  input: { providerSessionId: string },
+  environment: NodeJS.ProcessEnv,
+): Promise<{ launchInstructionsDigest?: string }> {
+  const { evidenceRoot } = await resolveTerminalRoots(cwd);
+  const evidence = await readSessionPromptEvidence({
+    evidenceRoot,
+    provider,
+    providerSessionId: input.providerSessionId,
+    environment,
+  }).catch(() => null);
+  return evidence === null ? {} : { launchInstructionsDigest: evidence.instructionsDigest };
 }
 
 /** A session start's base block, or, for a part handler, its part of the rules (ADR-0719). */

@@ -1,0 +1,219 @@
+// ADR-0728: hooks of a session whose launch carried the session block, and whose environment names
+// that launch, neither print nor send again the rules the block holds at their current content.
+// They record them as loaded at the launch, send a changed rule in full, and tell a rule that no
+// longer applies once, then in one line.
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
+import {
+  applyKnowledgeStoreMigration,
+  planKnowledgeStoreMigration,
+  writeOwnerKnowledgeRule,
+} from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it } from "vitest";
+
+import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
+import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
+import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
+import { retiredNotice } from "../src/terminal-launch-carried-rules.js";
+import { loadRepositoryRuleSet } from "../src/terminal-repository-rule-set.js";
+import { answerRulePart, withoutLaunchCarried } from "../src/terminal-rule-part-hook.js";
+import { repository, required, storeEvents } from "./knowledge-delivery-fixture.js";
+import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-store-fixture.js";
+
+const launchId = `lch_${"a".repeat(24)}`;
+const launched = { LERVO_LAUNCH_ID: launchId };
+const gone = `rule_${"9".repeat(24)}`;
+
+async function carriedHash(root: string, id: string): Promise<string> {
+  const loaded = await loadRepositoryRuleSet({
+    evidenceRoot: root,
+    executionRoot: root,
+    hook: "test",
+    now: new Date(),
+  });
+  return loaded.set!.rules.find((rule) => rule.ruleId === id)!.contentHash;
+}
+
+async function launch(
+  root: string,
+  session: string,
+  rules: { ruleId: string; contentHash: string }[],
+): Promise<void> {
+  await writeSessionPromptEvidence({
+    evidenceRoot: root,
+    provider: "claude",
+    providerSessionId: session,
+    launchId,
+    rules,
+    instructionsDigest: "sha256:none",
+    now: new Date(),
+  });
+}
+
+function deliver(root: string, session: string, environment: NodeJS.ProcessEnv, at: string) {
+  return deliverTerminalKnowledge({
+    evidenceRoot: root,
+    executionRoot: root,
+    provider: "claude",
+    providerSessionId: session,
+    calls: [{ kind: "read", paths: [] }],
+    characterLimit: 1500,
+    occasion: at,
+    agentId: null,
+    now: new Date(),
+    environment,
+  });
+}
+
+async function part(root: string, session: string, environment: NodeJS.ProcessEnv) {
+  const stdout: string[] = [];
+  await answerRulePart(
+    { cwd: root, stdout: (message) => stdout.push(message) },
+    "claude",
+    { providerSessionId: session },
+    1,
+    new Date(),
+    environment,
+  );
+  const answer = JSON.parse(stdout.join("")) as {
+    hookSpecificOutput?: { additionalContext: string };
+  };
+  return answer.hookSpecificOutput?.additionalContext ?? null;
+}
+
+describe("hooks of a launch that carried the session block (ADR-0728)", () => {
+  it("print none of its rules at a session start, only with the launch ID", async () => {
+    const root = await repository();
+    await launch(root, "session-part", [
+      { ruleId: required, contentHash: await carriedHash(root, required) },
+    ]);
+    expect(await part(root, "session-part", {})).toContain(`Owner rule ${required}:`);
+    // Every rule of the set is in the system prompt, so the part has nothing to print.
+    expect(await part(root, "session-part", launched)).toBeNull();
+    // Another launch's ID names no evidence of this session.
+    expect(
+      await part(root, "session-part", { LERVO_LAUNCH_ID: `lch_${"b".repeat(24)}` }),
+    ).toContain(`Owner rule ${required}:`);
+  });
+
+  it("keep a changed rule in the set", async () => {
+    const root = await repository();
+    const loaded = await loadRepositoryRuleSet({
+      evidenceRoot: root,
+      executionRoot: root,
+      hook: "test",
+      now: new Date(),
+    });
+    const kept = withoutLaunchCarried(loaded, [{ ruleId: required, contentHash: "sha256:old" }]);
+    expect(kept.set?.rules.map((rule) => rule.ruleId)).toContain(required);
+  });
+
+  it("record its rules as loaded at the launch instead of sending them, and send a changed one", async () => {
+    const root = await repository();
+    const hash = await carriedHash(root, required);
+    await launch(root, "session-tool", [{ ruleId: required, contentHash: hash }]);
+    const answer = await deliver(root, "session-tool", launched, "tool-1");
+    expect(answer.text).not.toContain(`Owner rule ${required}:`);
+    expect(
+      (await readTerminalKnowledgeSession(root, "claude", "session-tool")).delivered[required],
+    ).toBe(hash);
+    expect(await storeEvents(root, "knowledge.delivery.recorded")).toContainEqual(
+      expect.objectContaining({ trigger: "session_start", loadedRuleIds: [required] }),
+    );
+    // Without the launch ID the session is one a terminal reopened: every rule goes in full.
+    expect((await deliver(root, "session-terminal", {}, "tool-2")).text).toContain(
+      `Owner rule ${required}:`,
+    );
+    // A rule that changed since the launch goes in full at its new hash.
+    await launch(root, "session-changed", [{ ruleId: required, contentHash: "sha256:old" }]);
+    expect((await deliver(root, "session-changed", launched, "tool-3")).text).toContain(
+      `Owner rule ${required}:`,
+    );
+  });
+
+  it("tell a rule that no longer applies once, then name it in one line", async () => {
+    const root = await repository();
+    await launch(root, "session-gone", [
+      { ruleId: required, contentHash: await carriedHash(root, required) },
+      { ruleId: gone, contentHash: "sha256:gone" },
+    ]);
+    const first = await deliver(root, "session-gone", launched, "tool-1");
+    expect(first.text).toContain(
+      `Owner rule ${gone} in this session's system prompt no longer applies; do not follow it.`,
+    );
+    const second = await deliver(root, "session-gone", launched, "tool-2");
+    expect(second.text).toContain(`No longer applies: ${gone}`);
+    expect(second.text).not.toContain("do not follow it");
+  });
+
+  it("name the successor of a superseded rule", async () => {
+    const root = await moved();
+    const successor = `rule_${"d".repeat(24)}`;
+    const storage = await openKnowledgeStoreStorage(root);
+    const hash = (await loadRepositoryRuleSet({
+      evidenceRoot: root,
+      executionRoot: root,
+      hook: "test",
+      now: new Date(),
+    }).then((loaded) => loaded.set?.rules[0]?.contentHash))!;
+    try {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "statement-successor",
+        ruleId: successor,
+        text: `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${successor}\n    authority: explicit_user\n---\n\n# Keep replies to one sentence\n\nReply in one sentence.\n`,
+        supersedes: [ruleId],
+      });
+    } finally {
+      await storage.close();
+    }
+    await launch(root, "session-superseded", [{ ruleId, contentHash: hash }]);
+    const answer = await deliver(root, "session-superseded", launched, "tool-1");
+    expect(answer.text).toContain(
+      `Owner rule ${ruleId} in this session's system prompt no longer applies; do not follow it. ${successor} replaces it`,
+    );
+    // The successor itself was never in the block, so it arrives in full.
+    expect(answer.text).toContain("Reply in one sentence.");
+  });
+
+  it("word the notice in full, with a successor, and in one line once told", () => {
+    expect(
+      retiredNotice(
+        [{ ruleId: "rule_a" }, { ruleId: "rule_b" }],
+        { told: ["rule_b"] },
+        new Map([["rule_a", "rule_c"]]),
+      ),
+    ).toBe(
+      "Owner rule rule_a in this session's system prompt no longer applies; do not follow it. rule_c replaces it; read it with `lervo knowledge rules show rule_c`.\nNo longer applies: rule_b",
+    );
+  });
+});
+
+const storeRoots: string[] = [];
+
+/** A checkout whose rule moved to the store, as the rule part tests build it. */
+async function moved(): Promise<string> {
+  const root = await storeRepository(storeRoots);
+  const storage = await openKnowledgeStoreStorage(root);
+  try {
+    const context = {
+      repositoryRoot: root,
+      evidenceRoot: root,
+      storage,
+      forge: new FakeForge(),
+      restoreReady: true,
+      proposalOfferingReady: true,
+    };
+    const { plan } = await planKnowledgeStoreMigration(context, { record: true });
+    await applyKnowledgeStoreMigration(context, { planId: plan.planId });
+  } finally {
+    await storage.close();
+  }
+  const policy = join(root, ".lervo/knowledge/policy.yaml");
+  await writeFile(policy, withPolicyKnowledgeAuthority(await readFile(policy, "utf8"), "store"));
+  git(root, "rm", "--quiet", rulePath);
+  git(root, "commit", "--quiet", "-am", "chore: move Lervo knowledge to the Lervo store");
+  return root;
+}

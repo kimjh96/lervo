@@ -216,7 +216,8 @@ const servedEvents = {
 function sessionEnvironment() {
   const values = Object.fromEntries(sessionNames.map((name) => [name, process.env[name] ?? null]));
   for (const [name, value] of Object.entries(process.env))
-    if (/^GIT_[A-Z0-9_]{1,60}$/u.test(name) && value !== undefined) values[name] = value;
+    if (/^(GIT_[A-Z0-9_]{1,60}|LERVO_LAUNCH_ID)$/u.test(name) && value !== undefined)
+      values[name] = value;
   return values;
 }
 async function startLaunches(launches) {

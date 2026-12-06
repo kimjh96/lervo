@@ -50,6 +50,15 @@ The base block's handler answers, within 2,000 characters for its knowledge, in 
 
 No rule with a narrower scope is delivered at session start, and skill bodies never are. A resume keeps the transcript, so no part handler runs and nothing is recorded again.
 
+### Hosted sessions: the session block
+
+A hosted launch whose adapter declares `systemPromptFile` puts the same set, in full, and the agent's owner instructions in the provider's system prompt as the session block ([ADR-0728](../../../decisions/knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md); [Lervo ADE sessions](../../execution/product-surfaces/ade-sessions.md#the-session-block)). A start, a reopen, and a room participant's launch each build it again, and Claude Code then sends it from the session's first request, after each compaction, and after each reopen.
+
+- **The launch's evidence.** The launch names itself in `LERVO_LAUNCH_ID` and leaves `.lervo/state/terminal-integration/session-prompt/<session key>.<launch ID>.json`: each carried rule's ID and content hash, and the instructions' digest. A hook uses it only when its own environment names the same launch ID. A session reopened in a terminal has none, so its hooks deliver as above.
+- **What the hooks then leave out.** The part handlers print no rule the evidence holds at its current hash. Each delivery, at a session start, a prompt, or a tool call, counts those rules as delivered at that hash and records them as `loaded` with trigger `session_start` and no transcript observation; `injected` is not claimed for them. The room text leaves out the instructions while they keep the evidence's digest.
+- **Changes during the session.** A rule that changed is delivered in full at its new hash, as any changed rule is. A rule retired or superseded since the launch is told once in the next answer as no longer applying, with its successor when the store names one, and named in one line, `No longer applies: <rule-id>`, by each later answer until the next launch.
+- **Size.** The block is never cut. Above 4,000 characters the attention report shows `session_block_large`, and a Claude Code too old for `--system-prompt-snapshot` shows `session_block_unsupported`; both read `.lervo/state/knowledge/session-block-size.json`.
+
 An agent session also receives its own memory's subject lines within what the rules leave, and its entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
 
 ### Before an action

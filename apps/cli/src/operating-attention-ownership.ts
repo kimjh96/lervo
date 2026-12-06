@@ -9,6 +9,7 @@ import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
+import { sessionBlockStep } from "./session-block-attention.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -106,6 +107,8 @@ export function attributeOperatingAttention(
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
+    case "session_block_large":
+    case "session_block_unsupported":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
     // ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt.
@@ -275,7 +278,8 @@ function structuralConceptStep(
 
 /**
  * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
- * file or stops the owner's process.
+ * file, stops the owner's process, or upgrades the owner's provider CLI. A session block that is
+ * only long is the agents' to shorten (ADR-0728).
  */
 function ownerStep(
   item: Extract<
@@ -285,10 +289,14 @@ function ownerStep(
         | "git_index_lock_stale"
         | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
-        | "cli_resident_stale";
+        | "cli_resident_stale"
+        | "session_block_large"
+        | "session_block_unsupported";
     }
   >,
 ) {
+  if (item.kind === "session_block_large" || item.kind === "session_block_unsupported")
+    return sessionBlockStep(item);
   if (item.kind === "workspace_worktree_foreign")
     return {
       // The directory may hold an agent's work, so Lervo neither removes it nor works around it.

@@ -1,0 +1,149 @@
+// ADR-0728: in a session whose launch carried the session block, and whose hook environment names
+// that launch, the rules the block carried at their current content count as delivered: the
+// delivery records them as `loaded` at the launch, never `injected`, and sends none of them again.
+// A rule that changed since is not counted, so it goes in full at its new hash. A rule retired or
+// superseded since the launch is told once, with its successor, and named in one line by each
+// later answer until the next launch.
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  knowledgeRuleBlock,
+  knowledgeRuleRepositoryWide,
+  type KnowledgeRuleProfile,
+} from "@lervo/repository-knowledge";
+import {
+  readKnowledgeRuleProfile,
+  readKnowledgeStore,
+  type DeliverableKnowledgeRules,
+} from "@lervo/repository-knowledge-runtime";
+
+import {
+  readSessionPromptEvidence,
+  recordRetiredRulesTold,
+  type SessionPromptEvidence,
+} from "./session-prompt-evidence.js";
+import type { TerminalDeliveryRecord } from "./terminal-knowledge-delivery-record.js";
+import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+
+/** What the launch's evidence changes in one delivery. */
+export interface LaunchCarriedRules {
+  session: TerminalKnowledgeSession;
+  /** What the answer says of rules that no longer apply, or null. */
+  notice: string | null;
+  /** Notes that the answer carrying the notice was given. */
+  told(): Promise<void>;
+}
+
+interface LaunchInput {
+  evidenceRoot: string;
+  provider: string;
+  providerSessionId: string;
+  environment: NodeJS.ProcessEnv;
+  rules: DeliverableKnowledgeRules;
+  session: TerminalKnowledgeSession;
+  storage: KnowledgeStoreStorage;
+  record: (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession>;
+}
+
+const nothing = (session: TerminalKnowledgeSession): LaunchCarriedRules => ({
+  session,
+  notice: null,
+  told: async () => undefined,
+});
+
+const gone = (rule: KnowledgeRuleProfile | undefined) =>
+  rule === undefined || rule.state === "retired" || rule.state === "superseded";
+
+/** Applies the launch's evidence to a delivery; without matching evidence it changes nothing. */
+export async function applyLaunchCarriedRules(input: LaunchInput): Promise<LaunchCarriedRules> {
+  const evidence = await readSessionPromptEvidence(input).catch(() => null);
+  if (evidence === null) return nothing(input.session);
+  const current = new Map(input.rules.rules.map((rule) => [rule.ruleId, rule]));
+  const carried = evidence.rules.filter((rule) => {
+    const now = current.get(rule.ruleId);
+    return (
+      now !== undefined && knowledgeRuleRepositoryWide(now) && now.contentHash === rule.contentHash
+    );
+  });
+  const marked = carried.filter(
+    (rule) => input.session.delivered[rule.ruleId] !== rule.contentHash,
+  );
+  let session = input.session;
+  if (marked.length > 0) {
+    const delivered = { ...session.delivered };
+    for (const rule of marked) delivered[rule.ruleId] = rule.contentHash;
+    const ids = marked.map((rule) => rule.ruleId);
+    session = await input.record({
+      session: { ...session, delivered },
+      trigger: "session_start",
+      decision: "context",
+      selectedRuleIds: ids,
+      loadedRuleIds: ids,
+      omittedRules: [],
+      outputCharacters: marked.reduce(
+        (sum, rule) => sum + knowledgeRuleBlock(current.get(rule.ruleId)!).length,
+        0,
+      ),
+      observe: false,
+    });
+  }
+  const retired = evidence.rules.filter((rule) => gone(current.get(rule.ruleId)));
+  if (retired.length === 0) return { ...nothing(session) };
+  const untold = retired.filter((rule) => !evidence.told.includes(rule.ruleId));
+  const successors = await successorsOf(input.storage, untold, current);
+  return {
+    session,
+    notice: retiredNotice(retired, evidence, successors),
+    told: () =>
+      untold.length === 0
+        ? Promise.resolve()
+        : recordRetiredRulesTold(
+            input,
+            evidence,
+            untold.map((rule) => rule.ruleId),
+          ).catch(() => undefined),
+  };
+}
+
+/** The successor each superseded rule names in the store; none for a rule the store cannot read. */
+async function successorsOf(
+  storage: KnowledgeStoreStorage,
+  rules: readonly { ruleId: string }[],
+  current: ReadonlyMap<string, KnowledgeRuleProfile>,
+): Promise<Map<string, string>> {
+  const successors = new Map<string, string>();
+  const superseded = rules.filter((rule) => current.get(rule.ruleId)?.state === "superseded");
+  if (superseded.length === 0) return successors;
+  const ledger = (() => {
+    try {
+      return readKnowledgeStore(storage);
+    } catch {
+      return null;
+    }
+  })();
+  if (ledger === null) return successors;
+  for (const rule of superseded) {
+    const profile = await readKnowledgeRuleProfile(storage, ledger, rule.ruleId).catch(() => null);
+    if (profile?.supersededBy !== null && profile?.supersededBy !== undefined)
+      successors.set(rule.ruleId, profile.supersededBy);
+  }
+  return successors;
+}
+
+/** The notice: in full for a rule not yet told, one line for each told one. */
+export function retiredNotice(
+  retired: readonly { ruleId: string }[],
+  evidence: Pick<SessionPromptEvidence, "told">,
+  successors: ReadonlyMap<string, string>,
+): string {
+  return retired
+    .map(({ ruleId }) => {
+      if (evidence.told.includes(ruleId)) return `No longer applies: ${ruleId}`;
+      const successor = successors.get(ruleId);
+      return `Owner rule ${ruleId} in this session's system prompt no longer applies; do not follow it.${
+        successor === undefined
+          ? ""
+          : ` ${successor} replaces it; read it with \`lervo knowledge rules show ${successor}\`.`
+      }`;
+    })
+    .join("\n");
+}
