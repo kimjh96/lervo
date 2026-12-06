@@ -2,7 +2,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 
 
 import { motion } from "../design/generated/motion";
 import { markLeaving, turnBack } from "./leaving";
-import { reducedMotion } from "./reduced-motion";
+import { changingMs, reducedMotion } from "./reduced-motion";
 
 /** Which size of an element its space is: its height, or its width inside a line of controls. */
 export type SpaceAxis = "block" | "inline";
@@ -107,6 +107,8 @@ export function moveSpace(
     from: number;
     to: number;
     duration: number;
+    /** How long the move waits before it starts, holding its first size meanwhile. */
+    delay?: number;
     hold: boolean;
     margins?: { from: Margins; to: Margins };
   },
@@ -129,7 +131,12 @@ export function moveSpace(
   element.style.setProperty(clipped, "clip");
   const animation = element.animate(
     [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)],
-    { duration: move.duration, easing: motion.fadeEasing, fill: "forwards" },
+    {
+      duration: move.duration,
+      delay: move.delay ?? 0,
+      easing: motion.fadeEasing,
+      fill: (move.delay ?? 0) > 0 ? "both" : "forwards",
+    },
   );
   latestMove.set(element, animation);
   // A cancelled move reports it later, after the move that replaced it has begun: only the
@@ -182,6 +189,12 @@ export function useItemSpace<T extends HTMLElement>(
   leaving: boolean,
   /** The axis the item's space takes: `block` in a column, `inline` in a row such as a tray. */
   axis: SpaceAxis = "block",
+  /**
+   * Whether a leaving item fades in place first and closes its space only once it is gone, as a
+   * name leaves a line of text: closing while it faded clipped the words that still showed and
+   * set the names on either side against each other (ADE motion, principle 12, rule 6).
+   */
+  fadesFirst = false,
 ): RefObject<T | null> {
   const element = useRef<T>(null);
   const animation = useRef<Animation | null>(null);
@@ -208,10 +221,11 @@ export function useItemSpace<T extends HTMLElement>(
       from,
       to: leaving ? 0 : sizeOf(item, axis),
       duration: leaving ? motion.leaveMs : motion.enterMs,
+      ...(leaving && fadesFirst ? { delay: changingMs() } : {}),
       hold: leaving,
       margins: { from: margins, to: leaving ? closed : marginsOf(item, axis) },
     });
-  }, [leaving, axis]);
+  }, [leaving, axis, fadesFirst]);
   return element;
 }
 

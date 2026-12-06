@@ -22,6 +22,8 @@ export interface Frame {
   readonly whole: number;
   /** Each probe's box, and `text` for the box of the place's text. */
   readonly boxes: Readonly<Record<string, readonly [number, number, number, number]>>;
+  /** The item `Reading.leaving` names, while it leaves: its painted opacity and its width. */
+  readonly leaving?: { readonly opacity: number; readonly width: number } | null;
 }
 
 /** What a driver asks a frame for: the texts to follow and the separator between names. */
@@ -34,6 +36,8 @@ export interface Reading {
    * selector, such as `{ message: "p" }`. The first match inside the place counts.
    */
   readonly elements?: Readonly<Record<string, string>>;
+  /** A selector for the item that leaves, read while it is there. */
+  readonly leaving?: string;
 }
 
 /** An element's opacity as painted: its own times every ancestor's, and 0 when it is hidden. */
@@ -150,7 +154,10 @@ export function read(place: Element, reading: Reading): Frame {
   const whole = names.filter((name) =>
     texts.some((each) => each.text.includes(name) && each.shows >= 0.95),
   ).length;
-  return { values, separators, boxes, whole };
+  const gone = reading.leaving === undefined ? null : place.querySelector(reading.leaving);
+  const leaving =
+    gone === null ? null : { opacity: seen(gone), width: gone.getBoundingClientRect().width };
+  return { values, separators, boxes, whole, leaving };
 }
 
 /** Counts the elements that join or leave the place, so a driver knows the frames they did. */

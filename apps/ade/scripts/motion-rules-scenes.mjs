@@ -72,7 +72,11 @@ export const SCENES = [
     name: "names-last-leaves",
     events: [[0, 1]],
     until: 400,
-    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    reading: {
+      names: ["Ada", "Ben", "Cleo"],
+      separator: ",",
+      leaving: "[data-entry][data-leaving]",
+    },
     rules: [6],
   },
   {
@@ -80,7 +84,11 @@ export const SCENES = [
     name: "names-first-leaves",
     events: [[0, 1]],
     until: 400,
-    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    reading: {
+      names: ["Ada", "Ben", "Cleo"],
+      separator: ",",
+      leaving: "[data-entry][data-leaving]",
+    },
     rules: [6],
   },
   {
@@ -88,7 +96,11 @@ export const SCENES = [
     name: "names-middle-leaves",
     events: [[0, 1]],
     until: 400,
-    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    reading: {
+      names: ["Ada", "Ben", "Cleo"],
+      separator: ",",
+      leaving: "[data-entry][data-leaving]",
+    },
     rules: [6],
   },
   {

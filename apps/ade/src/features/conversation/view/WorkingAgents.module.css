@@ -99,9 +99,11 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* A leaving entry fades whole in place, its comma with it, over `change`; its place closes only
+   once it is gone (ADE motion, principle 12, rule 6). */
 .entry[data-leaving] {
   pointer-events: none;
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -121,19 +123,6 @@
   flex: none;
   margin-inline-end: var(--space-6);
   color: var(--color-text-tertiary);
-}
-
-/* A leaving entry closes from its comma's side, so its place clips the comma first and the comma
-   fades with the name, at the name's opacity: one before the name keeps the entry's end, and one
-   after it keeps its start, as every entry does (ADE motion, rule 6; Mira, 2026-12-06). */
-.entry[data-leaving][data-comma="before"] {
-  justify-content: flex-end;
-}
-
-/* What an entry holds keeps its width as the entry's place closes, so the place clips it from the
-   side the entry keeps, instead of the name's own place narrowing first. */
-.entry > * {
-  flex: none;
 }
 
 .separator {

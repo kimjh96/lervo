@@ -24,7 +24,12 @@ export function departedOf<T>(
  * instead of dropping out (ADE motion, "Coming and going"). Returns the departed items, which the
  * list shows marked as leaving beside the current ones.
  */
-export function useDeparting<T>(items: readonly T[], keyOf: (item: T) => string): readonly T[] {
+export function useDeparting<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  /** How long a departed item stays: `leave`, or longer for an item that fades before it closes. */
+  staysMs: () => number = leavingMs,
+): readonly T[] {
   // Compared by their keys, so a list rebuilt on every render, such as an input card's tray,
   // changes only when an item comes or goes.
   const signature = items.map(keyOf).join("\n");
@@ -43,8 +48,10 @@ export function useDeparting<T>(items: readonly T[], keyOf: (item: T) => string)
   const leaving = departed.map(keyOf).join(" ");
   useEffect(() => {
     if (leaving === "") return;
-    const timer = setTimeout(() => setDeparted([]), leavingMs());
+    const timer = setTimeout(() => setDeparted([]), staysMs());
     return () => clearTimeout(timer);
+    // The duration is read when an item departs; it does not restart the wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaving]);
   return departed;
 }
@@ -110,8 +117,9 @@ export function shownSignature<T>(
 export function useDepartingInPlace<T>(
   items: readonly T[],
   keyOf: (item: T) => string,
+  staysMs: () => number = leavingMs,
 ): readonly ShownItem<T>[] {
-  const departed = useDeparting(items, keyOf);
+  const departed = useDeparting(items, keyOf, staysMs);
   const signature = shownSignature(items, departed, keyOf);
   const [state, setState] = useState(() => ({
     signature,

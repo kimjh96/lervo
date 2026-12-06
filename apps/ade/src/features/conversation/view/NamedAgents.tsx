@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
 import { useDepartingInPlace } from "../../../ui/departing";
+import { changingMs, leavingMs } from "../../../ui/reduced-motion";
 import { useItemSpace } from "../../../ui/space";
 import type { LineAgent } from "../model/working-line";
 import { LinePresence } from "./LinePresence";
@@ -13,7 +14,7 @@ import styles from "./WorkingAgents.module.css";
  * "Coming and going"). Each comma belongs to an entry and leaves with it (ADE motion, rule 6).
  */
 export function Named(props: { agents: readonly LineAgent[]; measuring: boolean }) {
-  const departing = useDepartingInPlace(props.agents, agentIdOf);
+  const departing = useDepartingInPlace(props.agents, agentIdOf, fadeThenCloseMs);
   // The entries the line first shows take their places at once. An agent drops out of that first
   // set once it leaves, so one that starts again later arrives like any other (Orin, 2026-12-04).
   const [initial, setInitial] = useState(() => new Set(props.agents.map(agentIdOf)));
@@ -69,8 +70,9 @@ export function commasOf(shown: readonly { readonly leaving: boolean }[]): Comma
 /**
  * One agent's place on the line, as a mark's place in a group: an arrival opens its width from
  * nothing as it fades in, and a leaving one fades out as its width closes, so the entries beside
- * it slide (ADE motion, "Coming and going" and "Space"; craft rules, 26). Its comma comes and goes
- * with it, at its opacity, and its closing place clips the comma first (ADE motion, rule 6).
+ * it slide (ADE motion, "Coming and going" and "Space"; craft rules, 26). A leaving entry and its
+ * comma fade together in place over `change`, and only then does its place close over `leave`, so
+ * nothing clips words that still show (ADE motion, principle 12, rule 6; Mira, 2026-12-06).
  */
 function NamedEntry(props: {
   arrived: boolean;
@@ -80,7 +82,7 @@ function NamedEntry(props: {
 }) {
   // Whether it arrived is read once, when it mounts: the entries already shown stay still.
   const [arrived] = useState(props.arrived);
-  const space = useItemSpace<HTMLSpanElement>(arrived, props.leaving, "inline");
+  const space = useItemSpace<HTMLSpanElement>(arrived, props.leaving, "inline", true);
   const comma = (
     <span className={styles.comma}>
       <FormattedMessage id="conversation.working.comma" />
@@ -91,7 +93,7 @@ function NamedEntry(props: {
       ref={space}
       className={styles.entry}
       data-arrived={arrived ? "" : undefined}
-      data-comma={props.comma ?? undefined}
+      data-entry=""
       aria-hidden={props.leaving ? true : undefined}
     >
       {/* motion: Separators */}
@@ -104,3 +106,6 @@ function NamedEntry(props: {
 }
 
 const agentIdOf = (agent: LineAgent): string => agent.agentId;
+
+/** How long a leaving entry stays: its fade in place, then its place closing. */
+const fadeThenCloseMs = () => changingMs() + leavingMs();

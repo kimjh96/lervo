@@ -9,6 +9,7 @@ interface Frame {
   whole?: number;
   boxes?: Record<string, [number, number, number, number]>;
   changes?: number;
+  leaving?: { opacity: number; width: number } | null;
 }
 
 /** Frames every 16 ms from 0, each from what `at` says about its time. */
@@ -174,6 +175,15 @@ describe("the motion rules", () => {
       ],
     }));
     expect(broken({ rules: [6] }, ahead)).toEqual([6]);
+    // A leaving item keeps its width while it shows, and closes only once it is gone.
+    const fadesFirst = frames(400, (t) => ({
+      leaving: { opacity: 1 - ramp(t, 0, 120), width: t < 128 ? 120 : 120 * (1 - ramp(t, 128)) },
+    }));
+    expect(broken({ rules: [6] }, fadesFirst)).toEqual([]);
+    const closesAtOnce = frames(400, (t) => ({
+      leaving: { opacity: 1 - ramp(t, 0), width: 120 * (1 - ramp(t, 0)) },
+    }));
+    expect(broken({ rules: [6] }, closesAtOnce)).toEqual([6]);
   });
 
   it("lets the baseline only shrink", () => {
