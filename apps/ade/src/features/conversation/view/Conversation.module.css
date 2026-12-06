@@ -114,10 +114,7 @@
   padding-block: 0;
 }
 
-/* A message from another session is its sender's own message, so it keeps an agent message's room
-   (Lervo ADE rooms, "One timeline"). */
-.row[data-kind="agent_message"],
-.row[data-kind="peer_message"] {
+.row[data-kind="agent_message"] {
   padding-block-start: var(--space-6);
 }
 

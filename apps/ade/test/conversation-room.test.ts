@@ -194,8 +194,9 @@ describe("a conversation of several agents' sessions", () => {
   });
 
   it("gives a message from another conversation its sender's speaker line, and continues an agent's own", () => {
-    const senderOf = (name: string) =>
-      ({ Noel: "agt_noel", Yuna: "agt_yuna" })[name as "Noel" | "Yuna"];
+    // The sender as the core would record it; the test keys it by name only to build the items.
+    const senderOf = (peer: { from: string }) =>
+      ({ Noel: "agt_noel", Yuna: "agt_yuna" })[peer.from as "Noel" | "Yuna"];
     const crossed = (id: string, at: number, from: string, text: string) =>
       item(id, at, { kind: "peer_message", from, text, origin: { workspaceId: "wsp_parent" } });
     const window = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
