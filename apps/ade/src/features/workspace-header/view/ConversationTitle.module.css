@@ -19,16 +19,31 @@
   cursor: text;
 }
 
-.title:focus-visible,
-.field {
+.title:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }
 
-/* The field is as wide as its title, as the title it replaces was. */
+/* The field is as wide as its title, as the title it replaces was. Editing shows as the hover's
+   quiet fill around the words, reaching out by its padding so not one glyph moves, with the
+   whole title selected and the caret; a press draws no ring. Only a field entered from the
+   keyboard draws the ring, inside the fill, until the first key, as an input card does (ADE
+   patterns, "Focus is always visible"; mockup ade-owner-feedback-0606, item 5). */
 .field {
   field-sizing: content;
+  margin-block: calc(var(--space-4) * -1);
+  margin-inline: calc(var(--space-8) * -1);
+  padding-block: var(--space-4);
+  padding-inline: var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover-filled);
+  outline: none;
+}
+
+.field[data-keyboard-focus] {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
 }
 
 /* A sub-conversation's title follows its parent's, quieter, with a small chevron between
