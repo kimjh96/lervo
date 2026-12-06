@@ -1,0 +1,1 @@
+Test commit for pli_06d53379: proves the ADR-0725 release merge window hook. Never merge.
