@@ -264,7 +264,7 @@ describe("turns in the conversation", () => {
     expect(followedKind([notice("n2", 1, "turn_stopped"), agent("a1", 2)], 1)).toBe("lervo_notice");
   });
 
-  it("frames and names a message another session sent", () => {
+  it("shows a message another session sent as its words, with no card (pli_2d319229)", () => {
     const html = renderToStaticMarkup(
       createElement(
         IntlProvider,
@@ -281,7 +281,7 @@ describe("turns in the conversation", () => {
         }),
       ),
     );
-    expect(html).toContain("From lervo-b9");
+    expect(html).not.toContain("From lervo-b9");
     expect(html).toContain("v0.53.0 released.");
   });
 });
