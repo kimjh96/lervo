@@ -85,10 +85,10 @@ export function WorkingAgents(props: {
         <Presence as="span" enterOnMount={false}>
           {dot === null ? null : <span className={styles.dot} data-dot={dot} aria-hidden="true" />}
         </Presence>
-        {/* motion: Fixed parts. The line's own parts render once the stages are measured, in
-            the same commit, before the first frame paints: their first paint is the stage that
-            fits, so they never paint the widest stage and then change to it (ADE motion, rule 5;
-            audit 6). */}
+        {/* The line's own parts render once the stages are measured, in the same commit, before
+            the first frame paints: their first paint is the stage that fits, so they never paint
+            the widest stage and then change to it (ADE motion, rule 5; audit 6). */}
+        {/* motion: Fixed parts */}
         {known ? (
           <span ref={parts} className={styles.own}>
             <Presence as="span" enterOnMount={false}>
