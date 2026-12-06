@@ -5,6 +5,7 @@ import { checkWorkArguments, parseWorkArguments } from "../src/work-command-argu
 import {
   chooseLearnedSubject,
   commonDirectory,
+  existingLesson,
   keepLearned,
   learnedFillerReason,
 } from "../src/work-learned.js";
@@ -116,5 +117,26 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     expect(() =>
       check(["ask", "--learned", "x", "--learned-subject", "a", "--learned-new-subject", "b"]),
     ).toThrow(/one of --learned-subject and --learned-new-subject/u);
+  });
+
+  it("takes as a lesson's base only the agent's own item on the subject, never a risen one (Orin, #1240)", () => {
+    const at = (level: string, subject: string, dormant: unknown = null) =>
+      ({
+        itemId: `memory_${level}_${subject}`,
+        contentHash: `sha256:${level}`,
+        version: 1,
+        entry: {
+          subject,
+          level,
+          dormant,
+          kind: "decision",
+          text: level,
+          scope: { paths: [], actions: [] },
+        },
+      }) as unknown as StoredAgentMemory;
+    const risen = at("role", "apps/cli/src");
+    const retired = at("agent", "apps/cli/src", { reason: "retired", at: "t" });
+    expect(existingLesson([risen], "apps/cli/src")).toBeNull();
+    expect(existingLesson([risen, retired], "apps/cli/src")).toBe(retired);
   });
 });

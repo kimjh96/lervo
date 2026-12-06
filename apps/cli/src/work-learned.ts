@@ -111,6 +111,18 @@ export function chooseLearnedSubject(input: {
   return { subject, joins: bySubject(subject) };
 }
 
+/**
+ * The agent's own lesson item on `subject`, whatever its state: the store keys an agent-level
+ * item by agent and subject, so a dormant entry or a commitment there is that item. An entry that
+ * rose to the role or the repository is another item and never the base (Orin, #1240).
+ */
+export function existingLesson(
+  own: readonly StoredAgentMemory[],
+  subject: string,
+): StoredAgentMemory | null {
+  return own.find(({ entry }) => entry.level === "agent" && entry.subject === subject) ?? null;
+}
+
 /** The files a commit changed, from Git; none when it cannot be read. */
 export async function commitFiles(repositoryRoot: string, commit: string): Promise<string[]> {
   return run("git", ["show", "--name-only", "--pretty=format:", commit], {
@@ -168,7 +180,7 @@ export async function keepLearned(request: LearnedRequest): Promise<string> {
   // The store keeps one item per agent and subject, whatever its state: a dormant entry or a
   // commitment on the subject is that item too (Orin, #1240). A new version replaces its text, so
   // it must start from the text this session saw.
-  const existing = own.find(({ entry }) => entry.subject === chosen.subject) ?? null;
+  const existing = existingLesson(own, chosen.subject);
   if (existing !== null && request.delivered[existing.itemId] !== existing.contentHash)
     return [
       `What you learned goes to your lesson "${chosen.subject}"${(existing.entry.dormant ?? null) === null ? "" : " (dormant)"}, which this session has not seen; it was not changed. Its text now:`,
