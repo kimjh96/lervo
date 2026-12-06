@@ -4,9 +4,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  askWork,
   assignWork,
   finishWork,
   foldWorkLedger,
+  OWNER,
   ownerWrote,
   type WorkAgent,
   type WorkLedger,
@@ -286,6 +288,75 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     await at.note();
     expect(await at.doneAt()).toBeDefined();
     await at.give("More of it");
+    await at.note();
+    expect(await at.doneAt()).toBeUndefined();
+    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_finished" });
+  });
+
+  /** The record of Orin's work goes to the owner, as rule 2 sends it, or stopped by the owner. */
+  async function toOwner(at: Setup, stopped: boolean): Promise<string> {
+    const work = await at.give();
+    await at.move((ledger) => {
+      const record = ledger.records.get(work)!;
+      return {
+        ok: true,
+        itemId: work,
+        events: [
+          {
+            type: "plan.work.changed",
+            payload: {
+              record: {
+                ...record,
+                revision: record.revision + 1,
+                with: { kind: "owner" },
+                ...(stopped ? { stopped: party(at.orin, SUB) } : {}),
+              },
+              cause: stopped ? "stopped" : "up",
+              by: party(at.juno),
+            },
+          },
+        ],
+      };
+    });
+    return work;
+  }
+
+  it("is finished when only the owner holds its open work, which stays open (pli_8a906bf8)", async () => {
+    // 38 finished sub-conversations sat idle for up to six days because a record rule 2 had sent
+    // to the owner named their agent, until Yuna retired them by hand on 2026-12-06.
+    const at = await setup();
+    const work = await toOwner(at, false);
+    await at.note();
+    expect(await at.doneAt()).toBeDefined();
+    await at.close();
+    const reading = await at.report();
+    const [closed] = reading.status === "read" ? reading.report.removed : [];
+    expect(closed).toMatchObject({ workspaceId: SUB });
+    expect((await readWork(at.root)).records.get(work)).toMatchObject({ state: "open" });
+    // Restore still brings it back.
+    execFileSync("sh", ["-c", closed!.restore[0]!]);
+    expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
+  });
+
+  it("is not finished while a question of its agent waits for the owner's answer", async () => {
+    // Once the conversation is gone its agent is gone, and no answer reaches it (Bora, #1296).
+    const at = await setup();
+    const work = await at.give();
+    await at.move((ledger) =>
+      askWork(ledger, { itemId: work, by: party(at.orin, SUB), to: OWNER, changedFiles: false }),
+    );
+    expect((await readWork(at.root)).records.get(work)).toMatchObject({
+      with: { kind: "owner" },
+      question: true,
+    });
+    await at.note();
+    expect(await at.doneAt()).toBeUndefined();
+    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_finished" });
+  });
+
+  it("is not finished while the owner's stop holds its work", async () => {
+    const at = await setup();
+    await toOwner(at, true);
     await at.note();
     expect(await at.doneAt()).toBeUndefined();
     await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_finished" });
