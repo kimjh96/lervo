@@ -2,8 +2,8 @@
 
 Status: `proposed`
 Decision date: 2026-12-06
-Amends: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: the release wait asks the same of the same pull requests)
-Related: [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md), [fleet release deployment](../../../../distribution/fleet-release-deployment.md), `pli_d4dcd18a`
+Amends: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: the release wait asks the same of the same pull requests), [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md) (exit 3 `stale` only for a head that carries a release preparation), [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the guard against `release_artifact_mismatch` after an untagged release merge)
+Related: [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0588](../../../release/packaging/0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md), [fleet release deployment](../../../../distribution/fleet-release-deployment.md), `pli_d4dcd18a`
 
 ## Context
 
@@ -28,6 +28,7 @@ ADR-0725 turned the `strict` branch protection setting off because `main` moved 
 
 - A feature pull request is no longer sent back to update when `main` moves during its wait. Its checks run once for its head.
 - A feature pull request can merge on a base that differs from current `main`. A conflict between the two shows up on `main`'s full check, and the main guard handles it (ADR-0725, decision 2).
+- ADR-0572 named this wait's freshness check as what keeps a pull request verified in `generated` mode on an older base from merging after a release merge whose tag does not exist yet, which fails `main` with `release_artifact_mismatch`. That guard is now the tag hold of ADR-0588: the wait holds a passed unprepared head until `main`'s CLI version has its `v<version>` tag, whatever base the head has.
 - The merge gate of ADR-0725 decision 3 and this wait now agree on which pull requests must be up to date. The gate also requires that the CLI preparation was made by the bot; the wait does not, which only makes the wait stricter.
 
 ## Limits
@@ -37,7 +38,7 @@ ADR-0725 turned the `strict` branch protection setting off because `main` moved 
 
 ## Verification
 
-- `scripts/release/test/deploy-release-wait.test.mjs`: a head without a release preparation passes behind or diverged from its base; one that adds a CLI or ADE preparation, by subject, ends with exit 3 and names the way back; a subject that only mentions a preparation passes; an unreadable comparison keeps waiting; a release candidate must always contain `main`.
+- `scripts/release/test/deploy-release-wait.test.mjs`: a head without a release preparation passes behind or diverged from its base; one that adds a CLI or ADE preparation, by subject, ends with exit 3 and names the way back; a subject that only mentions a preparation passes; a diverged head without a preparation still waits for `main`'s release tag; an unreadable comparison keeps waiting; a release candidate must always contain `main`.
 - Mutations that require every head to be current, apply this rule to the release candidate, ignore the count, match only the CLI subject, or drop the subject's anchor each fail at least one test.
 
 ## Rollout

@@ -261,7 +261,13 @@ describe("deploy-lervo-release pull-request wait", () => {
 
   it("holds a passed unprepared head until main's release version is tagged", async () => {
     const author = { FAKE_AUTHOR: "Owner|feat: add capability" };
-    for (const state of [author, { ...author, FAKE_DISPATCH: "11 completed success" }]) {
+    // ADR-0746: a diverged unprepared head is no longer stale, so the tag hold is what keeps it
+    // from merging after an untagged release merge (ADR-0572, ADR-0588).
+    for (const state of [
+      author,
+      { ...author, FAKE_DISPATCH: "11 completed success" },
+      { ...author, FAKE_COMPARE: "diverged 0" },
+    ]) {
       const waiting = await wait({ ...state, FAKE_GIT_STATUS: "2" }, "0");
       assert.equal(waiting.status, 2, waiting.stdout);
       assert.match(waiting.stdout, /waiting for v1\.2\.3, the release on main, before a merge/u);
