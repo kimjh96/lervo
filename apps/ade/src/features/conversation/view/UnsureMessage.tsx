@@ -26,11 +26,15 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
   const ref = useCallback((element: T | null) => {
     stop.current?.();
     stop.current = null;
-    if (element === null || typeof ResizeObserver !== "function") return;
-    // The observer reports once as it starts, and again whenever the width changes the lines.
-    const sizes = new ResizeObserver(() =>
-      setOverflows(element.scrollHeight > foldedHeight(getComputedStyle(element)) + 1),
-    );
+    if (element === null) return;
+    const measure = () =>
+      setOverflows(element.scrollHeight > foldedHeight(getComputedStyle(element)) + 1);
+    // Measured as the element attaches, before the frame paints, so the caret is there in the
+    // first paint instead of arriving a frame later (ADE motion, rule 5).
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    // The observer reports again whenever the width changes the lines.
+    const sizes = new ResizeObserver(measure);
     sizes.observe(element);
     stop.current = () => sizes.disconnect();
   }, []);
