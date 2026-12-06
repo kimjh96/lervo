@@ -41,7 +41,7 @@ export async function prepareTerminalBaseContext(
  * `checkoutRoot`'s branch continues, which a linked worktree passes. No owner rule is read here:
  * knowledge delivery brings them (ADR-0687, ADR-0719).
  */
-/** Said when the base block shows only the headline; the handover block replaces it (ADR-0726). */
+/** Said when the base block shows only the headline; the restored working state replaces it (ADR-0726). */
 export const WORKSTREAM_NOT_INSPECTED =
   "Workstream freshness was not inspected; next actions, blockers, decisions, and approvals are not presented as current.";
 

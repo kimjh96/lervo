@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 import type { SessionCheckpoint } from "../src/session-checkpoint.js";
 import {
   checkpointToResume,
-  HANDOVER_CHARACTERS,
-  HANDOVER_CLOSING,
-  handoverBlock,
-} from "../src/session-handover.js";
+  RESUME_CHARACTERS,
+  RESUME_CLOSING,
+  RESUME_HEADINGS,
+  resumeBlock,
+} from "../src/session-resume.js";
 
 const checkpoint = (over: Partial<SessionCheckpoint>): SessionCheckpoint => ({
   schemaVersion: 1,
@@ -37,7 +38,7 @@ const snapshot = {
   updatedAt: "2026-12-06T00:30:00.000Z",
 } as unknown as WorkstreamSnapshot;
 
-describe("the handover block (ADR-0726 decision 0)", () => {
+describe("the agent's restored working state (ADR-0726 decision 0)", () => {
   it("resumes this session's own checkpoint, else the agent's newest in the same checkout", () => {
     const own = checkpoint({ sessionId: "s-now" });
     const other = checkpoint({ sessionId: "s-old" });
@@ -49,8 +50,8 @@ describe("the handover block (ADR-0726 decision 0)", () => {
     expect(checkpointToResume([other], { ...input, sessionId: "s-new", agentId: null })).toBeNull();
   });
 
-  it("opens with where the agent left off, its whole workstream, and its work, and closes with the instruction", () => {
-    const text = handoverBlock({
+  it("reads as the agent's own state and plan, and closes by telling it to continue", () => {
+    const text = resumeBlock({
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -59,21 +60,23 @@ describe("the handover block (ADR-0726 decision 0)", () => {
       work: ["Lervo work: 1 is yours (`lervo work list`).", '- pli_1 "Merge #1230": yours to do'],
       now: Date.parse("2026-12-06T01:05:00.000Z"),
     })!;
-    expect(text.startsWith("Lervo handover:")).toBe(true);
-    expect(text).toContain("Where you left off (your session s-old, at the end of a turn");
+    expect(text.startsWith(RESUME_HEADINGS.startup)).toBe(true);
+    expect(text).toContain("What you were doing (in your previous session s-old");
     expect(text).toContain("CI를 지켜보는 중입니다");
-    expect(text).toContain("`gh pr checks 1230 --watch` (succeeded)");
-    expect(text).toContain("Started in the background (check whether each still runs)");
-    expect(text).toContain("Your workstream (revision 7, current)");
-    expect(text).toContain("- Next 1: Merge #1230 once CI is green");
-    expect(text).toContain("- Next 2: Run the compaction probes");
+    expect(text).toContain("- You last ran: `gh pr checks 1230 --watch` (succeeded)");
+    expect(text).toContain(
+      "You started in the background, and may still be waiting on: `gh pr checks 1230 --watch`. Check whether each still runs.",
+    );
+    expect(text).toContain("Your plan (workstream revision 7, current)");
+    expect(text).toContain("- Your next step 1: Merge #1230 once CI is green");
+    expect(text).toContain("- Your next step 2: Run the compaction probes");
     expect(text).toContain('- pli_1 "Merge #1230": yours to do');
-    expect(text.endsWith(HANDOVER_CLOSING)).toBe(true);
-    expect([...text].length).toBeLessThanOrEqual(HANDOVER_CHARACTERS);
+    expect(text.endsWith(RESUME_CLOSING)).toBe(true);
+    expect([...text].length).toBeLessThanOrEqual(RESUME_CHARACTERS);
   });
 
   it("marks a moved workstream stale with what changed, instead of withholding it", () => {
-    const text = handoverBlock({
+    const text = resumeBlock({
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -82,14 +85,14 @@ describe("the handover block (ADR-0726 decision 0)", () => {
       work: [],
     })!;
     expect(text).toContain(
-      "Your workstream (revision 7, stale: 3 commits since it was written; 2 of your work records changed since)",
+      "Your plan (workstream revision 7, stale: 3 commits since it was written; 2 of your work records changed since)",
     );
-    expect(text).toContain("- Next 1: Merge #1230 once CI is green");
+    expect(text).toContain("- Your next step 1: Merge #1230 once CI is green");
   });
 
   it("names the agent's other live sessions, and nothing when there is nothing to hand over", () => {
     const now = Date.parse("2026-12-06T01:05:00.000Z");
-    const text = handoverBlock({
+    const text = resumeBlock({
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -110,11 +113,13 @@ describe("the handover block (ADR-0726 decision 0)", () => {
       work: [],
       now,
     })!;
-    expect(text).toContain("Your other live sessions (do not repeat their steps):");
+    expect(text).toContain(
+      "You are also working in other sessions right now; do not repeat their steps:",
+    );
     expect(text).toContain("s-live");
     expect(text).not.toContain("s-stale");
     expect(
-      handoverBlock({
+      resumeBlock({
         sessionId: "s",
         agentId: null,
         worktree: "/w",
@@ -130,7 +135,7 @@ describe("the handover block (ADR-0726 decision 0)", () => {
       ...snapshot,
       nextActions: Array.from({ length: 32 }, (_, i) => `step ${i} ${"y".repeat(900)}`),
     };
-    const text = handoverBlock({
+    const text = resumeBlock({
       sessionId: "s",
       agentId: "agt_juno",
       worktree: "/work/juno",
@@ -141,8 +146,8 @@ describe("the handover block (ADR-0726 decision 0)", () => {
       },
       work: [],
     })!;
-    expect([...text].length).toBeLessThanOrEqual(HANDOVER_CHARACTERS);
+    expect([...text].length).toBeLessThanOrEqual(RESUME_CHARACTERS);
     expect(text).toMatch(/\(\d+ more not shown\)/u);
-    expect(text.endsWith(HANDOVER_CLOSING)).toBe(true);
+    expect(text.endsWith(RESUME_CLOSING)).toBe(true);
   });
 });

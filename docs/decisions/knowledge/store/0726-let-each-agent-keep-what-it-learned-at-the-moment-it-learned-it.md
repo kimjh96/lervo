@@ -20,7 +20,7 @@ That purpose was cut twice. ADR-0701 took entries from work records to fit the b
 ## Scope
 
 - **Kept as built:** the per-agent store, merging by subject, the lifecycle (dormancy, supersession, restore), anchors and stale marks, usage counting, recall, and the evidence check (ADR-0693 decisions 1, 4, 5).
-- **Redesigned:** the handover of work in progress at compaction and session start, what becomes memory (capture), and what a session receives when it starts.
+- **Redesigned:** how an agent resumes its own work after compaction or a restart, what becomes memory (capture), and what a session receives when it starts.
 - **Removed:** the conversation note and the room block's notes section.
 - **Out of scope:** moving a lesson into team knowledge (the role, the repository, a rule, a skill, or a document) is on hold by the owner (ADR-0693 decision 8).
 
@@ -39,13 +39,9 @@ ADR-0701 decisions 1 (no AI reads an agent's turn), 3 (decisions from records of
 
 ## Decision
 
-0. **Work in progress hands over first, at compaction and at every new session.** This decision ranks above the rest. Today a provider `SessionStart`, after compaction too, gives only the workstream's title and says its next actions, blockers, and decisions "are not presented as current" (`terminal-degraded-context.ts`); a prompt shows only the first next action, cut short (`terminal-compact-format.ts`). The last step, the last commands, and the background tasks a session had running reach nobody. Now every `SessionStart` (`startup`, `resume`, `clear`, `compact`) begins with a handover block, built from local reads with no AI call:
-   - **Where you left off:** a checkpoint Lervo writes mechanically from the transcript at `PreCompact` and at each `Stop`: the agent's last message, its last commands with whether each succeeded, and the commands it started in the background. One per session, overwritten each time.
-   - **The workstream:** title, objective, every next action, blockers, and pending decisions, checked for freshness instead of withheld: a snapshot older than the session's last work change or `HEAD` is shown marked stale, with what changed since.
-   - **Open exchanges:** each open piece of work in its current state (decision 1).
-   - **Other live sessions of the same agent:** each one's checkpoint headline, so two sessions do not do the same step.
+0. **An agent resumes its own work first, after compaction and in every new session.** This decision ranks above the rest. Nothing passes between agents or sessions here: one agent's own working state comes back to it, so it continues as the same agent. Today a provider `SessionStart`, after compaction too, gives only the workstream's title and says its next actions, blockers, and decisions "are not presented as current" (`terminal-degraded-context.ts`); a prompt shows only the first next action, cut short (`terminal-compact-format.ts`). The agent loses its last step, its last commands, and the background tasks it had running. Now every `SessionStart` (`startup`, `resume`, `clear`, `compact`) begins by restoring the agent's working state, written as its own state and intent and built from local reads with no AI call: what it was doing (a checkpoint Lervo writes from the transcript at `PreCompact` and each `Stop`), its plan (the whole workstream, marked stale instead of withheld), its open work (decision 1), and its other live sessions.
 
-   The block ends with one line: continue from where you left off without waiting to be told, unless a newer message says otherwise. Details are in [agent memory capture](../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#handover-of-work-in-progress).
+   It ends: this is your own work; continue from here without waiting to be told, unless a newer message says otherwise. Details are in [agent memory capture](../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#resuming-your-own-work).
 
 1. **Memory is kept at every exchange, as the current state of what it concerns.** Collaboration happens between the start and the end of work, so capture happens at each exchange, and each one overwrites the state of its subject instead of adding an entry.
    - **The work's state, with the words exchanged.** Assigning, asking, answering, sending back, a verdict, a hand-over, a drop, and a plan change are already work-ledger events naming who changed what and when. A session receives each open piece of work as its current state folded from them. Today the record keeps only that an answer or a finding happened: the room hands the sender's last message to the receiver and keeps nothing, and `messageDigest` is always `null`. Lervo now stores each handed-over message once, content-addressed in the host store, and the event carries its digest, so the state shows the latest request, question and answer, finding, and send-back with their sender and text. Each exchange overwrites what the state shows, and the texts leave with the work. Nothing is copied into memory; a `commitment` entry is refused once work records are written (`agent_memory_commitment_retired`), because the work record is the commitment.
@@ -91,11 +87,11 @@ Merged is not done. The first acceptance is continuity of work in progress, test
 
 ## Verification
 
-- The tests in [agent memory capture](../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#tests) pass: handover at compaction and session start, work state with the words exchanged, subjects chosen by Lervo, filler refused, and concurrent writes with no update lost.
+- The tests in [agent memory capture](../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#tests) pass: resuming after compaction and session start, work state with the words exchanged, subjects chosen by Lervo, filler refused, and concurrent writes with no update lost.
 - An owner correction makes the next `Stop` hold once; a turn with no such moment is never held.
 - A session whose worktree changed files that an entry names starts with that entry's text, its memory ID, and the acknowledge line, within the 1,500-character share.
 - The room block and the room's result path write and recall no conversation note.
-- The handover probes, the simulated six-month run, the continuity probes, and the 14- and 28-day reports meet their targets in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md).
+- The resume probes, the simulated six-month run, the continuity probes, and the 14- and 28-day reports meet their targets in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md).
 
 ## Consequences
 

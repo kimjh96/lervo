@@ -5,7 +5,7 @@ As of: 2026-12-05
 
 This page details what [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) captures at each exchange: the work's state with the words exchanged, the agent's own entries, and how concurrent writers keep every update. No part of it calls an AI.
 
-## Handover of work in progress
+## Resuming your own work
 
 ADR-0726 ranks this first: after compaction or a new session, the agent continues the step it was on.
 
@@ -22,15 +22,17 @@ A Codex session's transcript is not decoded here, so its checkpoint keeps only t
 
 Checkpoints are private host state beside the launch records, never in the repository or the knowledge store. A checkpoint no session has written for 30 days is removed when the next one is written.
 
-**The handover block** comes first in every `SessionStart`, in its own 3,000-character share, before the base block and memory entries. Each section has its own part of that share and says how many lines it left out:
+**The restored working state** comes first in every `SessionStart`, in its own 3,000-character share, before the base block and memory entries. Each section has its own part of that share and says how many lines it left out:
 
-1. **Where you left off:** the newest checkpoint of this agent in this worktree, or of the session being resumed.
-2. **The workstream:** title, objective, every next action, blockers, and pending decisions. Instead of withholding them, Lervo checks the snapshot: when its `repositoryHead` is not the worktree's `HEAD`, or the agent's work records changed after its `updatedAt`, it is shown marked stale, followed by the commits and work changes since.
-3. **Open exchanges:** each open piece of work in its current state, those waiting on this agent first.
-4. **Other live sessions of this agent:** each one's checkpoint headline and the records it touched.
-5. One line: "You are continuing your own work. Pick up from where you left off without waiting to be told, unless a newer message says otherwise."
+It is written to the agent as its own state and intent ("What you were doing", "You last ran", "Your next step"), never as a note from someone else, and opens with why the session starts: after compaction, on resume, or as a new session.
 
-After compaction, the provider continues the turn that was running, so the block lands where that turn resumes. In a new session, Lervo's first prompt is often only a delivery ("Lervo gives you this work again"); the block lets that turn continue the step instead of starting over.
+1. **What you were doing:** the checkpoint of the session being resumed, or else the agent's newest in this worktree.
+2. **Your plan:** the workstream's title, objective, every next step, blockers, and pending decisions. Instead of withholding them, Lervo checks the snapshot: when its `repositoryHead` is not the worktree's `HEAD`, or the agent's work records changed after its `updatedAt`, it is shown marked stale, followed by the commits and work changes since.
+3. **Your open work:** each open piece of work in its current state, those waiting on this agent first.
+4. **Your other live sessions:** what each last said, so the agent does not repeat their steps.
+5. One line: "This is your own work. Continue from here without waiting to be told, unless a newer message says otherwise."
+
+After compaction, the provider continues the turn that was running, so the block lands where that turn resumes. In a new session, Lervo's first prompt is often only a delivery ("Lervo gives you this work again"); the restored state lets that turn continue the step instead of starting over.
 
 **The workstream stays the agent's plan.** The agent still records it at the end of each terminal turn, as AGENTS.md requires. The checkpoint covers the steps between two such records, such as a compaction in the middle of a long turn.
 
@@ -83,4 +85,4 @@ One agent may run several sessions at once, and several agents share a piece of 
 - `--learned` on a commit touching files that an entry names joins that entry; on new files it creates a subject named from their common directory; with no paths and no `--new-subject`, it is refused with the near matches.
 - A `--learned` text that restates the work's title, or is under 40 characters, is refused with its reason; `--learned none` is accepted.
 - Two sessions write one subject from the same base at once: the result is one `unmerged` version holding both texts; across a run of concurrent writers, no write is lost.
-- A compaction in the middle of a turn that pushed a branch and started a CI watch is followed by a `SessionStart` whose handover names the push, the watch, and the next action; a new session of the same agent gets the same block; a snapshot older than `HEAD` is shown stale with the commits since, never withheld.
+- A compaction in the middle of a turn that pushed a branch and started a CI watch is followed by a `SessionStart` whose restored state names the push, the watch, and the next step; a new session of the same agent gets the same block; a snapshot older than `HEAD` is shown stale with the commits since, never withheld.

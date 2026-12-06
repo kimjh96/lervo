@@ -128,7 +128,7 @@ it("reads the session start source and keeps prompt parsing strict", () => {
   ).toThrow("The provider session coordinate is missing or invalid.");
 });
 
-it("hands over where the session left off before compaction, first in the compacted session's context (ADR-0726)", async () => {
+it("restores what the agent was doing before compaction, first in its compacted context (ADR-0726)", async () => {
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "state"));
   vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
   const transcript = join(root, "claude", "projects", "repo", "session-1.jsonl");
@@ -178,10 +178,12 @@ it("hands over where the session left off before compaction, first in the compac
   expect(output.join("")).toBe("{}\n");
   const { output: started } = await sessionStart("compact");
   const context = (started.hookSpecificOutput as { additionalContext: string }).additionalContext;
-  expect(context.startsWith("Lervo handover:")).toBe(true);
-  expect(context).toContain("Where you left off (this session, before compaction");
-  expect(context).toContain("Your last message: Pushed; next I merge once CI is green.");
+  expect(context.startsWith("Your working state, restored after your context was compacted:")).toBe(
+    true,
+  );
+  expect(context).toContain("What you were doing (just before your context was compacted");
+  expect(context).toContain("- You last said: Pushed; next I merge once CI is green.");
   expect(context).toContain("`git push` (succeeded)");
-  expect(context).toContain("Pick up from where you left off without waiting to be told");
+  expect(context).toContain("This is your own work. Continue from here without waiting to be told");
   expect(context).toContain("Lervo base context for this context compaction");
 });

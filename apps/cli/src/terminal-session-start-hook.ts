@@ -21,7 +21,7 @@ import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import type { CliIo } from "./types.js";
-import { readHandoverBlock } from "./session-handover-read.js";
+import { readResumeBlock } from "./session-resume-read.js";
 import { WORKSTREAM_NOT_INSPECTED } from "./terminal-degraded-context.js";
 
 /**
@@ -137,24 +137,25 @@ export async function answerSessionStart(
       : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "room_block", () =>
           roomBlock(input.providerSessionId),
         ).catch(() => null);
-  // ADR-0726 decision 0: work in progress hands over first, after compaction too.
+  // ADR-0726 decision 0: the agent's own working state comes first, after compaction too.
   const resolved = roots as { evidenceRoot: string; executionRoot: string } | null;
-  const handover =
+  const resumed =
     resolved === null
       ? null
-      : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "handover", () =>
-          readHandoverBlock({
+      : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "resume", () =>
+          readResumeBlock({
             sessionId: input.providerSessionId,
+            source: input.source,
             agent,
             root: resolved.evidenceRoot,
             worktree: resolved.executionRoot,
           }),
         ).catch(() => null);
   const base =
-    handover !== null && additionalContext !== null && handover.includes("Your workstream (")
+    resumed !== null && additionalContext !== null && resumed.includes("Your plan (workstream")
       ? additionalContext.replace(`${WORKSTREAM_NOT_INSPECTED}\n`, "")
       : additionalContext;
-  const context = [handover, base, room].filter((part) => part !== null).join("\n\n");
+  const context = [resumed, base, room].filter((part) => part !== null).join("\n\n");
   io.stdout(
     context.length === 0
       ? "{}\n"

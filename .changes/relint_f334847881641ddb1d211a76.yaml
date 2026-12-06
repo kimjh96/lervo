@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f334847881641ddb1d211a76"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Hand over work in progress after compaction and in new sessions, and stop writing and recalling conversation notes."

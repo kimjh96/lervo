@@ -1,17 +1,18 @@
-// Reads what the handover block of a provider `SessionStart` shows (ADR-0726 decision 0): the
-// session checkpoints, the checkout's workstream with its freshness, and the agent's open work.
+// Reads the agent's working state that a provider `SessionStart` restores (ADR-0726 decision 0):
+// its session checkpoints, the checkout's workstream with its freshness, and its open work.
 // Each read is local, and one that fails leaves its section out rather than the block.
 import { openProjectStorage } from "@lervo/project-storage";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { readSessionCheckpoints, sessionCheckpointDirectory } from "./session-checkpoint.js";
-import { handoverBlock, type HandoverInput, workstreamFreshness } from "./session-handover.js";
+import { resumeBlock, type ResumeInput, workstreamFreshness } from "./session-resume.js";
 import type { SessionAgent } from "./session-agent.js";
 import { terminalWorkContext } from "./terminal-work-context.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 
-export interface HandoverReadInput {
+export interface ResumeReadInput {
   readonly sessionId: string;
+  readonly source?: ResumeInput["source"];
   readonly agent: SessionAgent | null;
   /** The project's evidence root, where its event store is. */
   readonly root: string;
@@ -37,11 +38,11 @@ function openWorkChanges(
   return times;
 }
 
-export async function readHandoverBlock(input: HandoverReadInput): Promise<string | null> {
+export async function readResumeBlock(input: ResumeReadInput): Promise<string | null> {
   const checkpoints = await readSessionCheckpoints(
     input.checkpointDirectory ?? sessionCheckpointDirectory(),
   ).catch(() => []);
-  let workstream: HandoverInput["workstream"] = null;
+  let workstream: ResumeInput["workstream"] = null;
   let work: string[] = [];
   const storage = await openProjectStorage(input.root).catch(() => null);
   if (storage !== null) {
@@ -68,8 +69,9 @@ export async function readHandoverBlock(input: HandoverReadInput): Promise<strin
       await storage.close();
     }
   }
-  return handoverBlock({
+  return resumeBlock({
     sessionId: input.sessionId,
+    ...(input.source === undefined ? {} : { source: input.source }),
     agentId: input.agent?.agentId ?? null,
     worktree: input.worktree,
     checkpoints,
