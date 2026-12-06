@@ -1,12 +1,13 @@
 import { resolve } from "node:path";
 
-import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import { createAnchorChecker, type PlanLedger } from "@lervo/repository-knowledge";
 
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
 import { scanGonePaths } from "./agent-memory-paths-gone.js";
 import { scanRevertedResults } from "./agent-memory-reverts.js";
 import { scanUnusedMemory } from "./agent-memory-unused.js";
+import { checkMemoryGrowth } from "./agent-memory-growth.js";
 import { readAgentMemory } from "./agent-memory-store.js";
 import { createAnchorProbes } from "./anchor-probes.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
@@ -36,6 +37,8 @@ export async function checkAgentMemoryAnchors(input: {
   root: string;
   store: KnowledgeStoreStorage;
   readPlanLedger: () => PlanLedger;
+  /** The project's records, where a growing agent's work record is opened. */
+  storage?: ProjectStorage;
   now: Date;
 }): Promise<void> {
   if (!(await anchorsDue(input.root, input.now))) return;
@@ -48,6 +51,15 @@ export async function checkAgentMemoryAnchors(input: {
   await scanUnusedMemory({ store: input.store, root: input.root, now: input.now }).catch(
     () => undefined,
   );
+  // ADR-0726 decision 4 as amended: memory that grew four weeks in a row opens a work record for
+  // its agent. It runs after the ways out above, which it reads; a failure retries next step.
+  if (input.storage !== undefined)
+    await checkMemoryGrowth({
+      root: input.root,
+      store: input.store,
+      storage: input.storage,
+      now: input.now,
+    }).catch(() => undefined);
   const anchors = residentAnchors((await readAgentMemory(input.store, null)).entries);
   if (anchors.length === 0) return;
   const checkAnchors = createAnchorChecker({

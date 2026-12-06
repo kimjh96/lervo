@@ -124,6 +124,8 @@ Each correction that becomes memory is named in the after-the-fact notice as `ow
 
 it the entry rests on.
 
+- **Growth opens work (ADR-0726 decision 4, amended).** In the same step, each agent's live entries and their bytes are kept per week, Monday to Monday, in `growth.json`. An agent whose bytes grew in four back-to-back weeks gets one work record, opened by Lervo with the owner as requester and the agent as worker, in the conversation where its work last changed. Its title names the agent, its live entries and bytes, and its three largest subjects; its finished-when names why the largest neither merged (other live subjects sharing its directories), was superseded (no later entry names it), nor retired (its paths still on the base branch, and how many sessions its text reached without use). The after-the-fact notice `agent_memory_growing` carries the same for all three. No other record opens for that agent while it is open. An agent with no conversation, or a repository before work records, gets only the notice, and is checked again.
+
 ## Learning as a team
 
 Every 6 hours, the knowledge resident looks for lessons that hold beyond one agent (ADR-0693 decision 8).

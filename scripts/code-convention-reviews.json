@@ -158,7 +158,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:891d2871a1ccb62a2de42564c847d37c673eadbf3b496389fec93f6cbd7520be",
+      "contentHash": "sha256:b1e2be1e9b10ba90dfab22882bb58ad3b657285666696bd8880780bca32dbc39",
       "responsibility": "Repository knowledge public surface",
       "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else.",
       "disposition": "cohesive"

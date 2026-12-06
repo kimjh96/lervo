@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_786a4fb1e09dc245d2807fd0"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Agent memory that grew four weeks in a row now opens a work record for its agent, naming its largest subjects and why none merged, was superseded, or retired, instead of only an alarm."
