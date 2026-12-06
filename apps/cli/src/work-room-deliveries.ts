@@ -2,9 +2,11 @@
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
   type BackedName,
+  landingCommits,
   nextWaitEnd,
   partyKey,
   pendingWorkCalls,
+  resultsLanded,
   sameParty,
   shownResults,
   type WorkCall,
@@ -63,6 +65,11 @@ export interface WorkRoomPorts {
     approved?: readonly (string | null)[],
   ): Promise<LandedReading>;
   /**
+   * Which commits the default branch holds (ADR-0737); absent where nothing reads Git, so no result
+   * has the landing wait and none closes by landing.
+   */
+  onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
    * The last message of the session's agent, from its transcript: of the turn that ran at `since`,
    * or of its last turn when `since` is null.
    */
@@ -114,6 +121,41 @@ export async function landedOf(
   const ledger = await ports.ledger(root);
   const commits = resultCommits(itemIds.flatMap((itemId) => ledger.records.get(itemId) ?? []));
   return (await ports.landed(root, commits, approvedCommitsOf(ledger, itemIds))).landed;
+}
+
+/**
+ * ADR-0737, section 4: at each look, a result the owner holds whose approved commit Git says the
+ * default branch holds closes, and an agent that waited for such a landing is called once.
+ */
+async function closeLanded(
+  ports: Pick<WorkRoomPorts, "ledger" | "landed" | "move" | "onMain">,
+  root: string,
+  ledger: WorkLedger,
+): Promise<WorkLedger> {
+  const commits = landingCommits(ledger);
+  if (ports.onMain === undefined || commits.length === 0) return ledger;
+  const onMain = await ports.onMain(root, commits);
+  if (onMain.size === 0) return ledger;
+  const landed = (await ports.landed(root, [...onMain])).landed;
+  const moved = await ports
+    .move(root, (latest) => resultsLanded(latest, onMain, landed))
+    .catch(() => null);
+  return moved?.ok === true && moved.events.length > 0 ? ports.ledger(root) : ledger;
+}
+
+/** The commits of these records' results that the default branch holds, or null without Git. */
+export async function onMainOf(
+  ports: Pick<WorkRoomPorts, "ledger" | "onMain">,
+  root: string,
+  itemIds: readonly string[],
+): Promise<ReadonlySet<string> | null> {
+  if (ports.onMain === undefined) return null;
+  const ledger = await ports.ledger(root);
+  const commits = itemIds.flatMap((itemId) => {
+    const commit = ledger.records.get(itemId)?.result?.commit;
+    return commit == null ? [] : [commit];
+  });
+  return ports.onMain(root, commits);
 }
 
 /** Each repository's records. One that cannot be read is reported and stops no other. */
@@ -196,12 +238,13 @@ export class WorkDeliveries {
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
     for await (const [root, read] of readable(this.ports, held)) {
-      const ledger = await endHandedRunWaits(
+      let ledger = await endHandedRunWaits(
         this.ports,
         root,
         await endWaitsRunOut(this.ports, root, read),
       );
       await stopUnwaitedRunners(this.ports, root, ledger);
+      ledger = await closeLanded(this.ports, root, ledger);
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);

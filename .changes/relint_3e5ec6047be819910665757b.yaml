@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3e5ec6047be819910665757b"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Work records are judged by what they wait for: a result waiting on a review its holder must open no longer wakes the holder after every owner message, and such waits no longer climb by rule 2; the owner list shows one left for a day."

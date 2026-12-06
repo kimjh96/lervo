@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { recordWait } from "../src/work-record-wait-of.js";
 import { waitForRecord } from "../src/work-record-waits.js";
+import { landingCommits, resultsLanded } from "../src/work-record-landed.js";
+import { sameParty } from "../src/work-record.js";
 import { haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /**
@@ -104,5 +106,63 @@ describe("the wait of a record (ADR-0737)", () => {
     expect(room.done(yuna, release).ok).toBe(true);
     expect(recordWait(room.ledger, room.record(merge))).toBeNull();
     expect(room.pending().map(({ itemId }) => itemId)).toContain(merge);
+  });
+
+  /** A result rule 2 sent up to the owner, as eight were on 2026-12-06. */
+  function ownerHeld(commit: string | null) {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    for (let round = 0; round < 8; round += 1) {
+      const holder = room.record(work).with;
+      if (holder.kind !== "agent") break;
+      const move = sameParty(holder, juno)
+        ? room.done(juno, work, commit)
+        : room.send(holder, work);
+      expect(move.ok).toBe(true);
+    }
+    expect(room.record(work)).toMatchObject({ with: { kind: "owner" }, state: "open" });
+    return { room, work };
+  }
+
+  it("closes a result the owner holds once its approved commit is on the default branch", () => {
+    const commit = "e".repeat(40);
+    const { room, work } = ownerHeld(commit);
+    expect(landingCommits(room.ledger)).toEqual([commit]);
+    expect(resultsLanded(room.ledger, new Set()).events).toEqual([]);
+    room.apply(resultsLanded(room.ledger, new Set([commit])));
+    expect(room.record(work)).toMatchObject({ state: "done" });
+    expect(room.ledger.causes.get(work)).toBe("landed");
+  });
+
+  it("closes no result without a commit, and none the owner stopped", () => {
+    const { room, work } = ownerHeld(null);
+    expect(resultsLanded(room.ledger, new Set(["f".repeat(40)])).events).toEqual([]);
+    expect(room.record(work)).toMatchObject({ state: "open" });
+    const stopped = new Room();
+    const root = stopped.owner(yuna);
+    const lead = stopped.given(yuna, haru, root);
+    const held = stopped.given(haru, juno, lead);
+    const commit = "1".repeat(40);
+    expect(stopped.done(juno, held, commit).ok).toBe(true);
+    stopped.stop(haru);
+    expect(resultsLanded(stopped.ledger, new Set([commit])).events).toEqual([]);
+  });
+
+  it("calls an agent that holds a landed result once, and closes nothing it holds", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const commit = "2".repeat(40);
+    expect(room.done(juno, work, commit).ok).toBe(true);
+    // Yuna's turn is shown it before the merge: it waits for its landing, and she leaves it.
+    room.end(yuna, root, { onMain: new Set(), ending: { kind: "failed" } });
+    expect(room.ledger.shown.get(work)).toMatchObject({ wait: "landing" });
+    const called = resultsLanded(room.ledger, new Set([commit]));
+    room.apply(called);
+    expect(room.record(work)).toMatchObject({ state: "open", with: yuna });
+    expect(room.ledger.causes.get(work)).toBe("ready");
+    // Once: the change is new, so a second look finds nothing it was shown waiting.
+    expect(resultsLanded(room.ledger, new Set([commit])).events).toEqual([]);
   });
 });

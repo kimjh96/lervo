@@ -20,11 +20,12 @@ import {
   type WorkMove,
   type WorkTurnEnd,
   type WorkTurnEnding,
+  type OnMain,
   waitForBackground,
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
-import { landedOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { landedOf, onMainOf, type WorkRoomPorts } from "./work-room-deliveries.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export interface TurnEndInput {
@@ -35,6 +36,8 @@ export interface TurnEndInput {
   readonly changedFiles: boolean;
   /** What the merge commits of the results the turn was shown landed. */
   readonly landed: WorkLanded;
+  /** Which of their commits the default branch holds; null where nothing reads Git (ADR-0737). */
+  readonly onMain: OnMain;
   /** The turn's last words; only the agents they name are kept, never the words. */
   readonly text: string | null;
   readonly team: readonly Pick<TeamAgent, "agentId" | "displayName">[];
@@ -91,6 +94,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
           ending,
           changedFiles: input.changedFiles,
           landed: input.landed,
+          onMain: input.onMain,
           heldSince: judgedSince,
         })
       : ending.kind === "stopped"
@@ -108,7 +112,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
 
 type TurnEndPorts = Pick<
   WorkRoomPorts,
-  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "sessionDigest"
+  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "onMain" | "sessionDigest"
 >;
 
 /** Where a turn ended: its session, its agent, the team its words may name, and what it was for. */
@@ -184,6 +188,7 @@ export async function saveTurnEnd(
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
   const landed = await landedOf(ports, root, shown);
+  const onMain = await onMainOf(ports, root, shown);
   const saved = await ports.move(root, (ledger) =>
     turnEndMove(ledger, {
       agent,
@@ -191,6 +196,7 @@ export async function saveTurnEnd(
       ending: end,
       changedFiles,
       landed,
+      onMain,
       text,
       team,
       providerSessionDigest,

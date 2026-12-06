@@ -1,6 +1,6 @@
 # ADR-0737: Judge work records by what they wait for, not by turn ends
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (rule 2, calls, results), [work records](../../../specifications/knowledge/work-records.md)
 Related: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (handed waits), [approvals](../../../specifications/knowledge/work-records/approvals.md)
