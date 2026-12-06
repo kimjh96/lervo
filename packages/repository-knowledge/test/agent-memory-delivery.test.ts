@@ -128,6 +128,28 @@ describe("agent memory delivery (ADR-0693)", () => {
     ).toContain("(unchecked against owner rules: check_failed): Decision 5 for later work.");
   });
 
+  it("names a held entry at start, first and without its text, so its agent supersedes it", () => {
+    const held = stored(6, {
+      heldAgainstCanon: {
+        ruleIds: ["rule_1234567890abcdef"],
+        ruleSetDigest: `sha256:${"f".repeat(64)}`,
+        checkedAt: "2026-12-01T11:00:00.000Z",
+      },
+    });
+    const start = selectAgentMemoryAtStart({
+      entries: [stored(1), held],
+      states: none,
+      conversationId: null,
+      characterLimit: 2000,
+    });
+    expect(start.text.split("\n")[1]).toBe(
+      "- decision area/topic-6 (held: owner rule rule_12345678 decides differently; supersede it)",
+    );
+    expect(start.text).not.toContain("Decision 6 for later work.");
+    expect(start.loadedMemory[0]).toMatchObject({ itemId: held.itemId, form: "subject" });
+    expect(start.deliveredText).not.toHaveProperty(held.itemId);
+  });
+
   it("fills only its share of the start budget and names what it left out", () => {
     const entries = Array.from({ length: 30 }, (_, index) => stored(index + 1));
     const selection = selectAgentMemoryAtStart({

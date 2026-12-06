@@ -146,7 +146,7 @@ export function selectAgentMemoryAtStart(input: {
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
   const limit = Math.min(input.share ?? AGENT_MEMORY_START_SHARE, input.characterLimit);
-  return textSelection(ordered, input.states, limit, {}, START_HEADER);
+  return textSelection(ordered, input.states, limit, {}, { header: START_HEADER, nameHeld: true });
 }
 
 /** Whether `entry`'s scope selects it for `trigger`; an unscoped entry never rides on an action. */
@@ -169,8 +169,12 @@ function textSelection(
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
   characterLimit: number,
   delivered: Readonly<Record<string, string>>,
-  header: string = TEXT_HEADER,
+  options: { readonly header: string; readonly nameHeld: boolean } = {
+    header: TEXT_HEADER,
+    nameHeld: false,
+  },
 ): AgentMemorySelection {
+  const header = options.header;
   if (chosen.length === 0) return EMPTY;
   const blocks: string[] = [];
   const loaded: AgentMemoryLoad[] = [];
@@ -178,14 +182,17 @@ function textSelection(
   const deliveredText: Record<string, string> = {};
   let used = header.length + 1 + AGENT_MEMORY_ACK_LINE.length;
   for (const stored of chosen) {
-    // Canon wins over memory: a held entry's text reaches no one.
-    if (heldAgainstCanon(stored.entry)) {
+    // Canon wins over memory: a held entry's text reaches no one. At session start its agent is
+    // still told its subject, held, so it supersedes it (ADR-0693, "Against canon").
+    const held = heldAgainstCanon(stored.entry);
+    if (held && !options.nameHeld) {
       omitted.push({ itemId: stored.itemId, reason: "against_canon" });
       continue;
     }
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}: ${stored.entry.text} [${stored.itemId}]`;
+    const line = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}`;
+    const block = held ? line : `${line}: ${stored.entry.text} [${stored.itemId}]`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -194,10 +201,10 @@ function textSelection(
     blocks.push(block);
     loaded.push({
       itemId: stored.itemId,
-      form: "text",
+      form: held ? "subject" : "text",
       anchors: agentMemoryAnchorView(stored.entry, states),
     });
-    deliveredText[stored.itemId] = stored.contentHash;
+    if (!held) deliveredText[stored.itemId] = stored.contentHash;
   }
   return {
     text: blocks.length === 0 ? "" : [header, ...blocks, AGENT_MEMORY_ACK_LINE].join("\n"),
