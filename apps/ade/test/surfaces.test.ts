@@ -168,6 +168,21 @@ describe("the surface check", () => {
     ).toEqual([ring(".hairline"), ring(".layout"), ring(".bare"), ring(".both")]);
   });
 
+  it("keeps a function call whole however deeply it nests", () => {
+    const file = "src/ui/Card.module.css";
+    expect(
+      stylesheetViolations(
+        ".deep { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-border-default) calc(var(--x) * 100%), transparent); }\n" +
+          ".mention { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) calc(var(--x) * 100%), transparent); }\n" +
+          ".boxed { border: 1px solid color-mix(in srgb, var(--color-border-default) calc(var(--x) * 100%), transparent); }",
+        file,
+      ),
+    ).toEqual([
+      `${file}: .deep draws a ring; part it from the window by fill and light (ADE craft rules, 2)`,
+      `${file}: .boxed draws a box; part it from the window by fill and light (ADE craft rules, 2)`,
+    ]);
+  });
+
   it("keeps a radio option's ring, a glyph it names with its reason", () => {
     const ring =
       ".mark { box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary); }";
