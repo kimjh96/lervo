@@ -85,13 +85,16 @@ const measure = (frame, probe) => {
 /**
  * Rule 4: a size or a position never moves more than half its whole change within one frame, and
  * nothing moves in a frame where an element joins or leaves the place, since a space that moves
- * starts from where it stood and ends where its element leaves. A scene's mount is not a move.
+ * starts from where it stood and ends where its element leaves. The whole change is the range the
+ * probe covers, so a space that closes and opens again counts how far it went. A scene's mount is
+ * not a move.
  */
 function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
   const frames = scene.mount === undefined ? all : all.filter((frame) => frame.t > scene.mount);
   for (const probe of scene.probes ?? []) {
-    const whole = Math.abs(measure(frames.at(-1), probe) - measure(frames[0], probe));
+    const values = frames.map((frame) => measure(frame, probe));
+    const whole = Math.max(...values) - Math.min(...values);
     for (let index = 1; index < frames.length; index += 1) {
       const frame = frames[index];
       const step = Math.abs(measure(frame, probe) - measure(frames[index - 1], probe));

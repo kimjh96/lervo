@@ -123,6 +123,20 @@ export const SCENES = [
     rules: [4],
   },
   {
+    // Audit 7: the row's last agent stops and starts again while the marks' space closes; the
+    // space and the gap beside it open again from where they are.
+    name: "sidebar-marks",
+    label: "sidebar-marks-return",
+    start: 1,
+    events: [
+      [0, 0],
+      [96, 1],
+    ],
+    until: 600,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
     // Audit 8: the card's top padding jumps when its first attachment arrives.
     name: "first-attachment",
     events: [[0, 1]],

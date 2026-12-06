@@ -1,12 +1,13 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 
 import { motion } from "../design/generated/motion";
-import { marginsOf, moveSpace, sizeOf, type SpaceAxis, spaceStep } from "./space";
+import { closedMargins, marginsOf, moveSpace, sizeOf, type SpaceAxis, spaceStep } from "./space";
 
 /**
  * Moves a Presence place's space with its layers (ADE motion, "Space"): it opens when content
  * arrives in an empty place, closes when the last content leaves, and resizes from the old content
- * to the new, each with the content's fade. A place that mounts with its content opens at once.
+ * to the new, each with the content's fade, and the gap its parent puts beside it comes and goes
+ * with it (ADE motion, rule 4). A place that mounts with its content opens at once.
  * `structure` names the layers, `key+` for the shown one and `key-` for each leaving one. Returns
  * the callback ref for the place's element, which is a `div` or a `span`.
  */
@@ -21,7 +22,8 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
     if (before === null || place === null) return;
     const step = spaceStep(before, structure);
     if (step === "none") return;
-    const running = animation.current?.playState === "running";
+    const state = animation.current?.playState;
+    const running = state === "running";
     if (step === "settle") {
       // The old content is gone, so the place's natural size is the new content's.
       if (!running) animation.current?.cancel();
@@ -37,23 +39,31 @@ export function usePlaceSpace(structure: string, axis: SpaceAxis) {
       layer.hasAttribute("data-leaving") && !layer.hasAttribute("data-returning");
     const shown = layers.find((layer) => !leaving(layer));
     const old = layers.filter(leaving);
-    const from = running
+    // A move that runs, or holds its end, moves on from the size and margins on screen.
+    const moving = running || state === "finished";
+    const from = moving
       ? sizeOf(place, axis)
       : step === "open"
         ? 0
         : Math.max(0, ...old.map((layer) => sizeOf(layer, axis)));
-    const margins = marginsOf(place, axis);
+    const current = marginsOf(place, axis);
     animation.current?.cancel();
+    const margins = marginsOf(place, axis);
+    // A closed place gives back the gap its parent puts beside it too (rule 4).
+    const closed = closedMargins(place, axis);
     animation.current = moveSpace(place, {
       axis,
       from,
       to: shown === undefined ? 0 : sizeOf(shown, axis),
-      // Opening and closing move the place's own margins too, so they never jump.
+      // Opening and closing move the place's own margins too, so they never jump, as does a
+      // place that opens again while it closes.
       ...(step === "open"
-        ? { margins: { from: [0, 0] as const, to: margins } }
+        ? { margins: { from: moving ? current : closed, to: margins } }
         : shown === undefined
-          ? { margins: { from: margins, to: [0, 0] as const } }
-          : {}),
+          ? { margins: { from: current, to: closed } }
+          : moving
+            ? { margins: { from: current, to: margins } }
+            : {}),
       duration: step === "open" ? motion.enterMs : motion.leaveMs,
       // While old content still lays out, the place would take the larger size, so it holds the
       // new size until the old content is gone; a closing place holds until it unmounts.

@@ -72,6 +72,12 @@ describe("the motion rules", () => {
     expect(broken({ rules: [4], probes: ["place.w"] }, gap)).toEqual([4]);
     const jump = frames(400, (t) => ({ boxes: { place: box(t < 96 ? 0 : 26) } }));
     expect(broken({ rules: [4], probes: ["place.w"] }, jump)).toEqual([4]);
+    // A space that closes and opens again ends where it started; how far it went is its change.
+    const closing = (t: number) => (t < 96 ? t / 96 : Math.max(0, 1 - (t - 96) / 192));
+    const back = frames(400, (t) => ({ boxes: { place: box(26 - 12 * closing(t)) } }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, back)).toEqual([]);
+    const snaps = frames(400, (t) => ({ boxes: { place: box(t >= 96 && t < 128 ? 14 : 26) } }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, snaps)).toEqual([4]);
   });
 
   it("rule 5 lets nothing move after the first paint until the next change", () => {
