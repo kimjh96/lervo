@@ -7,7 +7,6 @@ interface Frame {
   values?: Record<string, number>;
   separators?: { at: number; before: number; after: number }[];
   boxes?: Record<string, [number, number, number, number]>;
-  moved?: number;
   changes?: number;
 }
 
@@ -15,7 +14,7 @@ interface Frame {
 const frames = (until: number, at: (t: number) => Omit<Frame, "t">) =>
   Array.from({ length: until / 16 + 1 }, (_, index) => {
     const t = index * 16;
-    return { values: {}, separators: [], boxes: {}, moved: 0, changes: 0, ...at(t), t };
+    return { values: {}, separators: [], boxes: {}, changes: 0, ...at(t), t };
   });
 
 const ramp = (t: number, start: number, length = 200) =>
@@ -74,18 +73,24 @@ describe("the motion rules", () => {
     expect(broken({ rules: [4], probes: ["place.w"] }, jump)).toEqual([4]);
   });
 
-  it("rule 5 lets nothing move after the first frame unless a move runs", () => {
+  it("rule 5 lets nothing move after the first paint, not even by an animation", () => {
     const box = (height: number): [number, number, number, number] => [0, 0, 100, height];
-    const once = frames(400, () => ({ boxes: { place: box(40) } }));
-    expect(broken({ rules: [5], mount: 0, probes: ["place.h"] }, once)).toEqual([]);
-    const animated = frames(400, (t) => ({
-      boxes: { place: box(40 + 80 * ramp(t, 96)) },
-      // A move ran in each frame whose value changed.
-      moved: ramp(t, 96) > ramp(t - 16, 96) ? 1 : 0,
+    const scene = { rules: [5], mount: 32, probes: ["place.h"] };
+    // Nothing shows before the mount; then it paints once and stays.
+    const once = frames(400, (t) => ({ boxes: t < 32 ? {} : { place: box(40) } }));
+    expect(broken(scene, once)).toEqual([]);
+    const corrected = frames(400, (t) => ({
+      boxes: t < 32 ? {} : { place: box(40 + 80 * ramp(t, 48)) },
     }));
-    expect(broken({ rules: [5], mount: 0, probes: ["place.h"] }, animated)).toEqual([]);
-    const late = frames(400, (t) => ({ boxes: { place: box(t < 96 ? 40 : 120) } }));
-    expect(broken({ rules: [5], mount: 0, probes: ["place.h"] }, late)).toEqual([5]);
+    expect(broken(scene, corrected)).toEqual([5]);
+    const late = frames(400, (t) => ({ boxes: t < 32 ? {} : { place: box(t < 96 ? 40 : 120) } }));
+    expect(broken(scene, late)).toEqual([5]);
+    expect(
+      broken(
+        scene,
+        frames(400, () => ({})),
+      ),
+    ).toEqual([5]);
   });
 
   it("rule 6 lets a separator show no more than a name on each side", () => {

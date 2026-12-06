@@ -143,7 +143,8 @@ export const SCENES = [
     rules: [5],
   },
   {
-    // Audit 22: an unsure message's caret arrives a frame after the message.
+    // Audit 22: an unsure message learns that it overflows only when its resize observer reports,
+    // after the first paint; then the line turns into the caret's button and its words move.
     name: "unsure-first-paint",
     events: [[0, 1]],
     mount: 0,
@@ -152,12 +153,14 @@ export const SCENES = [
     rules: [5],
   },
   {
-    // Audit 6: the working line paints before it is measured.
+    // Audit 6: the working line paints its widest stage, then crossfades to the stage that fits.
+    // "Read is running" shows only in the stage that names each agent, "2" only in the grouped one.
     name: "working-line-first-paint",
     events: [[0, 1]],
     mount: 0,
     until: 400,
+    reading: { values: ["Read is running", "2"] },
     probes: ["text.w", "text.h"],
-    rules: [5],
+    rules: [3, 5],
   },
 ];

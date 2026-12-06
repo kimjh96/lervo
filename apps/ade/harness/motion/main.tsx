@@ -263,8 +263,8 @@ function show(name: string, state: number): void {
   show,
   /** Moves the animations to `now`, then reads the frame and the elements that joined or left. */
   frame(now: number, reading: Reading) {
-    const moved = tick(now);
+    tick(now);
     if (place === null) throw new Error("nothing is shown");
-    return { ...read(place, reading), moved, changes: changes() };
+    return { ...read(place, reading), changes: changes() };
   },
 };

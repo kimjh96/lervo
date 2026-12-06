@@ -1,7 +1,6 @@
 // The six motion rules as checks on frames (ADE motion, "The six motion rules"). A frame is what
 // the motion harness read at one virtual time: how visible each named text is, each separator with
-// the names beside it, each probe's box, how many moves of layout advanced since the frame before,
-// and how many elements joined or left the place. Each rule returns null when the frames keep it,
+// the names beside it, each probe's box, and how many elements joined or left the place. Each rule returns null when the frames keep it,
 // or one sentence that names the frame that breaks it.
 
 /** How long content a person has seen stays, `motion.duration.dwell` (ADE motion, rule 2). */
@@ -99,19 +98,22 @@ function sizesMove(frames, scene) {
   return null;
 }
 
-/** Rule 5: after the first frame paints, nothing moves unless a move of layout runs. */
+/**
+ * Rule 5: the first paint is final. From the first frame that shows the mounted content, nothing
+ * moves, by a jump or by an animation that corrects it.
+ */
 function paintsOnce(frames, scene) {
-  const painted = frames.findIndex((frame) => frame.t >= scene.mount + 16);
-  if (painted < 0) return null;
-  for (let index = painted + 1; index < frames.length; index += 1) {
-    const frame = frames[index];
-    if (frame.moved > 0) continue;
-    for (const probe of scene.probes ?? []) {
-      const step = measure(frame, probe) - measure(frames[index - 1], probe);
+  const probes = scene.probes ?? [];
+  const painted = frames.findIndex(
+    (frame) => frame.t >= scene.mount && probes.some((probe) => measure(frame, probe) > 0),
+  );
+  if (painted < 0) return `nothing paints after the mount at ${scene.mount} ms`;
+  for (let index = painted + 1; index < frames.length; index += 1)
+    for (const probe of probes) {
+      const step = measure(frames[index], probe) - measure(frames[index - 1], probe);
       if (Math.abs(step) > 0.5)
-        return `${probe} moves ${fixed(step)} px at ${frame.t} ms without motion, after the first frame painted at ${frames[painted].t} ms`;
+        return `${probe} moves ${fixed(step)} px at ${frames[index].t} ms, after the first paint at ${frames[painted].t} ms`;
     }
-  }
   return null;
 }
 

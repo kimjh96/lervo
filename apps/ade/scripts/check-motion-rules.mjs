@@ -80,7 +80,12 @@ async function play(page, scene) {
   const events = [...scene.events];
   const until = Math.max(scene.until, scene.seen === undefined ? 0 : 400 + DWELL_MS);
   for (let t = -FRAME_MS; t <= until; t += FRAME_MS) {
-    while (events.length > 0 && events[0][0] <= t) await show(events.shift()[1]);
+    while (events.length > 0 && events[0][0] <= t) {
+      const [at, state] = events.shift();
+      await show(state);
+      // What the mount paints first: rendered and laid out, before any later task or update.
+      if (at === scene.mount) frames.push({ t, first: true, ...(await frame(SETTLE_MS + t)) });
+    }
     await settle(page);
     frames.push({ t, ...(await frame(SETTLE_MS + t)) });
     await page.clock.runFor(FRAME_MS);

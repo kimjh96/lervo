@@ -21,24 +21,11 @@ interface Track {
 
 const tracks = new WeakMap<Animation, Track>();
 
-/** Properties whose animation moves layout or position, as opposed to fading. */
-const MOVING = /^(width|height|margin|padding|transform|translate|scale|inset|top|left)/u;
-
-const movesLayout = (animation: Animation): boolean => {
-  const effect = animation.effect;
-  if (!(effect instanceof KeyframeEffect)) return false;
-  return effect
-    .getKeyframes()
-    .some((frame) => Object.keys(frame).some((property) => MOVING.test(property)));
-};
-
 /**
  * Moves every animation on the page to virtual time `now`, in milliseconds. One that started since
- * the last tick starts now; one a component reversed turns where the last tick left it. Returns
- * how many animations that move layout advanced since the last tick.
+ * the last tick starts now; one a component reversed turns where the last tick left it.
  */
-export function tick(now: number): number {
-  let moved = 0;
+export function tick(now: number): void {
   for (const animation of document.getAnimations()) {
     const sign = animation.playbackRate < 0 ? -1 : 1;
     let track = tracks.get(animation);
@@ -52,7 +39,6 @@ export function tick(now: number): number {
     const end = animation.effect?.getComputedTiming().endTime;
     const length = typeof end === "number" ? end : Number.POSITIVE_INFINITY;
     const time = Math.min(length, Math.max(0, track.from + sign * (now - track.anchor)));
-    if (time !== track.last && movesLayout(animation)) moved += 1;
     track.last = time;
     track.seen = now;
     const done = sign > 0 ? time >= length : time <= 0;
@@ -70,5 +56,4 @@ export function tick(now: number): number {
       // An animation that cannot finish, such as one that loops, keeps its time.
     }
   }
-  return moved;
 }
