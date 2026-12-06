@@ -59,6 +59,8 @@ describe("the elevation check", () => {
           `.menu:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }\n` +
           `.menu:has(:focus) { box-shadow: inset 0 0 0 1px var(--color-accent); }\n` +
           `.menu:focus { border: 1px solid var(--color-accent); }\n` +
+          `.menu:where(:focus, :not(.x)) { outline: 1px solid var(--color-border-subtle); }\n` +
+          `.menu[data-keyboard-focus] { outline: 2px solid var(--color-accent); }\n` +
           `.menu { outline: none; }\n` +
           `.menu .row { border-bottom: 1px solid var(--color-border-subtle); }\n` +
           `[data-glass][data-shared] { box-shadow: 0 0 0 1px var(--color-border-subtle); }`,
@@ -72,6 +74,8 @@ describe("the elevation check", () => {
       "src/ui/Menu.module.css: .menu[data-open] floats with a drawn edge",
       "src/ui/Menu.module.css: .menu:has(:focus) floats with a drawn edge",
       "src/ui/Menu.module.css: .menu:focus floats with a drawn edge",
+      "src/ui/Menu.module.css: .menu:where(:focus, :not(.x)) floats with a drawn edge",
+      "src/ui/Menu.module.css: .menu[data-keyboard-focus] floats with a drawn edge",
       "src/ui/Menu.module.css: [data-glass][data-shared] floats with a drawn edge",
     ]);
     const card = "background: var(--color-surface-floating-card);";
