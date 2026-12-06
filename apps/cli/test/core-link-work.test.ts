@@ -92,7 +92,10 @@ async function serve(
     message: async (id: string) => (id.startsWith("msg_a") ? "The whole." : null),
     watch: () => {
       // What cannot be saved while no session says anything.
-      setTimeout(() => tell("s2", "work_stop_unsaved"), 0);
+      setTimeout(() => {
+        tell("s2", "work_stop_unsaved");
+        tell("s2", "work_next");
+      }, 0);
       return {
         reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
           Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
@@ -300,6 +303,14 @@ describe("the core link and work records (ADR-0700)", () => {
     // An app that does not say it reads them would drop the link on a message it does not know.
     const older = await serve([watch, idle]);
     expect(older.written.filter(({ kind }) => kind === "core.notices")).toEqual([]);
+    // `work_next` goes only to an app that says it reads it; another shows it as a warning.
+    const reads = await serve([{ ...watch, notices: true, nextSteps: true }, idle]);
+    expect(
+      reads.written
+        .filter(({ kind }) => kind === "core.notices")
+        .flatMap(({ notices }) => notices as { code: string }[])
+        .map(({ code }) => code),
+    ).toEqual(["work_stop_unsaved", "work_next"]);
   });
 
   it("gives the owner's words although they cannot be kept for a rule, and says so", async () => {

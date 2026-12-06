@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae0c2108ed3d789ab6b5219e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The reply card and the question card are lighter glass, and the New work card is lighter in light mode with its first line 12 px from its top."

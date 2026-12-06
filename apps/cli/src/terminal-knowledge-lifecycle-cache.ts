@@ -143,10 +143,17 @@ export async function readTerminalKnowledgeLifecycleCache(input: {
   return (await readTerminalKnowledgeLifecycleCacheEntry(input))?.issues ?? null;
 }
 
+/**
+ * The entry for this revision and knowledge projection. The fresh inspection passes the
+ * supplemental sources it read and gets an entry only for exactly those. A cached reader, such as
+ * the health projection, passes `as_recorded`: those sources include the execution events, which
+ * change with every hook and cost a full traversal to read, so it takes the entry the last fresh
+ * inspection wrote for this revision, whatever sources that one read (pli_cbab9134).
+ */
 export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
   root: string;
   repositoryRevision: string;
-  supplementalSources: RepositorySupplementalSource[];
+  supplementalSources: RepositorySupplementalSource[] | "as_recorded";
 }): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
   try {
     const target = resolve(input.root, CACHE_PATH);
@@ -154,12 +161,19 @@ export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
     if (!stats.isFile() || stats.isSymbolicLink() || stats.size > MAXIMUM_CACHE_BYTES) return null;
     const cache = validateCache(JSON.parse(await readFile(target, "utf8")));
     if (cache === null) return null;
-    const expected = await cacheCoordinates(input);
+    const expected = await cacheCoordinates({
+      ...input,
+      supplementalSources:
+        input.supplementalSources === "as_recorded" ? [] : input.supplementalSources,
+    });
     if (expected === null) return null;
+    const sourcesMatch =
+      input.supplementalSources === "as_recorded" ||
+      cache.supplementalSourcesDigest === expected.supplementalSourcesDigest;
     if (
       cache.cliVersion !== expected.cliVersion ||
       cache.repositoryRevision !== expected.repositoryRevision ||
-      cache.supplementalSourcesDigest !== expected.supplementalSourcesDigest ||
+      !sourcesMatch ||
       cache.knowledgeProjectionDigest !== expected.knowledgeProjectionDigest
     ) {
       return null;

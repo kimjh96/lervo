@@ -51,6 +51,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.surface.sidebar`        | `rgba(255,255,255,0.03)`  | `rgba(255,255,255,0.35)` | The workspace list over the window surface                                         |
 | `color.surface.input`          | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.80)` | Instruction and reply inputs                                                       |
 | `color.surface.floating`       | `rgba(30,32,40,0.62)`     | `rgba(255,255,255,0.62)` | Menus, popovers, dialogs, and controls over the conversation                       |
+| `color.surface.startCard`      | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.56)` | The start screen's instruction card on the window, with no edge                    |
 | `color.surface.floatingCard`   | `rgba(46,49,60,0.54)`     | `rgba(255,255,255,0.56)` | The floating input card and the question card docked above it, with no edge        |
 | `color.surface.selected`       | `rgba(255,255,255,0.08)`  | `rgba(255,255,255,0.85)` | The selected workspace                                                             |
 | `color.surface.hover`          | `rgba(255,255,255,0.048)` | `rgba(255,255,255,0.51)` | A row under the pointer on the window or the sidebar                               |
@@ -76,7 +77,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.diff.added`             | `#8FD3B6`                 | `#1A7F5A`                | Added lines                                                                        |
 | `color.diff.removed`           | `#F29A8E`                 | `#B42318`                | Removed lines                                                                      |
 
-The floating card's fill was 0.80 in dark mode and 0.86 in light mode from 2026-12-05. The owner found it dense, a white slab over the window, and chose 0.54 and 0.56, under which the 30 px blur leaves the conversation behind as a soft texture and typed text reads clearly (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 1). The first values were judged in a capture browser that draws no backdrop blur. Until Eren's change for the confirmed mockup ade-owner-feedback-0606, the token still holds 0.80 and 0.86.
+The floating card's fill was 0.80 in dark mode and 0.86 in light mode from 2026-12-05. The owner found it dense, a white slab over the window, and chose 0.54 and 0.56, under which the 30 px blur leaves the conversation behind as a soft texture and typed text reads clearly (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 1). The first values were judged in a capture browser that draws no backdrop blur.
 
 Finished work has no status color. Every status, whether a dot, a ring, or a working title, has a text equivalent for assistive technology.
 
@@ -129,6 +130,7 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                                                                 |
 | `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                                                              |
 | `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                                                            |
+| `size.target.marker`                          | 20 px           | A quiet round target inside a line of text, such as a speaker line's origin marker; its hit area widens to `size.target.min`              |
 | `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale                                             |
 | `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                                                               |
 | `opacity.disabled`                            | 0.45            | A control that cannot act now                                                                                                             |
