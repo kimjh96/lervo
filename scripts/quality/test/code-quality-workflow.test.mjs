@@ -7,6 +7,8 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
+import { REQUIRED_CHECK, VERIFY_JOB } from "../lib/ci-base-change-check.mjs";
+
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
@@ -192,10 +194,29 @@ it("verifies a pull request again when its base changes, and only then", async (
   );
   const workflow = parse(await readFile(workflowPath, "utf8"));
   assert.deepEqual(caller.on, { pull_request: { types: ["edited"] } });
-  assert.deepEqual(Object.keys(caller.jobs), ["verify"]);
-  const { verify } = caller.jobs;
+  assert.deepEqual(Object.keys(caller.jobs), ["hold", "verify", "settle"]);
+  const { hold, verify, settle } = caller.jobs;
   assert.equal(verify.uses, "./.github/workflows/code-quality.yml");
   assert.equal(verify.if, "github.event.changes.base != null");
+  // GitHub names the called aggregate `Verify on the new base / CI verification (lervo-ci-v1)`,
+  // which `main` does not require, so the caller opens and completes the required check itself
+  // (pli_574b7c27). Settling follows every outcome, so the held check never stays in progress.
+  assert.equal(hold.if, "github.event.changes.base != null");
+  assert.equal(verify.name, VERIFY_JOB);
+  assert.equal(workflow.jobs.verification.name, REQUIRED_CHECK);
+  assert.deepEqual(settle.needs, ["hold", "verify"]);
+  assert.equal(settle.if, "${{ always() && github.event.changes.base != null }}");
+  for (const [job, command] of [
+    [hold, "hold"],
+    [settle, "settle"],
+  ]) {
+    assert.equal(job.permissions.checks, "write");
+    const step = job.steps.at(-1);
+    assert.equal(step.run, `node scripts/quality/ci-base-change-check.mjs ${command}`);
+    assert.equal(step.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+  }
+  assert.equal(settle.permissions.actions, "read");
+  assert.equal(settle.steps.at(-1).env.CHECK_RUN, "${{ needs.hold.outputs.check-run }}");
   assert.ok("workflow_call" in workflow.on);
   // A push after the base change supersedes it, as it supersedes any pull request run; any other
   // edit must not join that group, or it would cancel the running Code quality and skip itself.

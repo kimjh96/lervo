@@ -25,9 +25,72 @@ concurrency:
   group: ${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}
   cancel-in-progress: true
 
+# GitHub names a called job after its caller, so the verdict below reaches `main`'s required check,
+# `CI verification (lervo-ci-v1)` from GitHub Actions, only through the check run `hold` opens and
+# `settle` completes on the head commit (pli_574b7c27). A commit status of that name would not do:
+# GitHub then requires both it and the old base's check run, cancelled or failed as it may be.
 jobs:
-  verify:
-    name: Verify on the new base
+  hold:
+    name: Hold the required check for the new base
     # Only a base change; a title or body edit leaves every check as it was.
     if: github.event.changes.base != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    outputs:
+      check-run: ${{ steps.hold.outputs.check-run }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Open the required check as in progress
+        id: hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/quality/ci-base-change-check.mjs hold
+
+  verify:
+    name: Verify on the new base
+    if: github.event.changes.base != null
     uses: ./.github/workflows/code-quality.yml
+
+  settle:
+    name: Report the new base's verdict as the required check
+    needs: [hold, verify]
+    # Also after a failure or cancellation, so the held check never stays in progress or passes.
+    if: ${{ always() && github.event.changes.base != null }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Complete the required check with the verification verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHECK_RUN: ${{ needs.hold.outputs.check-run }}
+        run: node scripts/quality/ci-base-change-check.mjs settle
