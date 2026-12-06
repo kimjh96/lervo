@@ -25,7 +25,9 @@ Only the language rule has enough violations to measure, so the rates below are 
 
 The cause, from these transcripts: a hold puts right the line it quotes but does not change the rate of the lines after it, and nothing acts on a second or third breach of the same rule by the same agent. No line is checked before its turn ends. Compaction does not explain it.
 
-No hook runs between the model writing a line and the owner seeing it. The hosted hook events are `SessionStart`, `PreCompact`, `UserPromptSubmit`, `Stop`, and `PreToolUse` (`packages/adapter-contract/src/hosted-session-hooks.ts`). The earliest point that can act on a line is the session's next tool call.
+In a terminal, no hook runs between the model writing a line and the owner seeing it. The hosted hook events are `SessionStart`, `PreCompact`, `UserPromptSubmit`, `Stop`, and `PreToolUse` (`packages/adapter-contract/src/hosted-session-hooks.ts`). There, the earliest point that can act on a line is the session's next tool call.
+
+The ADE is different. A native ADE session's stream decoder runs in the resident process (`apps/ade/core-link/src/decoder.rs`, served by `apps/cli/src/core-link-server.ts`). The ADE draws only the decoded events, an agent message as `DecodedEvent::Delta` to `Decoded::Conversation` (`apps/ade/core-link/src/events.rs`). So the core sees every line before the ADE draws it. Every room agent's transcript for the window records the `sdk-cli` entrypoint of these native sessions, so all 12 confirmed lines passed through that decoder.
 
 ### A long turn is judged late, and partly never
 
@@ -65,6 +67,16 @@ The check works in two steps:
 
 The check never waits inside the hook, so the hook stays within its 3-second budget. At `Stop`, the turn judge reads only the words after the last finished part. A part that did not finish is judged there, as before, and is never counted as kept (owner rule `rule_71ba2fb394f82b0827829cd2`). A line already put right at a line check does not hold the turn a second time.
 
+### In the ADE, a line is checked before it is drawn
+
+In a native ADE session, the core starts the line check when the decoder finishes an agent message, not at the next tool call, in the same two cases as above. For an agent at step 2 or higher for a `turn_words` rule, the core also holds that message's deltas until its check returns, for at most 8 seconds:
+
+- A kept message is drawn as written.
+- A confirmed message is not drawn as written. The ADE shows in its place that Lervo held a message for the rule, with the written text behind a disclosure. The agent's next tool call is denied with the quote, as above, and the restatement is drawn when it comes.
+- A message whose check did not return in time is drawn marked as unchecked, never as kept, and the turn judge reads it at `Stop`.
+
+Only agents who already repeated a rule wait. An agent at step 1 streams as now. The notice in place of a held message is an ADE surface and goes through the ADE design review.
+
 ### A prompt inside a turn keeps the turn's range
 
 When a new prompt's marker replaces a marker that no `Stop` closed, the new marker keeps the old marker's transcript start. The next `Stop` judges every word since the last judged one, including an interrupted turn's, which was shown and never judged. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR.
@@ -78,11 +90,13 @@ The first `Stop` that holds marks its own turn's entry as `held` whenever it hol
 - **Treat repeats as a language problem and write Lervo's own context in the conversation language.** Two of 13 violations named other rules, and the rates above do not show that Lervo's English text causes the lines: 7.0% after it against 2.6% without it, on 39 lines. It stays open as follow-up, but it is not the cause.
 - **Count English characters in each line.** ADR-0738 rules out keyword and character-count matching of model output.
 - **Wait for the line check inside `PreToolUse`.** One judgment takes 4 to 6 seconds; the hook has 3.
+- **Hold every ADE message until it is checked.** At about 340 lines an hour, every agent's every line would draw 4 to 6 seconds late, and outside the ADE no such point exists. The hold is spent only on agents who repeated a rule.
 - **Line checks on every tool call for every agent.** At about 340 lines an hour across the room, that is a call for nearly every tool call. The ladder spends it on agents who repeat, and the 10-minute rule on long turns.
 
 ## Consequences
 
-- No line can be stopped before it is shown. The aim is that no confirmed violation stays uncorrected and that the rate falls, not that no violation is ever written.
+- In a terminal, no line can be stopped before it is shown. In the ADE, only the lines of agents at step 2 or higher wait for a check. The aim is that no confirmed violation stays uncorrected and that the rate falls, not that no violation is ever written.
+- An agent at step 2 or higher in the ADE sees its messages drawn up to 8 seconds late.
 - A long turn costs one extra judgment per 10 minutes.
 - The `required` raise now has a second evidence source. A raise applies to the rule, so one agent's repeats put the acknowledgement gate in front of every agent's consequential actions for that rule. It still returns to `normal` after 30 days without a violation.
 - The rule lifecycle's weight evidence and the attention report contract (`owner_rule_repeated`) change with the implementation.
@@ -91,6 +105,7 @@ The first `Stop` that holds marks its own turn's entry as `held` whenever it hol
 
 - Escalation: replay the copied judgment record of 13:43 to 14:31. Counting turns, Juno reaches step 2 at 13:52 and step 3 at 14:16, Eren at 14:14 and 14:22, and Mira step 2 at 14:16. A test that a denied `gh pr review` (ADR-0743) counts toward the same ladder as a hold.
 - The line check: a test that a confirmed line denies the next call once and the call after it runs, and that a check still running at `Stop` leaves its words to the turn judge.
+- The ADE hold: a core-link test that, for an agent at step 2, a confirmed message is not drawn as written, a kept one is drawn, and one whose check passes 8 seconds is drawn marked unchecked; the core's turn record shows each line's check.
 - A long turn: replay Haru's turn of 14:36 to 14:54. A check starts at the first tool call after 14:46:20 and finds its `c57d` violations before `Stop`. A test that a prompt arriving inside a turn keeps the marker's start, so the `Stop` judges from 14:36:25.
 - The second `Stop`: a test replaying Mira's 14:12 and Eren's 14:22 holds, in which every quoted entry and the held turn's own entry get `afterHold`.
 - In use: one day after install, every confirmed violation in the daily report of ADR-0743 has a line denial or a hold with an `afterHold`, and no turn ran more than 10 minutes without a check.
