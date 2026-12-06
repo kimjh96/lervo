@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 import { classifyFailure, decideMainGuard, failedLedgerFiles } from "./main-guard.mjs";
+import { dispatchGuard } from "./main-guard-dispatch.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
 
 /**
@@ -281,9 +282,17 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
           ? parentPassed(gh, repository, seen.parentCommit)
           : false,
     });
-    if (decision.action === "rerun")
-      gh(["run", "rerun", String(runId), "--repo", repository, "--failed"]);
-    if (decision.action === "rerun_all") gh(["run", "rerun", String(runId), "--repo", repository]);
+    if (decision.action === "rerun" || decision.action === "rerun_all") {
+      gh([
+        "run",
+        "rerun",
+        String(runId),
+        "--repo",
+        repository,
+        ...(decision.action === "rerun" ? ["--failed"] : []),
+      ]);
+      dispatchGuard(gh, repository, runId);
+    }
     if (decision.action === "clear") {
       try {
         clear({ git, gh, repository, read, commit });

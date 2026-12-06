@@ -204,4 +204,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"
+        # The Actions token's rerun starts no workflow_run when it ends, so the main guard is
+        # dispatched for it and waits for the rerun to end (ADR-0725, decision 2).
+        run: |
+          gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"
+          gh workflow run main-guard.yml --repo "${GITHUB_REPOSITORY}" -f run_id="${RELEASE_CI_RUN_ID}"

@@ -9,6 +9,14 @@ on:
     workflows: [Code quality]
     branches: [main]
     types: [completed]
+  # A rerun started with the Actions token starts no workflow_run when it ends, so whoever reruns a
+  # main check dispatches the guard for it; the dispatched guard waits for the rerun to end.
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Code quality push run on main to guard once it finishes
+        type: string
+        required: true
 
 permissions:
   # Pushes the marker ref and the revert branch.
@@ -26,16 +34,18 @@ jobs:
   guard:
     name: Guard main
     if: >-
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A dispatched guard waits up to 45 minutes for the rerun it guards.
+    timeout-minutes: 55
     steps:
       - name: Check out the finished commit
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: true
       - name: Set up Node
@@ -48,6 +58,7 @@ jobs:
       - name: Rerun, mark, revert, or clear
         env:
           GH_TOKEN: ${{ github.token }}
+          DISPATCHED_RUN_ID: ${{ inputs.run_id }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}

@@ -13,6 +13,7 @@ import {
   failedLedgerFiles,
   mergedPullRequest,
 } from "../lib/main-guard.mjs";
+import { awaitGuardedRun } from "../lib/main-guard-dispatch.mjs";
 import { runMainGuard } from "../lib/main-guard-run.mjs";
 import { deleteMainRed, gitPort, readMainRed, writeMainRed } from "../lib/main-red-marker.mjs";
 
@@ -137,6 +138,67 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
       marker: { selectFull: true, cause: "release_metadata" },
       revert: null,
     });
+  });
+
+  it("waits for a dispatched run to finish, and guards only Code quality push runs on main", async () => {
+    const states = ["in_progress", "queued", "completed"];
+    const run = (overrides) => ({
+      path: ".github/workflows/code-quality.yml",
+      event: "push",
+      head_branch: "main",
+      head_repository: { full_name: "o/r" },
+      status: states.shift() ?? "completed",
+      conclusion: "failure",
+      run_attempt: 2,
+      head_sha: RED,
+      ...overrides,
+    });
+    let polls = 0;
+    const gh = () => JSON.stringify(run({}));
+    expect(
+      await awaitGuardedRun({ gh, repository: "o/r", runId: 7, sleep: async () => void polls++ }),
+    ).toEqual({ RUN_ID: "7", RUN_ATTEMPT: "2", CONCLUSION: "failure", HEAD_SHA: RED });
+    expect(polls).toBe(2);
+    for (const other of [
+      { event: "pull_request" },
+      { head_branch: "x" },
+      { path: ".github/workflows/ade.yml" },
+    ])
+      expect(
+        await awaitGuardedRun({
+          gh: () => JSON.stringify(run({ ...other, status: "completed" })),
+          repository: "o/r",
+          runId: 7,
+          sleep: async () => {},
+        }),
+      ).toBeNull();
+    // A run that never finishes fails the dispatched guard instead of passing it.
+    let clock = 0;
+    await expect(
+      awaitGuardedRun({
+        gh: () => JSON.stringify(run({ status: "in_progress" })),
+        repository: "o/r",
+        runId: 7,
+        sleep: async () => {
+          clock += 30 * 60 * 1000;
+        },
+        now: () => clock,
+      }),
+    ).rejects.toThrow("main_guard_run_unfinished");
+  });
+
+  it("can be dispatched for a run, since a rerun by the Actions token starts no workflow_run", async () => {
+    const workflow = parse(
+      await readFile(
+        resolve(import.meta.dirname, "../../../.github/workflows/main-guard.yml"),
+        "utf8",
+      ),
+    );
+    expect(workflow.on.workflow_dispatch.inputs.run_id.required).toBe(true);
+    const step = workflow.jobs.guard.steps.find(
+      ({ run }) => run === "node scripts/quality/main-guard.mjs",
+    );
+    expect(step.env.DISPATCHED_RUN_ID).toBe("${{ inputs.run_id }}");
   });
 
   it("keeps the guard workflow free of any concurrency group, which would lose runs", async () => {
@@ -327,6 +389,16 @@ describe("main guard effects", () => {
       guard(work, first.gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "1" }).action,
     ).toBe("rerun");
     expect(first.calls).toContainEqual(["run", "rerun", "7", "--repo", "o/r", "--failed"]);
+    // The Actions token's rerun starts no workflow_run, so the guard dispatches itself for it.
+    expect(first.calls).toContainEqual([
+      "workflow",
+      "run",
+      "main-guard.yml",
+      "--repo",
+      "o/r",
+      "-f",
+      "run_id=7",
+    ]);
 
     const second = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
     expect(
