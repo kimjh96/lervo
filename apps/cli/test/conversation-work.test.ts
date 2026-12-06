@@ -4,9 +4,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  askWork,
   assignWork,
   finishWork,
   foldWorkLedger,
+  OWNER,
   ownerWrote,
   type WorkAgent,
   type WorkLedger,
@@ -334,6 +336,22 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     // Restore still brings it back.
     execFileSync("sh", ["-c", closed!.restore[0]!]);
     expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
+  });
+
+  it("is not finished while a question of its agent waits for the owner's answer", async () => {
+    // Once the conversation is gone its agent is gone, and no answer reaches it (Bora, #1296).
+    const at = await setup();
+    const work = await at.give();
+    await at.move((ledger) =>
+      askWork(ledger, { itemId: work, by: party(at.orin, SUB), to: OWNER, changedFiles: false }),
+    );
+    expect((await readWork(at.root)).records.get(work)).toMatchObject({
+      with: { kind: "owner" },
+      question: true,
+    });
+    await at.note();
+    expect(await at.doneAt()).toBeUndefined();
+    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_finished" });
   });
 
   it("is not finished while the owner's stop holds its work", async () => {

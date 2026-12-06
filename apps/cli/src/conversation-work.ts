@@ -34,7 +34,8 @@ const partiesOf = (record: WorkRecord): (WorkParty | null)[] => [
  * does, asked for, or decides. One that never had a record is not known to be finished. A record
  * only the owner can move does not keep it (pli_8a906bf8): such records kept finished conversations
  * idle for days. When it closes, the record moves to its requester or the owner's list, still open.
- * A record the owner stopped keeps it: only the owner's word ends a stop.
+ * A record the owner stopped keeps it, since only the owner's word ends a stop, and so does a question
+ * that waits for the owner's answer: once the conversation is gone, no answer reaches its agent.
  */
 export function conversationWorkFinished(ledger: WorkLedger, workspaceId: string): boolean {
   let worked = false;
@@ -42,7 +43,9 @@ export function conversationWorkFinished(ledger: WorkLedger, workspaceId: string
     if (inConversation(record.worker, workspaceId)) worked = true;
     if (record.state !== "open") continue;
     if (!partiesOf(record).some((party) => inConversation(party, workspaceId))) continue;
-    if (record.with.kind === "owner" && record.stopped === null) continue;
+    // A question waits for the owner's answer while it has no result (`waitsForOwnerAnswer`).
+    const asks = record.question && record.result === null;
+    if (record.with.kind === "owner" && record.stopped === null && !asks) continue;
     return false;
   }
   return worked;
