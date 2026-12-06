@@ -1,5 +1,5 @@
 // What an agent learned, kept with the work command that ends or changes its work (ADR-0726
-// decision 1): `--learned <text>` on `lervo work done`, `return`, `ask`, and `assign`. Lervo, not
+// decision 1): `--learned <text>` on `lervo work done`, `return`, and `ask`. Lervo, not
 // the agent, chooses the subject, so lessons join instead of scattering; filler is refused; and a
 // new version starts from the text the session was shown. Nothing here calls an AI, and a lesson
 // that is refused never undoes the work change it came with.
@@ -153,7 +153,8 @@ export async function keepLearned(request: LearnedRequest): Promise<string> {
     request.paths.length > 0 || request.commit === null
       ? [...request.paths]
       : await commitFiles(request.repositoryRoot, request.commit);
-  const live = (await readAgentMemory(request.storage, request.agent.agentId)).entries.filter(
+  const own = (await readAgentMemory(request.storage, request.agent.agentId)).entries;
+  const live = own.filter(
     ({ entry }) =>
       (entry.dormant ?? null) === null && entry.level === "agent" && entry.kind !== "commitment",
   );
@@ -164,12 +165,15 @@ export async function keepLearned(request: LearnedRequest): Promise<string> {
     ...(request.newSubject === undefined ? {} : { newSubject: request.newSubject }),
   });
   if ("refusal" in chosen) return `What you learned was not kept: ${chosen.refusal}`;
-  // A new version replaces the subject's text, so it must start from the text this session saw.
-  if (chosen.joins !== null && request.delivered[chosen.joins.itemId] !== chosen.joins.contentHash)
+  // The store keeps one item per agent and subject, whatever its state: a dormant entry or a
+  // commitment on the subject is that item too (Orin, #1240). A new version replaces its text, so
+  // it must start from the text this session saw.
+  const existing = own.find(({ entry }) => entry.subject === chosen.subject) ?? null;
+  if (existing !== null && request.delivered[existing.itemId] !== existing.contentHash)
     return [
-      `What you learned joins your lesson "${chosen.subject}", which this session has not seen; it was not changed. Its text now:`,
-      chosen.joins.entry.text,
-      `Write the whole new text with \`lervo agent memory record --kind ${kind} --subject "${chosen.subject}" --stdin\`.`,
+      `What you learned goes to your lesson "${chosen.subject}"${(existing.entry.dormant ?? null) === null ? "" : " (dormant)"}, which this session has not seen; it was not changed. Its text now:`,
+      existing.entry.text,
+      `Write its whole new text with \`lervo agent memory record --kind ${kind} --subject "${chosen.subject}" --stdin\`.`,
     ].join("\n");
   const evidence =
     request.commit === null
@@ -205,7 +209,10 @@ export async function keepLearned(request: LearnedRequest): Promise<string> {
       repositoryRoot: request.repositoryRoot,
       readPlanLedger: request.readPlanLedger,
     }),
-    ...(chosen.joins === null ? {} : { expectedContentHash: chosen.joins.contentHash }),
+    // A subject that did not exist must still not exist: another session may have just made it.
+    expectedContentHash: existing?.contentHash ?? null,
   });
-  return `Kept what you learned as your lesson "${chosen.subject}" (${recorded.itemId}).`;
+  return existing === null
+    ? `Kept what you learned as your lesson "${chosen.subject}" (${recorded.itemId}).`
+    : `Kept what you learned as the whole new text of your lesson "${chosen.subject}" (${recorded.itemId}); its earlier text stays in its history.`;
 }

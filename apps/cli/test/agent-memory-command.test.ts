@@ -552,10 +552,77 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         text: `${first} ${second}`,
         delivered: { [kept!.itemId]: kept!.contentHash },
       });
-      expect(seen).toMatch(/^Kept what you learned as your lesson "apps\/cli\/src"/u);
+      expect(seen).toMatch(
+        /^Kept what you learned as the whole new text of your lesson "apps\/cli\/src" \(memory_[^)]+\); its earlier text stays in its history\.$/u,
+      );
       const after = (await readAgentMemory(storage, agentId)).entries;
       expect(after).toHaveLength(1);
       expect(after[0]!.entry.text).toBe(`${first} ${second}`);
+    } finally {
+      await storage.close();
+    }
+  });
+
+  it("never writes over a dormant lesson on the subject, nor over one another session just made (Orin, #1240)", async () => {
+    const { root } = await repository();
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      const entry = {
+        schemaVersion: 1 as const,
+        agentId,
+        workspaceId: `wsp_${"a".repeat(24)}`,
+        subject: "apps/cli/src",
+        kind: "decision" as const,
+        text: "An old lesson on these files that evidence put to rest, kept in its history.",
+        scope: { paths: ["apps/cli/src/old.ts"], actions: [] },
+        source: {
+          origin: "agent_record" as const,
+          sessionDigest: sha256("claude\0other"),
+          workDigest: null,
+          evidence: [],
+        },
+        anchors: [],
+        closesOn: [],
+        waitsOn: null,
+        level: "agent" as const,
+        recordedAt: "2026-12-06T02:00:00.000Z",
+        dormant: { reason: "retired" as const, at: "2026-12-06T02:30:00.000Z" },
+      };
+      const check = () => Promise.resolve(null) as never;
+      await recordAgentMemory(storage, { entry, checkEvidence: check });
+      const said = await keepLearned({
+        text: "Measure the bytes you write, never a compact copy of what you write.",
+        paths: ["apps/cli/src/work-words-store.ts"],
+        commit: null,
+        record: { itemId: "pli_0123456789abcdef01234567", title: "Keep words", doneWhen: "Kept" },
+        agent: { agentId, workspaceId: `wsp_${"a".repeat(24)}` },
+        sessionDigest: sha256("claude\0session"),
+        delivered: {},
+        repositoryRoot: root,
+        storage,
+        readPlanLedger: (() => undefined) as never,
+        now: new Date("2026-12-06T03:00:00.000Z"),
+      });
+      expect(said).toContain(
+        'your lesson "apps/cli/src" (dormant), which this session has not seen',
+      );
+      expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.text).toBe(entry.text);
+      // A null base means "does not exist yet": a subject another session made meanwhile is kept.
+      await expect(
+        recordAgentMemory(storage, {
+          entry: { ...entry, dormant: null, text: "Another session's text, written first." },
+          checkEvidence: check,
+          expectedContentHash: null,
+        }),
+      ).rejects.toMatchObject({ code: "agent_memory_superseded" });
+      const fresh = { ...entry, subject: "host/hooks", dormant: null };
+      expect(
+        await recordAgentMemory(storage, {
+          entry: fresh,
+          checkEvidence: check,
+          expectedContentHash: null,
+        }),
+      ).toMatchObject({ outcome: "recorded" });
     } finally {
       await storage.close();
     }

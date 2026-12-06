@@ -16,7 +16,7 @@ export const workUsage = [
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
-  "    --learned keeps what you learned or decided (ADR-0726); a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
+  "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson, replacing one you were shown; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
 export const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
