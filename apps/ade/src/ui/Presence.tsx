@@ -55,11 +55,10 @@ export function Presence(props: {
    * space and scales from 0.98 at `--overlay-origin`, the edge it hangs from, so nothing clips it
    * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s without
    * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
-   * element whose opacity animates (ADE craft rules, 14), and an opaque `overlay`, such as a list
-   * above the working line, keeps its surface and shadow whole while what the surface holds fades
-   * in. Content leaves by fading either way.
+   * element whose opacity animates (ADE craft rules, 14), while what the glass holds fades in.
+   * Content leaves by fading either way.
    */
-  arrival?: "fade" | "rise" | "overlay";
+  arrival?: "fade" | "rise";
   /**
    * Whether the parent holds the place's space whether or not content shows, as the reply card
    * holds its button's: the place never opens or closes, so nothing beside it moves, and content
@@ -91,7 +90,7 @@ export function Presence(props: {
   const Element = props.as ?? "div";
   // A floating surface lies over what is around it, and a held place's space is its parent's, so
   // neither place opens or clips a space.
-  const floating = props.arrival === "overlay" || props.arrival === "rise";
+  const floating = props.arrival === "rise";
   const space = usePlaceSpace(
     floating || props.held === true
       ? ""

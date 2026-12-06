@@ -1,13 +1,9 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { type CSSProperties, type RefObject, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useId, useRef, useState } from "react";
 import { FormattedMessage, type IntlShape, useIntl } from "react-intl";
 
-import { useDismiss } from "../../../ui/dismiss";
-import { useFocusReturn } from "../../../ui/focus-return";
 import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon } from "../../../ui/icons";
-import { usePopoverPlace } from "../../../ui/popover-place";
-import { Presence } from "../../../ui/Presence";
+import { Popover, usePopover } from "../../../ui/Popover";
 import { useWorkspaceStore } from "../../workspaces";
 import styles from "./OriginMarker.module.css";
 
@@ -75,23 +71,14 @@ export function OriginMarkerView(props: {
   const Arrow = ARROWS[relation];
 
   const marker = useRef<HTMLButtonElement>(null);
-  const popover = useRef<HTMLDivElement>(null);
   const id = useId();
   const [open, setOpen] = useState(false);
-  const { hang, at, place: placeRef } = usePopoverPlace(open, popover);
+  const popover = usePopover(open);
   const close = () => setOpen(false);
-  useDismiss([marker, popover], open, close);
-  // The popover hangs where the marker was; once the conversation scrolls, the marker is elsewhere.
-  useEffect(() => {
-    if (!open) return;
-    const onScroll = () => setOpen(false);
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [open]);
   const toggle = () => {
     if (open) return close();
     if (marker.current === null) return;
-    hang(marker.current);
+    popover.hang(marker.current);
     setOpen(true);
   };
   return (
@@ -110,98 +97,70 @@ export function OriginMarkerView(props: {
       >
         <Arrow size="sm" />
       </button>
-      {/* motion: Overlays: command palette, menus, popovers */}
-      {at === null
-        ? null
-        : createPortal(
-            <div
-              ref={placeRef}
-              className={styles.place}
-              style={{ top: at.top, left: at.left } as CSSProperties}
-            >
-              <Presence arrival="rise">
-                {open ? (
-                  <OriginPopover
-                    ref={popover}
-                    id={id}
-                    marker={marker}
-                    onLeave={close}
-                    rows={{
-                      title,
-                      shownTitle,
-                      place,
-                      when,
-                      open: props.onOpen,
-                    }}
-                  />
-                ) : null}
-              </Presence>
-            </div>,
-            document.body,
-          )}
+      <Popover
+        popover={popover}
+        opener={marker}
+        onDismiss={close}
+        // The popover hangs where the marker was; once the conversation scrolls, it is elsewhere.
+        onScrollAway={close}
+        id={id}
+        role="dialog"
+        label={intl.formatMessage({ id: "conversation.origin.title" })}
+        focusable
+        className={styles.popover}
+        // The focus leaving it for anything but the marker closes it.
+        onBlur={(event) => {
+          const next = event.relatedTarget as Node | null;
+          if (next !== null && !event.currentTarget.contains(next) && next !== marker.current)
+            close();
+        }}
+      >
+        <OriginRows
+          title={title}
+          shownTitle={shownTitle}
+          place={place}
+          when={when}
+          open={props.onOpen}
+        />
+      </Popover>
     </>
   );
 }
 
 /**
  * The popover's words: the conversation, which its title opens, where the message ran, and when it
- * was sent. It takes the focus as it opens and gives it back to the marker as it closes
- * (`useFocusReturn`); the focus leaving it for anything but the marker closes it.
+ * was sent.
  */
-function OriginPopover(props: {
-  ref: RefObject<HTMLDivElement | null>;
-  id: string;
-  marker: RefObject<HTMLButtonElement | null>;
-  onLeave: () => void;
-  rows: {
-    title: string | null;
-    shownTitle: string;
-    place: string;
-    when: string;
-    open: () => void;
-  };
+function OriginRows(props: {
+  title: string | null;
+  shownTitle: string;
+  place: string;
+  when: string;
+  open: () => void;
 }) {
-  const intl = useIntl();
-  const { ref, rows } = props;
-  useFocusReturn(ref);
-  useEffect(() => ref.current?.focus(), [ref]);
   return (
-    <div
-      ref={ref}
-      id={props.id}
-      role="dialog"
-      tabIndex={-1}
-      aria-label={intl.formatMessage({ id: "conversation.origin.title" })}
-      className={styles.popover}
-      onBlur={(event) => {
-        const next = event.relatedTarget as Node | null;
-        if (next !== null && !event.currentTarget.contains(next) && next !== props.marker.current)
-          props.onLeave();
-      }}
-    >
-      <dl className={styles.rows}>
-        <dt>
-          <FormattedMessage id="conversation.origin.conversation" />
-        </dt>
-        <dd>
-          {/* motion: Fixed parts */}
-          {rows.title === null ? (
-            rows.shownTitle
-          ) : (
-            <button type="button" className={styles.link} onClick={rows.open}>
-              {rows.title}
-            </button>
-          )}
-        </dd>
-        <dt>
-          <FormattedMessage id="conversation.origin.ranOn" />
-        </dt>
-        <dd>{rows.place}</dd>
-        <dt>
-          <FormattedMessage id="conversation.origin.sent" />
-        </dt>
-        <dd>{rows.when}</dd>
-      </dl>
-    </div>
+    <dl className={styles.rows}>
+      <dt>
+        <FormattedMessage id="conversation.origin.conversation" />
+      </dt>
+      <dd>
+        {/* motion: Fixed parts */}
+        {props.title === null ? (
+          props.shownTitle
+        ) : (
+          <button type="button" className={styles.link} onClick={props.open}>
+            {props.title}
+          </button>
+        )}
+      </dd>
+      <dt>
+        <FormattedMessage id="conversation.origin.ranOn" />
+      </dt>
+      <dd>{props.place}</dd>
+      <dt>
+        <FormattedMessage id="conversation.origin.sent" />
+      </dt>
+      <dd>{props.when}</dd>
+    </dl>
   );
 }

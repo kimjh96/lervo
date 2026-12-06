@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { failureCode } from "../../../ports";
+import { FloatingCard } from "../../../ui/FloatingCard";
 import { CheckIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Presence } from "../../../ui/Presence";
@@ -308,11 +309,9 @@ function Card(props: CardProps) {
   const section = useRef<HTMLElement>(null);
   useAskedFocus(section);
   return (
-    <section
+    <FloatingCard
       ref={section}
       className={styles.card}
-      // Glass, which a view never fades as a whole (ADE motion, "Changing views").
-      data-glass=""
       aria-label={
         asker === undefined
           ? intl.formatMessage({ id: "conversation.question.cardAgent" })
@@ -323,7 +322,7 @@ function Card(props: CardProps) {
       <Presence contentKey={props.question.itemId} enterOnMount={false}>
         <CardBody {...props} />
       </Presence>
-    </section>
+    </FloatingCard>
   );
 }
 

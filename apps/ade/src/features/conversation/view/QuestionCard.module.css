@@ -9,18 +9,13 @@
   padding-block-end: var(--space-8);
 }
 
-/* A floating card, as the reply card under it: the floating-card surface over the overlay blur and
-   its shadow, with no drawn edge (ADE craft rules, 1; composer mockup v5). */
+/* How the card lays out what it holds; its glass is the shared floating card's (`ui/FloatingCard`),
+   as the reply card's under it is. */
 .card {
   display: flex;
   flex-direction: column;
   padding-block: var(--space-12) var(--space-10);
   padding-inline: var(--space-16) var(--space-10);
-  border-radius: var(--radius-xl);
-  color: var(--color-text-primary);
-  background: var(--color-surface-floating-card);
-  box-shadow: var(--shadow-floating-card);
-  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
 }
 
 /* The askers' tabs, and the shown agent's steps at the far end. */
