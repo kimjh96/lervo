@@ -76,16 +76,21 @@ async function firstStopEntry(
 const violatedRules = (entry: TurnJudgmentEntry) =>
   new Set(entry.violations.map((violation) => violation.ruleId));
 
-/** What a judgment of the stretch after the first `Stop` says about the rules `of` names. */
+/**
+ * What a judgment of the stretch after the first `Stop` says about the rules `of` names, or every
+ * rule it judged. As for a turn's own entry (`judgedTurnEntry`), a rule whose check did not finish
+ * leaves the correction `unchecked` (`check_unfinished`) with the violations that were confirmed:
+ * an unfinished check of a held rule never reads as the turn putting it right.
+ */
 function afterHoldOf(result: TurnRangeJudgment, of?: ReadonlySet<string>): TurnJudgmentAfterHold {
-  return result.judgment.status === "judged"
-    ? {
-        status: "judged",
-        violations: result.judgment.violations.filter(
-          (violation) => of === undefined || of.has(violation.ruleId),
-        ),
-      }
-    : { status: "unchecked", reason: result.judgment.reason, violations: [] };
+  const { judgment } = result;
+  if (judgment.status !== "judged")
+    return { status: "unchecked", reason: judgment.reason, violations: [] };
+  const named = (ruleId: string) => of === undefined || of.has(ruleId);
+  const violations = judgment.violations.filter((violation) => named(violation.ruleId));
+  return judgment.rules.some((rule) => rule.result === "unchecked" && named(rule.ruleId))
+    ? { status: "unchecked", reason: "check_unfinished", violations }
+    : { status: "judged", violations };
 }
 
 async function judgeAfterHold(

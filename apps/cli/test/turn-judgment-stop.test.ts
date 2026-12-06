@@ -216,6 +216,32 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     });
   });
 
+  it("records the correction unchecked when the second Stop's check of the held rule does not finish", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    closeMarker();
+    transcript.lines.push(assistant("m2", "Still English."));
+    const english = englishJudge([]);
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: async (call) =>
+        call.stage === "check" ? { status: "failed", reason: "timeout" } : english(call),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const entries = await record(root);
+    expect(entries[0]!.afterHold).toEqual({
+      status: "unchecked",
+      reason: "check_unfinished",
+      violations: [],
+    });
+    // Never "held, put right": the turn's words after the hold were not decided.
+    expect(ownerRuleViolatedItems(entries, now)).toMatchObject([
+      { count: 1, sentBack: 1, putRight: 0 },
+    ]);
+  });
+
   it("never takes an earlier turn's entry the judgment did not hold as the first Stop's", async () => {
     const { root, ports, input, transcript, closeMarker } = await setUp({
       lines: [assistant("m1", "변경을 마쳤어요.")],
@@ -526,6 +552,26 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     expect(report.violations.map((item) => [item.found, item.held, item.putRight])).toEqual([
       ["first_stop", true, false],
       ["after_hold", false, null],
+    ]);
+  });
+
+  it("records the named entries unchecked when the second Stop's check of their rule does not finish", async () => {
+    const { ports, input, transcript, root, later } = await heldForEarlierTurn();
+    transcript.lines.push(assistant("m2", "Still English."));
+    const english = englishJudge([]);
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: async (call) =>
+        call.stage === "check" ? { status: "failed", reason: "timeout" } : english(call),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const entries = await readTurnJudgments(root, later);
+    expect(entries.map((item) => item.afterHold)).toEqual([
+      { status: "unchecked", reason: "check_unfinished", violations: [] },
+      { status: "unchecked", reason: "check_unfinished", violations: [] },
+    ]);
+    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
+      { count: 1, sentBack: 1, putRight: 0 },
     ]);
   });
 
