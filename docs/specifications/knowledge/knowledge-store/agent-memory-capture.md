@@ -46,23 +46,24 @@ After compaction, the provider continues the turn that was running, so the block
 
 A session receives each of its open pieces of work as one current state, folded from the work ledger's `plan.work.changed` and `plan.item.*` events. Each event already names who made the change, when, and the record's new revision.
 
-**The words exchanged are kept, not only the fact.** Today a work record says that a question was answered or that a reviewer found a problem, but not what was said: the room reads the sender's last message from the provider transcript at the moment of the exchange (`lastMessage` in `work-room-ports.ts`), hands it to the receiver, and keeps nothing. `result.messageDigest` exists in the event schema but is always written as `null` (`work-command.ts`).
+**The words exchanged are kept, not only the fact.** A work record says that a question was answered or that a reviewer found a problem, but not what was said. The room hands the sender's last words to the receiver with each call. Until ADR-0726, it kept them only in its own memory (`TurnWords`, pli_51776478), so a restart lost them and no other process could read them.
 
-- At each exchange (assigning, asking, answering, sending back, a verdict, a hand-over), Lervo stores the message it hands over once, content-addressed, in the project's host store under the Lervo home, never in the repository. The event carries its digest: `result.messageDigest` for a result or a verdict, and a new `messageDigest` on the change for the other causes, which needs a readers-first event schema step.
-- The record itself still holds no prose, as ADR-0701 requires; it holds the digest. The receiver already receives this exact text today, so no one sees words they did not see before.
-- The state shows, for each open piece of work, the latest message of each kind: the request, the latest question and its answer, the latest finding with its verdict, and the latest send-back, each with its sender and time and at most 600 characters. A longer message ends with `lervo work show <item-id>`, which prints the full texts and the history. An older message of the same kind is history, not state: each exchange overwrites what the state shows, so the state does not grow with the number of exchanges.
-- Texts stay while the work is open and for 30 days after it closes, then are removed with a removal record that names their digests. A closed piece of work leaves every session's state at once.
+- **What is kept.** When a turn ends, the room keeps its last words with each record the turn changed or reached, at the record's revision. These are the words its calls carry. It now also hands them to a private host store beside the launch records, `work-words/<item ID>.json`. Each entry holds the revision, the record's last change (`answered`, `problem`, `returned`, and so on, from the ledger's new `causes`), the agent, the time, and the words, at most 8,000 characters.
+- **No event change.** The ledger and its events still hold no prose, as ADR-0700 and ADR-0701 require. The words are keyed by the record and revision that the event already carries, so no event schema step is needed. The receiver already gets these exact words, so no one sees words they did not see before.
+- **Bounded by flow.** A record keeps its newest 8 exchanges, and the same agent's words at one revision are kept once. The oldest also leave while the file is over 128 KiB, the most a read accepts, since long Korean words take three bytes a character; a full file therefore never reads as empty. A record no exchange touched for 30 days loses its words, so a closed piece of work leaves the store a month after its last exchange.
+- **What a session sees.** In the restored working state, each open piece of work is followed by its newest two exchanges. Each shows who spoke, what the change was, and when, in the conversation's language, with at most 300 characters of the words.
+- **Never a turn end's failure.** A store write that fails leaves the calls their words in memory and the turn end unchanged.
 
 ## The agent's own entries
 
-`--learned <text>` on `lervo work assign`, `ask`, `return`, and `done`, and on `lervo plan` changes, keeps what the agent learned, decided, or was corrected on. `lervo work done` and `lervo work return` with a fix require `--learned` or `--learned none`.
+`--learned <text>` on `lervo work done`, `return`, and `ask` keeps what the agent learned, decided, or was corrected on. With it go `--learned-kind <result|decision|feedback>` (a result when the command names a commit, else a decision), `--learned-path <path>`, and one of `--learned-subject` or `--learned-new-subject`. A result given with `--commit` (`done` without `--approve` or `--problem`) and a fix sent back with `--commit` (`return`) need `--learned` or `--learned none`, refused before anything changes otherwise. A verdict and a requester's take need neither. The work change is made first, and the lesson after it. A lesson that is not kept is said in one line, a warning with `--json`, and never undoes the change. The room block's instructions name `--learned`, so every agent session is told. `lervo work done` no longer writes the `result` and verdict `feedback` entries of ADR-0701, because the record holds both.
 
 **Lervo chooses the subject, so entries join instead of scattering.**
 
-- The entry's paths default to the files of the commit the command names, or `--path`.
-- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version; the others are named in the command's output.
+- The entry's paths default to the files of the commit the command names, or `--learned-path`.
+- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version.
 - With no overlapping entry, a new subject is named from the paths' longest common directory, such as `apps/cli/src/work`, so the next entry on those files finds it.
-- An entry with no paths, such as a fact about the host, must name an existing subject or give `--new-subject <name>`. The command lists the agent's subjects that share a word with it, so an agent sees a near match before it adds one.
+- An entry with no paths, such as a fact about the host, must name an existing subject with `--learned-subject` or give `--learned-new-subject <name>`. The command lists the agent's subjects that share a word with it, so an agent sees a near match before it adds one.
 
 **A new version replaces the subject's text, so it must start from what is there.** `--learned` gives the subject's whole new text. Its base is the version this session received: the delivered set already records each delivered entry's content hash. When the session never received the current version, the command keeps the work change, refuses only the entry, and prints the current text and the command that records it on that base. The agent rewrites it in the same turn. Paths that overlap an entry deliver its text before the files are read or changed, so this is rare.
 
@@ -71,7 +72,6 @@ A session receives each of its open pieces of work as one current state, folded 
 - it is shorter than 40 characters;
 - more than 60% of its words come from the work's title and finished-when condition, so it restates the record;
 - it is only a commit, pull request, or plan reference;
-- it equals the subject's current text.
 
 `--learned none` is always accepted. The checks are lexical and deterministic. What they cannot catch shows in effect: `lervo agent memory report` gives each agent's share of `none`, its entries, and how many were acknowledged, and an entry delivered in 10 sessions and never acknowledged retires.
 

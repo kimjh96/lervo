@@ -38,7 +38,7 @@ import {
   type AbsentWorktree,
 } from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
-import { withSessionEnvironment } from "./hosted-session-environment.js";
+import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
 import { agentLaunchModel } from "./agent-launch-model.js";
 
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
@@ -297,8 +297,10 @@ async function continueSession(
       : { ...sessionHooks, terminal };
   const chosen = await agentLaunchModel(repositoryRoot, agentId, adapter);
   const reads = own.access === "read";
-  const launch = withSessionEnvironment(
-    adapter.prepareLaunch({
+  // ADR-0728: each participant's launch builds its own session block from its own instructions.
+  const { launch, writeSessionPrompt } = await prepareLaunchWithSessionPrompt(
+    { adapter, repositoryRoot, agentId },
+    {
       sessionId,
       mode: "native",
       workingDirectory,
@@ -308,10 +310,11 @@ async function continueSession(
       ...(reads ? { access: "read" as const } : {}),
       // Every session of the conversation asks as its lead does.
       ...(previous.questions === true ? { questions: true } : {}),
-    }),
+    },
     { agentId, conversationId: workspaceId, session: { provider: adapter.provider, sessionId } },
   );
   if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
+  await writeSessionPrompt();
   const written =
     terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);
   const preparedAt = new Date().toISOString();

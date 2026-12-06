@@ -4,6 +4,7 @@ import type { KnowledgeRuleScope } from "./knowledge-rule-profile.js";
 import {
   knowledgeRuleScopeCheckInstruction,
   knowledgeRuleScopeInstruction,
+  type KnowledgeRuleLanguage,
   type KnowledgeRuleScopeCheckReason,
   type KnowledgeRuleScopeMap,
   type KnowledgeRuleScopeProposal,
@@ -31,6 +32,10 @@ export type KnowledgeRuleScopeUnsureReason =
 export type KnowledgeRuleScopeDecision =
   | {
       outcome: "derived";
+      /** `every_reply` keeps no narrower scope and rides at the end of each answer (ADR-0728). */
+      reach: "every_reply" | "narrower";
+      /** The conversation language an `every_reply` rule fixes, confirmed by the check. */
+      language: KnowledgeRuleLanguage | null;
       scope: KnowledgeRuleScope;
       documents: string[];
       grounds: { target: string; quote: string }[];
@@ -65,12 +70,18 @@ export function knowledgeRuleScopeProposalFaults(input: {
   if (proposal.confidence !== "high") faults.add("low_confidence");
   const narrower = proposal.paths.length + proposal.actions.length > 0;
   if (
-    (proposal.reach === "repository") === narrower ||
-    (proposal.paths.length > 0 && proposal.actions.length > 0)
+    (proposal.reach === "every_reply") === narrower ||
+    (proposal.paths.length > 0 && proposal.actions.length > 0) ||
+    (proposal.reach === "narrower" && proposal.language !== null)
   )
     faults.add("response_inconsistent");
   const rule = normalized(input.ruleText);
-  const quotes = [...proposal.paths, ...proposal.actions, ...proposal.documents];
+  const quotes = [
+    ...proposal.paths,
+    ...proposal.actions,
+    ...proposal.documents,
+    ...(proposal.language === null ? [] : [proposal.language]),
+  ];
   if (quotes.some((entry) => !rule.includes(normalized(entry.quote))))
     faults.add("quote_not_in_rule");
   for (const { glob } of proposal.paths) {
@@ -89,9 +100,11 @@ export function knowledgeRuleScopeProposalFaults(input: {
 }
 
 /**
- * The derivation's decision from its proposal and its independent check. A repository-wide
- * proposal that names no documents changes nothing a rule already has, so it needs no check
- * (`check` is null); every other one is accepted only when the check agrees.
+ * The derivation's decision from its proposal and its independent check (ADR-0729). Every
+ * proposal needs the check's agreement: `every_reply` decides which rules end each prompt and
+ * tool answer, and a narrower one where a rule arrives. A check that disputes only the documents
+ * or the language keeps the reach and scope, without what it disputed: a disputed language is
+ * left unjudged.
  */
 export function decideKnowledgeRuleScope(input: {
   ruleText: string;
@@ -100,32 +113,31 @@ export function decideKnowledgeRuleScope(input: {
   trackedPaths: readonly string[];
   documentPaths: readonly string[];
 }): KnowledgeRuleScopeDecision {
-  const { proposal } = input;
+  const { proposal, check } = input;
   const faults = knowledgeRuleScopeProposalFaults(input);
   if (faults.length > 0) return { outcome: "unsure", reasonIds: faults };
-  const unchanged = proposal.reach === "repository" && proposal.documents.length === 0;
-  if (!unchanged && input.check === null)
-    return { outcome: "unsure", reasonIds: ["check_unavailable"] };
-  // Documents are independent of scope: a check that disputes only them keeps the scope, without
-  // the documents.
-  const documentsOnly =
-    input.check?.verdict === "disagree" &&
-    input.check.reasonIds.every((reason) => reason === "document_not_named");
-  if (documentsOnly) return derivedScope({ ...proposal, documents: [] });
-  if (input.check !== null && input.check.verdict === "disagree")
-    return {
-      outcome: "unsure",
-      reasonIds: [
-        "check_disagreed",
-        ...input.check.reasonIds.map((reason) => `check_${reason}` as const),
-      ],
-    };
-  return derivedScope(proposal);
+  if (check === null) return { outcome: "unsure", reasonIds: ["check_unavailable"] };
+  if (check.verdict === "agree") return derivedScope(proposal);
+  const separable = check.reasonIds.every(
+    (reason) => reason === "document_not_named" || reason === "language_wrong",
+  );
+  if (separable)
+    return derivedScope({
+      ...proposal,
+      documents: check.reasonIds.includes("document_not_named") ? [] : proposal.documents,
+      language: check.reasonIds.includes("language_wrong") ? null : proposal.language,
+    });
+  return {
+    outcome: "unsure",
+    reasonIds: ["check_disagreed", ...check.reasonIds.map((reason) => `check_${reason}` as const)],
+  };
 }
 
 function derivedScope(proposal: KnowledgeRuleScopeProposal): KnowledgeRuleScopeDecision {
   return {
     outcome: "derived",
+    reach: proposal.reach,
+    language: proposal.language,
     scope: {
       paths: [...new Set(proposal.paths.map((entry) => entry.glob))].sort(),
       roles: [],
@@ -137,16 +149,11 @@ function derivedScope(proposal: KnowledgeRuleScopeProposal): KnowledgeRuleScopeD
       ...proposal.paths.map((entry) => ({ target: entry.glob, quote: entry.quote })),
       ...proposal.actions.map((entry) => ({ target: entry.action, quote: entry.quote })),
       ...proposal.documents.map((entry) => ({ target: entry.path, quote: entry.quote })),
+      ...(proposal.language === null
+        ? []
+        : [{ target: `language:${proposal.language.tag}`, quote: proposal.language.quote }]),
     ],
   };
-}
-
-/** Whether a repository-wide proposal with no documents needs no independent check. */
-export function knowledgeRuleScopeProposalUnchanged(proposal: KnowledgeRuleScopeProposal): boolean {
-  return (
-    proposal.reach === "repository" &&
-    proposal.paths.length + proposal.actions.length + proposal.documents.length === 0
-  );
 }
 
 /**

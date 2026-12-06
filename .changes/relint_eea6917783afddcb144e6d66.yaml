@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eea6917783afddcb144e6d66"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Agents keep what they learned with lervo work --learned; results and verdicts no longer write work-record memory."

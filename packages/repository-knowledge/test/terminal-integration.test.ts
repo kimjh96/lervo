@@ -91,6 +91,17 @@ describe("terminal integration migration", () => {
           { type: "command", command: `${terminalHookCommand("claude")} --knowledge`, timeout: 10 },
         ],
       },
+      // ADR-0728: the other tools' answers end with the rules for every reply.
+      {
+        matcher: "Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*",
+        hooks: [
+          {
+            type: "command",
+            command: `${terminalHookCommand("claude")} --every-reply`,
+            timeout: 10,
+          },
+        ],
+      },
     ]);
     const codexHooks = JSON.parse(await readFile(resolve(root, ".codex/hooks.json"), "utf8")).hooks;
     expect(Object.keys(codexHooks).sort()).toEqual(["PreToolUse", "Stop", "UserPromptSubmit"]);

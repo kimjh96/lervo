@@ -42,6 +42,7 @@ const started: WorkspaceStartResult = {
     initialInput: null,
     environmentRemove: [],
     settingsFile: null,
+    systemPromptFile: null,
   },
   hostedEvents: "recorded",
 };

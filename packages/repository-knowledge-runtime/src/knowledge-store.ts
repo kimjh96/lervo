@@ -1,4 +1,4 @@
-import type { EventDraftV20, EventDraftV21 } from "@lervo/event-contract";
+import type { EventDraftV20, EventDraftV21, EventDraftV23 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
@@ -84,9 +84,9 @@ function decideUnderLock<T>(
   });
 }
 
-export type KnowledgeStoreEventType = Extract<EventDraftV21["type"], `knowledge.${string}`>;
+export type KnowledgeStoreEventType = Extract<EventDraftV23["type"], `knowledge.${string}`>;
 
-type StoreDraft = EventDraftV20 | EventDraftV21;
+type StoreDraft = EventDraftV20 | EventDraftV21 | EventDraftV23;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {
@@ -97,13 +97,15 @@ export interface KnowledgeVersionEvent {
 
 /**
  * A store event draft, its ID derived from its type and `identity` (the payload by default) so a
- * repeat is the same event.
+ * repeat is the same event. An event type a later schema adds names that schema; any other is
+ * written at the store's own.
  */
 function draft(
   storage: KnowledgeStoreStorage,
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity: unknown = payload,
+  schemaVersion: StoreDraft["schemaVersion"] = storeEventSchemaVersion(storage),
 ): StoreDraft {
   const id = eventIdentity.knowledgeStoreEventDigest(type, identity);
   return {
@@ -112,7 +114,7 @@ function draft(
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
     type,
-    schemaVersion: storeEventSchemaVersion(storage),
+    schemaVersion,
     occurredAt: String(payload.occurredAt),
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
@@ -126,8 +128,9 @@ export function appendKnowledgeStoreEvent(
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity?: unknown,
+  schemaVersion?: StoreDraft["schemaVersion"],
 ): string {
-  const event = draft(storage, type, payload, identity);
+  const event = draft(storage, type, payload, identity, schemaVersion);
   if (!storage.events.get(event.eventId)) storage.events.append(event);
   return event.eventId;
 }

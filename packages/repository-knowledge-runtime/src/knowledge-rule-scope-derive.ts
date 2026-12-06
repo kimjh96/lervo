@@ -10,7 +10,6 @@ import {
   knowledgeRuleScopeInputsDigest,
   knowledgeRuleScopeInstruction,
   knowledgeRuleScopeProposalFaults,
-  knowledgeRuleScopeProposalUnchanged,
   knowledgeRuleScopeRequest,
   parseKnowledgeRuleScopeCheckResponse,
   parseKnowledgeRuleScopeResponse,
@@ -110,12 +109,9 @@ export async function deriveKnowledgeRuleScope(input: {
       inputsDigest,
     },
   });
-  // A proposal its own content rules out, or one that changes nothing, needs no second call.
-  if (
-    knowledgeRuleScopeProposalUnchanged(proposal) ||
-    knowledgeRuleScopeProposalFaults(facts).length > 0
-  )
-    return unchecked();
+  // A proposal its own content rules out needs no second call. Every other one, `every_reply`
+  // included, is accepted only when the check agrees (ADR-0729).
+  if (knowledgeRuleScopeProposalFaults(facts).length > 0) return unchecked();
   const checked = await input.ask({
     stage: "check",
     systemPrompt: knowledgeRuleScopeCheckInstruction,

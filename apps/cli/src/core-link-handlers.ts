@@ -13,7 +13,7 @@ import type { HostedTurnUsageOutcome } from "./hosted-turn-usage-events.js";
 import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-service.js";
 import type { WorkspaceStartResult } from "./workspace-start.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
-import type { WorkspaceOpenResult } from "./workspace-launch-service.js";
+import type { WorkspaceOpenResult } from "./workspace-open-service.js";
 import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RoomAnswersResult, WorkReadResult } from "@lervo/session-host-contract";

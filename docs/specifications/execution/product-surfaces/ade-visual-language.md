@@ -72,6 +72,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.status.working`         | `#7AA2F7`                 | `#3A64D8`                | The agent is working                                                               |
 | `color.status.needsYou`        | `#F2B661`                 | `#975C06`                | The workspace needs the user                                                       |
 | `color.status.failed`          | `#F29A8E`                 | `#B42318`                | A stage or session failed                                                          |
+| `color.status.info`            | `#8DB8D6`                 | `#3B6E8F`                | A Lervo notice that informs, with nothing lost and nothing asked                   |
 | `color.diff.added`             | `#8FD3B6`                 | `#1A7F5A`                | Added lines                                                                        |
 | `color.diff.removed`           | `#F29A8E`                 | `#B42318`                | Removed lines                                                                      |
 
@@ -92,6 +93,8 @@ Ratios use the WCAG 2 relative-luminance formula. On 2026-11-23 the shell ran on
 | `color.status.working`             | 4.37             | 3.11              | 3.0 (graphic) |
 | `color.status.needsYou`            | 6.10             | 3.22              | 3.0 (graphic) |
 | `color.onAccent` on `color.accent` | 7.52             | 5.26              | 4.5 (text)    |
+
+`color.status.info` is a calm blue a step toward cyan and less saturated than the accent (hue 204 against 224, saturation 0.42 against 0.67), so an information notice never reads as pressable as send and links do; its icon reads at 4.5:1 or more on its own 9% tint (owner, 2026-12-06; mockup ade-tool-lines). Until Eren's change for the confirmed mockup ade-tool-lines, the token does not exist.
 
 The worst backgrounds are the black backdrop in light mode and the white backdrop in dark mode. Three light colors and the dark tertiary text are slightly darker or lighter than S1.5a's values so that they pass there; the dark tint is stronger than the light one for the same reason. S1.5a's tint of `0.88` had passed a blended estimate but hid the glass that the owner approved.
 

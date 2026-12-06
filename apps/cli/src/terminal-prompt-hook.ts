@@ -28,6 +28,7 @@ import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
+import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
@@ -184,32 +185,25 @@ export async function prepareAndRecordTerminalPrompt({
   const transcript = await terminalTranscriptPosition(provider, transcriptPath);
   const transcriptAbsent =
     transcript === null ? await absentTerminalTranscript(provider, transcriptPath) : null;
-  const prepared = await timing.measure("context_assembly", () =>
-    promptContextWithKnowledge({
-      root,
-      executionRoot,
-      prompt,
-      provider,
-      providerSessionId,
-      workspaceBinding,
-      timing,
-      observationId,
-      environment,
-      transcriptPath,
-      deadlineMs,
-      occurredAt,
-    }),
+  const context = await endedPromptContext(
+    { root, executionRoot, occurredAt },
+    () =>
+      promptContextWithKnowledge({
+        root,
+        executionRoot,
+        prompt,
+        provider,
+        providerSessionId,
+        workspaceBinding,
+        timing,
+        observationId,
+        environment,
+        transcriptPath,
+        deadlineMs,
+        occurredAt,
+      }),
+    timing,
   );
-  // A fresh clone has no generated knowledge; say so instead of implying no matches.
-  const bootstrapNotice = await terminalKnowledgeBootstrapNotice({
-    root,
-    hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
-    now: new Date(occurredAt),
-  }).catch(() => null);
-  const context =
-    bootstrapNotice === null
-      ? prepared
-      : { ...prepared, additionalContext: `${prepared.additionalContext}\n${bootstrapNotice}` };
   deliver?.(context.additionalContext);
   // A served prompt is shown now; any other only once every step below has succeeded.
   if (deliver !== undefined) await context.proposalsShown?.();
@@ -289,6 +283,32 @@ export async function prepareAndRecordTerminalPrompt({
   // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
   await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
   return context.additionalContext;
+}
+
+/**
+ * The prompt's context as `assemble` prepares it, then the bootstrap notice, then the rules for
+ * every reply at its end, after all other Lervo context (ADR-0728). The rules are read beside the
+ * assembly, so they add no wait of their own.
+ */
+async function endedPromptContext(
+  input: { root: string; executionRoot: string; occurredAt: string },
+  assemble: () => Promise<PreparedTerminalPromptContext>,
+  timing: TerminalStageObservationPort,
+): Promise<PreparedTerminalPromptContext> {
+  const now = new Date(input.occurredAt);
+  const ending = everyReplyEndingFor({ ...input, evidenceRoot: input.root, hook: "prompt", now });
+  const prepared = await timing.measure("context_assembly", assemble);
+  // A fresh clone has no generated knowledge; say so instead of implying no matches.
+  const bootstrapNotice = await terminalKnowledgeBootstrapNotice({
+    root: input.root,
+    hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
+    now,
+  }).catch(() => null);
+  const noticed =
+    bootstrapNotice === null
+      ? prepared.additionalContext
+      : `${prepared.additionalContext}\n${bootstrapNotice}`;
+  return { ...prepared, additionalContext: endedWithEveryReplyRules(noticed, await ending) };
 }
 
 async function recordOwnerTurnStopAppearance(

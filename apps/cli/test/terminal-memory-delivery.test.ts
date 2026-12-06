@@ -153,7 +153,8 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
     expect(start).toContain("Your memory (non-canonical");
     // The session's room is asked for because its record names an agent.
-    expect(roomBlock).toHaveBeenCalledWith(hookSession);
+    // Without a launch ID, no launch's block holds the instructions, so the room keeps them.
+    expect(roomBlock).toHaveBeenCalledWith(hookSession, {});
     expect(start).toContain("- commitment review/888");
     // No check against the owner rules has settled it yet, so it says so (ADR-0693).
     expect(start).toContain(
@@ -244,7 +245,8 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     servedBy(other);
     await sessionStart(root, "compact");
     // The room block, which carries the agent's persona (pli_39b90759), is sent again.
-    expect(roomBlock).toHaveBeenCalledWith(hookSession);
+    // Without a launch ID, no launch's block holds the instructions, so the room keeps them.
+    expect(roomBlock).toHaveBeenCalledWith(hookSession, {});
   });
 
   it("gives the owner's own terminal no memory, even served by the agent's server", async () => {

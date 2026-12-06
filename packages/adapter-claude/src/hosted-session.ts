@@ -13,6 +13,7 @@ import {
 } from "@lervo/adapter-contract";
 
 import { claudeSignInState } from "./hosted-sign-in.js";
+import type { ClaudeSystemPromptSupport } from "./hosted-system-prompt-probe.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
 import { CLAUDE_CLAIM_TOOLS, claudeClaimAnswer, claudeWriteIntent } from "./hosted-claims.js";
 import { claudeSessionRecorded, readClaudeTranscript } from "./hosted-transcript.js";
@@ -45,8 +46,10 @@ export const CLAUDE_SESSION_MARKERS = [
  * conversation keeps the user's own permission settings.
  *
  * Lervo's hook handlers ride in a session-scoped `--settings` file, which Claude Code merges
- * with the user's settings without changing them. The Lervo MCP server and role instructions
- * arrive with S2, so their capabilities stay false until the launch passes them.
+ * with the user's settings without changing them. The session block rides in a file appended to
+ * the system prompt, declared only for a Claude Code that takes `--system-prompt-snapshot` (ADR-0728);
+ * these are the capabilities before that probe. The Lervo MCP server arrives with S2, so its
+ * capability stays false until the launch passes it.
  */
 export const claudeHostedCapabilities: HostedSessionCapabilities = {
   nativeConversation: true,
@@ -118,6 +121,8 @@ export const CLAUDE_HOSTED_ENVIRONMENT: Readonly<Record<string, string>> = {
 const TERMINAL_HOOK_TIMEOUT_SECONDS = 30;
 /** Seconds a pre-tool claim may hold a tool call: a served answer, then an in-process one. */
 const CLAIM_HOOK_TIMEOUT_SECONDS = 60;
+/** Seconds the every-reply handler may take, as the project's own group allows (ADR-0728). */
+const EVERY_REPLY_HOOK_TIMEOUT_SECONDS = 10;
 
 /**
  * Claude Code's model aliases by tier. An alias always names the latest model of its line, so a
@@ -134,7 +139,8 @@ export const claudeHostedModels: HostedModels = {
  * The session-scoped settings: Lervo's handler for the session's start and end, which prints
  * nothing because Claude Code adds a `SessionStart` handler's output to the model's context. With
  * `terminal`, Lervo's terminal hooks join for the events the project's settings lack, and their
- * output is the Lervo context the model should receive.
+ * output is the Lervo context the model should receive; so does the every-reply group, which ends
+ * the answers of the tools the knowledge handler does not send with the rules for every reply.
  */
 export function claudeSessionSettings(command: string, terminal?: HostedTerminalHooks): string {
   const recording = { hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }] };
@@ -155,30 +161,74 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
     };
     hooks[event.name] = [...(hooks[event.name] ?? []), handler];
   }
+  const everyReply = terminal?.everyReply;
+  if (everyReply !== undefined)
+    hooks.PreToolUse = [
+      ...(hooks.PreToolUse ?? []),
+      {
+        matcher: everyReply.matcher,
+        hooks: [
+          {
+            type: "command",
+            command: everyReply.command,
+            timeout: EVERY_REPLY_HOOK_TIMEOUT_SECONDS,
+          },
+        ],
+      },
+    ];
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }
 
+/**
+ * The arguments that append the session block, for a new session and a resume alike: with the
+ * snapshot off, a resume sends this launch's text instead of the first launch's (ADR-0728).
+ */
+export function claudeSystemPromptArguments(path: string): string[] {
+  return ["--append-system-prompt-file", path, "--system-prompt-snapshot", "off"];
+}
+
+/**
+ * Claude Code's hosted sessions through `executable`. With `systemPrompt`, what the probe found of
+ * that executable, the adapter declares `systemPromptFile` for a CLI that takes the snapshot
+ * option, names the version of one that does not, and says why when the probe could not tell.
+ */
 export function createClaudeHostedSessionAdapter(
   executable = "claude",
+  systemPrompt?: ClaudeSystemPromptSupport,
 ): HostedSessionAdapter &
   HostedStreamDecoding &
   HostedTranscriptReading &
   HostedSessionRecords &
   HostedClaimAnswering {
+  const capabilities: HostedSessionCapabilities = {
+    ...claudeHostedCapabilities,
+    systemPromptFile: systemPrompt?.snapshotOption === true,
+  };
   return {
     createStreamDecoder: () => new ClaudeHostedStreamDecoder(),
     readTranscript: (session) => readClaudeTranscript(session),
     hasSessionRecord: (session) => claudeSessionRecorded(session),
     provider: "claude",
     displayName: "Claude Code",
-    capabilities: claudeHostedCapabilities,
+    capabilities,
+    ...(systemPrompt?.snapshotOption === false
+      ? { systemPromptFileUnavailable: { version: systemPrompt.version } }
+      : {}),
+    ...(systemPrompt?.snapshotOption === null
+      ? {
+          systemPromptFileUnchecked: {
+            version: systemPrompt.version,
+            reason: systemPrompt.failure ?? "help_failed",
+          },
+        }
+      : {}),
     models: claudeHostedModels,
     claimTools: CLAUDE_CLAIM_TOOLS,
     writeIntent: claudeWriteIntent,
     claimAnswer: claudeClaimAnswer,
     signInState: (environment) => claudeSignInState(executable, environment),
     prepareLaunch(intent: HostedLaunchIntent): HostedLaunch {
-      assertHostedLaunchIntent(intent, claudeHostedCapabilities);
+      assertHostedLaunchIntent(intent, capabilities);
       const session =
         intent.start.kind === "new"
           ? ["--session-id", intent.sessionId]
@@ -190,6 +240,10 @@ export function createClaudeHostedSessionAdapter(
       const instruction = intent.start.kind === "new" ? (intent.start.instruction ?? null) : null;
       const native = intent.mode === "native";
       const settings = intent.hooks === undefined ? [] : ["--settings", intent.hooks.settingsPath];
+      const prompt =
+        intent.systemPrompt === undefined
+          ? []
+          : claudeSystemPromptArguments(intent.systemPrompt.path);
       // A read-access session refuses changes in either mode; a native writing session runs
       // without prompts, and the terminal interface asks as the user configured it.
       const access =
@@ -218,12 +272,14 @@ export function createClaudeHostedSessionAdapter(
               ...session,
               ...model,
               ...settings,
+              ...prompt,
             ]
           : [
               ...access,
               ...session,
               ...model,
               ...settings,
+              ...prompt,
               ...(instruction === null ? [] : [instruction]),
             ],
         environment: { ...CLAUDE_HOSTED_ENVIRONMENT },
@@ -238,6 +294,10 @@ export function createClaudeHostedSessionAdapter(
                 path: intent.hooks.settingsPath,
                 content: claudeSessionSettings(intent.hooks.command, intent.hooks.terminal),
               },
+        systemPromptFile:
+          intent.systemPrompt === undefined
+            ? null
+            : { path: intent.systemPrompt.path, content: intent.systemPrompt.text },
       };
     },
   };

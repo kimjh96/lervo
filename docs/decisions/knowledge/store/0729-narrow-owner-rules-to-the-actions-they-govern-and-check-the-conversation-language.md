@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (an action is denied while rules it selects are undelivered)
+Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (an action or a write is denied while rules it selects are undelivered)
 Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
 
 ## Context
@@ -54,6 +54,15 @@ Lervo reads the conversation language only from `conversation.language` in `.ler
 - **Denied again while rules remain.** Each retry is denied with the next rules for as long as any selected rule is undelivered, and the action runs only once the session holds them all. Today a session is denied at most once per scope, and later calls carry the rules in their context ([delivery, "Before an action"](../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)). Under that rule a second retry would run with a third rule still undelivered. Every denial delivers at least one more whole rule, so the retries end.
 - **Two rules.** `rule_5a3a21b0d1523f57de058652` is delivered as 1,070 characters and `rule_3b62d85bafe2540aa3698853` as 357, so a `review` action that selects both fits one answer with 73 characters to spare. A third rule would not fit. It would then come in full with the retried action, never as an ID.
 
+### Writes too
+
+Amended 2026-12-06, in the implementation of this decision (#1234), from the owner's report that agents do not keep the rules (pli_c15a8772).
+
+- **A write is held the same way.** A write is denied again, with the next rules in full, while any `required` or `normal` rule its path scope selects is undelivered, and it runs only once the session holds them all. Before, a write was denied once per path pattern, and rules that did not fit were named by ID.
+- **Why.** After the 2026-12-04 scope derivation, the [owner rule scope replay](../../../evidence/quality/owner-rule-scope-replay.md) still counted the ADE craft rule in full 14 times and as an ID 62 times in Eren's ADE sessions. The five ADE rules, about 3,600 characters, need at least three deliveries of 1,500 characters. A single denial per pattern let the write run after the first.
+- **No rule is named for space at a write.** A rule a read named by ID, because it did not fit there, counts as not received at the write, which brings it whole. A read still never holds anything.
+- **Cost.** One retried write per 1,500 characters of rules not yet received, once per session per text.
+
 ### Dormancy covers only scopes the owner stated
 
 A rule goes dormant after 60 days with no matching action only when the owner's text states its scope. A derived scope never makes a rule dormant. Those paths and actions are Lervo's reading, as with `scope_gone`. A rule narrowed to `release` therefore stays active however long the repository goes without a release.
@@ -77,4 +86,5 @@ A rule goes dormant after 60 days with no matching action only when the owner's 
   - `packages/repository-knowledge` derivation tests: `every_reply` and the language a rule fixes need an agreeing check.
   - A decision without `reachScheme: 2` and with no narrower scope is due at once, a narrower one is not, and a held scheme-1 proposal is dropped.
   - A rule narrowed by derivation is never made dormant, and one whose text states its scope is.
+  - Five rules narrowed to one path, about 3,600 characters, hold a write until all five arrived whole, and a rule a read named comes whole with the write (`packages/repository-knowledge` delivery tests).
   - `conversation_language_mismatch` appears when a confirmed rule's language differs from `conversation.language`, when the policy names none, when the policy names one that no `every_reply` rule fixes, or when two rules differ. It clears when they agree, and nothing but the policy is ever read as the language.

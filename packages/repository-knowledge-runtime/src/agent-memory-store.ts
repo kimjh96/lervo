@@ -150,9 +150,10 @@ export async function recordAgentMemory(
     checkEvidence: AgentMemoryEvidenceCheck;
     /**
      * For a writer that built `entry` from an earlier read, such as the check against canon: the
-     * content hash it read. The write is refused with `agent_memory_superseded` once the item moved.
+     * content hash it read, or null when it read that the item does not exist. The write is refused
+     * with `agent_memory_superseded` once the item moved, or once it exists for a null.
      */
-    expectedContentHash?: string;
+    expectedContentHash?: string | null;
   },
 ): Promise<AgentMemoryRecordResult> {
   const { entry } = input;
@@ -172,7 +173,10 @@ export async function recordAgentMemory(
   await checkEvidence(entry, earlier, input.checkEvidence);
   const ledger = readKnowledgeStore(storage);
   const current = ledger.items.get(itemId);
-  if (input.expectedContentHash !== undefined && current?.contentHash !== input.expectedContentHash)
+  if (
+    input.expectedContentHash !== undefined &&
+    (current?.contentHash ?? null) !== input.expectedContentHash
+  )
     throw new AgentMemoryError(
       "agent_memory_superseded",
       `"${entry.subject}" changed after it was read; read it again.`,
@@ -198,7 +202,8 @@ export async function recordAgentMemory(
   // newer one written meanwhile.
   if (
     input.expectedContentHash !== undefined &&
-    readKnowledgeStore(storage).items.get(itemId)?.contentHash !== input.expectedContentHash
+    (readKnowledgeStore(storage).items.get(itemId)?.contentHash ?? null) !==
+      input.expectedContentHash
   )
     throw new AgentMemoryError(
       "agent_memory_superseded",

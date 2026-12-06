@@ -36,4 +36,16 @@ describe("a hosted session's hooks", () => {
     expect(terminal({ events: [{ name: "Stop", matcher: "resume" }] })).not.toBeNull();
     expect(terminal({ events: [{ name: "SessionStart", matcher: "resume; rm" }] })).not.toBeNull();
   });
+
+  it("takes an every-reply hook alone or beside events, with one command and tool names", () => {
+    const terminal = (value: object) =>
+      hostedSessionHooksProblem({ ...hooks, terminal: { command: "lervo", events: [], ...value } });
+    const everyReply = { command: "lervo --every-reply", matcher: "Agent|WebFetch|mcp__.*" };
+    expect(terminal({ everyReply })).toBeNull();
+    expect(terminal({ everyReply, events: [{ name: "Stop" }] })).toBeNull();
+    expect(terminal({ everyReply: { ...everyReply, command: "" } })).not.toBeNull();
+    expect(terminal({ everyReply: { ...everyReply, command: "a\nb" } })).not.toBeNull();
+    expect(terminal({ everyReply: { ...everyReply, matcher: "Agent; rm" } })).not.toBeNull();
+    expect(terminal({ everyReply: { ...everyReply, matcher: "" } })).not.toBeNull();
+  });
 });
