@@ -30,9 +30,10 @@ export interface KnowledgeRuleScopeHeldProposal {
 }
 
 /**
- * The calls made outside the foreground share to place one owner rule text no derivation had
- * decided (ADR-0733). At most two are made per text, so a provider that keeps failing cannot turn
- * the exemption into a stream of calls; later ones take the share like any derivation.
+ * An owner rule text marked for placement when the owner's statement of it was applied, and the
+ * calls made outside the foreground share to place it (ADR-0733). Only a marked text gets them, at
+ * most two, so a provider that keeps failing cannot turn the exemption into a stream of calls, and
+ * a stale scope or a rule left from before is derived through the share like any other.
  */
 export interface KnowledgeRuleScopePlacementCalls {
   contentHash: string;
@@ -105,4 +106,40 @@ export async function writeKnowledgeRuleScopeState(
     ),
     placements: Object.fromEntries(current(state.placements)),
   });
+}
+
+/**
+ * Marks a rule text the owner's statement just applied without a scope, so the resident places it
+ * outside the foreground share (ADR-0733). A text marked before keeps the calls it spent.
+ */
+export async function markKnowledgeRuleTextForPlacement(
+  root: string,
+  ruleId: string,
+  contentHash: string,
+): Promise<void> {
+  const state = await readKnowledgeRuleScopeState(root);
+  if (state.placements[ruleId]?.contentHash === contentHash) return;
+  state.placements[ruleId] = { contentHash, calls: 0 };
+  const ruleIds = new Set([
+    ...Object.keys(state.attempts),
+    ...Object.keys(state.held),
+    ...Object.keys(state.placements),
+  ]);
+  await writeKnowledgeRuleScopeState(root, state, ruleIds);
+}
+
+/**
+ * Adds the placement entries of `from` that `into` lacks, and the larger count for a text both
+ * hold, so neither a mark written meanwhile nor a call already spent is lost.
+ */
+export function mergeKnowledgeRuleScopePlacements(
+  into: KnowledgeRuleScopeState["placements"],
+  from: KnowledgeRuleScopeState["placements"],
+): void {
+  for (const [ruleId, entry] of Object.entries(from)) {
+    const current = into[ruleId];
+    if (current === undefined) into[ruleId] = entry;
+    else if (current.contentHash === entry.contentHash)
+      into[ruleId] = { ...current, calls: Math.max(current.calls, entry.calls) };
+  }
 }

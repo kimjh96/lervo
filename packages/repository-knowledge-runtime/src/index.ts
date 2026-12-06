@@ -164,6 +164,10 @@ export {
   type KnowledgeRuleScopeRepository,
 } from "./knowledge-rule-scope-map.js";
 export {
+  markKnowledgeRuleTextForPlacement,
+  readKnowledgeRuleScopeState,
+} from "./knowledge-rule-scope-attempts.js";
+export {
   deriveKnowledgeRuleScopeNow,
   knowledgeRuleScopePlacementReport,
   placeKnowledgeRuleScopeAtWrite,

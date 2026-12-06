@@ -15,13 +15,13 @@ The product owner's decision for pli_af557c32 (Yuna, quoted): "사용자님 규�
 
 ### A placement call
 
-A scope call for an owner rule text that no derivation has decided yet is a placement call. Such a text arrives when capture stores a rule, when the owner restates a rule with new words, or when intake could not place a rule's scope itself.
+A placement call is a scope call for an owner rule text that an applied owner statement marked and that no derivation has decided yet. Applying a statement marks its text when the version that publishes it carries no scope: a rule capture stored, a rule restated in new words, or a rule intake could not place itself. A text whose scope went stale was decided before, and a rule left from before never had a statement applied since, so neither is a placement; both are derived through the share.
 
 - **Outside the share's spacing.** Admission takes it with the purpose `owner_rule_placement`. While a turn runs, it skips the 15-minute spacing and records no share grant, so the share stays as capture left it for the rest of background work. The admission mode is `owner_rule_placement`.
 - **What still holds.** It runs one call at a time while a turn runs, as the share does, and two without one. It waits while the provider is paused, and it keeps oldest-waiter fairness, the per-repository slot, delegated budgets, upgrade preemption, and the ten-minute admission expiry.
 - **Outside the turn's quantum.** It does not spend the worker turn's one provider call, so it runs in the cycle where capture spent that call.
-- **Two calls per text.** One text gets at most two placement calls, ever: the proposal and its check. The host-private attempt record (`.lervo/state/knowledge/rule-scope-attempts.json`) counts them per rule and content hash. A provider that keeps failing therefore cannot turn the exemption into a stream of calls. Later calls for that text take the share like any derivation.
-- **First in the cycle.** The scope cycle takes a text being placed before every other due rule, by when it arrived, not by what it says. "No rule goes first" ([ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md)) is about meaning, and that still holds.
+- **Two calls per text.** One text gets at most two placement calls, ever: the proposal and its check. The host-private attempt record (`.lervo/state/knowledge/rule-scope-attempts.json`) holds the mark and counts the calls made per rule and content hash. A call counts when it answered, failed, threw, or was deferred after it started; a deferral before it started costs nothing. A count survives a cycle that fails before it stores its decisions. A provider that keeps failing therefore cannot turn the exemption into a stream of calls. Later calls for that text take the share like any derivation.
+- **First in the cycle.** The scope cycle takes a text being placed before every other due rule, because the owner just stated it, not because of what it says; the other rules keep their usual order. "No rule goes first" ([ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md)) is about meaning, and that still holds.
 
 The resident applies the stored rules before its scope cycle (ADR-0732). A captured rule is therefore placed in the cycle that captures it, unless the provider is paused or another background call is in flight.
 
@@ -29,7 +29,7 @@ The resident applies the stored rules before its scope cycle (ADR-0732). A captu
 
 - **Purpose `owner_rule_placement`** in the host admission request. Privacy: a closed code. Failure meaning: none of its own. A refusal is `knowledge_foreground_yield` (another call in flight) or `knowledge_provider_paused`, as for any call.
 - **Admission mode `owner_rule_placement`.** It enters the admission observation hash and adds no event field.
-- **`placements`** in the attempt record: per rule, the `contentHash` and the number of `calls` made outside the share. Privacy: no text, only the rule ID and hash. Failure meaning: an unreadable record reads as empty, which allows at most two more calls per text.
+- **`placements`** in the attempt record: per rule, the marked `contentHash` and the number of `calls` made outside the share. Privacy: no text, only the rule ID and hash. Failure meaning: an unreadable record reads as empty, so marks are lost and those texts are derived through the share.
 
 ## Rejected alternatives
 
@@ -39,11 +39,13 @@ The resident applies the stored rules before its scope cycle (ADR-0732). A captu
 
 ## Consequences
 
-- Each new owner rule text costs up to two more background calls beside a running turn, for as long as each call takes.
+- Each owner rule text a statement marks costs up to two more background calls beside a running turn, for as long as each call takes.
 - A rule an agent records through intake still places its own scope in the foreground (ADR-0732). The resident places what capture stores.
 
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/provider-admission.test.ts`: with the share spent, a placement proposal and its check are admitted and leave the share unchanged. Another call in flight, or a paused provider, holds them.
 - `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`: a spent turn quantum holds an ordinary call but not a placement call, which asks admission with its purpose.
-- `apps/cli/test/knowledge-rule-scope-placement.test.ts`: while a turn runs and the share is spent, a restated rule is placed in `every_reply` in one cycle through the host's real admission. A failing provider gets exactly two placement calls per text, then only ordinary ones.
+- `apps/cli/test/knowledge-rule-scope-placement.test.ts`: while a turn runs and the share is spent, a restated rule is placed in `every_reply` in one cycle through the host's real admission. A failing provider gets exactly two placement calls per text, then only ordinary ones. A stale scope and an unmarked rule are not placements, and a newly stated, marked text is. A deferral that never started costs no count, and a cycle that fails keeps its count.
+- `apps/cli/test/knowledge-rule-scope-governed-placement.test.ts`: the resident's own cycle, with the turn's call spent, sends a marked rule's proposal and check to admission as placements.
+- `apps/cli/test/knowledge-store-writers.test.ts`: an intake that could not place its rule's scope marks the stored text.

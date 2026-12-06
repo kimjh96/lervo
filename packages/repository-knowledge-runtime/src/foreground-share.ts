@@ -18,8 +18,8 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
 /**
  * How the host admitted a background provider call: `idle` when no foreground turn ran, under the
  * two-call limit; `foreground_share` when one ran, as the single call its share allows; and
- * `owner_rule_placement` when one ran and the call places the scope of an owner rule text no
- * derivation has decided yet, outside the share's spacing but one call at a time (ADR-0733).
+ * `owner_rule_placement` when one ran and the call places the scope of an owner rule text an
+ * applied statement marked, outside the share's spacing but one call at a time (ADR-0733).
  */
 export type KnowledgeProviderAdmissionMode = "idle" | "foreground_share" | "owner_rule_placement";
 

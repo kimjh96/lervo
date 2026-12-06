@@ -120,7 +120,7 @@ interface GovernedCallIdentity {
   turnEventPrefix: string;
   stage: string;
   /**
-   * A scope call for an owner rule text no derivation has decided yet (ADR-0733). It does not
+   * A scope call for an owner rule text an applied statement marked and no derivation has decided (ADR-0733). It does not
    * spend the cycle's provider quantum and is admitted outside the foreground share's spacing;
    * the caller bounds it to two calls per text.
    */

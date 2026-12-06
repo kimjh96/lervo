@@ -30,6 +30,7 @@ import {
   readKnowledgeContent,
   readKnowledgeStore,
   readStoreInstructionPlanning,
+  readKnowledgeRuleScopeState,
   recordOwnerTurn,
   writeKnowledge,
   type KnowledgeRuleScopeAsk,
@@ -562,7 +563,10 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
   const scopeCalls: string[] = [];
 
   /** `lervo knowledge instruction intake`, with the provider's grounding stubbed. */
-  async function intake(root: string) {
+  async function intake(
+    root: string,
+    scope: () => KnowledgeRuleScopeAsk = () => everyReplyScope(scopeCalls),
+  ) {
     await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -602,7 +606,7 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
           } as never,
         }),
         crossCheckDurableInstruction: async () => ({ verdict: "agree", reasonIds: [] }),
-        askKnowledgeRuleScope: () => everyReplyScope(scopeCalls),
+        askKnowledgeRuleScope: scope,
       },
     );
     expect(exitCode, stderr.join("")).toBe(0);
@@ -637,6 +641,21 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     scopeCalls.length = 0;
     expect(await intake(root)).toMatchObject({ status: "current" });
     expect(scopeCalls).toEqual([]);
+  });
+
+  it("marks a rule whose scope intake could not place, so the resident places it outside the share (ADR-0733)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const result = await intake(root, () => async () => ({ status: "failed" }));
+    expect(result).toMatchObject({ status: "applied", scope: { status: "not_placed" } });
+    const hash = await withStore(
+      root,
+      async (storage) => readKnowledgeStore(storage).items.get(result.ruleId)!.contentHash,
+    );
+    expect((await readKnowledgeRuleScopeState(root)).placements[result.ruleId]).toEqual({
+      contentHash: hash,
+      calls: 0,
+    });
   });
 
   it("reactivates a dormant rule with its event, though its old file is still in the checkout", async () => {
