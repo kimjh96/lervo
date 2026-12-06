@@ -31,6 +31,12 @@ const RULE = {
   contentHash: `sha256:${"c".repeat(64)}`,
   text: "Owner rule rule_c57d6e8be3fe72776cb83c26:\n# Conversation language is Korean without exception\n\nAll language in the conversation is Korean, without exception.",
 };
+/** A second rule, broken by a message that carries a TODO marker. */
+const OTHER = {
+  ruleId: "rule_0a7e0a7e0a7e0a7e0a7e0a7e",
+  contentHash: `sha256:${"d".repeat(64)}`,
+  text: "Owner rule rule_0a7e0a7e0a7e0a7e0a7e0a7e:\n# Never leave a TODO marker in a message\n\nNo message carries a TODO marker.",
+};
 const assistant = (id: string, text: string) =>
   JSON.stringify({
     type: "assistant",
@@ -74,6 +80,41 @@ function englishJudge(calls: string[]): OwnerRuleTurnAsk {
   };
 }
 
+/**
+ * Answers for RULE and OTHER: a message without Korean breaks RULE, and one with a TODO marker
+ * breaks OTHER. Every check agrees, except a check of OTHER when `otherCheck` is `failed`.
+ */
+function twoRuleJudge(otherCheck: "answered" | "failed" = "answered"): OwnerRuleTurnAsk {
+  return async ({ stage, request }) => {
+    if (stage === "check")
+      return (request as unknown as { untrustedRule: string }).untrustedRule === OTHER.text &&
+        otherCheck === "failed"
+        ? { status: "failed", reason: "timeout" }
+        : { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+    const { untrustedRules, untrustedTurn } = request as unknown as {
+      untrustedRules: { position: number; text: string }[];
+      untrustedTurn: { messages: { position: number; text: string }[] };
+    };
+    const breaks = (rule: string, message: string) =>
+      rule === OTHER.text ? message.includes("TODO") : !/[가-힣]/u.test(message);
+    const answers = untrustedRules.map((rule) => ({
+      rule: rule.position,
+      violations: untrustedTurn.messages
+        .filter((message) => breaks(rule.text, message.text))
+        .map((message) => ({ kind: "message", index: message.position, quote: message.text })),
+    }));
+    return {
+      status: "answered",
+      value: {
+        schemaVersion: 1,
+        kept: answers.filter((answer) => answer.violations.length === 0).map(({ rule }) => rule),
+        notJudgeable: [],
+        violated: answers.filter((answer) => answer.violations.length > 0),
+      },
+    };
+  };
+}
+
 /** A transcript position in the fake transcript, whose offsets count lines. */
 const position = (path: string, offset: number) => ({
   path,
@@ -95,6 +136,8 @@ async function setUp(options: {
   /** Where the marker's own prompt is, and where a marker it replaced had started. */
   markerOffset?: number;
   judgeFrom?: number;
+  /** The rules the turn selects; RULE alone by default. */
+  rules?: (typeof RULE)[];
 }) {
   // The first Stop's records close the turn's open-turn marker, as recordObservedTerminalTurn does.
   let markerClosed = false;
@@ -121,7 +164,10 @@ async function setUp(options: {
           },
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
     openWork: async () => [{ itemId: "pli_1", title: "Ship", state: "yours to do" }],
-    rules: async () => ({ selected: [RULE], byId: new Map([[RULE.ruleId, RULE]]) }),
+    rules: async () => {
+      const selected = options.rules ?? [RULE];
+      return { selected, byId: new Map(selected.map((rule) => [rule.ruleId, rule])) };
+    },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];
       return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
@@ -489,7 +535,10 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
    * An earlier unchecked turn with English, then a clean turn whose first Stop holds for it. An
    * unmarked turn's first Stop finds no open-turn marker, so it reads no transcript.
    */
-  async function heldForEarlierTurn(unmarked = false) {
+  async function heldForEarlierTurn({
+    unmarked = false,
+    rules,
+  }: { unmarked?: boolean; rules?: (typeof RULE)[] } = {}) {
     const earlier = await setUp({
       lines: [assistant("m0", "Earlier English.")],
       ask: async () => ({ status: "failed", reason: "timeout" }),
@@ -497,7 +546,10 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     });
     await turnJudgmentAtStop(earlier.input, earlier.ports);
     const later = new Date(now.getTime() + 60_000);
-    const held = await setUp({ lines: [assistant("m1", "확인했어요.")] });
+    const held = await setUp({
+      lines: [assistant("m1", "확인했어요.")],
+      ...(rules === undefined ? {} : { rules, ask: twoRuleJudge() }),
+    });
     held.ports.now = () => later;
     if (unmarked) held.closeMarker();
     const input = {
@@ -575,6 +627,52 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     ]);
   });
 
+  it("records each entry's correction from its own rules when the turn holds two", async () => {
+    // The held turn selected RULE and OTHER; the hold named the earlier turn for RULE alone. After
+    // the hold the turn breaks RULE, and its check of OTHER's suspect does not finish.
+    const { ports, input, transcript, root, later } = await heldForEarlierTurn({
+      rules: [RULE, OTHER],
+    });
+    transcript.lines.push(assistant("m2", "Still English."), assistant("m3", "TODO 남았어요."));
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: twoRuleJudge("failed"),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [named, own] = await readTurnJudgments(root, later);
+    // OTHER's unfinished check is not the named entry's: its RULE correction was judged.
+    expect(named!.afterHold).toMatchObject({
+      status: "judged",
+      violations: [{ ruleId: RULE.ruleId, quote: "Still English." }],
+    });
+    // The holding turn's own correction is unchecked, and keeps the RULE violation its check confirmed.
+    expect(own!.afterHold).toMatchObject({
+      status: "unchecked",
+      reason: "check_unfinished",
+      violations: [{ ruleId: RULE.ruleId, quote: "Still English." }],
+    });
+    expect(own!.afterHold!.violations).toHaveLength(1);
+  });
+
+  it("never records a violation of a rule the hold did not name on the named entry", async () => {
+    const { ports, input, transcript, root, later } = await heldForEarlierTurn({
+      rules: [RULE, OTHER],
+    });
+    transcript.lines.push(assistant("m2", "TODO 남았어요."));
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [named, own] = await readTurnJudgments(root, later);
+    // The turn put RULE right; its OTHER violation belongs to the holding turn alone.
+    expect(named!.afterHold).toEqual({ status: "judged", violations: [] });
+    expect(own!.afterHold).toMatchObject({
+      status: "judged",
+      violations: [{ ruleId: OTHER.ruleId, quote: "TODO 남았어요." }],
+    });
+    expect(ownerRuleViolatedItems([named!, own!], later)).toMatchObject([
+      { ruleId: OTHER.ruleId, count: 1, sentBack: 0, putRight: 0 },
+      { ruleId: RULE.ruleId, count: 1, sentBack: 1, putRight: 1 },
+    ]);
+  });
+
   it("records the named entries unchecked when the second Stop has no time to judge", async () => {
     const { ports, input, transcript, root, later } = await heldForEarlierTurn();
     transcript.lines.push(assistant("m2", "Still English."));
@@ -588,7 +686,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
 
   it("records the named entries unchecked when the held turn's first Stop read no transcript", async () => {
     // Without an open-turn marker the first Stop judged the last message, so no later words can be read.
-    const { ports, input, root, later } = await heldForEarlierTurn(true);
+    const { ports, input, root, later } = await heldForEarlierTurn({ unmarked: true });
     const [named, own] = await readTurnJudgments(root, later);
     expect(own).toMatchObject({ basis: "last_message", transcript: null });
     expect(named).toMatchObject({ heldBy: own!.turnKey });
