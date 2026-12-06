@@ -65,6 +65,17 @@ export interface ParsedSessionStartInput {
   transcriptPath?: string;
 }
 
+/**
+ * A provider `PreCompact` (ADR-0726 decision 0): the session's context is about to be compacted.
+ * Lervo writes where the session stands, so the compacted session can pick it up.
+ */
+export interface ParsedPreCompactInput {
+  event: "PreCompact";
+  providerSessionId: string;
+  trigger: "manual" | "auto";
+  transcriptPath?: string;
+}
+
 export interface UnmanagedTerminalCoordinates {
   runId: string;
   sessionId: string;
