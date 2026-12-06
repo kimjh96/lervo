@@ -9,12 +9,10 @@ Related: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-sessio
 
 On 2026-12-06 one cause produced four kinds of failure. A work record does not say what it waits for. Lervo therefore cannot tell a record that waits as it should from one that stopped. It judges only whether a turn ended and whether the record moved.
 
-| Case                                      | What happened                                                                                                                                                                                                                                                                                                                                                                                        | Where in the code                                                                                                                                                                                                                                                  |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1. Rule 2 on a waiting turn               | Mira, Noel (three times), Haru (twice), and Sena waited for a merge hold or for CI. Their turns ended without moving the record, so rule 2 called them once more and then sent the record up to Yuna.                                                                                                                                                                                                | `endWorkTurn` in `work-record-turns.ts` exempts only work under the record, open reviews of its result, a call still to deliver, and the core's or a handed wait (`waitAtTurnEnd`). A merge hold, a pull request that is not merged yet, and CI are none of these. |
-| 2. Owner-held deadlock                    | Yuna sent results back while she waited for them. Rule 2 moved them to the owner, and from there no agent could take them.                                                                                                                                                                                                                                                                           | `heldResult` let only the holder take. #1272 (`0275667e1`) now lets an agent above take for the owner. The climb itself still comes from case 1.                                                                                                                   |
-| 3. The same result wakes its holder again | `pli_06d53379` held a second result that Orin's approval did not cover, because an approval without a commit approves only the result present when it was said. Orin's review was closed, so nobody would review again. After each turn for the owner's words, Yuna was called again with the same result: 09:09:00, 09:10:41, 09:12:02, and 09:13:21 on `pli_c9fdfb64`, each `ready` with `urgent`. | `endWorkTurn` compares the shown results only with those this one turn was shown. A turn for the owner's words is shown none, so an unchanged result counts as unseen after every such turn. The ledger keeps no record of what its holder was already shown.      |
-| 4. No close on merge                      | Eight results whose commits were on main stayed open with the owner until Yuna closed them by hand.                                                                                                                                                                                                                                                                                                  | A result closes only when its holder takes it or accepts it at a turn end. The core reads what merges landed (`landedBy` in `work-landed.ts`), but only to judge approvals.                                                                                        |
+- **1. Rule 2 on a waiting turn.** Mira, Noel (three times), Haru (twice), and Sena waited for a merge hold or for CI. Their turns ended without moving the record, so rule 2 called them once more and then sent the record up to Yuna. In the code: `endWorkTurn` in `work-record-turns.ts` exempts only work under the record, open reviews of its result, a call still to deliver, and the core's or a handed wait (`waitAtTurnEnd`). A merge hold, a pull request that is not merged yet, and CI are none of these.
+- **2. Owner-held deadlock.** Yuna sent results back while she waited for them. Rule 2 moved them to the owner, and from there no agent could take them. In the code: `heldResult` let only the holder take. #1272 (`0275667e1`) now lets an agent above take for the owner. The climb itself still comes from case 1.
+- **3. The same result wakes its holder again.** `pli_06d53379` held a second result that Orin's approval did not cover, because an approval without a commit approves only the result present when it was said. Orin's review was closed, so nobody would review again. After each turn for the owner's words, Yuna was called again with the same result: 09:09:00, 09:10:41, 09:12:02, and 09:13:21 on `pli_c9fdfb64`, each `ready` with `urgent`. In the code: `endWorkTurn` compares the shown results only with those this one turn was shown. A turn for the owner's words is shown none, so an unchanged result counts as unseen after every such turn. The ledger keeps no record of what its holder was already shown.
+- **4. No close on merge.** Eight results whose commits were on main stayed open with the owner until Yuna closed them by hand. In the code: A result closes only when its holder takes it or accepts it at a turn end. The core reads what merges landed (`landedBy` in `work-landed.ts`), but only to judge approvals.
 
 ADR-0700 bounds the fix. Lervo calls no forge, and "Nothing watches or asks". The owner rejected `lervo work wait --pr <number>` on 2026-12-04, because it named a tool Lervo must not depend on.
 
@@ -22,74 +20,90 @@ ADR-0700 bounds the fix. Lervo calls no forge, and "Nothing watches or asks". Th
 
 ### 1. Each open record has one observed wait
 
-The rules derive, from the ledger and from what Git says, what each open record waits for. Nobody declares it. The rules use the first wait in this order that holds:
+The rules derive, from the ledger and from what Git says, what each open record waits for. The rules use the first wait in this order that holds:
 
-| Wait       | Holds while                                                                                                                                                            | Observed from                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `owner`    | The record waits for the owner's answer, or the owner stopped it.                                                                                                      | The ledger.                                       |
-| `record`   | Work under the record, or a record it is `--after`, is open.                                                                                                           | The ledger (`waitingFor`).                        |
-| `review`   | Its result has an open review.                                                                                                                                         | The ledger (`openReviews`).                       |
-| `handed`   | A wait the agent handed holds (ADR-0730). CI and any other external state are handed waits: `lervo work wait --run -- <the agent's own watch>`.                        | The ledger.                                       |
-| `landing`  | Its result names a commit, its reviews approve that commit, and the commit is not on the default branch yet. A merge hold and a pull request still open are this wait. | Git, through the core's existing `landedBy` port. |
-| `approval` | Its result names a commit that its reviews do not approve, and none of them is open, so nobody will approve unless the holder sends a review back.                     | The ledger (`unapprovedBy`).                      |
+| Wait       | Holds while                                                                                                                                                      | Observed from                                                                                                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner`    | The record waits for the owner's answer, or the owner stopped it.                                                                                                | The ledger.                                                                                                                                                      |
+| `record`   | Work under the record, a review of that work, or a record in its `after` list is open.                                                                           | The ledger (`waitingFor`, unchanged).                                                                                                                            |
+| `review`   | Its result has an open review.                                                                                                                                   | The ledger (`openReviews`).                                                                                                                                      |
+| `handed`   | A wait the agent handed holds (ADR-0730). CI and any other external state are handed waits: `lervo work wait --run -- <the agent's own watch>`.                  | The ledger.                                                                                                                                                      |
+| `approval` | It has a result, with or without a commit, that its reviews do not approve, and none of them is open. Nobody will approve unless the holder sends a review back. | The ledger (`unapprovedBy`, which already judges a result without a commit by the results given).                                                                |
+| `landing`  | Its result names a commit that its reviews approve, and no ref the default branch can mean holds that commit.                                                    | Git: `merge-base --is-ancestor` against `refs/heads/main` and `refs/remotes/origin/main`, as `branchHolds` in `work-caller.ts` already does for `--branch main`. |
 
-None of these reads a forge. A merge counts once the default branch, or its remote copy as of the last fetch, holds the commit. That is the same rule `--branch main` already uses.
+None of these reads a forge. `landedBy` is not used here. It reads what a merge commit given as a result lands unchanged, not whether a commit is on the default branch.
 
-`approval` is the case 3 record: the holder must act, so it is shown once and named. It is never shown as a result to take.
+A record without a result that waits for something outside Lervo says so on its record. Nothing is inferred from its title:
+
+- **A hold is a record dependency.** Work that must wait for another record is assigned with `--after <item-id>`. It is called only when that record ends, and until then it has the `record` wait. The merge holds of 2026-12-06 (Mira `pli_69e5e96b`, Haru `pli_8a3bb189`, Noel `pli_62bc2d6e`) were assigned without it, so they had no wait.
+- **A worker adds the dependency itself.** A worker whose record must wait for a record that is not linked to it runs `lervo work wait --for <item-id>`. This adds that record to its record's `after` list, so the record has the `record` wait until it ends. It is the record form of a handed wait. The worker may run it only on its own move as the worker, and only for an open record of the same project that does not wait for this one (`work_circle` otherwise).
+- **Anything else is a handed wait.** A pull request's checks or a merge before a result exists is the agent's own watch, handed with `--run`.
+
+A record without a result that has none of these waits for nothing, and rule 2 judges its turn ends as before. Such a turn did not move its work and said nothing it waits for.
 
 ### 2. Rule 2 judges only a turn whose record waits for nothing
 
 A turn end on a record with a wait in section 1 is not judged by rule 2. The record stays with its holder, and `again` does not change. The core's own wait for background work (`waitForBackground`) and its limits stay as they are. They cover a turn that waits for something it started without saying so.
 
-A wait does not keep a record forever. A `landing` or `approval` wait that has not changed for 24 hours goes into the owner's list as `waiting_too_long`, with what it waits for. The record does not move. This uses the same bound as a handed wait (`MAXIMUM_HANDED_WAIT_HOURS`).
+A wait does not keep a record forever. An `approval` or `landing` wait whose state has not changed for 24 hours goes into the owner's list as `waiting_too_long`, with what it waits for. The record does not move. This uses the same bound as a handed wait (`MAXIMUM_HANDED_WAIT_HOURS`).
 
 ### 3. A holder is called when its wait changes, not when a turn ends
 
-The ledger keeps, for each open record, the last state of its wait that its holder was shown, as `plan.work.shown` with the record's revision and the wait's state. The core calls the holder only when that state differs:
+The ledger keeps, for each open record, the state its holder was last shown: the record's revision and its wait. The core calls the holder only when either differs:
 
 - A review gives a verdict.
-- Work under the record or a record it is `--after` ends.
+- Work under the record or a record it is `after` ends.
 - A handed wait ends.
 - The commit lands.
 - A new result arrives.
 
+`plan.work.shown` is written only when that pair differs from the one last written for the record and holder. The number of these events is bounded by the record's changes and its wait's changes. A turn shown the same pair again writes nothing.
+
 A turn for the owner's words, or any turn of the holder that was shown nothing, no longer makes a shown result count as unseen. Case 3 is called once, says that the approval covers an earlier result, and names `lervo work return <review>`. It is not called again until something about it changes.
 
-### 4. A result whose approved commit landed closes by itself
+### 4. Only an owner-held result closes by itself when its approved commit lands
 
-When the core reads that a result's commit, or a merge that lands it unchanged, is on the default branch, and every review of the record approves that commit (the existing approval rule), the result closes, whoever holds it, the owner included. Its requester is told in its next call that the result closed because the commit landed. The worker's memory is written once, as for an accepted result.
+When the core reads that a result's commit is on the default branch (section 1, `landing`), and every review of the record approves that commit (the existing approval rule):
 
-A result without a commit never closes this way. A result whose reviews do not approve it stays open, with the `approval` wait.
+- **The owner holds the result.** It closes, with cause `landed`. No agent is waiting to judge it, and the owner never has to close a landed result by hand.
+- **An agent holds the result.** Its wait changed from `landing` to none, so the agent is called once, and the call says the commit landed. The agent judges the record's done-when itself, which may ask for more than a merge, such as `pli_cb1b5c42`'s screenshot of the real app. It takes the result with `lervo work done` or sends it back.
 
-### 5. Events and state
+A result without a commit never closes this way.
 
-- `plan.work.shown`: `itemId`, `revision`, `agentId`, `workspaceId` (the holder), and `wait`, which is one of `owner`, `record`, `review`, `handed`, `landing`, `approval`, or null. It holds no text and no commit. It is written when a turn is shown the record, and it fails like every work event: a write that fails leaves the call to be made again.
-- `plan.work.changed` with cause `landed`: the close of section 4. It has the same fields as `closed`.
+### 5. When the core sees a merge
+
+The core reads `landing` at each look it already makes: when the event store changes (every turn end, hook, and work command writes to it), and at the time `nextRecordTime` names. It adds no timer and runs no `git fetch`. A merge made on the forge is therefore seen only after some fetch updates `refs/remotes/origin/main`. Agents fetch when they merge, rebase, or check out main, and `lervo work done --branch main` already tells an agent to fetch when its copy is old. Until such a fetch, the record keeps its `landing` wait and calls nobody. If no fetch comes for 24 hours, `waiting_too_long` puts it in the owner's list (section 2).
+
+### 6. Events and state
+
+- `plan.work.shown`: `itemId`, `revision`, `agentId`, `workspaceId` (the holder), and `wait`, which is one of `owner`, `record`, `review`, `handed`, `approval`, `landing`, or null. It holds no text and no commit. It is written only as section 3 says. A write that fails leaves the call to be made again, as for every work event.
+- `plan.work.changed` with cause `landed`: the close of section 4 for an owner-held result. It has the same fields as `closed`.
+- `plan.work.changed` with cause `waits_for`: `lervo work wait --for` adding a record to `after`.
 - `waiting_too_long`: a reason in the owner's list, not an event.
 
 ## Today's cases under this decision
 
-| Case | Under this decision                                                                                                                                                                                                                                                                                                                           |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | A worker that waits for a merge hold or a merge has a result with an approved commit, so the record has the `landing` wait. A worker that waits for CI hands its watch with `lervo work wait --run` (ADR-0730, released in 0.88.0). Its turn ends are not judged, nothing climbs, and the call comes when the commit lands or the watch ends. |
-| 2    | Results no longer climb while their holder waits. One that is already with the owner closes by itself once its approved commit lands (section 4), and an agent above can still take it (#1272).                                                                                                                                               |
-| 3    | `pli_06d53379` has the `approval` wait. Yuna is called once and told to send the review back. Owner-words turns no longer re-show it.                                                                                                                                                                                                         |
-| 4    | The eight results close by themselves at the core's next look.                                                                                                                                                                                                                                                                                |
+- **Case 1.** A merge hold is assigned `--after` the release record, or its worker runs `lervo work wait --for <release record>`. It has the `record` wait until the release record ends. A worker with an approved result whose commit is not merged has the `landing` wait. A worker that waits for CI before a result hands its watch with `lervo work wait --run` (ADR-0730, in 0.88.0). None of their turn ends is judged, and nothing climbs.
+- **Case 2.** Waiting records no longer climb. A result already with the owner closes by itself once its approved commit lands (section 4), and an agent above can still take it (#1272).
+- **Case 3.** `pli_06d53379`'s second result has no commit, and its review approved only the first, so it has the `approval` wait. Yuna is called once and told to send the review back. Owner-words turns no longer re-show it.
+- **Case 4.** The eight owner-held results close by themselves at the core's first look after their commits are seen on `origin/main`.
 
 ## Consequences
 
 - One function decides the wait of a record. Rule 2, the calls, and the owner's list read it, instead of each repeating its own exemptions.
-- The core reads Git for each open result with an unlanded commit at each look. That is bounded by the number of open results. `landedBy` already batches commits and is used for calls.
+- At each look the core runs one `merge-base --is-ancestor` per open result with an approved, unlanded commit, against at most two refs. That is bounded by the number of such results.
+- An assigner that means a hold must say `--after`. A hold assigned as plain work still climbs, because the record says nothing it waits for.
 - Existing records need no migration. A record without `plan.work.shown` is treated as never shown, which calls its holder once.
 - Rollback: revert the implementation. The new events stay readable and are ignored.
 
 ## Verification
 
-Tests replay each of the four cases from the records named above. Each test fails on the code before this decision:
+Tests replay each case from the records named above. Each test fails on the code before this decision:
 
-1. A turn end on a record whose result's approved commit has not landed leaves `again` and `with` unchanged.
-2. A result with the owner closes when its approved commit lands.
-3. A result whose reviews do not approve it calls its holder once, with `approval`. A later turn for the owner's words does not call again. A new review verdict does.
-4. A result whose approved commit lands closes, with cause `landed`, whoever holds it. One without a commit does not.
+1. A hold assigned `--after` a release record is not called and does not climb until that record ends. A worker's `lervo work wait --for` gives its record the same wait. A plain record with no wait still climbs.
+2. A turn end on a record whose approved result commit is not on `origin/main` leaves `again` and `with` unchanged.
+3. A result without a commit that its review approved only before it was given has the `approval` wait. It calls its holder once. A later turn for the owner's words does not call again. A new review verdict does.
+4. When an approved result commit reaches `origin/main`, a result the owner holds closes with cause `landed`. A result an agent holds is not closed, and its holder is called once. A result without a commit does not close.
+5. `plan.work.shown` is not written again for the same revision and wait.
 
 Orin reviews this decision against the four cases before implementation merges.
