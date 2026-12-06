@@ -149,6 +149,34 @@ export const SCENES = [
     rules: [4],
   },
   {
+    // A row's count past three marks opens its own place, so the pin slides (owner, 2026-12-06).
+    name: "sidebar-count",
+    events: [[0, 1]],
+    until: 400,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
+    // A new count crossfades in its place; the group keeps its width.
+    name: "sidebar-count",
+    label: "sidebar-count-change",
+    start: 1,
+    events: [[0, 2]],
+    until: 400,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
+    // The count leaves its place closing, as a mark does.
+    name: "sidebar-count",
+    label: "sidebar-count-leave",
+    start: 1,
+    events: [[0, 0]],
+    until: 400,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
     // Audit 8: the card's top padding jumps when its first attachment arrives.
     name: "first-attachment",
     events: [[0, 1]],

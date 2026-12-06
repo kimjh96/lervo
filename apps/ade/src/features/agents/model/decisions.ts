@@ -127,6 +127,41 @@ export function rowWorkingAgents(
   return [...new Set([workspace, ...folded].flatMap((shown) => workingAgents(shown, statuses)))];
 }
 
+/** The most agents' marks a row's group shows; a count stands for the others. */
+export const SHOWN_MARKS = 3;
+
+/** What a row's group of marks shows: some agents' marks, how many more there are, and all. */
+export interface RowMarks<Agent> {
+  /** The marks the group shows: the first `SHOWN_MARKS` agents. */
+  readonly shown: readonly Agent[];
+  /** How many agents the group counts after its marks instead of showing. */
+  readonly more: number;
+  /** Every agent in the group, working ones first, as its accessible name lists them. */
+  readonly named: readonly Agent[];
+  /** Whether any of them runs a turn now, which the ring breathes for. */
+  readonly turns: boolean;
+}
+
+/**
+ * The group of marks at a conversation row's end, from the agents working there and those whose
+ * work runs on in the background, each that the shown project names. Past `SHOWN_MARKS`, a count
+ * stands for the rest. The group cut at three once, so a folded team room whose own agents filled
+ * it hid every agent working in its sub-conversations, and the owner saw turns spend tokens with
+ * no mark anywhere (2026-12-06).
+ */
+export function rowMarks<Agent extends { readonly agentId: string }>(
+  working: readonly string[],
+  left: readonly string[],
+  agents: readonly Agent[],
+): RowMarks<Agent> {
+  const known = (ids: readonly string[]) =>
+    ids.flatMap((agentId) => agents.filter((agent) => agent.agentId === agentId));
+  const turning = known(working);
+  const named = [...turning, ...known(left)];
+  const shown = named.slice(0, SHOWN_MARKS);
+  return { shown, more: named.length - shown.length, named, turns: turning.length > 0 };
+}
+
 /**
  * The agents a conversation's row shows in the background: those whose provider still runs work
  * they left, in its own sessions and in those a fold hides, each once, unless the agent also works,

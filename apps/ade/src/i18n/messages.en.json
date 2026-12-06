@@ -2519,6 +2519,10 @@
     "defaultMessage": "{count, plural, one {{names} has work in the background} other {{names} have work in the background}}",
     "description": "Accessible name of the marks at the end of a conversation's row when no turn runs but work the agents left still runs in the background; names lists them, count is how many."
   },
+  "agents.more": {
+    "defaultMessage": "+{count, number}",
+    "description": "The count after the first three marks in a group of agents' marks, such as a working sidebar row's: how many more agents the group holds. The group's accessible name lists them all."
+  },
   "agents.status.inBackground": {
     "defaultMessage": "In background",
     "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."

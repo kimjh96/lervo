@@ -30,22 +30,44 @@
   );
 }
 
+/* The count of the agents a group does not show, such as "+2": plain figures after the last mark,
+   not another circle, so it reads as a number rather than as a person and leaves the last mark
+   whole (Mira, 2026-12-06). It stands `--space-2` from the last mark, whose place gives up half
+   the overlap, and gives back the group's outer half on its end, so the ring ends on the figures. */
+.count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline: calc(var(--space-2) + var(--space-4) / 2) calc(var(--space-4) / -2);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
 /* A mark that joins the group fades in as its place opens; one that leaves fades out as its place
    closes (ADE motion, "Coming and going" and "Space"). */
-.mark[data-arrived]:not([data-leaving]) {
+.mark[data-arrived]:not([data-leaving]),
+.count[data-arrived]:not([data-leaving]) {
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-.mark[data-leaving] {
+.mark[data-leaving],
+.count[data-leaving] {
   animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mark[data-arrived]:not([data-leaving]) {
+  .mark[data-arrived]:not([data-leaving]),
+  .count[data-arrived]:not([data-leaving]) {
     animation: none;
   }
 
-  .mark[data-leaving] {
+  .mark[data-leaving],
+  .count[data-leaving] {
     visibility: hidden;
     animation: none;
   }
