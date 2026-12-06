@@ -48,7 +48,6 @@ export interface HealthProjectionSources {
   captureObservedAt: string | null;
   attention: OperatingAttentionReportV1;
   layout: RepositoryLayoutMigrationPlan | null;
-  cachedLifecycle: { issues: Array<{ code: string }> } | null;
   history: HealthEventHistory | null;
   /** ADR-0548 first prepared appearance of each stop in an owner turn. */
   appearance?: HealthAppearanceState | null;
