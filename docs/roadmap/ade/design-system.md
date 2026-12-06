@@ -161,6 +161,8 @@ Step 1 wrote the design language and the foundations in the [ADE design system s
 
   What remains of this plan is the owner's review of the catalog, and the evidence and undo patterns with their features.
 
+- **Step 5, packaging**, on 2026-12-06: the owner approved moving the design system into packages before the site (pli_e7be5a9b). [ADR-0742](../../decisions/execution/applications/0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md) supersedes ADR-0616. It moves the tokens into `@lervo/design-tokens` and the components into `@lervo/ui`, with one folder and `index.ts` per component and one barrel per package. ESLint rejects deep imports and flat files, and an ADE check rejects stylesheet and HTML paths into the packages. The convention document comes first, and each check that names a file learns to fail when the file is missing. The status line above the reply card (pli_ecba4eb6) lands before the move, and the floating-surface audit's fixes (pli_54e83857) after it. The ADE's checks and real-app shots must not change.
+
 ## Completion
 
 The design system is complete when:
