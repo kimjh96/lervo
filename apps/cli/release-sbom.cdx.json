@@ -2,7 +2,7 @@
   "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:f822c6a1-78ec-5bc9-93df-6f30d935ddbd",
+  "serialNumber": "urn:uuid:0ab8ae53-dfb6-5182-a4e2-0b3b51a58066",
   "version": 1,
   "metadata": {
     "lifecycles": [
@@ -21,11 +21,11 @@
     },
     "component": {
       "type": "application",
-      "bom-ref": "pkg:npm/%40lervo/cli@0.88.0",
+      "bom-ref": "pkg:npm/%40lervo/cli@0.89.0",
       "group": "@lervo",
       "name": "cli",
-      "version": "0.88.0",
-      "purl": "pkg:npm/%40lervo/cli@0.88.0",
+      "version": "0.89.0",
+      "purl": "pkg:npm/%40lervo/cli@0.89.0",
       "hashes": [
         {
           "alg": "SHA-256",
@@ -42,7 +42,7 @@
       "properties": [
         {
           "name": "lervo:release:artifact-digest",
-          "value": "sha256:3a75907fca814d13a2c3b69d87fe5a740d6f86c946e787edd04f6b1878930e5e"
+          "value": "sha256:1f9b684f127aa200037e448851f1227f55d2cc737f4c5fa10b8d5f66800702fd"
         },
         {
           "name": "lervo:release:bundle-digest",
@@ -80,7 +80,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ca59236815740947e5e546ecda0254fa584fd5285f36009cf9afb0ddfb3adfe8"
+          "content": "bd73a8137095b9dedd2a756c20e091dcadb8ca987636d20ea388529e2a33bdbe"
         }
       ],
       "properties": [
@@ -141,7 +141,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60c5589ee1fa3da20bdd9be686ce03690e3e1d39154d48312c7ff36ca105f8ea"
+          "content": "4fcf7d846108118cc915ccd8bfab3b353aacb8cfefbdaa76e7c6577ac202b4e1"
         }
       ]
     },
@@ -4024,7 +4024,7 @@
       ]
     },
     {
-      "ref": "pkg:npm/%40lervo/cli@0.88.0",
+      "ref": "pkg:npm/%40lervo/cli@0.89.0",
       "dependsOn": [
         "lervo:dist/terminal-hook-launcher.mjs",
         "lervo:dist/terminal-hook.js",

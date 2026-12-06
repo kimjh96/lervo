@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_97cccddef55bc8bfbb96b943"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Fold the knowledge ledger once per open store until a new ledger event arrives, so a tool hook's knowledge delivery replays it once instead of up to four times."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_719e9288abe651218134663c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let the health projection and attention's cached path read the knowledge lifecycle the last fresh inspection recorded for the revision, instead of always reporting it unavailable."

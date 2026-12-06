@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4e86f86b4e77c2b6d6908436"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop the knowledge worker rerunning document freshness every cycle for debt whose finding is no longer reported."

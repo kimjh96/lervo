@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_322d26992334392acdd2d826"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Work records are judged by what they wait for (ADR-0737): waiting records stop climbing and re-waking, lervo work wait --for links a record, and owner-held results close when their approved commit lands."

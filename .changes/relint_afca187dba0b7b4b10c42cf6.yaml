@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_afca187dba0b7b4b10c42cf6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo work next takes work the agent asked a question about, whose answer brings it back."

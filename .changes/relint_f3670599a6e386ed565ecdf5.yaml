@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f3670599a6e386ed565ecdf5"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "A conversation is told which records each agent turn named as its next steps: the core sends the work_next line to a session host that says it reads it, and advertises core.work_next."
