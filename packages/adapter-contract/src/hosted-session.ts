@@ -22,7 +22,11 @@ export interface HostedSessionCapabilities {
   readonly hooks: boolean;
   /** A session-scoped MCP configuration can add Lervo's MCP server. */
   readonly mcp: boolean;
-  /** A file of role instructions can be appended to the system prompt. */
+  /**
+   * A file Lervo writes can be appended to the provider's system prompt at every launch, a resume
+   * included, and the provider sends the file's current text rather than an earlier launch's
+   * (ADR-0728).
+   */
   readonly systemPromptFile: boolean;
   /** A session can continue later from its session ID. */
   readonly resume: boolean;
@@ -87,6 +91,18 @@ export interface HostedLaunchIntent {
    * `questions` and a native conversation.
    */
   readonly questions?: boolean;
+  /**
+   * Text appended to the provider's system prompt for this launch, and the absolute path of the
+   * private file Lervo writes it to (ADR-0728). Needs an adapter that declares `systemPromptFile`.
+   */
+  readonly systemPrompt?: HostedSystemPrompt;
+}
+
+/** The session block a launch appends to the provider's system prompt (ADR-0728). */
+export interface HostedSystemPrompt {
+  readonly text: string;
+  /** Where Lervo writes `text` before the launch returns: an absolute path. */
+  readonly path: string;
 }
 
 /** The process the session host runs. It never carries credentials. */
@@ -114,6 +130,11 @@ export interface HostedLaunch {
    * a file the user owns.
    */
   readonly settingsFile: { readonly path: string; readonly content: string } | null;
+  /**
+   * The system prompt file at the intent's `systemPrompt.path`, which Lervo writes before the
+   * launch returns, as it writes the settings file, or null without `systemPrompt`.
+   */
+  readonly systemPromptFile: { readonly path: string; readonly content: string } | null;
 }
 
 /** One provider's hosted sessions. */
@@ -153,6 +174,12 @@ export interface HostedSessionAdapter {
    * reports nothing, which callers treat as `null`.
    */
   signInState?(environment?: NodeJS.ProcessEnv): Promise<boolean | null>;
+  /**
+   * Present when the provider could take a system prompt file, but the installed CLI is too old
+   * for it: the version the CLI reports, or null when it reports none (ADR-0728). Such an adapter
+   * does not declare `systemPromptFile`.
+   */
+  readonly systemPromptFileUnavailable?: { readonly version: string | null };
 }
 
 export type HostedLaunchErrorCode =
@@ -174,6 +201,8 @@ export class HostedLaunchError extends Error {
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const MAX_INSTRUCTION_CHARACTERS = 65_536;
+/** The longest session block a launch appends; the block is never cut, only reported (ADR-0728). */
+export const MAX_SYSTEM_PROMPT_CHARACTERS = 262_144;
 
 /** Rejects an intent no adapter may run. Adapters call it before they build a launch. */
 export function assertHostedLaunchIntent(
@@ -225,5 +254,23 @@ export function assertHostedLaunchIntent(
       );
     const problem = hostedSessionHooksProblem(intent.hooks);
     if (problem !== null) throw new HostedLaunchError("launch_intent_invalid", problem);
+  }
+  if (intent.systemPrompt !== undefined) {
+    if (!capabilities.systemPromptFile)
+      throw new HostedLaunchError(
+        "launch_intent_invalid",
+        "This provider cannot append a file to its system prompt.",
+      );
+    if (!isAbsolute(intent.systemPrompt.path))
+      throw new HostedLaunchError(
+        "launch_intent_invalid",
+        "The system prompt file must be an absolute path.",
+      );
+    const { text } = intent.systemPrompt;
+    if (text.trim().length === 0 || text.length > MAX_SYSTEM_PROMPT_CHARACTERS)
+      throw new HostedLaunchError(
+        "launch_intent_invalid",
+        `The system prompt must have 1 to ${MAX_SYSTEM_PROMPT_CHARACTERS} characters.`,
+      );
   }
 }
