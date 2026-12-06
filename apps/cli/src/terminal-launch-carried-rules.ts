@@ -86,7 +86,7 @@ export async function applyLaunchCarriedRules(input: LaunchInput): Promise<Launc
     const ids = marked.map((rule) => rule.ruleId);
     session = await input.record({
       session: { ...session, delivered },
-      trigger: "session_start",
+      trigger: "launch",
       decision: "context",
       selectedRuleIds: ids,
       loadedRuleIds: ids,

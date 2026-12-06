@@ -123,6 +123,10 @@ describe("hooks of a launch that carried the session block (ADR-0728)", () => {
     expect(await storeEvents(root, "knowledge.delivery.recorded")).toContainEqual(
       expect.objectContaining({ trigger: "session_start", loadedRuleIds: [required] }),
     );
+    // Below schema 23 the record keeps the session start's trigger.
+    expect(await storeEvents(root, "knowledge.delivery.recorded")).not.toContainEqual(
+      expect.objectContaining({ trigger: "launch" }),
+    );
     // Without the launch ID the session is one a terminal reopened: every rule goes in full.
     expect((await deliver(root, "session-terminal", {}, "tool-2")).text).toContain(
       `Owner rule ${required}:`,
@@ -131,6 +135,21 @@ describe("hooks of a launch that carried the session block (ADR-0728)", () => {
     await launch(root, "session-changed", [{ ruleId: required, contentHash: "sha256:old" }]);
     expect((await deliver(root, "session-changed", launched, "tool-3")).text).toContain(
       `Owner rule ${required}:`,
+    );
+  });
+
+  it("record them with the launch trigger at schema 23, apart from a session start", async () => {
+    const root = await repository(23);
+    await launch(root, "session-launch", [
+      { ruleId: required, contentHash: await carriedHash(root, required) },
+    ]);
+    await deliver(root, "session-launch", launched, "tool-1");
+    const recorded = await storeEvents(root, "knowledge.delivery.recorded");
+    expect(recorded).toContainEqual(
+      expect.objectContaining({ trigger: "launch", loadedRuleIds: [required] }),
+    );
+    expect(recorded).not.toContainEqual(
+      expect.objectContaining({ trigger: "session_start", loadedRuleIds: [required] }),
     );
   });
 

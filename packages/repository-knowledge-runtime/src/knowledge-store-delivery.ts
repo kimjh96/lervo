@@ -3,7 +3,11 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
-import { requireMemoryWritable, requireWritable } from "./knowledge-store-writability.js";
+import {
+  launchDeliveryWritable,
+  requireMemoryWritable,
+  requireWritable,
+} from "./knowledge-store-writability.js";
 
 /** One delivery to an agent session, as `knowledge.delivery.recorded` keeps it (delivery). */
 export interface KnowledgeDeliveryRecord {
@@ -14,7 +18,11 @@ export interface KnowledgeDeliveryRecord {
   adapter: string;
   turnDigest: string;
   version: number;
-  trigger: "session_start" | "prompt" | "tool_call" | "gate" | "recall";
+  /**
+   * `launch`: rules a hosted launch put in the session's system prompt (ADR-0728). A writer below
+   * schema 23 records them as `session_start`.
+   */
+  trigger: "session_start" | "prompt" | "tool_call" | "gate" | "recall" | "launch";
   /** Whether the call was refused with the rules as its reason. */
   decision: "context" | "deny";
   selectedRuleIds: readonly string[];
@@ -49,8 +57,13 @@ export function recordKnowledgeDelivery(
   requireWritable(storage);
   const { memory, ...rules } = delivery;
   if (memory !== undefined || delivery.trigger === "recall") requireMemoryWritable(storage);
+  const trigger =
+    rules.trigger === "launch" && !launchDeliveryWritable(storage)
+      ? "session_start"
+      : rules.trigger;
   return appendKnowledgeStoreEvent(storage, "knowledge.delivery.recorded", {
     ...rules,
+    trigger,
     selectedRuleIds: [...new Set(delivery.selectedRuleIds)],
     loadedRuleIds: [...new Set(delivery.loadedRuleIds)],
     omittedRules: delivery.omittedRules.map((rule) => ({ ...rule })),

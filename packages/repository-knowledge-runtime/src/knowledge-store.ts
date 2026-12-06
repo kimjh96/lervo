@@ -28,6 +28,8 @@ export {
   KnowledgeStoreError,
   type KnowledgeStoreErrorCode,
   knowledgeStoreWritable,
+  LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
+  launchDeliveryWritable,
 } from "./knowledge-store-writability.js";
 
 import { rebuildRepositoryRuleSetAfterWrite } from "./repository-rule-set-file.js";

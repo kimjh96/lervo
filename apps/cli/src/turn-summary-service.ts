@@ -13,6 +13,7 @@ import type { EventEnvelope } from "@lervo/schemas";
 import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { deliveredOwnerRules, type KnowledgeDeliveryRecords } from "./turn-summary-owner-rules.js";
 import { knowledgeObservable } from "./terminal-knowledge-hooks.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";
@@ -102,49 +103,6 @@ function runEvents(
     if (page.length < PAGE) return events;
     afterSeq = page.at(-1)!.seq;
   }
-}
-
-/** A session's owner-rule deliveries from the knowledge store (ADR-0687 delivery). */
-export interface KnowledgeDeliveryRecords {
-  readonly recorded: readonly EventEnvelope[];
-  readonly observed: readonly EventEnvelope[];
-  /**
-   * Whether the session's adapter can observe a delivery reach the model. Without it, a rule
-   * not observed is unknown, not unreached, so the summary leaves `reached` out.
-   */
-  readonly observable: boolean;
-}
-
-const ids = (value: unknown) =>
-  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
-
-/**
- * The owner rules the turn's deliveries carried: those delivered, those a character budget cut
- * that no later delivery of the turn carried, and those its transcript shows reaching the model. A
- * rule not yet due is in none. A turn with neither delivered nor cut rules has no counts.
- */
-function deliveredOwnerRules(
-  deliveries: readonly EventEnvelope[],
-  records: KnowledgeDeliveryRecords,
-): { prepared: number; omitted: number; reached?: number } | undefined {
-  const delivered = new Set(deliveries.flatMap((event) => ids(payload(event).loadedRuleIds)));
-  const cut = new Set(
-    deliveries.flatMap((event) =>
-      (Array.isArray(payload(event).omittedRules) ? (payload(event).omittedRules as Payload[]) : [])
-        .filter((rule) => rule.reason === "character_limit" && typeof rule.itemId === "string")
-        .map((rule) => rule.itemId as string),
-    ),
-  );
-  for (const ruleId of delivered) cut.delete(ruleId);
-  if (delivered.size === 0 && cut.size === 0) return undefined;
-  if (!records.observable) return { prepared: delivered.size, omitted: cut.size };
-  const turns = new Set(deliveries.map((event) => payload(event).turnDigest));
-  const reached = new Set(
-    records.observed
-      .filter((event) => turns.has(payload(event).turnDigest))
-      .flatMap((event) => ids(payload(event).observedRuleIds)),
-  );
-  return { prepared: delivered.size, omitted: cut.size, reached: reached.size };
 }
 
 function summary(
@@ -267,7 +225,7 @@ export function summarizeSessionTurns(
       (event) =>
         within(timeOf(event)) ||
         (opensSession &&
-          payload(event).trigger === "session_start" &&
+          ["session_start", "launch"].includes(payload(event).trigger as string) &&
           timeOf(event) <= timeOf(context)),
     );
     const ownerRules =

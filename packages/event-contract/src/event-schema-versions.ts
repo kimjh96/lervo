@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -51,3 +51,9 @@ export const agentMemoryEventSchemaVersion = 21 as const;
 export const agentCommitmentEventSchemaVersion = 21 as const;
 /** The writer version that records work, and calls agents by it (ADR-0700). */
 export const workRecordEventSchemaVersion = 22 as const;
+/**
+ * The writer version whose `knowledge.delivery.recorded` may name the `launch` trigger: owner rules
+ * a hosted launch put in the session's system prompt, counted as loaded there (ADR-0728). Below it
+ * such a record keeps the `session_start` trigger.
+ */
+export const launchDeliveryEventSchemaVersion = 23 as const;
