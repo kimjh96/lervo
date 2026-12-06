@@ -1,10 +1,9 @@
 // The motion harness's page (ADE motion, "The six motion rules"). It mounts real components in
 // one place each, the shared `Presence` and `ViewPresence`, the working line, a sidebar row's signs
-// with the real working marks, the reply card with its first attachment, a tool line, an agent's
-// profile, an unsure message, a wait that replaces a control, and the working line's opened list
-// of agents, and changes what they show on a
-// virtual clock, so a driver can
-// read every frame of the change. `scripts/check-motion-rules.mjs` drives it in WebKit through
+// with the real working marks, the reply card with its first attachment and its first letter, a
+// tool line, an agent's profile, an unsure message, a wait that replaces a control, and the working
+// line's opened list of agents, and changes what they show on a virtual clock, so a driver can read
+// every frame of the change. `scripts/check-motion-rules.mjs` drives it in WebKit through
 // `__motion`.
 //
 // It lives outside `src`, as the catalog does, and reaches the features' internals on purpose: the
@@ -25,6 +24,7 @@ import { type LineAgent, lineShapeOf } from "../../src/features/conversation/mod
 import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { ReplyButton } from "../../src/features/conversation/view/ReplyButton";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { WorkingAgents } from "../../src/features/conversation/view/WorkingAgents";
@@ -33,7 +33,7 @@ import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { PinIcon } from "../../src/ui/icons";
-import { InputCard } from "../../src/ui/InputCard";
+import { InputCard, InputField } from "../../src/ui/InputCard";
 import { Presence } from "../../src/ui/Presence";
 import { ViewPresence } from "../../src/ui/ViewPresence";
 import { Waiting } from "../../src/ui/Waiting";
@@ -219,6 +219,24 @@ const SCENES: Record<string, Scene> = {
           <span>{ASK}</span>
         </InputCard>
       </div>
+    )),
+  },
+  // The reply card empty, with its first letter, and empty again: its button comes and goes.
+  "reply-first-letter": {
+    width: 480,
+    states: ["", "W", ""].map((text) => () => (
+      <InputCard surface="floating" layout="line" onSubmit={() => {}}>
+        <InputField
+          size="body"
+          rows={1}
+          label={ASK}
+          placeholder={ASK}
+          value={text}
+          onChange={() => {}}
+          onSubmit={() => {}}
+        />
+        <ReplyButton shown={text !== ""} stops={false} disabled={false} onStop={undefined} />
+      </InputCard>
     )),
   },
   "tool-finishes": { width: 480, states: [tool("running", 1), tool("succeeded", 3)] },

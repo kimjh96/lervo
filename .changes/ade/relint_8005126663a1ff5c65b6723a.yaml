@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8005126663a1ff5c65b6723a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The reply card keeps its width as you start typing or clear it: the send button fades in and out in a place held for it, so the text no longer shifts."

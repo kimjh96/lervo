@@ -87,11 +87,20 @@ const measure = (frame, probe) => {
  * nothing moves in a frame where an element joins or leaves the place, since a space that moves
  * starts from where it stood and ends where its element leaves. The whole change is from the first
  * frame to the last, or, for a space that closes and opens again to where it started, the range
- * it covers. A scene's mount is not a move.
+ * it covers. A scene's mount is not a move. What a scene names `held` sits beside a place whose
+ * space is held, and never moves at all.
  */
 function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
   const frames = scene.mount === undefined ? all : all.filter((frame) => frame.t > scene.mount);
+  // A place whose space is held, such as the reply card's button place, never moves what is beside
+  // it: those probes keep their first frame's value while the place's content comes and goes.
+  for (const probe of scene.held ?? []) {
+    const first = measure(frames[0], probe);
+    const moved = frames.find((frame) => Math.abs(measure(frame, probe) - first) > STILL_PX);
+    if (moved !== undefined)
+      return `${probe} moves from ${fixed(first)} to ${fixed(measure(moved, probe))} px at ${moved.t} ms, beside a held place`;
+  }
   for (const probe of scene.probes ?? []) {
     const values = frames.map((frame) => measure(frame, probe));
     const net = Math.abs(values.at(-1) - values[0]);

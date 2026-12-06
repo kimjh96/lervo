@@ -61,6 +61,12 @@ export function Presence(props: {
    */
   arrival?: "fade" | "rise" | "overlay";
   /**
+   * Whether the parent holds the place's space whether or not content shows, as the reply card
+   * holds its button's: the place never opens or closes, so nothing beside it moves, and content
+   * only fades in and out.
+   */
+  held?: boolean;
+  /**
    * Whether a change waits for the shown content's dwell (rule 2). It is false for a change the
    * person made, such as closing what they opened, and for a failure, which shows at once. A
    * floating surface opens and closes as the person asks, so it waits only when this is true.
@@ -83,10 +89,11 @@ export function Presence(props: {
   const own = useRef<HTMLElement | null>(null);
   useLayerMotion(own, state, setState);
   const Element = props.as ?? "div";
-  // A floating surface lies over what is around it, so its place never opens or clips a space.
+  // A floating surface lies over what is around it, and a held place's space is its parent's, so
+  // neither place opens or clips a space.
   const floating = props.arrival === "overlay" || props.arrival === "rise";
   const space = usePlaceSpace(
-    floating
+    floating || props.held === true
       ? ""
       : state.layers.map((layer) => `${layer.key}${layer.leaving === false ? "+" : "-"}`).join(" "),
     Element === "span" ? "inline" : "block",

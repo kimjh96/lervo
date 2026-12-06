@@ -185,6 +185,21 @@ export const SCENES = [
     rules: [4],
   },
   {
+    // Audit 24: the reply card's button opened its own space as the first letter came and closed it
+    // as the last left, so the field narrowed and its text reflowed (pli_3573d6f3). The probes are
+    // the field's own box, which both versions draw.
+    name: "reply-first-letter",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { elements: { field: "textarea" } },
+    probes: ["field.x", "field.w"],
+    held: ["field.x", "field.w"],
+    rules: [4],
+  },
+  {
     // Audit 12: a tool line's status and count change in one frame. The probe is the box of what
     // the line says: the place that holds the words, or, where no place does, the words' own
     // element. It moves under rule 4; the painted words step once, unseen, between the old words
