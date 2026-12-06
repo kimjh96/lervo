@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
-import { knowledgeRuleProfile } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleProfile,
+  type KnowledgeRuleEnforcement,
+  type KnowledgeRuleEnforcementPointKind,
+} from "@lervo/repository-knowledge";
 import { turnJudgmentTriggers } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -60,6 +64,7 @@ describe("the rules a turn selected (ADR-0738)", () => {
         named: ruleIds.map(subject),
         scoped: triggers.length > 0 ? [subject("rule_assign"), subject("rule_docs")] : [],
       }),
+      enforcement: async () => null,
     };
     const input = {
       evidenceRoot: "/repo",
@@ -82,5 +87,65 @@ describe("the rules a turn selected (ADR-0738)", () => {
     expect(
       await turnJudgmentRules(input, { ...ports, repositoryWide: async () => null }),
     ).toBeNull();
+  });
+});
+
+describe("the rules the judge reads (ADR-0743)", () => {
+  const enforced = (...points: KnowledgeRuleEnforcementPointKind[]): KnowledgeRuleEnforcement => ({
+    basedOn: `sha256:${"0".repeat(64)}`,
+    points: points.map((point) => ({ point, check: point === "ci" ? "a test" : "" })),
+    none: points.length === 0 ? "permission" : null,
+    noMechanism: [],
+    by: "owner",
+    evidenceRefs: [],
+    decidedAt: "2026-12-07T00:00:00.000Z",
+  });
+  const input = {
+    evidenceRoot: "/repo",
+    executionRoot: "/repo",
+    provider: "claude" as const,
+    providerSessionId: "s",
+    now: new Date(),
+  };
+  const ports = (delivered: string[]): TurnJudgmentRulePorts => ({
+    // Every rule here has no narrower scope, so each is in the set for every action.
+    repositoryWide: async () =>
+      ["rule_c57d", "rule_3b62", "rule_2996", "rule_0336", "rule_9e87", "rule_new"].map(subject),
+    writesSelected: async () => delivered,
+    named: async ({ ruleIds }) => ({ named: ruleIds.map(subject), scoped: [] }),
+    enforcement: async () =>
+      new Map<string, KnowledgeRuleEnforcement | null>([
+        ["rule_c57d", enforced("turn_words")],
+        ["rule_3b62", enforced("tool_call")],
+        ["rule_2996", enforced("review")],
+        ["rule_0336", enforced()],
+        ["rule_9e87", enforced("ci")],
+        ["rule_new", null],
+      ]),
+  });
+
+  it("sends a turn_words rule every turn and a rule with only review, ci, or none never", async () => {
+    const chosen = await turnJudgmentRules(input, ports([]));
+    // A rule with no profile yet is sent as before, so none leaves the judge unplaced.
+    expect(chosen?.selected.map((rule) => rule.ruleId)).toEqual(["rule_c57d", "rule_new"]);
+  });
+
+  it("sends a tool_call rule only in a turn whose calls or writes delivered it", async () => {
+    const chosen = await turnJudgmentRules(input, ports(["rule_3b62", "rule_2996"]));
+    expect(chosen?.selected.map((rule) => rule.ruleId)).toEqual([
+      "rule_3b62",
+      "rule_c57d",
+      "rule_new",
+    ]);
+  });
+
+  it("sends every selected rule when the profiles cannot be read", async () => {
+    const chosen = await turnJudgmentRules(input, {
+      ...ports([]),
+      enforcement: async () => {
+        throw new Error("store locked");
+      },
+    });
+    expect(chosen?.selected).toHaveLength(6);
   });
 });

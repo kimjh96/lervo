@@ -17,6 +17,10 @@ import { writeCommandError } from "./command-error-output.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { runKnowledgeMigration } from "./knowledge-migration-command.js";
 import { runKnowledgeRuleViolations } from "./knowledge-rule-violations-command.js";
+import {
+  runKnowledgeRuleEnforcement,
+  runKnowledgeRuleReport,
+} from "./knowledge-rule-enforcement-command.js";
 import { knowledgeUsage } from "./knowledge-usage.js";
 import { runKnowledgeCanonicalization } from "./knowledge-canonicalization-command.js";
 import { runKnowledgeRevert } from "./knowledge-revert-command.js";
@@ -149,6 +153,10 @@ export async function runKnowledgeCommand(
     return runKnowledgeRuleScopeDerive(args.slice(2), io, services.askKnowledgeRuleScope);
   if (subcommand === "rules" && args[1] === "violations")
     return runKnowledgeRuleViolations(args.slice(2), io);
+  if (subcommand === "rules" && args[1] === "enforcement")
+    return runKnowledgeRuleEnforcement(args.slice(2), io);
+  if (subcommand === "rules" && args[1] === "report")
+    return runKnowledgeRuleReport(args.slice(2), io);
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);

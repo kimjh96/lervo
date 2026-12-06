@@ -1,5 +1,6 @@
 import { Document, isMap, parse, parseDocument } from "yaml";
 
+import type { KnowledgeRuleEnforcement } from "./knowledge-rule-enforcement.js";
 import { knowledgeRuleTitle } from "./knowledge-store-items.js";
 
 /**
@@ -65,6 +66,11 @@ export interface KnowledgeRuleProfile {
    * Only the conversation language check reads it; readers take the language from the policy.
    */
   fixedLanguage?: string | null;
+  /**
+   * Where the rule is enforced, as its lifecycle profile records it for its current text
+   * (ADR-0743); null when none was decided, absent while the repository holds its rules.
+   */
+  enforcement?: KnowledgeRuleEnforcement | null;
   state: KnowledgeRuleState;
   dormantBecause: KnowledgeRuleDormancy | null;
 }

@@ -8,7 +8,7 @@ This page maps each owner rule in force on 2026-12-06 to [ADR-0738](../../decisi
 - **Judged.** The rule's keeping shows in a turn's words, its classified actions, or the agent's open work records.
 - **Not judged.** The rule is about the product's state, grants a permission, or sets an operating policy. Reviews and checks keep it.
 
-[ADR-0743](../../decisions/knowledge/store/0743-give-every-owner-rule-an-enforcement-point.md) proposes an enforcement point for each rule, including the ones not judged here, and measures how often each was `not_judgeable` after 0.90.0.
+[ADR-0743](../../decisions/knowledge/store/0743-give-every-owner-rule-an-enforcement-point.md) gives each rule an enforcement profile, including the ones not judged here, from how often each was `not_judgeable` after 0.90.0. Once a rule's profile is recorded, the judge reads it only through a `turn_words` point, or a `tool_call` point in a turn that delivered it ([delivery](../../specifications/knowledge/knowledge-store/delivery.md#each-owner-rules-points)). A rule with no profile for its current text is still sent at every `Stop`, so the column below holds until the profiles are recorded. `lervo knowledge rules enforcement` lists each rule's points, and `lervo knowledge rules report` counts the judge's results per rule and day.
 
 | Rule                                     | Audit: checked by a machine        | Audit: 2026-12-06                               | Judge                                     |
 | ---------------------------------------- | ---------------------------------- | ----------------------------------------------- | ----------------------------------------- |
