@@ -546,8 +546,13 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     const [named, own] = await readTurnJudgments(root, later);
     expect(own).toMatchObject({ basis: "last_message", transcript: null });
     expect(named).toMatchObject({ heldBy: own!.turnKey });
+    // The second Stop comes later, so its unmarked turn key differs from the first Stop's and it
+    // can take the held entry only as the session's newest.
+    const secondStop = new Date(later.getTime() + 20_000);
+    ports.now = () => secondStop;
     await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: "Still English." }, ports);
-    const entries = await readTurnJudgments(root, later);
+    const entries = await readTurnJudgments(root, secondStop);
+    expect(entries.map((item) => item.turnKey)).toEqual([named!.turnKey, own!.turnKey]);
     expect(entries.map((item) => item.afterHold)).toEqual([
       { status: "unchecked", reason: "transcript_unreadable", violations: [] },
       { status: "unchecked", reason: "transcript_unreadable", violations: [] },
