@@ -89,7 +89,40 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
     });
   });
 
-  it("lets a finished judgment of the rule replace it", () => {
+  it.each(["kept", "cleared", "not_judgeable"] as const)(
+    "keeps it when a finished judgment answers %s for the rule",
+    (answer) => {
+      const again = judgedTurnEntry(
+        held,
+        rules,
+        {
+          judgment: {
+            status: "judged",
+            rules: [
+              { ruleId: "rule_c57d", result: answer },
+              { ruleId: "rule_f6e5", result: "kept" },
+            ],
+            violations: [],
+          },
+          end: 12,
+          basis: "turn",
+        },
+        judge,
+        now,
+      );
+      expect(again).toMatchObject({
+        status: "judged",
+        held: true,
+        rules: [
+          { ruleId: "rule_c57d", result: "violated" },
+          { ruleId: "rule_f6e5", result: "kept" },
+        ],
+        violations: [{ ruleId: "rule_c57d", quote: "No failures yet." }],
+      });
+    },
+  );
+
+  it("adds what a finished judgment confirms beside it, once", () => {
     const again = judgedTurnEntry(
       held,
       rules,
@@ -100,7 +133,10 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
             { ruleId: "rule_c57d", result: "violated" },
             { ruleId: "rule_f6e5", result: "kept" },
           ],
-          violations: [violation("rule_c57d", "Only shard 4/4 runs.")],
+          violations: [
+            violation("rule_c57d", "No failures yet."),
+            violation("rule_c57d", "Only shard 4/4 runs."),
+          ],
         },
         end: 12,
         basis: "turn",
@@ -109,6 +145,9 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
       now,
     );
     expect(again.status).toBe("judged");
-    expect(again.violations.map((item) => item.quote)).toEqual(["Only shard 4/4 runs."]);
+    expect(again.violations.map((item) => item.quote)).toEqual([
+      "No failures yet.",
+      "Only shard 4/4 runs.",
+    ]);
   });
 });
