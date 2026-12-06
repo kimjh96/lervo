@@ -23,8 +23,9 @@ if (command === "hold") {
   const conclusion = settleRequiredCheck({
     ...shared,
     runId: environment.GITHUB_RUN_ID,
-    runAttempt: environment.GITHUB_RUN_ATTEMPT,
     checkRunId: environment.CHECK_RUN ?? "",
+    verification: environment.VERIFICATION ?? "",
+    verifyResult: environment.VERIFY_RESULT ?? "",
   });
   process.stdout.write(`${conclusion}\n`);
 } else {

@@ -12,17 +12,16 @@ export const REQUIRED_CHECK = `CI verification (${CI_VERIFICATION_CONTRACT})`;
 export const VERIFY_JOB = "Verify on the new base";
 
 /**
- * The conclusion the required check takes from this run's called verification job: `success` only
- * when exactly one such job completed with success, `cancelled` when it was cancelled, otherwise
- * `failure`. A missing or unfinished job never passes.
+ * The conclusion the required check takes from the called verification job's own outcome, which
+ * Code quality exposes as its `verification` output: `success` only for `success`, `cancelled` for
+ * a cancelled job or a run cancelled before the job reported, otherwise `failure`. A missing outcome
+ * never passes.
  */
-export function settledConclusion(jobs) {
-  const verification = jobs.filter(({ name }) => name === `${VERIFY_JOB} / ${REQUIRED_CHECK}`);
-  if (verification.length !== 1) return "failure";
-  const [{ status, conclusion }] = verification;
-  if (status !== "completed") return "failure";
-  if (conclusion === "success") return "success";
-  return conclusion === "cancelled" ? "cancelled" : "failure";
+export function settledConclusion({ verification, verifyResult }) {
+  if (verification === "success") return "success";
+  if (verification === "cancelled") return "cancelled";
+  if (!verification && verifyResult === "cancelled") return "cancelled";
+  return "failure";
 }
 
 function checkRunBody({ headSha, runUrl, summary }) {
@@ -57,30 +56,25 @@ export function holdRequiredCheck({ gh, repository, headSha, runUrl }) {
 }
 
 /**
- * Completes the required check with this run attempt's verification verdict. Without a held check
- * run, such as when holding failed, it creates a completed one instead.
+ * Completes the required check with the verification verdict. Without a held check run, such as
+ * when holding failed, it creates a completed one instead.
  */
 export function settleRequiredCheck({
   gh,
   repository,
   runId,
-  runAttempt,
   checkRunId,
   headSha,
   runUrl,
+  verification,
+  verifyResult,
 }) {
-  const { jobs } = JSON.parse(
-    gh([
-      "api",
-      `repos/${repository}/actions/runs/${runId}/attempts/${runAttempt}/jobs?per_page=100`,
-    ]),
-  );
-  const conclusion = settledConclusion(jobs);
+  const conclusion = settledConclusion({ verification, verifyResult });
   const body = {
     ...checkRunBody({
       headSha,
       runUrl,
-      summary: `\`${VERIFY_JOB} / ${REQUIRED_CHECK}\` concluded ${conclusion} in run ${runId}.`,
+      summary: `\`${VERIFY_JOB} / ${REQUIRED_CHECK}\` reported ${verification || "nothing"} in run ${runId}; the called workflow ended ${verifyResult || "unknown"}.`,
     }),
     status: "completed",
     conclusion,

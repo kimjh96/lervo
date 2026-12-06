@@ -215,8 +215,27 @@ it("verifies a pull request again when its base changes, and only then", async (
     assert.equal(step.run, `node scripts/quality/ci-base-change-check.mjs ${command}`);
     assert.equal(step.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
   }
-  assert.equal(settle.permissions.actions, "read");
-  assert.equal(settle.steps.at(-1).env.CHECK_RUN, "${{ needs.hold.outputs.check-run }}");
+  // Holding is best effort; the verdict comes from the verification job's own output, so settling
+  // reads no API and a rerun after a spent token budget keeps the same verdict.
+  assert.equal(hold.steps.at(-1)["continue-on-error"], true);
+  assert.equal(settle.permissions.actions, undefined);
+  assert.deepEqual(settle.steps.at(-1).env, {
+    GH_TOKEN: "${{ github.token }}",
+    HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+    CHECK_RUN: "${{ needs.hold.outputs.check-run }}",
+    VERIFICATION: "${{ needs.verify.outputs.verification }}",
+    VERIFY_RESULT: "${{ needs.verify.result }}",
+  });
+  assert.equal(
+    workflow.on.workflow_call.outputs.verification.value,
+    "${{ jobs.verification.outputs.result }}",
+  );
+  const { verification } = workflow.jobs;
+  assert.equal(verification.outputs.result, "${{ steps.outcome.outputs.result }}");
+  const outcome = verification.steps.at(-1);
+  assert.equal(outcome.id, "outcome");
+  assert.equal(outcome.if, "always()");
+  assert.equal(outcome.run, 'echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"');
   assert.ok("workflow_call" in workflow.on);
   // A push after the base change supersedes it, as it supersedes any pull request run; any other
   // edit must not join that group, or it would cancel the running Code quality and skip itself.

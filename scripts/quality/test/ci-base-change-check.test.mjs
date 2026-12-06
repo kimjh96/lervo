@@ -11,11 +11,6 @@ import {
 
 const HEAD = "a".repeat(40);
 const RUN_URL = "https://github.com/o/r/actions/runs/7";
-const verification = (conclusion, status = "completed") => ({
-  name: `Verify on the new base / ${REQUIRED_CHECK}`,
-  status,
-  conclusion,
-});
 
 function recordingGh(responses) {
   const calls = [];
@@ -31,26 +26,19 @@ describe("base-change required check", () => {
     assert.equal(REQUIRED_CHECK, "CI verification (lervo-ci-v1)");
   });
 
-  it("passes only on the called verification job's success", () => {
-    assert.equal(settledConclusion([verification("success")]), "success");
-    assert.equal(settledConclusion([verification("failure")]), "failure");
-    assert.equal(settledConclusion([verification("cancelled")]), "cancelled");
-    assert.equal(settledConclusion([verification("skipped")]), "failure");
-    assert.equal(settledConclusion([verification(null, "in_progress")]), "failure");
-    assert.equal(settledConclusion([]), "failure");
-    // Another job's success, or the uncalled name, never stands in for the verification.
-    assert.equal(
-      settledConclusion([
-        { name: REQUIRED_CHECK, status: "completed", conclusion: "success" },
-        {
-          name: "Verify on the new base / Plan verification",
-          status: "completed",
-          conclusion: "success",
-        },
-      ]),
-      "failure",
-    );
-    assert.equal(settledConclusion([verification("success"), verification("success")]), "failure");
+  it("passes only on the called verification job's own success", () => {
+    const settle = (verification, verifyResult = "success") =>
+      settledConclusion({ verification, verifyResult });
+    assert.equal(settle("success"), "success");
+    // The called workflow's aggregate can fail on a job the required check never covered; only the
+    // verification job's own outcome decides.
+    assert.equal(settle("success", "failure"), "success");
+    assert.equal(settle("failure"), "failure");
+    assert.equal(settle("cancelled", "cancelled"), "cancelled");
+    assert.equal(settle("", "cancelled"), "cancelled");
+    assert.equal(settle("", "failure"), "failure");
+    assert.equal(settle("", "success"), "failure");
+    assert.equal(settle("skipped"), "failure");
   });
 
   it("holds the required check in progress on the head commit", () => {
@@ -73,23 +61,21 @@ describe("base-change required check", () => {
     assert.equal(calls[0].body.details_url, RUN_URL);
   });
 
-  it("completes the held check with this attempt's verdict", () => {
-    const { gh, calls } = recordingGh([JSON.stringify({ jobs: [verification("failure")] })]);
+  it("completes the held check with the verification verdict and reads nothing", () => {
+    const { gh, calls } = recordingGh([]);
     const conclusion = settleRequiredCheck({
       gh,
       repository: "o/r",
       runId: "7",
-      runAttempt: "2",
       checkRunId: "42",
       headSha: HEAD,
       runUrl: RUN_URL,
+      verification: "failure",
+      verifyResult: "failure",
     });
     assert.equal(conclusion, "failure");
+    assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].args, [
-      "api",
-      "repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100",
-    ]);
-    assert.deepEqual(calls[1].args, [
       "api",
       "--method",
       "PATCH",
@@ -97,23 +83,24 @@ describe("base-change required check", () => {
       "--input",
       "-",
     ]);
-    assert.equal(calls[1].body.status, "completed");
-    assert.equal(calls[1].body.conclusion, "failure");
-    assert.equal(calls[1].body.name, REQUIRED_CHECK);
+    assert.equal(calls[0].body.status, "completed");
+    assert.equal(calls[0].body.conclusion, "failure");
+    assert.equal(calls[0].body.name, REQUIRED_CHECK);
   });
 
   it("creates a completed check when none was held", () => {
-    const { gh, calls } = recordingGh([JSON.stringify({ jobs: [verification("success")] })]);
+    const { gh, calls } = recordingGh([]);
     settleRequiredCheck({
       gh,
       repository: "o/r",
       runId: "7",
-      runAttempt: "1",
       checkRunId: "",
       headSha: HEAD,
       runUrl: RUN_URL,
+      verification: "success",
+      verifyResult: "success",
     });
-    assert.deepEqual(calls[1].args, [
+    assert.deepEqual(calls[0].args, [
       "api",
       "--method",
       "POST",
@@ -121,7 +108,7 @@ describe("base-change required check", () => {
       "--input",
       "-",
     ]);
-    assert.equal(calls[1].body.conclusion, "success");
-    assert.equal(calls[1].body.head_sha, HEAD);
+    assert.equal(calls[0].body.conclusion, "success");
+    assert.equal(calls[0].body.head_sha, HEAD);
   });
 });

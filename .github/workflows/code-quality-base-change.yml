@@ -55,6 +55,8 @@ jobs:
           package-manager-cache: false
       - name: Open the required check as in progress
         id: hold
+        # Holding is a guard, not the verdict: when it fails, `settle` creates the check instead.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -74,7 +76,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
       checks: write
     steps:
       - name: Check out repository
@@ -93,4 +94,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHECK_RUN: ${{ needs.hold.outputs.check-run }}
+          VERIFICATION: ${{ needs.verify.outputs.verification }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
         run: node scripts/quality/ci-base-change-check.mjs settle
