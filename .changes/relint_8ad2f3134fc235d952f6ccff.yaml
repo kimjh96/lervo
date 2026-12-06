@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8ad2f3134fc235d952f6ccff"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent's merge is no longer refused as unreadable when another agent's merge check runs at the same moment: each check fetches into its own refs and waits briefly for a base another check is updating."

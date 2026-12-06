@@ -2,7 +2,7 @@
 // the base. Refusing one behind the base opens a release merge window that holds every other merge
 // until the release's preparation is on the base or the window ends. A `gh api` merge is a merge.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -248,6 +248,32 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect((await readReleaseMergeWindows(root, now)).map((window) => window.pullRequest)).toEqual([
       7, 11,
     ]);
+  });
+
+  it("reads its own refs while another worktree's check holds the shared ones, and leaves none", async () => {
+    // pli_cd1c5b60: every worktree's check fetched heads into one ref name, so a concurrent check
+    // made Git refuse with "cannot lock ref" and the merge was refused as unreadable. Another check
+    // mid-fetch holds the old shared names and, for 1.5 s, the base: longer than one ref lock wait,
+    // so only waiting and the retry together read it.
+    const { root, git } = await releaseBehind();
+    const common = resolve(root, (await git("rev-parse", "--git-common-dir")).stdout.trim());
+    await mkdir(resolve(common, "refs/lervo/merge-check"), { recursive: true });
+    for (const name of ["0", "merge-0"])
+      await writeFile(resolve(common, `refs/lervo/merge-check/${name}.lock`), "");
+    // The base moved since this checkout's last fetch, so the check's fetch must update it.
+    await git("update-ref", "refs/remotes/origin/main", "origin/main~1");
+    const baseLock = resolve(common, "refs/remotes/origin/main.lock");
+    await writeFile(baseLock, "");
+    const released = new Promise((done) => setTimeout(() => void rm(baseLock).then(done), 1500));
+    expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
+    await released;
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain(
+      "release pull request #7 carries a release",
+    );
+    expect(await answer(root, "gh pr merge 8 --merge")).toContain(
+      "release pull request #7 is being brought up to date",
+    );
+    expect((await git("for-each-ref", "refs/lervo/merge-check")).stdout).toBe("");
   });
 
   it("refuses what it cannot read: a GraphQL merge, a missing head, and a broken window record", async () => {

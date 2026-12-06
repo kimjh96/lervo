@@ -4,6 +4,7 @@
 // - ADR-0725, decision 3: the merge is of a release pull request whose head does not contain the
 //   base, or another release pull request is being brought up to date in a merge window.
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 
 import { sha256 } from "@lervo/repository-knowledge";
@@ -35,7 +36,12 @@ export const RELEASE_HOLD_BUDGET_MS = 5000;
 const REMOTE = "origin";
 /** The main guard's red marker (ADR-0725, decision 2). */
 const MAIN_RED_REF = "refs/lervo/main-red";
-/** Where each merged pull request's head is fetched for reading. */
+/**
+ * Where one check fetches each merged pull request's head and merge ref for reading. Every check
+ * takes its own namespace under it and deletes it when done: all worktrees of a clone share these
+ * refs, so two agents' checks writing one name failed with "cannot lock ref" and refused as
+ * unreadable, or read the other's pull request (pli_cd1c5b60).
+ */
 const HEAD_REFS = "refs/lervo/merge-check";
 
 type MergeCall = Extract<TerminalKnowledgeCall, { kind: "action" }>;
@@ -180,12 +186,11 @@ async function mainRed(directory: string, deadline: number): Promise<boolean> {
 async function intoBase(
   directory: string,
   merge: MergeCall,
-  index: number,
+  ref: string,
   base: string,
   deadline: number,
 ): Promise<boolean> {
   if (merge.pullRequest === undefined) return true;
-  const ref = `${HEAD_REFS}/merge-${index}`;
   const fetched = await execute(
     "git",
     ["fetch", "--quiet", "--no-tags", REMOTE, `+refs/pull/${merge.pullRequest}/merge:${ref}`],
@@ -212,6 +217,7 @@ async function windowHold(
   base: string,
   now: Date,
   deadline: number,
+  refs: string,
 ): Promise<MergeRefusal | null> {
   const open: ReleaseMergeWindow[] = [];
   for (const window of await readReleaseMergeWindows(directory, now))
@@ -226,7 +232,7 @@ async function windowHold(
       open.some((window) => sameRelease(window, preparation, pullRequest))
     )
       continue;
-    if (!(await intoBase(directory, merge, index, base, deadline))) continue;
+    if (!(await intoBase(directory, merge, `${refs}/merge-${index}`, base, deadline))) continue;
     return {
       reason: "release_merge_window",
       pullRequest: merge.pullRequest ?? null,
@@ -236,19 +242,37 @@ async function windowHold(
   return null;
 }
 
-/** Fetches into the checkout within the deadline; false when the fetch fails or times out. */
+/**
+ * Fetches into the checkout within the deadline; false when the fetch fails or times out. Another
+ * worktree's check that fetches the same base at the same moment holds its ref lock, so Git waits
+ * up to a second for it (`core.filesRefLockTimeout`). When that fetch moved the ref first, Git
+ * refuses with "cannot lock ref ... is at"; one retry within the deadline then reads it.
+ */
 async function fetchRefs(
   directory: string,
   refspecs: string[],
   deadline: number,
 ): Promise<boolean> {
-  return execute("git", ["fetch", "--quiet", "--no-tags", REMOTE, ...refspecs], {
-    cwd: directory,
-    timeout: Math.max(1, Math.floor(deadline - performance.now())),
-  }).then(
-    () => true,
-    () => false,
-  );
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const failure = await execute(
+      "git",
+      ["-c", "core.filesRefLockTimeout=1000", "fetch", "--quiet", "--no-tags", REMOTE, ...refspecs],
+      { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
+    ).then(
+      () => null,
+      (error: { stderr?: string }) => error.stderr ?? "",
+    );
+    if (failure === null) return true;
+    if (!/cannot lock ref/iu.test(failure) || performance.now() >= deadline) return false;
+  }
+  return false;
+}
+
+/** Deletes the refs one check fetched; a ref left behind is only an unread name. */
+async function deleteRefs(directory: string, refs: string): Promise<void> {
+  const names = await gitOutput(directory, ["for-each-ref", "--format=%(refname)", refs]);
+  for (const name of names?.split("\n").filter((line) => line !== "") ?? [])
+    await gitOutput(directory, ["update-ref", "-d", name]);
 }
 
 /**
@@ -269,6 +293,7 @@ export async function readCheckoutMergeRefusal(
   const pullRequest = merges[0]!.pullRequest ?? null;
   const unreadable: MergeRefusal = { reason: "release_unreadable", pullRequest };
   const deadline = performance.now() + RELEASE_HOLD_BUDGET_MS;
+  const refs = `${HEAD_REFS}/${randomUUID()}`;
   return withinTerminalDeadline(deadline, "release_hold", async () => {
     if ((await gitOutput(directory, ["remote", "get-url", REMOTE])) === null) return null;
     const baseBranch = await remoteBase(directory);
@@ -286,14 +311,16 @@ export async function readCheckoutMergeRefusal(
     if (inFlight !== null) return inFlight;
     if (!(await releaseTooling(directory, target))) return null;
     const named = await Promise.all(merges.map((merge) => mergedHead(directory, merge)));
-    const heads = named.map((ref, index) => (ref === null ? null : `${HEAD_REFS}/${index}`));
+    const heads = named.map((ref, index) => (ref === null ? null : `${refs}/head-${index}`));
     const refspecs = named.flatMap((ref, index) =>
       ref === null ? [] : [`+${ref}:${heads[index]}`],
     );
     if (refspecs.length > 0 && !(await fetchRefs(directory, refspecs, deadline))) return unreadable;
     return (
       (await behindRelease(directory, merges, heads, base, asker, now)) ??
-      (await windowHold(directory, merges, heads, base, now, deadline))
+      (await windowHold(directory, merges, heads, base, now, deadline, refs))
     );
-  }).catch(() => unreadable);
+  })
+    .catch(() => unreadable)
+    .finally(() => deleteRefs(directory, refs));
 }
