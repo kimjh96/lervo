@@ -182,17 +182,17 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 
 ## Elevation and material
 
-| Layer                                     | Material                                                                                | Shadow                |
-| ----------------------------------------- | --------------------------------------------------------------------------------------- | --------------------- |
-| Window                                    | The platform's material under `glass.tint`                                              | The system's own      |
-| Sidebar                                   | `color.surface.sidebar` over the window                                                 | none                  |
-| Content                                   | `color.surface.workspace`                                                               | none                  |
-| Card on the window                        | A surface token with a `color.border.subtle` inset edge                                 | `shadow.raised`       |
-| Menu, popover, list, floating button      | `color.surface.floating` with the overlay blur                                          | `shadow.menu`         |
-| Dialog, sheet, image viewer               | `color.surface.floating` with the overlay blur, over the blurred window and its veil    | `shadow.window`       |
-| Floating input card, docked question card | `color.surface.floatingCard` with the overlay blur, over the conversation, with no edge | `shadow.floatingCard` |
-| Start card                                | `color.surface.input` on the start screen, at 70% in light mode, with no edge           | `shadow.raised`       |
-| Selected row                              | `color.surface.selected`                                                                | `shadow.selected`     |
+| Layer                                     | Material                                                                                           | Shadow                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------- |
+| Window                                    | The platform's material under `glass.tint`                                                         | The system's own      |
+| Sidebar                                   | `color.surface.sidebar` over the window                                                            | none                  |
+| Content                                   | `color.surface.workspace`                                                                          | none                  |
+| Card on the window                        | A surface token with a `color.border.subtle` inset edge                                            | `shadow.raised`       |
+| Menu, popover, list, floating button      | `color.surface.floating` with the overlay blur                                                     | `shadow.menu`         |
+| Dialog, sheet, image viewer               | `color.surface.floating` with the overlay blur, over the blurred window and its veil               | `shadow.window`       |
+| Floating input card, docked question card | `color.surface.floatingCard` with the overlay blur, over the conversation, with no edge            | `shadow.floatingCard` |
+| Start card                                | `color.surface.startCard` on the start screen: the input surface, 0.56 in light mode, with no edge | `shadow.raised`       |
+| Selected row                              | `color.surface.selected`                                                                           | `shadow.selected`     |
 
 - A CSS `backdrop-filter` appears only on floating controls and overlays over app content.
 - Reduced transparency replaces every glass layer with `color.surface.opaque` and turns off every `backdrop-filter`, a dialog's blurred backdrop included; the veil keeps its strength over the unblurred window, so the person still sees where they were. The tokens do it (`dev.lervo.reducedTransparency`), and `apps/ade/scripts/check-settings.mjs` rejects glass a component builds from anything else.
