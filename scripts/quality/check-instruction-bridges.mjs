@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { lstat, readdir, readFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
@@ -11,6 +11,9 @@ import { parse } from "yaml";
 // first. This check compares the same hashes before a push and names the hash each record needs.
 // The record's other fields stay with `lervo knowledge lint`.
 const directory = ".lervo/knowledge/instruction-bridges";
+// The limits lint's `readSafePublication` reads a record and a bound file with (lint-query.ts).
+const RECORD_BYTES = 64 * 1024;
+const BOUND_BYTES = 1024 * 1024;
 
 const root = resolve(process.argv[2] ?? resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
 
@@ -26,28 +29,53 @@ async function recordPaths(path) {
     entries.map((entry) => {
       const child = join(path, entry.name);
       if (entry.isDirectory()) return recordPaths(child);
-      return entry.isFile() && entry.name.endsWith(".yaml") ? [child] : [];
+      // A linked record is listed so that the read below refuses it, as lint does.
+      const listed = entry.isFile() || entry.isSymbolicLink();
+      return listed && entry.name.endsWith(".yaml") ? [child] : [];
     }),
   );
   return nested.flat();
 }
 
-async function currentHash(path) {
-  try {
-    return `sha256:${createHash("sha256")
-      .update(await readFile(resolve(root, path)))
-      .digest("hex")}`;
-  } catch (error) {
-    if (error?.code === "ENOENT") return null;
-    throw error;
+/**
+ * Reads a repository file as lint's `readSafePublication` accepts it: inside the repository, no
+ * symbolic link anywhere on the way from the root, a regular file, and within `maximumBytes`. A
+ * file lint would refuse is named here with the reason, so the two checks never disagree.
+ */
+async function readRegular(path, maximumBytes) {
+  const within = relative(root, resolve(root, path));
+  if (within === "" || within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within))
+    return { reason: "is outside the repository" };
+  const rootStats = await lstat(root);
+  if (rootStats.isSymbolicLink() || !rootStats.isDirectory())
+    return { reason: "is under a repository root that is a symbolic link" };
+  const segments = within.split(sep);
+  let current = root;
+  for (const [index, segment] of segments.entries()) {
+    current = join(current, segment);
+    let stats;
+    try {
+      stats = await lstat(current);
+    } catch (error) {
+      if (error?.code === "ENOENT") return { reason: "does not exist" };
+      throw error;
+    }
+    if (stats.isSymbolicLink()) return { reason: "is or passes through a symbolic link" };
+    const last = index === segments.length - 1;
+    if (last ? !stats.isFile() : !stats.isDirectory()) return { reason: "is not a regular file" };
+    if (last && stats.size > maximumBytes)
+      return { reason: `is larger than ${maximumBytes} bytes` };
   }
+  return { bytes: await readFile(current) };
 }
 
 async function problemsOf(path) {
   const name = relative(root, path);
+  const read = await readRegular(name, RECORD_BYTES);
+  if (read.reason) return [`${name}: the record ${read.reason}`];
   let record;
   try {
-    record = parse(await readFile(path, "utf8"));
+    record = parse(read.bytes.toString("utf8"));
   } catch {
     return [`${name}: not YAML`];
   }
@@ -58,14 +86,13 @@ async function problemsOf(path) {
       problems.push(`${name}: ${side}.path or ${side}.contentHash is missing`);
       continue;
     }
-    const within = relative(root, resolve(root, bound.path));
-    if (within === "" || within.startsWith("..") || resolve(within) === within) {
-      problems.push(`${name}: ${side}.path ${bound.path} is outside the repository`);
+    const file = await readRegular(bound.path, BOUND_BYTES);
+    if (file.reason) {
+      problems.push(`${name}: ${side}.path ${bound.path} ${file.reason}`);
       continue;
     }
-    const hash = await currentHash(bound.path);
-    if (hash === null) problems.push(`${name}: ${side}.path ${bound.path} does not exist`);
-    else if (hash !== bound.contentHash)
+    const hash = `sha256:${createHash("sha256").update(file.bytes).digest("hex")}`;
+    if (hash !== bound.contentHash)
       problems.push(
         `${name}: ${bound.path} changed; if the bridge still holds, set ${side}.contentHash to ${hash}`,
       );
