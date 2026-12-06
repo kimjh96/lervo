@@ -61,7 +61,13 @@ function dwells(frames, scene) {
  */
 function leavesFirst(frames, scene) {
   // The frame where the fainter of the two strongest values shows most.
-  const second = (frame) => Object.values(frame.values).sort((a, b) => b - a)[1] ?? 0;
+  // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
+  const steady = new Set(scene.steady ?? []);
+  const second = (frame) =>
+    Object.entries(frame.values)
+      .filter(([value]) => !steady.has(value))
+      .map(([, opacity]) => opacity)
+      .sort((a, b) => b - a)[1] ?? 0;
   const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
   if (second(crossing) > SHOWS) return `at ${crossing.t} ms the place shows ${shown(crossing)}`;
   // A control's state, such as the reply card's send or stop icon, changes in one frame: what a
@@ -71,9 +77,9 @@ function leavesFirst(frames, scene) {
     if (faint !== undefined)
       return `${value} shows ${fixed(faint.values[value] ?? 0)} at ${faint.t} ms, where a control's state changes in one frame`;
   }
-  // What a change shows at once, such as a cleared field's placeholder, is whole in the next frame.
-  const now = scene.atOnce;
-  if (now !== undefined) {
+  // What a change shows at once, such as a cleared field's placeholder or the stop icon that
+  // deleting the last letter brings back, is whole in the frame after the change.
+  for (const now of [scene.atOnce ?? []].flat()) {
     const next = frames.find((frame) => frame.t > now.at);
     if (next === undefined || (next.values[now.value] ?? 0) < WHOLE)
       return `"${now.value}" shows ${fixed(next?.values[now.value] ?? 0)} at ${next?.t} ms, the frame after the change at ${now.at} ms`;

@@ -225,12 +225,21 @@ export const SCENES = [
       [400, 2],
     ],
     until: 800,
-    reading: { elements: { button: "button", icon: "button svg" }, marks: { icon: "button svg" } },
+    reading: {
+      elements: { button: "button", icon: "button svg" },
+      marks: { icon: "button svg", send: "button svg:has(path)", stop: "button svg:has(rect)" },
+    },
     probes: ["button.x", "button.y"],
     centered: [["icon", "button"]],
     // The icon is the button's state, so it changes in one frame, as the owner confirmed in the
     // composer button mockup (2026-12-06): a crossfade left the circle empty between the icons.
     steady: ["icon"],
+    // Each icon is whole in the frame after the letter that brings it: a dwell kept send on the
+    // empty field until 1200 ms (Orin, pli_afbd35e4).
+    atOnce: [
+      { value: "send", at: 0 },
+      { value: "stop", at: 400 },
+    ],
     rules: [3, 4],
   },
   {
