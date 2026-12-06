@@ -15,10 +15,11 @@ export const KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION = 20;
  */
 export const AGENT_MEMORY_EVENT_SCHEMA_VERSION = 21;
 /**
- * The `launch` delivery trigger (ADR-0728) is schema 23. Once a repository's writer selects 23,
- * every store event is written at 23; below it, a launch's delivery keeps `session_start`.
+ * `knowledge.turn.rules_checked` (pli_c15a8772) is schema 23's only addition. It is written at 23
+ * once a repository's writer selects 23, and not at all below it; every other store event keeps
+ * its version.
  */
-export const LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION = 23;
+export const TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION = 23;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -51,14 +52,13 @@ export function agentMemoryWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= AGENT_MEMORY_EVENT_SCHEMA_VERSION;
 }
 
-/** Whether this repository's writer records the `launch` delivery trigger (schema 23) yet. */
-export function launchDeliveryWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION;
+/** Whether this repository's writer records the owner rules a turn's writes met (schema 23). */
+export function turnRulesCheckedWritable(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION;
 }
 
-/** The schema the store's events are written at: 23 or 21 once the writer selects it, else 20. */
-export function storeEventSchemaVersion(storage: KnowledgeStoreStorage): 20 | 21 | 23 {
-  if (launchDeliveryWritable(storage)) return LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION;
+/** The schema the store's events are written at: 21 once the writer selects it, else 20. */
+export function storeEventSchemaVersion(storage: KnowledgeStoreStorage): 20 | 21 {
   return agentMemoryWritable(storage)
     ? AGENT_MEMORY_EVENT_SCHEMA_VERSION
     : KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;

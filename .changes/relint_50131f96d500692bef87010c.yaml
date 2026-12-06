@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_50131f96d500692bef87010c"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Read event schema 23 and, once a repository selects it, record at each turn's end which owner rules its written paths selected and whether the session held each one in full when it wrote."

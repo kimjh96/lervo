@@ -1,7 +1,7 @@
 # Knowledge store events
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-06
 
 These are the events of [the knowledge store](../knowledge-store.md) for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -9,7 +9,7 @@ Schema 19 is frozen as shipped in 0.76.0; knowledge store changes after it are s
 
 Schema 20 is frozen as shipped in 0.77.0; agent memory ([ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md)) is schema 21. It adds one knowledge store event type, `knowledge.memory.effect_recorded`, and the `agent_memory` item kind, the memory fields marked "from schema 21", and the `recall` trigger. From 21 an item kind is read by pattern (`^[a-z][a-z0-9_]{0,47}$`), not from a closed set: an item of a kind a later release adds folds as an opaque item, kept in the manifest digest and never delivered or listed. A writer publishes only the kinds its release knows and refuses any other as `request_invalid`. Envelope conditions keep the memory fields and any kind outside schema 20's set out of 19 and 20. The event types schema 21 does add, for [ADR-0696](https://github.com/kimjh96/lervo/pull/886), are [commitment events](commitment-events.md).
 
-Schema 22 is frozen as it shipped; the `launch` trigger of `knowledge.delivery.recorded` is schema 23 ([ADR-0728](../../../decisions/knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)). It adds no event type. Once a repository's writer selects 23, every store event is written at 23; below it a hosted launch's delivery keeps `session_start`, and an envelope condition keeps `launch` out of 22 and below.
+Schema 23 adds one knowledge store event type, `knowledge.turn.rules_checked` ([pli_c15a8772](#knowledgeturnrules_checked)), and nothing else. Schemas 1 through 22 reject it, and every other store event keeps the version it was written at. Readers ship first: a store writes the event only once its repository's writer selects 23, and below 23 it writes nothing in its place.
 
 Privacy for every event: events carry IDs, hashes, counts, and enumerated reasons only. A provider session, a turn, a checkout, and a document path appear only as their sha256 (`sessionDigest`, `turnDigest`, `checkoutDigest`, `documentPathDigest`). Rule text, skill text, prompt text, command text, and author names or emails never enter an event. Content stays in CAS.
 
@@ -113,6 +113,16 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 - **Required fields:** `itemId` (a `memory_` item), `agentId`, `sessionDigest` (sha256 of the provider session ID, as deliveries name it), `workDigest` (the turn's work digest), `checks` (`passed`, `failed`, `none`, or `unknown`: the turn's verification steps), `corrected` (whether the turn received a correction on the entry's subject), `reverted` (whether the turn reverted a commit the entry rests on). From schema 21 only.
 - **Where:** the host knowledge store. The knowledge resident writes one per entry whose text a delivery gave the turn's session, and per turn. Its ID comes from the entry and the turn, so reading the turn again adds nothing.
 - **Failure meaning:** absence means the effect is unknown, never that nothing followed. No state changes on it yet: an effect only makes a candidate for the independent cross-check, and dormancy by effect waits for a like-for-like baseline (ADR-0693 decision 4).
+
+## Turns
+
+### `knowledge.turn.rules_checked`
+
+- **Required fields:** `sessionDigest` (sha256 of the provider session ID, as deliveries name it), `agentId` (`null` for a session no Lervo agent identity names), `adapter`, `turnDigest` (sha256 of the provider session ID and the time the turn's first write was checked), `endedBy` (`stop`; `next_prompt` for a turn whose `Stop` never ran or could not end it in time; or `abandoned` for a turn whose session sent neither, ended when newer turns needed the room), `version` (the store version at the turn's last checked write), `writtenPaths` (how many distinct paths the turn's checked writes wrote), `uncheckedWrites` (writes whose pre-tool hook did not finish, so they ran without a check), `heldRuleIds`, `missingRules` (each with its item ID and reason: `not_received`, `older_text` when the session held an earlier text, or `title_only` when it held only a title line or the rule's ID), and `uncountedRules` (how many distinct rules beyond the 64 one record names, counted and never named). From schema 23 only.
+- **What it counts:** the owner rules whose scope selects a path the turn wrote, the rules for every action left out. A rule is held when, before the answer that let the write run, the session held the rule's current full text. Text in that same answer reached the model after the call was written, so it does not count. A rule missing at any write of the turn is missing for the turn, with the first reason found. A denied write did not run and counts nothing. [Delivery](delivery.md#rules-a-turns-writes-were-checked-against) says where the counts are kept.
+- **Where:** the host knowledge store. The observer that runs after a `Stop` writes one per ended turn. Its ID comes from the session and the turn, so recording the same turn again is the same event.
+- **Privacy:** rule IDs, counts, digests, and enumerated reasons only. The written paths stay in the host-private turn files, because no existing delivery event records a path. No rule text and no provider session ID enter the event.
+- **Failure meaning:** absence means the turn's checks are unknown, never that its writes held every rule. Only writes the provider's knowledge reading classifies count; a call it could not classify counts nothing. A turn writes no record when it wrote nothing; when its session's pre-tool hook never ran, so its writes were not observed (`unmanaged`); when the writer is below 23; when its turn file could not be written or read, or a line in it does not read; when the turn wrote more than 1 MiB of lines, past which writes count nothing; or when more than 64 ended turns waited for the observer, which keeps the newest 64. `uncheckedWrites` counts a write that ran unchecked only when the count was written within one more second; otherwise the record shows fewer than ran.
 
 ## Intake
 

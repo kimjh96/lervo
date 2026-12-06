@@ -1,12 +1,7 @@
 // Where terminal hooks deliver knowledge (ADR-0687, delivery): the session start, a tool call the
 // pre-tool hook sends, and a prompt of a session whose pre-tool hook never ran. Each answers within
 // its budget and fails open: a hook that cannot deliver says nothing and never blocks the session.
-import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
-import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
-import type {
-  KnowledgeDeliveryReading,
-  KnowledgeSessionStartSource,
-} from "@lervo/adapter-contract";
+import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   installedRuleParts,
@@ -23,12 +18,10 @@ import {
   deliverTerminalKnowledge,
   type TerminalKnowledgeCall,
 } from "./terminal-knowledge-delivery.js";
-import {
-  readTerminalKnowledgeSession,
-  writeTerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
+import { countUncheckedWrites, startPromptTurn } from "./terminal-turn-rules-record.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
@@ -48,47 +41,15 @@ import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { settingsText } from "./hosted-terminal-hooks.js";
+import {
+  answerLimit,
+  contextResets,
+  knowledgeObservable,
+  knowledgeReading,
+  repositoryWideAnswerCharacters,
+} from "./terminal-knowledge-reading.js";
 
-/**
- * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
- * adapters. A provider without one has no pre-tool hook for knowledge, so its prompts carry its
- * rules; so does a session whose provider never ran its pre-tool hook, such as Codex in a path its
- * owner has not trusted.
- */
-const readers: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
-  ["claude", claudeKnowledge],
-  ["codex", codexKnowledge],
-]);
-
-/** Whether a provider's deliveries can be observed in its transcript, so one is queued. */
-export function knowledgeObservable(provider: string): boolean {
-  return knowledgeReading(provider)?.modelContexts !== undefined;
-}
-
-/**
- * Whether the model may no longer hold what earlier hooks gave it at this point: a start the
- * provider declares as a reset, or any start or prompt of a provider with no observable signal.
- */
-function contextResets(provider: string, source: KnowledgeSessionStartSource | "prompt"): boolean {
-  const resets = knowledgeReading(provider)?.contextResetSources ?? "each_prompt";
-  return resets === "each_prompt" || (source !== "prompt" && resets.includes(source));
-}
-
-export function knowledgeReading(provider: string): KnowledgeDeliveryReading | null {
-  return readers.get(provider) ?? null;
-}
-
-/**
- * ADR-0719: room a prompt or tool call answer gives the rules that apply to every action the
- * session has not received, beside the rules its scope selects and the rest of the answer. What
- * does not fit comes with the next answer, so a rule is delayed, never left out.
- */
-export function repositoryWideAnswerCharacters(contextCharacterLimit: number): number {
-  return Math.max(
-    KNOWLEDGE_ACTION_CHARACTERS,
-    Math.min(4000, contextCharacterLimit - KNOWLEDGE_ACTION_CHARACTERS - 1000),
-  );
-}
+import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 
 /**
  * Whether part handlers carry the rules that apply to every action at this start, from the
@@ -107,10 +68,6 @@ async function partHandlersCarry(
   );
   return installedRuleParts(provider, settings, source) > 0;
 }
-
-/** The largest answer a provider takes into the model's context whole. */
-const answerLimit = (provider: TerminalIntegrationProvider) =>
-  knowledgeReading(provider)?.contextCharacterLimit ?? KNOWLEDGE_ACTION_CHARACTERS;
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -154,6 +111,10 @@ async function knowledgeHookAnswer(
   const reading = knowledgeReading(provider);
   if (reading === null) return only("{}\n");
   const workingDirectory = input.workingDirectory ?? cwd;
+  // ADR-0728: the rules for every reply end this answer, a refusal included; read beside the rest.
+  const ending = everyReplyEndingAt(workingDirectory, "pre_tool", now);
+  const deny = async (reason: string) =>
+    only(reading.denyAnswer(endedWithEveryReplyRules(reason, await ending)));
   // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
   const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
@@ -168,16 +129,14 @@ async function knowledgeHookAnswer(
   // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
   // is refused before anything else, whatever the session's rules say, since nothing would check it.
   if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
-    return only(
-      reading.denyAnswer(
-        await refuseGitPushVerifySkipped({
-          workingDirectory,
-          provider,
-          providerSessionId: input.providerSessionId,
-          environment,
-          now,
-        }),
-      ),
+    return deny(
+      await refuseGitPushVerifySkipped({
+        workingDirectory,
+        provider,
+        providerSessionId: input.providerSessionId,
+        environment,
+        now,
+      }),
     );
   // ADR-0712: between a release merge and its tag, a merge into the checkout's repository is
   // refused, so main stays still until the release is tagged. Only a merge reads the signal.
@@ -187,17 +146,15 @@ async function knowledgeHookAnswer(
       ? null
       : mergeRefusal(merges, await readCheckoutReleaseHold(workingDirectory));
   if (mergeHeld !== null)
-    return only(
-      reading.denyAnswer(
-        await refuseGhPrMergeReleaseHeld({
-          workingDirectory,
-          provider,
-          providerSessionId: input.providerSessionId,
-          environment,
-          now,
-          refusal: mergeHeld,
-        }),
-      ),
+    return deny(
+      await refuseGhPrMergeReleaseHeld({
+        workingDirectory,
+        provider,
+        providerSessionId: input.providerSessionId,
+        environment,
+        now,
+        refusal: mergeHeld,
+      }),
     );
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
@@ -223,7 +180,11 @@ async function knowledgeHookAnswer(
       providerSessionId: input.providerSessionId,
       calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(reading.contextCharacterLimit),
+      // ADR-0728: the endings' room comes out of the answer first, so they are never what a
+      // provider's limit cuts.
+      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
+        reading.contextCharacterLimit - ((await ending)?.length ?? 0),
+      ),
       answerCharacterLimit: reading.contextCharacterLimit,
       occasion: input.toolUseId ?? now.toISOString(),
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
@@ -244,9 +205,19 @@ async function knowledgeHookAnswer(
     });
   }).catch(() => null);
   answering = false;
-  // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
-  if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
-  if (answer?.decision === "deny") return only(reading.denyAnswer(answer.text));
+  // The call runs unchecked: each consequential action in it is recorded as `failed_open`, and
+  // each write is counted in the turn's rule check (pli_c15a8772).
+  if (answer === null) {
+    await recordUncheckedActions(workingDirectory, calls, now);
+    await countUncheckedWrites({
+      workingDirectory,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls,
+      now,
+    });
+  }
+  if (answer?.decision === "deny") return deny(answer.text);
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
   const proposals = await proposalContextBeforeTool({
@@ -264,7 +235,7 @@ async function knowledgeHookAnswer(
     work,
     freshness,
   ].filter((text): text is string => text !== null && text !== "");
-  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context);
+  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, await ending);
   return context.length === 0
     ? only(answerText)
     : { answer: answerText, shown: () => proposals.shown() };
@@ -357,18 +328,8 @@ export async function promptKnowledge(input: {
       input.providerSessionId,
     );
     if (current.preToolHookObservedAt !== null) {
-      // A prompt starts a turn: the paths a change lists are only the ones this turn wrote. A
-      // provider with no observable compaction starts each prompt from an empty delivered set, and
-      // its tool calls bring the rules again.
-      const { writtenPaths, ...next } = current;
       const reset = contextResets(input.provider, "prompt");
-      if (writtenPaths !== undefined || (reset && Object.keys(current.delivered).length > 0))
-        await writeTerminalKnowledgeSession(
-          input.evidenceRoot,
-          input.provider,
-          input.providerSessionId,
-          reset ? { ...next, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION } : next,
-        );
+      await startPromptTurn({ ...input, current, reset });
       return null;
     }
     return deliverTerminalKnowledge({

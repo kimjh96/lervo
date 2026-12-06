@@ -36,6 +36,7 @@ import {
 } from "./terminal-unobserved-turn-event.js";
 import { planLedgerEventTypes } from "./plan-ledger-event.js";
 import { workRecordEventTypes } from "./work-record-event.js";
+import { knowledgeTurnEventTypes } from "./knowledge-turn-event.js";
 import { resourceUsageBeforeV11 } from "./resource-usage-event.js";
 import {
   terminalContextPreparedBeforeV15,
@@ -275,8 +276,11 @@ export const eventTypesV21 = [
 ] as const;
 /** ADR-0700: work records. Nothing below 22 may carry them. */
 export const eventTypesV22 = [...eventTypesV21, ...workRecordEventTypes] as const;
-/** ADR-0728: the `launch` delivery trigger; no new event type. */
-export const eventTypesV23 = eventTypesV22;
+/**
+ * pli_c15a8772: the owner rules a turn's writes were checked against. Readers ship first; a writer
+ * records it only once its repository selects 23.
+ */
+export const eventTypesV23 = [...eventTypesV22, ...knowledgeTurnEventTypes] as const;
 export const eventTypes = eventTypesV23;
 
 const eventEnvelopeProperties = {

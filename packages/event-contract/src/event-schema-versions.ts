@@ -52,8 +52,7 @@ export const agentCommitmentEventSchemaVersion = 21 as const;
 /** The writer version that records work, and calls agents by it (ADR-0700). */
 export const workRecordEventSchemaVersion = 22 as const;
 /**
- * The writer version whose `knowledge.delivery.recorded` may name the `launch` trigger: owner rules
- * a hosted launch put in the session's system prompt, counted as loaded there (ADR-0728). Below it
- * such a record keeps the `session_start` trigger.
+ * The writer version that records which owner rules a turn's writes were checked against
+ * (pli_c15a8772, `knowledge.turn.rules_checked`).
  */
-export const launchDeliveryEventSchemaVersion = 23 as const;
+export const turnRulesCheckedEventSchemaVersion = 23 as const;

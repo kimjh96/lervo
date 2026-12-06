@@ -1,7 +1,7 @@
 /**
- * ADR-0687 (schema 19, written at 20) and ADR-0693 (agent memory, schema 21): every knowledge store
- * payload field. Identifiers, digests, counts, and enumerated reasons only; no rule text, memory
- * text, path, command text, or provider session id.
+ * ADR-0687 (schema 19, written at 20), ADR-0693 (agent memory, schema 21), and a turn's rule check
+ * (schema 23): every knowledge store payload field. Identifiers, digests, counts, and enumerated
+ * reasons only; no rule text, memory text, path, command text, or provider session id.
  */
 export const knowledgeStorePayloadAllowlists = {
   "knowledge.version.published": [
@@ -176,6 +176,21 @@ export const knowledgeStorePayloadAllowlists = {
     "state",
     "occurredAt",
   ],
+  // Schema 23 (pli_c15a8772): rule IDs and counts only; no path and no rule text.
+  "knowledge.turn.rules_checked": [
+    "sessionDigest",
+    "agentId",
+    "adapter",
+    "turnDigest",
+    "endedBy",
+    "version",
+    "writtenPaths",
+    "uncheckedWrites",
+    "heldRuleIds",
+    "missingRules",
+    "uncountedRules",
+    "occurredAt",
+  ],
 } as const;
 export const knowledgeStorePayloadSchemas = {
   "knowledge.version.published": "knowledgeVersionPublishedEventPayload",
@@ -196,4 +211,5 @@ export const knowledgeStorePayloadSchemas = {
   "knowledge.rule.violation_observed": "knowledgeRuleViolationObservedEventPayload",
   "knowledge.notice.recorded": "knowledgeNoticeRecordedEventPayload",
   "knowledge.memory.effect_recorded": "knowledgeMemoryEffectRecordedEventPayload",
+  "knowledge.turn.rules_checked": "knowledgeTurnRulesCheckedEventPayload",
 } as const;

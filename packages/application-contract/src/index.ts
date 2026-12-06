@@ -11,6 +11,7 @@ export * from "./git-push-attention.js";
 export * from "./merge-release-attention.js";
 export * from "./repository-rule-set-attention.js";
 export * from "./session-block-attention.js";
+export * from "./every-reply-attention.js";
 export * from "./conversation-cleanup-attention.js";
 export * from "./work-attention.js";
 export * from "./heavy-check-attention.js";

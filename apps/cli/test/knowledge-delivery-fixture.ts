@@ -93,10 +93,10 @@ export function io(root: string, stdin = "") {
 }
 
 /**
- * A committed repository with three owner rule files and its writer at event schema 20, 21, or 23, or,
+ * A committed repository with three owner rule files and its writer at event schema 20 through 23, or,
  * with `19`, a writer never activated past what `init` gives, so the knowledge store records nothing.
  */
-export async function repository(schema: 19 | 20 | 21 | 23 = 20): Promise<string> {
+export async function repository(schema: 19 | 20 | 21 | 22 | 23 = 20): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));

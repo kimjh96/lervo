@@ -50,8 +50,14 @@ export function answerWithHeavyCheck(
   toolInput: unknown,
   rewrite: HeavyCheckRewrite,
   contexts: readonly string[],
+  /** ADR-0728: the rules for every reply, which end the answer after all other context. */
+  ending: string | null = null,
 ): string {
-  const all = rewrite.kind === "none" ? contexts : [...contexts, rewrite.context];
+  const all = [
+    ...contexts,
+    ...(rewrite.kind === "none" ? [] : [rewrite.context]),
+    ...(ending === null ? [] : [ending]),
+  ];
   const context = all.length === 0 ? null : all.join("\n\n");
   if (rewrite.kind === "rewrite" && reading.shellRewrite !== undefined)
     return reading.shellRewrite.rewriteAnswer(

@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_KINDS,
+  KNOWLEDGE_RULE_ACTIONS,
   parseAgentMemoryRef,
   sha256,
   type AgentMemoryEntry,
@@ -30,12 +31,12 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const agentMemoryUsage = [
-  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on room_answered:<agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
+  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on room_answered:<agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim|pull_request|review|release|assign>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
   "    <ref>: commit:<sha> | pr:[<owner>/<repo>#]<n>[@<sha>] | plan:<pli_…> | tag:<name> | file:<path>",
   "    --waits-on: the teammate whose answer the commitment waits on",
 ].join("\n");
 
-const ACTIONS: readonly KnowledgeRuleAction[] = ["edit", "commit", "push", "merge", "claim"];
+const ACTIONS: readonly KnowledgeRuleAction[] = KNOWLEDGE_RULE_ACTIONS;
 
 class AgentMemoryUsageError extends Error {}
 

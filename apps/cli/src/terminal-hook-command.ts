@@ -67,6 +67,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       contract: { type: "string" },
       claim: { type: "boolean" },
       knowledge: { type: "boolean" },
+      "every-reply": { type: "boolean" },
       observe: { type: "boolean" },
       "rule-part": { type: "string" },
     },
@@ -81,14 +82,19 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   // Only the claim and knowledge handlers answer a tool call, so the launcher can defer a claim
   // unread; each handler is its own provider hook entry. The retired observation handler
   // (ADR-0700) is still accepted, at both ends of a call, and answers nothing.
-  const flags = (["claim", "knowledge", "observe"] as const).filter(
+  const flags = (["claim", "knowledge", "every-reply", "observe"] as const).filter(
     (flag) => parsed.values[flag] === true,
   );
-  if (flags.length > 1) throw new Error("A hook handler claims, delivers knowledge, or observes.");
+  if (flags.length > 1)
+    throw new Error(
+      "A hook handler claims, delivers knowledge, ends with the rules for every reply, or observes.",
+    );
   const handler = flags[0] ?? null;
   const toolCall = input.event === "PreToolUse" || input.event === "PostToolUse";
   if ((handler !== null) !== toolCall)
-    throw new Error("Only the claim, knowledge, and observation handlers answer a tool call.");
+    throw new Error(
+      "Only the claim, knowledge, every-reply, and observation handlers answer a tool call.",
+    );
   if (input.event === "PostToolUse" && handler !== "observe")
     throw new Error("Only the observation handler answers PostToolUse.");
   return {

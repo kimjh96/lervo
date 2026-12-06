@@ -490,6 +490,24 @@ describe("scope-based dormancy and retirement (ADR-0687, rule lifecycle)", () =>
     ]);
   });
 
+  it("never puts a rule to sleep for a scope Lervo derived, only for one its text states (ADR-0729)", () => {
+    const release = {
+      ...active,
+      ruleId: "rule_release",
+      scope: { paths: [], roles: [], phases: [], actions: ["release" as const] },
+    } satisfies KnowledgeRuleScopeState;
+    const rules = [
+      { ...release, scopeDerivation: { outcome: "derived" } },
+      { ...release, ruleId: "rule_stated" },
+      // An unsure derivation keeps the scope the text names, so it is the owner's.
+      { ...release, ruleId: "rule_unsure", scopeDerivation: { outcome: "unsure" } },
+    ];
+    const lastMatch = new Map(rules.map((rule) => [rule.ruleId, old]));
+    expect(
+      scopeDormancyRequests({ rules, lastMatch, now }).map((request) => request.ruleId),
+    ).toEqual(["rule_stated", "rule_unsure"]);
+  });
+
   it("retires a rule only when every path its scope names is gone", () => {
     const rules = [
       scoped("rule_gone", ["legacy/**"]),

@@ -6,6 +6,10 @@ import type {
   SessionBlockUncheckedAttentionItemV1,
   SessionBlockUnsupportedAttentionItemV1,
 } from "./session-block-attention.js";
+import type {
+  ConversationLanguageMismatchAttentionItemV1,
+  EveryReplyRulesLargeAttentionItemV1,
+} from "./every-reply-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type { GhPrMergeReleaseHeldAttentionItemV1 } from "./merge-release-attention.js";
 import type {
@@ -478,6 +482,8 @@ export type OperatingAttentionItemV1 =
   | SessionBlockLargeAttentionItemV1
   | SessionBlockUnsupportedAttentionItemV1
   | SessionBlockUncheckedAttentionItemV1
+  | ConversationLanguageMismatchAttentionItemV1
+  | EveryReplyRulesLargeAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1

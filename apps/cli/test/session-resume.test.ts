@@ -191,3 +191,32 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     expect(english.endsWith(RESUME_WORDS.en.closing)).toBe(true);
   });
 });
+
+it("shows under each open work who said what on it, in the conversation's language (ADR-0726 decision 1)", () => {
+  const item = "pli_0123456789abcdef01234567";
+  const base = {
+    sessionId: "s-now",
+    agentId: "agt_juno",
+    worktree: "/work/juno",
+    checkpoints: [],
+    workstream: null,
+    work: ["Lervo work: 1 is yours (`lervo work list`).", `- ${item} "Fix the cap": yours to do`],
+    exchanges: new Map([
+      [
+        item,
+        [
+          { from: "Yuna", cause: "assigned", at: "t1", text: "Bound memory by flow." },
+          { from: "Bora", cause: "problem", at: "t2", text: "A cap evicts useful entries." },
+          { from: "Juno", cause: "whatever", at: "t3", text: "Fixed in abc." },
+        ],
+      ],
+    ]),
+  };
+  const english = resumeBlock(base)!;
+  expect(english).toContain(
+    `- ${item} "Fix the cap": yours to do\n  - Bora found a problem (t2): A cap evicts useful entries.\n  - Juno changed it (t3): Fixed in abc.`,
+  );
+  expect(english).not.toContain("Bound memory by flow.");
+  const korean = resumeBlock({ ...base, language: "ko" })!;
+  expect(korean).toContain("  - Bora: 문제를 찾음 (t2): A cap evicts useful entries.");
+});

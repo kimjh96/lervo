@@ -1122,6 +1122,8 @@ apps/ade/src/i18n/generated/
 /docs/distribution/cli-bundle-construction.md
 # sha256:181ee5f3ca755769f9de8034ddf40ffb4954bdc1b00ae9ac6ce843bf382f9717
 /docs/distribution/cli-bundle-construction/evidence.md
+# sha256:7634edc8df17017ce6ebd861d14d59a71a7afb25e801db7e62607223ce2fb204
+/docs/distribution/event-contract-command.md
 # sha256:e81f46135aef31044fec5ace75936c6f6579f38e9eabaad845d01cec6caf565d
 /docs/distribution/hub-runtime-distribution.md
 # sha256:ce622e7d4d9d57034187c4d2f8807f6a13b549c2d46e1e12ad5cebd8cc5955ed
