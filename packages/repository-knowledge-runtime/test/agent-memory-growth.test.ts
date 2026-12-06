@@ -11,8 +11,13 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  lervoOpensWork,
+  retireParty,
+  type AgentMemoryEntry,
+  type WorkAgent,
+} from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   checkMemoryGrowth,
@@ -21,7 +26,14 @@ import {
   weekOf,
 } from "../src/agent-memory-growth.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
-import { readWorkLedger } from "../src/work-record-store.js";
+import { moveWork, readWorkLedger } from "../src/work-record-store.js";
+
+// The after-the-fact notice, counted: work that cannot be opened is said there.
+vi.mock("@lervo/project", async (original) => {
+  const actual = await original<typeof import("@lervo/project")>();
+  return { ...actual, recordEffectNotice: vi.fn(actual.recordEffectNotice) };
+});
+const { recordEffectNotice } = await import("@lervo/project");
 
 // ADR-0726 decision 4 as amended (pli_71aee5ca): growth opens work, not only an alarm.
 
@@ -158,5 +170,69 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
         })
       ).opened,
     ).toEqual([]);
+  });
+
+  /** Five weeks of growing memory, each checked; what the last check opened. */
+  async function growFiveWeeks(storage: ProjectStorage, workspace: string | null = workspaceId) {
+    const root = storage.paths.repositoryRoot;
+    const weeks = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"];
+    let last: string[] = [];
+    for (const [at, day] of weeks.entries()) {
+      await recordAgentMemory(storage, {
+        entry: {
+          ...lesson(`area/topic-${at}`, `Lesson ${at}: ${"x".repeat(80 * (at + 1))}`),
+          workspaceId: workspace,
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+      last = (
+        await checkMemoryGrowth({
+          root,
+          store: storage,
+          storage,
+          now: new Date(`${day}T12:00:00Z`),
+        })
+      ).opened;
+    }
+    return last;
+  }
+
+  it("passes over a conversation that is gone for one that lives, and says when none does (Bora, #1279)", async () => {
+    const storage = await project();
+    const gone: WorkAgent = { kind: "agent", agentId, workspaceId: `wsp_${"c".repeat(24)}` };
+    const now = "2026-11-01T10:00:00.000Z";
+    // The agent's last work was in a conversation that was then removed.
+    moveWork(
+      storage,
+      (ledger) =>
+        lervoOpensWork(ledger, {
+          itemId: `pli_${"9".repeat(24)}`,
+          worker: gone,
+          title: "Earlier work",
+          doneWhen: "Done",
+          now,
+        }),
+      { now },
+    );
+    const lead: WorkAgent = { kind: "agent", agentId: `agt_${"d".repeat(24)}`, workspaceId };
+    moveWork(storage, (ledger) => retireParty(ledger, { party: gone, lead }), { now });
+    const [itemId] = await growFiveWeeks(storage);
+    expect(readWorkLedger(storage).records.get(itemId!)?.worker).toEqual({
+      kind: "agent",
+      agentId,
+      workspaceId,
+    });
+  });
+
+  it("says in the notice that no record could be opened when the agent has no live conversation", async () => {
+    const storage = await project();
+    vi.mocked(recordEffectNotice).mockClear();
+    expect(await growFiveWeeks(storage, null)).toEqual([]);
+    expect(vi.mocked(recordEffectNotice).mock.calls.map(([, notice]) => notice)).toEqual([
+      expect.objectContaining({
+        effect: "agent_memory_growing",
+        reason: expect.stringContaining("no work record could be opened (no_live_conversation)"),
+      }),
+    ]);
   });
 });

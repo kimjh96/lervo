@@ -4,6 +4,7 @@ import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import {
   lervoOpensWork,
+  partyGone,
   serializeAgentMemoryEntry,
   sha256,
   type AgentMemoryEntry,
@@ -155,12 +156,18 @@ function conversationOf(
   for (const record of ledger.records.values()) {
     const worker = record.worker;
     if (worker.kind !== "agent" || worker.agentId !== agentId) continue;
+    // A conversation that was removed, or an agent retired there, takes no work (Bora, #1279).
+    if (partyGone(ledger, worker)) continue;
     const order = ledger.changedOrder.get(record.itemId) ?? 0;
     if (latest === null || order > latest.order) latest = { order, agent: worker };
   }
   if (latest !== null) return latest.agent;
-  const workspaceId = entries.find(({ entry }) => entry.workspaceId !== null)?.entry.workspaceId;
-  return workspaceId == null ? null : { kind: "agent", agentId, workspaceId };
+  for (const { entry } of entries) {
+    if (entry.workspaceId === null) continue;
+    const agent: WorkAgent = { kind: "agent", agentId, workspaceId: entry.workspaceId };
+    if (!partyGone(ledger, agent)) return agent;
+  }
+  return null;
 }
 
 const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
@@ -258,19 +265,22 @@ async function openGrowthRecord(
   })();
   const worker = ledger === null ? null : conversationOf(ledger, growth.agentId, entries);
   const at = input.now.toISOString();
-  const why = growth.top
+  const reasons = growth.top
     .map((top) => `${top.subject}: ${top.merged}; ${top.superseded}; ${top.retired}`)
     .join(" | ");
-  if (worker === null) {
-    await recordEffectNotice(input.root, {
-      noticeId: `agent_memory_growing:${growth.agentId}:${growth.weeks.at(-1)!.week}`,
+  // Work that cannot be opened is said in the notice and checked again, never passed over silently.
+  const unopened = (why: string) =>
+    recordEffectNotice(input.root, {
+      noticeId: `agent_memory_growing:${growth.agentId}:${growth.weeks.at(-1)!.week}:${why}`,
       occurredAt: at,
       effect: "agent_memory_growing",
       targets: [growth.agentId],
-      reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row, and no conversation of it takes a record; ${why}`,
+      reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row, and no work record could be opened (${why}); ${reasons}`,
       crossCheck: { reviewers: ["weekly sizes of live memory"], verdict: "agreed" },
       undo: "none needed: nothing was changed",
     }).catch(() => undefined);
+  if (worker === null) {
+    await unopened(ledger === null ? "work_records_unreadable" : "no_live_conversation");
     return null;
   }
   const itemId = `pli_${sha256(`agent_memory_growing\0${growth.agentId}\0${growth.weeks.at(-1)!.week}`).slice(7, 31)}`;
@@ -281,17 +291,21 @@ async function openGrowthRecord(
       (latest) => lervoOpensWork(latest, { itemId, worker, ...lines, now: at }),
       { now: at },
     );
-    if (!move.ok) return null;
+    if (!move.ok) {
+      await unopened(move.code);
+      return null;
+    }
   } catch (error) {
-    if (error instanceof WorkRecordsInactiveError) return null;
-    throw error;
+    if (!(error instanceof WorkRecordsInactiveError)) throw error;
+    await unopened("work_inactive");
+    return null;
   }
   await recordEffectNotice(input.root, {
     noticeId: `agent_memory_growing:${itemId}`,
     occurredAt: at,
     effect: "agent_memory_growing",
     targets: [growth.agentId, itemId],
-    reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row; opened ${itemId} for it. ${why}`,
+    reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row; opened ${itemId} for it. ${reasons}`,
     crossCheck: { reviewers: ["weekly sizes of live memory"], verdict: "agreed" },
     undo: `lervo work drop ${itemId}`,
   }).catch(() => undefined);
