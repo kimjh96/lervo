@@ -60,12 +60,13 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   - the quote appears in the named message;
   - the rule is one this judgment was given.
 
-  Nothing else is inferred, and no keyword, pattern, or character count ever decides a violation or skips a judgment (owner rule against keyword judgments of model output).
+  No keyword, pattern, or character count ever decides a violation or skips a judgment.
 
 - **Contracts.** Both response contracts are built with `providerOutputSchema` (ADR-0608).
 - **Who answers.** Both calls run through the host's no-capability provider adapter, the same one scope derivation uses, on the provider's fast tier.
 - **Budget from the time left.** They run as part of the turn, not as background work, so the foreground share of ADR-0675 does not apply. Claude Code ends a `Stop` handler at its 30-second timeout, and on 2026-12-06 Lervo's `Stop` already reached 30.4 seconds once and passed 10 seconds 181 times in 28,848 runs (Orin, review of #1288). The judgment therefore takes the time left: 30 seconds less what the hook has spent and a 3-second margin for its answer. Below 8 seconds it makes no call and records the turn `unchecked` (`budget`). The checks run in parallel within the same deadline.
 - **Written before it is asked.** Before the first call, the turn's entry is written to the judgment record as `pending`. A judgment that finishes replaces it. A handler that the provider ends at its timeout leaves `pending`, and the next reader counts a `pending` entry older than 60 seconds as `unchecked` (`hook_ended`). A turn is never left with no entry.
+- **One writer at a time.** Every `Stop` of the host writes the same file, about 105 times an hour. Each write holds `withSqliteFileLock` on the file, reads it, merges only its own entries, and writes it back, as the scope attempt record does (#1260). Waiting for the lock counts against the judgment's time left.
 
 ### A violation is sent back in the same turn
 
@@ -82,7 +83,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   - for each confirmed violation: the quote, at most 300 characters, and the digests of both responses.
 - **No weight raise yet.** A turn judgment writes no `knowledge.rule.violation_observed` event, so it never raises a rule to `required`. Counted at the audit's rate, the language rule would pass three violations within the first hour of the release and send every session through the acknowledgement gate, on a judgment whose rate of wrong holds is not yet measured. The raise keeps its present sources: check results, review findings, and the owner restating a rule. Whether confirmed turn violations should count is a later decision, made on the record this decision keeps.
 - **The attention report.** It shows one `owner_rule_violated` item per agent and rule while the last day holds a confirmed violation. The item is `observed`, non-blocking, `actionOwner: agent`, and `requiresUserAction: false`. It carries the count, the first and newest times, and the newest quote.
-- **The audit view.** `lervo knowledge rules violations [--agent <id>] [--since <time>]` prints the judgments. It replaces counting by hand.
+- **The audit view.** `lervo knowledge rules violations [--agent <id>] [--since <time>]` prints the judgments.
 
 ### A judgment that could not finish is said, then finished later
 
@@ -117,7 +118,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
 - **Replay.** Replay the 2026-12-06 audit's sessions through the judgment and the check. The judgment must name all 38 English messages after 0.88.0 and confirm none of the Korean messages that hold only code, versions, or commands. The result goes in an evidence page with the precision and recall per rule.
 - **Tests.**
-  - `apps/cli` turn-end tests: a turn with a confirmed violation is held once with the rule's text and the quote; the second `Stop` ends it; a judgment that times out ends the turn and records `unchecked`; a `Stop` with less than 8 seconds left makes no call and records `unchecked` (`budget`); a handler ended mid-call leaves `pending`, which a reader counts as `unchecked`; the next `Stop` of the session judges the oldest `unchecked` turn first.
+  - `apps/cli` turn-end tests: a turn with a confirmed violation is held once with the rule's text and the quote; the second `Stop` ends it; a judgment that times out ends the turn and records `unchecked`; a `Stop` with less than 8 seconds left makes no call and records `unchecked` (`budget`); a handler ended mid-call leaves `pending`, which a reader counts as `unchecked`; eight `Stop` hooks writing `pending` at once leave all eight entries; the next `Stop` of the session judges the oldest `unchecked` turn first.
   - A quote that is not in the message, a rule the judgment was not given, and a check that disagrees each count as no violation.
   - The adapter contract tests: Claude's `turnMessages` returns the turn's text messages from a recorded transcript, and a provider without it is judged on its last message.
   - The judgment record keeps 7 days and 4,000 entries, an entry `unchecked` for 24 hours becomes `unjudged`, and the attention items appear and clear.
