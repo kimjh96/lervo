@@ -206,15 +206,18 @@ class Host {
       }),
     );
   }
+  /** `earlier`: the turn's messages before its last words, as the link keeps them. */
   async end(
     name: Name,
     text = `${name} says`,
     kind: "normal" | "stopped" | "failed" = "normal",
+    earlier: readonly string[] = [],
   ): Promise<RoomDelivery[]> {
     this.running.delete(session(name));
     return this.room.ended(context(name), session(name), {
       end: { kind },
       text,
+      said: [...earlier, ...(text.includes("@") ? [text] : [])],
       background: this.background.has(session(name)),
     });
   }
@@ -913,6 +916,7 @@ describe("a usage limit (ADR-0700)", () => {
     await host.room.ended(context("yuna"), session("yuna"), {
       end: { kind: "limited", until },
       text: null,
+      said: [],
       background: false,
     });
     expect(await host.room.due()).toEqual([]);
@@ -1087,6 +1091,7 @@ describe("which session a call goes to (ADR-0700)", () => {
     await host.room.ended(context("juno"), "older", {
       end: { kind: "normal" },
       text: null,
+      said: [],
       background: false,
     });
     host.restart();
@@ -1579,6 +1584,38 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     await expect(host.room.backgroundEnded(context("juno"), session("juno"))).rejects.toThrow();
     host.assign("yuna", "juno", root);
     expect(of(await host.room.due())).toEqual(["juno"]);
+  });
+
+  it("judges a name in an earlier message of the turn, not only in its last words (pli_6e2c6336)", async () => {
+    // 2026-12-06 01:42Z: Juno named `@Bora` with the review it handed her, then a Stop hook held the
+    // turn and Juno said more. Only the last message was judged, so `@Bora` got no line at all.
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    const review = host.assign("juno", "noel", root);
+    await host.end("juno", "Rewritten in Korean, as the rule asks.", "normal", [
+      "@Noel, please review #1279. @Yuna, FYI.",
+    ]);
+    expect(host.mentions).toEqual([[session("juno"), [{ agentId: "agt_noel", itemId: review }]]]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
+  });
+
+  it("lists the turn's names in the order the turn first named them, each once", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    const fix = host.assign("juno", "orin", root);
+    const review = host.assign("juno", "noel", root);
+    await host.end("juno", "@Noel, review it; @Orin, it is yours.", "normal", ["@Orin, fix it."]);
+    expect(host.mentions).toEqual([
+      [
+        session("juno"),
+        [
+          { agentId: "agt_orin", itemId: fix },
+          { agentId: "agt_noel", itemId: review },
+        ],
+      ],
+    ]);
   });
 
   it("says nothing of a turn that names no other agent", async () => {

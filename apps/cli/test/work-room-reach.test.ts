@@ -122,6 +122,7 @@ class Host {
     return this.room.ended(context(name), session(name), {
       end: { kind: "normal" },
       text,
+      said: text.includes("@") ? [text] : [],
       background: this.background.has(session(name)),
     });
   }

@@ -14,6 +14,7 @@ import { mentionsShown, nextShown } from "./work-notices.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
 import { WorkRoom } from "./work-room.js";
+import { saveFailureLine } from "./work-save-failures.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
 import type { RoomJoinFailures } from "./room-join-failures.js";
 
@@ -78,7 +79,10 @@ export function residentWorkLink(
       runs,
       () => report("work_records_unreadable"),
       (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
-      (sessionId) => notice(sessionId, "work_turn_unrecorded"),
+      (sessionId, error) => {
+        report(saveFailureLine("work_turn_unrecorded", 1, error));
+        notice(sessionId, "work_turn_unrecorded");
+      },
       (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
       (sessionId, next) => notice(sessionId, "work_next", nextShown(next)),
     ),
@@ -94,6 +98,7 @@ export function residentWorkLink(
     now: Date.now,
     schedule,
     notice,
+    failed: (code, tries, error) => report(saveFailureLine(code, tries, error)),
     notRaised: (root) => notRaised.find((left) => left.root === root)?.code ?? null,
     watchRecords: (changed) => watchRecords(changed, report),
     arrivals: new WorkArrivals(workArrivalsPath(), newWorkItemId, report),
