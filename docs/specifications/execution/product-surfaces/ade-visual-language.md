@@ -94,7 +94,7 @@ Ratios use the WCAG 2 relative-luminance formula. On 2026-11-23 the shell ran on
 | `color.status.needsYou`            | 6.10             | 3.22              | 3.0 (graphic) |
 | `color.onAccent` on `color.accent` | 7.52             | 5.26              | 4.5 (text)    |
 
-`color.status.info` is a calm blue a step toward cyan and less saturated than the accent (hue 204 against 224, saturation 0.42 against 0.67), so an information notice never reads as pressable as send and links do; its icon reads at 4.5:1 or more on its own 9% tint (owner, 2026-12-06; mockup ade-tool-lines). Until Eren's change for the confirmed mockup ade-tool-lines, the token does not exist.
+`color.status.info` is a calm blue a step toward cyan and less saturated than the accent (hue 204 against 224, saturation 0.42 against 0.67), so an information notice never reads as pressable as send and links do; its icon reads at 4.5:1 or more on its own 9% tint (owner, 2026-12-06; mockup ade-tool-lines). Measured on the opaque surface, the icons read on their tints at 4.50 (information), 4.45 (warning), and 5.30 (failure) in light mode and at 6.9 or more in dark mode, and at 4.15 or more under the pointer's 14% tint; the secondary sentence reads at 6.2 or more on every tint.
 
 The worst backgrounds are the black backdrop in light mode and the white backdrop in dark mode. Three light colors and the dark tertiary text are slightly darker or lighter than S1.5a's values so that they pass there; the dark tint is stronger than the light one for the same reason. S1.5a's tint of `0.88` had passed a blended estimate but hid the glass that the owner approved.
 
@@ -137,6 +137,8 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `opacity.tint.dropping`                       | 0.05            | The accent over an input card while files are dragged over it                                                                             |
 | `opacity.tint.selection`                      | 0.30            | The accent behind selected text in a field that draws its own text                                                                        |
 | `opacity.tint.shimmer`                        | 0.10            | The primary text color in the band that sweeps a preparing image                                                                          |
+| `opacity.tint.notice` / `noticeFailure`       | 0.09 / 0.08     | A notice's fill in its severity's color: information and warnings, and failures                                                           |
+| `opacity.tint.noticeActive`                   | 0.14            | A notice's fill under the pointer, when pressing it opens what it says more about                                                         |
 | `filter.imageHover`                           | 1.08            | How much brighter an image in a message shows under the pointer                                                                           |
 | `layout.overlayMaxHeight`                     | 50vh            | The most a list opened over the conversation takes of the window's height before it scrolls                                               |
 | `focus.ring.width` / `offset` / `inset`       | 2 / 2 / −2 px   | Focus rings outside a control, or inside a row or segment                                                                                 |

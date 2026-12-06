@@ -38,7 +38,11 @@ export type WorkRefusalCode =
   | "work_you_are_stopped"
   | "work_verdict_needed"
   /** The requester takes a result with `done` alone; a verdict or commit would be ignored. */
-  | "work_take_has_no_verdict";
+  | "work_take_has_no_verdict"
+  /** A next step named a record that does not bring the agent back (pli_a0cabb24). */
+  | "work_next_not_yours"
+  /** More next steps than one naming holds. */
+  | "work_next_too_many";
 
 export type WorkMove =
   | { readonly ok: true; readonly itemId: string; readonly events: readonly WorkLedgerEvent[] }

@@ -14,6 +14,7 @@ import {
   type AppliedDurableInstruction,
 } from "./durable-instruction-resolution.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
+import { markKnowledgeRuleTextForPlacement } from "./knowledge-rule-scope-attempts.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import { generatedRuleIdOf, storeInstructionPlanning } from "./instruction-store-planning.js";
 import {
@@ -86,14 +87,23 @@ export async function applyDurableInstructionByRoute(input: {
     now: input.now,
     ...(input.scope === undefined ? {} : { scope: input.scope }),
   });
+  const contentHash = sha256(new TextEncoder().encode(rule.content));
+  const scopePlaced =
+    input.scope?.derivation.basedOn === contentHash && decision.outcome === "publish";
+  // ADR-0733: a statement applied without its scope is placed outside the foreground share.
+  // The rule is in force either way: a mark that could not be written leaves it to the share.
+  if (decision.outcome === "publish" && !scopePlaced)
+    await markKnowledgeRuleTextForPlacement(
+      input.repositoryRoot,
+      candidate.ruleId,
+      contentHash,
+    ).catch(() => undefined);
   return {
     status: decision.outcome === "publish" ? "applied" : "current",
     planId: plan.planId,
     replacedPaths: plan.replacedPaths,
     heldReplacementPaths: plan.heldReplacementPaths,
-    scopePlaced:
-      input.scope?.derivation.basedOn === sha256(new TextEncoder().encode(rule.content)) &&
-      decision.outcome === "publish",
+    scopePlaced,
   };
 }
 

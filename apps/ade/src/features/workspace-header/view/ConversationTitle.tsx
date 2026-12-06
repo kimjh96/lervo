@@ -72,18 +72,21 @@ function OwnTitle(props: { workspace: Workspace }) {
   const renames = useWorkspaceStore(
     (store) => changesConversations(store.advertisedCommands).renames,
   );
-  const [editing, setEditing] = useState(false);
+  // Whether the title is being edited, and whether the keyboard pressed it, which a click with no
+  // pointer behind it, Return or Space on the focused title, tells.
+  const [editing, setEditing] = useState<{ keyboard: boolean } | null>(null);
   const { workspace } = props;
   const title = workspace.title ?? workspace.branch;
   if (!renames) return title;
   // motion: Renaming in place
-  return editing ? (
+  return editing !== null ? (
     <TitleField
       title={title}
       label={intl.formatMessage({ id: "workspaces.rename.label" })}
       className={styles.field}
+      keyboard={editing.keyboard}
       onDone={(renamed) => {
-        setEditing(false);
+        setEditing(null);
         if (renamed !== null)
           void renameConversation({ commands, lists }, workspace.workspaceId, renamed);
       }}
@@ -93,7 +96,7 @@ function OwnTitle(props: { workspace: Workspace }) {
       type="button"
       className={styles.title}
       title={intl.formatMessage({ id: "workspaces.rename" })}
-      onClick={() => setEditing(true)}
+      onClick={(event) => setEditing({ keyboard: event.detail === 0 })}
     >
       {title}
     </button>

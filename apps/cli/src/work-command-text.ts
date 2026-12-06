@@ -19,6 +19,7 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   ask: "Asked about",
   return: "Gave back",
   drop: "Dropped",
+  next: "Named next steps for",
   wait: "Handed a wait for",
 };
 
@@ -124,6 +125,9 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_verdict_needed: "A review ends with its verdict: add --approve or --problem.",
   work_take_has_no_verdict:
     "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
+  work_next_too_many: "Name at most 16 next steps at once; nothing was changed.",
+  work_next_not_yours:
+    "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> [--after <item-id>]`; nothing was changed.",
 };
 
 export function refusalText(code: WorkRefusalCode, involves: readonly string[]): string {

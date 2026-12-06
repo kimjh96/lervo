@@ -98,6 +98,7 @@ export async function startWork(
       id,
       instruction,
       repositoryName,
+      participantCount: (draft.participants ?? []).length,
       workspaceId: null,
       baseNotice: null,
       hireFailure: null,

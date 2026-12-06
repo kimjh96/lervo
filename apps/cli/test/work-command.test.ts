@@ -874,10 +874,56 @@ describe("lervo work (ADR-0700)", () => {
         const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
         expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
       }
-      // The same fix named again is nothing new, so that send-back goes one step up.
+      // The same fix named again is nothing new: it is refused, and a send-back without it goes
+      // one step up.
       expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
       const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
-      expect(again, again.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+      expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
+      const up = await at.run(at.juno, "return", reviewId);
+      expect(up, up.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+    });
+  });
+
+  it("keeps the fix a review made without --reviews is sent back with (pli_db455d08)", async () => {
+    // Noel sent Orin's review of #1260 back twice with his fix; the reviewer was taken for its
+    // author, its worktree held no such commit, and the fix was dropped without a word.
+    await inWorktree(async (at, { commit }) => {
+      const hired = io(at.root);
+      await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value);
+      const reviewer = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+      await launchSession(reviewer, "claude", "lervo/reviewer-fixture");
+      await at.owner(at.juno);
+      const review = await at.run(
+        at.juno,
+        "assign",
+        "--to",
+        reviewer,
+        "--title",
+        "Review #1260",
+        "--done-when",
+        "A verdict",
+        "--parent",
+        ROOT,
+      );
+      expect(review.code, review.text).toBe(0);
+      const reviewId = review.record!.itemId;
+      const fixes: string[] = [];
+      for (const round of ["first fix", "second fix"]) {
+        const problem = await at.run(reviewer, "done", reviewId, "--problem");
+        expect(problem.code, problem.text).toBe(0);
+        fixes.push(await commit(round));
+        const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+        expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
+        const records = await at.store((storage) => readWorkLedger(storage).records);
+        expect(records.get(reviewId)?.sentBack?.commit).toBe(fixes.at(-1));
+      }
+      // The same fix named again is refused with the reason, and the record stays where it was.
+      expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
+      const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+      expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
+      expect(again.text).toContain("not a new fix");
+      const records = await at.store((storage) => readWorkLedger(storage).records);
+      expect(records.get(reviewId)?.sentBack?.commit).toBe(fixes.at(-1));
     });
   });
 
@@ -901,9 +947,9 @@ describe("lervo work (ADR-0700)", () => {
         "main",
       );
       expect(elsewhere).toMatchObject({ code: 1, error: { code: "work_branch_without_commit" } });
-      // The earlier result's commit is nothing new, so the record goes one step up.
+      // The earlier result's commit is nothing new, so naming it is refused with the reason.
       const old = await at.run(at.juno, "return", record.itemId, "--commit", first);
-      expect(old, old.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+      expect(old, old.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
     });
   });
 
@@ -927,15 +973,23 @@ describe("lervo work (ADR-0700)", () => {
         const give = giver(at, record);
         expect(await give(await own.commit("first"))).toEqual(party(at.orin));
         // From here the results name no commit; the one sending them back names it.
-        const named = async (commit: string) => {
-          const done = await at.run(at.orin, "done", record.itemId);
-          expect(done.code, done.text).toBe(0);
-          const back = await at.run(at.juno, "return", record.itemId, "--commit", commit);
-          expect(back.code, back.text).toBe(0);
-          return back.record!.with;
+        const done = async () => {
+          const result = await at.run(at.orin, "done", record.itemId);
+          expect(result.code, result.text).toBe(0);
         };
-        expect(await named(await own.commit("second"))).toEqual(party(at.orin));
-        expect(await named(await made(own))).toEqual({ kind: "owner" });
+        await done();
+        const second = await own.commit("second");
+        const back = await at.run(at.juno, "return", record.itemId, "--commit", second);
+        expect(back, back.text).toMatchObject({ code: 0, record: { with: party(at.orin) } });
+        await done();
+        // A named commit that is nothing new is refused, never dropped (pli_5e9065ab).
+        const refused = await at.run(at.juno, "return", record.itemId, "--commit", await made(own));
+        expect(refused, refused.text).toMatchObject({
+          code: 1,
+          error: { code: "work_commit_not_new" },
+        });
+        const up = await at.run(at.juno, "return", record.itemId);
+        expect(up, up.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
       });
     },
   );
@@ -951,6 +1005,86 @@ describe("lervo work (ADR-0700)", () => {
       const records = await at.store((storage) => readWorkLedger(storage).records);
       expect(records.get(record.itemId)).toMatchObject({ state: "done" });
     });
+  });
+
+  it("names next steps as records that bring the agent back, with a move or alone (pli_a0cabb24)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Orin's own step after its work, recorded with the move that records it.
+    const own = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Check the parser on the install",
+      "--done-when",
+      "Checked",
+      "--after",
+      record.itemId,
+    );
+    expect(own.code, own.text).toBe(0);
+    const next = await at.run(at.orin, "next", own.record!.itemId, record.itemId);
+    expect(next, next.text).toMatchObject({ code: 0, next: [own.record!.itemId, record.itemId] });
+    // Work that does not bring Orin back is refused, and nothing is written.
+    const before = await at.store((storage) =>
+      readWorkLedger(storage).nextNamed.get(digest(at.orin)),
+    );
+    const juno = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.juno,
+      "--title",
+      "Juno's",
+      "--done-when",
+      "Done",
+    );
+    expect(await at.run(at.orin, "next", juno.record!.itemId)).toMatchObject({
+      code: 1,
+      error: { code: "work_next_not_yours" },
+    });
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))),
+    ).toEqual(before);
+    expect(await at.run(at.orin, "next", "none")).toMatchObject({ code: 0, next: [] });
+    expect((await at.run(at.orin, "next", "none", record.itemId)).code).toBe(1);
+    // A move names them in the same write; a refused step refuses the move.
+    expect(
+      await at.run(at.orin, "drop", own.record!.itemId, "--next", juno.record!.itemId),
+    ).toMatchObject({ code: 1, error: { code: "work_next_not_yours" } });
+    expect(await at.run(at.orin, "drop", own.record!.itemId, "--next", "none")).toMatchObject({
+      code: 0,
+      record: { state: "cancelled" },
+    });
+    // An assign names the work it creates with `--next new`, in the same write (Orin, #1252).
+    const created = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Report the parser's install",
+      "--done-when",
+      "Reported",
+      "--next",
+      "new",
+    );
+    expect(created.code, created.text).toBe(0);
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))?.next),
+    ).toEqual([created.record!.itemId]);
+    expect((await at.run(at.orin, "next", "new")).text).toContain(
+      "--next new names the work an assign with --title creates",
+    );
+    // Too many steps say so, never that a step is not the agent's.
+    const many = Array.from(
+      { length: 17 },
+      (_, index) => `pli_${index.toString(16).padStart(24, "0")}`,
+    );
+    expect((await at.run(at.orin, "next", ...many)).text).toContain(
+      "Name at most 16 next steps at once",
+    );
   });
 
   it("hands work over, drops it, and puts it aside", async () => {

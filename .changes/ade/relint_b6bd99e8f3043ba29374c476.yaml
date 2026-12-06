@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b6bd99e8f3043ba29374c476"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Handoff lines between conversations, such as answered and reported, no longer show, and in a conversation with one agent its next message names it again after a message from elsewhere."
