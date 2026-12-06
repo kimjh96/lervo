@@ -89,8 +89,13 @@ const parts = (value) => {
   return [...found, value.slice(start)].map((part) => part.trim());
 };
 
-const isColor = (word) =>
-  /--color-|^(?:#|rgba?\(|hsla?\(|color-mix\(|light-dark\()|^(?:currentcolor|transparent)$/iu.test(
+/**
+ * Whether a word is a length: a number, a width keyword, arithmetic on lengths, or a custom property
+ * of a length family in the token set. Any other word in a line or a shadow is its color, so a color
+ * given through a custom property of a stylesheet's own still reads as one.
+ */
+const isLength = (word) =>
+  /^[-+.\d]|^(?:thin|medium|thick)$|^(?:calc|min|max|clamp)\(|^var\(--(?:space|size|border-width|focus-ring|radius)-/u.test(
     word,
   );
 
@@ -104,8 +109,8 @@ const line = (value) => {
   const found = {};
   for (const word of words(value)) {
     if (STYLES.has(word)) found.style = word;
-    else if (isColor(word)) found.color = word;
-    else found.width = word;
+    else if (isLength(word)) found.width = word;
+    else found.color = word;
   }
   return found;
 };
@@ -125,7 +130,10 @@ const spread = (values, sides) => {
 const declarations = (body) =>
   body
     .split(";")
-    .map((declaration) => /^\s*([a-z-]+)\s*:\s*([\s\S]*?)\s*$/u.exec(declaration))
+    // A declaration marked `!important` draws the same line, so the mark is read off its value.
+    .map((declaration) =>
+      /^\s*([a-z-]+)\s*:\s*([\s\S]*?)\s*(?:!\s*important\s*)?$/iu.exec(declaration),
+    )
     .filter((match) => match !== null)
     .map(([, property, value]) => [property, value]);
 
@@ -178,8 +186,8 @@ const rings = (body) =>
     .filter((shadow) => {
       const all = words(shadow);
       const inset = all.includes("inset");
-      const color = all.find(isColor) ?? "currentcolor";
-      const lengths = all.filter((word) => word !== "inset" && !isColor(word));
+      const color = all.find((word) => word !== "inset" && !isLength(word)) ?? "currentcolor";
+      const lengths = all.filter(isLength);
       if (lengths.length !== 4) return false;
       const [x, y, blur, spreadBy] = lengths;
       if (!isZero(x) || !isZero(y) || !isZero(blur) || isZero(spreadBy)) return false;
