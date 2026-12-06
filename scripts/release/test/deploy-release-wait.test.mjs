@@ -163,6 +163,17 @@ describe("deploy-lervo-release pull-request wait", () => {
       FAKE_CHECKS_STATUS: "1",
     });
     assert.equal(failed.status, 1);
+    // A cancelled check never passed, so it fails the head like a failed one, required or not.
+    const cancelled = await wait({
+      ...author,
+      FAKE_CHECKS: "pass\tConventional Commits\ncancel\tTests",
+      FAKE_CHECKS_STATUS: "1",
+    });
+    assert.equal(cancelled.status, 1, cancelled.stdout);
+    assert.match(cancelled.stdout, /Tests=cancel/u);
+    // A head whose checks have not started yet reports none; that is no verdict.
+    const none = await wait({ ...author, FAKE_CHECKS: "" }, "0");
+    assert.equal(none.status, 2, none.stdout);
     const pending = await wait(
       { ...author, FAKE_CHECKS: "pass\tConventional Commits\npending\tTests" },
       "0",
