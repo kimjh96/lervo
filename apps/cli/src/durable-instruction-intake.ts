@@ -12,33 +12,41 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   clearHeldOwnerRule,
-  heldOwnerRuleClosure,
-  holdOwnerRule,
   proposedOwnerRule,
   type ProposedOwnerRule,
   requestKnowledgeResidentCycle,
-  enqueueInstructionCapture,
   instructionCandidateApplyAuthority,
   readStoreInstructionPlanning,
   recordRuleSource,
-  rulesSaidLater,
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
 import {
   checkFidelity,
   laterRuleTexts,
-  ownerSaidAt,
   restateAgain,
   ruleText,
   type RefusedRestatement,
 } from "./durable-instruction-fidelity.js";
+import {
+  EMPTY_INTAKE_RESULT,
+  holdUnconfirmed,
+  laterWordsKept,
+  queueForBackground,
+  type DurableInstructionIntakeResult,
+} from "./durable-instruction-intake-outcomes.js";
 import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
 import { groundDurableInstructionRequest } from "./durable-instruction-grounding.js";
 import { inspectInstructionCatalog } from "./instruction-catalog.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
+import { intakeScopeReport, placeIntakeRuleScope } from "./durable-instruction-scope.js";
 import type { CliServices } from "./types.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
+
+export {
+  refusedDurableInstruction,
+  type DurableInstructionIntakeResult,
+} from "./durable-instruction-intake-outcomes.js";
 
 export function catalogDigest(
   catalog: Awaited<ReturnType<typeof inspectInstructionCatalog>>,
@@ -46,135 +54,11 @@ export function catalogDigest(
   return durableInstructionCatalogDigest(catalog.semanticCatalog.canonicalInstructions.entries);
 }
 
-/**
- * ADR-0561 intake outcomes. `applied` and `current`: the rule is in place. `stored`: the rule is
- * stored and the resident (or the Hub convergence owner) applies it. `queued`: grounding or the
- * fidelity check could not finish, so the owner's words wait in the private capture queue and are
- * retried in the background until stored. `held`: the owner's words do not confirm the rule, so it is
- * not in force and stays visible. `ignored` and `workstream`: the request states no
- * repository-long rule. `not_stored`: the background queue refused the request, or it names no words
- * the owner said.
- */
-export interface DurableInstructionIntakeResult {
-  schemaVersion: 1;
-  status:
-    "applied" | "current" | "stored" | "held" | "queued" | "ignored" | "workstream" | "not_stored";
-  planId: string | null;
-  reasonIds: string[];
-  ruleId: string | null;
-  targetPath: string | null;
-  replacedPaths: string[];
-  /** Rules the classifier called replaced that this rule neither declares nor names; they stay. */
-  heldReplacementPaths: string[];
-  /** How the stored text was shown to match the owner's words. */
-  fidelity: "cross_checked" | null;
-  commitHash: string | null;
-  captureId: string | null;
-  candidate: DurableInstructionCandidateInspection | null;
-}
-
-type IntakeServices = Pick<CliServices, "groundProductionRequest" | "crossCheckDurableInstruction">;
-
-const EMPTY = {
-  schemaVersion: 1 as const,
-  planId: null,
-  ruleId: null,
-  targetPath: null,
-  replacedPaths: [],
-  heldReplacementPaths: [],
-  fidelity: null,
-  commitHash: null,
-  captureId: null,
-  candidate: null,
-};
-
-/** Keeps a rule the owner's words do not confirm visible; nothing is stored or in force. */
-async function holdUnconfirmed(input: {
-  repositoryRoot: string;
-  proposed: ProposedOwnerRule;
-  reasonIds: string[];
-  now: Date;
-}): Promise<DurableInstructionIntakeResult> {
-  const captureId = await holdOwnerRule(input.repositoryRoot, input);
-  const reasonIds = [...new Set(input.reasonIds)].sort();
-  if (captureId === null)
-    return { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, "held_rules_full"] };
-  // ADR-0710: a review closed this rule before, such as one a stored rule covers; it is not held again.
-  const closed = await heldOwnerRuleClosure(input.repositoryRoot, input.proposed);
-  return closed === null
-    ? { ...EMPTY, status: "held", reasonIds, captureId }
-    : { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, closed.reasonId], captureId };
-}
-
-/**
- * Later words win by when the owner said them: a rule from older words never replaces a rule the
- * owner stated since, nor stays in force beside it. It is held instead.
- */
-async function laterWordsKept(
-  input: { repositoryRoot: string; owner: OwnerRuleWords; proposed: ProposedOwnerRule; now: Date },
-  plan: { reasonIds: string[]; replacedPaths: string[]; heldReplacementPaths: string[] },
-): Promise<DurableInstructionIntakeResult | null> {
-  const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
-  const later = await rulesSaidLater(input.repositoryRoot, replaces, ownerSaidAt(input.owner));
-  if (later.length === 0) return null;
-  return holdUnconfirmed({ ...input, reasonIds: [...plan.reasonIds, "later_owner_words_kept"] });
-}
-
-/**
- * The request names no words of the owner's, so it is no owner rule. Without quotes the agent only
- * has to add them; a quote no kept turn holds may be a rule the owner did state, so it stays held.
- */
-export async function refusedDurableInstruction(input: {
-  repositoryRoot: string;
-  request: string;
-  reasonId: "owner_words_missing" | "owner_words_not_found";
-  now: Date;
-}): Promise<DurableInstructionIntakeResult> {
-  return input.reasonId === "owner_words_missing"
-    ? { ...EMPTY, status: "not_stored", reasonIds: [input.reasonId] }
-    : holdUnconfirmed({
-        ...input,
-        proposed: proposedOwnerRule(input.request),
-        reasonIds: [input.reasonId],
-      });
-}
-
-/** Keeps the owner's words for the background capture path, which retries until it stores them. */
-async function queueForBackground(input: {
-  repositoryRoot: string;
-  provider: "codex" | "claude";
-  owner: OwnerRuleWords;
-  proposed: ProposedOwnerRule;
-  now: Date;
-  reasonIds: string[];
-}): Promise<DurableInstructionIntakeResult> {
-  const queued = await enqueueInstructionCapture({
-    repositoryRoot: input.repositoryRoot,
-    source: "terminal_prompt",
-    provider: input.provider,
-    ownerTurn: input.owner.text,
-    precedingAgentTurn: input.owner.precedingAgentTurn,
-    retained: true,
-    // Its quotes were found in the owner's kept turns, so the text is the owner's own.
-    ownerVerified: true,
-    messageIds: input.owner.turns.flatMap(({ messageId }) =>
-      messageId === null ? [] : [messageId],
-    ),
-    proposedRule: input.proposed,
-    now: input.now,
-  });
-  // ADR-0606: the queue appends no event, so the resident is asked to look at it.
-  if (queued.status !== "skipped") await requestKnowledgeResidentCycle(input.repositoryRoot);
-  if (queued.status === "skipped")
-    return { ...EMPTY, status: "not_stored", reasonIds: [...input.reasonIds, queued.reason] };
-  const waits = queued.status === "already_queued" && queued.waitsForRoom === true;
-  return {
-    ...EMPTY,
-    status: "queued",
-    reasonIds: waits ? [...input.reasonIds, "held_rules_full"] : input.reasonIds,
-    captureId: queued.captureId,
-  };
-}
+type IntakeServices = Pick<
+  CliServices,
+  "groundProductionRequest" | "crossCheckDurableInstruction"
+> &
+  Partial<Pick<CliServices, "askKnowledgeRuleScope">>;
 
 /** What one grounding of the rule needs, the same for both attempts. */
 interface IntakeAttemptContext {
@@ -252,7 +136,12 @@ async function groundPlanAndCheck(ctx: IntakeAttemptContext, refused: RefusedRes
   }
   if (plan.status === "ignored" || plan.status === "workstream")
     return {
-      result: { ...EMPTY, status: plan.status, planId: plan.planId, reasonIds: plan.reasonIds },
+      result: {
+        ...EMPTY_INTAKE_RESULT,
+        status: plan.status,
+        planId: plan.planId,
+        reasonIds: plan.reasonIds,
+      },
     };
   if (plan.status === "ungrounded") return await background(plan.reasonIds);
   const later = await laterWordsKept({ ...input, proposed }, plan);
@@ -306,6 +195,7 @@ export async function intakeDurableInstruction(input: {
   const storage = await openProjectStorage(input.repositoryRoot);
   let candidate: DurableInstructionCandidateInspection;
   let stored: DurableInstructionIntakeResult;
+  let placement: Awaited<ReturnType<typeof placeIntakeRuleScope>>;
   try {
     const currentWorkstream = await verifiedCurrentWorkstream(storage);
     // An agent's request is never the owner's words, so the rule is classified and written from
@@ -332,7 +222,7 @@ export async function intakeDurableInstruction(input: {
     if ("refused" in step) throw new Error("A restated owner rule is checked at most twice.");
     const { grounding, plan, proposed, fidelity } = step;
     stored = {
-      ...EMPTY,
+      ...EMPTY_INTAKE_RESULT,
       status: "stored",
       planId: plan.planId,
       reasonIds: plan.reasonIds,
@@ -346,6 +236,14 @@ export async function intakeDurableInstruction(input: {
       await clearHeldOwnerRule(input.repositoryRoot, proposed);
       return { ...stored, status: "current" };
     }
+    // Placed before the candidate is stored, so no resident cycle applies the rule without it.
+    placement = await placeIntakeRuleScope({
+      repositoryRoot: input.repositoryRoot,
+      provider: input.provider,
+      plan,
+      now: input.now,
+      ask: input.services.askKnowledgeRuleScope,
+    });
     candidate = await storeDurableInstructionCandidate({
       repositoryRoot: input.repositoryRoot,
       candidate: createDurableInstructionCandidate({
@@ -378,6 +276,7 @@ export async function intakeDurableInstruction(input: {
         repositoryRoot: input.repositoryRoot,
         candidateId: candidate.candidateId,
         now: input.now,
+        ...(placement?.status === "placed" ? { scope: placement.write } : {}),
       });
       return {
         ...stored,
@@ -386,10 +285,16 @@ export async function intakeDurableInstruction(input: {
         replacedPaths: applied.replacedPaths,
         heldReplacementPaths: applied.heldReplacementPaths,
         commitHash: applied.commitHash,
+        scope: intakeScopeReport(placement, applied.scopePlaced),
       };
     } catch {
-      // The stored candidate stays; the resident's next cycle applies it.
-      return { ...stored, candidate, reasonIds: [...stored.reasonIds, "apply_deferred"] };
+      // The stored candidate stays; the resident's next cycle applies it and derives its scope.
+      return {
+        ...stored,
+        candidate,
+        reasonIds: [...stored.reasonIds, "apply_deferred"],
+        scope: intakeScopeReport(placement, false),
+      };
     }
-  return { ...stored, candidate };
+  return { ...stored, candidate, scope: intakeScopeReport(placement, false) };
 }

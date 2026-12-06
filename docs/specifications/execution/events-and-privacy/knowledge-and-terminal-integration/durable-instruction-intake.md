@@ -50,6 +50,8 @@ On a single host or the convergence owner, intake applies the candidate immediat
 
 On a Hub-coordinated owner, the rule file and each replaced rule's deletion are committed together as `Lervo Knowledge` with the subject `docs: apply an owner rule`. The commit names each replaced rule in a `Lervo-Replaced-Rule: <rule-id>` trailer, beside `Lervo-Instruction-Candidate`. The candidate settles only after that commit exists. If the commit fails, the written rule and its apply event stay, and the next cycle retries the commit.
 
+Once the store holds the owner rules, intake also places the rule's scope before it stores the candidate ([rule lifecycle, "Deriving scope"](../../../knowledge/knowledge-store/rule-lifecycle.md#deriving-scope)). It derives the scope with two more no-capability provider calls, a proposal and an independent check, at most 180 seconds each, and the apply publishes the rule's text and that scope in one store version. A text that names its own scope, or one that already has a current decision, is not derived. The result's `scope` reports `placed` with the outcome and reach, `stated`, `kept`, or `not_placed`, and the text output prints one `scope:` line. A call that gives no answer never holds the rule back: the rule is stored, `scope` is `not_placed`, and the knowledge resident derives it.
+
 Intake results are `applied`, `current`, `stored`, `held`, `queued`, `ignored`, `workstream`, or `not_stored`; no path returns `pending`, and no reason is `automatic_gate_not_satisfied`.
 
 ## Notice and undo

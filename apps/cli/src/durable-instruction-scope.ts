@@ -1,0 +1,77 @@
+// Intake places the scope of the rule it stores (ADR-0729, "Placed where the rule is written"):
+// the derivation runs in the command, before the candidate is stored, so the resident never
+// applies the rule without the scope, and the rule's text and scope publish in one version.
+import type { DurableInstructionPlan } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleScopePlacementReport,
+  placeKnowledgeRuleScopeAtWrite,
+  type KnowledgeRuleScopePlacement,
+  type KnowledgeRuleScopePlacementReport,
+} from "@lervo/repository-knowledge-runtime";
+
+import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
+
+/**
+ * The placement of a ready plan's rule, or null when nothing can be placed here: no scope call is
+ * available, the plan writes no rule text, or the repository still holds its owner rules.
+ */
+export async function placeIntakeRuleScope(input: {
+  repositoryRoot: string;
+  provider: "codex" | "claude";
+  plan: DurableInstructionPlan;
+  now: Date;
+  ask: AskKnowledgeRuleScope | undefined;
+}): Promise<KnowledgeRuleScopePlacement | null> {
+  const operation = input.plan.operations[0];
+  if (
+    input.ask === undefined ||
+    input.plan.ruleId === null ||
+    operation === undefined ||
+    !("content" in operation) ||
+    typeof operation.content !== "string"
+  )
+    return null;
+  return placeKnowledgeRuleScopeAtWrite({
+    repositoryRoot: input.repositoryRoot,
+    ruleId: input.plan.ruleId,
+    text: operation.content,
+    ask: input.ask(input.provider),
+    now: input.now,
+  });
+}
+
+/**
+ * What intake reports: the placement, except a decision the store version did not carry, because
+ * the rule's text changed before it was written. That rule is not placed, and the resident
+ * derives it.
+ */
+export function intakeScopeReport(
+  placement: KnowledgeRuleScopePlacement | null,
+  carried: boolean | undefined,
+): KnowledgeRuleScopePlacementReport | null {
+  if (placement === null) return null;
+  if (placement.status === "placed" && carried !== true) return { status: "not_placed" };
+  return knowledgeRuleScopePlacementReport(placement);
+}
+
+/** One line of the intake output; never silent about a scope it did not place. */
+export function formatIntakeScope(scope: KnowledgeRuleScopePlacementReport | null): string {
+  if (scope === null) return "";
+  const reasons = scope.reasonIds?.length ? ` (${scope.reasonIds.join(", ")})` : "";
+  switch (scope.status) {
+    case "placed":
+      if (scope.outcome === "unsure")
+        return `scope: unsure${reasons}; the rule applies to every action, is not placed in every_reply, and the knowledge resident derives it again later\n`;
+      return scope.reach === "every_reply"
+        ? "scope: placed in every_reply\n"
+        : "scope: narrowed to what it governs (see lervo knowledge rules show)\n";
+    case "stated":
+      return "scope: as the rule's text states it\n";
+    case "kept":
+      return "scope: kept from the decision this text already has\n";
+    case "not_placed":
+      return "scope: not placed; the derivation gave no answer, so the rule applies to every action until the knowledge resident derives it\n";
+    default:
+      return scope.status satisfies never;
+  }
+}

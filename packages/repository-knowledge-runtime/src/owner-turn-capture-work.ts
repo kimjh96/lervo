@@ -18,8 +18,8 @@ export interface OwnerTurnCaptureWorkResult {
 
 /**
  * ADR-0467 owner-turn work of one resident cycle on any host, owner or not: assess this host's
- * own queued turns under this host's delegation and budget, derive the scope of owner rules that
- * have none yet, and keep agents' memory current (ADR-0693, ADR-0701). It writes no repository
+ * own queued turns under this host's delegation and budget, apply the owner rules stored, derive
+ * the scope of owner rules that have none yet, and keep agents' memory current (ADR-0693, ADR-0701). It writes no repository
  * bytes, so it is not gated on the ADR-0466 convergence owner lease.
  * Each part fails closed on its own and never blocks convergence.
  */
@@ -31,6 +31,12 @@ export async function runOwnerTurnCaptureWork(input: {
   signal: AbortSignal;
   liveWorkPending(): Promise<boolean>;
   providerQuantum?: { remaining: number };
+  /**
+   * Applies the owner rules capture and intake stored (ADR-0545), between capture and scope
+   * derivation, so a rule this cycle captured is placed in the same cycle (ADR-0729). Only the
+   * convergence owner or a single host passes it; a failure leaves every candidate stored.
+   */
+  applyOwnerStatedInstructions?: () => Promise<unknown>;
 }): Promise<OwnerTurnCaptureWorkResult> {
   const context = {
     storage: input.storage,
@@ -47,8 +53,9 @@ export async function runOwnerTurnCaptureWork(input: {
   const instructionCapture = await runInstructionCaptureCycle(context).catch(
     (): InstructionCaptureCycleResult => ({ status: "unavailable" }),
   );
-  // Rule lifecycle, "Deriving scope": a rule this cycle captured is derived in the same cycle,
-  // through the path intake's rules and every earlier rule take.
+  await input.applyOwnerStatedInstructions?.().catch(() => undefined);
+  // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is derived in the
+  // same cycle, through the path every earlier rule takes.
   const ruleScope = await runKnowledgeRuleScopeCycle(context).catch(
     (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
   );

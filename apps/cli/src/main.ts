@@ -35,6 +35,7 @@ import { createTerminalStageObservation } from "./terminal-stage-observation.js"
 import type { CliIo, CliServiceOverrides, CliServices } from "./types.js";
 import { groundProductionRequest } from "./semantic-grounding.js";
 import { crossCheckDurableInstruction } from "./durable-instruction-cross-check.js";
+import { askKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
 import { crossCheckPlan } from "./plan-cross-check.js";
 import { runUpgradeCommand, upgradeUsage } from "./upgrade-command.js";
 import { hostUsage, runHostCommand } from "./host-command.js";
@@ -88,6 +89,7 @@ const defaultServices: CliServices = {
   executeEnvironmentQuery,
   groundProductionRequest,
   crossCheckDurableInstruction,
+  askKnowledgeRuleScope,
   crossCheckPlan,
   createTerminalStageObservation,
   inspectOperatingAttention,

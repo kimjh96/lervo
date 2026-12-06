@@ -9,12 +9,14 @@ import {
   knowledgeRuleProfileItemId,
   serializeKnowledgeRuleProfile,
   sha256,
+  type KnowledgeRuleProfile,
   type KnowledgeRuleScope,
   type KnowledgeRuleScopeDerivation,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile, type KnowledgeRuleRestorer } from "./knowledge-rule-changes.js";
+import type { KnowledgeRuleScopeOutcome } from "./knowledge-rule-scope-derive.js";
 import {
   KnowledgeStoreError,
   readKnowledgeContent,
@@ -28,6 +30,46 @@ export interface KnowledgeRuleScopeWrite {
   scope: KnowledgeRuleScope;
   documents: string[];
   derivation: KnowledgeRuleScopeDerivation;
+}
+
+/**
+ * A derivation's outcome as the write that stores it, wherever it ran: the resident's cycle,
+ * intake, or `lervo knowledge rules derive`. One builder, so a decision reads the same from each.
+ */
+export function knowledgeRuleScopeWrite(
+  rule: KnowledgeRuleProfile,
+  derived: KnowledgeRuleScopeOutcome,
+  now: Date,
+): KnowledgeRuleScopeWrite {
+  const { decision } = derived;
+  const record = {
+    basedOn: rule.contentHash,
+    reachScheme: 2 as const,
+    evidenceRefs: derived.evidenceRefs,
+    inputsDigest: derived.inputsDigest,
+    by: "lervo" as const,
+    decidedAt: now.toISOString(),
+  };
+  return decision.outcome === "derived"
+    ? {
+        ruleId: rule.ruleId,
+        scope: decision.scope,
+        documents: decision.documents,
+        derivation: {
+          ...record,
+          outcome: "derived",
+          reach: decision.reach,
+          reasonIds: [],
+          grounds: decision.grounds,
+        },
+      }
+    : {
+        // Unsure keeps what the rule's text names: no narrower scope, so every action.
+        ruleId: rule.ruleId,
+        scope: rule.scope,
+        documents: [],
+        derivation: { ...record, outcome: "unsure", reasonIds: decision.reasonIds, grounds: [] },
+      };
 }
 
 /**
