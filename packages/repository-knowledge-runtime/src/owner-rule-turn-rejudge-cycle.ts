@@ -1,8 +1,9 @@
-// ADR-0738, "A session with no next turn": the knowledge resident judges a turn its `Stop` left
-// `unchecked`, only while no turn runs, under the idle two-call limit of ADR-0675 and never
-// through the foreground share. One turn per cycle, oldest first; a call that is deferred leaves
-// it unchecked for a later cycle or the session's next `Stop`, and a turn a `Stop` judged
-// meanwhile is never overwritten.
+// ADR-0738, "A session with no next turn", as ADR-0745 changed it: the knowledge resident judges
+// a turn its `Stop` left `unchecked`, whether or not a turn runs. While one runs, its calls are
+// admitted one at a time outside the foreground share's spacing and never take the share; with
+// none running, under the idle two-call limit of ADR-0675. One turn per cycle, oldest first; a
+// call that is deferred leaves it unchecked for a later cycle or the session's next `Stop`, and a
+// turn a `Stop` judged meanwhile is never overwritten.
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
@@ -35,8 +36,8 @@ export const OWNER_RULE_TURN_JUDGMENT_STAGE = "owner_rule_turn_judgment";
 /** Judgments the resident attempts on one turn; one that keeps failing waits for its Stop. */
 const RESIDENT_ATTEMPTS = 2;
 /**
- * Judgment calls the resident makes for one turn, whatever became of them. A turn that starts
- * while the checks run holds them back, and the judgment's answer is not kept, so each quiet cycle
+ * Judgment calls the resident makes for one turn, whatever became of them. A full host or a
+ * provider pause can hold the checks back, and the judgment's answer is not kept, so each cycle
  * would judge the turn again; past this many the turn is left to its session's next `Stop`.
  */
 const RESIDENT_JUDGE_CALLS = 3;
@@ -47,8 +48,7 @@ const readings: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
 ]);
 
 export type OwnerRuleTurnRejudgeResult =
-  | { status: "idle" | "yielded" | "unavailable" }
-  | { status: "judged" | "deferred"; turnKey: string };
+  { status: "idle" | "unavailable" } | { status: "judged" | "deferred"; turnKey: string };
 
 /** One resident call's answer: `deferred` when the host held it back, `attempted` when it ran. */
 export type OwnerRuleTurnResidentAnswer =
@@ -59,7 +59,7 @@ export type OwnerRuleTurnResidentAsk = (
   call: Parameters<OwnerRuleTurnAsk>[0],
 ) => Promise<OwnerRuleTurnResidentAnswer>;
 
-/** The resident's call: idle-only, governed by the delegation, the host admission, and the budget. */
+/** The resident's call: governed by the delegation, the host admission, and the budget. */
 function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentAsk {
   return async (entry, { stage, systemPrompt, request }) => {
     const key = sha256(canonicalJson([entry.turnKey, stage, canonicalJson(request)]));
@@ -70,7 +70,7 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
         runPrefix: stage === "judge" ? "turnjudge" : "turncheck",
         turnEventPrefix: "ktjg",
         stage: OWNER_RULE_TURN_JUDGMENT_STAGE,
-        idleOnly: true,
+        turnRejudge: true,
       },
       systemPrompt,
       catalogEntries: [],
@@ -110,7 +110,6 @@ export async function runOwnerRuleTurnRejudgeCycle(
     rules?: typeof recordedRules;
   } = {},
 ): Promise<OwnerRuleTurnRejudgeResult> {
-  if (await context.liveWorkPending()) return { status: "yielded" };
   const root = context.storage.paths.repositoryRoot;
   const now = context.now();
   const entry = (await readTurnJudgments(root, now)).find(
@@ -159,8 +158,8 @@ export async function runOwnerRuleTurnRejudgeCycle(
   });
   const finished = context.now();
   const unchanged = (latest: TurnJudgmentEntry | undefined) => latest?.status === "unchecked";
-  // A call the host held back, because a turn started or the host was full, is no attempt: the
-  // turn waits as it was for a quieter cycle. A judgment that ran and did not finish spends one.
+  // A call the host held back, because the host was full or the provider paused, is no attempt:
+  // the turn waits as it was for a later cycle. A judgment that ran and did not finish spends one.
   const judgeCalls = (entry.residentJudgeCalls ?? 0) + (judged ? 1 : 0);
   if (deferred) {
     // The judgment ran and its checks were held back: count the call, so it is not repeated
