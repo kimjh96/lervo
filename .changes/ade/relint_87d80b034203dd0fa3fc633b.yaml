@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_87d80b034203dd0fa3fc633b"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A Lervo tool line keeps its sentence on one line: a help lookup no longer breaks before its command with the row's width free."
