@@ -191,7 +191,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 | Menu, popover, list, floating button      | `color.surface.floating` with the overlay blur                                          | `shadow.menu`         |
 | Dialog, sheet, image viewer               | `color.surface.floating` with the overlay blur, over the blurred window and its veil    | `shadow.window`       |
 | Floating input card, docked question card | `color.surface.floatingCard` with the overlay blur, over the conversation, with no edge | `shadow.floatingCard` |
-| Start card                                | `color.surface.input` at 70% on the start screen, with no edge                          | `shadow.raised`       |
+| Start card                                | `color.surface.input` on the start screen, at 70% in light mode, with no edge           | `shadow.raised`       |
 | Selected row                              | `color.surface.selected`                                                                | `shadow.selected`     |
 
 - A CSS `backdrop-filter` appears only on floating controls and overlays over app content.
