@@ -237,6 +237,11 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     );
     expect(actions).toBeDefined();
     expect(knowledgeRuleScopeInstruction).toContain(actions);
+    // Both sessions read where a rule narrowed to edit arrives, as delivery brings it, so neither
+    // takes edit for the other acts (review of #1290).
+    expect(actions).toContain(
+      "edit reaches the agent at each prompt, read, and write, but never at the session's start or at commit, push, merge, claim, pull_request, review, release, or assign",
+    );
   });
 
   it("reads only responses that keep the contract", () => {

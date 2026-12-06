@@ -380,6 +380,49 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     });
   });
 
+  it("derives an unsure judgment made on the old map again at once, and stores it with the map scheme (ADR-0729)", async () => {
+    const root = await stored();
+    const disagree: (calls: string[]) => (rule: { ruleId: string }) => KnowledgeRuleScopeAsk =
+      (calls) => (rule) => async (call) =>
+        call.stage === "check"
+          ? {
+              status: "answered",
+              value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+            }
+          : provider(calls)(rule)(call);
+    await cycle(root, disagree([]));
+    const profile = () =>
+      store(root, async (storage) =>
+        readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+      );
+    // The same decision made on a map that listed no area's files differs from the stored one only
+    // in its map scheme, and is stored as a new version (Bora's review of #1290).
+    const current = await profile();
+    const { mapScheme: _oldMap, ...onOldMap } = current.scopeDerivation!;
+    const old = await store(root, (storage) =>
+      recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: craftId,
+            scope: current.scope,
+            documents: current.documents ?? [],
+            derivation: onOldMap,
+          },
+        ],
+        new Date("2026-12-04T00:00:00.000Z"),
+      ),
+    );
+    expect(old.version).not.toBeNull();
+    // The same day: no 7-day wait, because the map now shows where work lives.
+    const calls: string[] = [];
+    expect(await cycle(root, disagree(calls))).toMatchObject({ status: "completed" });
+    expect(calls).toContain("aaa:derive");
+    expect((await profile()).scopeDerivation).toMatchObject({ outcome: "unsure", mapScheme: 2 });
+    // Decided on the new map, the judgment waits for new inputs again.
+    expect(await cycle(root, disagree([]))).toEqual({ status: "idle" });
+  });
+
   it("holds a proposal whose check could not run, and checks it on the next call without proposing again", async () => {
     // The resident gives a cycle one provider call: the proposal takes it, and the check waits.
     const root = await stored();

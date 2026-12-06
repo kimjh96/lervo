@@ -50,7 +50,7 @@ export interface KnowledgeRuleScopeArea {
    * could be placed only by guessing from directory names.
    */
   files: string[];
-  /** How many of those files the map's budget left out; the listed ones come first by path. */
+  /** How many of those files the map's budget left out; the listed ones are spread over the path order. */
   filesOmitted: number;
 }
 
@@ -173,7 +173,7 @@ const MAP =
 const COVER =
   "Paths are repository-relative globs: `*` matches within one path segment and `**` across segments. A scope a little wider than the rule needs costs one extra delivery; a scope that misses a file the rule governs means an agent changes it without the rule. So when the part a rule governs cannot be told apart from the rest of an area by path, the scope covers the whole area, and covering that area's neighboring files is right, not too wide.";
 const ACTIONS =
-  "The actions are: edit is any write; commit, push, and merge are those Git and pull request acts; claim is claiming paths for work; pull_request is opening or editing a pull request, its title or body included; review is reviewing work or recording a review verdict; release is starting a release, such as labeling a release pull request, tagging, or running a release workflow; assign is handing work to another agent, asking it, or returning work. A rule governs edit when a clause of it constrains a change wherever it is made, such as forbidding a kind of dependency or of design anywhere in the repository: no set of paths bounds that clause, and edit, being every write, covers the rule's other parts too. When the act a rule governs has no action of its own, such as waiting on a pull request's checks, the rule governs the actions that start that act.";
+  "The actions are: edit is any write; commit, push, and merge are those Git and pull request acts; claim is claiming paths for work; pull_request is opening or editing a pull request, its title or body included; review is reviewing work or recording a review verdict; release is starting a release, such as labeling a release pull request, tagging, or running a release workflow; assign is handing work to another agent, asking it, or returning work. A rule governs edit when a clause of it constrains a change wherever it is made, such as forbidding a kind of dependency or of design anywhere in the repository, since no set of paths bounds that clause. edit reaches the agent at each prompt, read, and write, but never at the session's start or at commit, push, merge, claim, pull_request, review, release, or assign; when the rule also governs any of those acts, list them too. When the act a rule governs has no action of its own, such as waiting on a pull request's checks, the rule governs the actions that start that act.";
 const JSON_ONLY =
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.";
 
