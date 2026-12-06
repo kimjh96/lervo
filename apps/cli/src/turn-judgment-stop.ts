@@ -171,6 +171,42 @@ export async function turnJudgmentAtStop(
   }
 }
 
+/**
+ * The earlier turns' stretches, read once, and for each that never recorded its rules, such as one
+ * left `pending`, the rules its own actions and writes select; null where they cannot be read.
+ */
+async function earlierTurnRules(
+  input: TurnJudgmentStopInput,
+  ports: TurnJudgmentStopPorts,
+  earlier: readonly TurnJudgmentEntry[],
+  selection: Omit<Parameters<TurnJudgmentStopPorts["rules"]>[0], "triggers" | "include">,
+) {
+  const reading = ports.reading(input.provider);
+  const earlierReads = await Promise.all(
+    earlier.map((item) =>
+      reading?.turnMessages === undefined
+        ? null
+        : ports.transcript(item.transcript!.path, item.transcript!.start, item.transcript!.end),
+    ),
+  );
+  const earlierRules = await Promise.all(
+    earlier.map((item, at) =>
+      item.rules.length > 0
+        ? null
+        : ports.rules({
+            ...selection,
+            earlierTurn: true,
+            triggers: turnJudgmentTriggers({
+              reading,
+              transcript: earlierReads[at] ?? null,
+              executionRoot: input.executionRoot,
+            }),
+          }),
+    ),
+  );
+  return { earlierReads, earlierRules };
+}
+
 /** `hold`: the reason is returned and the held entries are marked; otherwise both are not. */
 export async function judgeWholeTurn(
   input: TurnJudgmentStopInput,
@@ -208,13 +244,17 @@ export async function judgeWholeTurn(
     turn.transcript === null || reading?.turnMessages === undefined
       ? null
       : await ports.transcript(turn.transcript.path, turn.transcript.start, turn.transcript.end);
+  const selection = {
+    evidenceRoot: input.evidenceRoot,
+    executionRoot: input.executionRoot,
+    provider: input.provider,
+    providerSessionId: input.providerSessionId,
+    now,
+  };
+  const { earlierReads, earlierRules } = await earlierTurnRules(input, ports, earlier, selection);
   const [rules, openWork] = await Promise.all([
     ports.rules({
-      evidenceRoot: input.evidenceRoot,
-      executionRoot: input.executionRoot,
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      now,
+      ...selection,
       triggers: turnJudgmentTriggers({
         reading,
         transcript: read,
@@ -235,18 +275,28 @@ export async function judgeWholeTurn(
     await record(input, ports, [uncheckedEntry(entry, "rules_unreadable", ports.now())]);
     return null;
   }
+  for (const chosen of earlierRules)
+    for (const [ruleId, rule] of chosen?.byId ?? [])
+      if (!rules.byId.has(ruleId)) rules.byId.set(ruleId, rule);
   const jobs: TurnJudgmentJob[] = [
-    ...earlier.map((item) => ({
-      entry: item,
-      range: item.transcript,
-      lastMessage: null,
-      openWork: [],
-      // Rules a turn was never told it selected, as with a turn left pending, are the current set.
-      rules:
-        item.rules.length === 0
-          ? rules.selected
-          : item.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
-    })),
+    // An earlier turn whose rules cannot be read now stays unchecked for a later judgment.
+    ...earlier.flatMap((item, at): TurnJudgmentJob[] => {
+      const own = earlierRules[at];
+      if (item.rules.length === 0 && own === null) return [];
+      return [
+        {
+          entry: item,
+          range: item.transcript,
+          lastMessage: null,
+          openWork: [],
+          rules:
+            item.rules.length === 0
+              ? own!.selected
+              : item.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
+          read: earlierReads[at] ?? null,
+        },
+      ];
+    }),
     {
       entry,
       range: turn.transcript,

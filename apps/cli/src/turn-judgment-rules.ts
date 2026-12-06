@@ -114,13 +114,18 @@ export async function turnJudgmentRules(
     now: Date;
     /** The turn's consequential actions and writes, which select narrower rules by scope. */
     triggers?: readonly KnowledgeDeliveryTrigger[];
+    /**
+     * An earlier turn of the session: the running turn file holds the current turn's writes, so
+     * it selects nothing for it.
+     */
+    earlierTurn?: boolean;
     include?: readonly string[];
   },
   ports: TurnJudgmentRulePorts = defaultTurnJudgmentRulePorts,
 ): Promise<{ selected: TurnJudgmentRule[]; byId: Map<string, TurnJudgmentRule> } | null> {
   const [wide, written] = await Promise.all([
     ports.repositoryWide(input).catch(() => null),
-    ports.writesSelected(input),
+    input.earlierTurn === true ? Promise.resolve([]) : ports.writesSelected(input),
   ]);
   if (wide === null) return null;
   const byId = new Map(wide.map((rule) => [rule.ruleId, rule]));

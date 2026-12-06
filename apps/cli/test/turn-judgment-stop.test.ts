@@ -291,6 +291,74 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect(judged.every((entry) => entry.status === "judged")).toBe(true);
   });
 
+  it("judges an earlier turn that recorded no rules against the rules its own actions select", async () => {
+    const ASSIGN = {
+      ruleId: "rule_assign",
+      contentHash: "sha256:assign",
+      text: "Owner rule rule_assign",
+    };
+    const shell = JSON.stringify({
+      type: "assistant",
+      message: {
+        id: "m0",
+        model: "m",
+        content: [
+          {
+            type: "tool_use",
+            name: "Bash",
+            input: { command: "lervo work assign --to agt_x --title t --done-when d" },
+          },
+        ],
+      },
+    });
+    const earlier = await setUp({
+      lines: [shell],
+      contextEventId: "evt_turn000000",
+      ask: async () => ({ status: "failed", reason: "timeout" }),
+      elapsedMs: TURN_JUDGMENT_HANDLER_LIMIT_MS,
+    });
+    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    expect((await record(earlier.root))[0]).toMatchObject({
+      status: "unchecked",
+      reason: "budget",
+      rules: [],
+    });
+    const later = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
+    const given = new Map<string, string[]>();
+    const ports: TurnJudgmentStopPorts = {
+      ...later.ports,
+      rules: async (input) => {
+        const assigns = (input.triggers ?? []).some(
+          (trigger) => trigger.kind === "action" && trigger.action === "assign",
+        );
+        const selected = assigns ? [RULE, ASSIGN] : [RULE];
+        return { selected, byId: new Map(selected.map((rule) => [rule.ruleId, rule])) };
+      },
+      openAsk: async () => ({
+        judge: { provider: "claude", model: "haiku" },
+        ask: async ({ stage, request }) => {
+          if (stage === "judge") {
+            const turn = request as unknown as {
+              untrustedRules: { text: string }[];
+              untrustedTurn: { messages: { text: string }[]; actions: string[] };
+            };
+            given.set(
+              turn.untrustedTurn.messages[0]?.text ?? "earlier",
+              turn.untrustedRules.map((rule) => rule.text),
+            );
+          }
+          return {
+            status: "answered",
+            value: { schemaVersion: 1, kept: [0], notJudgeable: [1], violated: [] },
+          };
+        },
+      }),
+    };
+    await turnJudgmentAtStop({ ...later.input, evidenceRoot: earlier.root }, ports);
+    expect(given.get("earlier")).toEqual([RULE.text, ASSIGN.text]);
+    expect(given.get("다음 턴이에요.")).toEqual([RULE.text]);
+  });
+
   it("judges a provider without a transcript reading on its last message alone", async () => {
     let seen: unknown;
     const { root, ports, input } = await setUp({

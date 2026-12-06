@@ -235,11 +235,9 @@ export async function completeTerminalHookTurn({
     ...(failureReason === undefined ? {} : { failureReason }),
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
-  io.stdout(
-    stopAnswer(
-      workerBlocked ? blockReason : joinStopBlocks(blockReason, (await turnJudgment) ?? null),
-    ),
-  );
+  // The judgment's reason joins every block, a worker's included, so a turn it records as held
+  // was told why.
+  io.stdout(stopAnswer(joinStopBlocks(blockReason, (await turnJudgment) ?? null)));
   return 0;
 }
 
