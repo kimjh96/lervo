@@ -30,7 +30,6 @@ const placeKey = (place: Place) => ("agent" in place ? place.agent.agentId : MOR
  * place.
  */
 export function MarkStack(props: { agents: readonly StackedAgent[]; more?: number }) {
-  const intl = useIntl();
   const more = props.more ?? 0;
   const places: Place[] = [
     ...props.agents.map((agent) => ({ agent })),
@@ -47,18 +46,26 @@ export function MarkStack(props: { agents: readonly StackedAgent[]; more?: numbe
           arrived={!initial.has(placeKey(place))}
           leaving={leaving}
         >
-          {/* motion: Coming and going. A place keeps its kind, a mark or the count, by its key,
-              so the place itself comes and goes as its space opens and closes. */}
-          {"agent" in place ? (
-            <AgentMark agent={place.agent} size="sm" />
-          ) : (
-            <Presence as="span" contentKey={String(place.more)} enterOnMount={false}>
-              {intl.formatMessage({ id: "agents.more" }, { count: place.more })}
-            </Presence>
-          )}
+          <PlaceContent place={place} />
         </StackedMark>
       ))}
     </span>
+  );
+}
+
+/**
+ * What a place shows. A place keeps its kind, a mark or the count, by its key, so it never turns
+ * from one into the other; only the place comes and goes, as its space opens and closes. A new
+ * count crossfades in its place.
+ */
+function PlaceContent(props: { place: Place }) {
+  const intl = useIntl();
+  const { place } = props;
+  if ("agent" in place) return <AgentMark agent={place.agent} size="sm" />;
+  return (
+    <Presence as="span" contentKey={String(place.more)} enterOnMount={false}>
+      {intl.formatMessage({ id: "agents.more" }, { count: place.more })}
+    </Presence>
   );
 }
 
