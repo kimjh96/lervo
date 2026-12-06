@@ -76,6 +76,7 @@ describe("terminal integration migration", () => {
       await readFile(resolve(root, ".claude/settings.json"), "utf8"),
     ).hooks;
     expect(Object.keys(claudeHooks).sort()).toEqual([
+      "PreCompact",
       "PreToolUse",
       "SessionStart",
       "Stop",

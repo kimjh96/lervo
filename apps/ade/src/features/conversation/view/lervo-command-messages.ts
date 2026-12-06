@@ -164,6 +164,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "state restore": { id: "lervo.command.state.restore" },
   "state status": { id: "lervo.command.state.status" },
   "terminal budget": { id: "lervo.command.terminal.budget" },
+  "terminal checkpoint": { id: "lervo.command.terminal.checkpoint" },
   "terminal coverage": { id: "lervo.command.terminal.coverage" },
   "terminal declare": { id: "lervo.command.terminal.declare" },
   "terminal hook": { id: "lervo.command.terminal.hook" },

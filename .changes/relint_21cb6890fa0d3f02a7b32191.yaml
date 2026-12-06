@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_21cb6890fa0d3f02a7b32191"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Let an agent resume its own work after compaction and in new sessions, and stop writing and recalling conversation notes."

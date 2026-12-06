@@ -71,7 +71,6 @@ class Host {
     runs: (sessionId) => this.running.has(sessionId),
     changedFiles: async () => false,
     lastMessage: async (sessionId) => `(read back) ${sessionId}`,
-    note: () => undefined,
     mentioned: () => undefined,
     unrecorded: () => undefined,
     newItemId: () => id(this.next++),

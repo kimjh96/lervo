@@ -16,6 +16,7 @@ import {
   recordHostedSessionEvents,
   type HostedSessionEndReason,
 } from "./hosted-session-events.js";
+import { markSessionCheckpointEnded } from "./session-checkpoint.js";
 import type { CliIo } from "./types.js";
 
 const MAX_HOOK_INPUT_BYTES = 64 * 1024;
@@ -62,6 +63,13 @@ export async function runWorkspaceHookCommand(args: string[], io: CliIo): Promis
     if (values.provider === undefined || io.stdin === undefined) return 0;
     const input = parseHookInput(await io.stdin(MAX_HOOK_INPUT_BYTES));
     if (input === null) return 0;
+    // ADR-0726: an ended session's working state may be resumed by its agent's next session.
+    if (input.event === "end" && (values.provider === "claude" || values.provider === "codex"))
+      await markSessionCheckpointEnded(
+        values.provider,
+        input.sessionId,
+        new Date().toISOString(),
+      ).catch(() => false);
     const record = await hostedLaunchOfSession(
       hostedLaunchRecordsPath(),
       values.provider,

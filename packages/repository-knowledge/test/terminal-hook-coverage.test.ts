@@ -33,32 +33,32 @@ describe("which terminal events Lervo's hooks already cover", () => {
   });
 
   it("counts the launcher only while it exists, and the CLI's hook always", () => {
-    const all = ["SessionStart", "UserPromptSubmit", "Stop"].map((event) =>
+    const all = ["SessionStart", "PreCompact", "UserPromptSubmit", "Stop"].map((event) =>
       hooked(event, launcherCommand),
     );
     expect(missingTerminalHookEvents("claude", all, true)).toEqual([]);
-    expect(missingTerminalHookEvents("claude", all, false)).toHaveLength(3);
+    expect(missingTerminalHookEvents("claude", all, false)).toHaveLength(4);
     expect(
       missingTerminalHookEvents(
         "claude",
         [hooked("Stop", "lervo terminal hook --provider claude --contract 2")],
         false,
       ).map((event) => event.name),
-    ).toEqual(["SessionStart", "UserPromptSubmit"]);
+    ).toEqual(["SessionStart", "PreCompact", "UserPromptSubmit"]);
   });
 
   it("reads comments and trailing commas, ignores other providers' hooks, and narrows SessionStart", () => {
     const commented = `{ // Lervo\n "hooks": { "UserPromptSubmit": [ { "hooks": [ { "command": ${JSON.stringify(launcherCommand)} }, ] }, ], }, }`;
     expect(
       missingTerminalHookEvents("claude", [commented], true).map((event) => event.name),
-    ).toEqual(["SessionStart", "Stop"]);
+    ).toEqual(["SessionStart", "PreCompact", "Stop"]);
     expect(
       missingTerminalHookEvents(
         "claude",
         [hooked("Stop", launcherCommand.replace("claude", "codex"))],
         true,
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     expect(
       missingTerminalHookEvents(
         "claude",
@@ -70,7 +70,7 @@ describe("which terminal events Lervo's hooks already cover", () => {
 
   it("counts nothing from a file the provider cannot parse", () => {
     const broken = `${hooked("Stop", "lervo terminal hook --provider claude --contract 2")} garbage }}`;
-    expect(missingTerminalHookEvents("claude", [broken], true)).toHaveLength(3);
+    expect(missingTerminalHookEvents("claude", [broken], true)).toHaveLength(4);
   });
 
   it("tests a SessionStart matcher as a regular expression against each source", () => {

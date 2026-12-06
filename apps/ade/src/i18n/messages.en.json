@@ -1627,6 +1627,10 @@
     "defaultMessage": "Checked terminal coverage",
     "description": "What Lervo did when the agent ran `lervo terminal coverage`, as a quiet line in the conversation."
   },
+  "lervo.command.terminal.checkpoint": {
+    "defaultMessage": "Saved where the session left off",
+    "description": "What Lervo did when `lervo terminal checkpoint` ran: it completed the session's checkpoint from its transcript, so a compacted or new session resumes the step it was on. Usually started by a hook, not the agent."
+  },
   "lervo.command.terminal.declare": {
     "defaultMessage": "Declared the turn",
     "description": "What Lervo did when the agent ran `lervo terminal declare`, as a quiet line in the conversation."

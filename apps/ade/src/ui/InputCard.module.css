@@ -32,11 +32,12 @@
   padding-inline: var(--space-16) var(--space-14);
 }
 
-/* At rest, one line: the field, and its action at the end when it has one. */
+/* One line: the field, and its action at the end of the field's last line, so the card grows only
+   as the text wraps or breaks (owner, 2026-12-06). */
 .card[data-layout="line"] {
   flex-wrap: wrap;
   row-gap: 0;
-  align-items: center;
+  align-items: flex-end;
   padding-block: var(--space-6);
   padding-inline: var(--space-16) var(--space-10);
 }
@@ -44,25 +45,6 @@
 /* What waits takes its own line above the field's, from the card's top as the open card has it. */
 .card[data-layout="line"]:has(> .attachments) {
   padding-block-start: var(--space-12);
-}
-
-/* While the person writes: a taller field, and its action alone on a line below it, at the end. */
-.card[data-layout="open"] {
-  flex-direction: column;
-  align-items: flex-end;
-  padding-block: var(--space-14) var(--space-10);
-  padding-inline: var(--space-16) var(--space-10);
-}
-
-.card[data-layout="open"] > .attachments,
-.card[data-layout="open"] > .box {
-  align-self: stretch;
-}
-
-/* What waits sits as close above the text as on the line at rest: the tray's own space below it
-   already parts them, so the card's gap does not add to it (composer mockup v4 B). */
-.card[data-layout="open"] > .attachments {
-  margin-block-end: calc(var(--space-8) * -1);
 }
 
 /* What waits to go with the text takes the card's whole first line, so it starts where the
@@ -125,14 +107,12 @@
 
 /* A stacked or open field scrolls down to its actions: the card's gap above them moves inside it
    too. */
-.card[data-layout="stacked"] > .box,
-.card[data-layout="open"] > .box {
+.card[data-layout="stacked"] > .box {
   --field-bleed-end: var(--space-8);
 }
 
 /* Over the tray, the field's top meets the tray and not the card's edge. */
-.card[data-layout="stacked"]:not(:has(> .attachments)) > .box,
-.card[data-layout="open"]:not(:has(> .attachments)) > .box {
+.card[data-layout="stacked"]:not(:has(> .attachments)) > .box {
   --field-bleed-start: var(--space-14);
 }
 

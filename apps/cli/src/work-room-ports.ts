@@ -15,7 +15,6 @@ import {
 } from "@lervo/repository-registry";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
-import { writeConversationNote } from "./conversation-notes.js";
 import {
   hostedLaunchRecordsPath,
   latestHostedLaunchOfSession,
@@ -207,8 +206,6 @@ export function workRoomPorts(
         ? null
         : lastAgentMessage(transcript, Number.isNaN(sinceMs) ? null : sinceMs).catch(() => null);
     },
-    note: (repositoryRoot, { agentId, workspaceId }, itemId, text) =>
-      void writeConversationNote({ repositoryRoot, agentId, workspaceId, itemId, text }),
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
       const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
