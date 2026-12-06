@@ -6,6 +6,7 @@ interface Frame {
   t: number;
   values?: Record<string, number>;
   separators?: { at: number; before: number; after: number }[];
+  whole?: number;
   boxes?: Record<string, [number, number, number, number]>;
   changes?: number;
 }
@@ -102,6 +103,12 @@ describe("the motion rules", () => {
       separators: [{ at: 1 - ramp(t, 0), before: 1, after: (1 - ramp(t, 0)) ** 2 }],
     }));
     expect(broken({ rules: [6] }, alone)).toEqual([6]);
+    // "Ada, Ben, Cleo" loses Ben: Ada and Cleo stay with one comma between them, not none.
+    const separator = { at: 1, before: 1, after: 1 };
+    const one = frames(400, () => ({ separators: [separator], whole: 2 }));
+    expect(broken({ rules: [6] }, one)).toEqual([]);
+    const none = frames(400, () => ({ separators: [], whole: 2 }));
+    expect(broken({ rules: [6] }, none)).toEqual([6]);
   });
 
   it("lets the baseline only shrink", () => {

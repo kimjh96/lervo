@@ -117,7 +117,10 @@ function paintsOnce(frames, scene) {
   return null;
 }
 
-/** Rule 6: a separator never shows more than the names on both sides of it. */
+/**
+ * Rule 6: a separator never shows more than the most visible name on each side of it, and once the
+ * place settles, the names that stay keep exactly one whole separator between each two of them.
+ */
 function separatorsFollow(frames) {
   let worst = null;
   for (const frame of frames)
@@ -126,9 +129,14 @@ function separatorsFollow(frames) {
       if (separator.at > SHOWS && alone > SHOWS && (worst === null || alone > worst.alone))
         worst = { frame, separator, alone };
     }
-  return worst === null
+  if (worst !== null)
+    return `at ${worst.frame.t} ms a separator shows ${fixed(worst.separator.at)} beside names showing ${fixed(worst.separator.before)} and ${fixed(worst.separator.after)}`;
+  const last = frames.at(-1);
+  const kept = last.separators.filter((separator) => separator.at >= WHOLE).length;
+  const needed = Math.max(0, (last.whole ?? 0) - 1);
+  return kept === needed
     ? null
-    : `at ${worst.frame.t} ms a separator shows ${fixed(worst.separator.at)} beside names showing ${fixed(worst.separator.before)} and ${fixed(worst.separator.after)}`;
+    : `at ${last.t} ms ${last.whole} names show with ${kept} separators between them, not ${needed}`;
 }
 
 export const RULES = {

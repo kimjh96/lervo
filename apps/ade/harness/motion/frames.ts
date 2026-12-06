@@ -11,6 +11,8 @@ export interface Frame {
    * name on each side of it shows: opacity times the share no clipping cuts off.
    */
   readonly separators: readonly { at: number; before: number; after: number }[];
+  /** How many of the followed names show whole, so a driver can count the separators they need. */
+  readonly whole: number;
   /** Each probe's box, and `text` for the box of the place's text. */
   readonly boxes: Readonly<Record<string, readonly [number, number, number, number]>>;
 }
@@ -123,7 +125,10 @@ export function read(place: Element, reading: Reading): Frame {
             Math.max(...painted.map((rect) => rect.bottom)) - top,
           ),
         );
-  return { values, separators, boxes };
+  const whole = names.filter((name) =>
+    texts.some((each) => each.text.includes(name) && each.shows >= 0.95),
+  ).length;
+  return { values, separators, boxes, whole };
 }
 
 /** Counts the elements that join or leave the place, so a driver knows the frames they did. */

@@ -76,6 +76,14 @@ export const SCENES = [
     rules: [6],
   },
   {
+    // pli_6dc4234e: the first name leaves and takes the comma after it, since none stands before it.
+    name: "names-first-leaves",
+    events: [[0, 1]],
+    until: 400,
+    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    rules: [6],
+  },
+  {
     // pli_6dc4234e: a name in the middle leaves with its own comma.
     name: "names-middle-leaves",
     events: [[0, 1]],

@@ -150,6 +150,7 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   "names-last-leaves": { width: 960, states: [() => line(3), () => line(2)] },
+  "names-first-leaves": { width: 960, states: [() => line(3), () => line(["Ben", "Cleo"])] },
   "names-middle-leaves": { width: 960, states: [() => line(3), () => line(["Ada", "Cleo"])] },
   views: {
     width: 600,

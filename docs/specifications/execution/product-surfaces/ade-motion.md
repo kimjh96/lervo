@@ -33,7 +33,7 @@ The owner confirmed these rules on 2026-12-06, after an audit of every motion in
 3. **The old leaves before the new enters.** In one place, the old content fades out completely over `change`, 120 ms, and only then does the new content fade in over `enter`, 200 ms. Two contents never show at once in one place. A fade that a change cuts off continues from the opacity on screen: an arrival cut off at 15% leaves from 15%, never from whole, and one still waiting to start never shows. This replaces the crossing halfway through the leaving that principle 11 and "Changing in place" used to describe.
 4. **A change of size moves too.** Everything that changes a space opens and closes with it (principle 12), including a flex `gap` that appears or disappears with a child and a margin or padding that a selector such as `:has()` switches. In the frame where an element joins or leaves, nothing around it moves.
 5. **The first paint is final.** Nothing paints and then moves because a chunk, a measurement, or data arrived later. A place waits until it knows what it shows, and then paints it once. Content that arrives later while the person watches is a live arrival and opens its space (principle 8).
-6. **A separator leaves with its item.** A comma, a "·", or any other separator belongs to the item that leaves. It sits in that item's place, on the side the place closes from first, and fades and closes with it, so the separator goes before the name and no frame shows a separator without a name on each side. A separator between two items belongs to whichever of them leaves. The working line's names faded each comma on its own, so when the last name left, the comma before it stayed alone (pli_6dc4234e).
+6. **A separator leaves with its item.** A comma, a "·", or any other separator belongs to the item that leaves. A leaving item takes exactly one separator: the one before it, or, when it is first, the one after it. That separator fades and closes with the item and is gone before the item's name, so no frame shows a separator without a name on each side, and the items that stay keep one separator between each two. The working line's names faded each comma on its own, so when the last name left, the comma before it stayed alone (pli_6dc4234e).
 
 ## Tokens
 
@@ -160,7 +160,7 @@ On 2026-11-30 the owner said a streaming reply clattered. Text arrived by charac
   - rule 3: no frame shows two named contents in one place above 5% opacity, and a cut-off fade never rises above the opacity it had reached;
   - rule 4: no probe moves more than half its whole change in one frame, or more than 1.5 px in a frame where an element joins or leaves the place;
   - rule 5: from the first frame that shows the mounted content, read before any later task or rendering update, no probe moves by more than 0.5 px, by a jump or by an animation;
-  - rule 6: a separator never shows more than the most visible name on each side of it, counting opacity and clipping together.
+  - rule 6: a separator never shows more than the most visible name on each side of it, counting opacity and clipping together, and once the place settles, the names that stay keep exactly one whole separator between each two.
 
   A scene that breaks a rule fails unless `motion-rules-baseline.json` lists it as `scene:rule`, and a listed one that passes fails too, so the baseline only shrinks, as the long-function registry does. `--frames <scene>` prints a scene's frames. It reads computed values, since headless WebKit draws no blur.
 
