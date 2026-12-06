@@ -13,7 +13,7 @@ Read only relevant entrypoints and linked ADRs; do not load the entire ADR histo
 
 Before committing, follow [the repository commit convention](docs/foundation/commit-convention.md). Optional scopes must exactly match the workspace package name without `@lervo/`; omit scopes for repository-wide changes.
 
-For implementation changes, run `pnpm release:completion:check --base <task-base-revision>` before claiming completion. Add reviewed release intent for CLI or bundled-private behavior. Never push with `--no-verify`. Until the hook ships, run `node scripts/quality/pre-push-check.mjs` before each push (ADR-0704). Neither `pnpm check`, a current workstream, nor a successful terminal Stop independently proves release readiness.
+For implementation changes, run `pnpm release:completion:check --base <task-base-revision>` before claiming completion. Add reviewed release intent for CLI or bundled-private behavior. Never push with `--no-verify`. Git runs `node scripts/quality/pre-push-check.mjs` on every push through `.lervo/hooks/pre-push` (ADR-0704); fix what it refuses and push again. Neither `pnpm check`, a current workstream, nor a successful terminal Stop independently proves release readiness.
 
 Before opening or updating a pull request, read [the repository pull-request template](.github/PULL_REQUEST_TEMPLATE.md) and apply the existing [`writing_en-human` policy](packages/core/src/writing-contract.ts) to its title and body. Start the body at H2; GitHub renders the title separately, so never duplicate it with an H1. Preserve every section, replace guidance with exact evidence, and use `N/A: <reason>` where needed. Evaluate each checklist item directly: check it only after observing and recording supporting evidence; record blockers for unchecked items. Never submit prose-only summaries or pre-checked boilerplate.
 
@@ -55,6 +55,7 @@ Do not infer current validity from old conversations or observations. Ask only w
 If a fresh clone has no local or Hub-imported current workstream, recover the next bounded scope from `docs/roadmap/v0.md` and its linked active or planned roadmap. Do not ask the user for a bookkeeping command or assume no prior work. Create the recovered checkpoint before changing repository bytes.
 
 <!-- lervo:begin block=repository_instruction_routes schema=2 -->
+
 ## Repository instruction bootstrap
 
 - Read the verified current state with `lervo workstream current --context` before continuing repository work.
@@ -64,4 +65,5 @@ If a fresh clone has no local or Hub-imported current workstream, recover the ne
 - Resolve roles with `lervo role list|show|validate`; treat the six built-ins as templates, author a lazy `.lervo/roles/<role-id>.json` source when a requested repository role does not exist, and never bypass version, hash, capability, verification, or ancestry validation.
 - Register every subagent with its parent and apply the same durable identity, scoped lease, path-conflict, evidence, verification, and finalization contracts used for root agents.
 - Never record owner rules, corrections, or decisions in provider-private memory. Lervo captures them from the conversation and applies owner-stated rules automatically; to record one explicitly, use `lervo knowledge instruction intake`, which writes to the Lervo store. Follow every owner rule Lervo delivers; read the current set with `lervo knowledge rules`.
+
 <!-- lervo:end block=repository_instruction_routes -->
