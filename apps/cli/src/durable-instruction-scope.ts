@@ -1,6 +1,7 @@
-// Intake places the scope of the rule it stores (ADR-0732):
-// the derivation runs in the command, before the candidate is stored, so the resident never
-// applies the rule without the scope, and the rule's text and scope publish in one version.
+// Intake places the scope of the rule it stores (ADR-0732): the derivation runs in the command,
+// before the candidate is stored, so its calls never run while the candidate waits, and the
+// rule's text and scope publish in one version. A resident cycle that applies the candidate in the
+// moment before intake does publishes the rule without it, and intake reports that.
 import type { DurableInstructionPlan } from "@lervo/repository-knowledge";
 import {
   knowledgeRuleScopePlacementReport,
