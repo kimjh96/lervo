@@ -12,12 +12,13 @@ import {
   sha256,
 } from "@lervo/repository-knowledge";
 import {
-  markKnowledgeRuleTextForPlacement,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { markKnowledgeRuleTextForPlacement } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-scope-attempts.js";
 
 import { runKnowledgeRuleScopeCycle } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-scope-cycle.js";
 import {

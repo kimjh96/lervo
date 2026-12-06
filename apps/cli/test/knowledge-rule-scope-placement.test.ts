@@ -13,8 +13,6 @@ import {
   placeKnowledgeRuleScopeAtWrite,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
-  markKnowledgeRuleTextForPlacement,
-  readKnowledgeRuleScopeState,
   recordKnowledgeRuleScopes,
   runKnowledgeRuleScopeCycle,
   writeOwnerKnowledgeRule,
@@ -22,6 +20,11 @@ import {
   type KnowledgeRuleScopeRepository,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  markKnowledgeRuleTextForPlacement,
+  readKnowledgeRuleScopeState,
+} from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-scope-attempts.js";
 
 import { runOwnerTurnCaptureWork } from "../../../packages/repository-knowledge-runtime/src/owner-turn-capture-work.js";
 import { acquireKnowledgeProviderAdmission } from "../../../packages/repository-knowledge-runtime/src/provider-admission.js";

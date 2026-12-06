@@ -30,12 +30,13 @@ import {
   readKnowledgeContent,
   readKnowledgeStore,
   readStoreInstructionPlanning,
-  readKnowledgeRuleScopeState,
   recordOwnerTurn,
   writeKnowledge,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { readKnowledgeRuleScopeState } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-scope-attempts.js";
 
 import {
   convergenceWaitingStatus,
