@@ -25,6 +25,20 @@ const FLOATING_CARD = /background(?:-color)?\s*:\s*var\(--color-surface-floating
 /** A border that draws a line; `0` and `none` draw none, and a corner's radius is no line. */
 const DRAWN_EDGE = /(?:^|;)\s*border(?!-radius)(?:-[a-z-]+)?\s*:\s*(?!0\b|none\b)\S/u;
 
+/** Floating glass: the floating surface over a backdrop blur. */
+const isGlass = (body) =>
+  /background(?:-color)?\s*:\s*var\(--color-surface-floating\)/u.test(body) &&
+  /backdrop-filter\s*:\s*(?!none)/u.test(body);
+
+/** A menu's or a window's shadow, which lifts a surface onto a floating layer. */
+const FLOATING_SHADOW = /box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u;
+
+/** A floating layer's own shadow, which alone gives a floating surface its shape. */
+const LAYER_SHADOW = /^var\(--shadow-(?:menu|window|floating-card)\)$/u;
+
+/** A focus state, whose ring marks the focus, not the surface's edge. */
+const FOCUS = /:focus(?:-visible|-within)?\b/u;
+
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
   ["src/ui/Sheet.module.css", "dialog"],
@@ -37,33 +51,100 @@ const rules = (css) =>
     ([, selector, body]) => ({ selector: selector.trim().replaceAll(/\s+/gu, " "), body }),
   );
 
+/**
+ * The element each part of a selector styles, read from its last compound: its classes and its
+ * attributes, each with its value or `null`. `.menu[data-open]`, `.menu:hover`, and `.menu::before`
+ * style the menu; `.menu .row` styles the row.
+ */
+function subjects(selector) {
+  return selector.split(/,(?![^(]*\))/u).map((part) => {
+    const flat = part.replaceAll(/\([^()]*\)/gu, "()");
+    const last =
+      flat
+        .trim()
+        .split(/\s*[\s>+~]\s*/u)
+        .at(-1) ?? "";
+    const classes = [...last.matchAll(/\.([\w-]+)/gu)].map(([, name]) => name);
+    const attributes = new Map(
+      [...last.matchAll(/\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]/gu)].map(([, name, value]) => [
+        name,
+        value ?? null,
+      ]),
+    );
+    return { part: part.trim(), classes, attributes };
+  });
+}
+
+/**
+ * Whether a rule's element can be a floating one: it is the glass marker, or it shares a class with
+ * it and asks for no attribute value the floating one rules out. `.card` and `.card[data-open]`
+ * style `.card[data-surface="floating"]`; `.card[data-surface="input"]` does not.
+ */
+const styles = (element, surface) =>
+  (surface.glassMarker
+    ? element.attributes.has("data-glass")
+    : element.classes.some((name) => surface.classes.includes(name))) &&
+  [...element.attributes].every(
+    ([name, value]) =>
+      value === null ||
+      !surface.attributes.has(name) ||
+      [null, value].includes(surface.attributes.get(name)),
+  );
+
+/** The box-shadow values of a rule's declarations. */
+const shadows = (body) =>
+  [...body.matchAll(/(?:^|;)\s*box-shadow\s*:\s*([^;]+)/gu)].map(([, value]) => value.trim());
+
+/**
+ * A line drawn around a floating surface, in any rule that styles it: a border that draws, or a
+ * box-shadow beyond its layer's own, such as an inset 1 px ring. A focus state's ring is the focus,
+ * not an edge.
+ */
+function drawsEdge(part, body) {
+  if (DRAWN_EDGE.test(body)) return true;
+  if (FOCUS.test(part)) return false;
+  return shadows(body).some((value) => value !== "none" && !LAYER_SHADOW.test(value));
+}
+
 /** The violations in one stylesheet. */
 export function elevationViolations(css, file) {
   const window = WINDOWS.has(file);
   const violations = [];
+  // A surface floats by the rule that gives it its glass or its layer's shadow, but any other rule
+  // on the same element can draw its edge, so the edge is checked on every rule that styles it.
+  const floating = [{ glassMarker: true, classes: [], attributes: new Map() }];
+  const cards = [];
+  for (const { selector, body } of rules(css)) {
+    const glass = isGlass(body);
+    const into = FLOATING_CARD.test(body)
+      ? cards
+      : glass || FLOATING_SHADOW.test(body)
+        ? floating
+        : null;
+    if (into !== null) into.push(...subjects(selector).filter(({ classes }) => classes.length > 0));
+  }
   for (const { selector, body } of rules(css)) {
     if (window && /--shadow-menu\b/u.test(body))
       violations.push(`${file}: ${selector} is a window over the app but takes shadow.menu`);
     if (!window && /--shadow-window\b/u.test(body))
       violations.push(`${file}: ${selector} is a menu's kind of surface but takes shadow.window`);
-    const glass =
-      /background(?:-color)?\s*:\s*var\(--color-surface-floating\)/u.test(body) &&
-      /backdrop-filter\s*:\s*(?!none)/u.test(body);
-    if (glass && !/box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u.test(body))
+    const glass = isGlass(body);
+    if (glass && !FLOATING_SHADOW.test(body))
       violations.push(`${file}: ${selector} floats on glass without its layer's shadow`);
-    // Floating glass, and any surface on a floating layer's shadow, takes its shape from that
-    // shadow alone: a line around it read as a band apart from its body (ADE craft rules, 1; owner,
-    // 2026-12-06).
-    const floating = glass || /box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u.test(body);
-    if (floating && DRAWN_EDGE.test(body))
-      violations.push(`${file}: ${selector} floats with a drawn edge`);
-    // A floating card, such as the question card docked above the reply card, takes its own
-    // shadow and no drawn edge (ADE craft rules, 1).
+    // Floating glass, any surface on a floating layer's shadow, and a floating card, such as the
+    // question card docked above the reply card, take their shape from that shadow alone: a line
+    // around one read as a band apart from its body (ADE craft rules, 1; owner, 2026-12-06).
+    for (const element of subjects(selector)) {
+      const { part } = element;
+      if (!drawsEdge(part, body)) continue;
+      if (cards.some((surface) => styles(element, surface)))
+        violations.push(`${file}: ${part} is a floating card with a drawn edge`);
+      else if (floating.some((surface) => styles(element, surface)))
+        violations.push(`${file}: ${part} floats with a drawn edge`);
+    }
     const card = FLOATING_CARD.test(body);
     if (card && !/box-shadow\s*:[^;]*--shadow-floating-card\b/u.test(body))
       violations.push(`${file}: ${selector} is a floating card without shadow.floatingCard`);
-    if (card && DRAWN_EDGE.test(body))
-      violations.push(`${file}: ${selector} is a floating card with a drawn edge`);
     const stack = /z-index\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
     if (stack !== undefined && !/^var\(--stack-[a-z-]+\)$/u.test(stack))
       violations.push(`${file}: ${selector} stacks by ${stack}, not a stacking token`);

@@ -46,6 +46,35 @@ describe("the elevation check", () => {
     ]);
   });
 
+  it("finds a drawn edge in any rule that styles a floating surface, and a ring in its shadow", () => {
+    expect(
+      elevationViolations(
+        `.menu { ${glass} box-shadow: var(--shadow-menu); }\n` +
+          `.menu[data-open] { border: 1px solid var(--color-border-subtle); }\n` +
+          `.menu:hover { box-shadow: inset 0 0 0 1px var(--color-border-subtle); }\n` +
+          `.menu::before { border-top: 1px solid var(--color-border-subtle); }\n` +
+          `.menu:focus-visible { box-shadow: inset 0 0 0 2px var(--color-accent); }\n` +
+          `.menu .row { border-bottom: 1px solid var(--color-border-subtle); }\n` +
+          `[data-glass][data-shared] { box-shadow: 0 0 0 1px var(--color-border-subtle); }`,
+        "src/ui/Menu.module.css",
+      ),
+    ).toEqual([
+      "src/ui/Menu.module.css: .menu[data-open] floats with a drawn edge",
+      "src/ui/Menu.module.css: .menu:hover floats with a drawn edge",
+      "src/ui/Menu.module.css: .menu::before floats with a drawn edge",
+      "src/ui/Menu.module.css: [data-glass][data-shared] floats with a drawn edge",
+    ]);
+    const card = "background: var(--color-surface-floating-card);";
+    expect(
+      elevationViolations(
+        `.card[data-surface="floating"] { ${card} box-shadow: var(--shadow-floating-card); }\n` +
+          `.card[data-surface="input"] { box-shadow: var(--shadow-raised); }\n` +
+          `.card { border: 1px solid var(--color-border-subtle); }`,
+        "src/ui/InputCard.module.css",
+      ),
+    ).toEqual(["src/ui/InputCard.module.css: .card is a floating card with a drawn edge"]);
+  });
+
   it("holds a floating card to its own shadow and no drawn edge", () => {
     const card = "background: var(--color-surface-floating-card);";
     expect(
