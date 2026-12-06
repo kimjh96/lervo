@@ -13,6 +13,7 @@ import type { EventEnvelope } from "@lervo/schemas";
 import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { deliveredOwnerRules, type KnowledgeDeliveryRecords } from "./turn-summary-owner-rules.js";
 import { knowledgeObservable } from "./terminal-knowledge-reading.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";

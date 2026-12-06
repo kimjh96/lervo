@@ -46,7 +46,7 @@ async function project(writer: 22 | 23): Promise<ProjectStorage> {
   };
 }
 
-function recordLaunch(storage: ProjectStorage) {
+function recordLaunch(storage: ProjectStorage, trigger: "launch" | "tool_call" = "launch") {
   const ruleId = `rule_${"a".repeat(24)}`;
   recordKnowledgeDelivery(
     storage,
@@ -54,9 +54,9 @@ function recordLaunch(storage: ProjectStorage) {
       sessionDigest: sha256("session"),
       agentId: null,
       adapter: "claude",
-      turnDigest: sha256("launch"),
+      turnDigest: sha256(trigger),
       version: 1,
-      trigger: "launch",
+      trigger,
       decision: "context",
       selectedRuleIds: [ruleId],
       loadedRuleIds: [ruleId],
@@ -73,8 +73,14 @@ function recordLaunch(storage: ProjectStorage) {
     }));
 }
 
-it("records the launch trigger at schema 23", async () => {
-  expect(recordLaunch(await project(23))).toEqual([{ schemaVersion: 23, trigger: "launch" }]);
+it("records the launch trigger at schema 23, and every other delivery at the store's own version", async () => {
+  const storage = await project(23);
+  expect(recordLaunch(storage)).toEqual([{ schemaVersion: 23, trigger: "launch" }]);
+  // One policy for schema 23: only its additions are written at 23 (pli_13a25d88).
+  expect(recordLaunch(storage, "tool_call")).toEqual([
+    { schemaVersion: 23, trigger: "launch" },
+    { schemaVersion: 21, trigger: "tool_call" },
+  ]);
 });
 
 it("keeps session_start below schema 23, so no reader meets a trigger it refuses", async () => {

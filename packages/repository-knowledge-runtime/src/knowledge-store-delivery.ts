@@ -4,6 +4,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
 import {
+  LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
   launchDeliveryWritable,
   requireMemoryWritable,
   requireWritable,
@@ -57,11 +58,11 @@ export function recordKnowledgeDelivery(
   requireWritable(storage);
   const { memory, ...rules } = delivery;
   if (memory !== undefined || delivery.trigger === "recall") requireMemoryWritable(storage);
-  const trigger =
-    rules.trigger === "launch" && !launchDeliveryWritable(storage)
-      ? "session_start"
-      : rules.trigger;
-  return appendKnowledgeStoreEvent(storage, "knowledge.delivery.recorded", {
+  // ADR-0728: a launch delivery is schema 23's; below it the record keeps `session_start`, and
+  // every other delivery keeps the store's own version.
+  const launched = rules.trigger === "launch" && launchDeliveryWritable(storage);
+  const trigger = rules.trigger === "launch" && !launched ? "session_start" : rules.trigger;
+  const payload = {
     ...rules,
     trigger,
     selectedRuleIds: [...new Set(delivery.selectedRuleIds)],
@@ -75,7 +76,16 @@ export function recordKnowledgeDelivery(
           omittedMemory: memory.omittedMemory.map((item) => ({ ...item })),
         }),
     occurredAt: now.toISOString(),
-  });
+  };
+  return launched
+    ? appendKnowledgeStoreEvent(
+        storage,
+        "knowledge.delivery.recorded",
+        payload,
+        undefined,
+        LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
+      )
+    : appendKnowledgeStoreEvent(storage, "knowledge.delivery.recorded", payload);
 }
 
 /** What the provider's transcript showed of one delivery (delivery, "Observing injection and use"). */
