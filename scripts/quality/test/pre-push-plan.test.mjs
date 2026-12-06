@@ -72,6 +72,38 @@ describe("the checks planned for a pushed branch", () => {
       assert.deepEqual(command(plan([path]), "eslint").slice(3, 4), ["."], path);
   });
 
+  // pli_31c2f817: #1334's ADE intent carried an invalid relint ID, and only CI's ADE workflow ran the
+  // check that refuses it.
+  it("checks the ADE's release files when an intent, a version file, or the checker changes", () => {
+    for (const path of [
+      ".changes/ade/relint_d8d05a28f4c730d49c521f3b.yaml",
+      ".changes/ade/current-release.md",
+      "apps/ade/package.json",
+      "apps/ade/Cargo.toml",
+      "apps/ade/Cargo.lock",
+      "apps/ade/src-tauri/Cargo.toml",
+      "apps/ade/src-tauri/tauri.conf.json",
+      "scripts/release/lib/ade-release.mjs",
+      "scripts/release/lib/release-intent.mjs",
+      "scripts/release/commands/check-ade-release.mjs",
+    ])
+      assert.deepEqual(
+        command(
+          plan([path], () => false),
+          "ade-release",
+        ),
+        ["node", "scripts/release/commands/check-ade-release.mjs"],
+        path,
+      );
+    for (const path of [
+      "apps/ade/src/main.tsx",
+      "apps/cli/package.json",
+      ".changes/relint_1a9b75b864d97380132022db.yaml",
+      "docs/apps/ade/Cargo.toml",
+    ])
+      assert.equal(command(plan([path]), "ade-release"), undefined, path);
+  });
+
   it("binds commit lint, formatting, and release completion to the branch's base", () => {
     const checks = plan(["scripts/a.mjs"]);
     assert.deepEqual(command(checks, "commit-lint").slice(-4), ["--from", A, "--to", B]);
