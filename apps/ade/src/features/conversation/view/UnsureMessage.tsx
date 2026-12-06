@@ -28,13 +28,18 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
   const ref = useCallback((element: T | null) => {
     stop.current?.();
     stop.current = null;
-    if (element === null || typeof ResizeObserver !== "function") return;
-    // The observer reports once as it starts, and again whenever the width changes the lines.
-    const sizes = new ResizeObserver(() => {
+    if (element === null) return;
+    const measure = () => {
       const style = getComputedStyle(element);
       const room = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
       setOverflows(element.scrollHeight - room > foldedHeight(style) + 1);
-    });
+    };
+    // Measured as the element joins, in the commit that adds it, so the caret arrives with the
+    // first paint (ADE motion, rule 5); the observer's first report comes only after that paint.
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    // The observer reports again whenever the width changes the lines.
+    const sizes = new ResizeObserver(measure);
     sizes.observe(element);
     stop.current = () => sizes.disconnect();
   }, []);
