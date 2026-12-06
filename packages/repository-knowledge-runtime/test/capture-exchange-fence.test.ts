@@ -129,6 +129,9 @@ it("counts every record change when the waiting records are unknown, as before (
   const store = await storage();
   records(store);
   const file = resolve(store.paths.repositoryRoot, INSTRUCTION_CAPTURE_ROOT, "exchange-wait.json");
+  // Records the caller could not name are written as unknown, never as none.
+  await writeCaptureExchangeWait(store.paths.repositoryRoot, Date.parse(now) + 600_000, null);
+  expect(readCaptureExchangeWait(store.paths.repositoryRoot)).toMatchObject({ records: null });
   // A file an earlier release wrote names no records.
   await mkdir(resolve(file, ".."), { recursive: true });
   await writeFile(file, JSON.stringify({ schemaVersion: 1, releaseAt: now }));
@@ -140,7 +143,7 @@ it("counts every record change when the waiting records are unknown, as before (
   moveWork(store, (ledger) => handWork(ledger, { itemId: id(2), by: juno, to: orin }), { now });
   expect(key(store)).not.toBe(before);
   // With nothing waiting, no record change counts.
-  await writeCaptureExchangeWait(store.paths.repositoryRoot, null);
+  await writeCaptureExchangeWait(store.paths.repositoryRoot, null, []);
   const idle = key(store);
   moveWork(store, (ledger) => handWork(ledger, { itemId: id(2), by: orin, to: juno }), { now });
   expect(key(store)).toBe(idle);

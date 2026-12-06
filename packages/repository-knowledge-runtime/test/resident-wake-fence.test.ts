@@ -73,10 +73,10 @@ it("wakes when an open record's quiet time ends, and counts work records only wh
   const { f, observe } = await observed();
   expect(readCaptureExchangeWait(f.root)).toEqual({ waiting: false, releaseAt: null, records: [] });
   const releaseAt = Date.now() + 60_000;
-  await writeCaptureExchangeWait(f.root, releaseAt);
+  await writeCaptureExchangeWait(f.root, releaseAt, []);
   expect(readCaptureExchangeWait(f.root)).toEqual({ waiting: true, releaseAt, records: [] });
   expect(observe().localWakeAt).toBe(releaseAt);
-  await writeCaptureExchangeWait(f.root, null);
+  await writeCaptureExchangeWait(f.root, null, []);
   expect(readCaptureExchangeWait(f.root)).toEqual({ waiting: false, releaseAt: null, records: [] });
   // A file the fence cannot read keeps work records waking it, with no time to wake at.
   await writeFile(resolve(f.root, INSTRUCTION_CAPTURE_ROOT, "exchange-wait.json"), "not json");

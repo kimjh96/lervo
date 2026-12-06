@@ -76,18 +76,19 @@ export function readCaptureExchangeWait(root: string): CaptureExchangeWait {
 export async function writeCaptureExchangeWait(
   root: string,
   releaseAt: number | null,
-  records: readonly string[] = [],
+  /** The records the messages wait for; null when unknown, so every record change counts. */
+  records: readonly string[] | null,
 ): Promise<void> {
   const target = path(root);
   if (releaseAt === null) {
     await rm(target, { force: true });
     return;
   }
-  const named = [...new Set(records)].sort();
+  const named = records === null ? null : [...new Set(records)].sort();
   const value = {
     schemaVersion: 1,
     releaseAt: new Date(releaseAt).toISOString(),
-    ...(named.length > MAXIMUM_RECORDS ? {} : { records: named }),
+    ...(named === null || named.length > MAXIMUM_RECORDS ? {} : { records: named }),
   };
   const current = await readFile(target, "utf8").catch(() => null);
   if (current !== null && current === `${JSON.stringify(value, null, 2)}\n`) return;
