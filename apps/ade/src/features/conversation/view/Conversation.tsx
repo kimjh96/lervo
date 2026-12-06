@@ -17,8 +17,8 @@ import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";
 import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
 import { type RoomView, roomView } from "../model/room";
-import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
+import { useSenderOf } from "./peer-sender";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
@@ -52,25 +52,22 @@ function useShownItems(window: { items: readonly ConversationItem[]; hasEarlier:
   return { behind, shown };
 }
 
-/**
- * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). What the
- * lead answered in other conversations joins it at its times.
- */
+/** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
   const lead = useConversationStore((store) => store.window);
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const members = useRoomStore((store) => store.members);
-  const answers = useRoomStore((store) => store.answers);
+  const senderOf = useSenderOf();
   return useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
+    const view = roomView(lead, leadAgentId, Object.values(members), senderOf);
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const judgments = mentionJudgments(
       view.window.items,
       (itemId) => view.speakers.get(itemId) ?? leadAgentId,
     );
-    return { ...view, window: withAnswers(view.window, answers), judgments };
-  }, [lead, leadAgentId, members, answers]);
+    return { ...view, judgments };
+  }, [lead, leadAgentId, members, senderOf]);
 }
 
 /** A row's item, with the notices it waits on and the core's judgment of its mentions. */

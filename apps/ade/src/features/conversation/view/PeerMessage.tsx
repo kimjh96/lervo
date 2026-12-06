@@ -4,10 +4,9 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 
-import { useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
-import { useRoomStore } from "../model/room-store";
 import { AgentText } from "./agent-text";
+import { useSenderOf } from "./peer-sender";
 import styles from "./renderers.module.css";
 
 type PeerMessageItem = Extract<ConversationItem, { kind: "peer_message" }>;
@@ -75,32 +74,23 @@ function CrossedPeerMessage({ item, origin }: { item: PeerMessageItem; origin: O
 }
 
 /**
- * A message another agent session sent this one: at the start of the line like the agent's words,
- * but framed and named, so it never reads as the person's message or the agent's own. One that
- * crossed from another conversation names that conversation instead (ADR-0670).
+ * A message another agent session sent this one. A team agent's is that agent's own message, under
+ * its speaker line, with no card and no "From" (Lervo ADE rooms, "One timeline"): the lead's
+ * message to itself from another conversation it leads continues its own, since "From Noel, in
+ * Product work" in Noel's own sub-conversation read as Noel writing to Noel (owner, 2026-12-06;
+ * mockup ade-owner-feedback-0606, item 3). A sender the team does not hold is framed and named, so
+ * it never reads as the person's message or an agent's own; one that crossed from another
+ * conversation names that conversation (ADR-0670).
  */
 export function PeerMessage({ item }: { item: PeerMessageItem }) {
+  const sender = useSenderOf()(item.from);
+  if (sender !== undefined) return <AgentText text={item.text} className={styles.agent} />;
   if (item.origin !== undefined) return <CrossedPeerMessage item={item} origin={item.origin} />;
-  return <SessionPeerMessage item={item} />;
-}
-
-/** A peer message without an origin, named by its sender. */
-function SessionPeerMessage({ item }: { item: PeerMessageItem }) {
-  // Work this conversation's lead sent itself from another conversation it leads goes unnamed:
-  // the line above names that conversation, and "From Kian" read as Kian writing to Kian (owner,
-  // 2026-11-29).
-  const lead = useRoomStore((store) => store.leadAgentId);
-  const own = useAgentStore(
-    (store) => store.agents.find((agent) => agent.agentId === lead)?.displayName === item.from,
-  );
   return (
     <div className={styles.peer}>
-      {/* motion: Fixed parts */}
-      {own ? null : (
-        <span className={styles.peerFrom}>
-          <FormattedMessage id="conversation.peer.from" values={{ name: item.from }} />
-        </span>
-      )}
+      <span className={styles.peerFrom}>
+        <FormattedMessage id="conversation.peer.from" values={{ name: item.from }} />
+      </span>
       <AgentText text={item.text} className={styles.peerText} />
     </div>
   );
