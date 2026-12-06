@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_51c59f87a5a647d75414b6d5"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation shows a quiet line when an agent names its next steps with lervo work next."
