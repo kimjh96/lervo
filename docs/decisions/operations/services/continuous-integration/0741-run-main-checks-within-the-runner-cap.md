@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-06
-Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 1), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 2)
+Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decisions 1 and 2), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 2)
 Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md), pli_0acad109
 
 ## Context
@@ -21,24 +21,33 @@ Per-file reuse on `main` (ADR-0565) was weighed and rejected (Bora's review, pli
 
 ### 1. A push that is no longer the head skips its tests
 
-The test shards of a `main` push run start only if the push is still `main`'s head when the plan finishes. A push with a newer one above it ends after its plan and lint jobs with the outcome `superseded`, and its verification check reports that outcome instead of a pass. Lint, release metadata, and the commit convention still run for every push, because they are cheap and name a broken commit directly. A release preparation commit and the daily audit always run the full suite.
+A light gate job runs after the release artifacts job and before the test shards. It reads `main`'s head with `git ls-remote` and costs no API request. If the push is no longer the head, the gate cancels its own run, so the test shards never start. Lint, release metadata, and the commit convention have run by then for every push, because they are cheap and name a broken commit directly. A release preparation commit, a dispatched run, and the daily audit never skip.
 
-### 2. The guard judges a superseded merge only when the head fails
+On 2026-12-06 this gate would have skipped 40 of 69 runs and 1,580 of 2,481 test job-minutes (64%). Deciding at the end of the plan instead would have skipped only 20 runs and 773 job-minutes (31%), because the plan ends long before the shards are queued.
 
-When a head's full run fails twice (ADR-0725, decision 2), the guard no longer needs every commit's own run. It finds the newest commit at or below the red head whose full run passed, then dispatches the full suite on the superseded commits between them, oldest first, and stops at the first failure. That commit is the red commit, and the existing revert rule applies to it unchanged: it reverts only a pull request merge whose parent passed. The parent of the commit it finds always has a full pass, either its own or one that step 2 dispatched, so the revert rule keeps its meaning.
+### 2. A superseded run is no verdict
 
+ADR-0712 cancels no `main` push run for any other reason, so a cancelled push run on `main` means superseded, and its CI receipt says `superseded`. Every reader treats it as no verdict:
+
+- **The guard** neither reruns it, marks `main` red for it, nor clears a red mark with it. Today it reads only `failure` and `timed_out` as failures, so it must also stop reading `cancelled` as a pass.
+- **The revert rule's `parentPassed`** counts a parent as passed only by a successful push run or a successful dispatched full run on that commit (decision 3). A superseded run is neither.
+- **Release preparation** starts a candidate only after a successful push run, as today; a cancelled one starts only the tag-only step of ADR-0725, decision 4.
+- **Release admission** gets `--full`, so it accepts only a commit whose test shards ran and passed, and refuses a superseded run with `release_tests_superseded`. ADR-0712, decision 2 accepted any passing commit that `main` contains. With the merge window, a release admits `main`'s head, which a gate never supersedes.
+
+### 3. The guard finds a red merge only when the head fails
+
+When a head's full run fails twice (ADR-0725, decision 2), the guard finds the newest first-parent commit below it with a full pass, and records the superseded first-parent commits between them in the `refs/lervo/main-red` marker as `pending`, oldest first. It then dispatches Code quality for the oldest one.
+
+- **Waking.** `main-guard.yml` also runs when a dispatched Code quality run on a `main` commit ends, and continues from the marker. No guard job waits for a run.
+- **A pass** counts as that commit's full pass for `parentPassed`, removes it from `pending`, and dispatches the next one.
+- **A first failure** is dispatched once more, as a push run's is today. A second failure makes that commit the red commit, and the existing revert rule applies to it. Its parent always has a full pass, its own or one found here.
+- **Failure meaning.** A dispatched run that is cancelled or cannot start marks `main` red at the head with `selectFull` and `cause: unattributed`, and opens no revert. A marker that cannot be written refuses as today.
 - **Cost.** Only a red head costs these runs; a green head costs none.
-- **Failure meaning.** If a dispatched run is cancelled or cannot start, the guard marks `main` red at the head with `selectFull` and `cause: unattributed`, and opens no revert.
-
-### 3. Releases are unchanged
-
-Admission still needs the exact head's full pass (ADR-0712, decision 2). The merge window keeps the head still while a release is brought up to date (ADR-0725, decision 3), so the head the release needs is never superseded during it.
 
 ## Consequences
 
-- On 2026-12-06 this would have removed about 1,600 of 2,481 main test job-minutes, about 65%. In the 07:15Z to 08:20Z window it frees about 400 of the 633 job-minutes that `main` used, which brings demand under the 20-job cap there. That is an estimate from that day's queue, not a measurement.
-- A red `main` takes longer to attribute: one full run per superseded commit, oldest first.
-- A commit that was never fully tested on its own can be the parent of a revert only after step 2 ran it.
+- With the gate before the shards, 2026-12-06 would have used about 1,580 fewer test job-minutes. In the 07:15Z to 08:20Z window it frees about 304 job-minutes. That window's demand was about 1,670 job-minutes against a cap of about 1,300, so it would still have queued, by much less. These are estimates from that day's jobs, not measurements.
+- A red `main` takes longer to attribute: up to two full runs per superseded commit, one at a time.
 
 ## Limits
 
@@ -47,8 +56,9 @@ Admission still needs the exact head's full pass (ADR-0712, decision 2). The mer
 
 ## Verification
 
-- Workflow tests: the test shards of a push skip when a newer `main` commit exists at plan time and run when it does not; a release preparation commit and a schedule run never skip; the verification check reports `superseded`.
-- `main-guard.test.mjs`: a red head with two superseded commits below a passing one dispatches the oldest first and stops at the first failure; a cancelled dispatch marks red with `cause: unattributed` and no revert.
+- Workflow tests: the gate cancels when a newer `main` commit exists and lets the shards run when it does not; a release preparation commit, a dispatched run, and a schedule run never skip; the receipt says `superseded`.
+- For a superseded push run: `parentPassed` is false; release admission refuses with `release_tests_superseded`; the guard neither reruns, marks, nor clears.
+- `main-guard.test.mjs`: a dispatched run's pass counts as the parent's pass; a first dispatched failure is dispatched again and a pass moves to the next commit; the `pending` list carries across two guard runs; a cancelled dispatch marks red with `cause: unattributed` and no revert.
 - After it ships, one day of `main` push runs is measured the same way. Done when the median and p90 wall time of head runs are reported and no release waits more than 20 minutes for a green head.
 
 ## Rollout
