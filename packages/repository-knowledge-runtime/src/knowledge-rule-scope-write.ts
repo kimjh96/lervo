@@ -9,12 +9,14 @@ import {
   knowledgeRuleProfileItemId,
   serializeKnowledgeRuleProfile,
   sha256,
+  type KnowledgeRuleProfile,
   type KnowledgeRuleScope,
   type KnowledgeRuleScopeDerivation,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile, type KnowledgeRuleRestorer } from "./knowledge-rule-changes.js";
+import type { KnowledgeRuleScopeOutcome } from "./knowledge-rule-scope-derive.js";
 import {
   KnowledgeStoreError,
   readKnowledgeContent,
@@ -28,6 +30,46 @@ export interface KnowledgeRuleScopeWrite {
   scope: KnowledgeRuleScope;
   documents: string[];
   derivation: KnowledgeRuleScopeDerivation;
+}
+
+/**
+ * A derivation's outcome as the write that stores it, wherever it ran: the resident's cycle,
+ * intake, or `lervo knowledge rules derive`. One builder, so a decision reads the same from each.
+ */
+export function knowledgeRuleScopeWrite(
+  rule: KnowledgeRuleProfile,
+  derived: KnowledgeRuleScopeOutcome,
+  now: Date,
+): KnowledgeRuleScopeWrite {
+  const { decision } = derived;
+  const record = {
+    basedOn: rule.contentHash,
+    reachScheme: 2 as const,
+    evidenceRefs: derived.evidenceRefs,
+    inputsDigest: derived.inputsDigest,
+    by: "lervo" as const,
+    decidedAt: now.toISOString(),
+  };
+  return decision.outcome === "derived"
+    ? {
+        ruleId: rule.ruleId,
+        scope: decision.scope,
+        documents: decision.documents,
+        derivation: {
+          ...record,
+          outcome: "derived",
+          reach: decision.reach,
+          reasonIds: [],
+          grounds: decision.grounds,
+        },
+      }
+    : {
+        // Unsure keeps what the rule's text names: no narrower scope, so every action.
+        ruleId: rule.ruleId,
+        scope: rule.scope,
+        documents: [],
+        derivation: { ...record, outcome: "unsure", reasonIds: decision.reasonIds, grounds: [] },
+      };
 }
 
 /**
@@ -57,17 +99,30 @@ const languageGrounds = (derivation: KnowledgeRuleScopeDerivation) =>
 /** How often a batch is decided again when another write changed the store under it. */
 const ATTEMPTS = 3;
 
+/** What a batch of scope decisions did to the store. */
+export interface KnowledgeRuleScopeRecord {
+  /** The version that stored the decisions; null when none changed what the store holds. */
+  version: number | null;
+  /** The rules whose decision that version stored. */
+  ruleIds: string[];
+  /**
+   * The rules whose decision was left out because their text changed since it was derived or
+   * they left the store. Nothing was decided for them; they are derived again.
+   */
+  dropped: string[];
+}
+
 /**
  * Publishes the decisions in one version, so sessions acknowledge one change rather than one per
  * rule. A decision whose rule text changed since it was derived, or whose rule left the store, is
- * left out; it is derived again on the new text. So is one that changes nothing. Null when nothing
- * was left to write.
+ * dropped; it is derived again on the new text. One that changes nothing is stored already, so no
+ * version carries it. A caller tells the two apart, so it never reports a dropped one as stored.
  */
 export async function recordKnowledgeRuleScopes(
   storage: KnowledgeStoreStorage,
   writes: readonly KnowledgeRuleScopeWrite[],
   now: Date,
-): Promise<{ version: number; ruleIds: string[] } | null> {
+): Promise<KnowledgeRuleScopeRecord> {
   for (let attempt = 1; ; attempt += 1) {
     const written = await attemptScopes(storage, writes, now);
     if (written !== "base_superseded") return written;
@@ -83,7 +138,7 @@ async function attemptScopes(
   storage: KnowledgeStoreStorage,
   writes: readonly KnowledgeRuleScopeWrite[],
   now: Date,
-): Promise<{ version: number; ruleIds: string[] } | null | "base_superseded"> {
+): Promise<KnowledgeRuleScopeRecord | "base_superseded"> {
   const ledger = readKnowledgeStore(storage);
   if (knowledgeAuthority(ledger, storage.manifest.projectId) !== "store")
     throw new KnowledgeStoreError(
@@ -91,15 +146,21 @@ async function attemptScopes(
       "This repository still holds its owner rules, so their scope is not in the store yet.",
     );
   const changes: { ruleId: string; bytes: Uint8Array }[] = [];
+  const dropped: string[] = [];
   for (const write of writes) {
     let current: StoredKnowledgeRuleProfile;
     try {
       current = await readKnowledgeRuleProfile(storage, ledger, write.ruleId);
     } catch (error) {
-      if (error instanceof KnowledgeStoreError && error.code === "knowledge_rule_missing") continue;
-      throw error;
+      if (!(error instanceof KnowledgeStoreError && error.code === "knowledge_rule_missing"))
+        throw error;
+      dropped.push(write.ruleId);
+      continue;
     }
-    if (current.basedOn !== write.derivation.basedOn) continue;
+    if (current.basedOn !== write.derivation.basedOn) {
+      dropped.push(write.ruleId);
+      continue;
+    }
     if (unchanged(current, write)) continue;
     const next: StoredKnowledgeRuleProfile = {
       ...current,
@@ -113,7 +174,7 @@ async function attemptScopes(
       continue;
     changes.push({ ruleId: write.ruleId, bytes });
   }
-  if (changes.length === 0) return null;
+  if (changes.length === 0) return { version: null, ruleIds: [], dropped };
   const hashed = changes.map((change) => ({ ...change, contentHash: sha256(change.bytes) }));
   const origins = new Set(writes.map((write) => write.derivation.by));
   const decision = await writeKnowledge(storage, {
@@ -140,7 +201,11 @@ async function attemptScopes(
       "knowledge_rule_change_refused",
       `The rule scopes were not stored (${decision.outcome}).`,
     );
-  return { version: decision.version, ruleIds: changes.map((change) => change.ruleId) };
+  return {
+    version: decision.version,
+    ruleIds: changes.map((change) => change.ruleId),
+    dropped,
+  };
 }
 
 /**
@@ -188,5 +253,5 @@ export async function withdrawKnowledgeRuleScope(
     ],
     now,
   );
-  return written === null ? null : { version: written.version };
+  return written.version === null ? null : { version: written.version };
 }

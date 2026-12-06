@@ -166,11 +166,12 @@ it(
  * Runs one owner cycle whose upgrade starts waiting once `after` has finished, and reports which
  * cost scopes ran. Scopes settle when a stage returns, so the first boundary after `after` sees it.
  */
-async function yieldAfterStage(after: string) {
+async function yieldAfterStage(after: string, checksAfter = 1) {
   const f = await fixture(true);
   fixtures.push(f);
   const observer = observeProcessCost();
   let ownerRulesApplied = false;
+  let checks = 0;
   try {
     const result = await runAutonomousKnowledgeWorker({
       storage: f.storage,
@@ -181,7 +182,9 @@ async function yieldAfterStage(after: string) {
       applyOwnerStatedInstructions: async () => {
         ownerRulesApplied = true;
       },
-      yieldToUpgrade: async () => observer.snapshot().scopes[after] !== undefined,
+      // The upgrade starts waiting at the `checksAfter`-th check once `after` has finished.
+      yieldToUpgrade: async () =>
+        observer.snapshot().scopes[after] !== undefined && ++checks >= checksAfter,
     });
     return { result, scopes: observer.snapshot().scopes, ownerRulesApplied };
   } finally {
@@ -204,10 +207,24 @@ it(
   "checks for a waiting upgrade between owner-turn capture and owner-rule application (ADR-0574)",
   { timeout: 120_000 },
   async () => {
-    const { result, scopes, ownerRulesApplied } = await yieldAfterStage("owner_turns");
+    // The owner rules are applied inside the owner-turn work, after capture and before scope
+    // derivation (ADR-0732), so the second check after retention is the one before the apply.
+    const { result, scopes, ownerRulesApplied } = await yieldAfterStage("retention", 2);
     expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
     expect(scopes.owner_turns).toBeDefined();
-    expect(scopes.owner_rules).toBeUndefined();
+    expect(scopes["owner_turns/owner_rules"]).toBeUndefined();
     expect(ownerRulesApplied).toBe(false);
+  },
+);
+
+it(
+  "measures the owner-rule apply inside the owner-turn work, under owner_turns/owner_rules (ADR-0732)",
+  { timeout: 120_000 },
+  async () => {
+    // No upgrade waits: the cycle applies the owner rules between capture and scope derivation.
+    const { scopes, ownerRulesApplied } = await yieldAfterStage("no_such_stage");
+    expect(ownerRulesApplied).toBe(true);
+    expect(scopes["owner_turns/owner_rules"]).toBeDefined();
+    expect(scopes.owner_rules).toBeUndefined();
   },
 );

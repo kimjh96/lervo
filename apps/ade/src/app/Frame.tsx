@@ -80,6 +80,7 @@ function Main(props: { surface: Surface }) {
             : {
                 title: workspaceTitle(starting.instruction),
                 repositoryName: starting.repositoryName,
+                participantCount: starting.participantCount,
               }
         }
       />

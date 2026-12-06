@@ -23,7 +23,7 @@ The fixed branch updates with an exact observed predecessor lease, including an 
 
 The generated PR preserves all template sections and reports generation evidence. Full candidate verification remains unchecked. Only its marked Lervo-managed body block is updated; user text outside the block remains byte-identical. An existing unmarked or ambiguous body stops reconciliation instead of being overwritten. Migrating an old PR body requires explicit review of its ownership.
 
-Code quality is explicitly dispatched with the expected candidate SHA and source base. Matching successful or active dispatches suppress duplicates; failed and cancelled attempts remain retryable. Same-repository automated PR events delegate to dispatch. Source-main success never substitutes for candidate success.
+Code quality is explicitly dispatched with the expected candidate SHA and source base. Matching successful or active dispatches suppress duplicates; failed and cancelled attempts remain retryable. Release preparation pushes the candidate with the Actions token, which starts no pull request run, so the dispatch verifies each candidate. A person's push to the candidate starts an ordinary pull request run, which is never skipped, since GitHub counts a skipped required check as passing (ADR-0725, decision 5). Source-main success never substitutes for candidate success.
 
 ## Exact tag and platform handoff
 

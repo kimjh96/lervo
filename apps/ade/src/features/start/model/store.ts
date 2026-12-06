@@ -27,6 +27,11 @@ export interface PendingStart {
   readonly id: number;
   readonly instruction: string;
   readonly repositoryName: string;
+  /**
+   * How many agents the start card chose, so the header keeps their marks' room before the
+   * workspace that holds them exists, and the title never shortens when they arrive.
+   */
+  readonly participantCount: number;
   /** The created workspace, once the core answered. */
   readonly workspaceId: string | null;
   /** What the created workspace started without, when the core said so. */

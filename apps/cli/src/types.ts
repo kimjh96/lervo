@@ -8,6 +8,7 @@ import type {
   ExecuteManagedDeliberation,
 } from "./managed-deliberation.js";
 import type { CrossCheckDurableInstruction } from "./durable-instruction-cross-check.js";
+import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
 import type { CrossCheckCapability } from "./capability-install-cross-check.js";
 import type { CrossCheckPlan } from "./plan-cross-check.js";
 import type { GroundProductionRequest } from "./semantic-grounding.js";
@@ -46,6 +47,8 @@ export interface CliServices {
   }): Promise<EnvironmentObservation>;
   groundProductionRequest: GroundProductionRequest;
   crossCheckDurableInstruction: CrossCheckDurableInstruction;
+  /** ADR-0729: the foreground call that places an owner rule's scope where the rule is written. */
+  askKnowledgeRuleScope: AskKnowledgeRuleScope;
   /** ADR-0561 independent cross-check of a foreground plan before Lervo applies it. */
   crossCheckPlan: CrossCheckPlan;
   /** ADR-0561 one session of the stronger check a capability install needs. */

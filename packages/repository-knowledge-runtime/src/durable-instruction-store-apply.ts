@@ -5,6 +5,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   createDurableInstructionPlan,
+  sha256,
   type DurableInstructionCandidateInspection,
 } from "@lervo/repository-knowledge";
 
@@ -13,6 +14,7 @@ import {
   type AppliedDurableInstruction,
 } from "./durable-instruction-resolution.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
+import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import { generatedRuleIdOf, storeInstructionPlanning } from "./instruction-store-planning.js";
 import {
   knowledgeOwnerWriteRoute,
@@ -26,6 +28,8 @@ export interface StoredDurableInstruction {
   /** The rule paths whose rules this statement superseded in the store. */
   replacedPaths: string[];
   heldReplacementPaths: string[];
+  /** Whether the version carried the scope intake derived, which holds only for the same text. */
+  scopePlaced: boolean;
 }
 
 /**
@@ -38,6 +42,8 @@ export async function applyDurableInstructionByRoute(input: {
   repositoryRoot: string;
   candidate: DurableInstructionCandidateInspection;
   now: Date;
+  /** The scope intake derived for the rule's text (ADR-0732). */
+  scope?: KnowledgeRuleScopeWrite;
 }): Promise<StoredDurableInstruction | null> {
   const route = knowledgeOwnerWriteRoute(input.storage);
   if (route.route === "repository") return null;
@@ -78,12 +84,16 @@ export async function applyDurableInstructionByRoute(input: {
     // A restore recorded since the route was read: the candidate stays queued for its rule file.
     whileStoreAuthority: true,
     now: input.now,
+    ...(input.scope === undefined ? {} : { scope: input.scope }),
   });
   return {
     status: decision.outcome === "publish" ? "applied" : "current",
     planId: plan.planId,
     replacedPaths: plan.replacedPaths,
     heldReplacementPaths: plan.heldReplacementPaths,
+    scopePlaced:
+      input.scope?.derivation.basedOn === sha256(new TextEncoder().encode(rule.content)) &&
+      decision.outcome === "publish",
   };
 }
 
@@ -92,7 +102,7 @@ export async function applyDurableInstructionByRoute(input: {
  * owner rules; `null` while the repository holds them, so the caller writes the rule file.
  */
 export async function applyCandidateByRoute(
-  input: { repositoryRoot: string; now: Date },
+  input: { repositoryRoot: string; now: Date; scope?: KnowledgeRuleScopeWrite },
   candidate: DurableInstructionCandidateInspection,
 ): Promise<AppliedDurableInstruction | null> {
   const stored = await withKnowledgeStoreAt(input.repositoryRoot, (storage) =>
@@ -111,5 +121,6 @@ export async function applyCandidateByRoute(
     heldReplacementPaths: stored.heldReplacementPaths,
     appliedAt: input.now.toISOString(),
     commitHash: null,
+    scopePlaced: stored.scopePlaced,
   };
 }

@@ -1,0 +1,164 @@
+// The intake outcomes that put no rule in force (ADR-0561): a rule the owner's words do not
+// confirm is held, visible; a request with no words of the owner's is refused; and words grounding
+// or the check could not finish wait in the background capture queue until they are stored.
+import type { DurableInstructionCandidateInspection } from "@lervo/repository-knowledge";
+import {
+  enqueueInstructionCapture,
+  heldOwnerRuleClosure,
+  holdOwnerRule,
+  proposedOwnerRule,
+  requestKnowledgeResidentCycle,
+  rulesSaidLater,
+  type KnowledgeRuleScopePlacementReport,
+  type ProposedOwnerRule,
+} from "@lervo/repository-knowledge-runtime";
+
+import { ownerSaidAt } from "./durable-instruction-fidelity.js";
+import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
+
+/**
+ * ADR-0561 intake outcomes. `applied` and `current`: the rule is in place. `stored`: the rule is
+ * stored and the resident (or the Hub convergence owner) applies it. `queued`: grounding or the
+ * fidelity check could not finish, so the owner's words wait in the private capture queue and are
+ * retried in the background until stored. `held`: the owner's words do not confirm the rule, so it is
+ * not in force and stays visible. `ignored` and `workstream`: the request states no
+ * repository-long rule. `not_stored`: the background queue refused the request, or it names no words
+ * the owner said.
+ */
+export interface DurableInstructionIntakeResult {
+  schemaVersion: 1;
+  status:
+    "applied" | "current" | "stored" | "held" | "queued" | "ignored" | "workstream" | "not_stored";
+  planId: string | null;
+  reasonIds: string[];
+  ruleId: string | null;
+  targetPath: string | null;
+  replacedPaths: string[];
+  /** Rules the classifier called replaced that this rule neither declares nor names; they stay. */
+  heldReplacementPaths: string[];
+  /** How the stored text was shown to match the owner's words. */
+  fidelity: "cross_checked" | null;
+  commitHash: string | null;
+  captureId: string | null;
+  candidate: DurableInstructionCandidateInspection | null;
+  /**
+   * Where the stored rule's scope stands once intake returns (ADR-0732);
+   * null when intake stored no rule or could not place one here.
+   */
+  scope: KnowledgeRuleScopePlacementReport | null;
+}
+
+export const EMPTY_INTAKE_RESULT = {
+  schemaVersion: 1 as const,
+  planId: null,
+  ruleId: null,
+  targetPath: null,
+  replacedPaths: [],
+  heldReplacementPaths: [],
+  fidelity: null,
+  commitHash: null,
+  captureId: null,
+  candidate: null,
+  scope: null,
+};
+
+/** Keeps a rule the owner's words do not confirm visible; nothing is stored or in force. */
+export async function holdUnconfirmed(input: {
+  repositoryRoot: string;
+  proposed: ProposedOwnerRule;
+  reasonIds: string[];
+  now: Date;
+}): Promise<DurableInstructionIntakeResult> {
+  const captureId = await holdOwnerRule(input.repositoryRoot, input);
+  const reasonIds = [...new Set(input.reasonIds)].sort();
+  if (captureId === null)
+    return {
+      ...EMPTY_INTAKE_RESULT,
+      status: "not_stored",
+      reasonIds: [...reasonIds, "held_rules_full"],
+    };
+  // ADR-0710: a review closed this rule before, such as one a stored rule covers; it is not held again.
+  const closed = await heldOwnerRuleClosure(input.repositoryRoot, input.proposed);
+  return closed === null
+    ? { ...EMPTY_INTAKE_RESULT, status: "held", reasonIds, captureId }
+    : {
+        ...EMPTY_INTAKE_RESULT,
+        status: "not_stored",
+        reasonIds: [...reasonIds, closed.reasonId],
+        captureId,
+      };
+}
+
+/**
+ * Later words win by when the owner said them: a rule from older words never replaces a rule the
+ * owner stated since, nor stays in force beside it. It is held instead.
+ */
+export async function laterWordsKept(
+  input: { repositoryRoot: string; owner: OwnerRuleWords; proposed: ProposedOwnerRule; now: Date },
+  plan: { reasonIds: string[]; replacedPaths: string[]; heldReplacementPaths: string[] },
+): Promise<DurableInstructionIntakeResult | null> {
+  const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
+  const later = await rulesSaidLater(input.repositoryRoot, replaces, ownerSaidAt(input.owner));
+  if (later.length === 0) return null;
+  return holdUnconfirmed({ ...input, reasonIds: [...plan.reasonIds, "later_owner_words_kept"] });
+}
+
+/**
+ * The request names no words of the owner's, so it is no owner rule. Without quotes the agent only
+ * has to add them; a quote no kept turn holds may be a rule the owner did state, so it stays held.
+ */
+export async function refusedDurableInstruction(input: {
+  repositoryRoot: string;
+  request: string;
+  reasonId: "owner_words_missing" | "owner_words_not_found";
+  now: Date;
+}): Promise<DurableInstructionIntakeResult> {
+  return input.reasonId === "owner_words_missing"
+    ? { ...EMPTY_INTAKE_RESULT, status: "not_stored", reasonIds: [input.reasonId] }
+    : holdUnconfirmed({
+        ...input,
+        proposed: proposedOwnerRule(input.request),
+        reasonIds: [input.reasonId],
+      });
+}
+
+/** Keeps the owner's words for the background capture path, which retries until it stores them. */
+export async function queueForBackground(input: {
+  repositoryRoot: string;
+  provider: "codex" | "claude";
+  owner: OwnerRuleWords;
+  proposed: ProposedOwnerRule;
+  now: Date;
+  reasonIds: string[];
+}): Promise<DurableInstructionIntakeResult> {
+  const queued = await enqueueInstructionCapture({
+    repositoryRoot: input.repositoryRoot,
+    source: "terminal_prompt",
+    provider: input.provider,
+    ownerTurn: input.owner.text,
+    precedingAgentTurn: input.owner.precedingAgentTurn,
+    retained: true,
+    // Its quotes were found in the owner's kept turns, so the text is the owner's own.
+    ownerVerified: true,
+    messageIds: input.owner.turns.flatMap(({ messageId }) =>
+      messageId === null ? [] : [messageId],
+    ),
+    proposedRule: input.proposed,
+    now: input.now,
+  });
+  // ADR-0606: the queue appends no event, so the resident is asked to look at it.
+  if (queued.status !== "skipped") await requestKnowledgeResidentCycle(input.repositoryRoot);
+  if (queued.status === "skipped")
+    return {
+      ...EMPTY_INTAKE_RESULT,
+      status: "not_stored",
+      reasonIds: [...input.reasonIds, queued.reason],
+    };
+  const waits = queued.status === "already_queued" && queued.waitsForRoom === true;
+  return {
+    ...EMPTY_INTAKE_RESULT,
+    status: "queued",
+    reasonIds: waits ? [...input.reasonIds, "held_rules_full"] : input.reasonIds,
+    captureId: queued.captureId,
+  };
+}

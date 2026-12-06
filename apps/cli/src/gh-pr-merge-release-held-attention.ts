@@ -6,8 +6,8 @@ const MAXIMUM_AGENT_IDS = 8;
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /**
- * ADR-0712: one item while the last day holds an agent's merge refused before a release's tag. Each
- * was refused before it ran, so the item only says who tried; nothing is the owner's to do.
+ * ADR-0712 and ADR-0725: one item while the last day holds an agent's merge refused for a release.
+ * Each was refused before it ran, so the item only says who tried; nothing is the owner's to do.
  */
 export function ghPrMergeReleaseHeldAttentionItems(
   attempts: readonly GhPrMergeReleaseHeldAttempt[] | null | undefined,
@@ -40,8 +40,9 @@ export function ghPrMergeReleaseHeldAttentionItems(
       requiresUserAction: false,
       blocking: false,
       instruction:
-        `Lervo refused ${plural(attempts.length, "merge")} into the base while a merged CLI ` +
-        `release had no tag${unreadable === 0 ? "" : ` or Git could not tell (${unreadable})`}, from ` +
+        `Lervo refused ${plural(attempts.length, "merge")} into the base while a release held ` +
+        `them: a merged CLI release without its tag, a release pull request behind the base, or ` +
+        `its merge window${unreadable === 0 ? "" : `, or Git could not tell (${unreadable})`}, from ` +
         `${who}, since ${attempts[0]!.at}. Nothing merged, and nothing needs doing.`,
     },
   ];
