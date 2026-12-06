@@ -119,23 +119,17 @@ const roomMessages: Readonly<Record<string, MessageDescriptor>> = {
 
 /**
  * A room line that names another conversation, which it opens (Lervo ADE rooms, "How an agent
- * starts a conversation"): the one an agent started from here, or the one this was started in.
+ * starts a conversation"): the one an agent started from here, the one this was started in, and
+ * held work. A handoff between conversations has no line ("No handoff lines").
  */
 const startedMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_started: { id: "room.conversationStarted" },
   conversation_started_by: { id: "room.conversationStartedBy" },
-  work_sent: { id: "room.workSent" },
   work_held: { id: "room.workHeld" },
-  work_sent_from: { id: "room.workSentFrom" },
-  // A report up from a sub-conversation, and the answer back down (ADR-0666).
-  reported_to: { id: "room.reportedTo" },
-  reported_from: { id: "room.reportedFrom" },
-  answered_to: { id: "room.answeredTo" },
-  answered_from: { id: "room.answeredFrom" },
 };
 
 /** The lines that carry the other conversation's title; the rest name it from the list. */
-const TITLED = new Set(["conversation_started", "work_sent", "work_held"]);
+const TITLED = new Set(["conversation_started", "work_held"]);
 
 function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   const workspaceId = String(item.parameters.workspace ?? "");
@@ -166,7 +160,6 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
           values={{
             agent,
             ...held,
-            relation: String(item.parameters.relation ?? ""),
             title: <FormattedMessage id="room.closedConversation" />,
             link: (chunks: ReactNode) => chunks,
           }}
@@ -191,45 +184,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
   );
   return (
     <p className={styles.roomLine}>
-      <FormattedMessage
-        {...startedMessages[item.code]}
-        values={{ agent, title, link, ...held, relation: String(item.parameters.relation ?? "") }}
-      />
-    </p>
-  );
-}
-
-/**
- * What the lead answered in another conversation (Lervo ADE rooms, "Mentioning across
- * conversations"): "Ciel answered Iris in Log format", which opens that conversation.
- */
-function AnsweredLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
-  const workspaceId = String(item.parameters.workspace ?? "");
-  const known = useWorkspaceStore((store) =>
-    store.workspaces.find((workspace) => workspace.workspaceId === workspaceId),
-  );
-  const select = useWorkspaceStore((store) => store.select);
-  const values = {
-    agent: String(item.parameters.agent ?? ""),
-    from: String(item.parameters.from ?? ""),
-  };
-  if (known === undefined)
-    return (
-      <p className={styles.roomLine}>
-        <FormattedMessage id="room.answeredElsewhereUnlisted" values={values} />
-      </p>
-    );
-  const link = (chunks: ReactNode) => (
-    <button type="button" className={styles.roomLink} onClick={() => select(workspaceId)}>
-      {chunks}
-    </button>
-  );
-  return (
-    <p className={styles.roomLine}>
-      <FormattedMessage
-        id="room.answeredElsewhere"
-        values={{ ...values, title: known.title ?? known.branch, link }}
-      />
+      <FormattedMessage {...startedMessages[item.code]} values={{ agent, title, link, ...held }} />
     </p>
   );
 }
@@ -252,7 +207,6 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
 
 function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   if (Object.hasOwn(startedMessages, item.code)) return <StartedLine item={item} />;
-  if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;
   if (isStartFailedLine(item)) return <StartFailedLine item={item} />;
   if (isExchangeLine(item)) return <ExchangeLine item={item} />;

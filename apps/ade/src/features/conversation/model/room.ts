@@ -37,27 +37,39 @@ function spokenByAgent(item: ConversationItem): boolean {
   return item.kind === "agent_message" || item.kind === "tool_activity" || item.kind === "question";
 }
 
+type PeerMessage = Extract<ConversationItem, { kind: "peer_message" }>;
+
+/**
+ * The team agent that sent a peer message, or undefined when nothing the core recorded says. A
+ * name alone is no sender: a session names itself, so a session named "Mira" is not Mira (Orin,
+ * pli_4f00f0d4). The conversation passes none until the core names the sender's agent.
+ */
+export type SenderOf = (item: PeerMessage) => string | undefined;
+
+const NO_SENDER: SenderOf = () => undefined;
+
 /**
  * Interleaves the lead's window with the sessions of the agents that joined, by time. A delivered
  * turn repeats a message the timeline already shows, so a peer message leaves a room's timeline,
  * unless it crossed from another conversation (its `origin`), which nothing here repeats
- * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one joined. A member's items older than the lead's
- * window wait until that window reaches them, so earlier pages stay in order. A conversation
- * without members is the lead's window unchanged.
+ * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one
+ * joined. A member's items older than the lead's window wait until that window reaches them, so
+ * earlier pages stay in order. A conversation without members keeps the lead's window as it is.
  */
 export function roomView(
   lead: ConversationWindow,
   leadAgentId: string | null,
   members: readonly MemberLane[],
+  senderOf: SenderOf = NO_SENDER,
 ): RoomView {
-  if (members.length === 0)
-    return {
-      window: lead,
-      speakers: new Map(),
-      changes: new Set(),
-      lanes: lead.items,
-      copies: new Map(),
-    };
+  if (members.length === 0) {
+    const { speakers, changes } = speakersOf(
+      lead.items.map((item) => ({ item, agentId: leadAgentId })),
+      leadAgentId,
+      senderOf,
+    );
+    return { window: lead, speakers, changes, lanes: lead.items, copies: new Map() };
+  }
   const start = lead.hasEarlier ? (lead.items[0]?.createdAtMs ?? 0) : 0;
   const tagged: { item: ConversationItem; agentId: string | null; order: number }[] = [];
   lead.items.forEach((item, order) => tagged.push({ item, agentId: leadAgentId, order }));
@@ -102,22 +114,7 @@ export function roomView(
     });
     return true;
   });
-  const speakers = new Map<string, string>();
-  const changes = new Set<string>();
-  let previous: string | null = null;
-  for (const { item, agentId } of kept) {
-    // The owner's message and a message from another conversation name their own senders, so the
-    // agent's next item names its speaker again: a message landing among an agent's tools read as
-    // that agent's (owner, 2026-12-05).
-    if (item.kind === "user_message" || item.kind === "peer_message") {
-      previous = null;
-      continue;
-    }
-    if (!spokenByAgent(item) || agentId === null) continue;
-    speakers.set(item.itemId, agentId);
-    if (agentId !== previous) changes.add(item.itemId);
-    previous = agentId;
-  }
+  const { speakers, changes } = speakersOf(kept, null, senderOf);
   return {
     window: { ...lead, items: kept.map(({ item }) => item) },
     speakers,
@@ -125,4 +122,47 @@ export function roomView(
     lanes: sorted.map(({ item }) => item),
     copies,
   };
+}
+
+/**
+ * Who says each item, and the items before which the speaker changes. A message from another
+ * session is its sender's, under the sender's speaker line, so the item after it names its own
+ * speaker only when the speaker changes: the lead's message to itself from another conversation
+ * continues the lead's, with no card and no "From" (owner, 2026-12-06; mockup
+ * ade-owner-feedback-0606, item 3). A sender the team does not know, and the owner's message, name
+ * their own senders, so the agent's next item names its speaker again: a message landing among an
+ * agent's tools read as that agent's (owner, 2026-12-05). `first` is the speaker the timeline
+ * starts with unnamed: the lead's, alone, or nobody's in a room.
+ */
+function speakersOf(
+  items: readonly { item: ConversationItem; agentId: string | null }[],
+  first: string | null,
+  senderOf: SenderOf,
+): { speakers: Map<string, string>; changes: Set<string> } {
+  const speakers = new Map<string, string>();
+  const changes = new Set<string>();
+  let previous = first;
+  for (const { item, agentId } of items) {
+    const speaker =
+      item.kind === "peer_message"
+        ? senderOf(item)
+        : spokenByAgent(item)
+          ? (agentId ?? undefined)
+          : undefined;
+    // After the owner's message, the timeline starts again from its first speaker: alone, the lead
+    // stays unnamed.
+    if (item.kind === "user_message") {
+      previous = first;
+      continue;
+    }
+    if (item.kind === "peer_message" && speaker === undefined) {
+      previous = null;
+      continue;
+    }
+    if (speaker === undefined) continue;
+    speakers.set(item.itemId, speaker);
+    if (speaker !== previous) changes.add(item.itemId);
+    previous = speaker;
+  }
+  return { speakers, changes };
 }
