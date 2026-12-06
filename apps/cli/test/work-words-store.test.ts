@@ -1,0 +1,150 @@
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { WorkAgent, WorkLedger } from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { TurnWords, type PersistWords } from "../src/work-room-words.js";
+import {
+  EXCHANGE_CHARACTERS,
+  KEPT_EXCHANGES,
+  keepWorkWords,
+  persistWorkWords,
+  readWorkWords,
+  WORDS_FILE_BYTES,
+  wordsFile,
+} from "../src/work-words-store.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function directory(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "lervo-work-words-"));
+  roots.push(root);
+  return root;
+}
+
+const item = "pli_0123456789abcdef01234567";
+const bora: WorkAgent = { kind: "agent", agentId: "agt_bora", workspaceId: "wsp_room" };
+const exchange = (revision: number, text: string) => ({
+  revision,
+  cause: "problem" as const,
+  by: { agentId: "agt_bora", workspaceId: "wsp_room" },
+  at: `2026-12-06T00:00:${String(revision).padStart(2, "0")}.000Z`,
+  text,
+});
+
+describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
+  it("keeps the newest exchanges once each, with their words bounded", async () => {
+    const at = await directory();
+    for (let revision = 1; revision <= KEPT_EXCHANGES + 2; revision += 1)
+      await keepWorkWords([item], () => exchange(revision, `finding ${revision}`), at);
+    // The same agent's words at the same revision are kept once.
+    await keepWorkWords([item], () => exchange(KEPT_EXCHANGES + 2, "finding again"), at);
+    const kept = await readWorkWords(item, at);
+    expect(kept).toHaveLength(KEPT_EXCHANGES);
+    expect(kept[0]!.revision).toBe(3);
+    expect(kept.at(-1)).toMatchObject({ revision: KEPT_EXCHANGES + 2, text: "finding again" });
+    await keepWorkWords([item], () => exchange(20, "x".repeat(EXCHANGE_CHARACTERS + 50)), at);
+    expect((await readWorkWords(item, at)).at(-1)!.text).toHaveLength(EXCHANGE_CHARACTERS);
+    // A name that is not a work record's is never a path.
+    await keepWorkWords(["../escape"], () => exchange(1, "x"), at);
+    expect(await readWorkWords("../escape", at)).toEqual([]);
+  });
+
+  it("records the revision, last change, and time from the ledger", async () => {
+    const at = await directory();
+    const ledger = {
+      records: new Map([[item, { itemId: item, revision: 4 }]]),
+      causes: new Map([[item, "answered"]]),
+      changedAt: new Map([[item, "2026-12-06T01:00:00.000Z"]]),
+    } as unknown as WorkLedger;
+    await persistWorkWords(at)({
+      ledger,
+      agent: bora,
+      itemIds: [item],
+      text: "네, 그렇게 하겠습니다.",
+    });
+    expect(await readWorkWords(item, at)).toEqual([
+      {
+        revision: 4,
+        cause: "answered",
+        by: { agentId: "agt_bora", workspaceId: "wsp_room" },
+        at: "2026-12-06T01:00:00.000Z",
+        text: "네, 그렇게 하겠습니다.",
+      },
+    ]);
+  });
+
+  it("hands a turn's words to persistence when the turn ends, and never fails the end over it", async () => {
+    const seen: Parameters<PersistWords>[0][] = [];
+    const ledger = {
+      records: new Map([[item, { itemId: item, revision: 2 }]]),
+      called: new Map(),
+      reached: new Map(),
+    } as unknown as WorkLedger;
+    const words = new TurnWords(async (input) => {
+      seen.push(input);
+      throw new Error("disk full");
+    });
+    const saved = await words.saved(
+      { ledger: async () => ledger },
+      { root: "/repo", agent: bora },
+      "Found a problem: the cap evicts.",
+      "whole" as never,
+      async () => ({ changed: [item] }),
+    );
+    expect(saved).toEqual({ changed: [item] });
+    expect(seen).toEqual([
+      { ledger, agent: bora, itemIds: [item], text: "Found a problem: the cap evicts." },
+    ]);
+  });
+
+  it("keeps long Korean exchanges readable: the oldest leave until the file fits a read", async () => {
+    const at = await directory();
+    for (let revision = 1; revision <= KEPT_EXCHANGES + 1; revision += 1)
+      await keepWorkWords([item], () => exchange(revision, "가".repeat(EXCHANGE_CHARACTERS)), at);
+    const kept = await readWorkWords(item, at);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.at(-1)!.revision).toBe(KEPT_EXCHANGES + 1);
+    // The newest are kept in order, with no gap.
+    expect(kept.map(({ revision }) => revision)).toEqual(
+      Array.from({ length: kept.length }, (_, index) => KEPT_EXCHANGES + 2 - kept.length + index),
+    );
+    expect((await stat(join(at, `${item}.json`))).size).toBeLessThanOrEqual(WORDS_FILE_BYTES);
+  });
+
+  it("measures the bytes it writes: a file whose compact form fits but written form does not is trimmed", async () => {
+    const at = await directory();
+    // Four-byte characters, five exchanges: find a length whose compact JSON is just under the
+    // bound while the written, indented JSON is over it.
+    const exchangesOf = (length: number) =>
+      Array.from({ length: 5 }, (_, index) => exchange(index + 1, "😀".repeat(length)));
+    let length = 1;
+    while (
+      Buffer.byteLength(
+        JSON.stringify({ schemaVersion: 1, itemId: item, exchanges: exchangesOf(length + 1) }),
+      ) <=
+      WORDS_FILE_BYTES - 100
+    )
+      length += 1;
+    const compact = JSON.stringify({
+      schemaVersion: 1,
+      itemId: item,
+      exchanges: exchangesOf(length),
+    });
+    expect(Buffer.byteLength(compact)).toBeLessThanOrEqual(WORDS_FILE_BYTES - 100);
+    expect(Buffer.byteLength(wordsFile(item, exchangesOf(length)))).toBeGreaterThan(
+      WORDS_FILE_BYTES,
+    );
+    for (let revision = 1; revision <= 5; revision += 1)
+      await keepWorkWords([item], () => exchange(revision, "😀".repeat(length)), at);
+    expect((await stat(join(at, `${item}.json`))).size).toBeLessThanOrEqual(WORDS_FILE_BYTES);
+    const kept = await readWorkWords(item, at);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.at(-1)!.revision).toBe(5);
+  });
+});
