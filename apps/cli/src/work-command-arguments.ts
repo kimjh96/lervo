@@ -13,9 +13,14 @@ export const workUsage = [
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
+  "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
+  "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
+  "    wait hands your work a wait that outlives your session: Lervo runs the program apart from it, such as a long",
+  "    measurement or your own pull request's check watch, or waits for the time (a timestamp, or 90m or 2h). Your next",
+  "    turn starts when it ends, within 24 hours; end your turn after it.",
   "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson, replacing one you were shown; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
@@ -37,6 +42,17 @@ export class WorkUsageError extends CommandFailure {
     super("work_usage", message, {}, options);
     this.name = "WorkUsageError";
   }
+}
+
+/** The arguments before `--`, and the program after it that `wait --run` hands Lervo. */
+export function splitProgram(args: readonly string[]): {
+  readonly head: string[];
+  readonly program: string[];
+} {
+  const dash = args.indexOf("--");
+  return dash < 0
+    ? { head: [...args], program: [] }
+    : { head: args.slice(0, dash), program: args.slice(dash + 1) };
 }
 
 export function parseWorkArguments(args: string[]) {
@@ -67,6 +83,9 @@ function parseOptions(args: string[]) {
       approve: { type: "boolean" },
       problem: { type: "boolean" },
       aside: { type: "boolean" },
+      run: { type: "boolean" },
+      within: { type: "string" },
+      until: { type: "string" },
       learned: { type: "string" },
       "learned-kind": { type: "string" },
       "learned-path": { type: "string", multiple: true },
@@ -80,7 +99,7 @@ function parseOptions(args: string[]) {
 export type WorkValues = ReturnType<typeof parseWorkArguments>["values"];
 type Option = Exclude<keyof WorkValues, "root" | "json">;
 
-export type WorkAction = "assign" | "done" | "ask" | "return" | "drop";
+export type WorkAction = "assign" | "done" | "ask" | "return" | "drop" | "wait";
 
 const LEARNED: readonly Option[] = [
   "learned",
@@ -97,6 +116,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   ask: ["to", "title", "done-when", ...LEARNED],
   return: ["commit", "branch", ...LEARNED],
   drop: ["aside"],
+  wait: ["run", "within", "until"],
 };
 
 export function checkWorkArguments(
@@ -105,7 +125,9 @@ export function checkWorkArguments(
   values: WorkValues,
 ): void {
   if (action === undefined || !Object.hasOwn(OPTIONS, action))
-    throw new WorkUsageError("Specify a work action: list, assign, done, ask, return, or drop.");
+    throw new WorkUsageError(
+      "Specify a work action: list, assign, done, ask, return, drop, or wait.",
+    );
   if (positionals.length > (action === "list" ? 1 : 2))
     throw new WorkUsageError(`${action} takes ${action === "list" ? "no" : "one"} <item-id>.`);
   if (positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))

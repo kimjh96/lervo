@@ -2,6 +2,7 @@
 // done instead, and an agent's own records.
 import type {
   WorkAgent,
+  WorkHold,
   WorkLedgerEvent,
   WorkParty,
   WorkRecord,
@@ -9,6 +10,7 @@ import type {
 } from "@lervo/repository-knowledge";
 
 import type { WorkAction } from "./work-command-arguments.js";
+import { heldTargetText } from "./work-held-target.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
 
 const SAID: Readonly<Record<WorkAction, string>> = {
@@ -17,6 +19,7 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   ask: "Asked about",
   return: "Gave back",
   drop: "Dropped",
+  wait: "Handed a wait for",
 };
 
 /** One `--json` answer, with what a text caller reads on stderr as its `warnings`. */
@@ -66,13 +69,23 @@ export function changeAnswer(input: {
   memoryMiss: string | null;
   /** Whom rule 2 sent the record up to instead of its worker, from `movedUpTo`. */
   movedUpTo: WorkParty | null;
+  /** The hold of the agent the record is now with, from `heldTarget` (pli_c052de13). */
+  heldTarget: WorkHold | null;
   warnings: readonly string[];
 }): string {
+  const said = changeLine(input);
+  return input.json || input.heldTarget === null
+    ? said
+    : `${said}${heldTargetText(input.heldTarget)}`;
+}
+
+function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
   const { action, changed, record, memoryMiss } = input;
   if (input.json) {
     const memory = memoryMiss === null ? {} : { memory: { kept: false, reason: memoryMiss } };
     const up = input.movedUpTo === null ? {} : { movedUpTo: input.movedUpTo };
-    return answerJson({ action, changed, record, ...up, ...memory }, input.warnings);
+    const held = input.heldTarget === null ? {} : { heldTarget: input.heldTarget };
+    return answerJson({ action, changed, record, ...up, ...held, ...memory }, input.warnings);
   }
   if (input.movedUpTo !== null) return upText(action, record, input.movedUpTo);
   if (!changed)

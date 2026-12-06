@@ -1,7 +1,7 @@
 // An agent's memory a session received that is no longer delivered (ADR-0693), told with the
 // owner-rule change: as memory, by its subject and why it stopped, never as an owner rule. Memory
 // is not part of the owner rules' delivery set, so it asks for no acknowledgement.
-import type { AgentMemoryEntry } from "./agent-memory-entry.js";
+import { agentMemoryDormancyText, type AgentMemoryEntry } from "./agent-memory-entry.js";
 
 const MEMORY_ID = /^memory_[a-f0-9]{24}$/u;
 const SUBJECT_MARK = "subject:";
@@ -29,10 +29,7 @@ function planItemOf(entry: AgentMemoryEntry | null): string | null {
 
 function whyDormant(entry: AgentMemoryEntry): string | null {
   const dormant = entry.dormant;
-  if (dormant == null) return null;
-  if (dormant.reason === "reverted")
-    return `a revert (${dormant.revertCommit.slice(0, 9)}) undid the commit it rests on`;
-  return "it was retired";
+  return dormant == null ? null : agentMemoryDormancyText(dormant);
 }
 
 /**

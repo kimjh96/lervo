@@ -13,6 +13,7 @@ import {
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
+  findSupersededMemory,
   listQueuedInstructionCaptures,
   readAgentMemory,
   readKnowledgeStore,
@@ -27,8 +28,14 @@ import { runAgentMemoryPromoteCommand } from "../src/agent-memory-promote-comman
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import type { CliIo } from "../src/types.js";
-import { NOTHING_SEEN } from "../src/agent-memory-seen.js";
+import { NOTHING_SEEN, readSeenMemory } from "../src/agent-memory-seen.js";
 import { keepLearned } from "../src/work-learned.js";
+
+// The check of an entry --supersedes names, wrapped so a test can write between it and the rest.
+vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>();
+  return { ...actual, findSupersededMemory: vi.fn(actual.findSupersededMemory) };
+});
 
 vi.mock("@lervo/project", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/project")>();
@@ -533,6 +540,95 @@ describe("two sessions of one agent recording one subject (ADR-0726 decision 5)"
     const [after] = (await stored(root)).memory;
     expect(after!.entry.text).toBe(`${first} ${second}`);
     expect(after!.entry.unmerged).toBeUndefined();
+  });
+});
+
+describe("an entry that reverses another (ADR-0726 decision 4)", () => {
+  it("rests the entry --supersedes names, and refuses one that is not the agent's own", async () => {
+    const { root } = await repository();
+    const record = async (args: string[]) => {
+      const out = io(root);
+      const code = await runAgentMemoryCommand(
+        ["record", "--kind", "decision", ...args, "--json"],
+        out.value,
+        environment,
+      );
+      return { code, out: out.stdout.join(""), err: out.stderr.join("") };
+    };
+    const earlier = await record(["--subject", "hooks/budget", "--text", "Give hooks 2 s each."]);
+    const earlierId = (JSON.parse(earlier.out) as { itemId: string }).itemId;
+    const refused = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time.",
+      "--supersedes",
+      `memory_${"0".repeat(24)}`,
+    ]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("is not one of your own entries; nothing was recorded");
+    expect((await stored(root)).memory).toHaveLength(1);
+    const later = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time, not the wall clock.",
+      "--supersedes",
+      earlierId,
+    ]);
+    expect(later.code, later.err).toBe(0);
+    const laterId = (JSON.parse(later.out) as { itemId: string }).itemId;
+    const memory = new Map((await stored(root)).memory.map((item) => [item.itemId, item.entry]));
+    expect(memory.get(earlierId)!.dormant).toMatchObject({ reason: "superseded", by: laterId });
+    expect(memory.get(laterId)!.dormant ?? null).toBeNull();
+  });
+
+  it("reports the new entry and what became of the old one when the old one moved meanwhile (Bora, #1245)", async () => {
+    const { root } = await repository();
+    const record = async (args: string[]) => {
+      const out = io(root);
+      const code = await runAgentMemoryCommand(
+        ["record", "--kind", "decision", ...args],
+        out.value,
+        environment,
+      );
+      return { code, out: out.stdout.join(""), err: out.stderr.join("") };
+    };
+    await record(["--subject", "hooks/budget", "--text", "Give hooks 2 s each."]);
+    const [earlier] = (await stored(root)).memory;
+    const actual = await vi.importActual<typeof import("@lervo/repository-knowledge-runtime")>(
+      "@lervo/repository-knowledge-runtime",
+    );
+    // Between the check and the rest, something else puts the old entry to rest.
+    vi.mocked(findSupersededMemory).mockImplementationOnce(async (storage, input) => {
+      const found = await actual.findSupersededMemory(storage, input);
+      await actual.recordAgentMemory(storage, {
+        entry: { ...found.entry, dormant: { reason: "retired", at: new Date().toISOString() } },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+      return found;
+    });
+    const later = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time, not the wall clock.",
+      "--supersedes",
+      earlier!.itemId,
+    ]);
+    expect(later.code, later.err).toBe(0);
+    expect(later.out).toMatch(/^Recorded decision on hooks\/time as memory_/u);
+    expect(later.out).toContain(`${earlier!.itemId} was already put to rest meanwhile`);
+    const memory = new Map((await stored(root)).memory.map((item) => [item.entry.subject, item]));
+    expect(memory.get("hooks/budget")!.entry.dormant).toMatchObject({ reason: "retired" });
+    // The session was shown the new entry, so its next write on the subject starts from it.
+    const seen = await readSeenMemory(root, {
+      provider: "claude",
+      providerSessionId: environment.CLAUDE_CODE_SESSION_ID!,
+    });
+    expect(seen.shown[memory.get("hooks/time")!.itemId]).toBe(
+      memory.get("hooks/time")!.contentHash,
+    );
   });
 });
 

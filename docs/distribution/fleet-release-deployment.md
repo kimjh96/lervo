@@ -69,6 +69,14 @@ Confirm that each knowledge host service runs the new CLI without excessive CPU 
 
 The ADE's resident `lervo application serve` and `lervo-session-host serve` keep the CLI they started with: installing a new CLI and restarting the Lervo window leave them running, so they can deliver room messages and record owner turns with an older build. On every host, `lervo upgrade` lists each live CLI resident that runs another version than the installed CLI under `cliResidents`, and `lervo application attention` shows one `cli_resident_stale` item for each ([ADR-0685](../decisions/distribution/0685-name-residents-that-run-an-older-cli.md)). The observation covers the whole host and every repository's receipt repeats it, so report it once per host. Report each stale resident with both versions. When `cliResidents.status` is `"unavailable"` or `unknownCount` is above 0, report those residents as unknown, not current. A resident started before ADR-0685 has no record, and `lervo-session-host` never writes one, so on every host with the ADE also find the install each one loaded (`lsof -p <pid> | grep runtimes/cli/installs/`) and report any that still run an older version. They host the owner's working agents, so never stop them; ask the owner when to restart them.
 
+### The ADE app on this Mac
+
+`pnpm --filter @lervo/ade bundle --bundles app` builds `Lervo.app` on the Mac that installs it. `apps/ade/scripts/bundle-app.mjs` signs it with one stable code-signing identity: `LERVO_ADE_SIGNING_IDENTITY` when set, otherwise the Mac's single valid identity in `security find-identity -v -p codesigning`. An ad-hoc signature changes with every build, so macOS took each update for a new app and dropped its Screen Recording grant, though System Settings still showed it on (`pli_cb63ebc4`). With a certificate, the designated requirement names the identifier `dev.lervo.ade` and the certificate, so it stays the same across updates.
+
+- **Check before installing.** `codesign -dvv` on the built app shows `Authority=` with the identity, not `Signature=adhoc`. The build prints which identity it used. With no identity, or several and none named, it signs ad hoc and says that Screen Recording will be asked again.
+- **Install.** Keep the replaced app beside the release's files, then replace `/Applications/Lervo.app` with the new bundle. The replaced app is the undo.
+- **Check after installing.** From an agent session under the app, `screencapture -x <file>` still writes an image without a new grant.
+
 ## Report the observed result
 
 Report every host and repository with its final status, retained receipts, every receipt notice with its undo command, remaining blockers, any Lervo debt with its reason, and the actor responsible for resolving each blocker. Distinguish completed operations from pending verification. Tag creation and GitHub Release availability do not establish npm publication authority or publication success.

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_707cdfe8c9817a7b262d06d1"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Agent memory rests on evidence instead of growing: an entry goes dormant when the base branch deleted every path it names, when its text reached 10 sessions with no acknowledgement, or when a later entry names it with lervo agent memory record --supersedes."
