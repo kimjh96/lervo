@@ -4,7 +4,8 @@
   --glass-tint-opacity: 0.6;
   --glass-veil-dialog: 0.35;
   --glass-veil-image: 0.55;
-  --glass-overlay-blur: 30px;
+  --glass-backdrop-blur: 30px;
+  --glass-overlay-blur: 12px;
   --glass-overlay-saturate: 1.6;
   --color-surface-opaque: #F4F5F8;
   --color-surface-sidebar: rgba(255,255,255,0.35);
@@ -21,7 +22,6 @@
   --color-surface-code: rgba(20,30,50,0.05);
   --color-border-subtle: rgba(20,30,50,0.07);
   --color-border-default: rgba(20,30,50,0.10);
-  --color-border-window: rgba(255,255,255,0.75);
   --color-text-primary: #161B26;
   --color-text-secondary: #454D5C;
   --color-text-tertiary: #4C5361;
@@ -184,7 +184,8 @@
   :root:not([data-theme="light"]) {
     --glass-tint-color: #14161D;
     --glass-tint-opacity: 0.75;
-    --glass-overlay-blur: 28px;
+    --glass-backdrop-blur: 28px;
+    --glass-overlay-blur: 12px;
     --glass-overlay-saturate: 1.5;
     --color-surface-opaque: #1A1C23;
     --color-surface-sidebar: rgba(255,255,255,0.03);
@@ -201,7 +202,6 @@
     --color-surface-code: rgba(255,255,255,0.06);
     --color-border-subtle: rgba(255,255,255,0.06);
     --color-border-default: rgba(255,255,255,0.12);
-    --color-border-window: rgba(255,255,255,0.10);
     --color-text-primary: #ECEEF3;
     --color-text-secondary: #B4BAC7;
     --color-text-tertiary: #A3AAB7;
@@ -233,7 +233,8 @@
 :root[data-theme="dark"] {
   --glass-tint-color: #14161D;
   --glass-tint-opacity: 0.75;
-  --glass-overlay-blur: 28px;
+  --glass-backdrop-blur: 28px;
+  --glass-overlay-blur: 12px;
   --glass-overlay-saturate: 1.5;
   --color-surface-opaque: #1A1C23;
   --color-surface-sidebar: rgba(255,255,255,0.03);
@@ -250,7 +251,6 @@
   --color-surface-code: rgba(255,255,255,0.06);
   --color-border-subtle: rgba(255,255,255,0.06);
   --color-border-default: rgba(255,255,255,0.12);
-  --color-border-window: rgba(255,255,255,0.10);
   --color-text-primary: #ECEEF3;
   --color-text-secondary: #B4BAC7;
   --color-text-tertiary: #A3AAB7;
@@ -328,6 +328,7 @@
   :root:not([data-theme="light"]) {
     --glass-tint-color: var(--color-surface-opaque);
     --glass-tint-opacity: 1;
+    --glass-backdrop-blur: 0px;
     --glass-overlay-blur: 0px;
     --glass-overlay-saturate: 1;
     --color-surface-floating: var(--color-surface-opaque);

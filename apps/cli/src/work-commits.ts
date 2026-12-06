@@ -33,11 +33,43 @@ interface LoggedCommit {
   /** Who and when the change was first written; a rebase keeps it. */
   readonly written: string;
   readonly changes: readonly { path: string; before: string; after: string }[];
+  /**
+   * For a merge, the files whose merged content its author wrote: a resolved conflict, or a change
+   * beyond both sides. Null for a commit with one parent, or an entry that never makes its own.
+   */
+  readonly resolved: ReadonlySet<string> | null;
 }
 
 const RECORD = "\x1e";
 const MADE = /^commit(?: \((?:amend|initial)\))?:/u;
+/** A merge its author committed here, as after resolving a conflict; Git's own merges say `merge`. */
+const MERGED = /^commit \(merge\):/u;
 const REBASED = /^rebase\b/u;
+const ownable = (subject: string) => [MADE, MERGED, REBASED].some((kind) => kind.test(subject));
+/**
+ * One file a commit changes: a colon per parent, a mode and a content for each parent and for the
+ * commit, then how it changed. A merge's line has more than one parent.
+ */
+function changeOf(line: string): { path: string; before: string; after: string } | null {
+  const fields = /^(:+)([^\t]+)\t(.+)$/u.exec(line);
+  if (fields === null) return null;
+  const sides = fields[1]!.length + 1;
+  const values = fields[2]!.split(" ");
+  const blobs = values.slice(sides, sides * 2);
+  if (values.length !== sides * 2 + 1 || !blobs.every((blob) => /^[a-f0-9]+$/u.test(blob)))
+    return null;
+  // A merge's file is read against its first side, the content this worktree had.
+  return { path: fields[3]!, before: blobs[0]!, after: blobs.at(-1)! };
+}
+
+/**
+ * The files of a merge whose content differs from each side in some part: what its author wrote.
+ * A part Git merged itself matches one side, so a merge with no conflict and nothing added has none.
+ */
+async function resolvedBy(worktree: string, merge: string): Promise<Set<string>> {
+  const combined = await runGit(worktree, ["diff-tree", "--cc", "--no-commit-id", "-r", merge]);
+  return new Set([...combined.matchAll(/^diff --cc (.+)$/gmu)].map((found) => found[1]!));
+}
 
 /** The worktree's `HEAD` reflog, oldest first, with what each entry's commit changes. */
 async function headHistory(worktree: string): Promise<LoggedCommit[]> {
@@ -46,31 +78,34 @@ async function headHistory(worktree: string): Promise<LoggedCommit[]> {
     "--walk-reflogs",
     "--date=unix",
     "--raw",
+    // A merge lists the files that differ from each of its sides.
+    "-c",
     "--no-abbrev",
     "--no-renames",
-    `--format=${RECORD}%gs%x00%gd%x00%ae %at %s`,
+    `--format=${RECORD}%gs%x00%gd%x00%ae %at %s%x00%H %P`,
     `-n${REFLOG_ENTRIES}`,
     "HEAD",
   ]);
-  return log
+  const entries = log
     .split(RECORD)
     .slice(1)
-    .map((entry) => {
+    .map(async (entry) => {
       const [first = "", ...raw] = entry.split("\n");
-      const [subject = "", selector = "", written = ""] = first.split("\0");
-      const changes = raw.flatMap((line) => {
-        const match = /^:\d+ \d+ ([a-f0-9]+) ([a-f0-9]+) [A-Z]\d*\t(.+)$/u.exec(line);
-        return match === null ? [] : [{ before: match[1]!, after: match[2]!, path: match[3]! }];
-      });
+      const [subject = "", selector = "", written = "", ids = ""] = first.split("\0");
+      const [commit = "", ...parents] = ids.split(" ");
+      const changes = raw.flatMap((line) => changeOf(line) ?? []);
       const at = Number(/@\{(\d+)\}$/u.exec(selector)?.[1] ?? Number.NaN) * 1000;
-      return { at, subject, written, changes };
-    })
-    .reverse();
+      const ownMerge = parents.length > 1 && ownable(subject);
+      const resolved = ownMerge ? await resolvedBy(worktree, commit) : null;
+      return { at, subject, written, changes, resolved };
+    });
+  return (await Promise.all(entries)).reverse();
 }
 
 /**
  * The commits this worktree made itself, and the states each brought. A commit that came by a
  * merge, a pull, a checkout, or a cherry-pick was made elsewhere; a rebase makes its own again. A
+ * merge committed here brings only what its author wrote in it, such as a resolved conflict. A
  * state its file had before brings nothing: an empty commit, a new message, a change taken back, or
  * one made again.
  */
@@ -80,12 +115,16 @@ async function ownCommits(worktree: string): Promise<OwnCommit[]> {
   return (await headHistory(worktree)).flatMap((entry) => {
     const made = MADE.test(entry.subject);
     if (made) written.add(entry.written);
-    const own = made || (REBASED.test(entry.subject) && written.has(entry.written));
+    const own =
+      made ||
+      MERGED.test(entry.subject) ||
+      (REBASED.test(entry.subject) && written.has(entry.written));
     const brought: FileState[] = [];
     for (const { path, before, after } of entry.changes) {
+      const mine = own && (entry.resolved?.has(path) ?? true);
       // What a file was before its own change is what taking the change back would return to.
-      if (own) seen.add(state(path, before));
-      if (own && !seen.has(state(path, after))) brought.push(state(path, after));
+      if (mine) seen.add(state(path, before));
+      if (mine && !seen.has(state(path, after))) brought.push(state(path, after));
       seen.add(state(path, after));
     }
     return own ? [{ at: entry.at, brought }] : [];

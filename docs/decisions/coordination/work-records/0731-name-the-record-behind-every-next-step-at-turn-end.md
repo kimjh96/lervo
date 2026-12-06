@@ -57,6 +57,21 @@ Every turn of a conversation's agent names its next steps as records, or names n
 - **What is recorded.** `plan.work.next` records the agent, its conversation, the records named (empty for none), the turn's record, and the session digest. It holds IDs only, never words. A surface shows the named records under the message, beside the backed `@Name`s (rule_5a63f674), so the owner can set what was said against what was recorded.
 - **The room block** says the same in one sentence, with the self-assignment command.
 
+## Amendment: a step another agent holds needs a change that reached it
+
+Decided on 2026-12-06 for pli_42fc216b, from the event store:
+
+- At 12:45:00Z the product owner named pli_3cbb8943 as a next step and wrote that Haru would check something on it.
+- Haru held that record. It had last changed at 11:16:48Z, so the turn that began at 12:44:56Z changed nothing on it, and nothing reached Haru.
+- The check passed, because the record's result comes back to its requester.
+
+A record named as it stood is only earlier work. It cannot carry a new ask of the agent that holds it.
+
+- **The rule.** A named step whose open record another agent holds passes only when a change of the same turn reached that agent: work assigned, asked of, returned, or handed to it. This is the same `reached` reading that backs a turn's `@Name`s ([names](../../../specifications/knowledge/work-records/names.md)). A change on any of that agent's records backs every step it holds.
+- **The turn's end.** Otherwise the first `Stop` holds the turn once and names each such record with its holder. The agent puts the new ask on a record, or, when it only waits for that work as it stands, ends again with the same message.
+- **What passes as before.** Steps the agent holds itself, and waits it handed Lervo, pass without this check.
+- **The cost.** A turn that waits on another agent's work and changes nothing for that agent costs one more round. No word is read, so a wait and a new ask in words look alike here. The second `Stop` keeps the wait open.
+
 ## Limits
 
 An agent can name `none` and still promise in words. That is now its own recorded statement, and a report can count turns that named none.
@@ -74,6 +89,7 @@ An agent can name `none` and still promise in words. That is now its own recorde
   - too many steps;
   - `none`;
   - a turn that named none being held once;
-  - each case that is not asked.
+  - each case that is not asked;
+  - a step held by another agent that the turn left as it stood, replaying 12:44Z, being held once, and one the turn changed for that agent passing.
 - The room block teaches it.
 - The ADE shows the named records under a message. This is a follow-up for the ADE, which reads `plan.work.next`.

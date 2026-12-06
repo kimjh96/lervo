@@ -208,7 +208,6 @@
   max-height: var(--layout-overlay-max-height);
   overflow: auto;
   padding: var(--space-6);
-  border: 1px solid var(--color-border-window);
   border-radius: var(--radius-md);
   background: var(--color-surface-opaque);
   box-shadow: var(--shadow-menu);
