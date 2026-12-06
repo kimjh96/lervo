@@ -300,7 +300,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
         <Presence
           as="span"
           enterOnMount={false}
-          className={styles.said}
+          className={styles.place}
           contentKey={detail === undefined ? `${tool.status} ${tool.calls}` : "detail"}
         >
           {detail === undefined ? (
