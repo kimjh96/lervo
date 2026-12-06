@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eee78015862816c43ddea922"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Save a turn end that names two or more agents it handed work to, instead of refusing it as work_turn_unrecorded."

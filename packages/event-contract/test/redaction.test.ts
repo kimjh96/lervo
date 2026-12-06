@@ -1598,4 +1598,28 @@ describe("event payload privacy boundary", () => {
       }),
     ).toMatchObject({ payload: reconciled });
   });
+
+  it("checks an array of distinct objects that must be unique", () => {
+    // On 2026-12-05 every turn end that named two agents it had just handed work to failed with
+    // `TypeError: s.valueOf is not a function` and showed work_turn_unrecorded (pli_32f90710): the
+    // sanitized entries had no prototype, and the schema's uniqueItems compares objects through it.
+    const payload = {
+      agentId: `agt_${"a".repeat(24)}`,
+      workspaceId: `wsp_${"b".repeat(24)}`,
+      backed: [
+        { agentId: `agt_${"c".repeat(24)}`, itemId: `pli_${"d".repeat(24)}` },
+        { agentId: `agt_${"e".repeat(24)}`, itemId: `pli_${"f".repeat(24)}` },
+      ],
+      itemId: null,
+      providerSessionDigest: null,
+      occurredAt: "2026-12-05T10:20:16.500Z",
+    };
+    expect(sanitizeEventPayload("plan.work.backed", payload).payload).toEqual(payload);
+    expect(() =>
+      sanitizeEventPayload("plan.work.backed", {
+        ...payload,
+        backed: [payload.backed[0], { ...payload.backed[0] }],
+      }),
+    ).toThrow(RedactionError);
+  });
 });
