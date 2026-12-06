@@ -1,0 +1,128 @@
+// The status line check (Lervo ADE rooms, "The working line"; ADE motion, "Working status"). It
+// builds the page of `harness/status-line`, opens it in a headless WebKit with a fake clock, and
+// plays every scene of the mockup the owner confirmed on 2026-12-06 on the real `StatusLine`, in
+// light and in dark: its everyday changes, the rapid changes it holds the line to, and three
+// stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
+// on any frame the judge finds wrong: the line empty between two states that say something, a text
+// that blinks, two contents of one place at once, a separator alone, or words that jump more than
+// 12 px in 16 ms (`status-line-judge.mjs`).
+//
+//   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
+//   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
+//
+// `--scene` plays one scene. `--shots` also saves a picture of the line at every frame, as
+// `<scene>/<scheme>-<ms>.png`, for a designer to read the frames by eye. Headless WebKit draws no
+// blur, so the check reads what the line says and where, not its glass.
+/* global document -- handed to the page */
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { findingsOf, judge } from "./status-line-judge.mjs";
+
+const FRAME_MS = 16;
+/** How long the cleared line and then a scene's first records settle, in virtual milliseconds. */
+const CLEAR_MS = 1200;
+const SETTLE_MS = 2000;
+const SCHEMES = ["light", "dark"];
+
+const { values: options } = parseArgs({
+  options: { scene: { type: "string" }, shots: { type: "string" } },
+  strict: true,
+  allowPositionals: false,
+});
+if (options.shots?.startsWith("-") === true)
+  throw new Error(`--shots needs a directory, not ${options.shots}`);
+const shots = options.shots === undefined ? null : resolve(options.shots);
+
+/** Plays one scene on a page and returns its frames, each at its time from the first change. */
+async function play(page, name, scene, scheme) {
+  let now = 0;
+  const step = async () => {
+    await page.clock.runFor(FRAME_MS);
+    now += FRAME_MS;
+    await page.evaluate((at) => globalThis.__line.tick(at), now);
+  };
+  const settle = async (ms) => {
+    for (let t = 0; t < ms; t += FRAME_MS) await step();
+  };
+  await page.evaluate(() => globalThis.__line.clear());
+  await settle(CLEAR_MS);
+  await page.evaluate((shown) => globalThis.__line.show(shown, -1), name);
+  await settle(SETTLE_MS);
+  const frames = [];
+  let next = 0;
+  for (let t = 0; t <= scene.watchMs; t += FRAME_MS) {
+    while (next < scene.steps.length && scene.steps[next] <= t) {
+      await page.evaluate(([shown, index]) => globalThis.__line.show(shown, index), [name, next]);
+      next += 1;
+    }
+    await page.evaluate((at) => globalThis.__line.tick(at), now);
+    frames.push({ t, ...(await page.evaluate(() => globalThis.__line.read())) });
+    if (shots !== null) {
+      const folder = join(shots, name);
+      mkdirSync(folder, { recursive: true });
+      const box = await page.locator("[data-place]").boundingBox();
+      await page.screenshot({
+        clip: { x: box.x - 8, y: box.y - 6, width: box.width + 16, height: 34 },
+        path: join(folder, `${scheme}-${String(t).padStart(4, "0")}.png`),
+      });
+    }
+    await step();
+  }
+  return frames;
+}
+
+const directory = mkdtempSync(join(tmpdir(), "lervo-status-line-"));
+let failures = 0;
+let played = 0;
+try {
+  await buildPage("status-line", directory);
+  const site = await serve(directory);
+  const browser = await (await webkit()).launch();
+  try {
+    for (const scheme of SCHEMES) {
+      const page = await browser.newPage({
+        viewport: { width: 760, height: 720 },
+        deviceScaleFactor: 2,
+        colorScheme: scheme,
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      try {
+        await page.clock.install({ time: 0 });
+        await page.goto(site.url);
+        await page.waitForFunction(() => globalThis.__line !== undefined);
+        // The installed clock flows on its own until it pauses; from here only the driver moves it.
+        await page.clock.pauseAt(10 * 60 * 1000);
+        await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), scheme);
+        const scenes = await page.evaluate(() => globalThis.__line.scenes);
+        if (options.scene !== undefined && scenes[options.scene] === undefined)
+          throw new Error(`no scene ${options.scene}`);
+        for (const [name, scene] of Object.entries(scenes)) {
+          if (options.scene !== undefined && name !== options.scene) continue;
+          const findings = findingsOf(judge(await play(page, name, scene, scheme)));
+          played += 1;
+          failures += findings.length === 0 ? 0 : 1;
+          process.stdout.write(
+            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${scheme}${findings.map((each) => `\n        ${each}`).join("")}\n`,
+          );
+        }
+        if (errors.length > 0) throw new Error(errors.join("; "));
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    site.close();
+  }
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}
+// A run that played nothing proved nothing.
+if (played === 0) throw new Error("no scene played");
+process.stdout.write(`${played} scenes played, ${failures} with findings\n`);
+process.exitCode = failures === 0 ? 0 : 1;

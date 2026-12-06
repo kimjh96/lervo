@@ -109,3 +109,28 @@ export class ReplySending {
     return true;
   }
 }
+
+/**
+ * A sent reply and whom it went to: the lead, as `to: null`, or, routed, the agents named instead.
+ */
+export interface SentReply<Source> {
+  readonly source: Source;
+  readonly to: readonly string[] | null;
+}
+
+/**
+ * Whether an agent a sent reply went to now works, so the line lets go of "sending": the lead's
+ * turn for a reply to the lead, or a session of an agent it was routed to. A reply routed away
+ * from the lead never lets go on the lead's own work.
+ */
+export function replyTaken(
+  sent: SentReply<unknown>,
+  leadWorks: boolean,
+  lanes: Iterable<{ readonly agentId: string; readonly sessionId: string }>,
+  works: (sessionId: string) => boolean,
+): boolean {
+  const to = sent.to;
+  if (to === null) return leadWorks;
+  for (const lane of lanes) if (to.includes(lane.agentId) && works(lane.sessionId)) return true;
+  return false;
+}

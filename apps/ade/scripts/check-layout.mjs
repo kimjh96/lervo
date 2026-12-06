@@ -1,9 +1,10 @@
 // The layout check (Lervo ADE rooms, "The working line"). It builds the page of `harness/layout`,
-// opens it in a headless WebKit, and checks what only a real layout shows: the working line unfolds
-// when the window widens, an opened list stays open while an agent's activity changes, and the row
-// keeps one height. It also opens and folds a message nobody can tell the agent got, whose caret
-// must stay while it is open, keeps each opened list within the line and the window
-// (`layout-list-width.mjs`), and keeps each tool line to one line (`layout-tool-lines.mjs`).
+// opens it in a headless WebKit, and checks what only a real layout shows: the status line shortens
+// and lengthens with the window, its opened list stays open while an agent's activity changes and
+// reads as one column, and the row keeps one height. It also opens and folds a message nobody can
+// tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened
+// list within the line and the window (`layout-list-width.mjs`), and keeps each tool line to one
+// line (`layout-tool-lines.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -20,14 +21,20 @@ import { join } from "node:path";
 import { buildPage, serve, webkit } from "./harness-page.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
+import { unsureChecks } from "./layout-unsure.mjs";
 
 const HEIGHT = 900;
 const NARROW = 220;
 const WIDE = 1600;
-const ROW = '[role="status"] + div';
-const CHIP = `${ROW} > span:not([aria-hidden]) button[aria-label]`;
-const PART = `${ROW} > span:not([aria-hidden]) button:not([aria-label])`;
+const ROW = '[data-working-line] [role="status"] + div';
+/** The control over the line that opens everyone on it, there while the line says less. */
+const PRESS = "[data-working-line] button[aria-controls]";
+/** A part of the opened list: who works, and whose work runs on. */
 const LIST = '[role="region"]';
+/** The opened list, which the window's body draws: the surface the press controls. */
+const OPENED = `[id]:has(${LIST})`;
+/** The longest the line takes to show what changed: the hold, the dwell, and both halves. */
+const SETTLE_MS = 2000;
 
 /** Waits until the page has laid out and painted what changed. */
 const settle = (page) =>
@@ -45,101 +52,133 @@ const resize = async (page, width) => {
   await settle(page);
 };
 
-/** The row's shown words, without the stages laid out only to measure. */
+/**
+ * The row's shown words, once the sentence has stood still for longer than a change takes to
+ * start, without the forms laid out only to measure.
+ */
 const words = (page) =>
-  page.evaluate((selector) => {
-    const row = document.querySelector(selector).cloneNode(true);
-    for (const hidden of row.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
-    return row.textContent;
-  }, ROW);
+  page.evaluate(
+    ([selector, quiet]) =>
+      new Promise((done, fail) => {
+        const read = () => {
+          const row = document.querySelector(selector)?.cloneNode(true);
+          if (row === undefined) return "";
+          for (const hidden of row.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+          return row.textContent;
+        };
+        const started = performance.now();
+        let last = read();
+        let since = started;
+        const look = () => {
+          const now = performance.now();
+          const text = read();
+          const moving = document.querySelector(`${selector} [data-moving]`) !== null;
+          if (text !== last || moving) {
+            last = text;
+            since = now;
+          }
+          if (now - since >= quiet) done(last);
+          else if (now - started > quiet * 4)
+            fail(new Error(`the line never stood still: ${last}`));
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+    [ROW, SETTLE_MS],
+  );
 
-const lists = (page) => page.locator(LIST).count();
+const opened = (page) => page.locator(OPENED).count();
 
-/** Waits for a list to finish opening or closing. */
-const listsBecome = (page, count) =>
+/** Waits for the list to finish opening or closing. */
+const listBecomes = (page, open) =>
   page.waitForFunction(
-    ([selector, wanted]) => document.querySelectorAll(selector).length === wanted,
-    [LIST, count],
+    ([selector, wanted]) => document.querySelectorAll(selector).length > 0 === wanted,
+    [OPENED, open],
     { timeout: 5000 },
   );
 
 const checks = {
-  "the line folds in a narrow window and unfolds when the window widens": async (page) => {
+  "the line shortens in a narrow window and lengthens again when the window widens": async (
+    page,
+  ) => {
     for (const background of [0, 3]) {
       await resize(page, WIDE);
       await show(page, { agents: 0 });
-      await show(page, { agents: 8, background });
+      await show(page, { agents: 8, waiting: 2, background });
       const full = await words(page);
       await resize(page, NARROW);
-      const folded = await words(page);
-      assert.notEqual(folded, full, `with ${background} in the background it folds`);
+      const short = await words(page);
+      assert.notEqual(short, full, `with ${background} in the background it shortens`);
       await resize(page, WIDE);
-      assert.equal(await words(page), full, `with ${background} in the background it unfolds`);
+      assert.equal(await words(page), full, `with ${background} in the background it lengthens`);
     }
   },
 
-  "an open list stays open, and its chip in place, while an activity changes": async (page) => {
+  "an open list stays open, and the line pressable, while an activity changes": async (page) => {
     for (const agents of [2, 3, 4]) {
       await resize(page, NARROW);
       await show(page, { agents: 0 });
       await show(page, { agents });
-      assert.equal(await page.locator(CHIP).count(), 1, `${agents} agents fold into a chip`);
-      await page.locator(CHIP).click();
-      await listsBecome(page, 1);
+      assert.equal(await page.locator(PRESS).count(), 1, `${agents} agents open a list`);
+      await page.locator(PRESS).click();
+      await listBecomes(page, true);
       const missing = await page.evaluate(
-        ([chip, scene]) =>
+        ([press, scene]) =>
           new Promise((done) => {
-            let left = 20;
+            let left = 60;
             let frames = 0;
             const look = () => {
-              if (document.querySelector(chip) === null) frames += 1;
+              if (document.querySelector(press) === null) frames += 1;
               if ((left -= 1) === 0) done(frames);
               else requestAnimationFrame(look);
             };
             globalThis.__layout.show(scene);
             look();
           }),
-        [CHIP, { agents, changed: true }],
+        [PRESS, { agents, changed: true }],
       );
-      assert.equal(missing, 0, `${agents} agents: no frame loses the chip`);
-      assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "true");
-      assert.equal(await lists(page), 1, `${agents} agents: the list stays open`);
+      assert.equal(missing, 0, `${agents} agents: no frame loses the control`);
+      assert.equal(
+        await page.locator(PRESS).getAttribute("aria-expanded"),
+        "true",
+        `${agents} agents: the control stays expanded`,
+      );
+      assert.ok((await opened(page)) > 0, `${agents} agents: the list stays open`);
+      // Closed again, so the next count opens its own list: through the hold between two scenes
+      // the line keeps what it showed, its open list included.
+      await page.keyboard.press("Escape");
+      await listBecomes(page, false);
     }
   },
 
-  "the list closes when its chip goes, and does not open again by itself": async (page) => {
-    await resize(page, NARROW);
-    await show(page, { agents: 0 });
-    await show(page, { agents: 3 });
-    await page.locator(CHIP).click();
-    await listsBecome(page, 1);
+  "the list closes once the line shows all it has, and does not open again by itself": async (
+    page,
+  ) => {
     await resize(page, WIDE);
-    // A wide line names everyone: the chip fades out with its space instead of dropping out.
-    await page.waitForFunction(
-      (selector) => document.querySelectorAll(selector).length === 0,
-      CHIP,
-      {
-        timeout: 5000,
-      },
-    );
-    await listsBecome(page, 0);
-    await resize(page, NARROW);
-    assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
-    assert.equal(await lists(page), 0);
+    await show(page, { agents: 0 });
+    await show(page, { agents: 2 });
+    await page.locator(PRESS).click();
+    await listBecomes(page, true);
+    // One agent alone reads its own activity beside its mark: nothing more to open.
+    await show(page, { agents: 1 });
+    await listBecomes(page, false);
+    await show(page, { agents: 2 });
+    await page.locator(PRESS).waitFor({ timeout: 5000 });
+    assert.equal(await page.locator(PRESS).getAttribute("aria-expanded"), "false");
+    assert.equal(await opened(page), 0);
   },
 
-  "each opened list can be seen, whole and in front": async (page) => {
-    for (const [button, agents, background] of [
-      [CHIP, 8, 2],
-      [PART, 8, 2],
-      [PART, 0, 2],
-      [PART, 1, 3],
+  "the opened list can be seen, whole and in front": async (page) => {
+    for (const [agents, background] of [
+      [8, 2],
+      [0, 2],
+      [1, 3],
     ]) {
       await resize(page, WIDE);
       await show(page, { agents: 0 });
       await show(page, { agents, background });
-      await page.locator(button).click();
-      await listsBecome(page, 1);
+      await page.locator(PRESS).click();
+      await listBecomes(page, true);
       // Past the opening motion, the list's own pixels are on top at its corners and center.
       await page.waitForFunction(
         (selector) => {
@@ -157,46 +196,59 @@ const checks = {
             points.every(([x, y]) => list.contains(document.elementFromPoint(x, y)))
           );
         },
-        LIST,
+        OPENED,
         { timeout: 5000 },
       );
       await page.keyboard.press("Escape");
-      await listsBecome(page, 0);
+      await listBecomes(page, false);
     }
   },
 
-  "one list is open at a time": async (page) => {
+  "the opened list's command rows start under the agents' names": async (page) => {
     await resize(page, WIDE);
     await show(page, { agents: 0 });
-    await show(page, { agents: 8, background: 2 });
-    await page.locator(CHIP).click();
-    await listsBecome(page, 1);
-    await page.locator(PART).click();
-    await page.locator(`${PART}[aria-expanded="true"]`).waitFor({ timeout: 5000 });
-    await listsBecome(page, 1);
-    assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
+    await show(page, { agents: 2, background: 2 });
+    await page.locator(PRESS).click();
+    await listBecomes(page, true);
+    await page.waitForTimeout(SETTLE_MS / 4);
+    const starts = await page.evaluate((selector) => {
+      const [agents, background] = document.querySelectorAll(selector);
+      // The first text read in a row, so a mark's initial before it does not count.
+      const textStart = (row) => {
+        const walker = document.createTreeWalker(row, globalThis.NodeFilter.SHOW_TEXT);
+        for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+          if (text.textContent.trim() === "") continue;
+          if (text.parentElement.closest('[aria-hidden="true"]') !== null) continue;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          return range.getBoundingClientRect().left;
+        }
+        return Number.NaN;
+      };
+      // Every row but the heading, which labels the list from its inset.
+      const rows = (list) => [...list.querySelectorAll("p:not([id])")].map(textStart);
+      return { agents: rows(agents), background: rows(background) };
+    }, LIST);
+    const columns = new Set([...starts.agents, ...starts.background].map(Math.round));
+    assert.equal(columns.size, 1, `the rows start at ${[...columns].join(", ")} px`);
     await page.keyboard.press("Escape");
-    await listsBecome(page, 0);
+    await listBecomes(page, false);
   },
 
-  "an agent that joins, or leaves and comes back, opens its place instead of jumping in": async (
-    page,
-  ) => {
+  "a clause that arrives opens its place instead of jumping in": async (page) => {
     await resize(page, WIDE);
     await show(page, { agents: 0 });
-    // The third agent is on the line from the start, leaves, and comes back.
-    await show(page, { agents: 3 });
-    await show(page, { agents: 2 });
-    await page.waitForTimeout(400);
+    await show(page, { agents: 1 });
+    await words(page);
     const widths = page.evaluate(
       (row) =>
         new Promise((done) => {
           const seen = [];
           const tick = () => {
-            const entries = [...document.querySelectorAll(`${row} [class*="entry"]`)].filter(
-              (entry) => !entry.closest('[aria-hidden="true"]'),
+            const clauses = [...document.querySelectorAll(`${row} [class*="clause"]`)].filter(
+              (clause) => !clause.closest('[aria-hidden="true"]'),
             );
-            if (entries.length === 3) seen.push(entries[1].getBoundingClientRect().width);
+            if (clauses.length === 2) seen.push(clauses[1].getBoundingClientRect().width);
             if (seen.length < 16) requestAnimationFrame(tick);
             else done(seen);
           };
@@ -204,7 +256,8 @@ const checks = {
         }),
       ROW,
     );
-    await show(page, { agents: 3 });
+    // Work left running in the background adds its clause after the lead's.
+    await show(page, { agents: 1, background: 2 });
     const opening = await widths;
     assert.ok(
       opening[0] < opening.at(-1) / 4,
@@ -232,80 +285,45 @@ const checks = {
 };
 
 /**
- * Whether every word of the background part sits in a box that ends what overflows it in an
- * ellipsis: the nearest box around each text that lays out as a block clips it and draws "…".
- * A fading layer that lays out as its own inline box would cut the words mid-word instead.
+ * Whether every word of the sentence sits in a box that ends what overflows it in an ellipsis:
+ * the nearest box around each text that lays out as a block clips it and draws "…". A fading layer
+ * that lays out as its own inline box would cut the words mid-word instead.
  */
-const backgroundEllipsis = (page) =>
+const sentenceEllipsis = (page) =>
   page.evaluate((selector) => {
-    // The words are the toggle's one part read aloud; the caret beside them is hidden.
-    const toggle = document.querySelector(selector);
-    const label = [...(toggle?.children ?? [])].find((part) => !part.hasAttribute("aria-hidden"));
-    if (label === undefined) return { overflows: false, ellipsis: true };
-    const walker = document.createTreeWalker(label, globalThis.NodeFilter.SHOW_TEXT);
+    const row = document.querySelector(selector);
+    const sentence = [...row.querySelectorAll('[class*="sentence"]')].find(
+      (part) => part.closest('[aria-hidden="true"]') === null,
+    );
+    if (sentence === undefined) return { overflows: false, ellipsis: true };
+    const walker = document.createTreeWalker(sentence, globalThis.NodeFilter.SHOW_TEXT);
     let ellipsis = true;
     for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
       if (text.textContent.trim() === "") continue;
       let box = text.parentElement;
-      while (box !== label && getComputedStyle(box).display.startsWith("inline"))
+      while (box !== sentence && getComputedStyle(box).display.startsWith("inline"))
         box = box.parentElement;
       const style = getComputedStyle(box);
       if (style.textOverflow !== "ellipsis" || style.overflowX !== "hidden") ellipsis = false;
     }
-    const boxes = [label, ...label.querySelectorAll("*")];
-    return { overflows: boxes.some((box) => box.scrollWidth > box.clientWidth), ellipsis };
-  }, PART);
+    return { overflows: sentence.scrollWidth > sentence.clientWidth, ellipsis };
+  }, ROW);
 
-checks["the background part's words end in an ellipsis where even the last stage does not fit"] =
-  async (page) => {
-    let overflowed = 0;
-    for (let width = 220; width >= 100; width -= 20) {
-      await resize(page, width);
-      await show(page, { agents: 0 });
-      await show(page, { agents: 1, background: 3, command: "A long command" });
-      const { overflows, ellipsis } = await backgroundEllipsis(page);
-      if (!overflows) continue;
-      overflowed += 1;
-      assert.ok(ellipsis, `at ${width} px the words are cut without an ellipsis`);
-    }
-    assert.ok(overflowed > 0, "no width made the background part's words overflow");
-  };
-
-/** A message the person wrote, long enough to run past two folded lines at 320 px. */
-const LONG = "Move the release notes into the changelog and keep every heading. ".repeat(4);
-
-/** The unsure message's caret, whether it is open, and the height its text takes. */
-const unsureState = (page) =>
-  page.evaluate(() => {
-    const caret = document.querySelector("button[aria-expanded]");
-    const text = document.querySelector("p[data-folded], p:last-of-type");
-    return {
-      caret: caret?.getAttribute("aria-expanded") ?? null,
-      height: text === null ? 0 : text.getBoundingClientRect().height,
-    };
-  });
-
-checks["an unsure message the person opens keeps its caret and folds again"] = async (page) => {
-  await page.evaluate((text) => globalThis.__layout.unsure(text, false), LONG);
-  await page.waitForTimeout(100);
-  const closed = await unsureState(page);
-  assert.equal(closed.caret, "false", "a long message folds without a caret to open it");
-  await page.click("button[aria-expanded]");
-  await page.waitForTimeout(300);
-  const opened = await unsureState(page);
-  assert.equal(opened.caret, "true", "an opened message lost its caret");
-  assert.ok(opened.height > closed.height, `opened, the text is ${opened.height} px high`);
-  await page.click("button[aria-expanded]");
-  await page.waitForTimeout(300);
-  const folded = await unsureState(page);
-  assert.equal(folded.caret, "false", "the message does not fold again");
-  assert.ok(Math.abs(folded.height - closed.height) < 1, `folded again, it is ${folded.height} px`);
-  await page.evaluate((text) => globalThis.__layout.unsure(text, true), LONG);
-  await page.waitForTimeout(100);
-  assert.equal((await unsureState(page)).caret, "true", "a message left open shows no caret");
-  await page.evaluate(() => globalThis.__layout.unsure("Fix the build.", false));
-  await page.waitForTimeout(100);
-  assert.equal((await unsureState(page)).caret, null, "a message that fits has a caret");
+checks["the sentence ends in an ellipsis where even its shortest form does not fit"] = async (
+  page,
+) => {
+  let overflowed = 0;
+  for (let width = 220; width >= 100; width -= 20) {
+    await resize(page, width);
+    await show(page, { agents: 0 });
+    await show(page, { agents: 3, background: 3, command: "A long command" });
+    await words(page);
+    const { overflows, ellipsis } = await sentenceEllipsis(page);
+    if (!overflows) continue;
+    overflowed += 1;
+    assert.ok(ellipsis, `at ${width} px the words are cut without an ellipsis`);
+  }
+  assert.ok(overflowed > 0, "no width made the sentence overflow");
 };
 
 Object.assign(
@@ -314,12 +332,14 @@ Object.assign(
     resize,
     show,
     settle,
-    listsBecome,
-    lists,
+    // One list holds everyone, so a count of lists is whether it is open.
+    listsBecome: (page, count) => listBecomes(page, count > 0),
+    lists: opened,
     sizes: { NARROW },
-    at: { LIST, ROW, PART },
+    at: { LIST: OPENED, ROW, PART: PRESS },
   }),
   toolLineChecks,
+  unsureChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));

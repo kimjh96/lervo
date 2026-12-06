@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { Presence } from "../../../ui/Presence";
-import { useScrollFocus } from "../../../ui/scroll-focus";
 import { AgentMark, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
 import { runningForOf } from "../model/elapsed";
-import styles from "./BackgroundWork.module.css";
+import styles from "./BackgroundList.module.css";
 
 /** How often the opened list's times move on. */
 const TICK_MS = 30_000;
@@ -17,10 +16,8 @@ export function BackgroundList(props: { line: BackgroundLine }) {
   const known = useAgentStore((store) => store.agents);
   const summaries = new Map(known.map((agent) => [agent.agentId, agent]));
   const intl = useIntl();
-  const scrolls = useScrollFocus<HTMLDivElement>();
   return (
     <div
-      ref={scrolls}
       className={styles.list}
       role="region"
       aria-label={intl.formatMessage({ id: "conversation.background.listLabel" })}

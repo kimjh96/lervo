@@ -3,7 +3,6 @@
 import type { SessionBackground } from "../../workspaces/model";
 
 type Task = SessionBackground["tasks"][number];
-type Kind = Task["kind"];
 
 /** One agent's work in the background, as the expanded list shows it. */
 export interface AgentBackground {
@@ -14,15 +13,11 @@ export interface AgentBackground {
   readonly unconfirmed: boolean;
 }
 
-/** What the working line's quiet part says, and what its list shows when opened. */
+/** Whose work runs in the background, which the status line names and its opened list shows. */
 export interface BackgroundLine {
   /** Every agent with work in the background, in the conversation's order. */
   readonly agents: readonly AgentBackground[];
-  /** How many tasks of each kind run, over all of them, in a fixed order. */
-  readonly counts: readonly { readonly kind: Kind; readonly count: number }[];
 }
-
-const KINDS: readonly Kind[] = ["command", "subagent", "monitor", "other"];
 
 /**
  * The work in the background of the agents the line can name, or null when none runs. An agent
@@ -50,25 +45,5 @@ export function backgroundLineOf(
         ],
   );
   if (shown.length === 0) return null;
-  const counts = KINDS.map((kind) => ({
-    kind,
-    count: shown.reduce(
-      (total, agent) => total + agent.tasks.filter((task) => task.kind === kind).length,
-      0,
-    ),
-  })).filter((entry) => entry.count > 0);
-  return { agents: shown, counts };
-}
-
-/**
- * Names as the line groups them (Lervo ADE rooms, "The working line"): up to three, and past that
- * the first two and how many more.
- */
-export function groupedNames<Name>(names: readonly Name[]): {
-  readonly shown: readonly Name[];
-  readonly more: number;
-} {
-  return names.length <= 3
-    ? { shown: names, more: 0 }
-    : { shown: names.slice(0, 2), more: names.length - 2 };
+  return { agents: shown };
 }

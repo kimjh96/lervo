@@ -1,14 +1,13 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
-import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
+import { Presence } from "../../../ui/Presence";
 import { Waiting } from "../../../ui/Waiting";
 import type { BackgroundLine } from "../model/background-line";
-import { type LineAgent, lineShapeOf } from "../model/working-line";
-import { WorkingAgents } from "./WorkingAgents";
-import { Presence } from "../../../ui/Presence";
+import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";
 import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
 import type { ConversationSource } from "../model/source";
@@ -17,8 +16,10 @@ import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
+import { linePause } from "./messages";
 import { OpenFailure } from "./OpenFailure";
 import { QuestionDock } from "./QuestionCard";
+import { StatusLine } from "./StatusLine";
 import {
   type AnswerQuestion,
   QuestionAnswers,
@@ -30,10 +31,6 @@ import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider"
 import { WholeMessages } from "./whole-messages";
 import type { Mentionable } from "../model/mentionables";
 import type { RoomPause } from "../model/room-pause";
-
-/** The working line of a stopped loop; a core from before loops names no one to decide. */
-const pausedMessage = (pause: RoomPause): MessageDescriptor =>
-  pause.decider === null ? { id: "conversation.paused" } : { id: "conversation.pausedLoop" };
 
 /**
  * The conversation with its dock: the working line while the agent works, the card of the agents'
@@ -179,9 +176,9 @@ export function ConversationPane(props: {
 }
 
 /**
- * The working line's row above the reply card. It keeps its row, so the conversation never moves
- * as work starts or ends; away from the live end it fades out and leaves the focus order. The
- * paused line takes its row while no work runs, and the two crossfade in place.
+ * The status line's row above the reply card. It keeps its row, so the conversation never moves
+ * as work starts or ends; away from the live end it fades out and leaves the focus order. While
+ * nothing else is on the line, it says the loop the agents stand stopped in.
  */
 function WorkingRow(props: {
   line: readonly LineAgent[];
@@ -190,7 +187,7 @@ function WorkingRow(props: {
   paused: RoomPause | null;
   live: boolean;
 }) {
-  const { background, paused } = props;
+  const intl = useIntl();
   // The agents whose questions wait in the card above the reply card are named by its tabs, so the
   // line leaves them out while the card shows.
   const { threads, askerOf } = useQuestions();
@@ -199,20 +196,13 @@ function WorkingRow(props: {
       ? []
       : threads.waiting.map((question) => askerOf(question.itemId) ?? "");
   const line = props.line.filter((agent) => !(agent.needsYou && asking.includes(agent.agentId)));
-  const shape = lineShapeOf(line, background !== null);
-  // While no agent is on the line, the pause shows before the work left in the background.
-  const lineShown = shape !== null && (line.length > 0 || paused === null);
   return (
     <div className={styles.working} data-working-line="" inert={!props.live}>
-      <Presence contentKey={paused === null ? "working" : "paused"}>
-        {lineShown && shape !== null ? (
-          <WorkingAgents shape={shape} agents={line} background={background} />
-        ) : paused === null ? null : (
-          <p className={styles.paused} role="status">
-            <FormattedMessage {...pausedMessage(paused)} values={{ decider: paused.decider }} />
-          </p>
-        )}
-      </Presence>
+      <StatusLine
+        agents={line}
+        background={props.background}
+        pause={props.paused === null ? null : linePause(intl, props.paused)}
+      />
     </div>
   );
 }
