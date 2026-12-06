@@ -18,15 +18,18 @@ Values here supersede the mockup values where they differ. The glass follows the
 - **In-app overlays.** Short-lived overlays, such as the command palette and menus, may use the same CSS `backdrop-filter` over app content.
 - **Fallbacks.** When the OS asks for reduced transparency or increased contrast, or when the device is in a low-power mode, every glass surface switches to its opaque token.
 
-| Token                | Dark                  | Light                 |
-| -------------------- | --------------------- | --------------------- |
-| `glass.tint.color`   | `#14161D`             | `#FAFBFD`             |
-| `glass.tint.opacity` | `0.75`                | `0.60`                |
-| `glass.overlay.blur` | `28px`, saturate 150% | `30px`, saturate 160% |
-| `glass.veil.dialog`  | `0.35`                | `0.35`                |
-| `glass.veil.image`   | `0.55`                | `0.55`                |
+| Token                 | Dark                  | Light                 |
+| --------------------- | --------------------- | --------------------- |
+| `glass.tint.color`    | `#14161D`             | `#FAFBFD`             |
+| `glass.tint.opacity`  | `0.75`                | `0.60`                |
+| `glass.overlay.blur`  | `12px`, saturate 150% | `12px`, saturate 160% |
+| `glass.backdrop.blur` | `28px`, saturate 150% | `30px`, saturate 160% |
+| `glass.veil.dialog`   | `0.35`                | `0.35`                |
+| `glass.veil.image`    | `0.55`                | `0.55`                |
 
 The veils set how strongly `glass.tint.color` covers the blurred window behind a dialog and behind the image viewer.
+
+The two blurs do different work. `glass.backdrop.blur` makes the window behind a dialog or the image viewer recede, so it is large. `glass.overlay.blur` sits under a floating glass surface, such as a menu, "Jump to latest", or the reply card, and stays small enough that the lines behind the surface keep their shape. Under a 30 px blur, a line of text, about 24 px tall, averaged into one flat fill, so a menu's body read as an opaque sheet; only its rim, where WebKit's blur has less behind it to average, showed what was behind (owner, 2026-12-06; pli_c16d5b46).
 
 ## Reduced transparency
 
@@ -37,6 +40,7 @@ When the platform asks for reduced transparency, these tokens change in both mod
 | `glass.tint.color`           | `color.surface.opaque` |
 | `glass.tint.opacity`         | `1`                    |
 | `glass.overlay.blur`         | `0px`                  |
+| `glass.backdrop.blur`        | `0px`                  |
 | `glass.overlay.saturate`     | `1`                    |
 | `color.surface.floating`     | `color.surface.opaque` |
 | `color.surface.floatingCard` | `color.surface.opaque` |

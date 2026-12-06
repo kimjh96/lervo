@@ -4,7 +4,8 @@
   --glass-tint-opacity: 0.6;
   --glass-veil-dialog: 0.35;
   --glass-veil-image: 0.55;
-  --glass-overlay-blur: 30px;
+  --glass-backdrop-blur: 30px;
+  --glass-overlay-blur: 12px;
   --glass-overlay-saturate: 1.6;
   --color-surface-opaque: #F4F5F8;
   --color-surface-sidebar: rgba(255,255,255,0.35);
@@ -184,7 +185,8 @@
   :root:not([data-theme="light"]) {
     --glass-tint-color: #14161D;
     --glass-tint-opacity: 0.75;
-    --glass-overlay-blur: 28px;
+    --glass-backdrop-blur: 28px;
+    --glass-overlay-blur: 12px;
     --glass-overlay-saturate: 1.5;
     --color-surface-opaque: #1A1C23;
     --color-surface-sidebar: rgba(255,255,255,0.03);
@@ -233,7 +235,8 @@
 :root[data-theme="dark"] {
   --glass-tint-color: #14161D;
   --glass-tint-opacity: 0.75;
-  --glass-overlay-blur: 28px;
+  --glass-backdrop-blur: 28px;
+  --glass-overlay-blur: 12px;
   --glass-overlay-saturate: 1.5;
   --color-surface-opaque: #1A1C23;
   --color-surface-sidebar: rgba(255,255,255,0.03);
@@ -328,6 +331,7 @@
   :root:not([data-theme="light"]) {
     --glass-tint-color: var(--color-surface-opaque);
     --glass-tint-opacity: 1;
+    --glass-backdrop-blur: 0px;
     --glass-overlay-blur: 0px;
     --glass-overlay-saturate: 1;
     --color-surface-floating: var(--color-surface-opaque);

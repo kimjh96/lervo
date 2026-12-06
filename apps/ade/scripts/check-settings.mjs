@@ -5,8 +5,10 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-/** The one glass a floating surface or a modal's backdrop draws. */
+/** The one glass a floating surface draws. */
 const GLASS = "blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate))";
+/** The blur of the window behind a dialog or the image viewer, a layer with no fill of its own. */
+const BACKDROP = "blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-saturate))";
 /** A glass tint is mixed only by the window tint's or a veil's strength. */
 const TINT_STRENGTH = /calc\(var\(--glass-(?:tint-opacity|veil-[a-z]+)\)\s*\*\s*100%\)/u;
 /** The properties a control's color change moves, which reduced motion keeps. */
@@ -64,8 +66,10 @@ const FLOATING_FILLS = new Set([
 
 /**
  * Reduced transparency (ADE craft rules, 4): a stylesheet never handles the setting itself, every
- * backdrop blur is the overlay glass, a blurred surface's fill is the floating surface, and a glass
- * tint is mixed only by a token's strength, so the tokens' fallback reaches every glass layer.
+ * backdrop blur is the overlay glass or a modal's backdrop, a blurred surface's fill is the floating
+ * surface, and a glass tint is mixed only by a token's strength, so the tokens' fallback reaches
+ * every glass layer. A surface never takes the backdrop's blur, whose radius averages what lies
+ * behind into one flat fill, so the surface would read opaque (ADE craft rules, 1).
  */
 export function transparencyViolations(css, file) {
   const violations = [];
@@ -76,14 +80,16 @@ export function transparencyViolations(css, file) {
     );
   for (const { selectors, body } of rules(keyframesRemoved(source))) {
     const blurs = declarations(body, "backdrop-filter");
+    const fills = [...declarations(body, "background"), ...declarations(body, "background-color")];
     for (const value of blurs)
-      if (value !== "none" && value !== GLASS)
+      if (value !== "none" && value !== GLASS && value !== BACKDROP)
         violations.push(`${file}: ${selectors.join(", ")} blurs with something other than glass`);
+    if (blurs.includes(BACKDROP) && fills.length > 0)
+      violations.push(
+        `${file}: ${selectors.join(", ")} puts the backdrop's blur under a surface; a surface takes the overlay glass`,
+      );
     if (blurs.some((value) => value !== "none"))
-      for (const fill of [
-        ...declarations(body, "background"),
-        ...declarations(body, "background-color"),
-      ])
+      for (const fill of fills)
         // Only the floating surfaces themselves, the glass and the floating card, turn opaque; a
         // mix of them, or any other fill, stays translucent under reduced transparency. A veil
         // mixes the tint by a glass token.

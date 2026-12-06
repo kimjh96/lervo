@@ -19,7 +19,7 @@
 .blur {
   position: absolute;
   inset: 0;
-  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+  backdrop-filter: blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-saturate));
   animation: sheet-blur-in var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
