@@ -34,7 +34,14 @@ export function ReplyButton(props: {
             }
             icon={
               // The icon arrives with its button, so the circle never shows empty while it fades.
-              <Presence as="span" contentKey={stops ? "stop" : "send"} enterOnMount={false}>
+              // Typing or deleting the last letter swaps it at once, with no dwell.
+              <Presence
+                as="span"
+                className={styles.icon}
+                contentKey={stops ? "stop" : "send"}
+                enterOnMount={false}
+                dwell={false}
+              >
                 {stops ? <StopIcon size="lg" /> : <ArrowUpIcon size="lg" />}
               </Presence>
             }

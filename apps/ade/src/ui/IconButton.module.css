@@ -6,6 +6,9 @@
   justify-content: center;
   width: var(--size-control-lg);
   height: var(--size-control-lg);
+  /* WebKit pads a button 2 px above and 3 px below, which set its icon half a pixel above the
+     middle (pli_0c90936b). */
+  padding: 0;
   border: 0;
   border-radius: var(--radius-md);
   color: var(--color-on-accent);

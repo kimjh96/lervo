@@ -55,14 +55,27 @@ function dwells(frames, scene) {
 }
 
 /**
- * Rule 3: one place never shows two values at once, and a fade that a change cuts off continues
- * from the opacity it had reached instead of jumping.
+ * Rule 3: one place never shows two values at once, a fade that a change cuts off continues from
+ * the opacity it had reached instead of jumping, and content a change replaces starts leaving at
+ * once.
  */
 function leavesFirst(frames, scene) {
   // The frame where the fainter of the two strongest values shows most.
   const second = (frame) => Object.values(frame.values).sort((a, b) => b - a)[1] ?? 0;
   const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
   if (second(crossing) > SHOWS) return `at ${crossing.t} ms the place shows ${shown(crossing)}`;
+  // A change the person makes starts the old content's leaving in the next frame.
+  const answer = scene.answers;
+  if (answer !== undefined) {
+    const late = frames.find(
+      (frame) =>
+        frame.t >= answer.at + 2 * 16 &&
+        frame.t <= answer.at + 4 * 16 &&
+        (frame.values[answer.value] ?? 0) >= WHOLE,
+    );
+    if (late !== undefined)
+      return `"${answer.value}" still shows whole at ${late.t} ms, after the change at ${answer.at} ms`;
+  }
   const cut = scene.interrupted;
   if (cut === undefined) return null;
   const before = frames.filter((frame) => frame.t < cut.at).at(-1);
@@ -88,11 +101,28 @@ const measure = (frame, probe) => {
  * starts from where it stood and ends where its element leaves. The whole change is from the first
  * frame to the last, or, for a space that closes and opens again to where it started, the range
  * it covers. A scene's mount is not a move. What a scene names `held` sits beside a place whose
- * space is held, and never moves at all.
+ * space is held, and never moves at all, and an icon it names `centered` stays in its control's
+ * middle.
  */
 function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
   const frames = scene.mount === undefined ? all : all.filter((frame) => frame.t > scene.mount);
+  // An icon a scene names `centered` keeps its middle on its control's in every frame, through
+  // each swap, to within a quarter of a pixel.
+  for (const [inner, outer] of scene.centered ?? []) {
+    const off = (frame) => {
+      const [a, b] = [frame.boxes[inner], frame.boxes[outer]];
+      if (a === undefined || b === undefined) return null;
+      return [a[0] + a[2] / 2 - b[0] - b[2] / 2, a[1] + a[3] / 2 - b[1] - b[3] / 2];
+    };
+    if (!frames.some((frame) => off(frame) !== null))
+      return `no frame holds ${inner} inside ${outer}, so nothing was measured`;
+    for (const frame of frames) {
+      const [x, y] = off(frame) ?? [0, 0];
+      if (Math.abs(x) > 0.25 || Math.abs(y) > 0.25)
+        return `${inner} sits ${fixed(x)}, ${fixed(y)} px from the middle of ${outer} at ${frame.t} ms`;
+    }
+  }
   // A place whose space is held, such as the reply card's button place, never moves what is beside
   // it: those probes keep their first frame's value while the place's content comes and goes.
   for (const probe of scene.held ?? []) {

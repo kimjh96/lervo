@@ -16,6 +16,19 @@ export const SCENES = [
     rules: [3],
   },
   {
+    // Audit 25: content that arrived after old content left kept its arrival's delay, so when the
+    // person changed it back, it stayed whole that long before it left.
+    name: "swap-back",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { values: ["Stop", "Send"] },
+    answers: { value: "Send", at: 400 },
+    rules: [3],
+  },
+  {
     // Audit 1: an arrival cut off by its leaving flashes whole.
     name: "interrupt",
     events: [
@@ -197,6 +210,22 @@ export const SCENES = [
     reading: { elements: { field: "textarea" } },
     probes: ["field.x", "field.w"],
     held: ["field.x", "field.w"],
+    rules: [4],
+  },
+  {
+    // Audit 25: during a turn, a letter turns the reply card's stop into send and deleting it turns
+    // it back. The icon sat half a pixel above the circle's middle on WebKit's button padding, and
+    // the change back to stop waited for the arrow's dwell (pli_0c90936b). The probes are the
+    // button and the first icon in it, the leaving one while two show; both versions draw them.
+    name: "reply-stop-swap",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { elements: { button: "button", icon: "button svg" } },
+    probes: ["button.x", "button.y"],
+    centered: [["icon", "button"]],
     rules: [4],
   },
   {

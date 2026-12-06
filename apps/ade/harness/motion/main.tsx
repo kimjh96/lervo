@@ -60,6 +60,14 @@ const said = (...texts: readonly (string | null)[]) =>
     <Presence contentKey={text ?? "none"}>{text === null ? null : <span>{text}</span>}</Presence>
   ));
 
+/** The same, for a change the person makes, which waits for no dwell. */
+const answered = (...texts: readonly string[]) =>
+  texts.map((text) => () => (
+    <Presence contentKey={text} dwell={false}>
+      <span>{text}</span>
+    </Presence>
+  ));
+
 const AGENTS: readonly (readonly [name: string, activity: string, group: string])[] = [
   ["Ada", "Thinking", "Thinking"],
   ["Ben", "Read is running", "Read"],
@@ -167,6 +175,7 @@ const SCENES: Record<string, Scene> = {
     states: said("Reading files", "Running tests", "Checking types", "Waiting for review"),
   },
   dwell: { states: said(null, "Restarted", "Connecting") },
+  "swap-back": { states: answered("Stop", "Send", "Stop") },
   activity: {
     width: 960,
     states: [
@@ -236,6 +245,25 @@ const SCENES: Record<string, Scene> = {
           onSubmit={() => {}}
         />
         <ReplyButton shown={text !== ""} stops={false} disabled={false} onStop={undefined} />
+      </InputCard>
+    )),
+  },
+  // During a turn the reply card's button stops; a letter turns it into send, and deleting the
+  // letter turns it back.
+  "reply-stop-swap": {
+    width: 480,
+    states: ["", "W", ""].map((text) => () => (
+      <InputCard surface="floating" layout="line" onSubmit={() => {}}>
+        <InputField
+          size="body"
+          rows={1}
+          label={ASK}
+          placeholder={ASK}
+          value={text}
+          onChange={() => {}}
+          onSubmit={() => {}}
+        />
+        <ReplyButton shown stops={text === ""} disabled={false} onStop={() => {}} />
       </InputCard>
     )),
   },

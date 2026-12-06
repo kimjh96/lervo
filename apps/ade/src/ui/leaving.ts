@@ -47,6 +47,9 @@ export function markLeaving(element: HTMLElement, value = ""): void {
     .filter(([, opacity]) => opacity < 1);
   for (const [target, opacity] of values) target.style.opacity = String(opacity);
   frozen.set(element, values);
+  // A delay that held its arrival back belongs to the arrival: kept, it held the leaving back as
+  // long, so the reply card's arrow stayed whole 120 ms after the last letter left (pli_0c90936b).
+  element.style.removeProperty("animation-delay");
   element.setAttribute("data-leaving", value);
 }
 
