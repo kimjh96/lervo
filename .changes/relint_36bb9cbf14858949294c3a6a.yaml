@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_36bb9cbf14858949294c3a6a"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Hosted Claude Code sessions compact at a 200k-token context budget instead of near the model's 1M window, and ADR-0726's restored working state carries the agent on, cutting the context each call reads by about 70%."

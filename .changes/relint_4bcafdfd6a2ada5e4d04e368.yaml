@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4bcafdfd6a2ada5e4d04e368"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop the health prefetch from reading the knowledge lifecycle cache a second time for a value the health projection never used."
