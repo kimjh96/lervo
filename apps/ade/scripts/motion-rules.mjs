@@ -57,13 +57,27 @@ function dwells(frames, scene) {
 /**
  * Rule 3: one place never shows two values at once, a fade that a change cuts off continues from
  * the opacity it had reached instead of jumping, and content a change replaces starts leaving at
- * once.
+ * once. A control's state never fades, and what a change shows at once is whole in its next frame.
  */
 function leavesFirst(frames, scene) {
   // The frame where the fainter of the two strongest values shows most.
   const second = (frame) => Object.values(frame.values).sort((a, b) => b - a)[1] ?? 0;
   const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
   if (second(crossing) > SHOWS) return `at ${crossing.t} ms the place shows ${shown(crossing)}`;
+  // A control's state, such as the reply card's send or stop icon, changes in one frame: what a
+  // scene names `steady` shows whole in every frame.
+  for (const value of scene.steady ?? []) {
+    const faint = frames.find((frame) => (frame.values[value] ?? 0) < WHOLE);
+    if (faint !== undefined)
+      return `${value} shows ${fixed(faint.values[value] ?? 0)} at ${faint.t} ms, where a control's state changes in one frame`;
+  }
+  // What a change shows at once, such as a cleared field's placeholder, is whole in the next frame.
+  const now = scene.atOnce;
+  if (now !== undefined) {
+    const next = frames.find((frame) => frame.t > now.at);
+    if (next === undefined || (next.values[now.value] ?? 0) < WHOLE)
+      return `"${now.value}" shows ${fixed(next?.values[now.value] ?? 0)} at ${next?.t} ms, the frame after the change at ${now.at} ms`;
+  }
   // A change the person makes starts the old content's leaving in the next frame.
   const answer = scene.answers;
   if (answer !== undefined) {

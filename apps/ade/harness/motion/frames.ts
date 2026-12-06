@@ -40,6 +40,11 @@ export interface Reading {
   readonly elements?: Readonly<Record<string, string>>;
   /** A selector for the item that leaves, read while it is there. */
   readonly leaving?: string;
+  /**
+   * Elements with no words to follow, such as an icon, read by how visible their most visible
+   * match is: a name for each selector, read into `values`.
+   */
+  readonly marks?: Readonly<Record<string, string>>;
 }
 
 /** An element's opacity as painted: its own times every ancestor's, and 0 when it is hidden. */
@@ -105,6 +110,9 @@ export function read(place: Element, reading: Reading): Frame {
       0,
       ...texts.filter((each) => each.text.includes(value)).map((each) => each.opacity),
     );
+  // An element with no words, such as an icon, reads as its most visible match.
+  for (const [name, selector] of Object.entries(reading.marks ?? {}))
+    values[name] = Math.max(0, ...[...place.querySelectorAll(selector)].map((each) => seen(each)));
   const names = reading.names ?? [];
   const isName = (text: string) => names.some((name) => text.includes(name));
   const separators: Frame["separators"][number][] = [];

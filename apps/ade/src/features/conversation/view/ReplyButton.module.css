@@ -14,9 +14,3 @@
       var(--size-control-md) / 2
   );
 }
-
-/* Each icon lays out as a box, not on a line of text: on a line, its layer took the line's height
-   and set the icon on the line's top, 1.67 px above the circle's middle (pli_0c90936b). */
-.icon > * {
-  display: flex;
-}

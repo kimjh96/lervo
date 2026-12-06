@@ -207,10 +207,12 @@ export const SCENES = [
       [400, 2],
     ],
     until: 800,
-    reading: { elements: { field: "textarea" } },
+    reading: { elements: { field: "textarea" }, values: ["What should Lervo do?"] },
     probes: ["field.x", "field.w"],
     held: ["field.x", "field.w"],
-    rules: [4],
+    // Audit 26: the cleared field's placeholder faded in again over `enter` (pli_8fb50d30).
+    atOnce: { value: "What should Lervo do?", at: 400 },
+    rules: [3, 4],
   },
   {
     // Audit 25: during a turn, a letter turns the reply card's stop into send and deleting it turns
@@ -223,10 +225,13 @@ export const SCENES = [
       [400, 2],
     ],
     until: 800,
-    reading: { elements: { button: "button", icon: "button svg" } },
+    reading: { elements: { button: "button", icon: "button svg" }, marks: { icon: "button svg" } },
     probes: ["button.x", "button.y"],
     centered: [["icon", "button"]],
-    rules: [4],
+    // The icon is the button's state, so it changes in one frame, as the owner confirmed in the
+    // composer button mockup (2026-12-06): a crossfade left the circle empty between the icons.
+    steady: ["icon"],
+    rules: [3, 4],
   },
   {
     // Audit 12: a tool line's status and count change in one frame. The probe is the box of what

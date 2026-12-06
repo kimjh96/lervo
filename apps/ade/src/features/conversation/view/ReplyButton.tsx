@@ -7,9 +7,9 @@ import styles from "./ReplyButton.module.css";
 
 /**
  * The reply card's one button: send, or stop while the agent's turn can be stopped. Once shown, it
- * stays while the card can act, and its icon changes in place. Its place is held while it is gone,
- * so the field keeps its width and its text never reflows as the first letter brings the button or
- * the last takes it away; the button only fades (pli_3573d6f3).
+ * stays while the card can act, and its icon is its state, so the icon changes in one frame. Its
+ * place is held while it is gone, so the field keeps its width and its text never reflows as the
+ * first letter brings the button or the last takes it away; the button only fades (pli_3573d6f3).
  */
 export function ReplyButton(props: {
   shown: boolean;
@@ -33,17 +33,11 @@ export function ReplyButton(props: {
                 : intl.formatMessage({ id: "conversation.reply.send" })
             }
             icon={
-              // The icon arrives with its button, so the circle never shows empty while it fades.
-              // Typing or deleting the last letter swaps it at once, with no dwell.
-              <Presence
-                as="span"
-                className={styles.icon}
-                contentKey={stops ? "stop" : "send"}
-                enterOnMount={false}
-                dwell={false}
-              >
-                {stops ? <StopIcon size="lg" /> : <ArrowUpIcon size="lg" />}
-              </Presence>
+              /* motion: A control's state */ stops ? (
+                <StopIcon size="lg" />
+              ) : (
+                <ArrowUpIcon size="lg" />
+              )
             }
             onClick={stops ? props.onStop : undefined}
           />
