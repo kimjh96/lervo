@@ -243,6 +243,36 @@ describe("knowledge write decisions", () => {
     ).toMatchObject({ outcome: "publish", version: 3 });
   });
 
+  it("rejects an agent memory write whose base moved, and publishes one on the current text", () => {
+    const events: KnowledgeStoreEvent[] = [];
+    const ledger = publish(
+      events,
+      request("req_a", 0, [["memory_1", "agent_memory", hash("a")]], { origin: "lervo" }),
+      request("req_b", 1, [["memory_1", "agent_memory", hash("b")]], { origin: "lervo" }),
+    );
+    expect(
+      decideKnowledgeWrite(
+        ledger,
+        request("req_c", 1, [["memory_1", "agent_memory", hash("c")]], { origin: "lervo" }),
+        "local",
+      ),
+    ).toEqual({ outcome: "rejected", failureCode: "base_superseded", itemIds: ["memory_1"] });
+    expect(
+      decideKnowledgeWrite(
+        ledger,
+        request("req_d", 0, [["memory_2", "agent_memory", hash("d")]], { origin: "lervo" }),
+        "local",
+      ),
+    ).toMatchObject({ outcome: "publish", version: 3 });
+    expect(
+      decideKnowledgeWrite(
+        ledger,
+        request("req_e", 2, [["memory_1", "agent_memory", hash("c")]], { origin: "lervo" }),
+        "local",
+      ),
+    ).toMatchObject({ outcome: "publish", version: 3 });
+  });
+
   it("reports an unchanged write without publishing", () => {
     const events: KnowledgeStoreEvent[] = [];
     const ledger = publish(events, request("req_a", 0, [["rule_a", "owner_rule", hash("a")]]));

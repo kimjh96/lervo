@@ -51,6 +51,9 @@ if [ -z "${tagged}" ]; then
       plan_id="$(jq -r '.planId' <<<"${plan}")"
       pnpm release:tag --apply --approval "${plan_id}" --json
       git push origin "${tag}"
+      # The main check that ran before the tag held its metadata `exact` and failed; the workflow
+      # reruns it in full now that the tag exists (ADR-0725, decision 2).
+      echo 'tagged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
       ;;
     current) ;;
     *)

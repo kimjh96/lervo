@@ -1,12 +1,17 @@
 // What an agent learned, kept with the work command that ends or changes its work (ADR-0726
 // decision 1): `--learned <text>` on `lervo work done`, `return`, and `ask`. Lervo, not
 // the agent, chooses the subject, so lessons join instead of scattering; filler is refused; and a
-// new version starts from the text the session was shown. Nothing here calls an AI, and a lesson
-// that is refused never undoes the work change it came with.
+// new version starts from the text the session saw, or keeps the text it did not see beside its own
+// (decision 5). Nothing here calls an AI, and a lesson that is refused never undoes the work change
+// it came with.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import type { AgentMemoryEntry, AgentMemoryKind } from "@lervo/repository-knowledge";
+import {
+  agentMemoryKeptBeside,
+  type AgentMemoryEntry,
+  type AgentMemoryKind,
+} from "@lervo/repository-knowledge";
 import {
   agentMemoryEvidenceOf,
   createAgentMemoryEvidenceCheck,
@@ -15,6 +20,8 @@ import {
   resolveAgentMemoryRefs,
   type StoredAgentMemory,
 } from "@lervo/repository-knowledge-runtime";
+
+import { unmergedLines, writeBase, type SeenMemory } from "./agent-memory-seen.js";
 
 const run = promisify(execFile);
 
@@ -144,23 +151,33 @@ export interface LearnedRequest {
   readonly record: { readonly itemId: string; readonly title: string; readonly doneWhen: string };
   readonly agent: { readonly agentId: string; readonly workspaceId: string };
   readonly sessionDigest: string;
-  /** What the session was delivered: memory item ID to the content hash it saw. */
-  readonly delivered: Readonly<Record<string, string>>;
+  /** What the session saw of its memory: the base of the lesson's version. */
+  readonly seen: SeenMemory;
   readonly repositoryRoot: string;
   readonly storage: Parameters<typeof recordAgentMemory>[0];
   readonly readPlanLedger: Parameters<typeof createAgentMemoryEvidenceCheck>[0]["readPlanLedger"];
   readonly now: Date;
 }
 
-/** Keeps the lesson, and says what happened in one line; a refusal never fails the command. */
-export async function keepLearned(request: LearnedRequest): Promise<string> {
-  if (request.text.trim().toLowerCase() === LEARNED_NONE) return "";
+/** What keeping a lesson said, and the version the session was shown in saying it. */
+export interface LearnedOutcome {
+  readonly line: string;
+  readonly shown: { readonly itemId: string; readonly contentHash: string } | null;
+}
+
+const said = (line: string): LearnedOutcome => ({ line, shown: null });
+
+/** Keeps the lesson, and says what happened; a refusal never fails the command. */
+export async function keepLearned(request: LearnedRequest): Promise<LearnedOutcome> {
+  if (request.text.trim().toLowerCase() === LEARNED_NONE) return said("");
   const filler = learnedFillerReason(request.text, request.record);
-  if (filler !== null) return `What you learned was not kept: ${filler}.`;
+  if (filler !== null) return said(`What you learned was not kept: ${filler}.`);
   const kind = (request.kind ??
     (request.commit === null ? "decision" : "result")) as AgentMemoryKind;
   if (!(LEARNED_KINDS as readonly string[]).includes(kind))
-    return `What you learned was not kept: --learned-kind is one of ${LEARNED_KINDS.join(", ")}.`;
+    return said(
+      `What you learned was not kept: --learned-kind is one of ${LEARNED_KINDS.join(", ")}.`,
+    );
   const paths =
     request.paths.length > 0 || request.commit === null
       ? [...request.paths]
@@ -176,17 +193,54 @@ export async function keepLearned(request: LearnedRequest): Promise<string> {
     ...(request.subject === undefined ? {} : { subject: request.subject }),
     ...(request.newSubject === undefined ? {} : { newSubject: request.newSubject }),
   });
-  if ("refusal" in chosen) return `What you learned was not kept: ${chosen.refusal}`;
+  if ("refusal" in chosen) return said(`What you learned was not kept: ${chosen.refusal}`);
   // The store keeps one item per agent and subject, whatever its state: a dormant entry or a
-  // commitment on the subject is that item too (Orin, #1240). A new version replaces its text, so
-  // it must start from the text this session saw.
+  // commitment on the subject is that item too (Orin, #1240). A text the session did not see is
+  // kept beside the lesson; one that is not delivered, and so cannot be, is never replaced unseen.
   const existing = existingLesson(own, chosen.subject);
-  if (existing !== null && request.delivered[existing.itemId] !== existing.contentHash)
-    return [
-      `What you learned goes to your lesson "${chosen.subject}"${(existing.entry.dormant ?? null) === null ? "" : " (dormant)"}, which this session has not seen; it was not changed. Its text now:`,
-      existing.entry.text,
-      `Write its whole new text with \`lervo agent memory record --kind ${kind} --subject "${chosen.subject}" --stdin\`.`,
-    ].join("\n");
+  const base =
+    existing === null ? null : writeBase(request.seen, existing.itemId, existing.contentHash);
+  if (existing !== null && base !== existing.contentHash && !agentMemoryKeptBeside(existing.entry))
+    return said(unseenLine(chosen.subject, existing, kind));
+  const recorded = await recordAgentMemory(request.storage, {
+    entry: await learnedEntry(request, chosen.subject, kind, paths),
+    checkEvidence: createAgentMemoryEvidenceCheck({
+      repositoryRoot: request.repositoryRoot,
+      readPlanLedger: request.readPlanLedger,
+    }),
+    expectedContentHash: base,
+    ifBaseMoved: "keep_both",
+  });
+  const text = request.text.trim();
+  const line =
+    recorded.unmerged.length > 0
+      ? `Kept what you learned in your lesson "${chosen.subject}" (${recorded.itemId}).`
+      : existing === null
+        ? `Kept what you learned as your lesson "${chosen.subject}" (${recorded.itemId}).`
+        : `Kept what you learned as the whole new text of your lesson "${chosen.subject}" (${recorded.itemId}); its earlier text stays in its history.`;
+  return {
+    line: [
+      line,
+      ...unmergedLines({ subject: chosen.subject, kind, text, unmerged: recorded.unmerged }),
+    ].join("\n"),
+    shown: { itemId: recorded.itemId, contentHash: recorded.contentHash },
+  };
+}
+
+function unseenLine(subject: string, existing: StoredAgentMemory, kind: AgentMemoryKind): string {
+  return [
+    `What you learned goes to your lesson "${subject}"${(existing.entry.dormant ?? null) === null ? "" : " (dormant)"}, which this session has not seen; it was not changed. Its text now:`,
+    existing.entry.text,
+    `Write its whole new text with \`lervo agent memory record --kind ${kind} --subject "${subject}" --stdin\`.`,
+  ].join("\n");
+}
+
+async function learnedEntry(
+  request: LearnedRequest,
+  subject: string,
+  kind: AgentMemoryKind,
+  paths: readonly string[],
+): Promise<AgentMemoryEntry> {
   const evidence =
     request.commit === null
       ? []
@@ -195,11 +249,11 @@ export async function keepLearned(request: LearnedRequest): Promise<string> {
             { kind: "commit", sha: request.commit },
           ])
         ).map(agentMemoryEvidenceOf);
-  const entry: AgentMemoryEntry = {
+  return {
     schemaVersion: 1,
     agentId: request.agent.agentId,
     workspaceId: request.agent.workspaceId,
-    subject: chosen.subject,
+    subject,
     kind,
     text: request.text.trim(),
     scope: { paths: [...new Set(paths)], actions: [] },
@@ -215,16 +269,4 @@ export async function keepLearned(request: LearnedRequest): Promise<string> {
     level: "agent",
     recordedAt: request.now.toISOString(),
   };
-  const recorded = await recordAgentMemory(request.storage, {
-    entry,
-    checkEvidence: createAgentMemoryEvidenceCheck({
-      repositoryRoot: request.repositoryRoot,
-      readPlanLedger: request.readPlanLedger,
-    }),
-    // A subject that did not exist must still not exist: another session may have just made it.
-    expectedContentHash: existing?.contentHash ?? null,
-  });
-  return existing === null
-    ? `Kept what you learned as your lesson "${chosen.subject}" (${recorded.itemId}).`
-    : `Kept what you learned as the whole new text of your lesson "${chosen.subject}" (${recorded.itemId}); its earlier text stays in its history.`;
 }
