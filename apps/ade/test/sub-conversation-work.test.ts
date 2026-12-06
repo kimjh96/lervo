@@ -1,19 +1,30 @@
 // A turn the core starts in a sub-conversation shows in the sidebar: on the sub-conversation's own
-// row, on a nested one's, and on a folded parent's row however many agents work under it (owner,
-// 2026-12-06: turns spent tokens with no mark anywhere).
+// row, on a nested one's, and on a folded parent's row (owner, 2026-12-02). Folding a room only
+// folds it: its row shows at most three marks and nothing after them (owner, 2026-12-06).
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { rowMarks, rowWorkingAgents } from "../src/features/agents/model/decisions";
-import { MarkStack } from "../src/features/agents/view/MarkStack";
+import { rowWorkingAgents } from "../src/features/agents/model/decisions";
+import { WorkingMarks } from "../src/features/agents/view/WorkingMarks";
 import { nestedRows } from "../src/features/workspaces/model/nesting";
 import type { Workspace } from "../src/features/workspaces/model/types";
 import { everyMessage } from "./every-message";
 
 type Statuses = Parameters<typeof rowWorkingAgents>[2];
+
+// Server rendering reads a store's initial state, so the row's stores answer with this state.
+const stores = vi.hoisted(() => ({ workspace: {} as object, agent: {} as object }));
+vi.mock("../src/features/workspaces", async (original) => ({
+  ...(await original<object>()),
+  useWorkspaceStore: (select: (state: object) => unknown) => select(stores.workspace),
+}));
+vi.mock("../src/features/agents/model/store", async (original) => ({
+  ...(await original<object>()),
+  useAgentStore: (select: (state: object) => unknown) => select(stores.agent),
+}));
 
 const agent = (name: string) =>
   ({ agentId: `agt_${name}`, displayName: name, mark: null }) as unknown as AgentSummary;
@@ -98,56 +109,24 @@ describe("work the core starts in sub-conversations (owner, 2026-12-06)", () => 
     ]);
   });
 
-  it("counts the agents past the third mark, so none of them goes unseen", () => {
-    const [[, working]] = shownWork(new Set(["wsp_room"])) as [[string, string[]]];
-    const marks = rowMarks(working, [], team);
-    // The three marks were all the group showed: Eren and Noel worked with no mark anywhere.
-    expect(marks.shown.map((shown) => shown.displayName)).toEqual(["Yuna", "Sena", "Haru"]);
-    expect(marks.more).toBe(2);
-    expect(marks.named.map((named) => named.displayName)).toEqual([
-      "Yuna",
-      "Sena",
-      "Haru",
-      "Eren",
-      "Noel",
-    ]);
-    expect(marks.turns).toBe(true);
-  });
-
-  it("counts background work after the working agents, and needs no count for three", () => {
-    const marks = rowMarks(["agt_Yuna"], ["agt_Haru", "agt_Orin"], team);
-    expect(marks).toMatchObject({ more: 0, turns: true });
-    expect(marks.shown.map((shown) => shown.displayName)).toEqual(["Yuna", "Haru", "Orin"]);
-    const left = rowMarks([], ["agt_Haru", "agt_Orin", "agt_Sena", "agt_Noel"], team);
-    expect(left).toMatchObject({ more: 1, turns: false });
-    // An agent the shown project does not name, such as one of Lervo's, is neither shown nor counted.
-    expect(rowMarks(["agt_lervo"], [], team)).toMatchObject({ shown: [], more: 0, named: [] });
-  });
-
-  it("draws the count as the group's last place, after the marks", () => {
+  it("draws a folded room with five agents working as three marks and nothing after them", () => {
+    stores.workspace = { statuses, backgrounds: {} };
+    stores.agent = { agents: team };
     const html = renderToStaticMarkup(
       createElement(
         IntlProvider,
         { locale: "en", messages: everyMessage },
-        createElement(MarkStack, { agents: team.slice(0, 3), more: 2 }),
+        createElement(WorkingMarks, { workspace: room, folded: [release, rules, judge] }),
       ),
     );
-    // Three marks, then the count as plain figures in a place of its own, not another mark, so
-    // the last mark stays whole (Mira, 2026-12-06).
-    const group = /class="_marks_([a-z0-9]+)"/u.exec(html)?.[1];
-    expect(group).toBeDefined();
-    expect(html.split(`<span class="_mark_${group}"`)).toHaveLength(4);
-    expect(html).toMatch(
-      new RegExp(`<span class="_count_${group}" aria-hidden="true">.*\\+2(</span>)+$`, "u"),
+    // The fold hands the row five working agents. The row draws the first three and no count;
+    // Eren and Noel show on their own rows once the room unfolds.
+    const letters = [...html.matchAll(/class="_letter_[a-z0-9]+"[^>]*>([^<]*)</gu)].map(
+      (letter) => letter[1],
     );
-    expect(
-      renderToStaticMarkup(
-        createElement(
-          IntlProvider,
-          { locale: "en", messages: everyMessage },
-          createElement(MarkStack, { agents: team.slice(0, 3) }),
-        ),
-      ),
-    ).not.toContain("+");
+    expect(html.replace(/<[^>]*>/gu, "")).not.toMatch(/[+0-9]/u);
+    expect(letters).toEqual(["Y", "S", "H"]);
+    expect(html).toContain('aria-label="Yuna, Sena, Haru are working"');
+    expect(everyMessage).not.toHaveProperty("agents.more");
   });
 });
