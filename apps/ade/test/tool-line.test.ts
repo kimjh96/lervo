@@ -164,6 +164,25 @@ describe("tool lines", () => {
     const unknown = render(call("lervo garden prune", { command: "garden" }));
     expect(unknown).toMatch(/<span[^>]*>garden<\/span>/u);
     expect(unknown).not.toContain("Ran ");
+    // A failed call names what was typed after lervo, its flag included; a bare lervo names nothing
+    // (Mira, pli_045b3140).
+    const failedFlag = (lervo: object) => render(call("lervo", lervo, "failed"));
+    expect(failedFlag({ command: "", flag: "version" })).toMatch(/>--version<\/span>/u);
+    expect(failedFlag({ command: "work assign", flag: "help" })).toMatch(
+      />work assign --help<\/span>/u,
+    );
+    const bare = failedFlag({ command: "" });
+    expect(bare).not.toMatch(/<span[^>]*>lervo<\/span>/u);
+    expect(bare).toMatch(/data-status="failed"[^>]*>failed</u);
+    expect(render(call("lervo doctor", { command: "doctor" }))).toContain("Ran a health check");
+  });
+
+  it("never says Lervo again after the name column says it", () => {
+    const sentences = Object.entries(everyMessage)
+      .filter(([id]) => id.startsWith("lervo.command.") || id.startsWith("conversation.lervo."))
+      .filter(([, message]) => JSON.stringify(message).match(/lervo/iu) !== null)
+      .map(([id]) => id);
+    expect(sentences).toEqual([]);
   });
 
   it("reads a line that also ran other commands as what Lervo did, and opens to all of it", () => {

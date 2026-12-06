@@ -1128,7 +1128,7 @@
     "description": "What Lervo did when the agent ran `lervo application attention`, as a quiet line in the conversation."
   },
   "lervo.command.application.serve": {
-    "defaultMessage": "Started the Lervo application",
+    "defaultMessage": "Started the app",
     "description": "What Lervo did when the agent ran `lervo application serve`, as a quiet line in the conversation."
   },
   "lervo.command.assignment.acknowledge": {
@@ -1200,7 +1200,7 @@
     "description": "What Lervo did when the agent ran `lervo deliberate status`, as a quiet line in the conversation."
   },
   "lervo.command.doctor": {
-    "defaultMessage": "Checked Lervo's health",
+    "defaultMessage": "Ran a health check",
     "description": "What Lervo did when the agent ran `lervo doctor`, as a quiet line in the conversation."
   },
   "lervo.command.environment.query": {
@@ -1244,11 +1244,11 @@
     "description": "What Lervo did when the agent ran `lervo host check-slots status`, as a quiet line in the conversation."
   },
   "lervo.command.host.upgrade": {
-    "defaultMessage": "Upgraded Lervo on this computer",
+    "defaultMessage": "Upgraded the install on this Mac",
     "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation."
   },
   "lervo.command.init": {
-    "defaultMessage": "Set up Lervo in the repository",
+    "defaultMessage": "Set up the repository",
     "description": "What Lervo did when the agent ran `lervo init`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.canonicalization.reopen": {
@@ -1596,19 +1596,19 @@
     "description": "What Lervo did when the agent ran `lervo state cas-retention`, as a quiet line in the conversation."
   },
   "lervo.command.state.prune": {
-    "defaultMessage": "Pruned Lervo's state",
+    "defaultMessage": "Pruned the state",
     "description": "What Lervo did when the agent ran `lervo state prune`, as a quiet line in the conversation."
   },
   "lervo.command.state.reset": {
-    "defaultMessage": "Reset Lervo's state",
+    "defaultMessage": "Reset the state",
     "description": "What Lervo did when the agent ran `lervo state reset`, as a quiet line in the conversation."
   },
   "lervo.command.state.restore": {
-    "defaultMessage": "Restored Lervo's state",
+    "defaultMessage": "Restored the state",
     "description": "What Lervo did when the agent ran `lervo state restore`, as a quiet line in the conversation."
   },
   "lervo.command.state.status": {
-    "defaultMessage": "Checked Lervo's state",
+    "defaultMessage": "Checked the state",
     "description": "What Lervo did when the agent ran `lervo state status`, as a quiet line in the conversation."
   },
   "lervo.command.terminal.budget": {
@@ -1640,7 +1640,7 @@
     "description": "What Lervo did when the agent ran `lervo trace`, as a quiet line in the conversation."
   },
   "lervo.command.upgrade": {
-    "defaultMessage": "Upgraded the repository's Lervo files",
+    "defaultMessage": "Upgraded the repository",
     "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation."
   },
   "lervo.command.work.ask": {

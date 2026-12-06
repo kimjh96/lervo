@@ -20,7 +20,7 @@ export function LervoSentence(props: { lervo: LervoCall; failed: boolean }) {
   const { lervo } = props;
   const command = <span className={styles.inlineCommand}>{lervo.command}</span>;
   let sentence;
-  if (props.failed) sentence = command;
+  if (props.failed) sentence = <FailedCall lervo={lervo} />;
   else if (lervo.flag === "version")
     sentence = <FormattedMessage id="conversation.lervo.version" />;
   else if (lervo.flag === "help" && lervo.command === "")
@@ -39,4 +39,20 @@ export function LervoSentence(props: { lervo: LervoCall; failed: boolean }) {
     );
   else sentence = command;
   return <span className={styles.said}>{sentence}</span>;
+}
+
+/** The flag a call ran with, as the agent typed it. */
+const FLAGS = { help: "--help", version: "--version" } as const;
+
+/**
+ * A failed call names what was typed after `lervo` in the mono face, its subcommand and its flag,
+ * such as `work assign --help` or `--version`, since a past-tense sentence would say that what
+ * failed happened. A bare `lervo` that failed names nothing, as a tool line with no subject does;
+ * its "failed" is at the line's end (Mira, pli_045b3140).
+ */
+function FailedCall({ lervo }: { lervo: LervoCall }) {
+  const typed = [lervo.command, lervo.flag === undefined ? "" : FLAGS[lervo.flag]]
+    .filter((part) => part !== "")
+    .join(" ");
+  return typed === "" ? null : <span className={styles.inlineCommand}>{typed}</span>;
 }
