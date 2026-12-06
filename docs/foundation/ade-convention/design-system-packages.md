@@ -18,7 +18,7 @@ This part of the [Lervo ADE convention](../ade-convention.md) records how the de
 
 ## Folders
 
-- **One folder per component.** A component lives in a PascalCase folder of its own name, such as `packages/ui/src/Button/`, with `Button.tsx`, `Button.module.css` when it has styles, and `index.ts`. The folder holds one component: every other `.tsx` file in it is a test.
+- **One folder per component.** A component lives in a PascalCase folder of its own name, such as `packages/ui/src/Button/`, with `Button.tsx`, `Button.module.css` when it has styles, and `index.ts`. The folder holds one component: every other `.tsx` file in it is a test. The folder is flat, with no subfolder.
 - **Helpers by concern.** A helper that more than one module uses lives in a kebab-case folder named for its concern, such as `motion/`, `placement/`, `focus/`, or `scroll/`, with an `index.ts`.
 - **The icon set** lives in `icons/`, the one concern folder that holds a `.tsx` file: `icons/icons.tsx` draws every icon, and a new icon joins that file. Any other `.tsx` file outside a component's own folder is a component in the wrong place.
 - **A helper one component uses alone** sits beside that component's `.tsx` and is not exported by its `index.ts`. `Presence/` holds `layer-motion.ts`, `place-space.ts`, and `presence-layers.ts` this way.
@@ -34,13 +34,13 @@ This part of the [Lervo ADE convention](../ade-convention.md) records how the de
 
 ## Imports
 
-- **From outside a package**, import it by its root, `import { Button } from "@lervo/ui"`, or a stylesheet its `exports` map lists, `import "@lervo/ui/base.css"`. Any other path into a package, such as `@lervo/ui/src/Button/Button` or a relative path into `packages/`, is a deep import, and ESLint rejects it from any workspace.
+- **From outside a package**, import it by its root, `import { Button } from "@lervo/ui"`, or a stylesheet its `exports` map lists, `import "@lervo/ui/base.css"`. Any other path into a package, such as `@lervo/ui/src/Button/Button` or a relative path into `packages/`, is a deep import, and ESLint rejects it from any workspace, in an import or in a Vitest mock such as `vi.mock`.
 - **Inside a package**, a module imports another folder through its `index.ts` (`../Mark`, never `../Mark/Mark`) and its own folder's files directly. A CSS module is imported only by a file in its own folder.
 - **Stylesheets.** A stylesheet outside a package reaches it only through an exported stylesheet, by the package name, such as `@import "@lervo/design-tokens/tokens.css"`. No `composes … from` names a file in another folder, inside a package or across packages: a component's classes are not its public surface, so a component that needs another's look renders it or passes a prop.
 - **HTML.** `index.html` links only the ADE's own stylesheets and never a path into a package. `apps/ade/src/app/global.css` imports `@lervo/ui/base.css` first, so the tokens and the default text apply before the first paint, as the launch view needs; `src/main.tsx` imports `@lervo/ui/motion.css`. ADR-0742 named `main.tsx` for `base.css` too, but a stylesheet a script imports applies only after the script runs.
 - **Layers.** In `eslint.config.js`, the packages hold the place in `adeLayerRules` that `ui/` and `design/` held: features, `app/`, and the catalog may import them; models, ports, and platform adapters do not import `@lervo/ui`; and the packages import no ADE module and no Lervo package other than `@lervo/design-tokens`, which imports none.
 
-ESLint enforces the TypeScript side of these rules through `scripts/quality/lib/eslint-design-system-rule.mjs`: `no-deep-import` in every workspace and `package-shape` in both packages' `src/`. `apps/ade/scripts/check-design-paths.mjs` enforces the stylesheet and HTML side over `apps/ade/` and both packages, and its test runs with every ADE check. `scripts/quality/check-package-boundaries.mjs` keeps the packages' own dependencies to these. Each package's `typecheck` script runs with the ADE's build, since the root type check leaves them to their own `tsconfig.json`.
+ESLint enforces the TypeScript side of these rules through `scripts/quality/lib/eslint-design-system-rule.mjs`: `no-deep-import` in every workspace and `package-shape` in both packages' `src/`. `apps/ade/scripts/check-design-paths.mjs` enforces the stylesheet and HTML side over `apps/ade/` and both packages, reading a path with or without quotes, and its test runs with every ADE check. `scripts/quality/check-package-boundaries.mjs` keeps the packages' own dependencies to these. Each package's `typecheck` script runs with the ADE's build, since the root type check leaves them to their own `tsconfig.json`.
 
 ## Ownership
 

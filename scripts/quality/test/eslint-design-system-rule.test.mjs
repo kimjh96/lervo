@@ -13,8 +13,8 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
 
-// A repository with both packages' manifests, so the rules read their exports maps, and a component
-// folder that holds a stylesheet of another name.
+// A repository with both packages' manifests, so the rules read their exports maps, a component
+// folder that holds a stylesheet of another name, and one that holds a subfolder.
 const root = mkdtempSync(join(tmpdir(), "design-system-rule-"));
 const manifest = (folder, exports) => {
   mkdirSync(join(root, "packages", folder), { recursive: true });
@@ -34,6 +34,8 @@ for (const [folder, files] of [
   ["Button", ["Button.module.css"]],
   ["Card", ["Card.module.css", "CardEdge.module.css"]],
   ["scroll", ["scroll-edges.module.css"]],
+  ["Sheet", ["Sheet.module.css"]],
+  ["Sheet/parts", ["Edge.module.css"]],
 ]) {
   mkdirSync(join(root, "packages/ui/src", folder), { recursive: true });
   for (const file of files) writeFileSync(join(root, "packages/ui/src", folder, file), "");
@@ -49,6 +51,8 @@ const ruleTester = new RuleTester({
 
 ruleTester.run("no-deep-import", noDeepImportRule(root), {
   valid: [
+    { code: 'vi.mock("@lervo/ui", () => ({}));', filename: at("apps/ade/test/a.test.ts") },
+    { code: 'mock("@lervo/ui/src/Button");', filename: at("apps/ade/test/a.test.ts") },
     { code: 'import { Button } from "@lervo/ui";', filename: at("apps/ade/src/app/App.tsx") },
     { code: 'import "@lervo/ui/motion.css";', filename: at("apps/ade/src/main.tsx") },
     {
@@ -65,6 +69,17 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
     { code: 'import { x } from "@lervo/uikit/a";', filename: at("apps/ade/src/a.ts") },
   ],
   invalid: [
+    // On 2026-12-06 a deep path in a Vitest mock passed with no finding.
+    {
+      code: 'vi.mock("@lervo/ui/src/Button/Button", () => ({}));',
+      filename: at("apps/ade/test/a.test.ts"),
+      errors: [{ messageId: "deepName" }],
+    },
+    {
+      code: 'await vi.importActual("../../../packages/ui/src/Button");',
+      filename: at("apps/ade/test/a.test.ts"),
+      errors: [{ messageId: "deepPath" }],
+    },
     {
       code: 'import { Button } from "@lervo/ui/src/Button/Button";',
       filename: at("apps/ade/src/features/a/view/A.tsx"),
@@ -154,6 +169,22 @@ ruleTester.run("package-shape", packageShapeRule(root), {
       code: "export const Edge = () => null;",
       filename: at("packages/ui/src/scroll/ScrollEdge.tsx"),
       errors: [{ messageId: "componentOutsideFolder" }],
+    },
+    // On 2026-12-06 a component in a component folder's subfolder passed with no finding.
+    {
+      code: "export const Other = () => null;",
+      filename: at("packages/ui/src/Button/parts/Other.tsx"),
+      errors: [{ messageId: "nestedFile", data: { file: "parts/Other.tsx", folder: "Button" } }],
+    },
+    {
+      code: "export const at = 1;",
+      filename: at("packages/ui/src/Button/parts/deep/at.ts"),
+      errors: [{ messageId: "nestedFile", data: { file: "parts/deep/at.ts", folder: "Button" } }],
+    },
+    {
+      code: 'export { Sheet } from "./Sheet";',
+      filename: at("packages/ui/src/Sheet/index.ts"),
+      errors: [{ messageId: "nestedFile", data: { file: "parts/", folder: "Sheet" } }],
     },
     {
       code: 'export { Card } from "./Card";',

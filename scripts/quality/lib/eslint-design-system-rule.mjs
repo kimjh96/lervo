@@ -33,7 +33,13 @@ const sourcesOf = (node) => {
   return source?.type === "Literal" && typeof source.value === "string" ? source : null;
 };
 
-/** Calls `check` with every module path the file imports or re-exports, and the node naming it. */
+/** The Vitest calls that load or replace a module by its path, as the test alias check reads them. */
+const MOCKS = new Set(["mock", "doMock", "unmock", "doUnmock", "importActual", "importMock"]);
+
+/**
+ * Calls `check` with every module path the file imports, re-exports, or mocks through Vitest, and
+ * the node naming it.
+ */
 function visitImports(check) {
   const visit = (node) => {
     const source = sourcesOf(node);
@@ -44,6 +50,20 @@ function visitImports(check) {
     ExportNamedDeclaration: visit,
     ExportAllDeclaration: visit,
     ImportExpression: visit,
+    CallExpression(node) {
+      const { callee } = node;
+      const [path] = node.arguments;
+      if (
+        callee.type === "MemberExpression" &&
+        callee.object.type === "Identifier" &&
+        ["vi", "vitest"].includes(callee.object.name) &&
+        callee.property.type === "Identifier" &&
+        MOCKS.has(callee.property.name) &&
+        path?.type === "Literal" &&
+        typeof path.value === "string"
+      )
+        check(path.value, path);
+    },
   };
 }
 
@@ -109,9 +129,10 @@ function placeOf(root, filename) {
 }
 
 /**
- * The shape inside a package's `src/`: only the barrel sits directly in it; a component folder
- * holds one component and its own stylesheet, and a concern folder none but the icon set; a module reaches another folder through its
- * `index.ts`, and a CSS module only from its own folder.
+ * The shape inside a package's `src/`: only the barrel sits directly in it; a component folder is
+ * flat and holds one component and its own stylesheet, and a concern folder no component but the
+ * icon set; a module reaches another folder through its `index.ts`, and a CSS module only from its
+ * own folder.
  */
 export function packageShapeRule(root = REPOSITORY_ROOT) {
   return {
@@ -123,6 +144,8 @@ export function packageShapeRule(root = REPOSITORY_ROOT) {
           "{{file}} sits directly in src/; only the barrel does. Move it into a folder named for its component or concern (ADR-0742).",
         foreignComponent:
           "{{file}} is not named for its folder, {{folder}}/; a component folder holds one component (ADR-0742).",
+        nestedFile:
+          "{{file}} sits in a subfolder of {{folder}}/; a component folder is flat, with its helpers beside the component (ADR-0742).",
         componentOutsideFolder:
           "{{file}} renders outside a component folder; move it into a PascalCase folder of its name, or add an icon to icons/icons.tsx (ADR-0742).",
         foreignStylesheet:
@@ -153,17 +176,29 @@ export function packageShapeRule(root = REPOSITORY_ROOT) {
             parts.join(sep) !== ICON_SET
           )
             context.report({ node, messageId: "componentOutsideFolder", data: { file } });
-          if (!component || parts.length !== 2) return;
+          if (!component) return;
+          if (parts.length > 2) {
+            const nested = parts.slice(1).join("/");
+            context.report({ node, messageId: "nestedFile", data: { file: nested, folder } });
+            return;
+          }
           if (extname(file) === ".tsx" && !TEST.test(file) && file !== `${folder}.tsx`)
             context.report({ node, messageId: "foreignComponent", data: { file, folder } });
-          // The folder's index.ts answers for the stylesheets beside it, which ESLint never reads.
+          // The folder's index.ts answers for what ESLint never reads beside it: its stylesheets, and
+          // a subfolder holding only stylesheets.
           if (file !== "index.ts") return;
-          for (const sibling of readdirSync(here))
-            if (sibling.endsWith(CSS_MODULE) && sibling !== `${folder}${CSS_MODULE}`)
+          for (const sibling of readdirSync(here, { withFileTypes: true }))
+            if (sibling.isDirectory())
+              context.report({
+                node,
+                messageId: "nestedFile",
+                data: { file: `${sibling.name}/`, folder },
+              });
+            else if (sibling.name.endsWith(CSS_MODULE) && sibling.name !== `${folder}${CSS_MODULE}`)
               context.report({
                 node,
                 messageId: "foreignStylesheet",
-                data: { file: sibling, folder },
+                data: { file: sibling.name, folder },
               });
         },
         ...visitImports((specifier, node) => {

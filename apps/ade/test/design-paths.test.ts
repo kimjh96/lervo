@@ -60,6 +60,33 @@ describe("the design path check", () => {
     ).toEqual([byPath("packages/ui/src/base.css", "../../design-tokens/src/tokens.css")]);
   });
 
+  it("reads a path written without quotes, in url() or an HTML attribute", () => {
+    // On 2026-12-06 both forms passed with no finding while the build still loaded the file.
+    const file = "apps/ade/src/app/global.css";
+    expect(
+      check(
+        "@import url(../../../../packages/ui/src/base.css);\n@import url( /src/ui/base.css ) layer(ui);\n" +
+          "@import url(@lervo/ui/src/base.css);\n@import url(@lervo/ui/base.css);",
+        file,
+      ),
+    ).toEqual([
+      byPath(file, "../../../../packages/ui/src/base.css"),
+      byPath(file, "/src/ui/base.css"),
+      `${file}: @lervo/ui/src/base.css is not in @lervo/ui's exports map; import a stylesheet it lists (ADR-0742)`,
+    ]);
+    const page = "apps/ade/index.html";
+    expect(
+      htmlPathViolations(
+        "<link rel=stylesheet href=/src/ui/base.css>\n<script type=module src=../../packages/ui/src/index.ts></script>\n" +
+          "<link rel=stylesheet href=/src/app/global.css>",
+        page,
+      ),
+    ).toEqual([
+      `${page}: <link> /src/ui/base.css points into the design system's source; link the ADE's own files (ADR-0742)`,
+      `${page}: <script> ../../packages/ui/src/index.ts points into the design system's source; link the ADE's own files (ADR-0742)`,
+    ]);
+  });
+
   it("rejects a composes from another folder, inside a package or across packages", () => {
     const file = "packages/ui/src/Waiting/Waiting.module.css";
     expect(

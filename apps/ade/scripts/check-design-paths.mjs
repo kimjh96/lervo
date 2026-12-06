@@ -3,8 +3,10 @@
 // stylesheet its `exports` map lists, by the package's name; no `composes … from` names a file in
 // another folder, since a component's classes are not its public surface; and `index.html` links
 // nothing in a package.
+import { realpathSync } from "node:fs";
 import { access, readdir, readFile } from "node:fs/promises";
 import { join, posix, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { missingSource, REPOSITORY_ROOT } from "./interface-sources.mjs";
 
@@ -46,10 +48,10 @@ const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
 function stylesheetPaths(css) {
   const source = withoutComments(css);
   return [
-    ...[...source.matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']/gu)].map(([, path]) => ({
-      path,
-      composes: false,
-    })),
+    // `url()` takes its path with or without quotes; a bare `@import` takes a quoted string.
+    ...[
+      ...source.matchAll(/@import\s+(?:url\(\s*(["']?)([^"')\s]+)\1\s*\)|(["'])([^"']+)\3)/gu),
+    ].map(([, , inUrl, , quoted]) => ({ path: inUrl ?? quoted, composes: false })),
     ...[...source.matchAll(/composes\s*:[^;}]*?\bfrom\s+["']([^"']+)["']/gu)].map(([, path]) => ({
       path,
       composes: true,
@@ -97,10 +99,16 @@ export function stylesheetPathViolations(css, file, exported) {
 
 /** The violations of the HTML at `file`: a `link` or `script` whose path is in the design system. */
 export function htmlPathViolations(html, file) {
-  return [...html.matchAll(/<(link|script)\b[^>]*?\b(?:href|src)\s*=\s*["']([^"']+)["']/giu)]
-    .filter(([, , path]) => SOURCE_PATH.test(path) || /(?:^|\/)@lervo\//u.test(path))
+  // An attribute value is double-quoted, single-quoted, or bare up to a space or `>`.
+  return [
+    ...html.matchAll(
+      /<(link|script)\b[^>]*?\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/giu,
+    ),
+  ]
+    .map(([, tag, double, single, bare]) => [tag, double ?? single ?? bare])
+    .filter(([, path]) => SOURCE_PATH.test(path) || /(?:^|\/)@lervo\//u.test(path))
     .map(
-      ([, tag, path]) =>
+      ([tag, path]) =>
         `${file}: <${tag.toLowerCase()}> ${path} points into the design system's source; link the ADE's own files (ADR-0742)`,
     );
 }
@@ -138,7 +146,11 @@ export async function checkDesignPaths(root = REPOSITORY_ROOT) {
   return violations;
 }
 
-if (import.meta.main) {
+// `import.meta.main` is undefined on Node 22.13, the engine floor, so compare the entry path instead.
+if (
+  process.argv[1] !== undefined &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   const violations = await checkDesignPaths();
   for (const violation of violations) console.error(violation);
   if (violations.length > 0) process.exitCode = 1;
