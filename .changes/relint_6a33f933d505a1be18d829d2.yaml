@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6a33f933d505a1be18d829d2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let whoever rule 2 sent a result up to take it with lervo work done, and stop telling that holder that leaving the result takes it."

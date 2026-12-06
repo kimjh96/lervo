@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e55ccbeba485b36b53d05a2f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read only a turn's own change event when learning practice from it, instead of the whole event log for every observed turn."

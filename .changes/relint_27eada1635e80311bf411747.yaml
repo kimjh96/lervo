@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_27eada1635e80311bf411747"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record the owner rules a hosted launch put in the session's system prompt with their own launch trigger from event schema 23, and count them apart in the turn summary."

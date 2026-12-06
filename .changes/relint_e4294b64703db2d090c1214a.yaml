@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e4294b64703db2d090c1214a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Refuse an event payload whose schema check throws, such as an entry with its own valueOf key, as invalid_payload with its cause, instead of an untyped error."
