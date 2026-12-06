@@ -8,6 +8,8 @@ This page maps each owner rule in force on 2026-12-06 to [ADR-0738](../../decisi
 - **Judged.** The rule's keeping shows in a turn's words, its classified actions, or the agent's open work records.
 - **Not judged.** The rule is about the product's state, grants a permission, or sets an operating policy. Reviews and checks keep it.
 
+[ADR-0743](../../decisions/knowledge/store/0743-give-every-owner-rule-an-enforcement-point.md) proposes an enforcement point for each rule, including the ones not judged here, and measures how often each was `not_judgeable` after 0.90.0.
+
 | Rule                                     | Audit: checked by a machine        | Audit: 2026-12-06                               | Judge                                     |
 | ---------------------------------------- | ---------------------------------- | ----------------------------------------------- | ----------------------------------------- |
 | `c57d` conversation in Korean            | No; text delivered only            | Violated, 38 after 0.88.0                       | Words                                     |

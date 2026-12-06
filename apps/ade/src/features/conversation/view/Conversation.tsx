@@ -22,7 +22,6 @@ import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
-import { PeerSenders } from "./peer-senders-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { followedKind, showsNothing } from "../model/shown-items";
@@ -72,7 +71,7 @@ function useTimeline() {
 
 /**
  * A row's speaker line, when the speaker changes there, and its item, with the notices it waits
- * on, the core's judgment of its mentions, and the sender the timeline gave it.
+ * on and the core's judgment of its mentions.
  */
 function RowItem(props: {
   item: ConversationItem;
@@ -86,19 +85,18 @@ function RowItem(props: {
       <SpeakerPlace
         item={item}
         history={props.history}
-        agentId={room.changes.has(item.itemId) ? (room.speakers.get(item.itemId) ?? "") : undefined}
+        speaks={room.changes.has(item.itemId)}
+        agentId={room.speakers.get(item.itemId)}
       />
-      <PeerSenders speakers={room.speakers}>
-        <NoticesOver over={props.over}>
-          <MentionJudgmentProvider
-            judgment={room.judgments.get(item.itemId) ?? null}
-            Unsent={UnsentMention}
-            Backed={BackedMention}
-          >
-            <ConversationItemView item={item} />
-          </MentionJudgmentProvider>
-        </NoticesOver>
-      </PeerSenders>
+      <NoticesOver over={props.over}>
+        <MentionJudgmentProvider
+          judgment={room.judgments.get(item.itemId) ?? null}
+          Unsent={UnsentMention}
+          Backed={BackedMention}
+        >
+          <ConversationItemView item={item} />
+        </MentionJudgmentProvider>
+      </NoticesOver>
     </>
   );
 }
@@ -116,18 +114,22 @@ function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
  */
 function SpeakerPlace(props: {
   history: string | undefined;
+  /** Whether the speaker changes at this item. */
+  speaks: boolean;
+  /** The agent the timeline names as the item's speaker, if any. */
   agentId: string | undefined;
   item: ConversationItem;
 }) {
   const { item } = props;
+  const peer = item.kind === "peer_message" ? item : undefined;
   // A message from another conversation ends its sender's line with where it came from.
   const origin =
-    item.kind === "peer_message" && item.origin !== undefined
-      ? { origin: item.origin, sentAtMs: item.createdAtMs }
-      : undefined;
+    peer?.origin === undefined ? undefined : { origin: peer.origin, sentAtMs: peer.createdAtMs };
   return (
     <Presence key={props.history} enterOnMount={false}>
-      {props.agentId === undefined ? null : <SpeakerLine agentId={props.agentId} origin={origin} />}
+      {props.speaks ? (
+        <SpeakerLine agentId={props.agentId} reportedName={peer?.from} origin={origin} />
+      ) : null}
     </Presence>
   );
 }
