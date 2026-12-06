@@ -93,6 +93,22 @@ export function runAutonomousKnowledgeWorker(
   return withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
 }
 
+/**
+ * ADR-0545: the owner stated these rules, so no review command waits on the owner or an agent. A
+ * failure leaves every candidate stored for the next cycle and blocks nothing. The owner-turn work
+ * applies them between capture and scope derivation, so a captured rule is placed in the cycle
+ * that stores it (ADR-0729), and an upgrade waiting by then stops them first (ADR-0574).
+ */
+function ownerRuleApply(
+  apply: (() => Promise<unknown>) | undefined,
+  upgradeWaiting: () => Promise<boolean>,
+): (() => Promise<void>) | undefined {
+  if (apply === undefined) return undefined;
+  return async () => {
+    if (await upgradeWaiting()) return;
+    await withProcessCostScope("owner_rules", async () => apply());
+  };
+}
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
@@ -129,7 +145,7 @@ async function runKnowledgeWorkerCycle(
   const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
-        ...(applyOwnerStatedInstructions === undefined ? {} : { applyOwnerStatedInstructions }),
+        applyOwnerStatedInstructions,
         storage: input.storage,
         provider: input.provider,
         ...(input.executable === undefined ? {} : { executable: input.executable }),
@@ -249,17 +265,8 @@ async function runKnowledgeWorkerCycle(
     // Owner-turn capture (ADR-0467) runs first: it is small, bounded per cycle, and its result is
     // what the next prompt shows. Its failure leaves the queue for a later cycle and blocks nothing.
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    // ADR-0545: the owner stated these rules, so no review command waits on the owner or an agent.
-    // A failure leaves every candidate stored for the next cycle and blocks nothing. They are
-    // applied between capture and scope derivation, so a captured rule is placed in this cycle.
-    const apply = input.applyOwnerStatedInstructions;
     const ownerTurns = await ownerTurnWork(
-      apply === undefined
-        ? undefined
-        : async () => {
-            if (await upgradeWaiting()) return;
-            await withProcessCostScope("owner_rules", async () => apply());
-          },
+      ownerRuleApply(input.applyOwnerStatedInstructions, upgradeWaiting),
     );
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
     await withProcessCostScope("practice", () =>

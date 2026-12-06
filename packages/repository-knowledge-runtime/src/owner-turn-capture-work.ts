@@ -36,7 +36,7 @@ export async function runOwnerTurnCaptureWork(input: {
    * derivation, so a rule this cycle captured is placed in the same cycle (ADR-0729). Only the
    * convergence owner or a single host passes it; a failure leaves every candidate stored.
    */
-  applyOwnerStatedInstructions?: () => Promise<unknown>;
+  applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;
 }): Promise<OwnerTurnCaptureWorkResult> {
   const context = {
     storage: input.storage,
