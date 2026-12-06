@@ -134,7 +134,10 @@ export interface TurnRangeJudgment {
 /**
  * The entry a judgment leaves. A judgment whose check of some rule did not finish leaves the turn
  * `unchecked` (`check_unfinished`), keeping each finished rule's result and every confirmed
- * violation, so the turn is judged again and counted until then; it never reads as kept.
+ * violation, so the turn is judged again and counted until then; it never reads as kept. A rule
+ * this judgment did not finish keeps what an earlier judgment of the turn confirmed for it: its
+ * violations and its `violated` result. Only a finished judgment of a rule replaces them, so a held
+ * turn judged again never loses the violation it was held for.
  */
 export function judgedTurnEntry(
   entry: TurnJudgmentEntry,
@@ -154,18 +157,28 @@ export function judgedTurnEntry(
     basis: result.basis,
     transcript,
   };
+  const confirmed = new Set(entry.violations.map((violation) => violation.ruleId));
+  const unlessConfirmed = (ruleId: string) =>
+    confirmed.has(ruleId) ? ("violated" as const) : ("unchecked" as const);
   if (result.judgment.status === "unchecked")
     return {
       ...base,
       status: "unchecked",
       reason: result.judgment.reason,
-      rules: rules.map(({ ruleId, contentHash }) => ({ ruleId, contentHash, result: "unchecked" })),
+      rules: rules.map(({ ruleId, contentHash }) => ({
+        ruleId,
+        contentHash,
+        result: unlessConfirmed(ruleId),
+      })),
     };
   const hashes = new Map(rules.map((rule) => [rule.ruleId, rule.contentHash]));
+  const finished = new Set(
+    result.judgment.rules.filter((rule) => rule.result !== "unchecked").map((rule) => rule.ruleId),
+  );
   const judged = result.judgment.rules.map(({ ruleId, result: outcome }) => ({
     ruleId,
     contentHash: hashes.get(ruleId) ?? "",
-    result: outcome,
+    result: outcome === "unchecked" ? unlessConfirmed(ruleId) : outcome,
   }));
   const unfinished = judged.some((rule) => rule.result === "unchecked");
   return {
@@ -174,6 +187,9 @@ export function judgedTurnEntry(
       ? { status: "unchecked" as const, reason: "check_unfinished" as const }
       : { status: "judged" as const }),
     rules: judged,
-    violations: result.judgment.violations,
+    violations: [
+      ...entry.violations.filter((violation) => !finished.has(violation.ruleId)),
+      ...result.judgment.violations,
+    ],
   };
 }

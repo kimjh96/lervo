@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bd3d43df6e44c032be42f470"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judging an unchecked turn again keeps each violation an earlier judgment confirmed for a rule the new judgment did not finish, so a held turn keeps the violation it was held for."
