@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b1b1515ed1aadb8c3a475ca0"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A name an agent wrote in any message of its turn shows the work it went with or the red mark, not only a name in the turn's last message"
