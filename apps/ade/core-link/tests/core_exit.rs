@@ -275,6 +275,54 @@ async fn counts_the_turns_that_hold_a_swapped_process_and_not_their_requests() {
     assert_eq!(swaps(), [swapped(2, 1), swapped(3, 0)]);
 }
 
+#[tokio::test]
+async fn counts_a_sent_request_that_waits_for_its_answer_across_a_swap() {
+    // Orin's review of #1317: every swap the tests made found no request waiting, so a `waiting`
+    // that always read 0 passed them all.
+    let resident = Resident::new("waiting");
+    let Value::Object(arguments) = json!({"instruction": "go", "repository": "prj_1"}) else {
+        unreachable!()
+    };
+    let launch = resident
+        .core
+        .command("workspace.start", arguments)
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut decoder = resident.core.decoder(&launch);
+    decoder.send("hi").await;
+    decoder.output(b"finish\n").await;
+    // Between turns, the decoder sends "slow", which the process answers a second late; the
+    // installed CLI changes while the request waits.
+    let swap = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut text = std::fs::read_to_string(&resident.program).unwrap();
+        text.push_str("# upgraded\n");
+        replace(&resident.program, &text);
+        assert!(!resident.core.follow_install().await);
+    };
+    tokio::join!(decoder.send("slow"), swap);
+    let swapped = resident
+        .reports
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|report| matches!(report, CoreReport::CoreSwapped { .. }))
+        .cloned();
+    // The request's pin holds the old process, and the request waits for its answer there.
+    assert_eq!(
+        swapped,
+        Some(CoreReport::CoreSwapped {
+            generation: 2,
+            replaced: 1,
+            held: 0,
+            pinned: 1,
+            waiting: 1,
+        })
+    );
+}
+
 /// Puts `text` in place of the executable at `program`, as an installer renames a new file over
 /// the old one. The text reaches the file through `cp`, so this process never holds the new file
 /// open for writing: on Linux, a process started from a file that a forked child of another test
