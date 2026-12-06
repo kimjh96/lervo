@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e1208afea77f32cf04b6a3e6"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The session host asks a core that advertises decoder.peer_sender for the agent that sent each delivered turn and passes it on as the message's fromAgentId, so the conversation can know the sender without reading a name a session gives itself."

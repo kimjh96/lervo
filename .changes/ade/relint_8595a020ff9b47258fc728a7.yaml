@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8595a020ff9b47258fc728a7"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "A message from another conversation ends its sender's speaker line with one arrow that opens where it came from, where it ran, and when it was sent."

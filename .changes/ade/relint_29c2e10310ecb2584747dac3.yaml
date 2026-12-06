@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_29c2e10310ecb2584747dac3"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Renaming a conversation or a project in the sidebar no longer rings its row on every press; the ring shows only when the keyboard moved the focus into the field."
