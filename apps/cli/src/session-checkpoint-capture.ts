@@ -1,13 +1,14 @@
-// Takes a session's checkpoint at `PreCompact` and at `Stop` (ADR-0726 decision 0). It reads only
-// the transcript's tail, through the provider's own transcript boundary, and decodes it the way the
-// ADE does; nothing waits on it, and a failure leaves the previous checkpoint in place.
+// Completes a session's checkpoint from its transcript (ADR-0726 decision 0). The hook writes the
+// checkpoint and starts this in the full CLI, detached: transcript parsing belongs to the full CLI
+// or the resident, never to the hook runtime (ADR-0542). It reads only the transcript's tail,
+// through the provider's own transcript boundary, and decodes it the way the ADE does.
 import { ClaudeTranscriptDecoder } from "@lervo/adapter-claude";
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 import { openProviderTranscript } from "@lervo/repository-knowledge-runtime";
 
 import {
-  CHECKPOINT_MESSAGE_CHARACTERS,
   checkpointFromTranscript,
+  readSessionCheckpoint,
   type SessionCheckpoint,
   sessionCheckpointDirectory,
   writeSessionCheckpoint,
@@ -37,48 +38,28 @@ export async function claudeTranscriptTail(path: string): Promise<HostedTranscri
   }
 }
 
-export interface CheckpointCaptureInput {
-  readonly provider: SessionCheckpoint["provider"];
-  readonly sessionId: string;
-  readonly agentId: string | null;
-  readonly worktree: string;
-  readonly trigger: SessionCheckpoint["trigger"];
-  readonly transcriptPath?: string;
-  /** The provider's own last message of the turn (`Stop`), preferred to the transcript's. */
-  readonly lastAssistantMessage?: string;
-  readonly now?: Date;
-  readonly directory?: string;
-}
-
 /**
- * Writes the session's checkpoint. A Claude transcript gives the commands, background starts,
- * and, when the hook gave none, the last message; a Codex session, whose transcript Lervo does
- * not decode here, keeps the last message the hook gave. Returns what was written.
+ * Fills the session's checkpoint with what its transcript's tail shows: the last commands, the
+ * background starts, the records named, and the last message when the hook gave none. Null when
+ * the session has no checkpoint yet; the checkpoint is left as the hook wrote it when the
+ * transcript cannot be read.
  */
-export async function captureSessionCheckpoint(
-  input: CheckpointCaptureInput,
-): Promise<SessionCheckpoint> {
-  const items =
-    input.provider === "claude" && input.transcriptPath !== undefined
-      ? await claudeTranscriptTail(input.transcriptPath).catch(() => [])
-      : [];
-  const found = checkpointFromTranscript(items);
+export async function enrichSessionCheckpoint(input: {
+  readonly sessionId: string;
+  readonly transcriptPath: string;
+  readonly directory?: string;
+}): Promise<SessionCheckpoint | null> {
   const directory = input.directory ?? sessionCheckpointDirectory();
-  const hookMessage = input.lastAssistantMessage?.trim();
+  const written = await readSessionCheckpoint("claude", input.sessionId, directory);
+  if (written === null) return null;
+  const found = checkpointFromTranscript(await claudeTranscriptTail(input.transcriptPath));
   const checkpoint: SessionCheckpoint = {
-    schemaVersion: 1,
-    provider: input.provider,
-    sessionId: input.sessionId,
-    agentId: input.agentId,
-    worktree: input.worktree,
-    at: (input.now ?? new Date()).toISOString(),
-    trigger: input.trigger,
-    ...found,
+    ...written,
+    commands: found.commands,
+    background: found.background,
+    records: found.records,
     // The hook's own last message is the turn's last word; the transcript may not hold it yet.
-    lastMessage:
-      hookMessage === undefined || hookMessage === ""
-        ? found.lastMessage
-        : [...hookMessage].slice(0, CHECKPOINT_MESSAGE_CHARACTERS).join(""),
+    lastMessage: written.lastMessage ?? found.lastMessage,
   };
   await writeSessionCheckpoint(checkpoint, directory);
   return checkpoint;

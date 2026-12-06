@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { type DetachedLaunch, handOffDetachedLaunches } from "../src/detached-knowledge-worker.js";
+import { enrichSessionCheckpoint } from "../src/session-checkpoint-capture.js";
+import { checkpointCompletionArguments } from "../src/terminal-checkpoint-hook.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress, parseTerminalHookInput } from "../src/terminal-hook-input.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
@@ -12,12 +15,22 @@ vi.mock("../src/terminal-degraded-context.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-degraded-context.js")>()),
   prepareTerminalBaseParts: ports.base,
 }));
+// The installed CLI entry the hooks start detached work through (ADR-0542).
+vi.mock("../src/terminal-worker-entry.js", () => ({
+  terminalWorkerEntry: async () => "/installed/lervo/bin.js",
+}));
 vi.mock("../src/terminal-repository-root.js", () => ({
   resolveTerminalRepositoryRoot: ports.root,
 }));
 
 let root: string;
+let launches: DetachedLaunch[] = [];
 beforeEach(async () => {
+  launches = [];
+  handOffDetachedLaunches((launch) => {
+    launches.push(launch);
+    return true;
+  });
   vi.resetAllMocks();
   root = await mkdtemp(join(tmpdir(), "lervo-session-start-"));
   ports.root.mockResolvedValue(root);
@@ -33,6 +46,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  handOffDetachedLaunches(null);
   vi.unstubAllEnvs();
   await rm(root, { recursive: true, force: true });
 });
@@ -176,6 +190,14 @@ it("restores what the agent was doing before compaction, first in its compacted 
     ),
   ).toBe(0);
   expect(output.join("")).toBe("{}\n");
+  // The hook read no transcript; it started the full CLI to complete the checkpoint (ADR-0542).
+  expect(launches).toEqual([
+    expect.objectContaining({
+      entry: "/installed/lervo/bin.js",
+      args: checkpointCompletionArguments("session-1", transcript),
+    }),
+  ]);
+  await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });
   const { output: started } = await sessionStart("compact");
   const context = (started.hookSpecificOutput as { additionalContext: string }).additionalContext;
   expect(context.startsWith("Your working state, restored after your context was compacted:")).toBe(
@@ -233,6 +255,7 @@ it("restores the state in the conversation language the repository policy sets (
     },
     { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
   );
+  await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });
   const { output } = await sessionStart("compact");
   const context = (output.hookSpecificOutput as { additionalContext: string }).additionalContext;
   console.log(

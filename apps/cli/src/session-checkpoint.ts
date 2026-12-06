@@ -170,3 +170,16 @@ export async function markSessionCheckpointEnded(
   await writePrivateJsonFile(path, { ...checkpoint, endedAt: at });
   return true;
 }
+
+/** The session's checkpoint, or null when it has none or it cannot be read. */
+export async function readSessionCheckpoint(
+  provider: SessionCheckpoint["provider"],
+  sessionId: string,
+  directory: string = sessionCheckpointDirectory(),
+): Promise<SessionCheckpoint | null> {
+  const read = await readPrivateJsonFile(
+    checkpointPath(directory, provider, sessionId),
+    CHECKPOINT_FILE_BYTES,
+  );
+  return read.status === "read" ? parsed(read.value) : null;
+}
