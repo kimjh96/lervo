@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import { returnWork } from "../src/work-record-answers.js";
 import { assignWork } from "../src/work-record-moves.js";
 import {
   bringsBack,
   MAXIMUM_NEXT_STEPS,
   nameNext,
   namedNextSince,
+  unreachedNextSteps,
   withNextSteps,
 } from "../src/work-record-next.js";
 import { foldWorkLedger } from "../src/work-record.js";
-import { juno, orin, Room, yuna } from "./work-record-fixture.js";
+import { haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const session = `sha256:${"a".repeat(64)}`;
 const named = (next: string[], agent = juno) => ({
@@ -174,5 +176,59 @@ describe("next steps named as records (pli_a0cabb24)", () => {
     expect(room.done(orin, given).ok).toBe(true);
     expect(room.record(given).result).not.toBeNull();
     expect(bringsBack(room.ledger, given, orin)).toBe(false);
+  });
+
+  it("holds a step named by a record another agent holds that the turn left as it was, as at 12:44Z (pli_42fc216b)", () => {
+    // Yuna asked Haru for work earlier; Haru holds it, and Yuna gets its result.
+    const room = new Room();
+    const turn = room.owner(yuna);
+    const earlier = room.given(yuna, haru, turn);
+    expect(bringsBack(room.ledger, earlier, yuna)).toBe(true);
+    // The turn began at 12:44:56Z and named that record at 12:45:00Z, changing nothing of it.
+    const since = "2026-12-06T12:44:56.000Z";
+    const naming = nameNext(room.ledger, named([earlier], yuna));
+    room.ledger = written(room, naming.ok ? naming.events : [], "2026-12-06T12:45:00.288Z");
+    expect(namedNextSince(room.ledger, session, since, yuna)).toBe(true);
+    expect(unreachedNextSteps(room.ledger, session, since, yuna)).toEqual([
+      { itemId: earlier, agentId: "agt_haru" },
+    ]);
+    // Yuna's own work, named beside it, gives nobody anything and is never listed.
+    const own = room.owner(yuna);
+    const both = nameNext(room.ledger, named([own, earlier], yuna));
+    room.ledger = written(room, both.ok ? both.events : [], "2026-12-06T12:45:10.000Z");
+    expect(unreachedNextSteps(room.ledger, session, since, yuna)).toEqual([
+      { itemId: earlier, agentId: "agt_haru" },
+    ]);
+    // A new record given to Haru in the turn, as at 12:46:29Z, backs the step.
+    const fresh = assignWork(room.ledger, {
+      itemId: room.newId(),
+      by: yuna,
+      to: haru,
+      title: "Close pli_3cbb8943 with #1298's merge commit",
+      doneWhen: "Closed, or a reproduced failure named",
+      parentId: turn,
+      after: [],
+      reviews: null,
+      now: "2026-12-06T12:46:29.286Z",
+    });
+    room.apply(fresh);
+    expect(unreachedNextSteps(room.ledger, session, since, yuna)).toEqual([]);
+  });
+
+  it("lets a step pass when the turn changed the named record so it reached its holder (pli_42fc216b)", () => {
+    const room = new Room();
+    const earlier = room.given(yuna, haru, room.owner(yuna));
+    // Haru asked Yuna a question before the turn; the turn's answer hands the record back to Haru.
+    room.ask(haru, earlier, yuna);
+    const answer = returnWork(room.ledger, { itemId: earlier, by: yuna, commit: null });
+    room.ledger = written(room, answer.ok ? answer.events : [], "2026-12-06T12:45:30.000Z");
+    const naming = nameNext(room.ledger, named([earlier], yuna));
+    room.ledger = written(room, naming.ok ? naming.events : [], "2026-12-06T12:45:31.000Z");
+    expect(room.record(earlier).with).toMatchObject({ agentId: "agt_haru" });
+    expect(unreachedNextSteps(room.ledger, session, "2026-12-06T12:44:56.000Z", yuna)).toEqual([]);
+    // The same answer, written before the turn began, gave this turn's step nothing.
+    expect(unreachedNextSteps(room.ledger, session, "2026-12-06T12:45:30.500Z", yuna)).toEqual([
+      { itemId: earlier, agentId: "agt_haru" },
+    ]);
   });
 });
