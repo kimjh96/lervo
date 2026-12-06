@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+
+import { assignWork } from "../src/work-record-moves.js";
+import {
+  bringsBack,
+  MAXIMUM_NEXT_STEPS,
+  nameNext,
+  namedNextSince,
+  withNextSteps,
+} from "../src/work-record-next.js";
+import { foldWorkLedger } from "../src/work-record.js";
+import { juno, orin, Room, yuna } from "./work-record-fixture.js";
+
+const session = `sha256:${"a".repeat(64)}`;
+const named = (next: string[], agent = juno) => ({
+  agent,
+  next,
+  itemId: null,
+  providerSessionDigest: session,
+});
+/** The ledger after the events, each written at `at` as the store writes it. */
+const written = (room: Room, events: readonly object[], at: string) =>
+  foldWorkLedger(
+    events.map((event) => {
+      const { type, payload } = event as { type: string; payload: object };
+      return { type, payload: { ...payload, occurredAt: at } };
+    }) as never,
+    room.ledger,
+  );
+
+describe("next steps named as records (pli_a0cabb24)", () => {
+  it("takes work the agent holds and work whose result comes back to it, and nothing else", () => {
+    const room = new Room();
+    const own = room.owner(juno);
+    const given = room.given(juno, orin, own);
+    const others = room.owner(yuna);
+    expect(bringsBack(room.ledger, own, juno)).toBe(true);
+    // Orin holds it, and its result comes back to Juno, who asked for it.
+    expect(bringsBack(room.ledger, given, juno)).toBe(true);
+    expect(bringsBack(room.ledger, given, orin)).toBe(true);
+    expect(bringsBack(room.ledger, others, juno)).toBe(false);
+    expect(nameNext(room.ledger, named([own, given]))).toMatchObject({
+      ok: true,
+      events: [{ type: "plan.work.next", payload: { next: [own, given], agentId: "agt_juno" } }],
+    });
+    expect(nameNext(room.ledger, named([own, others]))).toMatchObject({
+      ok: false,
+      code: "work_next_not_yours",
+      itemId: others,
+    });
+    expect(nameNext(room.ledger, named([`pli_${"f".repeat(24)}`]))).toMatchObject({
+      ok: false,
+      code: "work_unknown",
+    });
+    // Work that ended brings nobody back.
+    room.drop(juno, given);
+    expect(nameNext(room.ledger, named([given]))).toMatchObject({ code: "work_next_not_yours" });
+    expect(
+      nameNext(room.ledger, named(Array.from({ length: MAXIMUM_NEXT_STEPS + 1 }, () => own))),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("records `none` as a named empty list, and says when a session last named its steps", () => {
+    const room = new Room();
+    const none = nameNext(room.ledger, named([]));
+    expect(none).toMatchObject({ ok: true, events: [{ payload: { next: [] } }] });
+    const after = written(room, none.ok ? none.events : [], "2026-12-06T06:00:00.000Z");
+    expect(after.nextNamed.get(session)).toEqual({ next: [], at: "2026-12-06T06:00:00.000Z" });
+    expect(namedNextSince(after, session, "2026-12-06T05:59:00.000Z")).toBe(true);
+    // A turn that began after it has named nothing yet.
+    expect(namedNextSince(after, session, "2026-12-06T06:01:00.000Z")).toBe(false);
+    expect(namedNextSince(after, `sha256:${"b".repeat(64)}`, "2026-12-06T05:00:00.000Z")).toBe(
+      false,
+    );
+  });
+
+  it("names a record the same move creates, and refuses the whole move for a step that is not the agent's", () => {
+    const room = new Room();
+    const own = room.owner(juno);
+    const itemId = room.newId();
+    const assign = assignWork(room.ledger, {
+      itemId,
+      by: juno,
+      to: juno,
+      title: "Check the install",
+      doneWhen: "Checked",
+      parentId: null,
+      after: [own],
+      reviews: null,
+      now: "2026-12-06T06:00:00.000Z",
+    });
+    expect(withNextSteps(assign, room.ledger, named([itemId]))).toMatchObject({
+      ok: true,
+      events: expect.arrayContaining([
+        expect.objectContaining({
+          type: "plan.work.next",
+          payload: expect.objectContaining({ next: [itemId] }),
+        }),
+      ]),
+    });
+    const others = room.owner(yuna);
+    expect(withNextSteps(assign, room.ledger, named([others]))).toMatchObject({
+      ok: false,
+      code: "work_next_not_yours",
+    });
+  });
+});

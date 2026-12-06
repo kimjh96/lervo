@@ -2,6 +2,7 @@
 // done instead, and an agent's own records.
 import type {
   WorkAgent,
+  WorkLedger,
   WorkLedgerEvent,
   WorkParty,
   WorkRecord,
@@ -17,6 +18,7 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   ask: "Asked about",
   return: "Gave back",
   drop: "Dropped",
+  next: "Named next steps for",
 };
 
 /** One `--json` answer, with what a text caller reads on stderr as its `warnings`. */
@@ -111,6 +113,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_verdict_needed: "A review ends with its verdict: add --approve or --problem.",
   work_take_has_no_verdict:
     "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
+  work_next_not_yours:
+    "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> [--after <item-id>]`; nothing was changed.",
 };
 
 export function refusalText(code: WorkRefusalCode, involves: readonly string[]): string {
@@ -137,4 +141,19 @@ export function ownWorkText(own: OwnWork, agent: WorkAgent): string {
   return shown.length === 0
     ? "You have no open work here.\n"
     : `${shown.map(([title, lines]) => [title, ...lines].join("\n")).join("\n")}\n`;
+}
+
+/** What `lervo work next` answers: the records named, each with its title, or that none was. */
+export function nextAnswer(
+  json: boolean,
+  next: readonly string[],
+  ledger: WorkLedger,
+  warnings: readonly string[],
+): string {
+  if (json) return answerJson({ next }, warnings);
+  if (next.length === 0) return "No next step named: nothing brings you back after this turn.\n";
+  return `${[
+    "Your next steps, each on the record that brings you back:",
+    ...next.map((itemId) => `- ${itemId} "${ledger.records.get(itemId)?.title ?? ""}"`),
+  ].join("\n")}\n`;
 }

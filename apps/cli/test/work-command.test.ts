@@ -950,6 +950,58 @@ describe("lervo work (ADR-0700)", () => {
     });
   });
 
+  it("names next steps as records that bring the agent back, with a move or alone (pli_a0cabb24)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Orin's own step after its work, recorded with the move that records it.
+    const own = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Check the parser on the install",
+      "--done-when",
+      "Checked",
+      "--after",
+      record.itemId,
+    );
+    expect(own.code, own.text).toBe(0);
+    const next = await at.run(at.orin, "next", own.record!.itemId, record.itemId);
+    expect(next, next.text).toMatchObject({ code: 0, next: [own.record!.itemId, record.itemId] });
+    // Work that does not bring Orin back is refused, and nothing is written.
+    const before = await at.store((storage) =>
+      readWorkLedger(storage).nextNamed.get(digest(at.orin)),
+    );
+    const juno = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.juno,
+      "--title",
+      "Juno's",
+      "--done-when",
+      "Done",
+    );
+    expect(await at.run(at.orin, "next", juno.record!.itemId)).toMatchObject({
+      code: 1,
+      error: { code: "work_next_not_yours" },
+    });
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))),
+    ).toEqual(before);
+    expect(await at.run(at.orin, "next", "none")).toMatchObject({ code: 0, next: [] });
+    expect((await at.run(at.orin, "next", "none", record.itemId)).code).toBe(1);
+    // A move names them in the same write; a refused step refuses the move.
+    expect(
+      await at.run(at.orin, "drop", own.record!.itemId, "--next", juno.record!.itemId),
+    ).toMatchObject({ code: 1, error: { code: "work_next_not_yours" } });
+    expect(await at.run(at.orin, "drop", own.record!.itemId, "--next", "none")).toMatchObject({
+      code: 0,
+      record: { state: "cancelled" },
+    });
+  });
+
   it("hands work over, drops it, and puts it aside", async () => {
     const at = await setup();
     const record = await given(at);

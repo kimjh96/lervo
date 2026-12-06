@@ -214,6 +214,18 @@ export type WorkLedgerEvent =
       };
     }
   | {
+      /** The records an agent named as its next steps; empty when it named none (pli_a0cabb24). */
+      readonly type: "plan.work.next";
+      readonly payload: {
+        readonly agentId: string;
+        readonly workspaceId: string;
+        readonly next: readonly string[];
+        readonly itemId: string | null;
+        readonly providerSessionDigest: string | null;
+        readonly occurredAt?: string;
+      };
+    }
+  | {
       /** The names in an agent's last turn that no open record backed; empty clears them. */
       readonly type: "plan.work.unbacked";
       readonly payload: {
@@ -269,10 +281,21 @@ export interface WorkLedger {
    * answer ends them (work-record-questions.ts). Item IDs only.
    */
   readonly questions: ReadonlySet<string>;
+  /**
+   * By provider session digest: the next steps its agent last named, and when (pli_a0cabb24). A
+   * turn's end reads whether its session named them since the turn began.
+   */
+  readonly nextNamed: ReadonlyMap<string, WorkNextNamed>;
   /** How many changes the fold has applied, in the store's order. */
   readonly changes: number;
   /** By record: the place of its last change in that order, so readers never compare clocks. */
   readonly changedOrder: ReadonlyMap<string, number>;
+}
+
+/** The next steps one session named, as records, and when; `next` is empty for "none". */
+export interface WorkNextNamed {
+  readonly next: readonly string[];
+  readonly at: string;
 }
 
 /** A change that called an agent: the agent, the record, and when it was written. IDs only. */
@@ -301,6 +324,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   reached: new Map(),
   waits: new Map(),
   questions: new Set<string>(),
+  nextNamed: new Map(),
   changes: 0,
   changedOrder: new Map(),
 });
@@ -315,6 +339,15 @@ export function sameParty(left: WorkParty, right: WorkParty): boolean {
 
 export function sameAgent(left: WorkParty, right: WorkParty): boolean {
   return left.kind === "agent" && right.kind === "agent" && left.agentId === right.agentId;
+}
+
+/** The steps a session named last, kept by its digest; a session not known keeps none. */
+function noteNextNamed(
+  nextNamed: Map<string, WorkNextNamed>,
+  payload: Extract<WorkLedgerEvent, { type: "plan.work.next" }>["payload"],
+): void {
+  if (payload.providerSessionDigest !== null && payload.occurredAt !== undefined)
+    nextNamed.set(payload.providerSessionDigest, { next: payload.next, at: payload.occurredAt });
 }
 
 /**
@@ -340,11 +373,16 @@ export function foldWorkLedger(
   const reached = new Map(base.reached);
   const waits = new Map(base.waits);
   const questions = new Set(base.questions);
+  const nextNamed = new Map(base.nextNamed);
   const changedOrder = new Map(base.changedOrder);
   let changes = base.changes;
   for (const event of events) {
     // What a turn's names went with; a surface reads it, and no record changes.
     if (event.type === "plan.work.backed") continue;
+    if (event.type === "plan.work.next") {
+      noteNextNamed(nextNamed, event.payload);
+      continue;
+    }
     if (event.type === "plan.work.unbacked") {
       const { agentId, workspaceId, named } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });
@@ -460,6 +498,7 @@ export function foldWorkLedger(
     reached,
     waits,
     questions,
+    nextNamed,
     changes,
     changedOrder,
   };

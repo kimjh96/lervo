@@ -1,0 +1,75 @@
+/**
+ * pli_a0cabb24: an agent names its next steps as records. A step stated only in words leaves
+ * nothing to bring the agent back, so at a move, or at the end of a turn that made none, the agent
+ * names the records that will: work it holds, or work it gave out whose result comes back to it.
+ * No word of its message is read; only the records it names are checked.
+ */
+import { refuseWork, type WorkMove } from "./work-record-draft.js";
+import {
+  foldWorkLedger,
+  sameAgent,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkLedgerEvent,
+} from "./work-record.js";
+
+/** At most this many next steps are named at once. */
+export const MAXIMUM_NEXT_STEPS = 16;
+
+/** Whether `itemId` is open and brings `agent` back: it holds it, or its result comes back to it. */
+export function bringsBack(ledger: WorkLedger, itemId: string, agent: WorkAgent): boolean {
+  const record = ledger.records.get(itemId);
+  if (record?.state !== "open") return false;
+  return sameAgent(record.with, agent) || sameAgent(record.requester, agent);
+}
+
+export interface NamedNext {
+  readonly agent: WorkAgent;
+  /** The records named; empty for "none". */
+  readonly next: readonly string[];
+  /** The record the turn was for, when it is known. */
+  readonly itemId: string | null;
+  readonly providerSessionDigest: string | null;
+}
+
+/** The event that records the named next steps, or the refusal naming the first that fails. */
+export function nameNext(ledger: WorkLedger, input: NamedNext): WorkMove {
+  const next = [...new Set(input.next)];
+  if (next.length > MAXIMUM_NEXT_STEPS)
+    return refuseWork("work_next_not_yours", next[MAXIMUM_NEXT_STEPS] ?? null);
+  for (const itemId of next) {
+    if (!ledger.records.has(itemId)) return refuseWork("work_unknown", itemId);
+    if (!bringsBack(ledger, itemId, input.agent)) return refuseWork("work_next_not_yours", itemId);
+  }
+  const event: WorkLedgerEvent = {
+    type: "plan.work.next",
+    payload: {
+      agentId: input.agent.agentId,
+      workspaceId: input.agent.workspaceId,
+      next,
+      itemId: input.itemId,
+      providerSessionDigest: input.providerSessionDigest,
+    },
+  };
+  return { ok: true, itemId: input.itemId ?? next[0] ?? "", events: [event] };
+}
+
+/**
+ * Adds the named next steps to a move, judged on the records as the move leaves them, so a record
+ * the move itself creates can be named. A refused step refuses the whole move.
+ */
+export function withNextSteps(move: WorkMove, ledger: WorkLedger, input: NamedNext): WorkMove {
+  if (!move.ok) return move;
+  const named = nameNext(foldWorkLedger(move.events, ledger), input);
+  return named.ok ? { ...move, events: [...move.events, ...named.events] } : named;
+}
+
+/** Whether the session named its next steps since `since`, in this ledger. */
+export function namedNextSince(
+  ledger: WorkLedger,
+  providerSessionDigest: string,
+  since: string,
+): boolean {
+  const named = ledger.nextNamed.get(providerSessionDigest);
+  return named !== undefined && named.at >= since;
+}

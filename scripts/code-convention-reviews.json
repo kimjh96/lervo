@@ -157,6 +157,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/index.ts",
+      "contentHash": "sha256:891d2871a1ccb62a2de42564c847d37c673eadbf3b496389fec93f6cbd7520be",
+      "responsibility": "Repository knowledge public surface",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
       "contentHash": "sha256:163084cff12301f3894a14fded8105822cce6c533a7188ff2ef496e693498eca",
       "responsibility": "Provider instruction bridge lifecycle",
@@ -186,9 +193,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:4f27d5df3fce83df385930a0d489ec2ec0aee306d4fdcaa63b7a096a68375dca",
+      "contentHash": "sha256:8564fef7ef9d8f4e17e537990361ed4d489ac867357ac8b9d6c7662d34d1c16d",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map, set, or count (such as question records and the store order of changes) changes together with the fold. It decides nothing: turn ends, moves, answers, questions, calls, names, changes told elsewhere, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map, set, or count (such as question records, the next steps each session named, and the store order of changes) changes together with the fold. It decides nothing: turn ends, moves, answers, questions, calls, names, changes told elsewhere, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {
@@ -235,7 +242,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:89469d7b8af482a07b0a1d70b609c282b67d3e20b453c0b960b7cc76f4842206",
+      "contentHash": "sha256:de3a547d0f0230cd333f542fbbbe7a677f616ea74a1201aec0cf4b68baaada99",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, plan-ledger, hosted-session, room, coordination, knowledge store, work record, and turn rule check ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
