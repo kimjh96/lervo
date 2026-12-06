@@ -20,6 +20,7 @@ This part of the [Lervo ADE convention](../ade-convention.md) records how the de
 
 - **One folder per component.** A component lives in a PascalCase folder of its own name, such as `packages/ui/src/Button/`, with `Button.tsx`, `Button.module.css` when it has styles, and `index.ts`. The folder holds one component: every other `.tsx` file in it is a test.
 - **Helpers by concern.** A helper that more than one module uses lives in a kebab-case folder named for its concern, such as `motion/`, `placement/`, `focus/`, or `scroll/`, with an `index.ts`.
+- **The icon set** lives in `icons/`, the one concern folder that holds a `.tsx` file: `icons/icons.tsx` draws every icon, and a new icon joins that file. Any other `.tsx` file outside a component's own folder is a component in the wrong place.
 - **A helper one component uses alone** sits beside that component's `.tsx` and is not exported by its `index.ts`. `Presence/` holds `layer-motion.ts`, `place-space.ts`, and `presence-layers.ts` this way.
 - **A stylesheet a helper applies** lives in the helper's concern folder and is named for the helper, such as `scroll/scroll-edges.module.css`.
 - **Only the barrel and global stylesheets sit in `src/`.** `@lervo/ui` has `src/index.ts`, `base.css`, and `motion.css`; `@lervo/design-tokens` has `src/index.ts` and the generated `tokens.css`.
@@ -29,7 +30,7 @@ This part of the [Lervo ADE convention](../ade-convention.md) records how the de
 - A folder's `index.ts` exports only what other modules use. Tests import the file they test directly.
 - Each package's `src/index.ts` re-exports every folder's public surface, and nothing else.
 - Each `package.json` `exports` map is the package's whole public surface: the barrel as `.`, and each global stylesheet by name. `@lervo/design-tokens` also exports `./tokens.json`, which the ADE checks read and a site build may read for resolved values.
-- Adding or removing an export is a convention change, reviewed by the Experience Designer and the ADE Engineer.
+- Adding or removing an entry in a package's `exports` map is a convention change, reviewed by the Experience Designer and the ADE Engineer. Adding a new component's folder to the barrel is part of adding the component, below, and needs no separate review.
 
 ## Imports
 
@@ -57,9 +58,10 @@ ESLint enforces the TypeScript side of these rules. `apps/ade/scripts/check-desi
 
 1. Confirm with the Experience Designer that the [design system specification](../../specifications/execution/product-surfaces/ade-design-system.md) describes it; add its entry there first if not.
 2. Create `packages/ui/src/<Name>/` with `<Name>.tsx`, `<Name>.module.css` if it has styles, and `index.ts` that exports the component and any type its props need.
-3. Take every color, size, radius, type value, and duration from a token. A value the token file lacks is a token change, decided by the Experience Designer.
+3. Take every design value from a token; the [specification](../../specifications/execution/product-surfaces/ade-design-system.md#rules-for-values) lists the few values allowed without one. A value the token file lacks is a token change, decided by the Experience Designer.
 4. Reach other components and helpers through their folders' `index.ts`. Place a helper only it uses beside its `.tsx`.
 5. Add its export to `packages/ui/src/index.ts`.
 6. Add its catalog entry under `apps/ade/catalog/` for each state, so the coverage test and the accessibility pass see it.
 7. If an ADE check must treat it by name, as the elevation check treats a window, add its path to the check and a test that fails when the path is gone.
-8. Run the touched tests, the literal-value and motion checks, the accessibility pass, and the catalog comparison with `main`; record both of the last two in the pull request with an ADE release intent.
+8. Run the touched tests, the literal-value and motion checks, the accessibility pass, and the catalog comparison with `main`, in which every existing entry is unchanged and only the new component's entries are new; record both of the last two in the pull request with an ADE release intent.
+9. The Experience Designer reviews the new catalog entries in light and dark and approves the component's design before the pull request merges.
