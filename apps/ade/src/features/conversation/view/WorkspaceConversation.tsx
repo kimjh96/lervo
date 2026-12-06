@@ -1,5 +1,5 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
@@ -22,6 +22,9 @@ import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
 const QUEUED_SKEW_MS = 1_000;
+
+/** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
+const SENT_WAIT_MS = 5_000;
 
 /**
  * One workspace's native conversation: the controller's lifetime follows the session. While the
@@ -94,6 +97,7 @@ export function WorkspaceConversation(props: {
   const readsMessages = useBothKnow("messages", "message.read");
   const { stopping, stop } = useStop(source, working);
   const { holding, hold, check } = useHeldReply(source);
+  const { sent, markSent } = useSent(source, working);
   const send = async (
     text: string,
     images: readonly PreparedImage[],
@@ -108,6 +112,7 @@ export function WorkspaceConversation(props: {
       if (await room.route(text)) return;
       // Only a session host that knows `message.check` takes the interface's number.
       await source.send(text, sentImages(images), readsMessages ? numbering : undefined);
+      markSent();
     } finally {
       release();
     }
@@ -119,7 +124,11 @@ export function WorkspaceConversation(props: {
         : turnSummarizer(commands, workspaceId),
     [commands, workspaceId, sessionId, coreSummarizes],
   );
-  const lead = useLeadActivity({ sessionId, stopping, holding });
+  const lead = useLeadActivity({
+    sessionId,
+    stopping,
+    holding: holding ?? (sent ? "sending" : null),
+  });
   const people = useConversationLine({
     sessionId,
     leadAgentId: useWorkspaceStore(
@@ -200,6 +209,24 @@ function useHeldReply(source: ConversationSource) {
     [source, hold],
   );
   return { holding: held?.source === source ? held.holding : null, hold, check };
+}
+
+/**
+ * A reply that was sent, until the agent's turn shows it works (ADE motion, rule 2; audit 3):
+ * "Sending your message" stays until the status that continues it arrives, instead of leaving the
+ * line empty between the end of the send call and the status. It lets go once the turn works, when
+ * the conversation changes, or after `SENT_WAIT_MS` without a status. It resets during render.
+ */
+function useSent(source: ConversationSource, working: boolean) {
+  const [sent, setSent] = useState<ConversationSource | null>(null);
+  if (sent !== null && (working || sent !== source)) setSent(null);
+  useEffect(() => {
+    if (sent === null) return;
+    const timer = setTimeout(() => setSent(null), SENT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [sent]);
+  const markSent = useCallback(() => setSent(source), [source]);
+  return { sent: sent === source, markSent };
 }
 
 /**
