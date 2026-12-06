@@ -13,7 +13,6 @@ import { InlineAlert } from "../../../ui/InlineAlert";
 import { Waiting } from "../../../ui/Waiting";
 import { Presence } from "../../../ui/Presence";
 import { type RetireStep, retireWorkspace } from "../../workspaces";
-import { BranchControl } from "./BranchControl";
 import styles from "./WorkspaceControls.module.css";
 
 type Step =
@@ -50,19 +49,15 @@ function refusal(failure: unknown): string {
 }
 
 /**
- * The header's controls (Lervo ADE sessions, "Retiring a workspace"): the branch icon and, when
- * the core answers `workspace.retire`, a quiet trash button. Pressing the trash button turns the
+ * The header's controls (Lervo ADE sessions, "Retiring a workspace"): when the core answers
+ * `workspace.retire`, a quiet trash button. Pressing the trash button turns the
  * whole group into the question in place, with Cancel focused and Escape cancelling, and once
  * answered into what Lervo is doing, step by step. The group keeps its right edge while it changes,
  * so nothing beside it moves (ADE motion, "Changing in place"). The core refuses a workspace with
  * changes; the refusal offers to remove it with them, after asking again, and the core keeps a copy
  * of them first.
  */
-export function WorkspaceControls(props: {
-  workspaceId: string;
-  branch: string;
-  retirable: boolean;
-}) {
+export function WorkspaceControls(props: { workspaceId: string; retirable: boolean }) {
   const intl = useIntl();
   const host = useSessionHost();
   const commands = useApplicationCommands();
@@ -134,7 +129,6 @@ export function WorkspaceControls(props: {
               </span>
             ) : null}
           </Presence>
-          <BranchControl branch={props.branch} />
           <Presence as="span">
             {props.retirable ? (
               <Button

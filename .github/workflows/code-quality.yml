@@ -36,7 +36,9 @@ jobs:
   plan:
     name: Plan verification
     # Planning needs only Git, Node and the GitHub API, so the build starts without waiting for lint.
-    if: github.event_name != 'pull_request' || github.head_ref != 'lervo/release-cli' || github.event.pull_request.head.repo.full_name != github.repository
+    # Every pull request event is verified, the release candidate's too: only a person's push or
+    # reopen starts one there, since the Actions token's pushes start no workflow, and GitHub counts
+    # a skipped required check as passing (ADR-0725, decision 5).
     outputs:
       coverage: ${{ steps.plan.outputs.coverage }}
       revision: ${{ steps.plan.outputs.revision }}
@@ -702,7 +704,7 @@ jobs:
   verification:
     name: CI verification (lervo-ci-v1)
     needs: [plan, quality, release-artifacts, test, distribution]
-    if: ${{ always() && (github.event_name != 'pull_request' || github.head_ref != 'lervo/release-cli' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

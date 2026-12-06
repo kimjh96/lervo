@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (an action or a write is denied while rules it selects are undelivered)
+Amended by: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a rule's scope is placed where the rule is written, not only by the resident)
 Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
 
 ## Context
@@ -34,7 +35,7 @@ Scope derivation chooses one of two reaches for each rule. The `repository` reac
 
 **Re-deriving old decisions.** A decision made under the old reaches lacks the field `reachScheme: 2`. When such a decision gave no narrower scope, it is due for derivation at once. The 7-day wait does not apply, because the wait spaces out retries of the same judgment, and this is a new one. A proposal held under the old instruction is dropped, as the inputs digest already includes the instruction. A narrower decision made earlier stays.
 
-**No rule goes first.** Re-derivation takes due rules in its usual order; derivation judges meaning, so it cannot know which rule is about language before it judges it. A language rule not yet placed is reported as a mismatch (below).
+**No rule goes first.** The resident's re-derivation takes due rules in its usual order; derivation judges meaning, so it cannot know which rule is about language before it judges it. A language rule not yet placed is reported as a mismatch (below). A rule recorded through intake does not wait for that order: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) places its scope where the rule is written.
 
 **An unsure derivation** keeps the scope the rule's text names, as now. When the text names no scope, the rule applies to every action.
 

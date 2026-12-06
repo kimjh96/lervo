@@ -26,6 +26,7 @@ import {
   runKnowledgeRules,
   runKnowledgeSkills,
 } from "./knowledge-store-command.js";
+import { runKnowledgeRuleScopeDerive } from "./knowledge-rule-scope-derive-command.js";
 import { runKnowledgeStoreMigration } from "./knowledge-store-migration-command.js";
 import { lintKnowledgeAuthorityAgreement } from "@lervo/repository-knowledge-runtime";
 import { runKnowledgeProposal } from "./knowledge-proposal-command.js";
@@ -70,6 +71,7 @@ export async function runKnowledgeCommand(
       CliServices,
       | "groundProductionRequest"
       | "crossCheckDurableInstruction"
+      | "askKnowledgeRuleScope"
       | "crossCheckPlan"
       | "knowledgeMaterializationWait"
     >
@@ -142,6 +144,8 @@ export async function runKnowledgeCommand(
   }
   if (subcommand === "query") return runKnowledgeQuery(args.slice(1), io);
   if (subcommand === "web") return runKnowledgeWeb(args.slice(1), io);
+  if (subcommand === "rules" && args[1] === "derive")
+    return runKnowledgeRuleScopeDerive(args.slice(2), io, services.askKnowledgeRuleScope);
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);

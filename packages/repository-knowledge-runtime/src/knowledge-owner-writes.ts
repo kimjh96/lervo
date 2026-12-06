@@ -18,6 +18,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
   KnowledgeStoreError,
   readKnowledgeStore,
@@ -35,6 +36,12 @@ export interface OwnerKnowledgeRuleWrite {
   supersedes: readonly string[];
   /** Refuse the write once a restore returned the repository's knowledge, for intake to retry. */
   whileStoreAuthority?: boolean;
+  /**
+   * The scope decision intake derived for this text (ADR-0732),
+   * published with the text in the same version. A decision for another text, or for a
+   * text that names its own scope, is left out, and the resident derives the rule.
+   */
+  scope?: KnowledgeRuleScopeWrite;
   now?: Date;
 }
 
@@ -139,9 +146,9 @@ async function supersededRules(
 const OWNER_WRITE_ATTEMPTS = 3;
 
 /**
- * Publishes an owner statement of one rule: its text, the profile the statement gives it, and
- * `knowledge.rule.state_changed` and `weight_changed` events (`by: owner`, `reason: stated`) in
- * the same version. A rule the statement replaces becomes `superseded` in that version too. A
+ * Publishes an owner statement of one rule: its text, the profile the statement gives it, with
+ * the scope intake derived for the text, and `knowledge.rule.state_changed` and `weight_changed`
+ * events (`by: owner`, `reason: stated`) in the same version. A rule the statement replaces becomes `superseded` in that version too. A
  * statement that changes nothing publishes nothing.
  */
 export async function writeOwnerKnowledgeRule(
@@ -181,10 +188,23 @@ async function attemptOwnerKnowledgeRule(
     );
   const previous = await currentProfile(storage, ledger, input.ruleId);
   const stated = ownerStatedKnowledgeRuleProfile(rule, previous);
+  const { scope } = input;
+  const profile: StoredKnowledgeRuleProfile =
+    scope !== undefined &&
+    scope.ruleId === input.ruleId &&
+    scope.derivation.basedOn === contentHash &&
+    rule.scopeStated !== true
+      ? {
+          ...stated.profile,
+          scope: scope.scope,
+          documents: scope.documents,
+          scopeDerivation: scope.derivation,
+        }
+      : stated.profile;
   const replaced = await supersededRules(storage, ledger, input);
   const changes: PendingChange[] = [
     { itemId: input.ruleId, kind: "owner_rule", bytes },
-    profileChange(stated.profile),
+    profileChange(profile),
     ...replaced.changes,
   ];
   const hashed = changes.map((change) => ({ ...change, contentHash: sha256(change.bytes) }));

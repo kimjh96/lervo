@@ -41,6 +41,7 @@ export type TerminalWorkName =
   | "session_start_knowledge"
   | "stage_record"
   | "stop_launch"
+  | "next_steps_check"
   | "text_handoff_check"
   | "turn_freshness"
   | "turn_rules_end"

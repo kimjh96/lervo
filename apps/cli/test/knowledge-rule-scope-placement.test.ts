@@ -1,0 +1,693 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
+import {
+  KNOWLEDGE_RULE_SCOPE_GONE,
+  knowledgeRuleEveryReply,
+  sha256,
+  type DurableInstructionPlan,
+} from "@lervo/repository-knowledge";
+import {
+  deriveKnowledgeRuleScopeNow,
+  placeKnowledgeRuleScopeAtWrite,
+  readKnowledgeRuleProfile,
+  readKnowledgeStore,
+  recordKnowledgeRuleScopes,
+  runKnowledgeRuleScopeCycle,
+  writeOwnerKnowledgeRule,
+  type KnowledgeRuleScopeAsk,
+  type KnowledgeRuleScopeRepository,
+} from "@lervo/repository-knowledge-runtime";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  markKnowledgeRuleTextForPlacement,
+  readKnowledgeRuleScopeState,
+} from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-scope-attempts.js";
+
+import { runOwnerTurnCaptureWork } from "../../../packages/repository-knowledge-runtime/src/owner-turn-capture-work.js";
+import { acquireKnowledgeProviderAdmission } from "../../../packages/repository-knowledge-runtime/src/provider-admission.js";
+
+import { placeIntakeRuleScope } from "../src/durable-instruction-scope.js";
+import { runKnowledgeCommand } from "../src/knowledge-command.js";
+import { runKnowledgeRules } from "../src/knowledge-store-command.js";
+import {
+  migrateRulesToStore,
+  STORE_COMMAND_RULE_ID,
+  storeCommandIo,
+  storeCommandRepository,
+} from "./knowledge-store-command-fixture.js";
+
+const roots: string[] = [];
+const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+let stateDirectory = "";
+beforeEach(async () => {
+  stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-rule-scope-placement-state-"));
+  roots.push(stateDirectory);
+  process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
+});
+afterEach(async () => {
+  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const craftId = STORE_COMMAND_RULE_ID;
+const koreanId = `rule_${"b".repeat(24)}`;
+const header =
+  "---\nlervo:\n  durableInstruction:\n    ruleId: x\n    classification:\n      - repository-scope\n---\n\n";
+const craft = `${header}# Hold every ADE surface to one craft standard\n\nHold every Lervo ADE surface to one craft standard.\n`;
+const korean = `${header}# Conversation language is Korean\n\nAll language in the conversation is Korean.\n`;
+
+const map: KnowledgeRuleScopeRepository = {
+  map: { areas: [{ path: "apps/ade/", name: "@lervo/ade", description: null }], documents: [] },
+  trackedPaths: ["apps/ade/src/app.tsx", "apps/cli/src/bin.ts"],
+  head: "0".repeat(40),
+};
+
+/** Proposes `every_reply` with Korean, or the answer given, and counts each call's stage. */
+function every(calls: string[], answer: "agree" | "low" | "fail" = "agree"): KnowledgeRuleScopeAsk {
+  return async ({ stage }) => {
+    calls.push(stage);
+    if (answer === "fail") return { status: "failed" };
+    if (stage === "check")
+      return { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } };
+    return {
+      status: "answered",
+      value: {
+        schemaVersion: 1,
+        reach: "every_reply",
+        paths: [],
+        actions: [],
+        documents: [],
+        language: { tag: "ko", quote: "All language in the conversation is Korean" },
+        confidence: answer === "low" ? "low" : "high",
+      },
+    };
+  };
+}
+
+async function store<T>(
+  root: string,
+  read: (storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>) => Promise<T>,
+) {
+  const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+  try {
+    return await read(storage);
+  } finally {
+    await storage.close();
+  }
+}
+
+const profileOf = (root: string, ruleId: string) =>
+  store(root, (storage) => readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId));
+
+async function stored() {
+  const root = await storeCommandRepository(roots, craft);
+  await migrateRulesToStore(
+    root,
+    new Map([
+      [craftId, craft],
+      [koreanId, korean],
+    ]),
+    stateDirectory,
+  );
+  return root;
+}
+
+describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
+  it("publishes a rule's text and the scope derived for it in one version, and leaves out a decision for another text", async () => {
+    const root = await stored();
+    const rewritten = korean.replace("is Korean.", "is Korean, without exception.");
+    const calls: string[] = [];
+    const placement = await placeKnowledgeRuleScopeAtWrite({
+      repositoryRoot: root,
+      ruleId: koreanId,
+      text: rewritten,
+      ask: every(calls),
+      now: new Date("2026-12-06T00:00:00.000Z"),
+      readRepository: async () => map,
+    });
+    expect(calls).toEqual(["derive", "check"]);
+    if (placement?.status !== "placed") throw new Error(`not placed: ${placement?.status}`);
+    const before = await store(root, async (storage) => readKnowledgeStore(storage).version);
+    const decision = await store(root, (storage) =>
+      writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_placed",
+        ruleId: koreanId,
+        text: rewritten,
+        supersedes: [],
+        scope: placement.write,
+      }),
+    );
+    expect(decision).toMatchObject({ outcome: "publish", version: before + 1 });
+    const placed = await profileOf(root, koreanId);
+    expect(placed.basedOn).toBe(sha256(new TextEncoder().encode(rewritten)));
+    expect(placed.scopeDerivation).toMatchObject({ reachScheme: 2, reach: "every_reply" });
+    expect(knowledgeRuleEveryReply(placed)).toBe(true);
+
+    // A decision made for another text is never published with this one.
+    const again = rewritten.replace("without exception", "with no exception");
+    await store(root, (storage) =>
+      writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_other",
+        ruleId: koreanId,
+        text: again,
+        supersedes: [],
+        scope: placement.write,
+      }),
+    );
+    expect((await profileOf(root, koreanId)).scopeDerivation).toBeUndefined();
+  });
+
+  it("derives only a text with no current decision, and reports an unsure or unanswered derivation", async () => {
+    const root = await stored();
+    const at = (text: string, ask: KnowledgeRuleScopeAsk, ruleId = koreanId) =>
+      placeKnowledgeRuleScopeAtWrite({
+        repositoryRoot: root,
+        ruleId,
+        text,
+        ask,
+        now: new Date("2026-12-06T00:00:00.000Z"),
+        readRepository: async () => map,
+      });
+    const calls: string[] = [];
+    // A text that names its own scope is never derived.
+    const scoped = craft.replace(
+      "      - repository-scope\n",
+      "      - repository-scope\n    scope:\n      paths:\n        - apps/ade/**\n",
+    );
+    expect(await at(scoped, every(calls), craftId)).toEqual({ status: "stated" });
+    expect(calls).toEqual([]);
+
+    // An unsure judgment is a decision, stored as the resident stores one.
+    const unsure = await at(korean, every(calls, "low"));
+    expect(unsure).toMatchObject({
+      status: "placed",
+      write: { derivation: { outcome: "unsure", reasonIds: ["low_confidence"] } },
+    });
+    // No answer decides nothing; the rule is written without a scope and the resident derives it.
+    expect(await at(korean, every([], "fail"))).toEqual({
+      status: "not_placed",
+      reason: "no_answer",
+    });
+
+    // The same text stated again keeps its current decision, with no call.
+    const placed = await at(korean, every([]));
+    if (placed?.status !== "placed") throw new Error("not placed");
+    await store(root, (storage) =>
+      recordKnowledgeRuleScopes(storage, [placed.write], new Date("2026-12-06T00:00:00.000Z")),
+    );
+    const none: string[] = [];
+    expect(await at(korean, every(none))).toEqual({ status: "kept", due: null });
+    expect(none).toEqual([]);
+  });
+
+  it("`rules derive` places a rule decided under the old reach now, and changes nothing for a rule not due", async () => {
+    const root = await stored();
+    const decidedAt = "2026-12-05T11:35:00.000Z";
+    await store(root, async (storage) => {
+      const hash = readKnowledgeStore(storage).items.get(koreanId)!.contentHash;
+      await recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: koreanId,
+            scope: { paths: [], roles: [], phases: [], actions: [] },
+            documents: [],
+            derivation: {
+              basedOn: hash,
+              outcome: "derived",
+              reasonIds: [],
+              grounds: [],
+              evidenceRefs: [],
+              by: "lervo",
+              decidedAt,
+            },
+          },
+        ],
+        new Date(decidedAt),
+      );
+    });
+    expect(knowledgeRuleEveryReply(await profileOf(root, koreanId))).toBe(false);
+
+    const derive = (
+      args: string[],
+      io: ReturnType<typeof storeCommandIo>,
+      ask: () => KnowledgeRuleScopeAsk,
+    ) =>
+      runKnowledgeCommand(["rules", "derive", koreanId, ...args], io.value, {
+        askKnowledgeRuleScope: ask,
+      });
+    const missing = storeCommandIo(root);
+    expect(await derive([], missing, () => every([]))).toBe(1);
+    expect(missing.stderr.join("")).toContain("--provider");
+
+    const calls: string[] = [];
+    const ask = () => every(calls);
+    const derived = storeCommandIo(root);
+    expect(await derive(["--provider", "claude"], derived, ask)).toBe(0);
+    expect(derived.stdout.join("")).toContain(`Placed owner rule ${koreanId} in every_reply`);
+    expect(calls).toEqual(["derive", "check"]);
+    const placed = await profileOf(root, koreanId);
+    expect(placed.scopeDerivation).toMatchObject({ reachScheme: 2, reach: "every_reply" });
+    expect(knowledgeRuleEveryReply(placed)).toBe(true);
+
+    const shown = storeCommandIo(root);
+    expect(await runKnowledgeRules(["show", koreanId], shown.value)).toBe(0);
+    expect(shown.stdout.join("")).toContain("placed in every_reply");
+
+    // Placed now: nothing is due, so nothing is called or changed.
+    const again = storeCommandIo(root);
+    expect(await derive(["--provider", "claude", "--json"], again, ask)).toBe(0);
+    expect(JSON.parse(again.stdout.join(""))).toMatchObject({
+      ruleId: koreanId,
+      version: null,
+      scope: { status: "kept" },
+      due: null,
+    });
+    expect(calls).toEqual(["derive", "check"]);
+  });
+
+  it("never reports a placement the store dropped because the rule changed while it was derived (Bora, F1)", async () => {
+    const root = await stored();
+    const changed = korean.replace("is Korean.", "is Korean, without exception.");
+    // The rule's text changes while its check runs, as a second intake could within the calls.
+    const racing: KnowledgeRuleScopeAsk = async (call) => {
+      if (call.stage === "check")
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_race",
+            ruleId: koreanId,
+            text: changed,
+            supersedes: [],
+          }),
+        );
+      return every([])(call);
+    };
+    const io = storeCommandIo(root);
+    expect(
+      await runKnowledgeCommand(
+        ["rules", "derive", koreanId, "--provider", "claude", "--json"],
+        io.value,
+        { askKnowledgeRuleScope: () => racing },
+      ),
+    ).toBe(1);
+    const printed = io.stdout.join("");
+    expect(printed).not.toContain("Placed");
+    expect(JSON.parse(printed)).toMatchObject({
+      version: null,
+      scope: { status: "not_placed", reasonIds: ["rule_changed"] },
+    });
+    const profile = await profileOf(root, koreanId);
+    expect(profile.basedOn).toBe(sha256(new TextEncoder().encode(changed)));
+    expect(profile.scopeDerivation).toBeUndefined();
+    expect(knowledgeRuleEveryReply(profile)).toBe(false);
+  });
+
+  it("applies a captured rule before the scope cycle, which places it only with an admitted call (Bora, F2)", async () => {
+    const root = await stored();
+    const changed = korean.replace("is Korean.", "is Korean, without exception.");
+    const storage = await openProjectStorage(root);
+    let work;
+    try {
+      work = await runOwnerTurnCaptureWork({
+        storage,
+        provider: "claude",
+        signal: new AbortController().signal,
+        liveWorkPending: async () => true,
+        // The foreground share is spent: every background call this cycle is deferred.
+        providerQuantum: { remaining: 0 },
+        applyOwnerStatedInstructions: () =>
+          store(root, (knowledge) =>
+            writeOwnerKnowledgeRule(knowledge, {
+              statementId: "kcan_captured",
+              ruleId: koreanId,
+              text: changed,
+              supersedes: [],
+            }),
+          ),
+      });
+    } finally {
+      await storage.close();
+    }
+    // The applied rule is in the store, due for derivation, and waits for an admitted call.
+    expect(work.ruleScope).toMatchObject({ status: "completed", derived: 0, unsure: 0 });
+    expect((work.ruleScope as { waiting: number }).waiting).toBeGreaterThanOrEqual(1);
+    const profile = await profileOf(root, koreanId);
+    expect(profile.basedOn).toBe(sha256(new TextEncoder().encode(changed)));
+    expect(profile.state).toBe("active");
+    expect(profile.scopeDerivation).toBeUndefined();
+  });
+
+  it("derives no scope in an intake that leaves the apply to another host's resident (Orin, finding 2)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const plan = {
+      ruleId: koreanId,
+      operations: [{ content: korean.replace("is Korean.", "is Korean, always.") }],
+    } as unknown as DurableInstructionPlan;
+    const args = {
+      repositoryRoot: root,
+      provider: "claude" as const,
+      plan,
+      now: new Date("2026-12-06T00:00:00.000Z"),
+      ask: () => every(calls),
+    };
+    expect(await placeIntakeRuleScope({ ...args, applies: false })).toBeNull();
+    expect(calls).toEqual([]);
+    expect(await placeIntakeRuleScope({ ...args, applies: true })).toMatchObject({
+      status: "placed",
+    });
+    expect(calls).toEqual(["derive", "check"]);
+  });
+
+  it("places a just-captured rule within one cycle while a turn runs and the share is spent (ADR-0733)", async () => {
+    const root = await stored();
+    const admissionDirectory = await mkdtemp(resolve(tmpdir(), "lervo-placement-admission-"));
+    roots.push(admissionDirectory);
+    const cycleAt = (ask: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+      withProject(root, (storage) =>
+        runKnowledgeRuleScopeCycle(
+          {
+            storage,
+            provider: "claude",
+            signal: new AbortController().signal,
+            liveWorkPending: async () => true,
+            now: () => new Date("2026-12-06T09:00:00.000Z"),
+          },
+          { readRepository: async () => map, ask },
+        ),
+      );
+    // Both rules were placed before; the owner now restates one, as capture stores it.
+    await cycleAt(() => every([]));
+    const captured = korean.replace("is Korean.", "is Korean, without exception.");
+    await store(root, (storage) =>
+      writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_captured_now",
+        ruleId: koreanId,
+        text: captured,
+        supersedes: [],
+      }),
+    );
+    // Applying the captured statement without a scope marks its text for placement.
+    await markKnowledgeRuleTextForPlacement(
+      root,
+      koreanId,
+      sha256(new TextEncoder().encode(captured)),
+    );
+    // Capture spent the share: a call that is not a placement waits for 15 minutes.
+    const spent = await acquireKnowledgeProviderAdmission({
+      repositoryRoot: root,
+      provider: "claude",
+      liveWorkPending: async () => true,
+      directory: admissionDirectory,
+    });
+    await spent!.release();
+    const calls: string[] = [];
+    // Each call goes through the host's real admission, as the resident's governed call does.
+    const admitted = (): KnowledgeRuleScopeAsk => async (call) => {
+      const admission = await acquireKnowledgeProviderAdmission({
+        repositoryRoot: root,
+        provider: "claude",
+        liveWorkPending: async () => true,
+        directory: admissionDirectory,
+        ...(call.placement === true ? { purpose: "owner_rule_placement" as const } : {}),
+      }).catch((error: { code?: string }) => {
+        if (error.code === "knowledge_foreground_yield") return null;
+        throw error;
+      });
+      if (admission === null) return { status: "deferred" };
+      try {
+        calls.push(`${call.stage}${call.placement === true ? ":placement" : ""}`);
+        return await every([])(call);
+      } finally {
+        await admission.release();
+      }
+    };
+    expect(await cycleAt(admitted)).toMatchObject({ status: "completed", derived: 1 });
+    expect(calls).toEqual(["derive:placement", "check:placement"]);
+    const placed = await profileOf(root, koreanId);
+    expect(placed.basedOn).toBe(sha256(new TextEncoder().encode(captured)));
+    expect(knowledgeRuleEveryReply(placed)).toBe(true);
+  });
+
+  it("makes at most two calls outside the share for one marked rule text (ADR-0733)", async () => {
+    const root = await stored();
+    await markCurrentTexts(root, [craftId, koreanId]);
+    const placements: boolean[] = [];
+    const failing = (): KnowledgeRuleScopeAsk => async (call) => {
+      placements.push(call.placement === true);
+      return { status: "failed" };
+    };
+    // A failed proposal ends its cycle, so each cycle makes one call.
+    for (let cycle = 0; cycle < 5; cycle += 1) await scopeCycle(root, failing);
+    // Two rules, each with two calls outside the share; every later call takes the share.
+    expect(placements).toEqual([true, true, true, true, false]);
+  });
+
+  it("places outside the share only a text an applied statement marked, never a stale scope or an old rule (Bora, F1)", async () => {
+    const root = await stored();
+    // The Korean rule's scope went stale: it was decided once, so it is not new.
+    await store(root, async (storage) => {
+      const hash = readKnowledgeStore(storage).items.get(koreanId)!.contentHash;
+      await recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: koreanId,
+            scope: { paths: [], roles: [], phases: [], actions: [] },
+            documents: [],
+            derivation: {
+              basedOn: hash,
+              outcome: "unsure",
+              reachScheme: 2,
+              reasonIds: [KNOWLEDGE_RULE_SCOPE_GONE],
+              grounds: [],
+              evidenceRefs: [],
+              by: "lervo",
+              decidedAt: "2026-12-05T00:00:00.000Z",
+            },
+          },
+        ],
+        new Date("2026-12-05T00:00:00.000Z"),
+      );
+    });
+    // Even marked, a text with a decision is no placement; the craft rule is old and unmarked.
+    await markCurrentTexts(root, [koreanId]);
+    const seen: string[] = [];
+    const record =
+      (rule: { ruleId: string }): KnowledgeRuleScopeAsk =>
+      async (call) => {
+        seen.push(`${rule.ruleId.slice(5, 8)}:${call.stage}:${call.placement === true}`);
+        return { status: "deferred" };
+      };
+    await scopeCycle(root, record);
+    expect(seen).toEqual(["aaa:derive:false"]);
+    // A text the owner just stated, and its statement marked, is placed outside the share.
+    const stated = craft.replace("craft standard.", "finished craft standard.");
+    await store(root, (storage) =>
+      writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_stated",
+        ruleId: craftId,
+        text: stated,
+        supersedes: [],
+      }),
+    );
+    await markCurrentTexts(root, [craftId]);
+    seen.length = 0;
+    await scopeCycle(root, record);
+    expect(seen).toEqual(["aaa:derive:true"]);
+  });
+
+  it("counts a placement call only when it ran: a deferral that never started costs nothing (Bora, F3)", async () => {
+    const root = await stored();
+    await markCurrentTexts(root, [koreanId]);
+    const onlyKorean = (ask: KnowledgeRuleScopeAsk) => (rule: { ruleId: string }) =>
+      rule.ruleId === koreanId ? ask : async () => ({ status: "deferred" as const });
+    const placements: boolean[] = [];
+    const deferred = onlyKorean(async (call) => {
+      placements.push(call.placement === true);
+      return { status: "deferred" };
+    });
+    for (let cycle = 0; cycle < 3; cycle += 1) await scopeCycle(root, deferred);
+    expect(placements).toEqual([true, true, true]);
+    expect((await readKnowledgeRuleScopeState(root)).placements[koreanId]?.calls).toBe(0);
+    const attempted = onlyKorean(async () => ({ status: "deferred", attempted: true }));
+    await scopeCycle(root, attempted);
+    expect((await readKnowledgeRuleScopeState(root)).placements[koreanId]?.calls).toBe(1);
+  });
+
+  it("keeps the count of placement calls spent in a cycle that failed (Bora, F4)", async () => {
+    const root = await stored();
+    await markCurrentTexts(root, [koreanId]);
+    const breaking =
+      (rule: { ruleId: string }): KnowledgeRuleScopeAsk =>
+      async (call) => {
+        if (rule.ruleId !== koreanId) return { status: "deferred" };
+        if (call.stage === "check") throw new Error("the host stopped");
+        return every([])(call);
+      };
+    await expect(scopeCycle(root, breaking)).rejects.toThrow("the host stopped");
+    expect((await readKnowledgeRuleScopeState(root)).placements[koreanId]?.calls).toBe(2);
+    // A placement would go first; now the rules go in their usual order, through the share.
+    const first: string[] = [];
+    await scopeCycle(root, (rule) => async (call) => {
+      first.push(`${rule.ruleId.slice(5, 8)}:${call.placement === true}`);
+      return { status: "deferred" };
+    });
+    expect(first).toEqual(["aaa:false"]);
+  });
+
+  it("keeps a mark for a rule stored while rules derive read the store (Bora, #1260 at 3754ddf99)", async () => {
+    const root = await stored();
+    const newId = `rule_${"c".repeat(24)}`;
+    const newText = korean.replace("# Conversation language is Korean", "# Replies stay in Korean");
+    const result = await deriveKnowledgeRuleScopeNow({
+      repositoryRoot: root,
+      ruleId: koreanId,
+      ask: every([]),
+      now: new Date("2026-12-06T09:00:00.000Z"),
+      // Between its read of the store and of the attempt record, intake stores and marks a rule.
+      readRepository: async () => {
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_during_derive",
+            ruleId: newId,
+            text: newText,
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [newId]);
+        return map;
+      },
+    });
+    expect(result.placement.status).toBe("placed");
+    expect((await readKnowledgeRuleScopeState(root)).placements[newId]).toEqual({
+      contentHash: sha256(new TextEncoder().encode(newText)),
+      calls: 0,
+    });
+  });
+
+  it("keeps a newer mark for a rule restated in new words while a cycle ran (Orin, #1260)", async () => {
+    const root = await stored();
+    await markCurrentTexts(root, [koreanId]);
+    const restated = korean.replace("is Korean.", "is Korean in every reply.");
+    let wrote = false;
+    // The cycle's first call is the marked rule's; intake restates it and marks the new text then.
+    const restating = (): KnowledgeRuleScopeAsk => async () => {
+      if (!wrote) {
+        wrote = true;
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_restated",
+            ruleId: koreanId,
+            text: restated,
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [koreanId]);
+      }
+      return { status: "failed" };
+    };
+    await scopeCycle(root, restating);
+    // The failed call counted against the old text, never the new one, whose mark stays whole.
+    expect((await readKnowledgeRuleScopeState(root)).placements[koreanId]).toEqual({
+      contentHash: sha256(new TextEncoder().encode(restated)),
+      calls: 0,
+    });
+  });
+
+  it("keeps a mark intake left for a new rule while a cycle or rules derive ran (Orin, #1260)", async () => {
+    const root = await stored();
+    const newId = `rule_${"c".repeat(24)}`;
+    const newText = korean.replace("# Conversation language is Korean", "# Replies stay in Korean");
+    // Intake stores a new rule and marks it while the resident's cycle is in its first call.
+    let wrote = false;
+    const intakeDuringCall = (): KnowledgeRuleScopeAsk => async () => {
+      if (!wrote) {
+        wrote = true;
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_new_rule",
+            ruleId: newId,
+            text: newText,
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [newId]);
+      }
+      return { status: "deferred" };
+    };
+    await scopeCycle(root, intakeDuringCall);
+    expect((await readKnowledgeRuleScopeState(root)).placements[newId]?.calls).toBe(0);
+    // The next cycle places it first, outside the share.
+    const first: string[] = [];
+    await scopeCycle(root, (rule) => async (call) => {
+      first.push(`${rule.ruleId.slice(5, 8)}:${call.placement === true}`);
+      return { status: "deferred" };
+    });
+    expect(first).toEqual(["ccc:true"]);
+    // rules derive, run while intake marks another new rule, keeps that mark too.
+    const otherId = `rule_${"d".repeat(24)}`;
+    const marking = (): KnowledgeRuleScopeAsk => async (call) => {
+      if (call.stage === "derive") {
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_other_rule",
+            ruleId: otherId,
+            text: newText.replace("Replies stay", "Answers stay"),
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [otherId]);
+      }
+      return every([])(call);
+    };
+    const io = storeCommandIo(root);
+    expect(
+      await runKnowledgeCommand(["rules", "derive", newId, "--provider", "claude"], io.value, {
+        askKnowledgeRuleScope: marking,
+      }),
+    ).toBe(0);
+    expect((await readKnowledgeRuleScopeState(root)).placements[otherId]?.calls).toBe(0);
+  });
+});
+
+async function withProject<T>(
+  root: string,
+  use: (storage: Awaited<ReturnType<typeof openProjectStorage>>) => Promise<T>,
+): Promise<T> {
+  const storage = await openProjectStorage(root);
+  try {
+    return await use(storage);
+  } finally {
+    await storage.close();
+  }
+}
+
+function scopeCycle(root: string, ask: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk) {
+  return withProject(root, (storage) =>
+    runKnowledgeRuleScopeCycle(
+      {
+        storage,
+        provider: "claude",
+        signal: new AbortController().signal,
+        liveWorkPending: async () => true,
+        now: () => new Date("2026-12-06T09:00:00.000Z"),
+      },
+      { readRepository: async () => map, ask },
+    ),
+  );
+}
+
+/** Marks each rule's current text, as applying the owner's statement of it does. */
+async function markCurrentTexts(root: string, ruleIds: string[]): Promise<void> {
+  const hashes = await store(root, async (storage) => {
+    const ledger = readKnowledgeStore(storage);
+    return ruleIds.map((ruleId) => [ruleId, ledger.items.get(ruleId)!.contentHash] as const);
+  });
+  for (const [ruleId, hash] of hashes) await markKnowledgeRuleTextForPlacement(root, ruleId, hash);
+}

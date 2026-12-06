@@ -32,8 +32,11 @@ import {
   readStoreInstructionPlanning,
   recordOwnerTurn,
   writeKnowledge,
+  type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { readKnowledgeRuleScopeState } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-scope-attempts.js";
 
 import {
   convergenceWaitingStatus,
@@ -76,6 +79,27 @@ afterEach(async () => {
 
 const oldRuleId = `rule_${"a".repeat(24)}`;
 const oldRule = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${oldRuleId}\n---\n\n# Restrict work to one host\n\nRun Lervo on the Mac only.\n`;
+/** A scope derivation that places every rule in `every_reply`, agreed by its check. */
+function everyReplyScope(calls: string[]): KnowledgeRuleScopeAsk {
+  return async ({ stage }) => {
+    calls.push(stage);
+    return stage === "check"
+      ? { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } }
+      : {
+          status: "answered",
+          value: {
+            schemaVersion: 1,
+            reach: "every_reply",
+            paths: [],
+            actions: [],
+            documents: [],
+            language: null,
+            confidence: "high",
+          },
+        };
+  };
+}
+
 const statement: GroundedDurableInstruction = {
   disposition: "canonical",
   speechAct: "directive",
@@ -505,6 +529,7 @@ describe("capture sees the rules only the store holds (pli_4956033d)", () => {
           );
           return { verdict: "agree", reasonIds: [] };
         },
+        askKnowledgeRuleScope: () => everyReplyScope([]),
       },
     );
     expect(exitCode, stderr.join("")).toBe(0);
@@ -536,9 +561,13 @@ describe("capture sees the rules only the store holds (pli_4956033d)", () => {
 
 describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)", () => {
   const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
+  const scopeCalls: string[] = [];
 
   /** `lervo knowledge instruction intake`, with the provider's grounding stubbed. */
-  async function intake(root: string) {
+  async function intake(
+    root: string,
+    scope: () => KnowledgeRuleScopeAsk = () => everyReplyScope(scopeCalls),
+  ) {
     await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -578,11 +607,57 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
           } as never,
         }),
         crossCheckDurableInstruction: async () => ({ verdict: "agree", reasonIds: [] }),
+        askKnowledgeRuleScope: scope,
       },
     );
     expect(exitCode, stderr.join("")).toBe(0);
-    return JSON.parse(stdout.join("")) as { status: string; ruleId: string; targetPath: string };
+    return JSON.parse(stdout.join("")) as {
+      status: string;
+      ruleId: string;
+      targetPath: string;
+      scope: unknown;
+    };
   }
+
+  it("places the rule's scope in the version that stores it, with no resident cycle (ADR-0732)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const before = await withStore(root, async (storage) => readKnowledgeStore(storage).version);
+    scopeCalls.length = 0;
+    const first = await intake(root);
+    expect(first).toMatchObject({
+      status: "applied",
+      scope: { status: "placed", outcome: "derived", reach: "every_reply" },
+    });
+    expect(scopeCalls).toEqual(["derive", "check"]);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(ledger.version).toBe(before + 1);
+      const rule = (await readDeliverableKnowledgeRules(storage, root)).rules.find(
+        (each) => each.ruleId === first.ruleId,
+      );
+      expect(rule).toMatchObject({ state: "active", everyReply: true });
+    });
+    // The same text again keeps its decision and asks no provider.
+    scopeCalls.length = 0;
+    expect(await intake(root)).toMatchObject({ status: "current" });
+    expect(scopeCalls).toEqual([]);
+  });
+
+  it("marks a rule whose scope intake could not place, so the resident places it outside the share (ADR-0733)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const result = await intake(root, () => async () => ({ status: "failed" }));
+    expect(result).toMatchObject({ status: "applied", scope: { status: "not_placed" } });
+    const hash = await withStore(
+      root,
+      async (storage) => readKnowledgeStore(storage).items.get(result.ruleId)!.contentHash,
+    );
+    expect((await readKnowledgeRuleScopeState(root)).placements[result.ruleId]).toEqual({
+      contentHash: hash,
+      calls: 0,
+    });
+  });
 
   it("reactivates a dormant rule with its event, though its old file is still in the checkout", async () => {
     const root = await clone();

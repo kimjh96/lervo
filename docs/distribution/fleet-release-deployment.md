@@ -73,9 +73,11 @@ The ADE's resident `lervo application serve` and `lervo-session-host serve` keep
 
 `pnpm --filter @lervo/ade bundle --bundles app` builds `Lervo.app` on the Mac that installs it. `apps/ade/scripts/bundle-app.mjs` signs it with one stable code-signing identity: `LERVO_ADE_SIGNING_IDENTITY` when set, otherwise the Mac's single valid identity in `security find-identity -v -p codesigning`. An ad-hoc signature changes with every build, so macOS took each update for a new app and dropped its Screen Recording grant, though System Settings still showed it on (`pli_cb63ebc4`). With a certificate, the designated requirement names the identifier `dev.lervo.ade` and the certificate, so it stays the same across updates.
 
+- **Build for installing with `LERVO_ADE_REQUIRE_SIGNING=1`.** The build then fails with `ade_signing_identity_required` instead of signing ad hoc, for example once a second code-signing identity is in the keychain and none is named.
 - **Check before installing.** `codesign -dvv` on the built app shows `Authority=` with the identity, not `Signature=adhoc`. The build prints which identity it used. With no identity, or several and none named, it signs ad hoc and says that Screen Recording will be asked again.
 - **Install.** Keep the replaced app beside the release's files, then replace `/Applications/Lervo.app` with the new bundle. The replaced app is the undo.
-- **Check after installing.** From an agent session under the app, `screencapture -x <file>` still writes an image without a new grant.
+- **Check after installing.** From an agent session under the app, `screencapture -x <file>` writes an image without a new grant, and the image shows another app's window. Without the grant, macOS still writes an image, with the desktop alone, so an image by itself proves nothing.
+- **Renewing the certificate.** The designated requirement names the certificate's common name. A renewed certificate with the same name keeps the grant; one with another name or team drops it once, and the owner grants Screen Recording again after that install.
 
 ## Report the observed result
 

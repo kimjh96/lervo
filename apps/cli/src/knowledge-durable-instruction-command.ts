@@ -20,6 +20,7 @@ import {
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake.js";
 import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
+import { formatIntakeScope } from "./durable-instruction-scope.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
 import { confirmOwnerRetires } from "./durable-instruction-retire-owner.js";
 import { retireStoredInstruction, storeHoldingRules } from "./durable-instruction-retire-store.js";
@@ -102,7 +103,7 @@ export function formatIntake(
         : result.status === "stored"
           ? "Stored the owner rule; the knowledge resident applies it on the convergence owner."
           : `Stored the owner rule (${result.status}).`;
-    return `${state}\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${replaced}${held}${commit}fidelity: ${result.fidelity}\n${reasons}\nUndo with lervo knowledge instruction retire ${result.ruleId}.\n`;
+    return `${state}\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${replaced}${held}${commit}${formatIntakeScope(result.scope)}fidelity: ${result.fidelity}\n${reasons}\nUndo with lervo knowledge instruction retire ${result.ruleId}.\n`;
   }
   if (result.status === "queued" && result.reasonIds.includes("held_rules_full"))
     return `Not in force: the owner's words did not confirm this rule, and it waits for room among the held rules.\ncapture: ${result.captureId}\n${reasons}\nIt takes the place of a held rule you clear with lervo knowledge instruction capture --dismiss <capture-id>.\n`;
@@ -125,7 +126,8 @@ export function formatIntake(
 export async function runKnowledgeDurableInstruction(
   args: string[],
   io: CliIo,
-  services?: Pick<CliServices, "groundProductionRequest" | "crossCheckDurableInstruction">,
+  services?: Pick<CliServices, "groundProductionRequest" | "crossCheckDurableInstruction"> &
+    Partial<Pick<CliServices, "askKnowledgeRuleScope">>,
 ): Promise<number> {
   const subcommand = args[0];
   if (subcommand === "intake") {

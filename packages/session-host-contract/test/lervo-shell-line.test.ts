@@ -117,6 +117,21 @@ describe("Lervo calls in hosted shell lines", () => {
     expect(callOf("lervo garden")).toEqual({ command: "garden" });
   });
 
+  it("tells a flag the line typed from a help lookup it only implies", () => {
+    const typedOf = (line: string) => readLervoShellLine(line, commands)?.typedFlag;
+    expect(typedOf("lervo")).toBeUndefined();
+    expect(typedOf("lervo role")).toBeUndefined();
+    expect(typedOf("lervo -h")).toBe("-h");
+    expect(typedOf("lervo work assign --help")).toBe("--help");
+    expect(typedOf("lervo --version")).toBe("--version");
+    expect(typedOf('lervo knowledge query "--help"')).toBeUndefined();
+    expect(readLervoShellLine("lervo --version; ls", commands)).toEqual({
+      call: { command: "", flag: "version" },
+      typedFlag: "--version",
+      others: "ls",
+    });
+  });
+
   it("reads no call in a line that runs no lervo command", () => {
     for (const line of [
       "echo lervo knowledge query",

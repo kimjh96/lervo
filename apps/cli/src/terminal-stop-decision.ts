@@ -1,7 +1,8 @@
 // What a `Stop` answers before the turn is recorded. Only the conversation's reconciliation (Lervo
-// ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), and living
-// documents the turn's own change left suspect (ADR-0716) may refuse the end of a turn, together
-// and once: neither work an agent holds nor a stored proposal does (ADR-0700).
+// ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), next steps the
+// turn did not name (next-steps-stop.ts, ADR-0731), and living documents the turn's own change left
+// suspect (ADR-0716) may refuse the end of a turn, together and once: neither work an agent holds
+// nor a stored proposal does (ADR-0700).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
@@ -14,6 +15,7 @@ import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
+import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 
@@ -92,7 +94,15 @@ export async function stopBlockReason(
           turnStartedAt: new Date(expectation.preparedAt),
           now: new Date(),
         });
-  const blocks = [reconciliationBlock, handoffBlock, freshnessBlock].filter(
+  // pli_a0cabb24: every turn names the records behind its next steps, or none.
+  const nextBlock = await nextStepsAtStop({
+    root,
+    provider,
+    providerSessionId: input.providerSessionId,
+    since: expectation?.preparedAt ?? null,
+    deadline: performance.now() + NEXT_STEPS_CHECK_MS,
+  });
+  const blocks = [reconciliationBlock, handoffBlock, nextBlock, freshnessBlock].filter(
     (reason) => reason !== null,
   );
   return blocks.length === 0 ? null : blocks.join("\n\n");

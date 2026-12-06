@@ -1,0 +1,76 @@
+/* What a notice opens to, under its sentence inside its tint (`Notice`'s details): the code of a
+   notice the interface has no words for, or the words of a message nobody can tell the agent got.
+   Each part keeps the tint's room below itself, so the room comes and goes with it. */
+.detail {
+  margin: 0;
+  padding-block-end: var(--space-6);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.code {
+  font-family: var(--font-family-mono);
+  font-size: var(--type-mono-size);
+  overflow-wrap: anywhere;
+}
+
+/* The person's own words, to read and copy. */
+.words {
+  margin: 0;
+  padding-block-end: var(--space-6);
+  color: var(--color-text-secondary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* The person's text, never cut (ADE design system, "Truncation"): it keeps its own lines, and
+   folded it shows two of them, the second fading out at its end without an ellipsis. */
+.folded {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.folded[data-folded] {
+  max-height: calc(2 * var(--type-meta-size) * var(--type-meta-line-height));
+  overflow: hidden;
+  mask-image:
+    linear-gradient(#000, #000),
+    linear-gradient(to right, #000 calc(100% - var(--space-48)), transparent);
+  mask-size:
+    100% calc(var(--type-meta-size) * var(--type-meta-line-height)),
+    100% calc(var(--type-meta-size) * var(--type-meta-line-height));
+  mask-position:
+    top,
+    0 calc(var(--type-meta-size) * var(--type-meta-line-height));
+  mask-repeat: no-repeat;
+}
+
+/* Reading the whole message failed; pressing it tries again. */
+.retry {
+  justify-self: start;
+  /* Its text starts where the message's beginning does; the padding is only its hover's room. */
+  margin-block-end: var(--space-4);
+  margin-inline-start: calc(var(--space-4) * -1);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  background: transparent;
+  cursor: pointer;
+}
+
+.retry:hover {
+  background: var(--color-surface-hover);
+}
+
+.retry:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}

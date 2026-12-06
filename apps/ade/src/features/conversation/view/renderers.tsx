@@ -16,6 +16,8 @@ import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
 import { UnknownNotice } from "./UnknownNotice";
+import { Notice } from "./Notice";
+import { noticeSentenceOf } from "./notice-sentences";
 import { MentionText } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 import { goesWhenOver } from "../model/notices-over";
@@ -99,41 +101,6 @@ function Question({ item }: { item: Extract<ConversationItem, { kind: "question"
   if (choices === undefined || !answers)
     return <AgentText text={item.text} className={styles.question} />;
   return <QuestionLine question={{ ...item, choices }} />;
-}
-
-/**
- * The text of each Lervo notice code the interface knows. The core's codes are an open set, so
- * an unknown code shows the sentence it carries, or `UnknownNotice`'s own.
- */
-const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
-  conversation_item_invalid: { id: "notice.conversation_item_invalid" },
-  core_decoding_failed: { id: "notice.core_decoding_failed" },
-  core_decoding_slow: { id: "notice.core_decoding_slow" },
-  core_link_unavailable: { id: "notice.core_link_unavailable" },
-  message_not_given: { id: "notice.message_not_given" },
-  provider_turn_failed: { id: "notice.provider_turn_failed" },
-  stop_unkept: { id: "notice.stop_unkept" },
-  stop_unsaved: { id: "notice.stop_unsaved" },
-  stopped_with_work: { id: "notice.stopped_with_work" },
-  stopped_work_left: { id: "notice.stopped_work_left" },
-  turn_stopped: { id: "notice.turn_stopped" },
-  turns_waiting: { id: "notice.turns_waiting" },
-  work_call_unrecorded: { id: "notice.work_call_unrecorded" },
-  work_message_unrecorded: { id: "notice.work_message_unrecorded" },
-  work_turn_unrecorded: { id: "notice.work_turn_unrecorded" },
-  owner_words_unsaved: { id: "notice.owner_words_unsaved" },
-  work_stop_unsaved: { id: "notice.work_stop_unsaved" },
-};
-
-/** The sentence of a notice, or none for a code the interface does not know. */
-function noticeMessageOf(
-  item: Extract<ConversationItem, { kind: "lervo_notice" }>,
-): MessageDescriptor | undefined {
-  if (item.code === "work_inactive")
-    return item.parameters.reason === undefined
-      ? { id: "notice.work_inactive.upgrading" }
-      : { id: "notice.work_inactive.failed" };
-  return Object.hasOwn(noticeMessages, item.code) ? noticeMessages[item.code] : undefined;
 }
 
 /**
@@ -257,8 +224,8 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
         message={typeof item.parameters.message === "string" ? item.parameters.message : undefined}
       />
     );
-  const message = noticeMessageOf(item);
-  if (message === undefined)
+  const sentence = noticeSentenceOf(item);
+  if (sentence === undefined)
     return (
       <UnknownNotice
         line={item.itemId}
@@ -267,14 +234,9 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
       />
     );
   return (
-    <p className={styles.notice}>
-      <span className={styles.source}>
-        <FormattedMessage id="app.name" />
-      </span>
-      <span className={styles.sentence}>
-        <FormattedMessage {...message} values={{ ...item.parameters }} />
-      </span>
-    </p>
+    <Notice severity={sentence.severity}>
+      <FormattedMessage {...sentence.message} values={{ ...item.parameters }} />
+    </Notice>
   );
 }
 

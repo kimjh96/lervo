@@ -125,18 +125,6 @@ export function TrashIcon(props: IconProps) {
   );
 }
 
-export function BranchIcon(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <circle cx="6" cy="5" r="2" />
-      <circle cx="6" cy="19" r="2" />
-      <circle cx="18" cy="7" r="2" />
-      <path d="M6 7v10" />
-      <path d="M18 9c0 5-6 4-11.2 8.4" />
-    </Icon>
-  );
-}
-
 /** A folder: a file attachment that is a folder. */
 export function FolderIcon(props: IconProps) {
   return (
@@ -187,6 +175,39 @@ export function PinIcon(props: IconProps) {
     <Icon {...props}>
       <path d="M12 17v5" />
       <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </Icon>
+  );
+}
+
+/** An "i" in a circle: a notice that only informs. */
+export function InfoIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.2}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5" />
+      <path d="M12 7.5h.01" />
+    </Icon>
+  );
+}
+
+/** A triangle with a "!": a notice of something that may not happen unless the person acts. */
+export function WarningIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.2}>
+      <path d="M12 4 2.5 20h19z" />
+      <path d="M12 10v4" />
+      <path d="M12 17.5h.01" />
+    </Icon>
+  );
+}
+
+/** A "!" in a circle: a notice of something that did not happen. */
+export function FailureIcon(props: IconProps) {
+  return (
+    <Icon {...props} strokeWidth={2.2}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v5" />
+      <path d="M12 16h.01" />
     </Icon>
   );
 }
