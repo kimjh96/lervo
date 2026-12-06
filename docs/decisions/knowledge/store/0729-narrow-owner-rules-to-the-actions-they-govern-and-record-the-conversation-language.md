@@ -1,0 +1,79 @@
+# ADR-0729: Narrow owner rules to the actions they govern and record the conversation language
+
+Status: `proposed`
+Decision date: 2026-12-06
+Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action)
+Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
+
+## Context
+
+[ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) changes where the owner rules for every reply are placed. This decision changes which rules those are. The product owner's direction for pli_e717ff27 (Yuna, quoted): "나머지 규칙: 범위를 다시 나눠서, 해당하는 행동을 할 때만 전달되게 해 주세요." (Rescope the other rules so they arrive only at the actions they cover.)
+
+- **Almost every rule applies to every action.** Scope derivation sets a rule's reach to `repository` when it governs how agents work "anywhere in the repository or in conversation, such as language, collaboration, reviews, release batching, or process". Its only actions are `commit`, `push`, `merge`, and `claim`. A rule about a pull request, a review, a release, or handing work over therefore cannot be narrowed. On 2026-12-06, 18 of the 23 rules in force had no narrower scope, 8,870 characters in all.
+- **A derived decision is never revisited.** A rule derived as repository-wide is not derived again until its text changes, so a better instruction alone would change nothing.
+- **Narrowed rules can arrive as IDs.** An action answer holds 1,500 characters. A rule that does not fit is named by ID, once, and never sent in full (Bora, review of #1227).
+- **Narrowed rules can go dormant.** A rule with a narrower scope goes dormant after 60 days with no matching action, and a dormant rule is delivered as its title. A rule narrowed to a rare action, such as a release, would go dormant (Bora).
+- **Readers need the conversation language.** Juno's restore block (ADR-0726, pull request #1218) writes its own fixed sentences in the conversation's language. Without a recorded value it would judge the language from the transcript, and an English-only Lervo notice as the last message would read as English.
+
+## Decision
+
+### Two reaches, and actions for conversation work
+
+Scope derivation chooses one of two reaches for each rule. The `repository` reach is removed.
+
+- **`every_reply`.** The rule governs how the agent writes or proceeds in every reply, whatever it reads, changes, or runs. Examples are the conversation's language, the tone of replies, and carrying work on until it is done. The rule keeps no narrower scope.
+- **`narrower`.** The rule governs particular files or particular actions. Paths work as before. The actions are:
+  - `edit`: any write.
+  - `commit`, `push`, `merge`, `claim`: as before.
+  - `pull_request`: `gh pr create` or `gh pr edit`.
+  - `review`: `gh pr review`, `gh pr comment`, or `lervo work done` with `--approve` or `--problem`.
+  - `release`: `gh pr edit` with `--add-label release`, `gh workflow run` of a workflow file named `release-*.yml` or `*-release.yml`, `git tag` naming a new tag, or `gh release create`. Those are how this repository starts a release ([CLI version management](../../../distribution/cli-version-management.md)). Package scripts are not counted: `pnpm release:attestation:prepare` and `release:completion:check` start no release.
+  - `assign`: `lervo work assign`, `lervo work ask`, `lervo work return`, or `lervo workspace start`.
+
+  The shell classifier that already finds `commit` and `push` finds the new actions too. It is the same for every provider whose sessions run shell commands.
+
+**Re-deriving old decisions.** A decision made under the old reaches lacks the field `reachScheme: 2`. When such a decision gave no narrower scope, it is due for derivation at once. The 7-day wait does not apply, because the wait spaces out retries of the same judgment, and this is a new one. A proposal held under the old instruction is dropped, as the inputs digest already includes the instruction. A narrower decision made earlier stays.
+
+**An unsure derivation** keeps the scope the rule's text names, as now. When the text names no scope, the rule applies to every action.
+
+**What `every_reply` changes.** Every rule with no narrower scope is in the session block, whether it was placed in `every_reply` or is still unsure. Only rules placed in `every_reply` also ride at the end of each prompt answer ([ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)). The independent check therefore decides which rules ride with every prompt. A proposal of `every_reply` needs the check's agreement. A rule whose check disagreed (`check_disagreed`) stays in the session block and in ADR-0719's delivery, and does not ride with prompts.
+
+### The conversation language
+
+The derivation also records the conversation language, as Juno's restore block (ADR-0726, pull request #1218) and Lervo's own fixed sentences need it.
+
+- **Name.** `conversationLanguage`: a BCP 47 primary language tag such as `ko`, or `null`.
+- **Who decides.** The derivation session proposes it with the rule's reach, when it judges that the rule fixes the language of the conversation. It quotes the rule's words as ground, and the quote must appear in the rule's text.
+- **Independent check.** The check session confirms it like the reach. A disagreement leaves `null` for that rule.
+- **Where it is read.** The repository rule set file of ADR-0719 records `conversationLanguage` and the rule ID it came from. The loader in `apps/cli/src/terminal-repository-rule-set.ts` returns both with the set.
+- **When there is none.** With no such rule, or when two `every_reply` rules name different languages, the value is `null`. A reader with `null` keeps its present behavior and never guesses the language from text. Two different languages also add the `conversation_language_conflict` attention item (`observed`, non-blocking, `actionOwner: agent`, `requiresUserAction: false`), which names both rules.
+
+### Rules at their actions arrive whole
+
+- **One rule.** A narrowed rule is never named in place of its text because of space. When the rules an action selects do not fit the 1,500 characters of an action answer, the answer carries as many as fit, at least one whole rule. The action is denied once with those rules, and the retried action carries the next ones. The action runs once the session holds them all, as ADR-0719's catch-up already works.
+- **Two rules.** `rule_5a3a21b0d1523f57de058652` is delivered as 1,070 characters and `rule_3b62d85bafe2540aa3698853` as 357, so a `review` action that selects both fits one answer with 73 characters to spare. A third rule would not fit. It would then come in full with the retried action, never as an ID.
+
+### Dormancy covers only scopes the owner stated
+
+A rule goes dormant after 60 days with no matching action only when the owner's text states its scope. A derived scope never makes a rule dormant. Those paths and actions are Lervo's reading, as with `scope_gone`. A rule narrowed to `release` therefore stays active however long the repository goes without a release.
+
+## Rejected alternatives
+
+- **Keep the `repository` reach.** All 18 rules would stay in every session start, and nothing would bring them before the actions they govern.
+- **Decide reach or language by keywords.** Both are meaning, judged by the derivation in any language and confirmed by the independent check.
+
+## Consequences
+
+- **Rescoped rules.** Rules about pull requests, reviews, releases, and handing work over arrive whole before those actions, not at every session start.
+- **Derivation.** Re-deriving the old decisions costs one provider call per full cycle, and a rule that needs a check takes two cycles, so about 36 cycles for 18 rules. Until a rule is placed, it rides in the block and in ADR-0719's delivery, but not with every prompt.
+
+## Verification
+
+- **Actions.**
+  - `packages/adapter-contract/test/shell-actions.test.ts`: each command listed for the new actions is found. `gh pr edit --add-label release` is `release` as well as `pull_request`. Look-alikes are not found: `gh pr view`, `lervo work done` without a verdict, `git tag -l`, `pnpm release:attestation:prepare`, `pnpm release:completion:check`.
+  - `packages/repository-knowledge` delivery tests: three rules narrowed to `review` whose texts together exceed 1,500 characters reach `lervo work done --approve` in full over the denied and retried calls, and none is ever named in place of its text.
+- **Derivation.**
+  - `packages/repository-knowledge` derivation tests: `every_reply` and `conversationLanguage` need an agreeing check.
+  - A decision without `reachScheme: 2` and with no narrower scope is due at once, a narrower one is not, and a held scheme-1 proposal is dropped.
+  - A rule narrowed by derivation is never made dormant, and one whose text states its scope is.
+  - `conversation_language_conflict` appears when two rules name different languages, and `conversationLanguage` is then `null`.

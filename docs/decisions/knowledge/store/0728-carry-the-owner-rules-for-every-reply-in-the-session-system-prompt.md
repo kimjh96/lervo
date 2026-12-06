@@ -1,117 +1,114 @@
 # ADR-0728: Carry the owner rules for every reply in the session system prompt
 
 Status: `proposed`
-Decision date: 2026-12-05
-Amends: [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (hosted sessions, and which rules apply to every action), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach and actions)
-Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md), [ADR-0613](../../execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md)
+Decision date: 2026-12-06
+Amends: [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (hosted sessions, and the prompt answer)
+Related: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-record-the-conversation-language.md) (which rules are for every reply), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md), [progress line language replay](../../../evidence/quality/progress-line-language-replay.md)
 
 ## Context
 
-The owner's language rule is `rule_c57d6e8be3fe72776cb83c26`: "All language in the conversation is Korean, without exception." Agents still wrote English progress lines. pli_8054b728 found why. A progress line is usually written straight after a tool result, without a thinking block. The context just before it is English: tool output, and the Lervo context that hooks attach to each turn. The language rule reaches the session once, at its start or when the rules change, and is not attached again.
+The owner's language rule is `rule_c57d6e8be3fe72776cb83c26`: "All language in the conversation is Korean, without exception." Agents still wrote English progress lines, the short lines written just before a tool call. After 10:10 UTC on 2026-12-05, 14 sessions wrote 62 of them. Of the 41 written in a message with a thinking block, 32 were Korean. Of the 21 written without one, 18 were English. This baseline is 35 Korean lines out of 62.
 
-- **Progress lines.** After 10:10 UTC on 2026-12-05, 14 sessions wrote 62 progress lines just before a tool call. Of the 41 written in a message with a thinking block, 32 were Korean. Of the 21 written without one, 18 were English.
-- **Eren's session.** It received the rules in full at a `PreToolUse` at 09:52:02. Its `SessionStart` at 10:13:37 said "0 more owner rules", and its next 5 progress lines were English.
-- **Juno's session.** It was compacted at 10:04:59 and received 14 rules in full again at a `PreToolUse` at 10:05:06. Of its next 15 progress lines, 14 were Korean.
+pli_8054b728 explained it this way: progress lines follow English tool output, and the rule reaches a session once, as hook output, at its start or when the rules change. Two more facts bear on that explanation.
 
-Two causes stand behind this.
+- **Almost every rule applies to every action.** On 2026-12-06, 18 of the 23 rules in force had no narrower scope, 8,870 characters in all. [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-record-the-conversation-language.md) narrows them, and places the few that govern every reply in `every_reply`.
+- **Placement near the reply decides; the system prompt alone does not.** This was tested by replaying the moment the failure was recorded (below).
 
-- **Rules arrive as conversation text.** Under ADR-0719, rules for every action come as hook output at a session start, clear, or compaction, and with tool calls until the session holds them all. A resume runs no part. Hook output sits in the conversation, so it moves further back with every tool result.
-- **Almost every rule applies to every action.** Scope derivation sets a rule's reach to `repository` when it governs how agents work "anywhere in the repository or in conversation, such as language, collaboration, reviews, release batching, or process". Its actions are only `commit`, `push`, `merge`, and `claim`, so a rule about a pull request, a review, a release, or handing work over cannot be narrowed. On 2026-12-05, 18 of the 23 rules in force had no narrower scope. They take about 11,300 characters, and each session start and catch-up carries all of them.
+### What the runs showed
 
-The product owner set the direction for pli_e717ff27 (Yuna, quoted):
+The runs are recorded in [the progress line language replay](../../../evidence/quality/progress-line-language-replay.md).
 
-- "정말 모든 행동에 해당하는 소수의 소유자 규칙(언어, 말투, 프로세스를 멈추지 않기)은 provider 어댑터를 통해 에이전트 세션의 시스템 프롬프트로 넘겨 주세요. 세션을 다시 열 때마다 새로 넣어 주세요." (Pass the few owner rules that truly apply to every action, such as language, tone, and not stopping work, to the agent session's system prompt through the provider adapter, and put them in again each time the session reopens.)
+- **The recorded failure, replayed.** Eren's session `f2d185eb` (`claude-opus-5-5`, about 755,000 tokens of context) wrote "Landing #1211 on green latest main in the background." after a Korean message from Orin. Copies of it were resumed with the same message under four conditions, 11 runs each.
+  - With the 18 rules in the system prompt, 1 of 4 progress lines was Korean.
+  - With today's delivery, 2 of 6 were Korean.
+  - With the language rule's text just before the reply, in the prompt hook's answer, 7 of 8 were Korean.
+  - The system prompt alone did no better than today's delivery. A long session seems to keep the language of its own earlier progress lines, and only a rule placed just before the reply overrode that. The sample is small.
+- **Short sessions did not fail.** Eight scratch sessions wrote all of their 193 progress lines in Korean, whether the rules were in the system prompt or in hook output.
+- **Claude Code 2.1.330 keeps the first system prompt on a resume.** `--system-prompt-snapshot` is `on` by default, and a resume then sends the first launch's text "even when a later launch passes different text, until the conversation is compacted". With the snapshot `off`, a resume carries the new text.
+- **Compaction keeps the launch's text.** After `/compact`, the next request still carried it in its system blocks.
+- **The cache holds within one process** with the snapshot `off`.
+- **Codex is unverified.** Codex CLI 0.173.0 reads a `developer_instructions` key, but the run meant to show it reaching the model failed on the configured model.
+
+### The product owner's direction (Yuna, quoted)
+
+- "정말 모든 행동에 해당하는 소수의 소유자 규칙(언어, 말투, 프로세스를 멈추지 않기)은 provider 어댑터를 통해 에이전트 세션의 시스템 프롬프트로 넘겨 주세요. 세션을 다시 열 때마다 새로 넣어 주세요." (Pass the few owner rules that truly apply to every action, such as language, tone, and not stopping work, to the session's system prompt through the provider adapter, and put them in again each time the session reopens.)
 - "나머지 규칙: 범위를 다시 나눠서, 해당하는 행동을 할 때만 전달되게 해 주세요." (Rescope the other rules so they arrive only at the actions they cover.)
 - "늘어나는 경우: 상한으로 자르지 말고, 일정 크기를 넘으면 알리기만 해 주세요." (When the set grows, do not cut it at a cap; only give notice above a set size.)
 
-### What Claude Code 2.1.330 does with an added system prompt
-
-Each run below used the `haiku` alias in a scratch repository, and the transcripts were read afterwards.
-
-- **A resume keeps the old text by default.** `--append-system-prompt` adds text to the system prompt. `--system-prompt-snapshot` is `on` by default: the first request's system prompt is recorded, and "every later request and resume sends the record as-is, even when a later launch passes different text, until the conversation is compacted". A session started with the code word PELICAN, then resumed with WALRUS, still answered PELICAN. Resumed again with `--system-prompt-snapshot off` and BADGER, it answered BADGER.
-- **Compaction keeps the launch's text.** In one `stream-json` process started with `--system-prompt-snapshot off` and the code word IBEX, a turn ran, `/compact` ran, and the next turn answered IBEX. The compact summary did not contain IBEX. The request after compaction carried IBEX in its system blocks: Claude Code records each request's system blocks in the transcript as an `api-request-shape` entry. Resumed processes behaved the same with the snapshot `on` (CRANE) and `off` (HERON).
-- **Codex.** Codex CLI 0.173.0 reads a `developer_instructions` configuration key, which `-c` can set. The run that would show it reaching the model failed, because the owner's configured model is refused for a ChatGPT account. Codex's behavior is therefore unverified.
+The replay shows that the system prompt keeps these rules in every request, through compaction and reopening, but does not by itself change the language of progress lines. This decision therefore keeps the system prompt, as directed, and adds the one placement the replay shows working.
 
 ## Decision
 
-### Two reaches, and actions for conversation work
-
-Scope derivation chooses one of two reaches for a rule. The repository-wide reach is removed.
-
-- **`every_reply`.** The rule governs how the agent writes or proceeds in every reply, whatever it reads, changes, or runs. Examples are the language of the conversation, the tone of replies, and carrying work on until it is done. The rule keeps no narrower scope.
-- **`narrower`.** The rule governs particular files or particular actions. Paths work as before. Actions can now be any of the following.
-  - `edit`: any write, for a rule about changing code wherever it is.
-  - `commit`, `push`, `merge`, `claim`: as before.
-  - `pull_request`: `gh pr create` or `gh pr edit`.
-  - `review`: `gh pr review`, `gh pr comment`, or `lervo work done` with `--approve` or `--problem`.
-  - `release`: `git tag` with a tag name, `gh release create`, or a package script named `release` or `release:…` whose last segment is `prepare`, `tag`, or `publish`.
-  - `assign`: `lervo work assign`, `lervo work ask`, `lervo work return`, or `lervo workspace start`.
-
-  The shell classifier that already finds `commit` and `push` finds these too, the same for every provider whose session runs shell commands. Action delivery and the denial of a write or action whose rules the session lacks apply to the new actions as they do to the old ones.
-
-The check judges `every_reply` as strictly as `narrower`: a proposal of `every_reply` is accepted only when the independent check agrees. A rule placed there reaches every reply of every session, so a mistake costs every session context.
-
-An unsure derivation keeps the scope the rule's text names, as now: no narrower scope when it names none, so the rule still applies to every action. Each rule whose derivation was decided under the old reaches with no narrower scope is derived again. Its decision has no `reachScheme: 2` field, and that alone makes it due. A narrower scope decided earlier stays.
+A rule placed in `every_reply` is one that derivation and its independent check judged to govern every reply ([ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-record-the-conversation-language.md)). A rule with no narrower scope is either placed there or still unplaced.
 
 ### The session block
 
 The session block is built from two parts:
 
-- **Owner rules.** Each owner rule in force with no narrower scope, in full: the set of ADR-0719, read through the same loader, so it is never part of a set. After derivation this is the `every_reply` rules and any rule still waiting for a scope.
-- **Owner instructions.** The agent's instructions from the owner, and its default instructions, as the room block prints them today. "Tone" in the product owner's direction is a persona or habit instruction, not an owner rule, so this is where it comes from.
+- **Owner rules.** Each owner rule in force with no narrower scope, in full. This is the set of ADR-0719, read through the same loader, so it is never part of a set.
+- **Owner instructions.** The agent's instructions from the owner, and its defaults, as the room block prints them today. "Tone" in the direction above is a persona or habit instruction, not an owner rule.
 
-The block opens with one line naming the knowledge version and the rule-set digest. A set that could not be read or built is said so in the block, with `lervo knowledge rules`, and never replaced by part of a set.
+The first line names only the rule-set digest and the instructions' digest. The knowledge version is left out, because it changes within minutes without any rule changing, and a changed system prompt makes the provider write the whole conversation into its cache again. When the set cannot be read or built, the block says so and names `lervo knowledge rules`. It never carries part of a set.
 
 ### Hosted launches carry it in the system prompt
 
-- **Contract.** The adapter contract gains `HostedLaunchIntent.systemPrompt`: the session block's text and the path of a private file for it. Only an adapter that declares `systemPromptFile` takes it. Its launch returns `systemPromptFile`, the path and content that the session host writes before the process starts, as it writes the settings file.
-- **Claude.** The Claude adapter declares `systemPromptFile` and passes `--append-system-prompt-file <path> --system-prompt-snapshot off` in both conversation modes, on a new session and on a resume. With the snapshot `on`, a resume would keep the block of the session's first launch.
-- **Every launch.** A start, a reopen, and a room participant's launch each build the block again from the set and the agent's current instructions. A reopened session therefore gets the rules and instructions of the moment it reopens, and compaction keeps them.
-- **Changes during a session.** A running process keeps the block it started with. A rule that changes during a session is delivered by hooks in full at its new hash, as now.
-- **Codex.** Codex keeps `systemPromptFile: false` until a real Codex session shows that `developer_instructions` reaches the model. This is a follow-up.
+- **Contract.** The adapter contract gains `HostedLaunchIntent.systemPrompt`: the block's text and the path of a private file for it. Only an adapter that declares `systemPromptFile` takes it. The launch returns `systemPromptFile` (path and content), which the session host writes before the process starts, as it writes the settings file.
+- **Claude.** The Claude adapter passes `--append-system-prompt-file <path> --system-prompt-snapshot off` in both conversation modes, for a new session and for a resume.
+- **Probe.** The adapter declares `systemPromptFile` only for a Claude Code whose `--help` lists `--system-prompt-snapshot`, checked once per executable and version. An older one launches without the block, and the `session_block_unsupported` attention item names its version (`observed`, non-blocking, `actionOwner: user`, `requiresUserAction: true`: upgrade Claude Code). Its sessions keep ADR-0719's delivery.
+- **Every launch.** A start, a reopen, and a room participant's launch each build the block again from the set and the agent's current instructions.
+- **Codex.** Codex keeps `systemPromptFile: false` until a real Codex session shows that `developer_instructions` reaches the model. This follow-up is a step of pli_e717ff27, held by Noel.
+
+### Every-reply rules ride at the end of each prompt answer
+
+- **What.** The prompt hook's answer ends with the full text of each rule placed in `every_reply`, after all other Lervo context, so it sits just before the reply. On 2026-12-06 that would be the language rule alone, 157 characters.
+- **When.** Every prompt in every session: hosted or started in a terminal, Claude or Codex, and whether or not the session block reached it.
+- **Unchanged when the hook fails.** A prompt whose hook failed or was not served carries no owner rule, as ADR-0719 says, and says so.
+- **Not yet measured.** Progress lines after later tool results within a turn have the tool result just before them, not the prompt answer. The replay measured only the first progress line of a turn. The scan after release measures the rest. If it falls short of the bar in Verification, the next step is the same placement after tool results: the post-tool hook's answer, which ends with the same rules.
 
 ### Hooks in a session whose launch carried the block
 
-- **Evidence.** The launch leaves evidence, keyed by the provider session ID, in the private file `.lervo/state/terminal-integration/session-prompt/<session>.json`. It holds the launch time, each rule with the content hash written, and the digest of the owner instructions written.
-- **Session start and compaction.** The part handlers of ADR-0719 print no rule that the evidence holds at its current hash. The base block's room text leaves out the owner instructions that the evidence holds at their current digest. Both stay in the system prompt after compaction.
-- **Tool calls and prompts.** These count those rules as delivered, and record them in `knowledge.delivery.recorded` as `loaded` at the launch. The block was handed to the provider, which proves `loaded`. Lervo claims `injected` only once a transcript reader shows the text in a request's system blocks, which this decision does not add.
-- **Missing or old evidence.** Evidence that is missing, unreadable, from another session, or older than the session's newest launch counts for nothing, and the hooks deliver as ADR-0719 says.
-
-Sessions that a person starts in a terminal get no system prompt from Lervo and keep ADR-0719's delivery.
+- **Evidence.** The launch passes a launch ID in the environment, as it passes the agent ID. It leaves evidence keyed by provider session ID and launch ID in the private file `.lervo/state/terminal-integration/session-prompt/<session>.<launch>.json`. The file holds each rule with the content hash written, and the instructions' digest.
+- **When evidence counts.** A hook uses the evidence only when its own environment names the same launch ID. A session someone reopens in a terminal with `claude --resume` has no launch ID and no block, so its hooks deliver as ADR-0719 says.
+- **Session start and compaction.** The part handlers of ADR-0719 print no rule that the evidence holds at its current hash. The room text leaves out the instructions that the evidence holds at their current digest.
+- **Tool calls and prompts.** These count those rules as delivered and record them in `knowledge.delivery.recorded` as `loaded` at the launch. Lervo claims `injected` only once a transcript reader shows the text in a request's system blocks, which this decision does not add.
+- **A rule that changes during a session** is delivered in full at its new hash, as now.
+- **A rule retired or superseded during a session.** The next hook answer says, once, that the rule in the session's system prompt no longer applies, and names its successor if it has one. Each later answer up to the next launch repeats it in one line, `No longer applies: <rule-id>`.
 
 ### Growth is reported, never cut
 
-- **Notice.** When a launch's session block is longer than 4,000 characters, the attention report shows one `session_block_large` item for the repository. It is `observed`, non-blocking, `actionOwner: agent`, and `requiresUserAction: false`. It carries the block's characters, the threshold, the number of rules and instructions, the three largest rules by ID and length, the number of rules still waiting for a scope, and the launch time.
-- **No cut.** The block is never shortened, and no rule is left out because of its size.
-- **Record.** The private file `.lervo/state/knowledge/session-block-size.json` keeps the newest launch's measure. The item clears when a later launch is at or under the threshold.
-- **Threshold.** 4,000 characters is about ten rules of today's typical length. On 2026-12-05 the block would be about 11,800 characters until derivation places the 18 rules.
+- **The block.** When a launch's session block is longer than 4,000 characters, the attention report shows one `session_block_large` item for the repository (`observed`, non-blocking, `actionOwner: agent`, `requiresUserAction: false`). It carries the block's characters, the threshold, the number of rules and instructions, the three largest rules by ID and length, the number of rules still unplaced, and the launch time.
+- **The prompt ending.** The every-reply rules at the end of each prompt answer get the same notice above 1,000 characters, as `every_reply_rules_large`.
+- **No cut.** Nothing is shortened or left out because of its size.
+- **Record.** The private file `.lervo/state/knowledge/session-block-size.json` keeps the newest measures. Each item clears when a later measure is at or under its threshold. On 2026-12-06 the block would be about 9,200 characters until derivation places the 18 rules.
 
 ## Rejected alternatives
 
-- **Keep delivering every-reply rules only as hook output.** That is the cause above: the text moves back behind English tool results.
-- **Attach the rules to every prompt or tool call.** That costs the whole set on every call, and it is still conversation text before the tool results that follow.
-- **Leave the snapshot `on`.** A resume would keep the first launch's text until compaction, which breaks the product owner's "each time the session reopens".
-- **A cap on the block.** The product owner ruled it out. A cut rule is a missed rule.
-- **Keep the `repository` reach and add only the system prompt.** All 18 rules would ride in every system prompt, and nothing would bring them before the actions they govern.
-- **Decide reach by keywords in a rule's text.** Reach is meaning, which derivation judges in any language, and an independent check confirms it.
-- **Write the rules into `CLAUDE.md` or `AGENTS.md`.** ADR-0719 rejected this. It ties core delivery to one provider's memory files, and Lervo can neither record nor observe it.
+- **The system prompt alone.** The replay shows it does not change progress lines. It is kept for keeping the rules present, not as the fix.
+- **Every rule with no narrower scope at the end of each prompt.** That is 8,870 characters on every prompt today. Only the rules the check placed in `every_reply` ride there.
+- **Leave the snapshot `on`.** A resume would keep the first launch's text until compaction, which breaks "each time the session reopens".
+- **A cap on the block or the prompt ending.** The product owner ruled it out. A cut rule is a missed rule.
+- **Write the rules into `CLAUDE.md` or `AGENTS.md`.** ADR-0719 rejected this: it ties core delivery to one provider's memory files, and Lervo can neither record nor observe it.
 
 ## Consequences
 
-- A hosted Claude session has the every-reply rules and its owner instructions in its system prompt from its first request, after each compaction, and after each reopen. Progress lines written straight after a tool result are written with them in context.
-- Rules about pull requests, reviews, releases, and handing work over arrive before those actions instead of at every session start.
-- Each reopen renders the system prompt fresh, so its first request misses the provider's prompt cache once.
-- Derivation runs again for the rules decided under the old reaches. A full cycle takes one provider call, and a rule that needs a check takes two cycles, so placing 18 rules takes about 36 cycles. Until a rule is placed, it rides in the block and in ADR-0719's delivery as now.
-- ADR-0719's follow-up for hosted sessions without part handlers is replaced: their start carries the block instead.
+- **Every prompt.** Each prompt in every session ends with the every-reply rules, today the language rule. The replay suggests this is what turns the first progress line of a turn Korean.
+- **Hosted sessions.** A hosted Claude session holds every rule with no narrower scope, and its owner instructions, in its system prompt from its first request, after each compaction, and after each reopen.
+- **Cache.** Each reopen renders the system prompt fresh, so its first request writes the conversation into the provider's cache again. For the resume measured here, that was 669,114 to 745,441 tokens. A block that keeps the same rules and instructions is byte-identical across launches. Whether Claude Code's dynamic sections still change the rendered prompt between reopens was not measured. If they do, the next step is `--exclude-dynamic-system-prompt-sections`, which moves them into the first user message.
+- **ADR-0719's follow-up** for hosted sessions without part handlers is replaced: their start carries the block instead.
 
 ## Verification
 
-- `packages/adapter-claude/test/hosted-session.test.ts`: a new and a resumed launch in both modes pass `--append-system-prompt-file` and `--system-prompt-snapshot off` and return the file, and a launch without `systemPrompt` passes neither.
-- `packages/adapter-contract`'s hosted-session checks: an adapter that does not declare `systemPromptFile` refuses `systemPrompt`, and one that declares it returns the file at the intent's path.
-- `apps/cli` launch tests: a start, a reopen, and a room participant's launch each write a block built from the current set and instructions, and a rule changed between two launches appears changed in the second. A set that cannot be built is said so, and never sent in part.
-- `apps/cli` hook tests: with evidence for the session, part handlers print none of its rules and the room text leaves out its instructions; a rule changed after the launch is delivered in full; evidence of another session or an earlier launch counts for nothing.
-- `packages/adapter-contract/test/shell-actions.test.ts`: each command listed for `pull_request`, `review`, `release`, and `assign` is found, and look-alikes are not, such as `gh pr view`, `lervo work done` without a verdict, `git tag -l`, and `pnpm release:completion:check`.
-- `packages/repository-knowledge` derivation tests: `every_reply` needs an agreeing check; a decision without `reachScheme: 2` and with no narrower scope is due again; a narrower one is not.
-- `session_block_large` appears above 4,000 characters and clears at or under it.
-- A live run with Claude Code: a hosted launch, a resume after a rule change, and a compaction each show the current block in the request's system blocks (`api-request-shape`).
-- After release and install, a scan of the transcripts after the release reports the Korean share of progress lines beside the baseline above (from 10:10 UTC on 2026-12-05: 35 of 62 Korean).
+- **Hosted sessions.**
+  - `packages/adapter-claude/test/hosted-session.test.ts`: a new and a resumed launch in both modes pass `--append-system-prompt-file` and `--system-prompt-snapshot off`. A launch without `systemPrompt` passes neither. An executable whose `--help` lacks the flag gets neither, and the launch reports `session_block_unsupported`.
+  - `packages/adapter-contract`'s hosted-session checks: an adapter without `systemPromptFile` refuses `systemPrompt`.
+  - `apps/cli` launch tests: a start, a reopen, and a room participant's launch each write a block from the current set and instructions. The block's first line holds no knowledge version. A set that cannot be built is said so, never sent in part.
+- **Hooks.**
+  - `apps/cli` hook tests: with evidence and a matching launch ID, part handlers print none of its rules. Without the launch ID in the environment, they deliver as ADR-0719 says. A changed rule is delivered in full.
+  - A superseded rule is told as no longer applying, with its successor.
+  - The prompt answer ends with every `every_reply` rule in full, in a session with or without a block.
+- **Attention items.**
+  - `session_block_large` and `every_reply_rules_large` appear above their thresholds and clear at or under them.
+- **Live run.** A hosted launch, a resume after a rule change, and a compaction each show the current block in the request's system blocks (`api-request-shape`).
+- **After release and install.** A scan of the transcripts reports the Korean share of progress lines beside the baseline of 35 out of 62, separately with and without a thinking block.
+  - **Bar.** 90% Korean or more, over at least 30 lines without a thinking block and 30 with one.
+  - **Below the bar.** The post-tool hook's answer ends with the every-reply rules too, and the scan runs again.
