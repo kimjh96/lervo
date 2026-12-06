@@ -3,7 +3,7 @@
 Status: `measured`
 As of: 2026-12-06
 
-This page holds the figures behind [ADR-0743](../../decisions/knowledge/store/0743-give-every-owner-rule-an-enforcement-point.md) and [ADR-0744](../../decisions/knowledge/store/0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md). They come from a copy of the host-private judgment record `.lervo/state/knowledge/turn-judgments.json` and from the room agents' Claude transcripts on the Mac. The window is 13:43 to 14:31 UTC on 2026-12-06, after CLI 0.90.0 shipped the turn judge of ADR-0738: 64 turns, 62 judged and 2 `unchecked`.
+This page holds the figures behind [ADR-0743](../../decisions/knowledge/store/0743-give-every-owner-rule-an-enforcement-point.md) and [ADR-0744](../../decisions/knowledge/store/0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md). They come from a copy of the host-private judgment record `.lervo/state/knowledge/turn-judgments.json` and from the room agents' Claude transcripts on the Mac. The window is 13:43 to 14:31 UTC on 2026-12-06, after CLI 0.90.0 shipped the turn judge of ADR-0738: 64 turns, 62 judged and 2 `unchecked`. The last three sections use a later copy that runs to 14:55.
 
 ## Turn judgments per rule
 
@@ -42,3 +42,34 @@ Each row counts the agents' own text lines in Korean conversations. "The judge" 
 | After it, more than 10 lines after a compaction            | 8 of 124   | 6.5%  |
 | After it, after a Bash answer with Lervo's English context | 16 of 230  | 7.0%  |
 | After it, after a Bash answer without it                   | 1 of 39    | 2.6%  |
+
+## Rule results in one hour
+
+For the turns that started from 13:42 to 14:42 UTC, the copy holds 68 turns and 859 rule results.
+
+| Result          | Count |
+| --------------- | ----- |
+| `not_judgeable` | 660   |
+| `kept`          | 164   |
+| `cleared`       | 20    |
+| `violated`      | 13    |
+| `unchecked`     | 2     |
+
+The 13 violations name `c57d` 11 times, `f6e5` once, and `5a63` once.
+
+## Prompts that arrived inside a turn
+
+The transcripts of the room and its sub-conversations from 13:43 to 14:55 hold 87 prompts. Five arrived as queued prompts inside an open turn, and four of those came after the turn had written words. In each of the four, the next judgment's transcript start equals the byte offset of the queued prompt's line.
+
+| Session                             | Queued prompt | Messages before it, never judged | English among them |
+| ----------------------------------- | ------------- | -------------------------------- | ------------------ |
+| Haru, `e774ee9b`                    | 14:48:53      | 18 (from 14:36:25)               | 12                 |
+| Mira's status line sub-conversation | 14:07:41      | 13                               | 4                  |
+| Mira                                | 13:43:57      | 2                                | 1                  |
+| Mira                                | 14:11:11      | 4                                | 1                  |
+
+Haru's turn ran from 14:36:20 to 14:54:50 with 28 messages and 80 tool calls. Its only judgment, at 14:54:50, read the messages from 14:49:05 on.
+
+## Holds that named an earlier turn
+
+Entries marked `held` without an `afterHold`: Mira's turn of 14:04:40 and Eren's turns of 14:08:07 and 14:14:06. Each was quoted by the hold of a later turn of the same session (Mira at 14:12:35, Eren at 14:22:22). Every other `held` entry in the copy has an `afterHold`.
