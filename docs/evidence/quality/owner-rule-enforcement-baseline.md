@@ -28,7 +28,7 @@ This page holds the figures behind [ADR-0743](../../decisions/knowledge/store/07
 
 ## English lines in the project's conversations
 
-Each row counts the agents' own text messages ("lines") in every Claude transcript under the project's Lervo workspaces. From 13:43 to 14:55 these are the main sessions of the room's nine agents and five sub-conversations of the room; before 13:43 they also include the project's other conversations that day. A line counts when it has at least 8 letters outside code spans and quotes, and it is English when fewer than one in five of those letters are Hangul. This is an offline measurement only; the judge itself does not count characters (ADR-0738). "The judge" is CLI 0.90.0, in use from 13:43. Every "after it" row counts 13:43 to 14:42, the hour of the rule results below.
+Each row counts the agents' own text messages ("lines") in every Claude transcript under the project's Lervo workspaces. From 13:43 to 14:55 these are the main sessions of the room's nine agents and five sessions in the room's sub-conversations; before 13:43 they also include the project's other conversations that day. A line counts when it has at least 8 letters outside code spans and quotes, and it is English when fewer than one in five of those letters are Hangul. This is an offline measurement only; the judge itself does not count characters (ADR-0738). "The judge" is CLI 0.90.0, in use from 13:43. Every "after it" row counts 13:43 to 14:42, the hour of the rule results below.
 
 The rows after the second split its 392 lines three ways: by what came right before the line, by distance from a hold, and by distance from a compaction. The rows of each split add up to 392. The last three rows split only the 363 lines right after a tool answer, by the tool.
 
@@ -38,7 +38,8 @@ The rows after the second split its 392 lines three ways: by what came right bef
 | After it (13:43 to 14:42)                               | 30 of 392   | 7.7%  |
 | After it, right after a tool answer                     | 30 of 363   | 8.3%  |
 | After it, right after a user message                    | 0 of 17     | 0%    |
-| After it, after its own line or a compaction            | 0 of 12     | 0%    |
+| After it, right after a compaction summary              | 0 of 5      | 0%    |
+| After it, right after a `Stop` hook's hold feedback     | 0 of 7      | 0%    |
 | After it, within 1 line of a hold                       | 1 of 21     | 4.8%  |
 | After it, 2 to 15 lines after a hold                    | 5 of 69     | 7.2%  |
 | After it, with no recent hold                           | 24 of 302   | 7.9%  |
