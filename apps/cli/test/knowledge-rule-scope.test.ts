@@ -217,6 +217,37 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     expect(await store(root, async (storage) => readKnowledgeStore(storage).version)).toBe(before);
   });
 
+  it("counts a decision the store dropped, because its rule changed during the check, apart from unchanged ones", async () => {
+    const root = await stored();
+    const rewritten = korean.replace("in Korean.", "in Korean, always.");
+    const calls: string[] = [];
+    const racing = (rule: { ruleId: string }): KnowledgeRuleScopeAsk => {
+      const ask = provider(calls)(rule);
+      return async (call) => {
+        if (rule.ruleId === koreanId && call.stage === "check")
+          await store(root, (storage) =>
+            writeOwnerKnowledgeRule(storage, {
+              statementId: "kcan_cycle_race",
+              ruleId: koreanId,
+              text: rewritten,
+              supersedes: [],
+            }),
+          );
+        return ask(call);
+      };
+    };
+    expect(await cycle(root, racing)).toMatchObject({
+      status: "completed",
+      derived: 1,
+      unchanged: 0,
+      dropped: 1,
+    });
+    const profile = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    expect(profile.scopeDerivation).toBeUndefined();
+  });
+
   it("takes a derived scope back with restore --scope and does not derive that text again", async () => {
     const root = await stored();
     await cycle(root, provider([]));

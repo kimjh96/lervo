@@ -54,6 +54,8 @@ export type KnowledgeRuleScopeCycleResult =
       unsure: number;
       /** Decisions that changed nothing the profile held, so no version carried them. */
       unchanged: number;
+      /** Decisions the store left out because their rule changed or left it; derived again. */
+      dropped: number;
       /** Rules left for a later cycle: a call was deferred or failed, or the cycle was full. */
       waiting: number;
       version: number | null;
@@ -252,7 +254,8 @@ export async function runKnowledgeRuleScopeCycle(
       status: "completed",
       derived: derivedCount,
       unsure: stored.length - derivedCount,
-      unchanged: writes.size - stored.length,
+      unchanged: writes.size - stored.length - (written?.dropped.length ?? 0),
+      dropped: written?.dropped.length ?? 0,
       waiting: due.length - writes.size,
       version: written?.version ?? null,
     };
