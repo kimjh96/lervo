@@ -172,19 +172,30 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     });
   });
 
-  it("spends an attempt when a call was held back after one ran, and moves on after two", async () => {
+  it("spends no attempt on a call the host held back, and moves on after two judgments that failed", async () => {
     const { idle, root } = await unchecked();
-    const options = { ask: oneAtATime(() => "defer"), rules: async () => rules };
-    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+    const held = { ask: oneAtATime(() => "defer"), rules: async () => rules };
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, held)).toEqual({
       status: "deferred",
       turnKey: "t1",
     });
-    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+    expect(
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+    ).not.toHaveProperty("residentAttempts");
+    const failing = {
+      ask: (async () => ({ status: "failed" })) as OwnerRuleTurnResidentAsk,
+      rules: async () => rules,
+    };
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, failing)).toEqual({
+      status: "deferred",
+      turnKey: "t1",
+    });
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, failing)).toEqual({
       status: "deferred",
       turnKey: "t1",
     });
     // The first turn has spent its attempts and waits for its session; the next one is judged.
-    expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, failing)).toEqual({
       status: "deferred",
       turnKey: "t2",
     });

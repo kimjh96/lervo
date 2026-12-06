@@ -127,7 +127,8 @@ interface GovernedCallIdentity {
   placement?: boolean;
   /**
    * A call admitted only while no foreground turn runs (ADR-0738): it never takes the share and
-   * yields while a turn runs.
+   * yields while a turn runs. Like a placement call, it does not spend the cycle's provider
+   * quantum, since one turn's judgment and its checks are several calls made one at a time.
    */
   idleOnly?: boolean;
 }
@@ -147,8 +148,9 @@ export async function runGovernedCaptureCall(input: {
   request(): Promise<ProviderJsonRequest>;
 }): Promise<InstructionCaptureAssessmentCall> {
   const placement = input.call.placement === true;
+  const outsideQuantum = placement || input.call.idleOnly === true;
   if (
-    !placement &&
+    !outsideQuantum &&
     input.context.providerQuantum !== undefined &&
     input.context.providerQuantum.remaining <= 0
   )
@@ -209,7 +211,7 @@ export async function runGovernedCaptureCall(input: {
   try {
     let result: { value: unknown; usage: ProviderJsonUsage | null };
     try {
-      if (!placement && context.providerQuantum !== undefined)
+      if (!outsideQuantum && context.providerQuantum !== undefined)
         context.providerQuantum.remaining -= 1;
       const runner = await createNoCapabilityProviderJsonRunner({
         ...backgroundProviderOptions(context),

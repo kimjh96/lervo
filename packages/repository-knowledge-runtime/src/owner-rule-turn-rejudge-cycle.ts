@@ -125,19 +125,15 @@ export async function runOwnerRuleTurnRejudgeCycle(
   if (transcript === null || rules === null) return { status: "unavailable" };
   const residentAsk = options.ask ?? governedAsk(context);
   let deferred = false;
-  let answered = 0;
   const ask: OwnerRuleTurnAsk = async (call) => {
     if (deferred) return { status: "failed", reason: "call_failed" };
     const answer = await residentAsk(entry, call);
-    if (answer.status === "answered") {
-      answered += 1;
-      return answer;
-    }
+    if (answer.status === "answered") return answer;
     if (answer.status === "deferred") deferred = true;
     return { status: "failed", reason: "call_failed" };
   };
   // One call at a time: the host admits one call per repository, so parallel checks would be
-  // held back and the turn never finished.
+  // held back and the turn never finished. Its calls are outside the cycle's provider quantum.
   const judgment = await judgeOwnerRuleTurn({
     rules,
     evidence: turnJudgmentEvidence({
@@ -152,14 +148,14 @@ export async function runOwnerRuleTurnRejudgeCycle(
   });
   const finished = context.now();
   const unchanged = (latest: TurnJudgmentEntry | undefined) => latest?.status === "unchecked";
-  // A call the host held back before any call ran is no attempt: the turn waits as it was. One
-  // held back after a call ran, or a judgment that did not finish, spends one of its attempts.
-  if (deferred && answered === 0) return { status: "deferred", turnKey: entry.turnKey };
+  // A call the host held back, because a turn started or the host was full, is no attempt: the
+  // turn waits as it was for a quieter cycle. A judgment that ran and did not finish spends one.
+  if (deferred) return { status: "deferred", turnKey: entry.turnKey };
   const settled = judgedTurnEntry(
     entry,
     rules,
     {
-      judgment: deferred ? { status: "unchecked", reason: "call_failed" } : judgment,
+      judgment,
       end: transcript.end,
       basis: "turn",
     },

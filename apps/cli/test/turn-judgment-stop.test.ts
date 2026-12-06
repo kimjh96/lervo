@@ -192,6 +192,19 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     ]);
   });
 
+  it("never takes an earlier turn's entry the judgment did not hold as the first Stop's", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "변경을 마쳤어요.")],
+    });
+    // A clean earlier turn of the session, then a turn whose first Stop recorded nothing.
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    closeMarker();
+    transcript.lines.push(assistant("m2", "Still English."));
+    await turnJudgmentAtReenteredStop(input, ports);
+    expect(await record(root)).toHaveLength(1);
+    expect((await record(root))[0]).not.toHaveProperty("afterHold");
+  });
+
   it("ends a turn whose judgment timed out and records it unchecked", async () => {
     const { root, ports, input } = await setUp({
       lines: [assistant("m1", "Now the diffs.")],
