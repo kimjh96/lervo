@@ -1,5 +1,5 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
@@ -22,6 +22,9 @@ import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
 const QUEUED_SKEW_MS = 1_000;
+
+/** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
+const SENT_WAIT_MS = 5_000;
 
 /**
  * One workspace's native conversation: the controller's lifetime follows the session. While the
@@ -80,27 +83,19 @@ export function WorkspaceConversation(props: {
   const coreSummarizes = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("turn.summary") === true,
   );
-  // A reply sent while the agent works waits for its next step; the time marks such replies until
-  // the turn ends.
-  const [queuedSince, setQueuedSince] = useState<number | null>(null);
-  const [queuedFor, setQueuedFor] = useState(source);
-  if ((!working || queuedFor !== source) && queuedSince !== null) {
-    setQueuedSince(null);
-    setQueuedFor(source);
-  }
+  const [queuedSince, markQueued] = useQueuedSince(source, working);
   // Only a core that advertises `decoder.images` carries images, and only one that advertises
   // `message.read` keeps the whole of a message, each through a session host that knows it.
   const takesImages = useBothKnow("images", "decoder.images");
   const readsMessages = useBothKnow("messages", "message.read");
   const { stopping, stop } = useStop(source, working);
-  const { holding, hold, check } = useHeldReply(source);
+  const { holding, hold, check, markSent } = useHeldReply(source, working);
   const send = async (
     text: string,
     images: readonly PreparedImage[],
     numbering?: MessageNumbering,
   ) => {
-    setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
-    setQueuedFor(source);
+    markQueued();
     const release = hold(stopping ? "starting" : "sending");
     try {
       // The bubble draws the images it carries from the cache, without asking the session host.
@@ -108,6 +103,7 @@ export function WorkspaceConversation(props: {
       if (await room.route(text)) return;
       // Only a session host that knows `message.check` takes the interface's number.
       await source.send(text, sentImages(images), readsMessages ? numbering : undefined);
+      markSent();
     } finally {
       release();
     }
@@ -186,7 +182,7 @@ export function WorkspaceConversation(props: {
  * 2026-12-02): one written during a stop waits for the agent to start, one the card held when the
  * app ended is asked after, and any other is being sent.
  */
-function useHeldReply(source: ConversationSource) {
+function useHeldReply(source: ConversationSource, working: boolean) {
   const [held, setHeld] = useState<{ source: ConversationSource; holding: Holding } | null>(null);
   const hold = useCallback(
     (holding: Holding) => {
@@ -199,7 +195,33 @@ function useHeldReply(source: ConversationSource) {
     (messageId: string) => checkHeld(hold, () => source.checkMessage(messageId)),
     [source, hold],
   );
-  return { holding: held?.source === source ? held.holding : null, hold, check };
+  // A reply that was sent stays "sending" until the agent's turn shows it works, instead of
+  // leaving the line empty between the end of the send call and the status (ADE motion, rule 2;
+  // audit 3). It lets go once the turn works, when the conversation changes, or after
+  // `SENT_WAIT_MS` without a status.
+  const [sent, setSent] = useState<ConversationSource | null>(null);
+  if (sent !== null && (working || sent !== source)) setSent(null);
+  useEffect(() => {
+    if (sent === null) return;
+    const timer = setTimeout(() => setSent(null), SENT_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [sent]);
+  const markSent = useCallback(() => setSent(source), [source]);
+  const holding = held?.source === source ? held.holding : sent === source ? "sending" : null;
+  return { holding, hold, check, markSent };
+}
+
+/**
+ * When the replies sent while the agent works began: such a reply waits for the agent's next step,
+ * and the time marks those replies until the turn ends or the conversation changes. It resets
+ * during render. `markQueued` marks a reply sent now.
+ */
+function useQueuedSince(source: ConversationSource, working: boolean) {
+  const [queued, setQueued] = useState<{ since: number; source: ConversationSource } | null>(null);
+  if (queued !== null && (!working || queued.source !== source)) setQueued(null);
+  const markQueued = () =>
+    setQueued(working ? { since: Date.now() - QUEUED_SKEW_MS, source } : null);
+  return [queued?.since ?? null, markQueued] as const;
 }
 
 /**

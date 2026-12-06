@@ -122,7 +122,7 @@ export function ConversationPane(props: {
           ) : null}
         </Presence>
       </div>
-      <Presence className={styles.error}>
+      <Presence dwell={false} className={styles.error}>
         {error === null ? null : (
           <InlineAlert size="meta">
             <OpenFailure code={error} process={errorProcess} />

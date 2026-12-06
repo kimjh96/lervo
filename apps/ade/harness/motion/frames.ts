@@ -10,11 +10,22 @@ export interface Frame {
    * Each separator in the place, in order, with how much of it shows and how much the most visible
    * name on each side of it shows: opacity times the share no clipping cuts off.
    */
-  readonly separators: readonly { at: number; before: number; after: number }[];
+  readonly separators: readonly {
+    at: number;
+    before: number;
+    after: number;
+    /** The separator's own opacity, and the lower opacity of the names right beside it. */
+    opacity: number;
+    beside: number;
+    /** The opacity of the name right before it, which a comma that stays rests against. */
+    previous: number;
+  }[];
   /** How many of the followed names show whole, so a driver can count the separators they need. */
   readonly whole: number;
   /** Each probe's box, and `text` for the box of the place's text. */
   readonly boxes: Readonly<Record<string, readonly [number, number, number, number]>>;
+  /** The item `Reading.leaving` names, while it leaves: its painted opacity and its width. */
+  readonly leaving?: { readonly opacity: number; readonly width: number } | null;
 }
 
 /** What a driver asks a frame for: the texts to follow and the separator between names. */
@@ -27,6 +38,8 @@ export interface Reading {
    * selector, such as `{ message: "p" }`. The first match inside the place counts.
    */
   readonly elements?: Readonly<Record<string, string>>;
+  /** A selector for the item that leaves, read while it is there. */
+  readonly leaving?: string;
 }
 
 /** An element's opacity as painted: its own times every ancestor's, and 0 when it is hidden. */
@@ -94,7 +107,7 @@ export function read(place: Element, reading: Reading): Frame {
     );
   const names = reading.names ?? [];
   const isName = (text: string) => names.some((name) => text.includes(name));
-  const separators: { at: number; before: number; after: number }[] = [];
+  const separators: Frame["separators"][number][] = [];
   if (reading.separator !== undefined)
     texts.forEach((each, index) => {
       if (each.text !== reading.separator) return;
@@ -103,7 +116,14 @@ export function read(place: Element, reading: Reading): Frame {
         Math.max(0, ...side.filter((other) => isName(other.text)).map((other) => other.shows));
       const before = most(texts.slice(0, index));
       const after = most(texts.slice(index + 1));
-      separators.push({ at: each.shows, before, after });
+      // The names right beside it, the one it may belong to among them.
+      const near = [
+        texts.slice(0, index).findLast((other) => isName(other.text)),
+        texts.slice(index + 1).find((other) => isName(other.text)),
+      ].filter((other) => other !== undefined);
+      const beside = Math.min(1, ...near.map((other) => other.opacity));
+      const previous = texts.slice(0, index).findLast((other) => isName(other.text))?.opacity ?? 0;
+      separators.push({ at: each.shows, before, after, opacity: each.opacity, beside, previous });
     });
   const boxes: Record<string, [number, number, number, number]> = {};
   for (const probe of place.querySelectorAll<HTMLElement>("[data-probe]"))
@@ -137,7 +157,10 @@ export function read(place: Element, reading: Reading): Frame {
   const whole = names.filter((name) =>
     texts.some((each) => each.text.includes(name) && each.shows >= 0.95),
   ).length;
-  return { values, separators, boxes, whole };
+  const gone = reading.leaving === undefined ? null : place.querySelector(reading.leaving);
+  const leaving =
+    gone === null ? null : { opacity: seen(gone), width: gone.getBoundingClientRect().width };
+  return { values, separators, boxes, whole, leaving };
 }
 
 /** Counts the elements that join or leave the place, so a driver knows the frames they did. */

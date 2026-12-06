@@ -3,6 +3,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 
 import { useApplicationCommands } from "../../../ports";
 import { Button } from "../../../ui/Button";
+import { Presence } from "../../../ui/Presence";
 import { SectionHeading } from "../../../ui/SectionHeading";
 import { Select } from "../../../ui/Select";
 import { useWorkspaceStore } from "../../workspaces";
@@ -44,12 +45,15 @@ export function RoleSection(props: {
           options={roles.map((item) => ({ value: item.roleId, text: item.name }))}
           onChange={choose}
         />
-        {/* motion: History loads or a workspace reopens */}
-        {edits ? (
-          <Button variant="secondary" onClick={() => openRoleSheet(agent.roleId)}>
-            <FormattedMessage id="agents.profile.role.edit" />
-          </Button>
-        ) : null}
+        {/* "Edit Role" arrives with the roles' list or the core's commands when they land after
+            the profile painted, and opens its place (ADE motion, rules 4 and 5). */}
+        <Presence as="span" enterOnMount={false}>
+          {edits ? (
+            <Button variant="secondary" onClick={() => openRoleSheet(agent.roleId)}>
+              <FormattedMessage id="agents.profile.role.edit" />
+            </Button>
+          ) : null}
+        </Presence>
       </div>
       <p className={styles.note}>
         <FormattedMessage id="agents.profile.role.note" />

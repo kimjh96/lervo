@@ -63,8 +63,11 @@ export function FooterNotices(props: {
     else if (notice.kind === "startFailed") replacement.reconnect();
     else void restartForUpdates(application, replacement);
   };
+  // A failure shows at once; any other line stays for its dwell first (ADE motion, rule 2).
+  const failing =
+    top?.kind === "startFailed" || top?.kind === "restartFailed" || top?.kind === "hubUnreachable";
   return (
-    <Presence align="end" contentKey={top?.kind ?? "none"}>
+    <Presence align="end" contentKey={top?.kind ?? "none"} dwell={!failing}>
       {line === null ? null : (
         <div className={styles.footer} role="status">
           <Lines line={line} open={open} onToggle={toggle} onAction={act} />
@@ -93,7 +96,7 @@ function Lines(props: {
       />
       {/* Opened details open their space and fade in; closed ones fade out and close it (ADE
           motion, "Disclosure"). */}
-      <Presence>
+      <Presence dwell={false}>
         {open ? (
           <div>
             <NoticeDetail notice={line.top} />

@@ -118,7 +118,7 @@ export function HireSheet(props: {
                 the sheet grows and shrinks instead of jumping (ADE motion, "Coming and going").
                 They sit under the role field, in one item of the sheet's column, so a closed
                 place adds no gap. */}
-            <Presence>
+            <Presence dwell={false}>
               {creating ? (
                 <div className={sheetStyles.following}>
                   <RoleFields words={words} disabled={hiring} onChange={setWords} />
@@ -129,7 +129,7 @@ export function HireSheet(props: {
               ) : null}
             </Presence>
           </div>
-          <Presence className={sheetStyles.failure}>
+          <Presence dwell={false} className={sheetStyles.failure}>
             {/* motion: Inline errors */}
             {failure === null ? null : (
               <InlineAlert size="caption">
@@ -138,7 +138,7 @@ export function HireSheet(props: {
             )}
           </Presence>
           <div className={sheetStyles.actions}>
-            <Presence as="span" className={sheetStyles.apart}>
+            <Presence dwell={false} as="span" className={sheetStyles.apart}>
               {ownRole(chosen) && !creating ? (
                 <button
                   type="button"

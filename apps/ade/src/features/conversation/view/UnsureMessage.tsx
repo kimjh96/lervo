@@ -29,6 +29,7 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
     stop.current?.();
     stop.current = null;
     if (element === null) return;
+    // The field's padding is not text, so it does not count toward the folded lines.
     const measure = () => {
       const style = getComputedStyle(element);
       const room = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
@@ -118,11 +119,13 @@ function WholeMessage(props: {
   const shown = opened && whole !== null && whole !== "failed";
   return (
     <>
-      <Presence enterOnMount={false}>{shown ? null : props.start}</Presence>
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
+        {shown ? null : props.start}
+      </Presence>
+      <Presence dwell={false} enterOnMount={false}>
         {shown ? <p className={styles.words}>{whole}</p> : null}
       </Presence>
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
         {opened && whole === "failed" ? (
           <button
             type="button"

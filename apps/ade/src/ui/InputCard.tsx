@@ -65,6 +65,7 @@ export function InputCard(props: {
       {/* The tray and the drop hint open and close their space with their fade, and crossfade
           in place when one replaces the other (ADE motion, "Coming and going" and "Space"). */}
       <Presence
+        dwell={false}
         contentKey={props.dropHint === undefined ? "attachments" : "drop"}
         className={styles.attachments}
       >
@@ -311,7 +312,7 @@ export function InputField(props: {
         aria-hidden="true"
         hidden={value !== ""}
       >
-        <Presence as="span" contentKey={props.placeholder}>
+        <Presence dwell={false} as="span" contentKey={props.placeholder}>
           {props.placeholder}
         </Presence>
       </span>

@@ -3,8 +3,13 @@
 // the names beside it, each probe's box, and how many elements joined or left the place. Each rule returns null when the frames keep it,
 // or one sentence that names the frame that breaks it.
 
+import { readFileSync } from "node:fs";
+
 /** How long content a person has seen stays, `motion.duration.dwell` (ADE motion, rule 2). */
-export const DWELL_MS = 800;
+export const DWELL_MS = Number.parseFloat(
+  JSON.parse(readFileSync(new URL("../src/design/tokens.json", import.meta.url), "utf8")).motion
+    .duration.dwell.$value,
+);
 
 /** A text counts as showing above this opacity, and as fully shown at or above `WHOLE`. */
 const SHOWS = 0.05;
@@ -80,13 +85,27 @@ const measure = (frame, probe) => {
 /**
  * Rule 4: a size or a position never moves more than half its whole change within one frame, and
  * nothing moves in a frame where an element joins or leaves the place, since a space that moves
- * starts from where it stood and ends where its element leaves. A scene's mount is not a move.
+ * starts from where it stood and ends where its element leaves. The whole change is from the first
+ * frame to the last, or, for a space that closes and opens again to where it started, the range
+ * it covers. A scene's mount is not a move.
  */
 function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
   const frames = scene.mount === undefined ? all : all.filter((frame) => frame.t > scene.mount);
   for (const probe of scene.probes ?? []) {
-    const whole = Math.abs(measure(frames.at(-1), probe) - measure(frames[0], probe));
+    const values = frames.map((frame) => measure(frame, probe));
+    const net = Math.abs(values.at(-1) - values[0]);
+    const whole = net > STILL_PX ? net : Math.max(...values) - Math.min(...values);
+    // A space that changes once moves only between its old size and its new: it never closes on
+    // the way and opens again.
+    if (scene.once === true) {
+      const [low, high] = [Math.min(values[0], values.at(-1)), Math.max(values[0], values.at(-1))];
+      const out = frames.find(
+        (_, index) => values[index] < low - STILL_PX || values[index] > high + STILL_PX,
+      );
+      if (out !== undefined)
+        return `${probe} moves to ${fixed(measure(out, probe))} px at ${out.t} ms, outside its change from ${fixed(values[0])} to ${fixed(values.at(-1))} px`;
+    }
     for (let index = 1; index < frames.length; index += 1) {
       const frame = frames[index];
       const step = Math.abs(measure(frame, probe) - measure(frames[index - 1], probe));
@@ -122,10 +141,40 @@ function paintsOnce(frames, scene) {
 }
 
 /**
- * Rule 6: a separator never shows more than the most visible name on each side of it, and once the
- * place settles, the names that stay keep exactly one whole separator between each two of them.
+ * Rule 6: a separator leaves at the opacity of its leaving name, a leaving item keeps its width
+ * while it shows, a separator that stays rests against the name before it, a separator never shows
+ * more than the most
+ * visible name on each side of it, and once the place settles, the names that stay keep exactly one
+ * whole separator between each two of them.
  */
-function separatorsFollow(frames) {
+function separatorsFollow(frames, scene) {
+  // A separator that fades leaves at the opacity of the name it belongs to, the fainter one beside
+  // it, so it never fades on its own ahead of its name or after it (Mira, 2026-12-06).
+  for (const frame of frames)
+    for (const separator of frame.separators)
+      if (separator.opacity < WHOLE && Math.abs(separator.opacity - separator.beside) > SHOWS)
+        return `at ${frame.t} ms a separator's opacity is ${fixed(separator.opacity)} beside a leaving name at ${fixed(separator.beside)}`;
+  // An item that leaves a line of text keeps its width while it still shows, so its place never
+  // clips words that show nor sets the names beside it against each other (Mira, 2026-12-06). A
+  // scene that names the leaving item but never finds it measured nothing (Orin, pli_fa80f428).
+  if (scene.reading?.leaving !== undefined && !frames.some((frame) => frame.leaving != null))
+    return `no frame holds the leaving item ${scene.reading.leaving}, so nothing was measured`;
+  for (let index = 1; index < frames.length; index += 1) {
+    const [before, now] = [frames[index - 1].leaving, frames[index].leaving];
+    if (before == null || now == null || before.opacity <= SHOWS) continue;
+    if (now.width < before.width - 0.5)
+      return `at ${frames[index].t} ms a leaving item narrows ${fixed(before.width - now.width)} px while it shows ${fixed(before.opacity)}`;
+  }
+  // A comma that stays rests against the words of the name before it; one that stands whole after
+  // a name that has gone floats at the start of a closing gap (", Cleo").
+  for (const frame of frames)
+    for (const separator of frame.separators)
+      if (
+        separator.opacity >= WHOLE &&
+        separator.previous !== undefined &&
+        separator.previous < SHOWS
+      )
+        return `at ${frame.t} ms a whole separator follows a name showing ${fixed(separator.previous)}`;
   let worst = null;
   for (const frame of frames)
     for (const separator of frame.separators) {
@@ -152,8 +201,29 @@ export const RULES = {
   6: separatorsFollow,
 };
 
-/** Each of a scene's rules that its frames break, with the sentence that says where. */
+/**
+ * A probe the frames do not hold: one whose element is missing from a frame after the scene's
+ * mount, or from any frame of a scene without one. A missing box measured as 0 would hold still,
+ * so a scene that probes nothing would pass (Orin, pli_c222a814; owner rule rule_71ba2fb3).
+ */
+function missingProbe(frames, scene) {
+  const read =
+    scene.mount === undefined ? frames : frames.filter((frame) => frame.t >= scene.mount);
+  for (const probe of scene.probes ?? []) {
+    const [name] = probe.split(".");
+    const frame = read.find((each) => each.boxes[name] === undefined);
+    if (frame !== undefined) return `${probe} is missing at ${frame.t} ms, so nothing was measured`;
+  }
+  return null;
+}
+
+/**
+ * Each of a scene's rules that its frames break, with the sentence that says where. A probe the
+ * frames do not hold breaks every rule of the scene, since none of them was checked.
+ */
 export function brokenRules(frames, scene) {
+  const missing = missingProbe(frames, scene);
+  if (missing !== null) return scene.rules.map((rule) => ({ rule, failure: missing }));
   return scene.rules
     .map((rule) => ({ rule, failure: RULES[rule](frames, scene) }))
     .filter((result) => result.failure !== null);

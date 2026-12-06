@@ -82,14 +82,16 @@
     grow var(--motion-duration-change) var(--motion-easing-standard);
 }
 
-/* An image that replaces another fades in halfway through the old one's leaving, without growing. */
+/* An image that replaces another fades in once the old one has left, without growing, so two
+   images never show at once (ADE motion, rule 3). */
 .image[data-after] {
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade)
-    calc(var(--motion-duration-leave) / 2) backwards;
+    var(--motion-duration-change) backwards;
 }
 
+/* The old image leaves over `change`, from the opacity on screen (rule 3). */
 .image[data-leaving] {
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
 @keyframes grow {
