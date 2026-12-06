@@ -1,13 +1,10 @@
-import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { motion } from "../../../design/generated/motion";
 import { failureCode } from "../../../ports";
-import { useDismiss } from "../../../ui/dismiss";
 import { ArrowRightIcon } from "../../../ui/icons";
-import { usePopoverPlace } from "../../../ui/popover-place";
-import { Presence } from "../../../ui/Presence";
+import { Popover, usePopover } from "../../../ui/Popover";
 import { AgentMark, useAgentStore } from "../../agents";
 import {
   type BackedName,
@@ -56,12 +53,9 @@ const STATUSES: Readonly<Record<BackedWork["status"], { id: string }>> = {
 export function BackedMention(props: { name: string; backed: BackedName; read: BackedWorkReader }) {
   const intl = useIntl();
   const pill = useRef<HTMLSpanElement>(null);
-  const popover = useRef<HTMLDivElement>(null);
   const described = useId();
   const [open, setOpen] = useState(false);
-  // Where the popover hangs, kept inside the window. It stays after closing, so the popover fades
-  // out where it was; the portal comes with the first opening.
-  const { hang, at, place } = usePopoverPlace(open, popover);
+  const popover = usePopover(open);
   const [read, setRead] = useState<Read>(null);
   const resting = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Which read may open the popover: the newest, unless the pointer's rest started it and left.
@@ -85,7 +79,7 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
   const reveal = (next: Read) => {
     if (pill.current === null) return;
     setRead(next);
-    hang(pill.current);
+    popover.hang(pill.current);
     setOpen(true);
   };
   const hide = () => {
@@ -102,16 +96,6 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
     settle();
     resting.current = setTimeout(then, motion.waitMs);
   };
-  useDismiss([pill, popover], open, () => {
-    hide();
-    pill.current?.focus();
-  });
-  useEffect(() => {
-    if (!open) return;
-    const onScroll = () => setOpen(false);
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [open]);
   const work = read !== null && "work" in read ? read.work : null;
   return (
     <>
@@ -146,42 +130,30 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
       >
         {props.name}
       </span>
-      {/* motion: Overlays: command palette, menus, popovers */}
-      {at === null
-        ? null
-        : createPortal(
-            <div
-              ref={place}
-              className={styles.place}
-              style={{ top: at.top, left: at.left } as CSSProperties}
-            >
-              <Presence arrival="rise">
-                {open && read !== null ? (
-                  <div
-                    ref={popover}
-                    id={described}
-                    role="tooltip"
-                    className={"work" in read ? styles.popover : styles.small}
-                    onPointerEnter={settle}
-                    onPointerLeave={() => later(hide)}
-                  >
-                    {/* motion: Fixed parts */}
-                    {"work" in read ? (
-                      <WorkCard work={read.work} />
-                    ) : (
-                      <p className={styles.caption}>
-                        <FormattedMessage
-                          id="conversation.work.unreadable"
-                          values={{ code: read.failed }}
-                        />
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-              </Presence>
-            </div>,
-            document.body,
-          )}
+      <Popover
+        popover={popover}
+        opener={pill}
+        onDismiss={() => {
+          hide();
+          pill.current?.focus();
+        }}
+        // The popover hangs where the name was; once the conversation scrolls, it is elsewhere.
+        onScrollAway={hide}
+        id={described}
+        role="tooltip"
+        className={read !== null && "work" in read ? styles.popover : styles.small}
+        onPointerEnter={settle}
+        onPointerLeave={() => later(hide)}
+      >
+        {/* motion: Fixed parts */}
+        {read === null ? null : "work" in read ? (
+          <WorkCard work={read.work} />
+        ) : (
+          <p className={styles.caption}>
+            <FormattedMessage id="conversation.work.unreadable" values={{ code: read.failed }} />
+          </p>
+        )}
+      </Popover>
     </>
   );
 }

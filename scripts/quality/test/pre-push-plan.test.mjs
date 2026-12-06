@@ -91,7 +91,7 @@ describe("the checks planned for a pushed branch", () => {
 describe("the agents' completion instruction", () => {
   it("points at the pre-push check, whose cost follows the change, not the repository", async () => {
     const agents = await readFile(resolve(import.meta.dirname, "../../../AGENTS.md"), "utf8");
-    assert.match(agents, /run `node scripts\/quality\/pre-push-check\.mjs` before each push/u);
+    assert.match(agents, /runs `node scripts\/quality\/pre-push-check\.mjs` on every push/u);
     assert.match(agents, /Do not run whole-repository `pnpm quality:check`/u);
     assert.doesNotMatch(agents, /changes, run `pnpm quality:check`/u);
     const checks = plan(["scripts/quality/ci-reuse.mjs", "AGENTS.md"]);

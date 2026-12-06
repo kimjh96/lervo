@@ -8,27 +8,31 @@
 // surface the window's body holds (`position: fixed`) also takes its layer from the stacking tokens:
 // a window over the app stacks as a dialog, the launch view in front of all, and any other as an
 // overlay, so the order never rests on which surface mounted last (ADE design system, "Layers").
-import { readFile, readdir } from "node:fs/promises";
+import { access, readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+
+const exists = (path) =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
 
 /** The stylesheets of the surfaces that are windows over the app; every other one is a menu's kind. */
 const WINDOWS = new Set(["src/ui/Sheet.module.css", "src/ui/ImageViewer.module.css"]);
 
 /** The stylesheets of the floating cards, each of which puts its card on the floating-card surface. */
-const FLOATING_CARDS = new Set([
-  "src/ui/InputCard.module.css",
-  "src/features/conversation/view/QuestionCard.module.css",
-]);
+const FLOATING_CARDS = new Set(["src/ui/InputCard.module.css", "src/ui/FloatingCard.module.css"]);
 
 const FLOATING_CARD = /background(?:-color)?\s*:\s*var\(--color-surface-floating-card\)/u;
 
 /** A border that draws a line; `0` and `none` draw none, and a corner's radius is no line. */
 const DRAWN_EDGE = /(?:^|;)\s*border(?!-radius)(?:-[a-z-]+)?\s*:\s*(?!0\b|none\b)\S/u;
 
+/** The floating surface's fill, the tint of its glass. */
+const FLOATING_FILL = /background(?:-color)?\s*:\s*var\(--color-surface-floating\)/u;
+
 /** Floating glass: the floating surface over a backdrop blur. */
-const isGlass = (body) =>
-  /background(?:-color)?\s*:\s*var\(--color-surface-floating\)/u.test(body) &&
-  /backdrop-filter\s*:\s*(?!none)/u.test(body);
+const isGlass = (body) => FLOATING_FILL.test(body) && /backdrop-filter\s*:\s*(?!none)/u.test(body);
 
 /** A menu's or a window's shadow, which lifts a surface onto a floating layer. */
 const FLOATING_SHADOW = /box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u;
@@ -177,6 +181,10 @@ export function elevationViolations(css, file) {
     if (!window && /--shadow-window\b/u.test(body))
       violations.push(`${file}: ${selector} is a menu's kind of surface but takes shadow.window`);
     const glass = isGlass(body);
+    // The floating fill is the glass's tint: alone, on a surface that does not float, it is a
+    // sheer patch with nothing blurred behind it (surface audit, pli_e4f080ee).
+    if (FLOATING_FILL.test(body) && !glass)
+      violations.push(`${file}: ${selector} takes the floating surface without its glass`);
     if (glass && !FLOATING_SHADOW.test(body))
       violations.push(`${file}: ${selector} floats on glass without its layer's shadow`);
     // Floating glass, any surface on a floating layer's shadow, and a floating card, such as the
@@ -220,6 +228,12 @@ async function* stylesheets(directory) {
 /** Every violation in the interface's stylesheets. */
 export async function checkElevation(root) {
   const violations = [];
+  // A named stylesheet that is gone would let its surface pass unseen, as when the design system
+  // moves (ADR-0742), so each one the check names must be found.
+  const named = new Set([...WINDOWS, ...FLOATING_CARDS, ...LAYERS.keys(), KEYBOARD_FOCUS.file]);
+  for (const file of named)
+    if (!(await exists(join(root, file))))
+      violations.push(`${file}: named by the elevation check but missing; move the check with it`);
   for await (const path of stylesheets(join(root, "src")))
     violations.push(...elevationViolations(await readFile(path, "utf8"), relative(root, path)));
   return violations;
