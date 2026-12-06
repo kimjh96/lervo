@@ -41,6 +41,7 @@ On 2026-12-06 the owner approved moving the design system into packages now, wit
 - **Source, not a build.** Both packages export TypeScript and CSS source, and the consumer's bundler compiles them, as Vite and Vitest already do for the ADE. No `dist/` build is added, because no consumer needs compiled JavaScript. A consumer that does adds a build then.
 - **Versioning.** Both packages are private and never published. The ADE's version line ([ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md)) carries their changes. A change to either package is an ADE change, treated as a change under `apps/ade/` is:
   - The `paths` filters of `.github/workflows/ade.yml` and `ade-review.yml` list `packages/ui/**` and `packages/design-tokens/**`, so the ADE checks and the ADE review run on it.
+  - `isInterfacePath` in `scripts/quality/lib/ade-review.mjs`, which decides that a changed file needs the ADE review checklist, matches `packages/ui/` and `packages/design-tokens/` beside `apps/ade/src/` and `apps/ade/catalog/`, still without tests. Without it the workflow would run on a package change and then find no interface file to review. Its test gains a package path on each side.
   - Its author adds an ADE release intent with `create-release-intent.mjs --target ade`, and review checks that it is there. No script requires an ADE intent today, for `apps/ade/` or for these packages: `pnpm release:completion:check` covers the CLI, and `check-ade-release` only compares the ADE's versions. This record adds no such check.
 
 ### One folder per component, one barrel per package
@@ -56,7 +57,7 @@ On 2026-12-06 the owner approved moving the design system into packages now, wit
 
 - **Consumers** import each package by its root, such as `import { Button } from "@lervo/ui"`, or by a stylesheet its `exports` map lists. A path into a package, such as `@lervo/ui/src/Button/Button` or a relative path into `packages/`, is a deep import.
 - **Inside a package**, a module imports another folder through that folder's `index.ts`, such as `../Mark`, never `../Mark/Mark`. It imports its own folder's files directly. A CSS module is imported only by a file in its own folder.
-- **Stylesheets.** A stylesheet outside a package reaches it only through a stylesheet its `exports` map lists, by the package name, such as `@import "@lervo/design-tokens/tokens.css"`. No CSS `composes` names a file in either package, because a component's classes are not its public surface. Today `WorkingAgents.module.css` composes `label` from `ui/WorkingLine.module.css`; the move gives `WorkingLine` the export that feature needs, such as a prop or a label component, and removes the `composes`.
+- **Stylesheets.** A stylesheet outside a package reaches it only through a stylesheet its `exports` map lists, by the package name, such as `@import "@lervo/design-tokens/tokens.css"`. No CSS `composes … from` names a file in another folder, because a component's classes are not its public surface. This holds inside the packages too: a component that needs another's look uses its exported component or prop. `WorkingAgents.module.css` composed `label` from `ui/WorkingLine.module.css`; the status line (pli_ecba4eb6) removes `WorkingAgents`, and `Waiting` renders the exported `SweepingWords`, so no such `composes` is left for the move to carry.
 - **The HTML entry.** `index.html` links no stylesheet by a source path. Today it links `/src/ui/base.css`; after the move `src/main.tsx` imports `@lervo/ui/base.css`, as it imports `motion.css` today.
 - **Layer rules.** In `eslint.config.js`, the packages take the place `ui/` and `design/` hold in `adeLayerRules`. They import no ADE module and no Lervo package other than `@lervo/design-tokens`. The ADE's `adeLervoImports` group allows `@lervo/ui` and `@lervo/design-tokens` beside `@lervo/session-host-contract`.
 
@@ -75,6 +76,7 @@ ESLint, in the pre-push check and the Code quality run, fails on:
 ESLint sees only JavaScript and TypeScript imports. Paths in stylesheets and HTML are checked by an ADE script, `check-design-paths`, which runs with every ADE check. It reads every `.css` and `.html` file under `apps/ade/` and both packages, and fails on:
 
 - a CSS `composes … from` or `@import` that names a file in either package by a relative or source path;
+- a CSS `composes … from` that names a file in another folder, inside a package or across packages;
 - an `@import` of a package stylesheet that its `exports` map does not list;
 - an HTML `link` or `script` whose path is in `src/ui/`, `src/design/`, or a package.
 
@@ -124,6 +126,7 @@ ADR-0616's quality gates stand, with their paths moved:
   - `pnpm --filter @lervo/ade check` passes, with the literal-value, motion, settings, views, control, focus, elevation, catalog, and generated-output checks reading from the packages;
   - `apps/ade/src/ui/` and `apps/ade/src/design/` no longer exist, and `git grep -E "src/(ui|design)/"` finds no path in scripts, stylesheets, `index.html`, or the specifications;
   - the `paths` filters of `ade.yml` and `ade-review.yml` list `packages/ui/**` and `packages/design-tokens/**`;
+  - `isInterfacePath` returns true for a source file and a stylesheet in each package and false for a test in one, and `scripts/quality/test/ade-review.test.mjs` asserts each case;
   - the move's pull request carries an ADE release intent.
 - ESLint rejects each case in "Checks enforce the shape", and `check-design-paths` rejects each stylesheet and HTML case. Each rule has a test that shows it fail on such a file.
 - The ADE's layout and motion checks pass, and the catalog comparison with `main` shows no change.
