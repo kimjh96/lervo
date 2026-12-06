@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
-import { evaluateReleaseCi } from "../lib/ci-release-admission.mjs";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+import { evaluateReleaseCi, supersededStep } from "../lib/ci-release-admission.mjs";
 import { mainContains, observeReleaseCi } from "../lib/ci-release-observation.mjs";
 import { renderReleasePrBody } from "../lib/release-pr-body.mjs";
 
@@ -76,6 +80,89 @@ describe("release effect CI admission", () => {
         requireFull: false,
       }).status,
     ).toBe("ready");
+  });
+
+  it("admits a main push with pending intent whose distribution checks were skipped", () => {
+    // Pending release intent skips the distribution smoke checks; preparing the source does not
+    // need them, so admission without `--full` takes the run (ADR-0741, decision 2).
+    const pending = jobs.map((job) =>
+      job.name === "Distribution smoke checks" ? { ...job, conclusion: "skipped" } : job,
+    );
+    expect(evaluateReleaseCi({ ...input, jobs: pending, requireFull: false })).toMatchObject({
+      status: "ready",
+      reason: "exact_main_ci_passed",
+    });
+  });
+
+  it("refuses a superseded main push run by name, and only one whose receipt says so", () => {
+    // The gate cancelled the run before its shards; its verification job named it superseded.
+    const cancelled = { ...run, conclusion: "cancelled" };
+    const recorded = [
+      { name: "ESLint and Prettier", conclusion: "success" },
+      { name: "Release manifest and SBOM", conclusion: "success" },
+      ...[1, 2, 3, 4].map((shard) => ({ name: `Tests (shard ${shard}/4)`, conclusion: "skipped" })),
+      {
+        name: "CI verification (lervo-ci-v1)",
+        conclusion: "success",
+        steps: [
+          { name: "Record complete verification disposition", conclusion: "success" },
+          { name: supersededStep, conclusion: "success" },
+        ],
+      },
+    ];
+    for (const requireFull of [false, true])
+      expect(evaluateReleaseCi({ ...input, run: cancelled, jobs: recorded, requireFull })).toEqual({
+        status: "blocked",
+        reason: "release_tests_superseded",
+      });
+    // A cancelled run without that step, or with it skipped, is only a run that did not pass.
+    const unnamed = recorded.map((job) =>
+      job.steps ? { ...job, steps: [{ ...job.steps[1], conclusion: "skipped" }] } : job,
+    );
+    for (const recordedJobs of [unnamed, jobs])
+      expect(evaluateReleaseCi({ ...input, run: cancelled, jobs: recordedJobs }).reason).toBe(
+        "release_ci_identity_or_result_invalid",
+      );
+    // Another revision's superseded run says nothing about this one.
+    expect(
+      evaluateReleaseCi({
+        ...input,
+        run: { ...cancelled, head_sha: "b".repeat(40) },
+        jobs: recorded,
+      }).reason,
+    ).toBe("release_ci_identity_or_result_invalid");
+    // Release preparation reads the run it was started for and names why it prepares nothing.
+    const request = (path) => {
+      if (path.endsWith("workflows/code-quality.yml")) return { id: 3 };
+      if (path.endsWith("runs/7")) return cancelled;
+      return { jobs: recorded, total_count: recorded.length };
+    };
+    expect(
+      observeReleaseCi({ repository, revision, runId: 7, request, contains: () => true }),
+    ).toEqual({ status: "blocked", reason: "release_tests_superseded" });
+    // A run that failed is not read for jobs, and the result stays not found.
+    const requested = [];
+    const failed = (path) => {
+      requested.push(path);
+      if (path.endsWith("workflows/code-quality.yml")) return { id: 3 };
+      return { ...run, conclusion: "failure" };
+    };
+    expect(
+      observeReleaseCi({ repository, revision, runId: 7, request: failed, contains: () => true })
+        .reason,
+    ).toBe("release_exact_ci_not_found");
+    expect(requested).toHaveLength(2);
+  });
+
+  it("reads the step that Code quality's verification job runs for a superseded run", async () => {
+    const workflow = parse(
+      await readFile(
+        resolve(import.meta.dirname, "../../../.github/workflows/code-quality.yml"),
+        "utf8",
+      ),
+    );
+    const step = workflow.jobs.verification.steps.find(({ name }) => name === supersededStep);
+    expect(step?.if).toBe("steps.disposition.outputs.status == 'superseded'");
   });
 
   it("admits a dispatched preparation run only for the tag of a contained preparation", () => {

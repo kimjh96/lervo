@@ -171,6 +171,28 @@ it("admits only same-repository successful push evidence and serializes effects"
   );
 });
 
+it("starts nothing after a superseded main push run, not even the tag step (ADR-0741)", async () => {
+  const workflow = await readWorkflow();
+  // Only the gate cancels a main push run, once a newer main commit exists; that commit's run
+  // prepares or tags instead. A pass prepares, a failure still tags (ADR-0725), and a dispatch
+  // reads no Code quality run.
+  const evidence =
+    "github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||\n" +
+    " (github.event.workflow_run.event == 'push' &&\n" +
+    "  github.event.workflow_run.head_branch == 'main' &&\n" +
+    "  github.event.workflow_run.conclusion != 'cancelled' &&\n" +
+    "  github.event.workflow_run.head_repository.full_name == github.repository))";
+  assert.equal(workflow.jobs.route.if, evidence);
+  assert.equal(workflow.jobs.reconcile.if, `!cancelled() && ${evidence}`);
+  // Every other job waits for these two, so none starts after a superseded run.
+  for (const [name, job] of Object.entries(workflow.jobs))
+    if (!["route", "reconcile"].includes(name))
+      assert.ok(
+        [job.needs].flat().some((need) => ["route", "reconcile"].includes(need)),
+        name,
+      );
+});
+
 it("runs only the tag step after a main check that did not pass (ADR-0725)", async () => {
   const workflow = await readWorkflow();
   assert.equal(

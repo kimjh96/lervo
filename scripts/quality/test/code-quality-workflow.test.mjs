@@ -7,6 +7,8 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
+import { workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
+
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
@@ -228,6 +230,8 @@ it("keeps a full daily/manual fallback and rejects stale explicit candidates", a
     "plan",
     "quality",
     "release-artifacts",
+    "gate",
+    "supersede",
     "test",
     "distribution",
   ]);
@@ -387,8 +391,10 @@ it("starts the build and shards beside lint while distribution and the aggregate
   assert.equal(workflow.jobs["native-runtime-reuse"].needs, "plan");
   assert.ok(!workflow.jobs["release-artifacts"].needs.includes("quality"));
   assert.doesNotMatch(JSON.stringify(workflow.jobs["release-artifacts"]), /needs\.quality\./u);
-  // Lint takes longer than the build, so shards no longer wait for it (ADR-0725).
-  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts"]);
+  // Lint takes longer than the build, so shards no longer wait for it (ADR-0725), nor does the gate
+  // that may skip them (ADR-0741).
+  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts", "gate"]);
+  assert.deepEqual(workflow.jobs.gate.needs, ["plan", "release-artifacts"]);
   assert.doesNotMatch(workflow.jobs.test.if, /needs\.quality\./u);
   assert.ok(workflow.jobs.distribution.needs.includes("quality"));
   assert.match(workflow.jobs.distribution.if, /needs\.quality\.result == 'success'/u);
@@ -680,6 +686,218 @@ it("starts the CLI release matrix only after verifying a release-preparation com
     const moved = await run({ EXPECTED_SHA: "d".repeat(40) });
     assert.notEqual(moved.status, 0);
     assert.doesNotMatch(moved.calls, /workflow run/u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/** Whether a job's condition holds in a run that nobody cancelled. */
+const holds = (condition, context) =>
+  workflowConditionHolds(condition, {
+    functions: { cancelled: () => false, always: () => true },
+    ...context,
+  });
+
+it("skips the tests of a main push that is no longer main's head (ADR-0741)", async () => {
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const { gate, supersede, test, distribution, verification } = workflow.jobs;
+  const built = { needs: { "release-artifacts": { result: "success" } } };
+  const push = { ...built, github: { event_name: "push", ref: "refs/heads/main" } };
+  assert.equal(holds(gate.if, push), true);
+  // A dispatched run, the daily audit, and a pull request never reach the gate.
+  for (const event_name of ["workflow_dispatch", "schedule", "pull_request"])
+    assert.equal(
+      holds(gate.if, { ...built, github: { event_name, ref: "refs/heads/main" } }),
+      false,
+    );
+  assert.equal(
+    holds(gate.if, { ...push, needs: { "release-artifacts": { result: "failure" } } }),
+    false,
+  );
+  // The gate reads the head with Git and writes nothing to Actions.
+  assert.equal(gate.permissions, undefined);
+  assert.equal(gate.outputs.superseded, "${{ steps.head.outputs.superseded }}");
+
+  // The shards and the distribution checks skip only on the gate's word; a gate that was skipped
+  // or failed leaves no output, so they run.
+  const ready = {
+    needs: {
+      plan: { outputs: { coverage: "full", distribution: "true" } },
+      quality: { result: "success" },
+      "release-artifacts": { result: "success" },
+    },
+  };
+  for (const job of [test, distribution]) {
+    assert.ok(job.needs.includes("gate"));
+    assert.equal(holds(job.if, ready), true);
+    const superseded = structuredClone(ready);
+    superseded.needs.gate = { outputs: { superseded: "true" } };
+    assert.equal(holds(job.if, superseded), false);
+  }
+
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-gate-"));
+  try {
+    const bin = resolve(root, "bin");
+    await mkdir(bin);
+    const self = "a".repeat(40);
+    const newer = "b".repeat(40);
+    const read = async ({
+      head = newer,
+      gitStatus = 0,
+      commits = [{ author: { name: "Author" }, message: "feat: x\n\nbody" }],
+    } = {}) => {
+      await writeFile(
+        resolve(bin, "git"),
+        `#!/bin/bash\nprintf '%s\\n' "$*" >>"${root}/git.log"\n[ ${gitStatus} -eq 0 ] || exit ${gitStatus}\nprintf '%s\\trefs/heads/main\\n' '${head}'\n`,
+        { mode: 0o755 },
+      );
+      await writeFile(resolve(root, "event.json"), JSON.stringify({ commits }));
+      await writeFile(resolve(root, "output"), "");
+      await writeFile(resolve(root, "git.log"), "");
+      const result = spawnSync("bash", ["-c", gate.steps[0].run], {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          REPOSITORY: "owner/lervo",
+          GITHUB_SHA: self,
+          GITHUB_EVENT_PATH: resolve(root, "event.json"),
+          GITHUB_OUTPUT: resolve(root, "output"),
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return {
+        output: await readFile(resolve(root, "output"), "utf8"),
+        git: await readFile(resolve(root, "git.log"), "utf8"),
+      };
+    };
+    // A newer main commit supersedes the push; main still at it runs its tests.
+    assert.deepEqual(await read(), {
+      output: "superseded=true\n",
+      git: "ls-remote --exit-code https://github.com/owner/lervo.git refs/heads/main\n",
+    });
+    assert.equal((await read({ head: self })).output, "");
+    // A read that fails, or answers no commit, runs the tests.
+    assert.equal((await read({ gitStatus: 128 })).output, "");
+    assert.equal((await read({ head: "" })).output, "");
+    // A push that brings a release preparation never skips, and does not even read the head.
+    for (const prepared of [
+      { author: { name: "lervo-release[bot]" }, message: "chore(cli): prepare release" },
+      { author: { name: "Someone" }, message: "chore(ade): prepare release\n\nbody" },
+    ])
+      assert.deepEqual(
+        await read({ commits: [{ author: { name: "A" }, message: "feat: y" }, prepared] }),
+        {
+          output: "",
+          git: "",
+        },
+      );
+    // Only the release bot prepares the CLI; GitHub lists at most 2,048 commits, so a list that
+    // long may hide a preparation and runs the tests.
+    assert.equal(
+      (
+        await read({
+          commits: [{ author: { name: "Someone" }, message: "chore(cli): prepare release" }],
+        })
+      ).output,
+      "superseded=true\n",
+    );
+    const long = Array.from({ length: 2048 }, () => ({
+      author: { name: "A" },
+      message: "feat: z",
+    }));
+    assert.equal((await read({ commits: long })).output, "");
+
+    // The cancel waits for lint, runs only on the gate's word, and makes one request.
+    assert.deepEqual(supersede.needs, ["gate", "quality"]);
+    assert.deepEqual(supersede.permissions, { actions: "write" });
+    assert.equal(
+      holds(supersede.if, { needs: { gate: { outputs: { superseded: "true" } } } }),
+      true,
+    );
+    assert.equal(holds(supersede.if, { needs: { gate: { outputs: {} } } }), false);
+    await writeFile(resolve(bin, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${root}/gh.log"\n`, {
+      mode: 0o755,
+    });
+    const cancel = spawnSync("bash", ["-c", supersede.steps[0].run], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: "owner/lervo",
+        GITHUB_RUN_ID: "42",
+      },
+    });
+    assert.equal(cancel.status, 0);
+    assert.equal(
+      await readFile(resolve(root, "gh.log"), "utf8"),
+      "api --method POST repos/owner/lervo/actions/runs/42/cancel\n",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+
+  // The verification job waits for the cancel, so a superseded run never ends uncancelled, and
+  // names the run for release admission under the step name it reads (its own test holds the
+  // name to the admission's constant).
+  assert.ok(["gate", "supersede"].every((job) => verification.needs.includes(job)));
+  const named = verification.steps.find(
+    ({ name }) => name === "Superseded: a newer main commit runs the tests",
+  );
+  assert.equal(named.if, "steps.disposition.outputs.status == 'superseded'");
+  assert.equal(verification.steps[verification.steps.indexOf(named) - 1].id, "disposition");
+});
+
+it("records a superseded run's receipt as superseded, and a failed cancel as failed", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-result-"));
+  try {
+    const record = async (supersede) => {
+      const output = resolve(root, "output");
+      const summary = resolve(root, "summary");
+      await writeFile(output, "");
+      await writeFile(summary, "");
+      const jobs = {
+        plan: {
+          result: "success",
+          outputs: { coverage: "full", testSelection: "full", distribution: "true" },
+        },
+        quality: { result: "success" },
+        "release-artifacts": { result: "success" },
+        gate: { result: "success", outputs: { superseded: "true" } },
+        supersede: { result: supersede },
+        test: { result: "skipped" },
+        distribution: { result: "skipped" },
+      };
+      const result = spawnSync("node", [resolve(repositoryRoot, "scripts/quality/ci-result.mjs")], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          CI_JOBS: JSON.stringify(jobs),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: summary,
+          GITHUB_RUN_ID: "42",
+        },
+      });
+      return {
+        status: result.status,
+        receipt: JSON.parse(result.stdout).status,
+        output: await readFile(output, "utf8"),
+      };
+    };
+    // The cancel job is cancelled with the run, or ends first.
+    for (const cancelled of ["cancelled", "success"])
+      assert.deepEqual(await record(cancelled), {
+        status: 0,
+        receipt: "superseded",
+        output: "status=superseded\n",
+      });
+    // A cancel request that failed leaves a run whose tests never ran: it fails, never passes.
+    assert.deepEqual(await record("failure"), {
+      status: 1,
+      receipt: "failed",
+      output: "status=failed\n",
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

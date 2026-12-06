@@ -25,9 +25,10 @@ permissions:
   # Reuse lookup reads earlier runs, jobs and receipt artifacts of this repository.
   actions: read
 
-# A push to main runs in a group of its own commit and is never cancelled, so every commit on main
-# keeps a check that release preparation can admit (ADR-0712). The scheduled run has its own group
-# too. Superseded pull request and dispatched runs still cancel.
+# A push to main runs in a group of its own commit, so no other run cancels it and every commit on
+# main keeps a check that release preparation can admit (ADR-0712). Only its own gate cancels it,
+# once a newer main commit exists (ADR-0741). The scheduled run has its own group too. Superseded
+# pull request and dispatched runs still cancel.
 concurrency:
   group: code-quality-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
@@ -481,12 +482,75 @@ jobs:
           retention-days: 3
           overwrite: true
 
+  gate:
+    name: Skip the tests of a superseded main push
+    # ADR-0741, decision 1: a main push that is no longer main's head skips its four test shards.
+    # Since the merge window, a release takes main's head (ADR-0725), so a verdict on an older commit
+    # serves only the main guard, which searches superseded commits itself when the head fails. The
+    # gate reads the head with Git, which costs no API request, as soon as the build is shared; a
+    # read that fails runs the tests. Dispatched and scheduled runs never reach it, and a push that
+    # brings a release preparation always runs its tests.
+    needs: [plan, release-artifacts]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release-artifacts.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      superseded: ${{ steps.head.outputs.superseded }}
+    steps:
+      - name: Read main's head
+        id: head
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          # GitHub lists at most 2,048 pushed commits, so a longer push may hide a preparation.
+          status=0
+          jq -e '(.commits // []) as $commits | ($commits | length) >= 2048 or any($commits[];
+            (.message | split("\n")[0]) as $subject |
+            (.author.name == "lervo-release[bot]" and $subject == "chore(cli): prepare release") or
+            $subject == "chore(ade): prepare release")' "${GITHUB_EVENT_PATH}" >/dev/null || status=$?
+          if [ "${status}" -ne 1 ]; then
+            echo "${GITHUB_SHA} may bring a release preparation; its tests run."
+            exit 0
+          fi
+          head="$(git ls-remote --exit-code "https://github.com/${REPOSITORY}.git" refs/heads/main | cut -f1)"
+          if ! [[ "${head}" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::warning title=Superseded gate::main's head could not be read; the tests run."
+            exit 0
+          fi
+          if [ "${head}" = "${GITHUB_SHA}" ]; then
+            echo "${GITHUB_SHA} is main's head; its tests run."
+            exit 0
+          fi
+          echo 'superseded=true' >>"${GITHUB_OUTPUT}"
+          echo "main moved to ${head}, so ${GITHUB_SHA} skips its tests and the run is cancelled after lint."
+
+  supersede:
+    name: Cancel a superseded main push run
+    # The gate decides as soon as the build is shared, so the shards never start. The cancel waits
+    # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, so lint and the commit
+    # convention still name a broken commit. A cancelled main push run is the `superseded` no
+    # verdict that the main guard, release preparation, and release admission read (decision 2).
+    # Only this job of a push run may write Actions.
+    needs: [gate, quality]
+    if: ${{ !cancelled() && needs.gate.outputs.superseded == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this run, which a newer main commit supersedes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
+
   test:
     name: Tests (shard ${{ matrix.shard }}/4)
     # Shards start once the build is shared, without waiting for lint, which takes longer than the
     # build (ADR-0725); a lint failure still fails the run.
-    needs: [plan, release-artifacts]
-    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' }}
+    needs: [plan, release-artifacts, gate]
+    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' && needs.gate.outputs.superseded != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -645,8 +709,8 @@ jobs:
 
   distribution:
     name: Distribution smoke checks
-    needs: [plan, quality, release-artifacts]
-    if: ${{ !cancelled() && needs.plan.outputs.distribution == 'true' && needs.quality.result == 'success' && needs.release-artifacts.result == 'success' }}
+    needs: [plan, quality, release-artifacts, gate]
+    if: ${{ !cancelled() && needs.plan.outputs.distribution == 'true' && needs.quality.result == 'success' && needs.release-artifacts.result == 'success' && needs.gate.outputs.superseded != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -703,7 +767,8 @@ jobs:
 
   verification:
     name: CI verification (lervo-ci-v1)
-    needs: [plan, quality, release-artifacts, test, distribution]
+    # It waits for the gate's cancel, so a superseded run never ends before it is cancelled.
+    needs: [plan, quality, release-artifacts, gate, supersede, test, distribution]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -727,9 +792,15 @@ jobs:
           node-version: 22.13.0
           package-manager-cache: false
       - name: Record complete verification disposition
+        id: disposition
         env:
           CI_JOBS: ${{ toJSON(needs) }}
         run: node scripts/quality/ci-result.mjs
+      # Release admission reads this step's name from the run's jobs and refuses the run with
+      # `release_tests_superseded` (ADR-0741, decision 2).
+      - name: "Superseded: a newer main commit runs the tests"
+        if: steps.disposition.outputs.status == 'superseded'
+        run: echo "A newer main commit runs the tests; this cancelled run is no verdict (ADR-0741)."
       - name: Record receipts for components this run executed
         env:
           CI_JOBS: ${{ toJSON(needs) }}

@@ -387,6 +387,20 @@ describe("aggregate verification", () => {
         expect(aggregateCiVerification({ ...complete, [job]: result })).toBe("failed");
     expect(aggregateCiVerification({ ...complete, coverage: undefined })).toBe("failed");
   });
+  it("names a run the gate cancelled superseded, never passed or failed (ADR-0741)", () => {
+    expect(aggregateCiVerification({ ...complete, superseded: true })).toBe("superseded");
+    // Its shards and distribution checks were skipped and the gate's cancel ended the rest.
+    expect(
+      aggregateCiVerification({
+        ...complete,
+        quality: "cancelled",
+        tests: "skipped",
+        distribution: "skipped",
+        superseded: true,
+      }),
+    ).toBe("superseded");
+    expect(aggregateCiVerification({ ...complete, tests: "skipped" })).toBe("failed");
+  });
   it("explicitly distinguishes a documentation-only pass from full coverage", () => {
     expect(
       aggregateCiVerification({
