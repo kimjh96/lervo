@@ -268,23 +268,34 @@ export class ViewPresence extends Component<Props, State> {
 
   override componentDidUpdate(_previous: Props, _state: State, left: Ghost | number | null): void {
     if (left === null) return;
-    if (typeof left === "number") {
+    // A view that never showed leaves no copy, and the next view waits only what it still waited;
+    // a copy leaves over `change`, and the next view waits for it.
+    const waits = typeof left === "number" ? left : changingMs();
+    if (typeof left === "number")
       this.current.current?.style.setProperty("--view-delay", `${left}ms`);
-      return;
+    else {
+      const ghost = left;
+      this.setState((state) => ({ ghosts: [...state.ghosts, ghost] }));
+      this.later(() => {
+        this.setState((state) => ({ ghosts: state.ghosts.filter((item) => item !== ghost) }));
+      }, changingMs());
     }
-    const ghost = left;
-    this.setState((state) => ({ ghosts: [...state.ghosts, ghost] }));
+    // Either way the view's arrival ends, so its marks come off: a view left marked as arriving
+    // replayed its arrival on every part that joined it later, and read as never shown when the
+    // next view came (Orin, pli_c222a814).
+    const { view } = this.state;
+    this.later(() => {
+      this.setState((state) => (state.view === view ? { arriving: false } : null));
+    }, waits + enteringMs());
+  }
+
+  /** Runs `then` after `ms`, unless the views unmount first. */
+  private later(then: () => void, ms: number): void {
     const timer = setTimeout(() => {
       this.timers.delete(timer);
-      this.setState((state) => ({ ghosts: state.ghosts.filter((item) => item !== ghost) }));
-    }, changingMs());
+      then();
+    }, ms);
     this.timers.add(timer);
-    const { view } = this.state;
-    const arrived = setTimeout(() => {
-      this.timers.delete(arrived);
-      this.setState((state) => (state.view === view ? { arriving: false } : null));
-    }, changingMs() + enteringMs());
-    this.timers.add(arrived);
   }
 
   override componentWillUnmount(): void {

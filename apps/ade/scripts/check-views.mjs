@@ -160,6 +160,28 @@ const checks = {
       );
     },
 
+  "a view that follows one replaced before it showed ends its arrival, and leaves as a copy":
+    async (page) => {
+      await page.evaluate(() => globalThis.__views.show("first"));
+      await settle(page);
+      // The start screen is replaced while it still waits, so the second view inherits its wait.
+      await page.evaluate(() => {
+        globalThis.__views.show("start");
+        globalThis.__views.show("second");
+      });
+      await settle(page);
+      const marked = await page.evaluate(
+        () =>
+          document.querySelectorAll("[data-views] > [data-enter], [data-views] > [data-after]")
+            .length,
+      );
+      assert.equal(marked, 0, `the second view still carries ${marked} arrival marks`);
+      // Shown whole, it leaves as a copy from whole, not unseen in one frame (Orin, pli_c222a814).
+      const leaving = await cross(page, "first");
+      const words = leaving.first.texts["Ship the release. ".repeat(40).trim()] ?? 0;
+      assert.ok(words > 0.9, `the second view, shown whole, leaves from ${words}`);
+    },
+
   "glass never sits in a fading layer as a view arrives or leaves": async (page) => {
     for (const [from, to] of [
       ["start", "first"],
