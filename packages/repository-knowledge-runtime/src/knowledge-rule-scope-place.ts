@@ -18,7 +18,7 @@ import {
 
 import {
   readKnowledgeRuleScopeState,
-  writeKnowledgeRuleScopeState,
+  writeKnowledgeRuleScopeChanges,
   type KnowledgeRuleScopeAttempt,
 } from "./knowledge-rule-scope-attempts.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
@@ -224,11 +224,6 @@ export async function deriveKnowledgeRuleScopeNow(input: {
     return {
       rule,
       profile: await readKnowledgeRuleProfile(storage, ledger, input.ruleId),
-      ruleIds: new Set(
-        [...ledger.items.values()]
-          .filter((entry) => entry.kind === "owner_rule")
-          .map((entry) => entry.itemId),
-      ),
     };
   });
   const { rule, profile } = read;
@@ -258,16 +253,27 @@ export async function deriveKnowledgeRuleScopeNow(input: {
   // A decision for a text the rule no longer has was never stored, so it is no attempt either.
   if (written.dropped.includes(rule.ruleId))
     return { placement: { status: "not_placed", reason: "rule_changed" }, version: null };
-  // Read again just before writing, so an attempt the resident recorded meanwhile is kept.
-  const latest = await readKnowledgeRuleScopeState(input.repositoryRoot);
-  delete latest.held[rule.ruleId];
+  // Only this rule's own entries change; whatever the resident wrote meanwhile stays.
+  const changed = structuredClone(state);
+  delete changed.held[rule.ruleId];
   const { inputsDigest } = placement.write.derivation;
   if (inputsDigest !== undefined)
-    latest.attempts[rule.ruleId] = {
+    changed.attempts[rule.ruleId] = {
       contentHash: rule.contentHash,
       inputsDigest,
       at: input.now.toISOString(),
     };
-  await writeKnowledgeRuleScopeState(input.repositoryRoot, latest, read.ruleIds);
+  await writeKnowledgeRuleScopeChanges(input.repositoryRoot, state, changed, () =>
+    withKnowledgeStoreAt(input.repositoryRoot, async (storage) => currentOwnerRuleIds(storage)),
+  );
   return { placement, version: written.version };
+}
+
+/** The owner rules the store holds now, which the attempt record keeps entries for. */
+export function currentOwnerRuleIds(storage: KnowledgeStoreStorage): Set<string> {
+  return new Set(
+    [...readKnowledgeStore(storage).items.values()]
+      .filter((item) => item.kind === "owner_rule")
+      .map((item) => item.itemId),
+  );
 }

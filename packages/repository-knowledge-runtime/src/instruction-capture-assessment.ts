@@ -119,6 +119,12 @@ interface GovernedCallIdentity {
   runPrefix: string;
   turnEventPrefix: string;
   stage: string;
+  /**
+   * A scope call for an owner rule text an applied statement marked and no derivation has
+   * decided (ADR-0733). It does not spend the cycle's provider quantum and is admitted outside
+   * the foreground share's spacing; the caller bounds it to two calls per text.
+   */
+  placement?: boolean;
 }
 
 /**
@@ -135,7 +141,12 @@ export async function runGovernedCaptureCall(input: {
   sourceRevision: string;
   request(): Promise<ProviderJsonRequest>;
 }): Promise<InstructionCaptureAssessmentCall> {
-  if (input.context.providerQuantum !== undefined && input.context.providerQuantum.remaining <= 0)
+  const placement = input.call.placement === true;
+  if (
+    !placement &&
+    input.context.providerQuantum !== undefined &&
+    input.context.providerQuantum.remaining <= 0
+  )
     return { status: "deferred", reason: "knowledge_capacity_unavailable" };
   let context;
   try {
@@ -166,6 +177,7 @@ export async function runGovernedCaptureCall(input: {
     admission = await acquireKnowledgeProviderAdmission({
       repositoryRoot: context.storage.paths.repositoryRoot,
       provider: context.provider,
+      ...(placement ? { purpose: "owner_rule_placement" as const } : {}),
       liveWorkPending: () => context.liveWorkPending(),
       ...(context.admissionDirectory === undefined
         ? {}
@@ -188,7 +200,8 @@ export async function runGovernedCaptureCall(input: {
   try {
     let result: { value: unknown; usage: ProviderJsonUsage | null };
     try {
-      if (context.providerQuantum !== undefined) context.providerQuantum.remaining -= 1;
+      if (!placement && context.providerQuantum !== undefined)
+        context.providerQuantum.remaining -= 1;
       const runner = await createNoCapabilityProviderJsonRunner({
         ...backgroundProviderOptions(context),
         systemPrompt: input.systemPrompt,

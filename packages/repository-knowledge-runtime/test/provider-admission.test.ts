@@ -270,3 +270,70 @@ it("reports a full host as capacity, never as a foreground yield", async () => {
   await first!.release();
   await second!.release();
 });
+
+it("admits a new owner rule's placement calls outside the share's spacing, one at a time, never while paused (ADR-0733)", async () => {
+  const input = await host();
+  const start = new Date("2026-12-06T09:00:00.000Z").getTime();
+  const at = (minutes: number) => () => new Date(start + minutes * 60_000);
+  const live = { ...input, liveWorkPending: async () => true };
+  const yielded = { code: "knowledge_foreground_yield" };
+  // Capture spent the share a minute ago.
+  const capture = await acquireKnowledgeProviderAdmission({
+    ...live,
+    repositoryRoot: "/repo/a",
+    now: at(0),
+  });
+  expect(capture).not.toBeNull();
+  await capture!.release();
+  const spentUntil = new Date(start + 15 * 60_000).toISOString();
+  await expect(
+    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", now: at(1) }),
+  ).rejects.toMatchObject(yielded);
+  // The proposal and its check of the captured rule are admitted, and the share stays as it was.
+  for (const minute of [1, 2]) {
+    const placement = await acquireKnowledgeProviderAdmission({
+      ...live,
+      repositoryRoot: "/repo/a",
+      purpose: "owner_rule_placement",
+      now: at(minute),
+    });
+    expect(placement).not.toBeNull();
+    await placement!.release();
+  }
+  expect(
+    await knowledgeProviderAdmissionState({ ...input, now: new Date(start + 120_000) }),
+  ).toMatchObject({
+    activeCalls: 0,
+    foregroundShareNextAt: spentUntil,
+  });
+  // One call at a time: another repository's idle call in flight holds a placement call.
+  const other = await acquireKnowledgeProviderAdmission({
+    ...input,
+    repositoryRoot: "/repo/b",
+    now: at(3),
+  });
+  await expect(
+    acquireKnowledgeProviderAdmission({
+      ...live,
+      repositoryRoot: "/repo/a",
+      purpose: "owner_rule_placement",
+      now: at(3),
+    }),
+  ).rejects.toMatchObject(yielded);
+  await other!.release();
+  // A paused provider holds it too.
+  await pauseKnowledgeProvider({
+    ...input,
+    reason: "quota",
+    observationHash: `sha256:${"e".repeat(64)}`,
+    resetAt: null,
+  });
+  await expect(
+    acquireKnowledgeProviderAdmission({
+      ...live,
+      repositoryRoot: "/repo/a",
+      purpose: "owner_rule_placement",
+      now: at(4),
+    }),
+  ).rejects.toMatchObject({ code: "knowledge_provider_paused" });
+});
