@@ -290,13 +290,15 @@ mod tests {
     // A failing setup step should stop the test at once, so this test module may unwrap.
     #![allow(clippy::unwrap_used)]
 
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use lervo_session_core::ports::CoreReport;
     use lervo_session_protocol::core_link::CoreLinkCodec;
     use serde_json::{Map, Value, json};
 
     use super::{Followed, Link, LinkError, Route};
+    use crate::sinks::Sinks;
 
     fn list() -> Map<String, Value> {
         let Value::Object(request) = json!({
@@ -321,11 +323,15 @@ mod tests {
             &program,
         )
         .unwrap();
+        let sinks = Arc::new(Sinks::default());
+        let reported = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&reported);
+        sinks.report_to(Arc::new(move |report| sink.lock().unwrap().push(report)));
         let link = Arc::new(Link::new(
             program.display().to_string(),
             vec!["current".to_owned()],
             CoreLinkCodec::new().unwrap(),
-            Arc::default(),
+            sinks,
         ));
         let deadline = Duration::from_secs(10);
         let ask = |route| link.request(list(), deadline, route, false);
@@ -339,6 +345,23 @@ mod tests {
             Followed::Swapped(generation, _) if generation == first + 1
         ));
         assert!(link.runs(first), "a held process drains");
+        // The log says why the old process still runs: one decoder's turn holds it.
+        let swapped: Vec<_> = reported
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|report| matches!(report, CoreReport::CoreSwapped { .. }))
+            .cloned()
+            .collect();
+        assert_eq!(
+            swapped,
+            [CoreReport::CoreSwapped {
+                generation: first + 1,
+                replaced: first,
+                held: 1,
+                waiting: 0,
+            }]
+        );
         // A request pinned to a generation keeps the documented meaning: only while current.
         assert!(matches!(
             ask(Route::Only(first)).await,

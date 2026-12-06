@@ -93,7 +93,13 @@ impl Resident {
                 in_flight,
                 cause,
                 ..
-            }) = self.reports.lock().unwrap().first().cloned()
+            }) = self
+                .reports
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|report| matches!(report, CoreReport::CoreExited { .. }))
+                .cloned()
             {
                 return Exit {
                     pid,
@@ -194,6 +200,16 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
     replace(&resident.program, &text);
     assert!(!resident.core.follow_install().await);
     assert_eq!(resident.pids().len(), 2);
+    // The swap is reported first, with nothing that keeps the old process draining.
+    assert_eq!(
+        resident.reports.lock().unwrap().first(),
+        Some(&CoreReport::CoreSwapped {
+            generation: 2,
+            replaced: 1,
+            held: 0,
+            waiting: 0,
+        })
+    );
     assert_eq!(
         resident.exit().await,
         Exit {

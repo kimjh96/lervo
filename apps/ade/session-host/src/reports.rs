@@ -38,6 +38,20 @@ fn record(diagnostics: &Diagnostics, report: &CoreReport) {
                 ("generation", Field::Number(*generation)),
             ],
         ),
+        CoreReport::CoreSwapped {
+            generation,
+            replaced,
+            held,
+            waiting,
+        } => diagnostics.record(
+            "core.swapped",
+            &[
+                ("generation", Field::Number(*generation)),
+                ("replaced", Field::Number(*replaced)),
+                ("held", Field::Number(*held)),
+                ("waiting", Field::Number(*waiting)),
+            ],
+        ),
         CoreReport::CoreExited {
             pid,
             generation,
@@ -133,6 +147,27 @@ mod tests {
         assert!(entries[1].get("pid").is_none() && entries[1].get("exitCode").is_none());
         assert_eq!(entries[1]["signal"], 9);
         assert_eq!(entries[1]["cause"], "killed");
+        Ok(())
+    }
+
+    #[test]
+    fn logs_a_swap_with_what_keeps_the_replaced_process_draining() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("diagnostics.log");
+        let reports = into_log(Diagnostics::open(path.clone(), 64 * 1024));
+        reports(CoreReport::CoreSwapped {
+            generation: 3,
+            replaced: 2,
+            held: 1,
+            waiting: 0,
+        });
+        let entries = written(&path, 1);
+        assert_eq!(entries.len(), 1, "{entries:?}");
+        assert_eq!(entries[0]["event"], "core.swapped");
+        assert_eq!(entries[0]["generation"], 3);
+        assert_eq!(entries[0]["replaced"], 2);
+        assert_eq!(entries[0]["held"], 1);
+        assert_eq!(entries[0]["waiting"], 0);
         Ok(())
     }
 

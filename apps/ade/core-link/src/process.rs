@@ -121,6 +121,15 @@ impl Process {
         self.holders.load(Ordering::Acquire) == 0 && lock(&self.pending).is_empty()
     }
 
+    /// The stream decoders that hold the process, and the requests that wait on it.
+    pub(crate) fn load(&self) -> (u64, u64) {
+        let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+        (
+            count(self.holders.load(Ordering::Acquire)),
+            count(lock(&self.pending).len()),
+        )
+    }
+
     pub(crate) fn hold(&self) {
         self.holders.fetch_add(1, Ordering::AcqRel);
     }
