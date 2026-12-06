@@ -2,20 +2,20 @@
 
 Status: `proposed`
 Decision date: 2026-12-06
-Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (turn violations as weight evidence), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (weight evidence)
+Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (turn violations as weight evidence, judging a long turn before it ends, the second `Stop` of a hold that names an earlier turn), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (weight evidence)
 Related: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md), [owner rule turn judge replay](../../../evidence/quality/owner-rule-turn-judge-replay.md)
 
 ## Context
 
 CLI 0.90.0 shipped the turn judge of ADR-0738 (#1299). At each turn's first `Stop`, a judgment and an independent check decide each owner rule as `kept`, `violated`, or `not_judgeable` from the turn's own words. A confirmed violation holds the turn once.
 
-The figures come from a copy of the host-private judgment record and the room agents' transcripts for 13:43 to 14:31 UTC on 2026-12-06: 64 turns, 62 judged and 2 `unchecked`. The [enforcement baseline](../../../evidence/quality/owner-rule-enforcement-baseline.md) has the tables.
+The figures come from copies of the host-private judgment record and the room agents' transcripts for 13:43 to 14:55 UTC on 2026-12-06. The [enforcement baseline](../../../evidence/quality/owner-rule-enforcement-baseline.md) has the tables. [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) places a check for every rule. This ADR covers what happens when a check finds a breach again, when a turn never reaches its check, and when a hold's correction goes unrecorded.
 
 ### Held turns repeat
 
-The 11 turns held for `c57d` name 12 lines, all English lines in Korean conversations. Four agents wrote them: Juno at 13:50, 13:52, 14:16, and 14:26; Eren at 14:08, 14:14, 14:22, and 14:25; Mira at 14:04 and twice at 14:16; Orin at 14:29. The holds were delivered: Juno's `Stop` at 14:16:30 and at 14:26:32 each quoted the English line. Juno's last three violations each came after an earlier one had been sent back.
+From 13:42 to 14:42, 13 confirmed violations named three rules: `c57d` (language) 11 times, `f6e5` (reconcile open work) once, and `5a63` (hand-overs) once. A hold sends a violation back, but nothing follows a second or a third. Eren's turns were held for `c57d` at 14:08, 14:14, 14:22, and 14:25. Juno's last three language violations each came after an earlier one had been sent back.
 
-The 12 lines were short progress lines written right after a tool answer. The tool answers were in English, for example a command's output or Lervo's own rule text. Reading the room agents' transcripts gives these rates:
+Only the language rule has enough violations to measure, so the rates below are for it. They show what a hold changes. The confirmed lines were short progress lines written right after an English tool answer, such as a command's output or Lervo's own rule text. From the room agents' transcripts:
 
 - Before the judge shipped (08:58 to 13:43), 208 of 765 lines were English (27.2%). After it, 17 of 297 (5.7%).
 - After it, 18 of 291 lines right after a tool answer in judged turns were English (6.2%); 0 of 16 lines right after a user message.
@@ -23,46 +23,74 @@ The 12 lines were short progress lines written right after a tool answer. The to
 - 9 of 173 lines within 10 lines of a compaction were English (5.2%), against 8 of 124 later lines (6.5%).
 - 16 of 230 lines after a Bash answer with Lervo's English context were English (7.0%), against 1 of 39 without it (2.6%).
 
-The cause, from these transcripts: progress lines written right after English tool output slip into English at a steady rate of about 6% per line. A hold puts right the line it quotes but does not change the rate of the lines after it. No line is checked before its turn ends. Compaction does not explain it. Lervo's English context may add a little, but 39 lines are too few to tell.
+The cause, from these transcripts: a hold puts right the line it quotes but does not change the rate of the lines after it, and nothing acts on a second or third breach of the same rule by the same agent. No line is checked before its turn ends. Compaction does not explain it.
 
-No hook runs between the model writing a line and the owner seeing it. The hosted hook events are `SessionStart`, `PreCompact`, `UserPromptSubmit`, `Stop`, and `PreToolUse` (`packages/adapter-contract/src/hosted-session-hooks.ts`). A line therefore cannot be stopped before it is written. The earliest point that can act on it is the session's next tool call.
+No hook runs between the model writing a line and the owner seeing it. The hosted hook events are `SessionStart`, `PreCompact`, `UserPromptSubmit`, `Stop`, and `PreToolUse` (`packages/adapter-contract/src/hosted-session-hooks.ts`). The earliest point that can act on a line is the session's next tool call.
+
+### A long turn is judged late, and partly never
+
+Haru's session `e774ee9b` was idle from 12:59 to 14:36. Its next turn started at 14:36:20 and ended at 14:54:50. It wrote 28 messages and made 80 tool calls. Within the hour above, the session has no judgment at all, because its only turn had not ended.
+
+Its `Stop` judged only the messages from 14:49:05 on. At 14:48:53 a background task's notification arrived inside the turn, and `UserPromptSubmit` ran for it. Each session has one open-turn marker, and a new prompt's marker replaces it (`apps/cli/src/terminal-open-turns.ts`), so the turn's range restarted there. The 18 messages from 14:36:25 to 14:48:54, 12 of them English, were never judged. In the room's transcripts from 13:43, 2 of 81 prompts arrived inside a turn that had already written words (Haru's and one of Mira's), and the 22 messages before them were never judged. The cause: a prompt inside a turn replaces the marker and drops the range before it.
+
+### A hold that names an earlier turn records no correction
+
+When a turn's own judgment does not finish before its `Stop`, the next first `Stop` of that session judges it together with the new turn (`apps/cli/src/turn-judgment-stop.ts`). If the earlier turn broke a rule, the new turn is held with a quote that says "an earlier turn that ended at". The earlier entry is marked `held`. The hold reached Mira at 14:12:35 for her turn of 14:04:40, and Eren at 14:22:22 for his turns of 14:08:07 and 14:14:06.
+
+The second `Stop` finds its entry by the open-turn marker or, failing that, takes the session's newest entry only if that entry is `held` (`firstStopEntry` in `apps/cli/src/turn-judgment-after-hold.ts`). So it never records `afterHold` on the earlier entries. When the new turn kept every rule, as Mira's at 14:12:20 did, its own entry is not `held`, and no `afterHold` is recorded at all. The cause: the first `Stop` marks the entry whose words broke the rule as `held`, but the second `Stop` looks only at the entry of the turn that was held.
 
 ## Decision
 
+### Repeats escalate, for every rule
+
+Lervo counts confirmed violations per agent and rule over a rolling 24 hours, at most one per turn. It counts turn holds, line denials, denied calls, refused moves, and `problem` verdicts that name the rule, so every point of ADR-0743 feeds the same count.
+
+1. **First.** The point's own action: a hold, a denied call, a refused move, a failed check, or a `problem` verdict.
+2. **Second.** The agent's next prompt answers, in every session, carry its violations of that rule in the last day with their quotes. For a `turn_words` rule, the line check below turns on for that agent and rule.
+3. **Third and later.** At the third, Lervo records each of the three as `knowledge.rule.violation_observed`, naming its evidence digest, and each later one as it comes. Three such events in 30 days raise the rule to `required`, as the [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) defines. The acknowledgement gate then holds a commit, push, merge, or claim until the session acknowledges the rule. An `owner_rule_repeated` attention item names the agent, the rule, the count, and the newest quote. It is non-blocking, `actionOwner: owner`, and `requiresUserAction: false`.
+
+This amends ADR-0738, which recorded no turn violation as weight evidence. A turn violation counts only when its independent check confirmed it. The replay measured that pair at 36 of 36 named language lines correct ([replay](../../../evidence/quality/owner-rule-turn-judge-replay.md)), and all 12 language lines confirmed from 13:43 to 14:31 are English.
+
 ### A line check at the next tool call
 
-While an agent is at step 2 or higher for a `turn_words` rule of [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (see below), each `PreToolUse` in that agent's sessions does two things:
+A `PreToolUse` starts a line check in two cases:
 
-1. It reads the agent's new words from the transcript since the last check and hands them to the resident context server. It does not wait. The server judges them with the same two calls as the turn judge, for that agent's step 2 rules only.
-2. It reads the results that arrived since the previous call. A line the judge named and the check kept denies this tool call. The denial quotes the line and asks the agent to restate it and run the call again. The next call runs.
+- The agent is at step 2 or higher for a `turn_words` rule. The check reads that agent's step 2 rules.
+- The turn has run 10 minutes since it started or since its last line check, with no `Stop`. The check reads every `turn_words` rule the turn received. This is the point for a long turn.
 
-The check never waits inside the hook, so the hook stays within its 3-second budget. A line whose check did not finish before `Stop` is judged there, as before. It is never counted as kept (owner rule `rule_71ba2fb394f82b0827829cd2`). A line already put right at a line check does not hold the turn a second time.
+The check works in two steps:
 
-### Repeats escalate
+1. The hook reads the agent's new words from the transcript since the last check and hands them to the resident context server. It does not wait. The server judges them with the same two calls as the turn judge and records the result as a part of the turn's judgment.
+2. Each later `PreToolUse` reads the results that arrived. A line the judge named and the check kept denies that tool call. The denial quotes the line and asks the agent to restate it and run the call again. The next call runs.
 
-Lervo counts confirmed violations per agent and rule over a rolling 24 hours, at most one per turn. It counts turn holds, denied calls, refused moves, and `problem` verdicts that name the rule.
+The check never waits inside the hook, so the hook stays within its 3-second budget. At `Stop`, the turn judge reads only the words after the last finished part. A part that did not finish is judged there, as before, and is never counted as kept (owner rule `rule_71ba2fb394f82b0827829cd2`). A line already put right at a line check does not hold the turn a second time.
 
-1. **First.** The point's own action, as above.
-2. **Second.** The agent's next prompt answers, in every session, carry its violations of that rule in the last day with their quotes. The line check turns on for that agent and rule.
-3. **Third and later.** At the third, Lervo records each of the three as `knowledge.rule.violation_observed`, naming its judgment digest, and each later one as it comes. Three such events in 30 days raise the rule to `required`, as the [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) defines. The acknowledgement gate then holds a commit, push, merge, or claim until the session acknowledges the rule. An `owner_rule_repeated` attention item names the agent, the rule, the count, and the newest quote. It is non-blocking, `actionOwner: owner`, and `requiresUserAction: false`.
+### A prompt inside a turn keeps the turn's range
 
-This amends ADR-0738, which recorded no turn violation as weight evidence. A turn violation counts only when its independent check confirmed it. The replay measured that pair at 36 of 36 named language lines correct ([replay](../../../evidence/quality/owner-rule-turn-judge-replay.md)), and all 12 lines confirmed in the window above are English.
+When a new prompt's marker replaces a marker that no `Stop` closed, the new marker keeps the old marker's transcript start. The next `Stop` judges every word since the last judged one, including an interrupted turn's, which was shown and never judged. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR.
+
+### The second `Stop` records the correction of every entry its hold named
+
+The first `Stop` that holds marks its own turn's entry as `held` whenever it holds, also when every quoted violation came from an earlier turn. Each earlier entry it quoted gets `held` and the held turn's key. The second `Stop` judges the words written after the hold against the union of the rules those entries broke. It writes the same `afterHold` to its own entry and to every entry that names its turn key. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR.
 
 ## Rejected alternatives
 
-- **Write Lervo's own context in the conversation language.** The rates above do not show that Lervo's English text causes the lines: 7.0% after it against 2.6% without it, on 39 lines. It may still help and stays open as follow-up, but it is not the cause.
+- **Treat repeats as a language problem and write Lervo's own context in the conversation language.** Two of 13 violations named other rules, and the rates above do not show that Lervo's English text causes the lines: 7.0% after it against 2.6% without it, on 39 lines. It stays open as follow-up, but it is not the cause.
 - **Count English characters in each line.** ADR-0738 rules out keyword and character-count matching of model output.
 - **Wait for the line check inside `PreToolUse`.** One judgment takes 4 to 6 seconds; the hook has 3.
-- **Line checks for every agent all the time.** At about 340 lines an hour across the room, that is a call for nearly every tool call. The ladder spends it only on agents who repeat.
+- **Line checks on every tool call for every agent.** At about 340 lines an hour across the room, that is a call for nearly every tool call. The ladder spends it on agents who repeat, and the 10-minute rule on long turns.
 
 ## Consequences
 
 - No line can be stopped before it is shown. The aim is that no confirmed violation stays uncorrected and that the rate falls, not that no violation is ever written.
+- A long turn costs one extra judgment per 10 minutes.
 - The `required` raise now has a second evidence source. A raise applies to the rule, so one agent's repeats put the acknowledgement gate in front of every agent's consequential actions for that rule. It still returns to `normal` after 30 days without a violation.
 - The rule lifecycle's weight evidence and the attention report contract (`owner_rule_repeated`) change with the implementation.
 
 ## Verification
 
-- The line check: a test that a confirmed line denies the next call once and that the call after it runs, and that a check still running at `Stop` leaves the line to the turn judge.
-- Escalation: replay the copied judgment record of 13:43 to 14:31. Counting turns, Juno reaches step 2 at 13:52 and step 3 at 14:16, Eren at 14:14 and 14:22, and Mira step 2 at 14:16.
-- In use: one day after install, every confirmed language violation has a line denial or a hold that the agent put right, in the daily report of ADR-0743.
+- Escalation: replay the copied judgment record of 13:43 to 14:31. Counting turns, Juno reaches step 2 at 13:52 and step 3 at 14:16, Eren at 14:14 and 14:22, and Mira step 2 at 14:16. A test that a denied `gh pr review` (ADR-0743) counts toward the same ladder as a hold.
+- The line check: a test that a confirmed line denies the next call once and the call after it runs, and that a check still running at `Stop` leaves its words to the turn judge.
+- A long turn: replay Haru's turn of 14:36 to 14:54. A check starts at the first tool call after 14:46:20 and finds its `c57d` violations before `Stop`. A test that a prompt arriving inside a turn keeps the marker's start, so the `Stop` judges from 14:36:25.
+- The second `Stop`: a test replaying Mira's 14:12 and Eren's 14:22 holds, in which every quoted entry and the held turn's own entry get `afterHold`.
+- In use: one day after install, every confirmed violation in the daily report of ADR-0743 has a line denial or a hold with an `afterHold`, and no turn ran more than 10 minutes without a check.

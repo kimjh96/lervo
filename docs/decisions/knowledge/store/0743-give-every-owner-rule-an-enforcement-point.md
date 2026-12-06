@@ -13,6 +13,8 @@ The figures come from a copy of the host-private judgment record and the room ag
 
 ### Most rules are not judged by most turns
 
+Counted over all rules for the hour from 13:42 to 14:42, 68 turns gave 859 rule results: 660 `not_judgeable`, 164 `kept`, 13 `violated`, 20 `cleared`, and 2 `unchecked`. Four in five answers checked nothing.
+
 Of 23 rules, `c57d` alone was judged in every turn it reached. `f6e5` was `not_judgeable` in 17 of 62 turns, `5a63` in 36, and `5a3a` in 26 of 39. Five rules (`2996`, `5185`, `73eb`, `7f11`, `9e87`) were `not_judgeable` in all 62 turns. `0336` was in 59 and `d7e1` in 61. The six ADE rules reached only 6 turns and were `not_judgeable` in each. `4506` reached none.
 
 A judge that reads only a turn's words cannot see a product's state, a pull request title, or a review. The [coverage page](../../../evidence/quality/owner-rule-turn-judge-coverage.md) already said so for 11 rules. Each `not_judgeable` answer costs tokens and checks nothing. Nothing tells the owner which rules no turn checks.
@@ -81,7 +83,7 @@ Intake derives the profile the way [ADR-0732](0732-place-an-owner-rules-scope-wh
 
 ### The turn judge reads only the rules it can see
 
-At `Stop`, the judge receives only the rules with a `turn_words` point, plus the rules a `tool_call` point delivered in that turn. A rule with only `review`, `ci`, or `none` points is no longer sent to it. In the window above, that removes 12 rules from every turn; 10 of them were `not_judgeable` in every turn that received them. Three more (`045d`, `3b62`, `7f11`) go to the judge only in a turn where their `tool_call` point delivered them.
+At `Stop`, the judge receives only the rules with a `turn_words` point, plus the rules a `tool_call` point delivered in that turn. A rule with only `review`, `ci`, or `none` points is no longer sent to it. In the window above, that removes 12 rules from every turn; 10 of them were `not_judgeable` in every turn that received them. This answers the 660 empty answers: a rule the judge cannot see is checked at its own point or listed as unchecked below, instead of being asked about in every turn. Three more (`045d`, `3b62`, `7f11`) go to the judge only in a turn where their `tool_call` point delivered them.
 
 ### Rules no point checks are shown to the owner
 
