@@ -91,7 +91,9 @@ export function OriginMarkerView(props: {
         aria-controls={open ? id : undefined}
         aria-label={intl.formatMessage(
           { id: "conversation.origin.label" },
-          { relation, title: shownTitle, place, when },
+          // A conversation the list no longer holds is named alone: "From the parent conversation a
+          // closed conversation" read as two (pli_2d319229); the arrow still shows the way it moved.
+          { relation: title === null ? "other" : relation, title: shownTitle, place, when },
         )}
         onClick={toggle}
       >
