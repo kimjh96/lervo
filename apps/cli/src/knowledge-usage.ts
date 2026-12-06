@@ -29,6 +29,7 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge web stats [--root <path>] [--json]
   lervo knowledge web suspects --since <revision> [--root <path>] [--json]
   lervo knowledge rules [show <rule-id> | audit | usage | restore <rule-id> [--scope | --text-from-backup <plan-id>]] [--root <path>] [--json]
+  lervo knowledge rules violations [--agent <agent-id>] [--since <ISO time | 6h | 2d>] [--root <path>] [--json]
   lervo knowledge skills [show <name>] [--root <path>] [--json]
   lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]
   lervo knowledge proposal (list | apply <proposal-id> | decline <proposal-id> --reason <out_of_scope|incorrect|superseded>) [--root <path>] [--json]

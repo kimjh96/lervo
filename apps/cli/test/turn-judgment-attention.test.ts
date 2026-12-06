@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+
+import type { TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
+
+import {
+  ownerRuleViolatedItems,
+  ruleComplianceUncheckedItems,
+} from "../src/turn-judgment-attention.js";
+import {
+  formatRuleViolations,
+  ruleViolationsReport,
+  violationsSince,
+} from "../src/knowledge-rule-violations-command.js";
+
+const now = new Date("2026-12-06T12:00:00.000Z");
+const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
+const violation = (quote: string) => ({
+  ruleId: "rule_c57d",
+  kind: "message" as const,
+  index: 0,
+  quote,
+  judgmentDigest: "sha256:j",
+  checkDigest: "sha256:c",
+});
+function entry(overrides: Partial<TurnJudgmentEntry>): TurnJudgmentEntry {
+  return {
+    turnKey: Math.random().toString(16),
+    at: hoursAgo(1),
+    updatedAt: hoursAgo(1),
+    agentId: "agt_noel",
+    sessionDigest: "sha256:s",
+    turnDigest: "sha256:t",
+    provider: "claude",
+    judge: { provider: "claude", model: "haiku" },
+    status: "judged",
+    rules: [{ ruleId: "rule_c57d", contentHash: "sha256:r", result: "kept" }],
+    violations: [],
+    transcript: null,
+    ...overrides,
+  };
+}
+
+describe("turn judgment attention (ADR-0738)", () => {
+  it("shows one item per agent and rule while the last day holds a confirmed violation", () => {
+    const entries = [
+      entry({ at: hoursAgo(30), violations: [violation("Too old.")] }),
+      entry({
+        at: hoursAgo(3),
+        violations: [violation("Now the diffs.")],
+        held: true,
+        afterHold: { status: "judged", violations: [] },
+      }),
+      entry({ at: hoursAgo(1), violations: [violation("Merging.")] }),
+      entry({ at: hoursAgo(1), agentId: "agt_sena", violations: [violation("Closing.")] }),
+    ];
+    const items = ownerRuleViolatedItems(entries, now);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      kind: "owner_rule_violated",
+      state: "observed",
+      blocking: false,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      agentId: "agt_noel",
+      ruleId: "rule_c57d",
+      count: 2,
+      firstAt: hoursAgo(3),
+      newestAt: hoursAgo(1),
+      newestQuote: "Merging.",
+      sentBack: 1,
+      putRight: 1,
+    });
+    // It clears once the last day holds none.
+    expect(ownerRuleViolatedItems(entries, new Date(now.getTime() + 2 * 86_400_000))).toEqual([]);
+  });
+
+  it("counts turns not yet judged, unjudged, and unrecorded, and clears when there are none", () => {
+    const items = ruleComplianceUncheckedItems(
+      [
+        entry({ status: "unchecked", reason: "budget", at: hoursAgo(2) }),
+        entry({ status: "unchecked", reason: "timeout", at: hoursAgo(1) }),
+        // A turn whose check did not finish is counted, with its confirmed violations kept.
+        entry({ status: "unchecked", reason: "check_unfinished", at: hoursAgo(1) }),
+        entry({ status: "unjudged", reason: "timeout", at: hoursAgo(20) }),
+        entry({}),
+      ],
+      [{ at: hoursAgo(1) }],
+      now,
+    );
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: "rule_compliance_unchecked",
+        unchecked: 3,
+        unjudged: 1,
+        unrecorded: 1,
+        reasons: { budget: 1, timeout: 1, check_unfinished: 1 },
+        oldestAt: hoursAgo(20),
+      }),
+    ]);
+    expect(ruleComplianceUncheckedItems([entry({})], [], now)).toEqual([]);
+  });
+});
+
+describe("lervo knowledge rules violations (ADR-0738)", () => {
+  it("counts each rule's results and lists confirmed violations, held and put right", () => {
+    const report = ruleViolationsReport({
+      entries: [
+        entry({
+          rules: [
+            { ruleId: "rule_c57d", contentHash: "sha256:r", result: "violated" },
+            { ruleId: "rule_6342", contentHash: "sha256:p", result: "not_judgeable" },
+          ],
+          violations: [violation("Now the diffs.")],
+          held: true,
+          afterHold: { status: "judged", violations: [] },
+        }),
+        entry({ status: "unchecked", reason: "budget", agentId: "agt_sena" }),
+      ],
+      unrecorded: 1,
+      since: new Date(hoursAgo(24)),
+      agentId: null,
+    });
+    expect(report.turns).toEqual({
+      pending: 0,
+      judged: 1,
+      unchecked: 1,
+      unjudged: 0,
+      unrecorded: 1,
+    });
+    expect(report.rules.rule_6342).toMatchObject({ not_judgeable: 1 });
+    expect(report.violations).toEqual([
+      expect.objectContaining({
+        quote: "Now the diffs.",
+        held: true,
+        putRight: true,
+        found: "first_stop",
+      }),
+    ]);
+    expect(formatRuleViolations(report)).toContain('message 1: "Now the diffs." (held, put right)');
+    // `--agent` reads only that agent's turns.
+    expect(
+      ruleViolationsReport({
+        entries: [entry({ violations: [violation("Now the diffs.")] })],
+        unrecorded: 0,
+        since: new Date(hoursAgo(24)),
+        agentId: "agt_sena",
+      }).violations,
+    ).toEqual([]);
+  });
+
+  it("takes an ISO time or a span back from now", () => {
+    expect(violationsSince("6h", now).toISOString()).toBe(hoursAgo(6));
+    expect(violationsSince("2026-12-06T00:00:00.000Z", now).toISOString()).toBe(hoursAgo(12));
+    expect(() => violationsSince("yesterday", now)).toThrow("--since");
+  });
+});

@@ -2,6 +2,7 @@
 // composition reaches the Claude CLI translation without loading the Agent SDK.
 import type { NoCapabilityJsonInvocationStrategy } from "@lervo/adapter-contract";
 
+import { claudeHostedModels } from "./hosted-models.js";
 import {
   assertClaudeAdmissionResponse,
   claudeNoCapabilityUsage,
@@ -42,6 +43,7 @@ export const claudeNoCapabilityJsonInvocationStrategy: NoCapabilityJsonInvocatio
   provider: "claude",
   disabledCapabilities: ["all-built-in-tools", "all-mcp", "all-customizations"],
   usageSemanticsId: "claude.print-json.model-usage.v1",
+  fastModel: claudeHostedModels.fast.model,
   admission: {
     kind: "model_call",
     arguments: claudeNoCapabilityArguments(),

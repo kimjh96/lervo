@@ -1,0 +1,117 @@
+// What a turn judgment at `Stop` reads and writes, as ports so the orchestration is tested with
+// fakes: the open-turn marker, the session's agent and its open work, the rules, the transcript,
+// the adapter's reading, the judgment record, and the provider calls.
+import { lstat } from "node:fs/promises";
+
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { openProjectStorage } from "@lervo/project-storage";
+import type {
+  OwnerRuleTurnEvidence,
+  TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
+import {
+  noteUnrecordedTurnJudgment,
+  readTurnJudgments,
+  readTurnTranscript,
+  readUnrecordedTurnJudgments,
+  readWorkLedger,
+  writeTurnJudgments,
+  type TurnJudgmentEntry,
+  type TurnTranscript,
+} from "@lervo/repository-knowledge-runtime";
+
+import { lookUpSessionAgent } from "./session-agent.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
+import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { turnJudgmentRules } from "./turn-judgment-rules.js";
+import { moveHint, ownerHint, ownWork, waitHint } from "./work-own-records.js";
+
+export interface TurnJudgmentStopPorts {
+  marker(root: string, providerSessionDigest: string, now: Date): Promise<OpenTerminalTurn | null>;
+  agent(
+    provider: TerminalIntegrationProvider,
+    providerSessionId: string,
+  ): Promise<{ agentId: string; conversationId: string | null } | null>;
+  openWork(
+    root: string,
+    agent: { agentId: string; conversationId: string },
+  ): Promise<OwnerRuleTurnEvidence["openWork"]>;
+  rules: typeof turnJudgmentRules;
+  transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
+  /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
+  transcriptEnd(path: string): Promise<number | null>;
+  reading(provider: string): KnowledgeDeliveryReading | null;
+  readRecord(root: string, now: Date): Promise<TurnJudgmentEntry[]>;
+  writeRecord(
+    root: string,
+    entries: readonly TurnJudgmentEntry[],
+    options: { now: Date; waitMs: number },
+  ): Promise<void>;
+  noteUnrecorded(
+    root: string,
+    note: { at: string; sessionDigest: string; agentId: string | null },
+  ): Promise<void>;
+  readUnrecorded: typeof readUnrecordedTurnJudgments;
+  openAsk: OpenTurnJudgmentAsk;
+  /** The `performance.now()` clock, which hook deadlines use. */
+  clock(): number;
+  now(): Date;
+}
+
+async function agentOpenWork(
+  root: string,
+  agent: { agentId: string; conversationId: string },
+): Promise<OwnerRuleTurnEvidence["openWork"]> {
+  const storage = await openProjectStorage(root);
+  try {
+    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return [];
+    const ledger = readWorkLedger(storage);
+    const party = {
+      kind: "agent" as const,
+      agentId: agent.agentId,
+      workspaceId: agent.conversationId,
+    };
+    const own = ownWork(ledger, party);
+    return [
+      ...own.move.map((record) => ({ record, state: moveHint(record) })),
+      ...own.waits.map((record) => ({ record, state: waitHint(record, party, own) })),
+      ...own.forOwner.map((record) => ({
+        record,
+        state: `waits for the owner: ${ownerHint(record)}`,
+      })),
+      ...own.given.map((record) => ({
+        record,
+        state: record.worker.kind === "agent" ? `given to ${record.worker.agentId}` : "given out",
+      })),
+    ].map(({ record, state }) => ({ itemId: record.itemId, title: record.title, state }));
+  } finally {
+    await storage.close();
+  }
+}
+
+/** Every port but the provider call, which the provider hook entries pass in. */
+export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"> = {
+  marker: (root, digest, now) => sessionOpenTerminalTurn(root, digest, now),
+  agent: async (provider, providerSessionId) => {
+    const found = await lookUpSessionAgent(provider, providerSessionId).catch(() => null);
+    return found?.status === "agent"
+      ? { agentId: found.agent.agentId, conversationId: found.agent.conversationId }
+      : null;
+  },
+  openWork: (root, agent) => agentOpenWork(root, agent),
+  rules: turnJudgmentRules,
+  transcript: readTurnTranscript,
+  transcriptEnd: async (path) => {
+    const stats = await lstat(path).catch(() => null);
+    return stats?.isFile() ? stats.size : null;
+  },
+  reading: knowledgeReading,
+  readRecord: readTurnJudgments,
+  writeRecord: writeTurnJudgments,
+  noteUnrecorded: noteUnrecordedTurnJudgment,
+  readUnrecorded: readUnrecordedTurnJudgments,
+  clock: () => performance.now(),
+  now: () => new Date(),
+};

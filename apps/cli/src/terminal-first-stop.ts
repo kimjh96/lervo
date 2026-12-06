@@ -1,0 +1,127 @@
+// A turn's first `Stop` (terminal-hook-command.ts hands it here): the turn-end checks, the turn's
+// judgment against the owner rules (ADR-0738), and the turn's records, in one answer.
+import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+
+import { abandonTerminalWork } from "./terminal-abandoned-work.js";
+import type { budgetTerminalStages } from "./terminal-hook-budget.js";
+import type { TerminalHookServices } from "./terminal-hook-command.js";
+import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
+import { stopAnswer } from "./terminal-stop-answer.js";
+import {
+  answerStopWithoutContext,
+  joinStopBlocks,
+  reconcileStop,
+  stopBlockReason,
+} from "./terminal-stop-decision.js";
+import { completeTerminalHookTurn } from "./terminal-stop-hook.js";
+import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
+import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
+import { turnJudgmentAtStop } from "./turn-judgment-stop.js";
+import type { CliIo } from "./types.js";
+
+/** Whether a served hook already delivered its answer (ADR-0636), and a `Stop`'s whole block. */
+export interface ServedAnswer {
+  answered: boolean;
+  /** The `Stop`'s block once its turn judgment is in; a served answer waits for it. */
+  finalBlock?: Promise<string | null>;
+}
+
+/**
+ * A turn's first `Stop`: its checks, its judgment against the owner rules (ADR-0738), which runs
+ * beside the checks and records within the time the handler has left, and its records. The
+ * answer waits for the judgment.
+ */
+export async function answerFirstStop({
+  io,
+  services,
+  timing,
+  input,
+  provider,
+  contractId,
+  root,
+  executionRoot,
+  coordinates,
+  occurredAt,
+  startedAt,
+  stageContext,
+  served,
+}: {
+  io: CliIo;
+  services: TerminalHookServices;
+  timing: ReturnType<typeof budgetTerminalStages>;
+  input: Parameters<typeof completeTerminalHookTurn>[0]["input"];
+  provider: TerminalIntegrationProvider;
+  contractId: "lervo_terminal_hooks_v1" | "lervo_terminal_hooks_v2";
+  root: string;
+  executionRoot: string;
+  coordinates: UnmanagedTerminalCoordinates;
+  occurredAt: string;
+  startedAt: number;
+  stageContext: { observationId: string };
+  served: ServedAnswer;
+}): Promise<number> {
+  const openAsk = services.openTurnJudgmentAsk;
+  const judgment =
+    openAsk === undefined
+      ? Promise.resolve(null)
+      : turnJudgmentAtStop(
+          {
+            evidenceRoot: root,
+            executionRoot,
+            provider,
+            providerSessionId: input.providerSessionId,
+            lastAssistantMessage: input.lastAssistantMessage ?? null,
+            ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+            startedAt,
+          },
+          { ...defaultTurnJudgmentStopPorts, openAsk },
+        );
+  // A served process waits for it before the next hook, even when this hook fails before it.
+  abandonTerminalWork(judgment, "turn_judgment");
+  // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
+  const claims = await timing.measure("lifecycle_inspection", () =>
+    reconcileStop(input, provider, io.cwd, startedAt, false),
+  );
+  const expectation = await timing.measure("lifecycle_inspection", () =>
+    preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
+  );
+  const blockReason = await stopBlockReason(claims, root, provider, input, expectation, io);
+  served.finalBlock = judgment.then((held) => joinStopBlocks(blockReason, held));
+  if (expectation === null)
+    return answerStopWithoutContext(timing, io, served.finalBlock, {
+      root,
+      executionRoot,
+      provider,
+      coordinates,
+      providerSessionId: input.providerSessionId,
+      occurredAt,
+    });
+  stageContext.observationId = expectation.observationId;
+  // ADR-0636: only a worker's Stop decides its block after inspection; any other Stop knows
+  // its answer, so a served one answers as soon as the turn's repository is captured, and
+  // records after. The provider may start the next turn then, and its edits must not count as
+  // this turn's.
+  const answer = io.answer;
+  const answerAtCapture =
+    answer !== undefined && expectation.workspaceBinding?.executionKind !== "worker"
+      ? () => {
+          served.answered = true;
+          void served.finalBlock!.then((block) => answer(stopAnswer(block)));
+        }
+      : undefined;
+  return await completeTerminalHookTurn({
+    reconciliationBlock: blockReason,
+    turnJudgment: judgment,
+    ...(answerAtCapture === undefined ? {} : { onRepositoryCaptured: answerAtCapture }),
+    root,
+    executionRoot,
+    coordinates,
+    input,
+    provider,
+    contractId,
+    occurredAt,
+    expectation,
+    timing,
+    io,
+  });
+}

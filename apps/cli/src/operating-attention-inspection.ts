@@ -5,6 +5,7 @@ import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
 import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
 import { readSessionBlockRecord } from "./session-block-size.js";
 import { readEveryReplyAttention } from "./every-reply-attention.js";
+import { readOwnerRuleTurnAttention } from "./turn-judgment-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
@@ -117,6 +118,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       repositoryRuleSetMisses,
       sessionBlock,
       everyReply,
+      ownerRuleTurns,
       agentMemoryUnattributed,
       conversationCleanup,
       knowledgeProposals,
@@ -153,6 +155,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readEveryReplyAttention(input.repositoryRoot, observedAt).catch(() => null),
+      readOwnerRuleTurnAttention(input.repositoryRoot, observedAt).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
@@ -217,6 +220,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       repositoryRuleSetMisses,
       sessionBlock,
       everyReply,
+      ownerRuleTurns,
       agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,

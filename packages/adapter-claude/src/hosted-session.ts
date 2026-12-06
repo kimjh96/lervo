@@ -4,7 +4,6 @@ import {
   type HostedStreamDecoding,
   type HostedLaunch,
   type HostedLaunchIntent,
-  type HostedModels,
   type HostedSessionAdapter,
   type HostedSessionCapabilities,
   type HostedSessionRecords,
@@ -13,6 +12,7 @@ import {
   type HostedClaimAnswering,
 } from "@lervo/adapter-contract";
 
+import { claudeHostedModels } from "./hosted-models.js";
 import { claudeSignInState } from "./hosted-sign-in.js";
 import type { ClaudeSystemPromptSupport } from "./hosted-system-prompt-probe.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
@@ -125,16 +125,7 @@ const CLAIM_HOOK_TIMEOUT_SECONDS = 60;
 /** Seconds the every-reply handler may take, as the project's own group allows (ADR-0728). */
 const EVERY_REPLY_HOOK_TIMEOUT_SECONDS = 10;
 
-/**
- * Claude Code's model aliases by tier. An alias always names the latest model of its line, so a
- * new model needs no change here (`claude --help`, 2026-11-27).
- */
-export const claudeHostedModels: HostedModels = {
-  frontier: { model: "fable", displayName: "Fable" },
-  strong: { model: "opus", displayName: "Opus" },
-  balanced: { model: "sonnet", displayName: "Sonnet" },
-  fast: { model: "haiku", displayName: "Haiku" },
-};
+export { claudeHostedModels } from "./hosted-models.js";
 
 /**
  * The session-scoped settings: Lervo's handler for the session's start and end, which prints

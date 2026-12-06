@@ -34,4 +34,4 @@ This page maps each owner rule in force on 2026-12-06 to [ADR-0738](../../decisi
 | `99b0` daily use of the ADE              | Operating policy                   | Not applicable                                  | Not judged: no agent action               |
 | `9e87` user-owned git hooks untouched    | Product, tested                    | Kept                                            | Not judged: product                       |
 
-Twelve rules are judged and eleven are not. The replay of the audit's sessions in ADR-0738's Verification checks that the judgment answers `not_judgeable` for the eleven and judges the twelve.
+Twelve rules are judged and eleven are not. The replay of the audit's sessions in ADR-0738's Verification checks that the judgment answers `not_judgeable` for the eleven and judges the twelve; [its results](owner-rule-turn-judge-replay.md) give the precision and recall per rule.

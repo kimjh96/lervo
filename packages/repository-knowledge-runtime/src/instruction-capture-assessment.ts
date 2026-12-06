@@ -125,6 +125,12 @@ interface GovernedCallIdentity {
    * the foreground share's spacing; the caller bounds it to two calls per text.
    */
   placement?: boolean;
+  /**
+   * A call admitted only while no foreground turn runs (ADR-0738): it never takes the share and
+   * yields while a turn runs. Like a placement call, it does not spend the cycle's provider
+   * quantum, since one turn's judgment and its checks are several calls made one at a time.
+   */
+  idleOnly?: boolean;
 }
 
 /**
@@ -142,8 +148,9 @@ export async function runGovernedCaptureCall(input: {
   request(): Promise<ProviderJsonRequest>;
 }): Promise<InstructionCaptureAssessmentCall> {
   const placement = input.call.placement === true;
+  const outsideQuantum = placement || input.call.idleOnly === true;
   if (
-    !placement &&
+    !outsideQuantum &&
     input.context.providerQuantum !== undefined &&
     input.context.providerQuantum.remaining <= 0
   )
@@ -177,7 +184,11 @@ export async function runGovernedCaptureCall(input: {
     admission = await acquireKnowledgeProviderAdmission({
       repositoryRoot: context.storage.paths.repositoryRoot,
       provider: context.provider,
-      ...(placement ? { purpose: "owner_rule_placement" as const } : {}),
+      ...(placement
+        ? { purpose: "owner_rule_placement" as const }
+        : input.call.idleOnly === true
+          ? { purpose: "idle_only" as const }
+          : {}),
       liveWorkPending: () => context.liveWorkPending(),
       ...(context.admissionDirectory === undefined
         ? {}
@@ -200,7 +211,7 @@ export async function runGovernedCaptureCall(input: {
   try {
     let result: { value: unknown; usage: ProviderJsonUsage | null };
     try {
-      if (!placement && context.providerQuantum !== undefined)
+      if (!outsideQuantum && context.providerQuantum !== undefined)
         context.providerQuantum.remaining -= 1;
       const runner = await createNoCapabilityProviderJsonRunner({
         ...backgroundProviderOptions(context),

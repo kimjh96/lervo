@@ -3562,6 +3562,12 @@
       "value": "Read the owner's rules"
     }
   ],
+  "lervo.command.knowledge.rules.violations": [
+    {
+      "type": 0,
+      "value": "Read the owner rule violations"
+    }
+  ],
   "lervo.command.knowledge.skills": [
     {
       "type": 0,

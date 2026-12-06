@@ -1,0 +1,163 @@
+import {
+  assertProviderOutputSchemaForSource,
+  assertProviderPromptAsksNoHashCopy,
+} from "@lervo/schemas";
+import { describe, expect, it } from "vitest";
+
+import {
+  decideOwnerRuleTurn,
+  ownerRuleTurnCheckInstruction,
+  ownerRuleTurnCheckRequest,
+  ownerRuleTurnJudgmentInstruction,
+  ownerRuleTurnJudgmentRequest,
+  ownerRuleTurnSuspects,
+  parseOwnerRuleTurnCheck,
+  parseOwnerRuleTurnJudgment,
+  type OwnerRuleTurnEvidence,
+} from "../src/index.js";
+
+const rules = [
+  {
+    ruleId: "rule_c57d6e8be3fe72776cb83c26",
+    text: "Owner rule rule_c57d…:\n# Korean\n\nAll language is Korean.",
+  },
+  {
+    ruleId: "rule_f6e52295867557027b02aa7c",
+    text: "Owner rule rule_f6e5…:\n# Reconcile\n\nAct on open work.",
+  },
+];
+const evidence: OwnerRuleTurnEvidence = {
+  basis: "turn",
+  messages: ["Now the diffs.", "`pnpm test`와 v0.88.0을 확인했어요."],
+  actions: ["read apps/cli/src/a.ts", "push"],
+  actionsNotShown: 0,
+  earlierTurnNotRead: false,
+  openWork: [{ itemId: "pli_1", title: "Ship it", state: "yours to do" }],
+};
+
+describe("owner rule turn judgment contract (ADR-0738)", () => {
+  it("builds both requests on providerOutputSchema contracts that copy no source data", () => {
+    const judgment = ownerRuleTurnJudgmentRequest({ rules, evidence });
+    const check = ownerRuleTurnCheckRequest({ rule: rules[0]!, kind: "message", text: "Now." });
+    for (const request of [judgment, check])
+      expect(() =>
+        assertProviderOutputSchemaForSource(request.responseContract.schema, {
+          ...request,
+          responseContract: null,
+        }),
+      ).not.toThrow();
+    expect(() =>
+      assertProviderPromptAsksNoHashCopy(
+        ownerRuleTurnJudgmentInstruction,
+        ownerRuleTurnCheckInstruction,
+      ),
+    ).not.toThrow();
+    // Rules and turn travel as untrusted data, by position; nothing asks for a rule ID back.
+    expect(judgment).toMatchObject({
+      untrustedRules: [{ position: 0 }, { position: 1 }],
+      untrustedTurn: { messages: [{ position: 0, text: "Now the diffs." }, { position: 1 }] },
+    });
+  });
+
+  it("reads one answer per listed rule and refuses anything outside the contract", () => {
+    expect(
+      parseOwnerRuleTurnJudgment({
+        schemaVersion: 1,
+        kept: [1],
+        notJudgeable: [],
+        violated: [
+          { rule: 0, violations: [{ kind: "message", index: 0, quote: "Now the diffs." }] },
+        ],
+      }),
+    ).toEqual([
+      { rule: 1, outcome: "kept", violations: [] },
+      {
+        rule: 0,
+        outcome: "violated",
+        violations: [{ kind: "message", index: 0, quote: "Now the diffs." }],
+      },
+    ]);
+    const bad = [
+      { schemaVersion: 1, kept: [0], notJudgeable: [0], violated: [] },
+      { schemaVersion: 1, kept: [], notJudgeable: [], violated: [{ rule: 0, violations: [] }] },
+      { schemaVersion: 1, kept: [-1], notJudgeable: [], violated: [] },
+      { schemaVersion: 2, kept: [], notJudgeable: [], violated: [] },
+      { schemaVersion: 1, kept: [], violated: [] },
+    ];
+    for (const value of bad) expect(() => parseOwnerRuleTurnJudgment(value)).toThrow(TypeError);
+    expect(parseOwnerRuleTurnCheck({ schemaVersion: 1, verdict: "violation" })).toBe("violation");
+    expect(() => parseOwnerRuleTurnCheck({ schemaVersion: 1, verdict: "maybe" })).toThrow();
+  });
+});
+
+describe("what a turn judgment counts (ADR-0738, the decision in code)", () => {
+  const violated = (
+    rule: number,
+    quote: string,
+    index = 0,
+    kind: "message" | "action" = "message",
+  ) => ({
+    rule,
+    outcome: "violated" as const,
+    violations: [{ kind, index, quote }],
+  });
+
+  it("checks only a quote found whole in the message it names, of a rule it was given", () => {
+    const suspects = ownerRuleTurnSuspects({
+      rules,
+      evidence,
+      answers: [
+        violated(0, "Now the diffs."),
+        // Not in the named message, though it is in another.
+        { ...violated(1, "v0.88.0", 0) },
+        // A rule the judgment was not given.
+        violated(5, "Now the diffs."),
+        // An item the turn does not have.
+        violated(0, "Now", 9),
+      ],
+    });
+    expect(suspects).toEqual([
+      { rule: 0, kind: "message", index: 0, quote: "Now the diffs.", text: "Now the diffs." },
+    ]);
+  });
+
+  it("confirms a violation only when the independent check agrees", () => {
+    const answers = [
+      violated(0, "Now the diffs."),
+      { rule: 1, outcome: "kept" as const, violations: [] },
+    ];
+    const suspects = ownerRuleTurnSuspects({ rules, evidence, answers });
+    expect(decideOwnerRuleTurn({ rules, answers, suspects, verdicts: ["violation"] })).toEqual({
+      rules: [
+        { ruleId: rules[0]!.ruleId, result: "violated" },
+        { ruleId: rules[1]!.ruleId, result: "kept" },
+      ],
+      confirmed: [{ ruleId: rules[0]!.ruleId, kind: "message", index: 0, quote: "Now the diffs." }],
+    });
+    expect(
+      decideOwnerRuleTurn({ rules, answers, suspects, verdicts: ["no_violation"] }).rules[0],
+    ).toEqual({ ruleId: rules[0]!.ruleId, result: "cleared" });
+  });
+
+  it("never counts a check that did not finish or a rule left unanswered as kept", () => {
+    const answers = [violated(0, "Now the diffs.")];
+    const suspects = ownerRuleTurnSuspects({ rules, evidence, answers });
+    expect(decideOwnerRuleTurn({ rules, answers, suspects, verdicts: [null] })).toEqual({
+      rules: [
+        { ruleId: rules[0]!.ruleId, result: "unchecked" },
+        { ruleId: rules[1]!.ruleId, result: "unchecked" },
+      ],
+      confirmed: [],
+    });
+  });
+
+  it("clears a violation whose quote is not in its message without any check", () => {
+    const answers = [violated(1, "act on nothing")];
+    const suspects = ownerRuleTurnSuspects({ rules, evidence, answers });
+    expect(suspects).toEqual([]);
+    expect(decideOwnerRuleTurn({ rules, answers, suspects, verdicts: [] }).rules[1]).toEqual({
+      ruleId: rules[1]!.ruleId,
+      result: "cleared",
+    });
+  });
+});

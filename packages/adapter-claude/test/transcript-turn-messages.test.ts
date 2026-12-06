@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+
+import { describeKnowledgeTurnMessagesContract } from "../../adapter-contract/test/knowledge-turn-messages.contract.js";
+import { claudeKnowledge } from "../src/knowledge-reading.js";
+import { claudeTurnMessages } from "../src/transcript-turn-messages.js";
+
+const line = (value: unknown) => JSON.stringify(value);
+const assistant = (id: string, block: unknown, extra: Record<string, unknown> = {}) =>
+  line({
+    type: "assistant",
+    isSidechain: false,
+    message: { id, model: "claude-opus-5-5", content: [block] },
+    ...extra,
+  });
+
+/** One turn as Claude Code records it: each content block of a message on its own line. */
+const recorded = [
+  line({ type: "user", message: { content: "Fix the build" } }),
+  assistant("msg_1", { type: "thinking", thinking: "plan" }),
+  assistant("msg_1", { type: "text", text: "빌드를 확인해요." }),
+  assistant("msg_1", {
+    type: "tool_use",
+    id: "t1",
+    name: "Bash",
+    input: { command: "pnpm build" },
+  }),
+  line({
+    type: "user",
+    message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "SECRET OUTPUT" }] },
+  }),
+  line({ type: "attachment", attachment: { type: "hook_additional_context", content: "rules" } }),
+  assistant("msg_2", { type: "text", text: "빌드가 통과했어요." }),
+];
+
+describeKnowledgeTurnMessagesContract("claude", claudeKnowledge, {
+  lines: recorded,
+  firstMessage: "빌드를 확인해요.",
+  toolName: "Bash",
+  lastMessage: "빌드가 통과했어요.",
+  toolOutput: "SECRET OUTPUT",
+});
+
+describe("Claude Code turn messages (ADR-0738)", () => {
+  it("joins the text blocks of one message and keeps each tool call's input", () => {
+    expect(
+      claudeTurnMessages([
+        assistant("msg_1", { type: "text", text: "First." }),
+        assistant("msg_1", { type: "tool_use", name: "Read", input: { file_path: "/r/a.ts" } }),
+        assistant("msg_1", { type: "text", text: "Second." }),
+      ]),
+    ).toEqual([
+      { kind: "text", text: "First.\n\nSecond." },
+      { kind: "tool", toolName: "Read", input: { file_path: "/r/a.ts" } },
+    ]);
+  });
+
+  it("leaves out subagents, API error notices, and messages Claude Code made itself", () => {
+    expect(
+      claudeTurnMessages([
+        assistant("msg_a", { type: "text", text: "a subagent" }, { isSidechain: true }),
+        assistant("msg_b", { type: "text", text: "API Error: 500" }, { isApiErrorMessage: true }),
+        line({
+          type: "assistant",
+          message: { id: "msg_c", model: "<synthetic>", content: [{ type: "text", text: "x" }] },
+        }),
+        assistant("msg_d", { type: "text", text: "   " }),
+      ]),
+    ).toEqual([]);
+  });
+});
