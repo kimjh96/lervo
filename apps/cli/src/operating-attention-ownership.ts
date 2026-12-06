@@ -6,6 +6,7 @@ import type {
 import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { everyReplyStep } from "./every-reply-attention.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
@@ -100,6 +101,11 @@ export function attributeOperatingAttention(
     case "repository_rule_set_missed":
       ({ actor, waitingSince, recommendation } = hookStep(item));
       break;
+    // ADR-0728 and ADR-0729: an agent's to act on in a reviewed change; never the owner's wait.
+    case "conversation_language_mismatch":
+    case "every_reply_rules_large":
+      ({ actor, waitingSince, recommendation, inspectCommand } = everyReplyStep(item));
+      break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
       break;
@@ -112,12 +118,8 @@ export function attributeOperatingAttention(
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
-    // ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt.
     case "knowledge_convergence_continuity":
-      actor = "knowledge resident";
-      waitingSince = item.observedAt;
-      recommendation = "Restore continuity within the installed policy limits";
-      inspectCommand = "lervo knowledge convergence doctor --json";
+      ({ actor, waitingSince, recommendation, inspectCommand } = continuityStep(item));
       break;
     case "knowledge_convergence_owner":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
@@ -163,6 +165,18 @@ export function attributeOperatingAttention(
     { actor, consequence, recommendation, inspectCommand, waitingSince },
     now,
   );
+}
+
+/** ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt. */
+function continuityStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "knowledge_convergence_continuity" }>,
+) {
+  return {
+    actor: "knowledge resident",
+    waitingSince: item.observedAt,
+    recommendation: "Restore continuity within the installed policy limits",
+    inspectCommand: "lervo knowledge convergence doctor --json",
+  };
 }
 
 /** The item with its attribution: the owner acts only when a consequence is the owner's. */

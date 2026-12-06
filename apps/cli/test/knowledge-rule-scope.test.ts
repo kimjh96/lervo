@@ -7,6 +7,7 @@ import {
   readDeliverableKnowledgeRules,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
+  recordKnowledgeRuleScopes,
   runKnowledgeRuleScopeCycle,
   writeOwnerKnowledgeRule,
   type KnowledgeRuleScopeAsk,
@@ -65,15 +66,16 @@ function provider(calls: string[]): (rule: { ruleId: string }) => KnowledgeRuleS
       calls.push(`${rule.ruleId.slice(5, 8)}:${stage}`);
       if (stage === "check")
         return { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } };
-      const repository = rule.ruleId === koreanId;
+      const everyReply = rule.ruleId === koreanId;
       return {
         status: "answered",
         value: {
           schemaVersion: 1,
-          reach: repository ? "repository" : "narrower",
-          paths: repository ? [] : [{ glob: "apps/ade/**", quote: "every Lervo ADE surface" }],
+          reach: everyReply ? "every_reply" : "narrower",
+          paths: everyReply ? [] : [{ glob: "apps/ade/**", quote: "every Lervo ADE surface" }],
           actions: [],
-          documents: repository ? [] : [{ path: designSystem, quote: "the ADE design system" }],
+          documents: everyReply ? [] : [{ path: designSystem, quote: "the ADE design system" }],
+          language: everyReply ? { tag: "ko", quote: "Respond to the owner in Korean" } : null,
           confidence: "high",
         },
       };
@@ -143,14 +145,27 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       waiting: 0,
       version: before + 1,
     });
-    // A repository-wide rule naming no documents needs no check.
-    expect(calls.sort()).toEqual(["aaa:check", "aaa:derive", "bbb:derive"]);
+    // Every proposal needs its check, every_reply included (ADR-0729).
+    expect(calls.sort()).toEqual(["aaa:check", "aaa:derive", "bbb:check", "bbb:derive"]);
     const rules = await store(root, (storage) => readDeliverableKnowledgeRules(storage, root));
     const ade = rules.rules.find((rule) => rule.ruleId === craftId)!;
     expect(ade.scope.paths).toEqual(["apps/ade/**"]);
     expect(ade.documents).toEqual([designSystem]);
     // The rule's text and ID never change.
     expect(ade.text).toBe(craft);
+    const language = rules.rules.find((rule) => rule.ruleId === koreanId)!;
+    expect(language).toMatchObject({ everyReply: true, fixedLanguage: "ko" });
+    expect(ade.everyReply).toBe(false);
+    const placed = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    expect(placed.scopeDerivation).toMatchObject({ reachScheme: 2, reach: "every_reply" });
+    const placedShown = storeCommandIo(root);
+    expect(await runKnowledgeRules(["show", koreanId], placedShown.value)).toBe(0);
+    expect(placedShown.stdout.join("")).toContain(
+      "Scope: every action, and every reply: placed in every_reply, so it ends each prompt and tool answer.",
+    );
+    expect(placedShown.stdout.join("")).toContain('language:ko: "Respond to the owner in Korean"');
     // Nothing is due again for the same texts.
     expect(await cycle(root, provider(calls))).toEqual({ status: "idle" });
 
@@ -172,7 +187,7 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
             value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
           }
         : provider([])(rule)(call);
-    expect(await cycle(root, disagree)).toMatchObject({ derived: 1, unsure: 1 });
+    expect(await cycle(root, disagree)).toMatchObject({ derived: 0, unsure: 2 });
     const profile = await store(root, (storage) =>
       readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
     );
@@ -321,7 +336,7 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     const later = { repository: grown, now: "2026-12-12T00:00:00.000Z" };
     expect(await cycle(root, disagree(calls), later)).toMatchObject({
       unsure: 0,
-      unchanged: 1,
+      unchanged: 2,
       version: null,
     });
     expect(calls).toContain("aaa:derive");
@@ -357,9 +372,10 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     );
     expect(profile.scope.paths).toEqual(["apps/ade/**"]);
     expect(profile.scopeDerivation?.evidenceRefs).toHaveLength(2);
-    // The next rule then goes through in one call, needing no check.
+    // The next rule, placed in every_reply, needs its check too (ADR-0729): two more cycles.
     await cycle(root, oneCall());
-    expect(calls).toEqual(["aaa:derive", "aaa:check", "bbb:derive"]);
+    await cycle(root, oneCall());
+    expect(calls).toEqual(["aaa:derive", "aaa:check", "bbb:derive", "bbb:check"]);
     expect(await cycle(root, oneCall())).toEqual({ status: "idle" });
   });
 
@@ -380,6 +396,46 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       }),
     );
     await cycle(root, provider(calls));
-    expect(calls.slice(1)).toEqual(["aaa:derive", "aaa:check", "bbb:derive"]);
+    expect(calls.slice(1)).toEqual(["aaa:derive", "aaa:check", "bbb:derive", "bbb:check"]);
+  });
+
+  it("derives a decision made under the old repository reach at once, and keeps an old narrower one (ADR-0729)", async () => {
+    const root = await stored();
+    const decidedAt = "2026-12-04T00:00:00.000Z";
+    const scheme1 = (ruleId: string, paths: string[]) => ({
+      ruleId,
+      scope: { paths, roles: [], phases: [], actions: [] },
+      documents: [],
+      derivation: {
+        basedOn: "",
+        outcome: "derived" as const,
+        reasonIds: [],
+        grounds: [],
+        evidenceRefs: [],
+        by: "lervo" as const,
+        decidedAt,
+      },
+    });
+    await store(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      const hash = (ruleId: string) => ledger.items.get(ruleId)!.contentHash;
+      const writes = [scheme1(koreanId, []), scheme1(craftId, ["apps/ade/**"])].map((write) => ({
+        ...write,
+        derivation: { ...write.derivation, basedOn: hash(write.ruleId) },
+      }));
+      await recordKnowledgeRuleScopes(storage, writes, new Date(decidedAt));
+    });
+    const calls: string[] = [];
+    // The same day: no 7-day wait applies to the new judgment.
+    expect(await cycle(root, provider(calls), { now: decidedAt })).toMatchObject({
+      status: "completed",
+      derived: 1,
+    });
+    expect(calls).toEqual(["bbb:derive", "bbb:check"]);
+    const placed = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    expect(placed.scopeDerivation).toMatchObject({ reachScheme: 2, reach: "every_reply" });
+    expect(await cycle(root, provider(calls), { now: decidedAt })).toEqual({ status: "idle" });
   });
 });

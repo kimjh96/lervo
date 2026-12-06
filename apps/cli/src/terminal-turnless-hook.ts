@@ -11,6 +11,7 @@ import type {
   ParsedTerminalHookInput,
 } from "./terminal-hook-contract.js";
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
+import { answerEveryReplyHook } from "./terminal-every-reply-hook.js";
 import { answerAnySessionStart } from "./terminal-session-start-hook.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { CliIo } from "./types.js";
@@ -51,9 +52,12 @@ async function answerClaimAndSettle(
   await Promise.all(locked);
 }
 
-/** A `PreToolUse` answer: a write's claim, or the rules the call's scope selects (ADR-0687). */
+/**
+ * A `PreToolUse` answer: a write's claim, the rules the call's scope selects (ADR-0687), or only
+ * the rules for every reply, for the tools the knowledge handler does not send (ADR-0728).
+ */
 async function answerPreToolUse(
-  handler: "claim" | "knowledge" | null,
+  handler: "claim" | "knowledge" | "every-reply" | null,
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
@@ -61,6 +65,7 @@ async function answerPreToolUse(
   startedAt: number,
 ): Promise<number> {
   if (handler === "knowledge") await answerKnowledgeHook(input, provider, io);
+  else if (handler === "every-reply") await answerEveryReplyHook(input, provider, io);
   else await answerClaimAndSettle(input, provider, io, observation, startedAt);
   return 0;
 }
@@ -70,7 +75,7 @@ async function answerPreToolUse(
  * a session started with CLI 0.80.0 still runs it, and gets an empty answer.
  */
 function answerToolHook(
-  handler: "claim" | "knowledge" | "observe" | null,
+  handler: "claim" | "knowledge" | "every-reply" | "observe" | null,
   input: ParsedPreToolUseInput | ParsedPostToolUseInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
@@ -87,7 +92,7 @@ function answerToolHook(
 /** A tool call, a session start, or a compaction: hooks that answer outside any turn. */
 export function answerWithoutTurn(
   ingress: {
-    readonly handler: "claim" | "knowledge" | "observe" | null;
+    readonly handler: "claim" | "knowledge" | "every-reply" | "observe" | null;
     readonly rulePart: number | null;
     readonly provider: TerminalIntegrationProvider;
     readonly input: TurnlessHookInput;

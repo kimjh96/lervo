@@ -5,7 +5,7 @@
  */
 import type { Anchor } from "./anchor-check.js";
 import { canonicalJson, sha256 } from "./integrity.js";
-import type { KnowledgeRuleAction } from "./knowledge-rule-profile.js";
+import { KNOWLEDGE_RULE_ACTIONS, type KnowledgeRuleAction } from "./knowledge-rule-profile.js";
 
 /** A result, a decision, a correction the agent received, or what it promised to do. */
 export type AgentMemoryKind = "result" | "decision" | "feedback" | "commitment";
@@ -157,7 +157,7 @@ const SUBJECT = /^[a-z0-9][a-z0-9._/-]{0,79}$/u;
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
-const ACTIONS: readonly KnowledgeRuleAction[] = ["edit", "commit", "push", "merge", "claim"];
+const ACTIONS: readonly KnowledgeRuleAction[] = KNOWLEDGE_RULE_ACTIONS;
 
 export class AgentMemoryEntryError extends Error {
   constructor(message: string) {

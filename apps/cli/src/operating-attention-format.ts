@@ -64,6 +64,10 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   session_block_large: sessionBlockSummary,
   session_block_unsupported: sessionBlockSummary,
   session_block_unchecked: sessionBlockSummary,
+  conversation_language_mismatch: (item) =>
+    `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
+  every_reply_rules_large: (item) =>
+    `${item.characters} of ${item.threshold} characters · ${item.rules} rules · largest ${item.largest.map((rule) => `${rule.ruleId} ${rule.characters}`).join(", ")} · ${item.unplaced} unplaced`,
   git_push_verify_skipped: (item) =>
     `${item.count} refused · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
   heavy_check_queue: (item) =>

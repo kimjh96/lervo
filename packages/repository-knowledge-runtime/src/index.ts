@@ -135,7 +135,11 @@ export {
   restoreKnowledgeRule,
   type KnowledgeRuleRestorer,
 } from "./knowledge-rule-changes.js";
-export { withdrawKnowledgeRuleScope } from "./knowledge-rule-scope-write.js";
+export {
+  recordKnowledgeRuleScopes,
+  withdrawKnowledgeRuleScope,
+  type KnowledgeRuleScopeWrite,
+} from "./knowledge-rule-scope-write.js";
 export {
   deriveKnowledgeRuleScope,
   type KnowledgeRuleScopeAsk,

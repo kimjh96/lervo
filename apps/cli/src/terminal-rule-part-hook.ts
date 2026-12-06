@@ -16,7 +16,7 @@ import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime"
 
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
-import { knowledgeReading } from "./terminal-knowledge-hooks.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   loadRepositoryRuleSet,
   type LoadedRepositoryRuleSet,

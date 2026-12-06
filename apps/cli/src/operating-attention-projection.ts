@@ -4,6 +4,8 @@ import {
 } from "./knowledge-git-hook-attention.js";
 import { structuralConceptAttentionItems } from "./structural-concept-attention.js";
 import type {
+  ConversationLanguageMismatchAttentionItemV1,
+  EveryReplyRulesLargeAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
@@ -222,6 +224,13 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   repositoryRuleSetMisses?: readonly RepositoryRuleSetMiss[] | null;
   /** ADR-0728: the newest hosted launch's session block measure and provider support. */
   sessionBlock?: SessionBlockRecord | null;
+  /**
+   * ADR-0728 and ADR-0729: the endings' size notice and the conversation language check; null
+   * when they could not be read.
+   */
+  everyReply?:
+    | readonly (ConversationLanguageMismatchAttentionItemV1 | EveryReplyRulesLargeAttentionItemV1)[]
+    | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
@@ -277,6 +286,7 @@ export function createOperatingAttentionReport(
         ...ghPrMergeReleaseHeldAttentionItems(input.ghPrMergeReleaseHeld),
         ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),
         ...sessionBlockAttentionItems(input.sessionBlock),
+        ...(input.everyReply ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
