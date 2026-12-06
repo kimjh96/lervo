@@ -1,7 +1,9 @@
 // The words a call carries (ADR-0700): the last words of the turn that made a change that calls,
 // kept by that change, never by its agent. A call can wait while its agent is busy, and the agent
 // that made the change says other things in later turns; kept by agent, a waiting answer went out
-// with those instead of the answer (pli_51776478). Kept in memory only: the ledger holds no words.
+// with those instead of the answer (pli_51776478). The ledger holds no words; the room keeps them
+// in memory for its calls, and hands each kept exchange to `persist`, which keeps it as host state
+// so a compacted or new session sees what was said (ADR-0726 decision 1).
 import {
   partyKey,
   sameParty,
@@ -27,8 +29,18 @@ interface Kept {
 
 export type KeptWords = Omit<Kept, "revision">;
 
+/** Keeps a turn's words with the records it reached, outside the room's memory. */
+export type PersistWords = (input: {
+  readonly ledger: WorkLedger;
+  readonly agent: WorkAgent;
+  readonly itemIds: readonly string[];
+  readonly text: string;
+}) => Promise<void>;
+
 export class TurnWords {
   private readonly kept = new Map<string, readonly Kept[]>();
+
+  constructor(private readonly persist: PersistWords | null = null) {}
 
   /**
    * Saves a turn's end with `save`, and keeps its last words with what the turn called: the records
@@ -48,7 +60,12 @@ export class TurnWords {
         : ((await ports.ledger(root)).reached.get(partyKey(agent)) ?? []);
     const saved = await save();
     const itemIds = [...reached.map(({ itemId }) => itemId), ...saved.changed];
-    if (text !== null) this.keep(await ports.ledger(root), agent, itemIds, text);
+    if (text !== null) {
+      const ledger = await ports.ledger(root);
+      this.keep(ledger, agent, itemIds, text);
+      // Never a turn end's failure: a miss leaves the calls their words in memory.
+      await this.persist?.({ ledger, agent, itemIds, text }).catch(() => undefined);
+    }
     return saved;
   }
 

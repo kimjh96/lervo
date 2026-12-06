@@ -406,3 +406,15 @@ describe("gone parties (ADR-0700)", () => {
     expect(room.record(work).with).toEqual(haru);
   });
 });
+
+describe("what each record's last change was (ADR-0726 decision 1)", () => {
+  it("keeps the cause of the newest change beside who made it", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    expect(room.ledger.causes.get(work)).toBe("assigned");
+    room.ask(juno, work, yuna);
+    expect(room.ledger.causes.get(work)).toBe("asked");
+    expect(room.ledger.causedBy.get(work)).toEqual(juno);
+  });
+});

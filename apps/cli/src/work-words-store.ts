@@ -1,0 +1,118 @@
+// The words exchanged on each piece of work (ADR-0726 decision 1): what an agent said when its
+// turn asked, answered, found a problem, sent back, or handed work over, kept with the record and
+// its revision. The work room hands exactly these words to the receiver; this keeps them past the
+// core's memory so a compacted or new session sees what was asked and answered, not only that it
+// happened. Private host state beside the launch records, never the repository or the ledger,
+// which holds no words (ADR-0700).
+import { readdir, rm, stat } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+
+import type { WorkCause } from "@lervo/repository-knowledge";
+import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
+
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import type { PersistWords } from "./work-room-words.js";
+
+/** The newest exchanges a record keeps; an older one leaves the state. */
+export const KEPT_EXCHANGES = 8;
+/** The most characters of one exchange's words. */
+export const EXCHANGE_CHARACTERS = 8_000;
+/** A record's words that no exchange touched for this long are removed. */
+const WORDS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const WORDS_FILE_BYTES = 128 * 1024;
+
+export interface WorkExchange {
+  readonly revision: number;
+  /** The record's change these words went with, such as `answered` or `problem`. */
+  readonly cause: WorkCause | null;
+  readonly by: { readonly agentId: string; readonly workspaceId: string };
+  readonly at: string;
+  readonly text: string;
+}
+
+export function workWordsDirectory(environment: NodeJS.ProcessEnv = process.env): string {
+  return resolve(dirname(hostedLaunchRecordsPath(environment)), "work-words");
+}
+
+function wordsPath(directory: string, itemId: string): string | null {
+  return /^pli_[0-9a-f]{24}$/u.test(itemId) ? resolve(directory, `${itemId}.json`) : null;
+}
+
+function exchangesOf(value: unknown): WorkExchange[] {
+  const entries = (value as { exchanges?: unknown } | null)?.exchanges;
+  if (!Array.isArray(entries)) return [];
+  return entries.filter(
+    (entry): entry is WorkExchange =>
+      typeof entry === "object" &&
+      entry !== null &&
+      Number.isInteger((entry as WorkExchange).revision) &&
+      typeof (entry as WorkExchange).text === "string" &&
+      typeof (entry as WorkExchange).at === "string" &&
+      typeof (entry as WorkExchange).by?.agentId === "string",
+  );
+}
+
+/** The record's kept exchanges, oldest first; none when it has none or they cannot be read. */
+export async function readWorkWords(
+  itemId: string,
+  directory: string = workWordsDirectory(),
+): Promise<WorkExchange[]> {
+  const path = wordsPath(directory, itemId);
+  if (path === null) return [];
+  const read = await readPrivateJsonFile(path, WORDS_FILE_BYTES);
+  return read.status === "read" ? exchangesOf(read.value) : [];
+}
+
+/**
+ * Keeps one exchange's words with each of these records. The same agent's words at the same
+ * revision are kept once; only the newest `KEPT_EXCHANGES` stay, and records no exchange touched
+ * for 30 days are removed.
+ */
+export async function keepWorkWords(
+  itemIds: Iterable<string>,
+  exchange: (itemId: string) => WorkExchange | null,
+  directory: string = workWordsDirectory(),
+): Promise<void> {
+  for (const itemId of new Set(itemIds)) {
+    const path = wordsPath(directory, itemId);
+    const next = exchange(itemId);
+    if (path === null || next === null) continue;
+    const kept = (await readWorkWords(itemId, directory)).filter(
+      (earlier) => !(earlier.revision === next.revision && earlier.by.agentId === next.by.agentId),
+    );
+    const text = [...next.text].slice(0, EXCHANGE_CHARACTERS).join("");
+    await writePrivateJsonFile(path, {
+      schemaVersion: 1,
+      itemId,
+      exchanges: [...kept, { ...next, text }].slice(-KEPT_EXCHANGES),
+    });
+  }
+  const now = Date.now();
+  for (const name of await readdir(directory).catch(() => [] as string[])) {
+    const path = resolve(directory, name);
+    const modified = await stat(path)
+      .then((found) => found.mtimeMs)
+      .catch(() => now);
+    if (now - modified > WORDS_RETENTION_MS) await rm(path, { force: true });
+  }
+}
+
+/** The room's `PersistWords`: each record's revision, last change, and when it changed. */
+export function persistWorkWords(directory?: string): PersistWords {
+  return async ({ ledger, agent, itemIds, text }) =>
+    keepWorkWords(
+      itemIds,
+      (itemId) => {
+        const record = ledger.records.get(itemId);
+        if (record === undefined) return null;
+        return {
+          revision: record.revision,
+          cause: ledger.causes.get(itemId) ?? null,
+          by: { agentId: agent.agentId, workspaceId: agent.workspaceId },
+          at: ledger.changedAt.get(itemId) ?? new Date().toISOString(),
+          text,
+        };
+      },
+      directory,
+    );
+}
