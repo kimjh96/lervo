@@ -129,6 +129,7 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                                                                 |
 | `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                                                              |
 | `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                                                            |
+| `size.target.marker`                          | 20 px           | A quiet round target inside a line of text, such as a speaker line's origin marker; its hit area widens to `size.target.min`              |
 | `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale                                             |
 | `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                                                               |
 | `opacity.disabled`                            | 0.45            | A control that cannot act now                                                                                                             |

@@ -1,0 +1,105 @@
+/* The origin marker: one 12 px arrow in the tertiary text inside a quiet round target, which fills
+   under the pointer and while its popover is open (ADE design patterns, "Messages from
+   elsewhere"). Its hit area reaches the smallest target without making the speaker line taller. */
+.marker {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-target-marker);
+  height: var(--size-target-marker);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-text-tertiary);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.marker::after {
+  position: absolute;
+  inset: calc((100% - var(--size-target-min)) / 2);
+  content: "";
+}
+
+.marker:hover,
+.marker[aria-expanded="true"] {
+  background: var(--color-surface-hover-filled);
+}
+
+.marker:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.marker svg {
+  display: block;
+}
+
+/* Where the popover hangs, under the marker; it holds no space of its own, and the window's body
+   draws it over the conversation. */
+.place {
+  position: fixed;
+  z-index: var(--stack-overlay);
+  width: max-content;
+  --overlay-origin: top left;
+}
+
+/* The popover floats as a menu does: glass and its whole shadow from the first frame, rising from
+   0.98 at its top edge (ADE motion, principle 13), its words readable over the blurred messages
+   behind it. */
+.popover {
+  box-sizing: border-box;
+  max-width: var(--layout-popover-width);
+  padding: var(--space-10) var(--space-14);
+  border: 1px solid var(--color-border-window);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-floating);
+  box-shadow: var(--shadow-menu);
+  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+  outline: none;
+}
+
+/* Its words fade in on their own, so the glass keeps its blur. */
+.popover > * {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+/* What, where, and when, as labels over their values in two columns. */
+.rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-6) var(--space-12);
+  margin: 0;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.rows dt {
+  color: var(--color-text-tertiary);
+}
+
+.rows dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The conversation's title opens it. */
+.link {
+  padding: 0;
+  border: 0;
+  color: var(--color-text-link);
+  font: inherit;
+  text-align: start;
+  background: none;
+  cursor: pointer;
+}
+
+.link:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

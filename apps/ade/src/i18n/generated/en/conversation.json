@@ -858,6 +858,120 @@
       "value": "Opening the conversation"
     }
   ],
+  "conversation.origin.conversation": [
+    {
+      "type": 0,
+      "value": "Conversation"
+    }
+  ],
+  "conversation.origin.label": [
+    {
+      "type": 5,
+      "value": "relation",
+      "options": {
+        "sub": {
+          "value": [
+            {
+              "type": 0,
+              "value": "From the sub-conversation "
+            },
+            {
+              "type": 1,
+              "value": "title"
+            }
+          ]
+        },
+        "parent": {
+          "value": [
+            {
+              "type": 0,
+              "value": "From the parent conversation "
+            },
+            {
+              "type": 1,
+              "value": "title"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "From "
+            },
+            {
+              "type": 1,
+              "value": "title"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 0,
+      "value": ", run on "
+    },
+    {
+      "type": 1,
+      "value": "place"
+    },
+    {
+      "type": 0,
+      "value": ", "
+    },
+    {
+      "type": 1,
+      "value": "when"
+    }
+  ],
+  "conversation.origin.onDay": [
+    {
+      "type": 1,
+      "value": "date"
+    },
+    {
+      "type": 0,
+      "value": ", "
+    },
+    {
+      "type": 1,
+      "value": "time"
+    }
+  ],
+  "conversation.origin.ranOn": [
+    {
+      "type": 0,
+      "value": "Ran on"
+    }
+  ],
+  "conversation.origin.sent": [
+    {
+      "type": 0,
+      "value": "Sent"
+    }
+  ],
+  "conversation.origin.thisMac": [
+    {
+      "type": 0,
+      "value": "This Mac"
+    }
+  ],
+  "conversation.origin.title": [
+    {
+      "type": 0,
+      "value": "Where this message came from"
+    }
+  ],
+  "conversation.origin.today": [
+    {
+      "type": 0,
+      "value": "Today, "
+    },
+    {
+      "type": 1,
+      "value": "time"
+    }
+  ],
   "conversation.paused": [
     {
       "type": 0,
