@@ -158,8 +158,8 @@ On 2026-11-30 the owner said a streaming reply clattered. Text arrived by charac
   - rule 1: content replaced before it showed never passes half opacity;
   - rule 2: content shown whole stays whole for 800 ms;
   - rule 3: no frame shows two named contents in one place above 5% opacity, and a cut-off fade never rises above the opacity it had reached;
-  - rule 4: no probe moves more than half its whole change in one frame, or more than 1.5 px in a frame where an element joins or leaves the place;
-  - rule 5: from the first frame that shows the mounted content, read before any later task or rendering update, no probe moves by more than 0.5 px, by a jump or by an animation;
+  - rule 4: after the mount, no probe moves more than half its whole change in one frame, or more than 1.5 px in a frame where an element joins or leaves the place;
+  - rule 5: from the first frame that shows the mounted content, read before any later task or rendering update, until the scene's next change, no probe moves by more than 0.5 px, by a jump or by an animation; what a later change brings is a live arrival, which rule 4 judges;
   - rule 6: a separator never shows more than the most visible name on each side of it, counting opacity and clipping together, and once the place settles, the names that stay keep exactly one whole separator between each two.
 
   A scene that breaks a rule fails unless `motion-rules-baseline.json` lists it as `scene:rule`, and a listed one that passes fails too, so the baseline only shrinks, as the long-function registry does. `--frames <scene>` prints a scene's frames. It reads computed values, since headless WebKit draws no blur.

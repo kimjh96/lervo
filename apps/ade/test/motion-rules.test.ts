@@ -74,9 +74,9 @@ describe("the motion rules", () => {
     expect(broken({ rules: [4], probes: ["place.w"] }, jump)).toEqual([4]);
   });
 
-  it("rule 5 lets nothing move after the first paint, not even by an animation", () => {
+  it("rule 5 lets nothing move after the first paint until the next change", () => {
     const box = (height: number): [number, number, number, number] => [0, 0, 100, height];
-    const scene = { rules: [5], mount: 32, probes: ["place.h"] };
+    const scene = { rules: [5], mount: 32, events: [[32, 1]], probes: ["place.h"] };
     // Nothing shows before the mount; then it paints once and stays.
     const once = frames(400, (t) => ({ boxes: t < 32 ? {} : { place: box(40) } }));
     expect(broken(scene, once)).toEqual([]);
@@ -92,6 +92,30 @@ describe("the motion rules", () => {
         frames(400, () => ({})),
       ),
     ).toEqual([5]);
+    // A later change brings a live arrival, which opens its space under rule 4, not rule 5.
+    const live = {
+      ...scene,
+      events: [
+        [32, 1],
+        [96, 2],
+      ],
+    };
+    const arrives = frames(400, (t) => ({
+      boxes: t < 32 ? {} : { place: box(40 + 80 * ramp(t, 96)) },
+    }));
+    expect(broken(live, arrives)).toEqual([]);
+    expect(broken(live, corrected)).toEqual([5]);
+    // The profile's section that opens over 200 ms when its data arrives keeps rules 4 and 5.
+    const opens = frames(400, (t) => ({
+      boxes: t < 32 ? {} : { place: box(40 + 85.5 * ramp(t, 96)) },
+      changes: t === 32 || t === 96 ? 1 : 0,
+    }));
+    expect(broken({ ...live, rules: [4, 5] }, opens)).toEqual([]);
+    const drops = frames(400, (t) => ({
+      boxes: t < 32 ? {} : { place: box(t < 96 ? 40 : 125.5) },
+      changes: t === 32 || t === 96 ? 1 : 0,
+    }));
+    expect(broken({ ...live, rules: [4, 5] }, drops)).toEqual([4]);
   });
 
   it("rule 6 lets a separator show no more than a name on each side", () => {

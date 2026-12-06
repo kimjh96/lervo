@@ -80,9 +80,11 @@ const measure = (frame, probe) => {
 /**
  * Rule 4: a size or a position never moves more than half its whole change within one frame, and
  * nothing moves in a frame where an element joins or leaves the place, since a space that moves
- * starts from where it stood and ends where its element leaves.
+ * starts from where it stood and ends where its element leaves. A scene's mount is not a move.
  */
-function sizesMove(frames, scene) {
+function sizesMove(all, scene) {
+  // A mount paints its space at once (rule 5); what follows it moves.
+  const frames = scene.mount === undefined ? all : all.filter((frame) => frame.t > scene.mount);
   for (const probe of scene.probes ?? []) {
     const whole = Math.abs(measure(frames.at(-1), probe) - measure(frames[0], probe));
     for (let index = 1; index < frames.length; index += 1) {
@@ -99,16 +101,18 @@ function sizesMove(frames, scene) {
 }
 
 /**
- * Rule 5: the first paint is final. From the first frame that shows the mounted content, nothing
- * moves, by a jump or by an animation that corrects it.
+ * Rule 5: the first paint is final. From the first frame that shows the mounted content until the
+ * scene's next change, nothing moves, by a jump or by an animation that corrects it. What a later
+ * change brings is a live arrival, which rule 4 judges.
  */
 function paintsOnce(frames, scene) {
   const probes = scene.probes ?? [];
+  const next = Math.min(...scene.events.map(([at]) => at).filter((at) => at > scene.mount));
   const painted = frames.findIndex(
     (frame) => frame.t >= scene.mount && probes.some((probe) => measure(frame, probe) > 0),
   );
   if (painted < 0) return `nothing paints after the mount at ${scene.mount} ms`;
-  for (let index = painted + 1; index < frames.length; index += 1)
+  for (let index = painted + 1; index < frames.length && frames[index].t < next; index += 1)
     for (const probe of probes) {
       const step = measure(frames[index], probe) - measure(frames[index - 1], probe);
       if (Math.abs(step) > 0.5)

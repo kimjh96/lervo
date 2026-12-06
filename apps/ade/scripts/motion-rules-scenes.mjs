@@ -139,7 +139,8 @@ export const SCENES = [
     rules: [4],
   },
   {
-    // Audit 10: a profile section that arrives with late data drops in without motion.
+    // Audit 10: the profile paints once; a section that arrives with later data opens its space
+    // (rule 4) instead of dropping in.
     name: "profile-late-section",
     events: [
       [0, 1],
@@ -148,7 +149,7 @@ export const SCENES = [
     mount: 0,
     until: 600,
     probes: ["profile.h"],
-    rules: [5],
+    rules: [4, 5],
   },
   {
     // Audit 22: an unsure message learns that it overflows only when its resize observer reports,
