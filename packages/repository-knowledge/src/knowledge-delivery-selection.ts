@@ -25,8 +25,9 @@ export interface KnowledgeDeliverySessionState {
    */
   delivered: Readonly<Record<string, string>>;
   /**
-   * Scopes whose call was denied once already. A path scope is denied at most once per session; an
-   * action is denied again while a rule it selects is undelivered (ADR-0729).
+   * Scopes whose call was denied once already. A write or action is denied again while a rule it
+   * selects is undelivered (ADR-0729); this list keeps only the rules for every action, which deny
+   * once per scope, from denying again.
    */
   deniedScopes: readonly string[];
 }
@@ -49,8 +50,8 @@ export interface KnowledgeDeliverySelection {
   omittedRules: KnowledgeOmittedRule[];
   /**
    * Rules this session has not received that the next delivery carries in full: rules that apply
-   * to every action beyond what one provider answer holds (ADR-0719), and rules an action selects
-   * beyond its 1,500 characters, which the retried action brings (ADR-0729). Neither is named in
+   * to every action beyond what one provider answer holds (ADR-0719), and rules a write or action
+   * selects beyond its 1,500 characters, which the retried call brings (ADR-0729). Neither is named in
    * place of its text.
    */
   deferredRuleIds: string[];
@@ -118,10 +119,19 @@ function scopeKeys(trigger: KnowledgeDeliveryTrigger, loaded: readonly Candidate
   return [...keys].sort();
 }
 
-/** Says how many more rules the action selects, without naming them in place of their text. */
+/**
+ * Whether the trigger's rules arrive whole (ADR-0729): an action, and a write, which the hook
+ * holds until the session has every rule its scope selects. A read never holds anything, so its
+ * left-out rules are named and come with the next call their scope matches.
+ */
+function wholeTrigger(trigger: KnowledgeDeliveryTrigger): boolean {
+  return trigger.kind === "action" || trigger.kind === "write";
+}
+
+/** Says how many more rules the call selects, without naming them in place of their text. */
 function actionDeferredLine(count: number): string {
-  const rules = count === 1 ? "rule this action selects comes" : "rules this action selects come";
-  return `${count} more owner ${rules} in full when you repeat it; the action runs once you hold them all.`;
+  const rules = count === 1 ? "rule this call selects comes" : "rules this call selects come";
+  return `${count} more owner ${rules} in full when you repeat it; the call runs once you hold them all.`;
 }
 
 function deferredLine(count: number): string {
@@ -207,7 +217,9 @@ function deliveryCandidates(input: {
         remaining += 1;
       continue;
     }
-    if (received === rule.contentHash || received === `${NAMED}${rule.contentHash}`) {
+    // A rule a read named by ID is not received: a write or action brings it whole (ADR-0729).
+    const named = received === `${NAMED}${rule.contentHash}`;
+    if (received === rule.contentHash || (named && !wholeTrigger(trigger))) {
       alreadyDelivered += 1;
       continue;
     }
@@ -223,7 +235,7 @@ function deliveryCandidates(input: {
 
 /**
  * The line for rules left out for space: named by ID, shortening itself to fit `room`, or at an
- * action only counted, since an action's rules arrive whole with its retry (ADR-0729).
+ * action or write only counted, since its rules arrive whole with its retry (ADR-0729).
  */
 function leftOutLine(action: boolean, left: readonly Candidate[], room: number): string {
   if (action) return left.length === 0 ? "" : actionDeferredLine(left.length);
@@ -236,12 +248,13 @@ function leftOutLine(action: boolean, left: readonly Candidate[], room: number):
 /**
  * Chooses what one delivery carries (delivery, "What is delivered"). It starts with `header`, the
  * version line. Rules with a narrower scope that the session has not received follow by
- * relevance while they fit in `characterLimit`; dormant and `reference` ones get one title line,
- * and those that do not fit are named by ID. Then every rule that applies to every action and the
+ * relevance while they fit in `characterLimit`; dormant and `reference` ones get one title line.
+ * At a read, those that do not fit are named by ID; at a write or action, at least one comes whole
+ * and the rest are counted, never named. Then every rule that applies to every action and the
  * session has not received, in full whatever its weight, within `repositoryWideCharacterLimit`;
- * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action whose
- * scope has a rule this delivery loads that the session had not received is denied once per scope,
- * with the rules as the reason.
+ * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action is
+ * denied, with the rules as the reason, while a `required` or `normal` rule it selects is
+ * undelivered (ADR-0729), and once per scope for the rules that apply to every action.
  */
 export function selectKnowledgeDelivery(input: {
   header: string;
@@ -271,9 +284,9 @@ export function selectKnowledgeDelivery(input: {
     [...parts, ...extra].filter((part) => part !== "").join("\n\n").length;
   // The line naming omitted rules shortens itself to fit, down to a count, so packing reserves
   // only that count's line and a rule that fits beside it is never left out for the IDs.
-  // ADR-0729: an action's rules arrive whole. What does not fit is never named by ID: the action
-  // is denied with as many as fit, at least one, and each retry brings the next.
-  const action = trigger.kind === "action";
+  // ADR-0729: the rules of an action or a write arrive whole. What does not fit is never named by
+  // ID: the call is denied with as many as fit, at least one, and each retry brings the next.
+  const action = wholeTrigger(trigger);
   const reserve = (left: readonly Candidate[]) => [leftOutLine(action, left, 0), countLine];
   for (const [index, candidate] of full.entries()) {
     const block = fullBlock(candidate);
@@ -311,9 +324,9 @@ export function selectKnowledgeDelivery(input: {
   loaded.push(...everywhere.loaded);
   omitted.push(...tooLong);
 
-  // Only a rule whose full text the reason carries is a cause to deny. An action is denied again
-  // while a rule it selects is undelivered (ADR-0729): each denial brings at least one more whole
-  // rule, so the retries end, and the action runs once the session holds them all.
+  // Only a rule whose full text the reason carries is a cause to deny. An action or a write is
+  // denied again while a rule it selects is undelivered (ADR-0729): each denial brings at least one
+  // more whole rule, so the retries end, and the call runs once the session holds them all.
   const keys =
     (trigger.kind === "write" || trigger.kind === "action") && loaded.length > 0
       ? scopeKeys(trigger, loaded)
@@ -327,7 +340,7 @@ export function selectKnowledgeDelivery(input: {
   for (const candidate of [...loaded, ...shown])
     delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
   // A rule too long for any delivery is named once; one left out beside others comes next time.
-  // An action's rule is never named: it comes whole with the retried action.
+  // An action's or write's rule is never named: it comes whole with the retried call.
   for (const candidate of omitted)
     if (
       tooLong.includes(candidate) ||
