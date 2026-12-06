@@ -60,10 +60,12 @@ interface LaneTurn {
  * one of its 16 values. A line without it, from a core before that, judged only the turn's last
  * message and applies only there. A turn's messages run from its first agent message after a
  * `turn_ended` mark, the owner's message, or, in a session that marks no turn end, a delivered
- * message, or a line about the turn before; they never reach across the owner's next message. A
- * later line about the same turn replaces an earlier one, as a held end's correction does
- * (pli_9b55c606). Without a line nothing
- * is judged, and the message's names stay as they are. `senderOf` names the agent of an item.
+ * message, or a line about the turn before; they never reach across the owner's next message.
+ * Whether a session marks its turn ends is a property of its host, which marks the first turn's end
+ * too, so any mark among the items says so for every turn there, the first one and the first one a
+ * trimmed window shows included. A later line about the same turn replaces an earlier one, as a
+ * held end's correction does (pli_9b55c606). Without a line nothing is judged, and the message's
+ * names stay as they are. `senderOf` names the agent of an item.
  */
 export function mentionJudgments(
   items: readonly ConversationItem[],
@@ -72,7 +74,7 @@ export function mentionJudgments(
   const judgments = new Map<string, MentionJudgment>();
   const turns = new Map<string, LaneTurn>();
   // The sessions whose turn ends are marked, where a delivered message may come mid-turn.
-  const marked = new Set<string>();
+  const marked = new Set(items.filter(endsTurn).map((item) => laneOf(item.itemId)));
   for (const item of items) {
     const lane = laneOf(item.itemId);
     const turn = turns.get(lane);
@@ -82,7 +84,6 @@ export function mentionJudgments(
       else turn.messages.push(item.itemId);
     } else if (item.kind === "user_message") turns.delete(lane);
     else if (endsTurn(item)) {
-      marked.add(lane);
       if (turn !== undefined) turn.ended = true;
     } else if (item.kind === "peer_message") {
       if (turn !== undefined && !marked.has(lane)) turn.ended = true;

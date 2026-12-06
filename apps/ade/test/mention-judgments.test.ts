@@ -177,6 +177,37 @@ describe("which @Name mentions in an agent's message a work record backs (rule_5
     expect([...judged.keys()]).toEqual(["a1", "a2"]);
   });
 
+  it("keeps a message delivered mid-turn inside a session's first turn, and a trimmed window's", () => {
+    // The host marks the first turn's end too, so a mark after the reply already says the session
+    // marks its turns; the first turn shown, after the owner's message or at the window's start,
+    // keeps both messages (Orin, #1334).
+    for (const start of [[], [user("u1")]]) {
+      const judged = mentionJudgments(
+        [
+          ...start,
+          said("a1"),
+          delivered("d1"),
+          said("a2"),
+          ended("e1"),
+          turnMentions("n1", ["agt_noel pli_review"]),
+        ],
+        () => "agt_eren",
+      );
+      expect([...judged.keys()]).toEqual(["a1", "a2"]);
+      expect(isUnsent("agt_noel", judged.get("a1")!)).toBe(false);
+    }
+  });
+
+  it("ends a turn at its line, so a later line about the next turn never reaches back", () => {
+    // Without a mark between, only the line bounds the turn (Orin, #1334).
+    const judged = mentionJudgments(
+      [said("a1"), turnMentions("n1", ["agt_noel pli_review"]), said("a2"), turnMentions("n2", [])],
+      () => "agt_eren",
+    );
+    expect(isUnsent("agt_noel", judged.get("a1")!)).toBe(false);
+    expect(isUnsent("agt_noel", judged.get("a2")!)).toBe(true);
+  });
+
   it("leaves the names a full whole-turn line could not carry unjudged, at 15", () => {
     const names = (count: number) =>
       Array.from({ length: count }, (_, index) => `agt_${index} pli_${index}`);
