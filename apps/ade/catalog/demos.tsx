@@ -123,7 +123,6 @@ export function AttachmentTrayDemo() {
       detail: "Downloads · 1.2 MB",
       badge: "PDF",
       folder: false,
-      label: "report.pdf, in Downloads",
       removeLabel: "Remove report.pdf",
     },
     {
@@ -132,12 +131,12 @@ export function AttachmentTrayDemo() {
       detail: "Documents · Folder",
       badge: "",
       folder: true,
-      label: "design-handoff, in Documents",
       removeLabel: "Remove design-handoff",
     },
   ]);
+  // As wide as its place, up to the start card's width, as the input card that holds it is.
   return (
-    <div style={{ width: "var(--layout-start-max-width)" }}>
+    <div style={{ width: "100%", maxWidth: "var(--layout-start-max-width)" }}>
       <AttachmentTray
         images={images}
         files={files}
@@ -160,7 +159,6 @@ export function FileChipDemo(props: { size: "tray" | "message"; missing?: boolea
       detail={props.missing ? "Moved or deleted" : "Desktop"}
       badge="CSV"
       missing={props.missing}
-      label="signups-2026-11.csv, in Desktop"
       onOpen={() => undefined}
     />
   );
