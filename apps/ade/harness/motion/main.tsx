@@ -1,7 +1,8 @@
 // The motion harness's page (ADE motion, "The six motion rules"). It mounts real components in
 // one place each, the shared `Presence` and `ViewPresence`, the working line, a sidebar row's signs
 // with the real working marks, the reply card with its first attachment, a tool line, an agent's
-// profile, and an unsure message, and changes what they show on a virtual clock, so a driver can
+// profile, an unsure message, and a wait that replaces a control, and changes what they show on a
+// virtual clock, so a driver can
 // read every frame of the change. `scripts/check-motion-rules.mjs` drives it in WebKit through
 // `__motion`.
 //
@@ -33,12 +34,15 @@ import { PinIcon } from "../../src/ui/icons";
 import { InputCard } from "../../src/ui/InputCard";
 import { Presence } from "../../src/ui/Presence";
 import { ViewPresence } from "../../src/ui/ViewPresence";
+import { Waiting } from "../../src/ui/Waiting";
 import { tick } from "./clock";
 import { read, type Reading, watch } from "./frames";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
 const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
+const REMOVE = "Remove this conversation";
+const REMOVING = "Removing";
 
 /** A scene: what its place shows in each state, how wide the place is, and what a state sets. */
 interface Scene {
@@ -208,6 +212,16 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   "working-line-first-paint": { width: 360, states: [() => null, () => line(3)] },
+  "wait-replaces": {
+    width: 480,
+    states: [false, true].map((waiting) => () => (
+      <span data-probe="slot" style={{ display: "inline-flex" }}>
+        <Presence as="span" justify="end" contentKey={waiting ? "waiting" : "idle"}>
+          {waiting ? <Waiting label={REMOVING} justify="end" /> : <span>{REMOVE}</span>}
+        </Presence>
+      </span>
+    )),
+  },
 };
 
 function profile(): ReactNode {

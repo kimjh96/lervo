@@ -145,6 +145,28 @@ export function moveSpace(
 }
 
 /**
+ * Holds an element's space at a size, until the caller cancels the hold, so a place whose new
+ * content has no size yet keeps the old size instead of closing (ADE motion, rule 5). What overflows
+ * along the axis is clipped while it holds. Nothing holds under reduced motion or without the Web
+ * Animations API.
+ */
+export function holdSpace(element: HTMLElement, axis: SpaceAxis, size: number): Animation | null {
+  if (reducedMotion() || typeof element.animate !== "function") return null;
+  const property = axis === "block" ? "height" : "width";
+  const clipped = axis === "block" ? "overflow-y" : "overflow-x";
+  element.style.setProperty(clipped, "clip");
+  const hold = element.animate([{ [property]: `${size}px` }, { [property]: `${size}px` }], {
+    duration: 1,
+    fill: "forwards",
+  });
+  latestMove.set(element, hold);
+  hold.addEventListener("cancel", () => {
+    if (latestMove.get(element) === hold) element.style.removeProperty(clipped);
+  });
+  return hold;
+}
+
+/**
  * The space of one list item that arrives while the person watches or leaves the list: it opens
  * from nothing when the item mounts as an arrival and closes to nothing when it starts leaving,
  * with the item's own fade (ADE motion, "Space"). It marks the item `data-leaving` itself, from the

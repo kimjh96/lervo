@@ -76,6 +76,15 @@ describe("the motion rules", () => {
     const closing = (t: number) => (t < 96 ? t / 96 : Math.max(0, 1 - (t - 96) / 192));
     const back = frames(400, (t) => ({ boxes: { place: box(26 - 12 * closing(t)) } }));
     expect(broken({ rules: [4], probes: ["place.w"] }, back)).toEqual([]);
+    // A space that dips and jumps back on its way to its end moves too far in one frame.
+    const dips = frames(400, (t) => ({ boxes: { place: box(t < 96 ? 170 : t < 112 ? 1 : 57) } }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, dips)).toEqual([4]);
+    // A space that changes once never closes on the way and opens again.
+    const reopens = frames(800, (t) => ({
+      boxes: { place: box(t < 300 ? 170 * (1 - ramp(t, 0)) : 57 * ramp(t, 300)) },
+    }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, reopens)).toEqual([]);
+    expect(broken({ rules: [4], probes: ["place.w"], once: true }, reopens)).toEqual([4]);
     const snaps = frames(400, (t) => ({ boxes: { place: box(t >= 96 && t < 128 ? 14 : 26) } }));
     expect(broken({ rules: [4], probes: ["place.w"] }, snaps)).toEqual([4]);
   });

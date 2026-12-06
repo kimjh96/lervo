@@ -195,4 +195,16 @@ export const SCENES = [
     probes: ["text.w", "text.h"],
     rules: [3, 5],
   },
+  {
+    // Audit 9: a wait replaces a control and shows nothing for \`motion.duration.wait\`; the place
+    // keeps the control's width until the words show, then moves to theirs, instead of closing and
+    // opening again 300 ms later.
+    name: "wait-replaces",
+    events: [[0, 1]],
+    until: 800,
+    reading: { values: ["Remove this conversation", "Removing"] },
+    probes: ["slot.w"],
+    once: true,
+    rules: [3, 4],
+  },
 ];
