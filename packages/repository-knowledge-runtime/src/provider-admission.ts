@@ -99,20 +99,22 @@ function pauseBypassed(
   );
 }
 
-/** How a call is admitted: by the host's idle limit, the foreground share, or as a placement. */
+/**
+ * How a call is admitted: by the host's idle limit, the foreground share, or, while a turn runs,
+ * as a placement or a turn rejudgment outside the share's spacing.
+ */
 function admissionMode(
   liveWorkPending: boolean,
   purpose: string | undefined,
 ): KnowledgeProviderAdmissionMode {
   if (!liveWorkPending) return "idle";
-  return purpose === "owner_rule_placement" ? "owner_rule_placement" : "foreground_share";
+  if (purpose === "owner_rule_placement" || purpose === "owner_rule_turn_rejudge") return purpose;
+  return "foreground_share";
 }
 
-/** Whether a call the foreground share would admit is refused: an idle-only one, or a spent share. */
-function shareRefuses(db: DatabaseSync, purpose: string | undefined, now: number): boolean {
-  return (
-    purpose === "idle_only" || foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null
-  );
+/** Whether a call the foreground share would admit is refused because the share is spent. */
+function shareRefuses(db: DatabaseSync, now: number): boolean {
+  return foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null;
 }
 
 /**
@@ -132,7 +134,8 @@ function withdrawWaitingRequest(db: DatabaseSync, repositoryHash: string): false
  * While a foreground turn runs, it admits only the foreground share: one call at a time, at most
  * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
  * stays host capacity (ADR-0675). A placement call for a new owner rule text skips the interval
- * and leaves the share untouched, but still runs one at a time and waits for a pause (ADR-0733).
+ * and leaves the share untouched, but still runs one at a time and waits for a pause (ADR-0733);
+ * so does a call that judges an unchecked turn again (ADR-0745).
  */
 export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;
@@ -143,10 +146,12 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * (ADR-0733). Pauses and the one-call limit still apply, and it records no share grant.
    */
   /**
-   * `idle_only`: a call admitted only while no foreground turn runs, such as judging a turn whose
-   * `Stop` could not (ADR-0738); while one runs it yields and never takes the share.
+   * `owner_rule_turn_rejudge`: a call that judges a turn its `Stop` left unchecked (ADR-0738).
+   * Turns run nearly all day, so it is admitted while one runs on the placement's terms: outside
+   * the share's spacing, one call at a time, pauses applied, and no share grant (ADR-0745).
    */
-  purpose?: "availability_probe" | "pause_reprobe" | "owner_rule_placement" | "idle_only";
+  purpose?:
+    "availability_probe" | "pause_reprobe" | "owner_rule_placement" | "owner_rule_turn_rejudge";
   liveWorkPending: () => Promise<boolean>;
   directory?: string;
   now?: () => Date;
@@ -163,7 +168,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
     db.exec("BEGIN IMMEDIATE");
     transactionOpen = true;
     const mode = admissionMode(liveWorkPending, input.purpose);
-    if (mode === "foreground_share" && shareRefuses(db, input.purpose, now)) {
+    if (mode === "foreground_share" && shareRefuses(db, now)) {
       transactionOpen = withdrawWaitingRequest(db, repositoryHash);
       throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
     }

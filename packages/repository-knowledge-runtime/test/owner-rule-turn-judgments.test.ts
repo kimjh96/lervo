@@ -53,14 +53,27 @@ function entry(turnKey: string, overrides: Partial<TurnJudgmentEntry> = {}): Tur
 }
 
 describe("the turn judgment record (ADR-0738)", () => {
-  it("reads an abandoned pending entry as unchecked and a day-old unchecked one as unjudged", async () => {
+  it("reads an abandoned pending entry as unchecked, and a day-old unchecked one or one without its words as unjudged", async () => {
     const root = await temporaryRoot();
+    const transcript = { path: resolve(root, "session.jsonl"), start: 0, end: 10 };
     await writeTurnJudgments(
       root,
       [
         entry("fresh", { status: "pending", at: minutesAgo(0.5), updatedAt: minutesAgo(0.5) }),
-        entry("ended", { status: "pending", at: minutesAgo(2), updatedAt: minutesAgo(2) }),
-        entry("old", { status: "unchecked", reason: "budget", at: minutesAgo(25 * 60) }),
+        entry("ended", {
+          status: "pending",
+          at: minutesAgo(2),
+          updatedAt: minutesAgo(2),
+          transcript,
+        }),
+        entry("old", {
+          status: "unchecked",
+          reason: "budget",
+          at: minutesAgo(25 * 60),
+          transcript,
+        }),
+        // Judged from its last message alone, which is not kept: nothing can judge it later.
+        entry("unread", { status: "unchecked", reason: "timeout", at: minutesAgo(2) }),
       ],
       { now, waitMs: 1_000 },
     );
@@ -68,6 +81,7 @@ describe("the turn judgment record (ADR-0738)", () => {
     expect(read.get("fresh")).toMatchObject({ status: "pending" });
     expect(read.get("ended")).toMatchObject({ status: "unchecked", reason: "hook_ended" });
     expect(read.get("old")).toMatchObject({ status: "unjudged" });
+    expect(read.get("unread")).toMatchObject({ status: "unjudged", reason: "timeout" });
   });
 
   it("keeps the newest 7 days and at most 4,000 judgments", async () => {
@@ -105,11 +119,16 @@ describe("the turn judgment record (ADR-0738)", () => {
   it("replaces an entry only as the writer's guard allows", async () => {
     const root = await temporaryRoot();
     await writeTurnJudgments(root, [entry("turn", { status: "judged" })], { now, waitMs: 1_000 });
-    await writeTurnJudgments(root, [entry("turn", { status: "unchecked", reason: "timeout" })], {
-      now,
-      waitMs: 1_000,
-      replaces: (latest) => latest?.status === "unchecked",
-    });
+    const transcript = { path: resolve(root, "session.jsonl"), start: 0, end: 10 };
+    await writeTurnJudgments(
+      root,
+      [entry("turn", { status: "unchecked", reason: "timeout", transcript })],
+      {
+        now,
+        waitMs: 1_000,
+        replaces: (latest) => latest?.status === "unchecked",
+      },
+    );
     expect((await readTurnJudgments(root, now))[0]).toMatchObject({ status: "judged" });
   });
 
