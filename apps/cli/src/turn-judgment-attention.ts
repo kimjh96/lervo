@@ -43,7 +43,11 @@ export function ownerRuleViolatedItems(
   >();
   for (const entry of entries) {
     if (!withinDay(entry.at, now)) continue;
-    const found = [...entry.violations, ...(entry.afterHold?.violations ?? [])];
+    // An earlier turn's after-hold violations are the holding turn's, counted on its entry.
+    const found = [
+      ...entry.violations,
+      ...(entry.heldBy === undefined ? (entry.afterHold?.violations ?? []) : []),
+    ];
     for (const ruleId of new Set(found.map((violation) => violation.ruleId))) {
       const key = `${entry.agentId ?? ""}\0${ruleId}`;
       const group = groups.get(key) ?? {

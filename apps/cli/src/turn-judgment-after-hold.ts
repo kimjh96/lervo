@@ -5,7 +5,7 @@ import type { TurnJudgmentAfterHold, TurnJudgmentEntry } from "@lervo/repository
 import { judgedTurnEntry } from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
-import { judgeTurnRange } from "./turn-judgment-run.js";
+import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
 import {
   identify,
   judgeWholeTurn,
@@ -38,17 +38,22 @@ export async function turnJudgmentAtReenteredStop(
  * recorded the turn, so a second `Stop` finds no marker. It takes the session's newest entry
  * instead, only when the judgment held that turn, its second `Stop` has not recorded yet, it reads
  * the same transcript, and no note says a later first `Stop` of the session could not record its
- * judgment. Any other entry may be an earlier turn's, so it is never taken.
+ * judgment. Any other entry may be an earlier turn's, so it is never taken. `named` are the earlier
+ * turns' entries the same hold named, still waiting for what the turn did about them.
  */
 async function firstStopEntry(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   turn: TurnIdentity,
   now: Date,
-): Promise<TurnJudgmentEntry | null> {
+): Promise<{ first: TurnJudgmentEntry; named: TurnJudgmentEntry[] } | null> {
   const entries = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
+  const withNamed = (first: TurnJudgmentEntry) => ({
+    first,
+    named: entries.filter((item) => item.heldBy === first.turnKey && item.afterHold === undefined),
+  });
   const marked = entries.find((item) => item.turnKey === turn.turnKey);
-  if (marked !== undefined) return marked;
+  if (marked !== undefined) return withNamed(marked);
   const newest = entries.filter((item) => item.sessionDigest === turn.sessionDigest).at(-1);
   if (
     newest === undefined ||
@@ -67,7 +72,22 @@ async function firstStopEntry(
     notes.some((note) => note.sessionDigest === turn.sessionDigest && note.at > newest.at)
   )
     return null;
-  return newest;
+  return withNamed(newest);
+}
+
+const violatedRules = (entry: TurnJudgmentEntry) =>
+  new Set(entry.violations.map((violation) => violation.ruleId));
+
+/** What a judgment of the stretch after the first `Stop` says about the rules `of` names. */
+function afterHoldOf(result: TurnRangeJudgment, of?: ReadonlySet<string>): TurnJudgmentAfterHold {
+  return result.judgment.status === "judged"
+    ? {
+        status: "judged",
+        violations: result.judgment.violations.filter(
+          (violation) => of === undefined || of.has(violation.ruleId),
+        ),
+      }
+    : { status: "unchecked", reason: result.judgment.reason, violations: [] };
 }
 
 async function judgeAfterHold(
@@ -76,70 +96,93 @@ async function judgeAfterHold(
 ): Promise<void> {
   const now = ports.now();
   const turn = await identify(input, ports, now);
-  const first = await firstStopEntry(input, ports, turn, now);
-  if (first === null || first.transcript === null) {
+  const found = await firstStopEntry(input, ports, turn, now);
+  if (found === null || found.first.transcript === null) {
     // With the marker, the turn is known and was never recorded: judge it whole. Without it, the
     // first `Stop` judged the turn and something else held it, or it recorded nothing; judging the
     // last message again would count the turn twice.
     if (turn.transcript !== null) await judgeWholeTurn(input, ports, false);
     return;
   }
-  const end = await ports.transcriptEnd(first.transcript.path).catch(() => null);
+  const { first, named } = found;
+  const transcript = first.transcript!;
+  const end = await ports.transcriptEnd(transcript.path).catch(() => null);
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   // A first judgment that did not finish is the turn's own, done again over the whole turn.
   const whole = first.status !== "judged";
-  const after = (afterHold: TurnJudgmentAfterHold) =>
-    record(input, ports, [{ ...first, updatedAt: ports.now().toISOString(), afterHold }]);
+  // Every entry the hold named records what the turn wrote after it (ADR-0744).
+  const after = (
+    own: TurnJudgmentAfterHold | null,
+    each: (item: TurnJudgmentEntry) => TurnJudgmentAfterHold,
+  ) => {
+    const updatedAt = ports.now().toISOString();
+    return record(input, ports, [
+      ...(own === null ? [] : [{ ...first, updatedAt, afterHold: own }]),
+      ...named.map((item) => ({ ...item, updatedAt, afterHold: each(item) })),
+    ]);
+  };
+  const unchecked = (reason: NonNullable<TurnJudgmentAfterHold["reason"]>) => {
+    const afterHold = { status: "unchecked" as const, reason, violations: [] };
+    return after(whole ? null : afterHold, () => afterHold);
+  };
   if (deadline - ports.clock() < TURN_JUDGMENT_MINIMUM_MS || end === null) {
-    if (!whole)
-      await after({
-        status: "unchecked",
-        reason: end === null ? "transcript_unreadable" : "budget",
-        violations: [],
-      });
+    await unchecked(end === null ? "transcript_unreadable" : "budget");
     return;
   }
+  const namedRules = [...new Set(named.flatMap((item) => [...violatedRules(item)]))];
   const rules = await ports.rules({
     evidenceRoot: input.evidenceRoot,
     executionRoot: input.executionRoot,
     provider: input.provider,
     providerSessionId: input.providerSessionId,
     now,
-    include: first.rules.map((rule) => rule.ruleId),
+    include: [...first.rules.map((rule) => rule.ruleId), ...namedRules],
   });
   if (rules === null) {
-    if (!whole) await after({ status: "unchecked", reason: "rules_unreadable", violations: [] });
+    await unchecked("rules_unreadable");
     return;
   }
-  const judged =
+  const own =
     first.rules.length === 0
       ? rules.selected
       : first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []);
+  // What the turn wrote about the named rules is counted on its own entry, once.
+  const judged = [
+    ...own,
+    ...namedRules.flatMap((ruleId) =>
+      own.some((rule) => rule.ruleId === ruleId) ? [] : (rules.byId.get(ruleId) ?? []),
+    ),
+  ];
   const bound = await ports.openAsk(input.provider, deadline);
-  const result = await judgeTurnRange(
-    {
-      entry: first,
-      range: {
-        path: first.transcript.path,
-        start: whole ? first.transcript.start : first.transcript.end,
-        end,
+  const judge = (start: number, against: typeof judged) =>
+    judgeTurnRange(
+      {
+        entry: first,
+        range: { path: transcript.path, start, end },
+        lastMessage: input.lastAssistantMessage,
+        openWork: [],
+        rules: against,
       },
-      lastMessage: input.lastAssistantMessage,
-      openWork: [],
-      rules: judged,
-    },
-    input.provider,
-    input.executionRoot,
-    ports,
-    bound.ask,
-  );
-  if (whole) {
-    await record(input, ports, [judgedTurnEntry(first, judged, result, bound.judge, ports.now())]);
+      input.provider,
+      input.executionRoot,
+      ports,
+      bound.ask,
+    );
+  if (!whole) {
+    const result = await judge(transcript.end, judged);
+    await after(afterHoldOf(result), (item) => afterHoldOf(result, violatedRules(item)));
     return;
   }
-  await after(
-    result.judgment.status === "judged"
-      ? { status: "judged", violations: result.judgment.violations }
-      : { status: "unchecked", reason: result.judgment.reason, violations: [] },
-  );
+  // The whole turn is judged again; what it wrote after the hold is judged apart for the named.
+  const [result, since] = await Promise.all([
+    judge(transcript.start, judged),
+    named.length === 0
+      ? null
+      : judge(
+          transcript.end,
+          judged.filter((rule) => namedRules.includes(rule.ruleId)),
+        ),
+  ]);
+  await record(input, ports, [judgedTurnEntry(first, judged, result, bound.judge, ports.now())]);
+  if (since !== null) await after(null, (item) => afterHoldOf(since, violatedRules(item)));
 }

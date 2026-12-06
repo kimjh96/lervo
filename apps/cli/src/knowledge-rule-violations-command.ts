@@ -86,7 +86,8 @@ export function ruleViolationsReport(input: {
             ? null
             : !afterHold.violations.some((after) => after.ruleId === violation.ruleId),
       });
-    for (const violation of afterHold?.violations ?? [])
+    // An earlier turn's after-hold violations are the holding turn's, listed with its entry.
+    for (const violation of entry.heldBy === undefined ? (afterHold?.violations ?? []) : [])
       violations.push({
         at: entry.at,
         agentId: entry.agentId,

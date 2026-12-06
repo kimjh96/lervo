@@ -34,6 +34,12 @@ export interface OpenTerminalTurn {
   contextEventId: string;
   openedAt: string;
   transcript?: TranscriptPosition | null;
+  /**
+   * Where the turn judgment reads from, when it is earlier than `transcript`: the start of a turn
+   * this prompt's marker replaced before any `Stop` closed it, as a prompt queued inside a turn.
+   * Settlement keeps reading from `transcript`, so no range is settled twice (ADR-0744).
+   */
+  judgeFrom?: TranscriptPosition;
   /** The transcript path when the provider had not created it yet at this prompt. */
   transcriptAbsent?: string;
   /**
@@ -69,6 +75,7 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
     (item.transcript === undefined ||
       item.transcript === null ||
       validTranscriptPosition(item.transcript)) &&
+    (item.judgeFrom === undefined || validTranscriptPosition(item.judgeFrom)) &&
     (item.transcriptAbsent === undefined ||
       (typeof item.transcriptAbsent === "string" &&
         isAbsolute(item.transcriptAbsent) &&
@@ -232,6 +239,30 @@ export async function sessionOpenTerminalTurn(
 ): Promise<OpenTerminalTurn | null> {
   const markers = await readMarkers(root, now);
   return markers?.find((item) => item.providerSessionDigest === providerSessionDigest) ?? null;
+}
+
+/**
+ * Where a new prompt's turn is judged from (ADR-0744, "A prompt inside a turn keeps the turn's
+ * range"). No `Stop` closed `previous`, so its words were never judged: the new marker keeps where
+ * the judgment of `previous` would have started, while both read the same transcript file and it
+ * starts no later than `transcript`. Otherwise the new turn starts at its own prompt.
+ */
+export function carriedJudgeFrom(
+  previous: OpenTerminalTurn | null,
+  transcript: TranscriptPosition | null | undefined,
+): TranscriptPosition | undefined {
+  const start = previous?.judgeFrom ?? previous?.transcript ?? undefined;
+  if (
+    start === undefined ||
+    transcript === null ||
+    transcript === undefined ||
+    start.path !== transcript.path ||
+    start.device !== transcript.device ||
+    start.inode !== transcript.inode ||
+    start.offset >= transcript.offset
+  )
+    return undefined;
+  return start;
 }
 
 /** Removes the session marker only while it still names the closing turn's context. */

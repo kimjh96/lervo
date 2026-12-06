@@ -66,7 +66,8 @@ export async function identify(
   ]);
   const opened = marker?.contextEventId ?? `unmarked:${now.toISOString()}`;
   const path = input.transcriptPath ?? marker?.transcript?.path;
-  const start = marker?.transcript?.offset;
+  // A prompt queued inside the turn replaced its marker; the judgment reads from the turn's start.
+  const start = (marker?.judgeFrom ?? marker?.transcript ?? undefined)?.offset;
   const end =
     path === undefined || start === undefined
       ? null
@@ -331,11 +332,19 @@ export async function judgeWholeTurn(
         })),
       )
     : null;
+  // The held turn's own entry is marked even when only earlier turns broke a rule, so its second
+  // `Stop` finds it, and each earlier entry the hold named records the turn that held for it.
   await record(
     input,
     ports,
     entries.map((item, at) =>
-      reason !== null && fresh[at]!.length > 0 ? { ...item, held: true as const } : item,
+      reason === null
+        ? item
+        : item.turnKey === entry.turnKey
+          ? { ...item, held: true as const }
+          : fresh[at]!.length > 0
+            ? { ...item, held: true as const, heldBy: entry.turnKey }
+            : item,
     ),
   );
   return reason;

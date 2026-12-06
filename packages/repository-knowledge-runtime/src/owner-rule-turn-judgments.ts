@@ -85,8 +85,14 @@ export interface TurnJudgmentEntry {
   residentAttempts?: number;
   /** Judgment calls the knowledge resident made for this turn, including those whose checks were held back. */
   residentJudgeCalls?: number;
-  /** The first `Stop` kept the turn open once for its confirmed violations. */
+  /** The first `Stop` kept the turn open once, for its own or an earlier turn's confirmed violations. */
   held?: true;
+  /**
+   * An earlier turn's entry: the turn key of the later turn whose first `Stop` held for its
+   * violations. Its `afterHold` then says whether that turn put them right; what that turn wrote is
+   * counted on that turn's entry, never on this one (ADR-0744).
+   */
+  heldBy?: string;
   afterHold?: TurnJudgmentAfterHold;
 }
 
