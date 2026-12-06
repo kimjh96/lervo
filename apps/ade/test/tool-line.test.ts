@@ -99,7 +99,7 @@ describe("tool lines", () => {
   it("reads each count in the unit of what the call read, and a reported zero in words", () => {
     const end = (name: string, counts: NonNullable<ToolItem["tool"]["detail"]>["counts"]) =>
       render(tool({ name, detail: { subject: { kind: "path", text: "a" }, counts } })).match(
-        /<span class="[^"]*result(?!Place)[^"]*">(.*?)<\/span><\/span><\/span><\/div>/u,
+        /<span class="[^"]*result(?!Place)[^"]*">(.*?)<\/span>(?:<\/span>)+<\/div>/u,
       )?.[1];
     expect(end("Read", { kind: "image", width: 2000, height: 2000 })).toBe("Image, 2000 × 2000");
     expect(end("Read", { kind: "image" })).toBe("Image");
@@ -250,7 +250,7 @@ describe("tool lines", () => {
   it("shows a line stored before details existed by its tool and status", () => {
     // It lines up with the others: the caret's place, then the tool's name as theirs reads.
     expect(render(tool({ name: "Read", calls: 3 }))).toMatch(
-      /class="_caret[^"]*"><\/span><span[^>]*><span class="_name[^"]*">Read<\/span> · 3 calls/u,
+      /class="_caret[^"]*"><\/span>(?:<span[^>]*>)+<span class="_name[^"]*">Read<\/span> · 3 calls/u,
     );
     expect(render(tool({ name: "Bash", status: "failed" }))).toMatch(
       /data-status="failed"><span class="_name[^"]*">Bash<\/span> failed/u,

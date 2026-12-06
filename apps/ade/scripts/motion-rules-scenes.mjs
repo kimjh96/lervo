@@ -145,12 +145,18 @@ export const SCENES = [
     rules: [4],
   },
   {
-    // Audit 12: a tool line's status and count change in one frame.
+    // Audit 12: a tool line's status and count change in one frame. The probe is the place of what
+    // the line says, the space rule 4 moves: the words themselves change only once the old have
+    // left (rule 3), so their own extent steps once, unseen, in the frame between the two.
     name: "tool-finishes",
     events: [[0, 1]],
     until: 400,
-    probes: ["text.w"],
-    rules: [4],
+    reading: {
+      values: ["is running", "3 calls"],
+      elements: { said: "span:has(> [data-layer] > [data-status])" },
+    },
+    probes: ["said.w"],
+    rules: [3, 4],
   },
   {
     // Audit 10: the profile paints once; a section that arrives with later data opens its space
