@@ -15,11 +15,18 @@
 //   node scripts/check-views.mjs
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
+
+/** The blur radius of opened floating glass, read from the token so the check follows its value. */
+const OPEN_BLUR = Number.parseFloat(
+  JSON.parse(readFileSync(new URL("../src/design/tokens.json", import.meta.url), "utf8")).glass
+    .overlay.blur.$value,
+);
+const isOpenBlur = (blur) => Math.abs(blur - OPEN_BLUR) < 0.5;
 
 /** The times of a crossing to read, in milliseconds from the change. */
 const TIMES = [0, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350];
@@ -207,7 +214,10 @@ const checks = {
     const opened = samples.at(-1).glass.filter((each) => each.layer === "arriving");
     assert.ok(opened.length > 0, "the new view shows no glass");
     for (const glass of opened)
-      assert.ok(glass.blur > 20 && glass.alpha > 0.3, `the opened glass shows blur ${glass.blur}`);
+      assert.ok(
+        isOpenBlur(glass.blur) && glass.alpha > 0.3,
+        `the opened glass shows blur ${glass.blur}`,
+      );
   },
 
   "the reply card both conversations show stays whole while its content changes": async (page) => {
@@ -218,7 +228,7 @@ const checks = {
       assert.ok(card !== undefined, `at ${sample.at}: the second conversation shows no reply card`);
       assert.ok(card.shared, `at ${sample.at}: the second conversation's card is not shared`);
       assert.ok(
-        card.blur > 20 && card.transform === "none",
+        isOpenBlur(card.blur) && card.transform === "none",
         `at ${sample.at}: the card shows blur ${card.blur} and ${card.transform}`,
       );
       for (const copy of sample.glass.filter((glass) => glass.layer === "leaving" && glass.shared))
