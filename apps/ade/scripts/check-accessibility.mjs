@@ -7,12 +7,13 @@
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-accessibility.mjs
-/* global document, getComputedStyle, Image, innerWidth, NodeFilter -- handed to the page */
+/* global document, getComputedStyle, innerWidth, NodeFilter -- handed to the page */
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { contrastFailures, contrastSelfCheck, measured } from "./accessibility-contrast.mjs";
 import { buildCatalog, serve, webkit } from "./harness-page.mjs";
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -42,154 +43,8 @@ async function axeViolations(page) {
   );
 }
 
-/**
- * Every text of a section and its box, and how many it skips and why: a disabled control, which
- * WCAG exempts; a text below full opacity, which only a fade or a dimmed control draws; a text in
- * the fade at a scrolling list's edge (`--scroll-edge-top` and `--scroll-edge-bottom`), which dims
- * rows on purpose; a text under another mask, such as a folded message's last line; and a hidden
- * one. A row of a scrolling list outside its fades is measured.
- */
-const textsOf = (section) =>
-  section.evaluate((root) => {
-    const origin = root.getBoundingClientRect();
-    const texts = [];
-    const skipped = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0 };
-    /** Whether a box crosses the fade a scrolling list draws at an edge that hides rows. */
-    const inFade = (list, box) => {
-      const style = getComputedStyle(list);
-      const edge = list.getBoundingClientRect();
-      const top = Number.parseFloat(style.getPropertyValue("--scroll-edge-top")) || 0;
-      const bottom = Number.parseFloat(style.getPropertyValue("--scroll-edge-bottom")) || 0;
-      return (
-        (list.hasAttribute("data-hidden-above") && box.top < edge.top + top) ||
-        (list.hasAttribute("data-hidden-below") && box.bottom > edge.bottom - bottom)
-      );
-    };
-    for (const element of root.querySelectorAll("*")) {
-      const own = [...element.childNodes].filter(
-        (node) => node.nodeType === 3 && node.textContent.trim() !== "",
-      );
-      if (own.length === 0 || element.closest("svg")) continue;
-      if (element.closest(":disabled, [aria-disabled='true']")) {
-        skipped.disabled += 1;
-        continue;
-      }
-      const range = document.createRange();
-      range.setStartBefore(own[0]);
-      range.setEndAfter(own.at(-1));
-      const box = range.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      if (box.width < 1 || box.height < 1 || style.visibility !== "visible") {
-        skipped.hidden += 1;
-        continue;
-      }
-      let opacity = 1;
-      let reason = null;
-      for (let up = element; up !== null && up !== root.parentElement; up = up.parentElement) {
-        const look = getComputedStyle(up);
-        opacity *= Number(look.opacity);
-        if (look.maskImage === "none" && look.webkitMaskImage === "none") continue;
-        const scrolls =
-          up.hasAttribute("data-hidden-above") || up.hasAttribute("data-hidden-below");
-        const edges = look.getPropertyValue("--scroll-edge-top") !== "";
-        if (scrolls || edges) {
-          if (inFade(up, box)) reason ??= "faded";
-        } else reason ??= "masked";
-      }
-      if (opacity < 0.99) reason ??= "faint";
-      if (reason !== null) {
-        skipped[reason] += 1;
-        continue;
-      }
-      const size = Number.parseFloat(style.fontSize);
-      texts.push({
-        words: own
-          .map((node) => node.textContent.trim())
-          .join(" ")
-          .slice(0, 40),
-        large: size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700),
-        x: Math.floor(box.left - origin.left),
-        y: Math.floor(box.top - origin.top),
-        width: Math.ceil(box.width),
-        height: Math.ceil(box.height),
-      });
-    }
-    return { texts, skipped };
-  });
-
-/**
- * The contrast of each text as WebKit drew it: the background is the most common color in the
- * text's own box, and the text the drawn color farthest from it, so anti-aliased edges never lower
- * the ratio.
- */
-const renderedRatios = (page, png, texts) =>
-  page.evaluate(
-    async ([source, boxes]) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${source}`;
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      context.drawImage(image, 0, 0);
-      const channel = (value) => {
-        const c = value / 255;
-        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      };
-      const luminance = (r, g, b) =>
-        0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-      return boxes.map((box) => {
-        // The text's own box: a wider one could take in an edge or an icon darker than the words.
-        const x = Math.max(0, box.x);
-        const y = Math.max(0, box.y);
-        const width = Math.min(canvas.width - x, box.width);
-        const height = Math.min(canvas.height - y, box.height);
-        if (width < 1 || height < 1) return { ...box, ratio: null };
-        const { data } = context.getImageData(x, y, width, height);
-        const counts = new Map();
-        for (let index = 0; index < data.length; index += 4) {
-          const key = (data[index] << 16) | (data[index + 1] << 8) | data[index + 2];
-          counts.set(key, (counts.get(key) ?? 0) + 1);
-        }
-        const background = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
-        const back = luminance(background >> 16, (background >> 8) & 255, background & 255);
-        let ratio = 1;
-        for (const key of counts.keys()) {
-          const ink = luminance(key >> 16, (key >> 8) & 255, key & 255);
-          ratio = Math.max(ratio, (Math.max(ink, back) + 0.05) / (Math.min(ink, back) + 0.05));
-        }
-        return { ...box, ratio };
-      });
-    },
-    [png.toString("base64"), texts],
-  );
-
-/** How much each check covered, so a check that saw nothing never passes in silence. */
-const covered = { texts: 0, stops: 0 };
-/** How many texts the contrast check skipped in both modes, by why. */
-const skippedTexts = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0 };
-
-/** Every text under 4.5:1, or 3:1 for large text, as rendered in each section. */
-async function contrastFailures(page) {
-  const failures = [];
-  for (const section of await page.locator("section").all()) {
-    const { texts, skipped } = await textsOf(section);
-    covered.texts += texts.length;
-    for (const [reason, count] of Object.entries(skipped)) skippedTexts[reason] += count;
-    if (texts.length === 0) continue;
-    const name = await section.getAttribute("id");
-    const png = await section.screenshot({ animations: "disabled" });
-    for (const text of await renderedRatios(page, png, texts)) {
-      const minimum = text.large ? 3 : 4.5;
-      if (text.ratio !== null && text.ratio < minimum)
-        failures.push(
-          `contrast ${name}: "${text.words}" ${text.ratio.toFixed(2)}:1 < ${minimum}:1`,
-        );
-    }
-  }
-  return failures;
-}
+/** How many keyboard stops the walk reached, so a check that saw nothing never passes silently. */
+const covered = { stops: 0 };
 
 /**
  * The focused element, marked so the walk knows when it comes back to a stop, and whether focus
@@ -356,6 +211,7 @@ try {
     for (const mode of ["light", "dark"]) {
       const page = await open(browser, site, mode, { width: 1200, height: 900 });
       for (const line of await axeViolations(page)) failures.push(`${mode} ${line}`);
+      if (mode === "light") await contrastSelfCheck(page);
       for (const line of await contrastFailures(page)) failures.push(`${mode} ${line}`);
       if (mode === "light") failures.push(...(await keyboardFailures(page)));
       await page.close();
@@ -370,15 +226,15 @@ try {
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
-if (covered.texts === 0) failures.push("contrast: no text was measured");
+if (measured.texts === 0) failures.push("contrast: no text was measured");
 if (covered.stops === 0) failures.push("keyboard: Tab reached no control");
 for (const line of failures) process.stdout.write(`FAILED  ${line}\n`);
+const skippedTexts = Object.entries(measured.skipped)
+  .map(([reason, count]) => `${count} ${reason}`)
+  .join(", ");
 process.stdout.write(
-  `measured ${covered.texts} texts in both modes and ${covered.stops} keyboard stops; skipped ${Object.entries(
-    skippedTexts,
-  )
-    .map(([reason, count]) => `${count} ${reason}`)
-    .join(", ")}\n`,
+  `measured ${measured.texts} texts in both modes and ${covered.stops} keyboard stops; ` +
+    `skipped ${skippedTexts}\n`,
 );
 process.stdout.write(`accessibility pass: ${failures.length} finding(s)\n`);
 process.exitCode = failures.length === 0 ? 0 : 1;

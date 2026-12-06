@@ -265,6 +265,23 @@ export async function countUncheckedWrites(input: {
   ).catch(() => undefined);
 }
 
+/**
+ * The rules the session's running turn's writes selected so far (ADR-0738): every rule a checked
+ * write line names, whatever the session held of it. None when the turn wrote nothing checked.
+ */
+export async function runningTurnRuleIds(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): Promise<string[]> {
+  const directory = await turnDirectory(root, false);
+  if (directory === null) return [];
+  const lines = await endedTurnLines(
+    resolve(directory, runningName(knowledgeSessionKey(provider, providerSessionId))),
+  );
+  return [...new Set(lines.flatMap((line) => ("rules" in line ? Object.keys(line.rules) : [])))];
+}
+
 /** The ended turn files waiting for the observer, oldest first. */
 export async function listEndedTurns(root: string): Promise<string[]> {
   const directory = await turnDirectory(root, false);

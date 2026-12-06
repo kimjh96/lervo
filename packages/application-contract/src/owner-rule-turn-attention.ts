@@ -1,0 +1,43 @@
+// ADR-0738: what the attention report shows about turn judgments: confirmed violations per agent
+// and rule, and turns whose judgment did not finish. Both are observations an agent acts on; no
+// item waits on the owner, and no judgment is ever passed as kept.
+import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
+
+/**
+ * One agent broke one owner rule in the last day, as a turn judgment and its independent check
+ * confirmed. It clears once the last day holds no confirmed violation of that rule by that agent.
+ */
+export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "owner_rule_violated";
+  state: "observed";
+  /** The agent, or null for turns of a session that no Lervo agent ran. */
+  agentId: string | null;
+  ruleId: string;
+  /** Confirmed violations in the last day. */
+  count: number;
+  firstAt: string;
+  newestAt: string;
+  /** The newest violation's quote, at most 300 characters. */
+  newestQuote: string;
+  /** Turns whose first `Stop` kept them open for it, and of those, turns put right after. */
+  sentBack: number;
+  putRight: number;
+}
+
+/**
+ * Turns whose judgment has not finished: still `unchecked`, to be judged by the session's next
+ * `Stop` or in quiet hours; `unjudged` after a day, never to be judged; or not recorded at all,
+ * because the record's lock was not free in time.
+ */
+export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "rule_compliance_unchecked";
+  state: "observed";
+  unchecked: number;
+  /** Turns of the last day left `unjudged`. */
+  unjudged: number;
+  /** Turns of the last day whose judgment could not even be recorded. */
+  unrecorded: number;
+  /** Each reason with its count of unchecked turns. */
+  reasons: Record<string, number>;
+  oldestAt: string;
+}

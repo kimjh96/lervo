@@ -2,13 +2,17 @@
 // agent states only in words leaves nothing to bring it back, so every turn of a conversation's
 // agent names the records that will, or `none`: with `--next` on a move, or with `lervo work next`.
 // No word of the message is read. The first `Stop` sends the turn back once; the second lets it
-// end, as the hand-over check does, and the missing name stays countable in the ledger.
+// end, as the hand-over check does, and the missing name stays countable in the ledger. A step
+// named by a record another agent holds, when nothing the turn changed reached that agent, gave
+// it nothing new, and is held the same way (pli_42fc216b).
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   sha256,
   namedNextSince,
+  unreachedNextSteps,
   type TerminalIntegrationProvider,
+  type UnreachedStep,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
@@ -55,6 +59,18 @@ export const NEXT_STEPS_MESSAGE = [
   "If your message states no next step, run `lervo work next none`. Then end with the same message.",
 ].join("\n");
 
+/**
+ * The reason a turn is held when a step it named is a record another agent holds, which no change
+ * of the turn reached: the agent got nothing new from the turn (pli_42fc216b).
+ */
+export function unreachedNextStepsMessage(steps: readonly UnreachedStep[]): string {
+  const listed = steps.map(({ itemId, agentId }) => `${itemId} (with ${agentId})`).join(", ");
+  return [
+    `Lervo kept this turn open once: you named ${listed} as next steps, but nothing this turn changed reached the agent holding them, so that agent got nothing new from this turn.`,
+    "If your last message asks that agent for something new, give it on a record: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, or `lervo work return <item-id>` for an answer; then name that record with `lervo work next`. If you only wait for that work as it stands, end again with the same message.",
+  ].join("\n");
+}
+
 /** A check that could not finish: said, never passed as checked (rule_71ba2fb3). */
 export function uncheckedNextStepsMessage(code: string): string {
   return `Lervo could not check whether this turn named its next steps (${code}). If your last message states one, name its record with \`lervo work next <item-id>...\`; otherwise end again.`;
@@ -78,7 +94,9 @@ async function check(
     agentId: found.agent.agentId,
     workspaceId: found.agent.conversationId,
   };
-  return namedNextSince(ledger, digest, input.since, agent) ? null : NEXT_STEPS_MESSAGE;
+  if (!namedNextSince(ledger, digest, input.since, agent)) return NEXT_STEPS_MESSAGE;
+  const unreached = unreachedNextSteps(ledger, digest, input.since, agent);
+  return unreached.length === 0 ? null : unreachedNextStepsMessage(unreached);
 }
 
 /**

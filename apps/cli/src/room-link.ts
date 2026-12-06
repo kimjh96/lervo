@@ -8,7 +8,7 @@ import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { lervoTurn } from "./room-lervo-turn.js";
-import { withoutOrigin } from "./room-transcript-content.js";
+import { peerReads, type PeerReads } from "./room-transcript-content.js";
 import { TurnCheckRetries, type TurnCheckRetryPorts } from "./turn-check-retry.js";
 
 /** The most deliveries one `decoder.decoded` answer carries (core-link contract). */
@@ -29,15 +29,29 @@ export type LastWorked = (
   sessions: readonly string[],
 ) => Promise<string | null>;
 
-/** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
+/**
+ * Who sent a delivered turn, from Lervo's own records only, never from a name a session gives
+ * itself (pli_79b5ffe8); null when they do not say.
+ */
+export interface DeliverySenders {
+  /** Of a turn this process made, by its delivery. */
+  live(deliveryId: string): string | null;
+  /** Of turns read back from a transcript, by their texts; null for no text. */
+  readBack(texts: readonly (string | null)[]): Promise<readonly (string | null)[]>;
+}
+
+/**
+ * What a decoder's session host reads: deliveries (ADR-0657), and a peer message's origin
+ * (ADR-0670) and sending agent (pli_79b5ffe8).
+ */
 export const roomReads = (request: Readonly<Record<string, unknown>>) =>
-  [request.deliveries === true, request.peerOrigin === true] as const;
+  [request.deliveries === true, peerReads(request)] as const;
 
 export class RoomLink {
   private readonly contexts = new Map<string, RoomContext>();
   private readonly delivering = new Set<string>();
-  /** Decoders whose session host reads a peer message's `origin` (ADR-0670). */
-  private readonly peerOrigin = new Set<string>();
+  /** What each decoder's session host reads of a peer message (ADR-0670, pli_79b5ffe8). */
+  private readonly peerReads = new Map<string, PeerReads>();
   /** The decoder that serves each session now. */
   private readonly sessions = new Map<string, string>();
   private readonly activity = new SessionActivity(Date.now);
@@ -51,6 +65,7 @@ export class RoomLink {
     checks?: Omit<TurnCheckRetryPorts, "deliver">,
     private readonly lastWorked: LastWorked = async () => null,
     private readonly claims: ClaimLines = new ClaimLines(),
+    private readonly senders: DeliverySenders["live"] = () => null,
   ) {
     this.checks =
       checks === undefined
@@ -77,10 +92,9 @@ export class RoomLink {
     decoderId: string,
     sessionId: string | undefined,
     deliveries: boolean,
-    peerOrigin = false,
+    reads: PeerReads = {},
   ): Promise<void> | null {
-    if (peerOrigin) this.peerOrigin.add(decoderId);
-    else this.peerOrigin.delete(decoderId);
+    this.peerReads.set(decoderId, reads);
     if (sessionId === undefined || !deliveries) return null;
     this.delivering.add(decoderId);
     this.sessions.set(sessionId, decoderId);
@@ -90,7 +104,7 @@ export class RoomLink {
   /** A decoder closed. A session's earlier decoder closing late leaves the session as it is. */
   closed(decoderId: string, sessionId: string | undefined): void {
     this.delivering.delete(decoderId);
-    this.peerOrigin.delete(decoderId);
+    this.peerReads.delete(decoderId);
     if (sessionId === undefined || this.sessions.get(sessionId) !== decoderId) return;
     this.sessions.delete(sessionId);
     this.contexts.delete(sessionId);
@@ -149,8 +163,14 @@ export class RoomLink {
     void this.refresh(sessionId);
     this.checks?.started(sessionId);
     this.activity.began(sessionId);
-    const shown = deliveryId === undefined ? events : events.flatMap(delivered);
-    return this.peerOrigin.has(decoderId) ? shown : shown.map(withoutOrigin);
+    if (deliveryId === undefined) return events;
+    const reads = this.peerReads.get(decoderId) ?? {};
+    const fromAgentId = reads.sender === true ? this.senders(deliveryId) : null;
+    return events.flatMap((event) =>
+      event.kind === "item" && event.content.kind === "user_message"
+        ? deliveredTurnEvents(event, event.content.text, { ...reads, fromAgentId })
+        : [event],
+    );
   }
 
   /** A decoder's output with the lines of its claims, and Lervo's own turns that fit the answer. */
@@ -176,8 +196,3 @@ export class RoomLink {
 
 const turnEnded = (event: HostedDecodedEvent): boolean =>
   event.kind === "status" && event.event === "turn_finished";
-
-const delivered = (event: HostedDecodedEvent): HostedDecodedEvent[] =>
-  event.kind === "item" && event.content.kind === "user_message"
-    ? deliveredTurnEvents(event, event.content.text)
-    : [event];

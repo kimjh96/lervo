@@ -108,7 +108,7 @@ Each agent watches its own pull request's checks in the background and ends its 
 
 ## Rollout
 
-1. This ADR, reviewed by Bora and accepted by the product owner on 2026-12-04, with the hook and the check (Sena). After the release that carries hook v2, Sena sets `lervo.repositoryHooks` on the owner's Mac and removes the interim AGENTS.md clause.
+1. This ADR, reviewed by Bora and accepted by the product owner on 2026-12-04, with the hook and the check (Sena). After the release that carries hook v2, Sena sets `lervo.repositoryHooks` on the owner's Mac and removes the interim AGENTS.md clause. Done on 2026-12-06 (pli_18e81c75).
 2. The provider hook denies `git push --no-verify` from an agent's session and records `git_push_verify_skipped` (Noel, #1048).
 3. One integration main: Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno, who wrote the local-base migration).
 4. Branch protection on `main` with `enforce_admins`, the up-to-date measurement, candidate refresh only on changed inputs, and quality reuse on the release pull request (Sena).

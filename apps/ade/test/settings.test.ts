@@ -23,6 +23,8 @@ describe("the OS settings check", () => {
       .wrong-blur { backdrop-filter: blur(12px); }
       .wrong-fill { background: var(--color-surface-input); backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate)); }
       .mixed { background: color-mix(in srgb, var(--color-surface-floating) 80%, transparent); backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate)); }
+      .backdrop { backdrop-filter: blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-saturate)); }
+      .flat { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-saturate)); }
       .veil { background: color-mix(in srgb, var(--glass-tint-color) 35%, transparent); }
       .token-veil { background: color-mix(in srgb, var(--glass-tint-color) calc(var(--glass-veil-dialog) * 100%), transparent); }
       @keyframes blur-in { from { backdrop-filter: blur(0) saturate(1); } }
@@ -33,6 +35,7 @@ describe("the OS settings check", () => {
       "x.css: .wrong-blur blurs with something other than glass",
       "x.css: .wrong-fill fills glass with var(--color-surface-input)",
       "x.css: .mixed fills glass with color-mix(in srgb, var(--color-surface-floating) 80%, transparent)",
+      "x.css: .flat puts the backdrop's blur under a surface; a surface takes the overlay glass",
       "x.css: mixes the glass tint by a strength that is not a glass token",
     ]);
   });

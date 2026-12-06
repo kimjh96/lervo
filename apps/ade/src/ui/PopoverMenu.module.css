@@ -1,5 +1,5 @@
-/* A menu the interface draws, as glass: the floating tint over the blurred window, with the window
-   edge's light and a menu's close shadow (`shadow.menu`), hung directly below the control that
+/* A menu the interface draws, as glass: the floating tint over the blurred window, with no drawn
+   edge and a menu's close shadow (`shadow.menu`), hung directly below the control that
    opened it and as wide as it. It opens as ADE motion's overlays do. WebKit draws no backdrop blur on an element whose
    opacity animates, so the menu keeps its glass from the first frame, rises from 0.98, and its
    items fade. */
@@ -13,7 +13,6 @@
   /* Its sides only: above and below, the rows hold the room inside their scrolling region, so they
      scroll to the menu's edge (ADE craft rules, 29). */
   padding-inline: var(--space-4);
-  border: 1px solid var(--color-border-window);
   border-radius: var(--radius-md);
   background: var(--color-surface-floating);
   box-shadow: var(--shadow-menu);

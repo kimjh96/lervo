@@ -111,6 +111,7 @@ fn content(content: DecodedContent) -> Content {
             from: item.from.to_string(),
             text: item.text.to_string(),
             origin: item.origin.map(origin),
+            from_agent_id: item.from_agent_id.map(|agent| agent.to_string()),
         },
         DecodedContent::ToolActivityContent(item) => Content::ToolActivity {
             name: item.name.to_string(),

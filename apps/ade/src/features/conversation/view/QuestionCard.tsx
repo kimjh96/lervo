@@ -2,6 +2,7 @@ import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { failureCode } from "../../../ports";
+import { FloatingCard } from "../../../ui/FloatingCard";
 import { CheckIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Presence } from "../../../ui/Presence";
@@ -210,7 +211,7 @@ function CardBody(props: CardProps) {
       </div>
       {/* One agent's next question crossfades in place. */}
       {/* motion: Changing in place */}
-      <Presence contentKey={String(draft.step)} enterOnMount={false}>
+      <Presence dwell={false} contentKey={String(draft.step)} enterOnMount={false}>
         <Step
           question={question}
           draft={draft}
@@ -229,7 +230,7 @@ function CardBody(props: CardProps) {
         </span>
         {/* "Back" stands beside the action and only once there is a question to go back to, so
             nothing else moves when it comes (Mira, pli_8d4a1b6b; craft rules, 13). */}
-        <Presence as="span" justify="end">
+        <Presence dwell={false} as="span" justify="end">
           {draft.step === 0 ? null : (
             <button
               type="button"
@@ -261,7 +262,12 @@ function CardBody(props: CardProps) {
           onClick={forward}
         >
           {/* motion: Changing in place */}
-          <Presence as="span" contentKey={last ? "send" : "next"} enterOnMount={false}>
+          <Presence
+            dwell={false}
+            as="span"
+            contentKey={last ? "send" : "next"}
+            enterOnMount={false}
+          >
             {!last ? (
               <FormattedMessage id="conversation.question.next" />
             ) : questions.length === 1 ? (
@@ -272,7 +278,7 @@ function CardBody(props: CardProps) {
           </Presence>
         </button>
       </div>
-      <Presence>
+      <Presence dwell={false}>
         {shownFailure === null ? null : (
           <InlineAlert size="meta" className={styles.failure}>
             {/* motion: Inline errors */}
@@ -303,11 +309,9 @@ function Card(props: CardProps) {
   const section = useRef<HTMLElement>(null);
   useAskedFocus(section);
   return (
-    <section
+    <FloatingCard
       ref={section}
       className={styles.card}
-      // Glass, which a view never fades as a whole (ADE motion, "Changing views").
-      data-glass=""
       aria-label={
         asker === undefined
           ? intl.formatMessage({ id: "conversation.question.cardAgent" })
@@ -318,7 +322,7 @@ function Card(props: CardProps) {
       <Presence contentKey={props.question.itemId} enterOnMount={false}>
         <CardBody {...props} />
       </Presence>
-    </section>
+    </FloatingCard>
   );
 }
 

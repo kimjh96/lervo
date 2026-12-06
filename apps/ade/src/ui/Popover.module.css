@@ -1,0 +1,21 @@
+/* Where a popover hangs: fixed over the window, holding no space of its own, as wide as what it
+   holds wherever it hangs, so the window's edge never wraps its words; the placement keeps it
+   inside the window instead (`usePopoverPlace`). */
+.place {
+  position: fixed;
+  z-index: var(--stack-overlay);
+  width: max-content;
+  --overlay-origin: left top;
+}
+
+/* Glass, as a menu is: the floating tint over the overlay blur and a menu's close shadow, with no
+   drawn edge, from the first frame (ADE craft rules, 1). Its words fade in on their own, so the
+   glass keeps its blur (`Presence`, `rise`). */
+.surface {
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-floating);
+  box-shadow: var(--shadow-menu);
+  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+  outline: none;
+}

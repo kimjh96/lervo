@@ -156,6 +156,39 @@ export {
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
 export {
+  readTurnTranscript,
+  TURN_ACTION_CHARACTERS,
+  TURN_ACTIONS_CHARACTERS,
+  TURN_TRANSCRIPT_BYTES,
+  turnJudgmentEvidence,
+  turnJudgmentTriggers,
+  type TurnTranscript,
+} from "./owner-rule-turn-evidence.js";
+export {
+  judgedTurnEntry,
+  judgeOwnerRuleTurn,
+  type TurnRangeJudgment,
+  type OwnerRuleTurnAsk,
+  type OwnerRuleTurnCallAnswer,
+  type OwnerRuleTurnJudgment,
+} from "./owner-rule-turn-judge.js";
+export {
+  MAXIMUM_TURN_JUDGMENTS,
+  noteUnrecordedTurnJudgment,
+  readTurnJudgments,
+  readUnrecordedTurnJudgments,
+  settledTurnJudgment,
+  TURN_JUDGMENT_PENDING_MS,
+  TURN_JUDGMENT_RETENTION_MS,
+  TURN_JUDGMENT_UNJUDGED_MS,
+  writeTurnJudgments,
+  type TurnJudgmentAfterHold,
+  type TurnJudgmentEntry,
+  type TurnJudgmentStatus,
+  type TurnJudgmentUncheckedReason,
+  type TurnJudgmentViolation,
+} from "./owner-rule-turn-judgments.js";
+export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";

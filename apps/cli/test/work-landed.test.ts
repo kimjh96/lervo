@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { landedBy } from "../src/work-landed.js";
+import { landedBy, onDefaultBranch } from "../src/work-landed.js";
 
 const execute = promisify(execFile);
 let base = "";
@@ -185,5 +185,14 @@ describe("a merge that lands a rebased copy of an approved commit (pli_2bf49ea0)
     const { approved, copy, merge } = await rebasedLanding(alter);
     const read = await landedBy(root, [merge], [approved]);
     expect(read.landed.get(merge)).toEqual([copy]);
+  });
+});
+
+describe("onDefaultBranch (ADR-0737)", () => {
+  it("names the commits main holds, and no other or unreadable one", async () => {
+    const work = await commitIn(own, "a\nb\nc\nd\n");
+    expect(await onDefaultBranch(root, [work, "f".repeat(40), "nope"])).toEqual(new Set());
+    const merge = await land();
+    expect(await onDefaultBranch(root, [work, merge])).toEqual(new Set([work, merge]));
   });
 });

@@ -32,15 +32,30 @@ export function noticeValue(value: string): string {
 }
 
 /**
- * What `work_mentions` carries (rule_5a63f674): `mention0` to `mention15`, each the agent ID and the
- * item ID of one backed name, in the order the message first named them. IDs only, never the words.
- * None at all says that every other agent the message named is unbacked.
+ * What `work_mentions` carries (rule_5a63f674): `turn` set to `true`, which says the names were judged
+ * in every message of the turn and not only in its last words (pli_6e2c6336), and `mention0` to
+ * `mention14`, each the agent ID and the item ID of one backed name, in the order the turn first
+ * named them. `turn` takes one of the line's 16 values, so 15 names fit. IDs only, never the words.
+ * No `mention` at all says that every other agent the turn named is unbacked.
  */
 export function mentionsShown(backed: readonly BackedName[]): NoticeShown {
+  return {
+    turn: "true",
+    ...Object.fromEntries(
+      backed
+        .slice(0, VALUES_OF_A_LINE - 1)
+        .map(({ agentId, itemId }, at) => [`mention${at}`, `${agentId} ${itemId}`]),
+    ),
+  };
+}
+
+/**
+ * What `work_next` carries (ADR-0731): `next0` to `next15`, each the item ID of one record the turn
+ * named as a next step, in the order named. None at all says the turn named `none`.
+ */
+export function nextShown(next: readonly string[]): NoticeShown {
   return Object.fromEntries(
-    backed
-      .slice(0, VALUES_OF_A_LINE)
-      .map(({ agentId, itemId }, at) => [`mention${at}`, `${agentId} ${itemId}`]),
+    next.slice(0, VALUES_OF_A_LINE).map((itemId, at) => [`next${at}`, itemId]),
   );
 }
 

@@ -1860,6 +1860,9 @@
               ]
             }
           }
+        },
+        "fromAgentId": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     }

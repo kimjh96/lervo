@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useDeparting } from "./departing";
 import { useFocusReturn } from "./focus-return";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 import styles from "./ImageViewer.module.css";
+import { markLeaving } from "./leaving";
 import { Presence } from "./Presence";
 
 /** Longer than the closing motion: a window that runs no animation closes after it. */
@@ -134,7 +135,7 @@ export function ImageViewer(props: {
             <ChevronRightIcon size="lg" />
           </button>
           <p className={styles.count}>
-            <Presence as="span" contentKey={props.labels.count}>
+            <Presence dwell={false} as="span" contentKey={props.labels.count}>
               {props.labels.count}
             </Presence>
           </p>
@@ -153,11 +154,17 @@ const srcOf = (image: ViewedImage): string => image.src;
  */
 function ShownImage(props: { image: ViewedImage; leaving: boolean; after: boolean }) {
   const [after] = useState(props.after);
+  const image = useRef<HTMLImageElement>(null);
+  // The leaving mark starts from the opacity on screen, so an image cut off as it arrived never
+  // flashes whole (ADE motion, rule 3).
+  useLayoutEffect(() => {
+    if (props.leaving && image.current !== null) markLeaving(image.current);
+  }, [props.leaving]);
   return (
     <img
+      ref={image}
       className={styles.image}
       data-after={after ? "" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       src={props.image.src}
       alt={props.leaving ? "" : props.image.alt}

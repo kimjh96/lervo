@@ -1,7 +1,14 @@
 /** ADR-0700: every work record payload field. A title and a `doneWhen` are short paraphrases. */
 export const workRecordPayloadAllowlists = {
   "plan.work.changed": ["record", "cause", "by", "occurredAt", "message"],
-  "plan.work.called": ["itemId", "revision", "providerSessionDigest", "occurredAt"],
+  "plan.work.called": [
+    "itemId",
+    "revision",
+    "providerSessionDigest",
+    "fromAgentId",
+    "textDigest",
+    "occurredAt",
+  ],
   "plan.work.undelivered": ["itemId", "revision", "code", "stage", "cause", "occurredAt"],
   "plan.work.held": ["agentId", "workspaceId", "reason", "until", "occurredAt", "unordered"],
   "plan.work.adopted": ["read", "written", "sources", "occurredAt"],
@@ -42,6 +49,7 @@ export const workRecordPayloadAllowlists = {
     "signal",
     "occurredAt",
   ],
+  "plan.work.shown": ["itemId", "revision", "agentId", "workspaceId", "wait", "occurredAt"],
 } as const;
 export const workRecordPayloadSchemas = {
   "plan.work.changed": "planWorkChangedEventPayload",
@@ -53,4 +61,5 @@ export const workRecordPayloadSchemas = {
   "plan.work.backed": "planWorkBackedEventPayload",
   "plan.work.next": "planWorkNextEventPayload",
   "plan.work.waiting": "planWorkWaitingEventPayload",
+  "plan.work.shown": "planWorkShownEventPayload",
 } as const;

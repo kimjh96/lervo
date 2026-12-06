@@ -4,6 +4,7 @@
 import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowledge-worker.js";
 import { watchAbandonedTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
+import { openTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import type { TerminalContextAnswer, TerminalContextRequest } from "./terminal-context-request.js";
 import { applyTerminalContextSessionEnvironment } from "./terminal-context-session.js";
@@ -137,7 +138,7 @@ export async function runServedTerminalHook(
         early(message);
       },
     },
-    { createTerminalStageObservation: observation.create },
+    { createTerminalStageObservation: observation.create, openTurnJudgmentAsk },
     startedAt,
   ).finally(() => {
     phase = "finished";

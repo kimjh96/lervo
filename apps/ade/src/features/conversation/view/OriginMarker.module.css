@@ -1,0 +1,90 @@
+/* The origin marker: one 12 px arrow in the tertiary text inside a quiet round target, which fills
+   under the pointer and while its popover is open (ADE design patterns, "Messages from
+   elsewhere"). Its margins give back what its target is taller than the line, so the speaker line
+   keeps its height and the message under it never moves (Orin, pli_cfee4103); its hit area reaches
+   the smallest target the same way. */
+.marker {
+  position: relative;
+  margin-block: calc(
+    (var(--type-meta-size) * var(--type-meta-line-height) - var(--size-target-marker)) / 2
+  );
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-target-marker);
+  height: var(--size-target-marker);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-text-tertiary);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.marker::after {
+  position: absolute;
+  inset: calc((100% - var(--size-target-min)) / 2);
+  content: "";
+}
+
+.marker:hover,
+.marker[aria-expanded="true"] {
+  background: var(--color-surface-hover-filled);
+}
+
+.marker:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.marker svg {
+  display: block;
+}
+
+/* The popover (`ui/Popover`), its words readable over the blurred messages behind it. */
+.popover {
+  max-width: var(--layout-popover-width);
+  padding: var(--space-10) var(--space-14);
+}
+
+/* What, where, and when, as labels over their values in two columns. */
+.rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-6) var(--space-12);
+  margin: 0;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.rows dt {
+  color: var(--color-text-tertiary);
+}
+
+/* A title breaks between words, never inside one ("깨우기" stays whole); a name with no spaces
+   still breaks where it must (Mira, pli_718fd507). */
+.rows dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-primary);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* The conversation's title opens it. */
+.link {
+  padding: 0;
+  border: 0;
+  color: var(--color-text-link);
+  font: inherit;
+  text-align: start;
+  background: none;
+  cursor: pointer;
+}
+
+.link:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

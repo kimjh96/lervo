@@ -20,8 +20,10 @@ import type { JoinFailure } from "./room-join-failures.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { deliveredTextDigest } from "./room-envelope.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
+import { closeLanded } from "./work-room-landing.js";
 import {
   handedWaitDirectory,
   outputPath,
@@ -64,6 +66,11 @@ export interface WorkRoomPorts {
     approved?: readonly (string | null)[],
   ): Promise<LandedReading>;
   /**
+   * Which commits the default branch holds (ADR-0737); absent where nothing reads Git, so no result
+   * has the landing wait and none closes by landing.
+   */
+  onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
    * The last message of the session's agent, from its transcript: of the turn that ran at `since`,
    * or of its last turn when `since` is null.
    */
@@ -74,10 +81,16 @@ export interface WorkRoomPorts {
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
   /**
-   * A held turn end judged before a call went out could not be saved: its session shows that the
-   * end was not recorded, as an end the link could not save does (pli_76a1a262).
+   * The records a saved turn's end named as its next steps, empty for `none` (ADR-0731). Not told
+   * of a turn that named none, so the surface shows nothing for it.
    */
-  unrecorded(sessionId: string): void;
+  nextNamed?(sessionId: string, next: readonly string[]): void;
+  /**
+   * A held turn end judged before a call went out could not be saved: its session shows that the
+   * end was not recorded, as an end the link could not save does (pli_76a1a262), and the error is
+   * logged (pli_6e2c6336).
+   */
+  unrecorded(sessionId: string, error: unknown): void;
   newItemId(): string;
   /** The digest that names a session in the records, by its own provider; null when unknown. */
   sessionDigest(sessionId: string): Promise<string | null>;
@@ -88,6 +101,18 @@ export interface WorkRoomPorts {
   joinFailure(workspaceId: string, agentId: string, code: string): JoinFailure | null;
   now(): string;
 }
+
+/**
+ * The agent whose words a delivered turn carries, as this core named it when it made the turn, and
+ * the digest of the turn's text (pli_79b5ffe8). Never read from the text: a session names itself.
+ */
+export interface DeliverySender {
+  readonly fromAgentId: string;
+  readonly textDigest: string;
+}
+
+/** Turns whose sender this process keeps; the oldest drop past it. */
+const SENDERS_KEPT = 256;
 
 const DELIVERY = /^wrk_([a-f0-9]{24})_([1-9][0-9]{0,8})$/u;
 
@@ -115,6 +140,24 @@ export async function landedOf(
   const ledger = await ports.ledger(root);
   const commits = resultCommits(itemIds.flatMap((itemId) => ledger.records.get(itemId) ?? []));
   return (await ports.landed(root, commits, approvedCommitsOf(ledger, itemIds))).landed;
+}
+
+/**
+ * For each delivered turn read back from a transcript, the agent whose words it carried, as the
+ * record of its call names it; null where no record does, or for no text (pli_79b5ffe8).
+ */
+export async function recordedSenders(
+  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
+  texts: readonly (string | null)[],
+): Promise<(string | null)[]> {
+  const found: (string | null)[] = texts.map(() => null);
+  const digests = texts.map((text) => (text === null ? null : deliveredTextDigest(text)));
+  if (digests.every((digest) => digest === null)) return found;
+  for await (const [, ledger] of readable(ports))
+    digests.forEach((digest, at) => {
+      if (digest !== null) found[at] ??= ledger.deliveredFrom.get(digest) ?? null;
+    });
+  return found;
 }
 
 /** Each repository's records. One that cannot be read is reported and stops no other. */
@@ -182,6 +225,9 @@ function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string
 }
 
 export class WorkDeliveries {
+  /** By delivery: the sender of each turn this process made, the latest {@link SENDERS_KEPT}. */
+  private readonly senders = new Map<string, DeliverySender>();
+
   constructor(
     private readonly ports: WorkRoomPorts,
     /** The last words of the turns that made changes, as this process heard them end. */
@@ -197,12 +243,13 @@ export class WorkDeliveries {
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
     for await (const [root, read] of readable(this.ports, held)) {
-      const ledger = await endHandedRunWaits(
+      let ledger = await endHandedRunWaits(
         this.ports,
         root,
         await endWaitsRunOut(this.ports, root, read),
       );
       await stopUnwaitedRunners(this.ports, root, ledger);
+      ledger = await closeLanded(this.ports, root, ledger);
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);
@@ -245,30 +292,70 @@ export class WorkDeliveries {
     }
     const shown = shownResults(ledger, record);
     const since = ledger.changedAt.get(call.itemId) ?? null;
-    return {
-      deliveryId: deliveryIdOf(call),
-      workspaceId,
-      agentId,
-      sessionId,
-      text: workCallText({
-        ledger,
-        record,
-        shown,
-        landed: await this.ports.landed(
-          root,
-          resultCommits([record, ...shown]),
-          approvedCommitsOf(
-            ledger,
-            [record, ...shown].map(({ itemId }) => itemId),
-          ),
+    const deliveryId = deliveryIdOf(call);
+    const text = workCallText({
+      ledger,
+      record,
+      shown,
+      landed: await this.ports.landed(
+        root,
+        resultCommits([record, ...shown]),
+        approvedCommitsOf(
+          ledger,
+          [record, ...shown].map(({ itemId }) => itemId),
         ),
-        message: await this.messageOf(by, call, opening, kept?.text ?? null, () =>
-          causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
-        ),
-        nameOf: (party) => nameOf(context, party),
-        waitOutput: runWaitOutput(root, ledger, call.itemId),
+      ),
+      message: await this.messageOf(by, call, opening, kept?.text ?? null, () =>
+        causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
+      ),
+      nameOf: (party) => nameOf(context, party),
+      waitOutput: runWaitOutput(root, ledger, call.itemId),
+    });
+    // As `messageOf` names it: a change of the owner or of the called agent is Lervo's own word.
+    const sender = by?.kind === "agent" && !sameParty(by, call.agent) ? by.agentId : null;
+    this.keepSender(deliveryId, sender, text);
+    return { deliveryId, workspaceId, agentId, sessionId, text };
+  }
+
+  /**
+   * A call's turn reached its session: the record of it, with who sent the turn when this process
+   * made it, so a transcript read later names them (pli_79b5ffe8).
+   */
+  async recorded(
+    root: string,
+    call: Pick<WorkCall, "itemId" | "revision">,
+    digest: string | null,
+  ): Promise<void> {
+    const sender = this.senderOf(deliveryIdOf(call)) ?? {};
+    await this.ports.move(
+      root,
+      (ledger) => ({
+        ok: true,
+        itemId: call.itemId,
+        events:
+          call.revision > (ledger.called.get(call.itemId) ?? 0)
+            ? [
+                {
+                  type: "plan.work.called",
+                  payload: { ...call, providerSessionDigest: digest, ...sender },
+                },
+              ]
+            : [],
       }),
-    };
+      digest,
+    );
+  }
+
+  /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
+  senderOf(deliveryId: string): DeliverySender | null {
+    return this.senders.get(deliveryId) ?? null;
+  }
+
+  private keepSender(deliveryId: string, fromAgentId: string | null, text: string): void {
+    this.senders.delete(deliveryId);
+    if (fromAgentId === null) return;
+    this.senders.set(deliveryId, { fromAgentId, textDigest: deliveredTextDigest(text) });
+    if (this.senders.size > SENDERS_KEPT) this.senders.delete(this.senders.keys().next().value!);
   }
 
   private async sessionOf(party: WorkParty): Promise<string | null> {
@@ -288,8 +375,8 @@ export class WorkDeliveries {
     kept: string | null,
     readBack: () => Promise<string | null>,
   ): Promise<WorkCallMessage> {
-    const own = by === undefined || by.kind !== "agent" || sameParty(by, call.agent);
-    if (own) return { from: null, text: "Lervo gives you this work again." };
+    if (by === undefined || by.kind !== "agent" || sameParty(by, call.agent))
+      return { from: null, text: "Lervo gives you this work again." };
     const text =
       opening ??
       kept ??

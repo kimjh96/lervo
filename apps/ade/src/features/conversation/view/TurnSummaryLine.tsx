@@ -328,7 +328,9 @@ export function TurnSummaryLine(props: {
           </button>
           {/* The card opens its space and fades in, and closes it as it fades out; a card open in
               loaded history shows at once (ADE motion, "Disclosure"). */}
-          <Presence enterOnMount={false}>{opened ? <Card summary={summary} /> : null}</Presence>
+          <Presence dwell={false} enterOnMount={false}>
+            {opened ? <Card summary={summary} /> : null}
+          </Presence>
         </div>
       )}
     </Presence>

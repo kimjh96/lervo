@@ -16,6 +16,19 @@ export const SCENES = [
     rules: [3],
   },
   {
+    // Audit 25: content that arrived after old content left kept its arrival's delay, so when the
+    // person changed it back, it stayed whole that long before it left.
+    name: "swap-back",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { values: ["Stop", "Send"] },
+    answers: { value: "Send", at: 400 },
+    rules: [3],
+  },
+  {
     // Audit 1: an arrival cut off by its leaving flashes whole.
     name: "interrupt",
     events: [
@@ -72,7 +85,11 @@ export const SCENES = [
     name: "names-last-leaves",
     events: [[0, 1]],
     until: 400,
-    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    reading: {
+      names: ["Ada", "Ben", "Cleo"],
+      separator: ",",
+      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
+    },
     rules: [6],
   },
   {
@@ -80,7 +97,11 @@ export const SCENES = [
     name: "names-first-leaves",
     events: [[0, 1]],
     until: 400,
-    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    reading: {
+      names: ["Ada", "Ben", "Cleo"],
+      separator: ",",
+      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
+    },
     rules: [6],
   },
   {
@@ -88,7 +109,11 @@ export const SCENES = [
     name: "names-middle-leaves",
     events: [[0, 1]],
     until: 400,
-    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    reading: {
+      names: ["Ada", "Ben", "Cleo"],
+      separator: ",",
+      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
+    },
     rules: [6],
   },
   {
@@ -123,6 +148,20 @@ export const SCENES = [
     rules: [4],
   },
   {
+    // Audit 7: the row's last agent stops and starts again while the marks' space closes; the
+    // space and the gap beside it open again from where they are.
+    name: "sidebar-marks",
+    label: "sidebar-marks-return",
+    start: 1,
+    events: [
+      [0, 0],
+      [96, 1],
+    ],
+    until: 600,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
     // Audit 8: the card's top padding jumps when its first attachment arrives.
     name: "first-attachment",
     events: [[0, 1]],
@@ -131,12 +170,66 @@ export const SCENES = [
     rules: [4],
   },
   {
-    // Audit 12: a tool line's status and count change in one frame.
+    // Audit 24: the reply card's button opened its own space as the first letter came and closed it
+    // as the last left, so the field narrowed and its text reflowed (pli_3573d6f3). The probes are
+    // the field's own box, which both versions draw.
+    name: "reply-first-letter",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { elements: { field: "textarea" }, values: ["What should Lervo do?"] },
+    probes: ["field.x", "field.w"],
+    held: ["field.x", "field.w"],
+    // Audit 26: the cleared field's placeholder faded in again over `enter` (pli_8fb50d30).
+    atOnce: { value: "What should Lervo do?", at: 400 },
+    rules: [3, 4],
+  },
+  {
+    // Audit 25: during a turn, a letter turns the reply card's stop into send and deleting it turns
+    // it back. The icon sat half a pixel above the circle's middle on WebKit's button padding, and
+    // the change back to stop waited for the arrow's dwell (pli_0c90936b). The probes are the
+    // button and the first icon in it, the leaving one while two show; both versions draw them.
+    name: "reply-stop-swap",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: {
+      elements: { button: "button", icon: "button svg" },
+      marks: { icon: "button svg", send: "button svg:has(path)", stop: "button svg:has(rect)" },
+    },
+    probes: ["button.x", "button.y"],
+    centered: [["icon", "button"]],
+    // The icon is the button's state, so it changes in one frame, as the owner confirmed in the
+    // composer button mockup (2026-12-06): a crossfade left the circle empty between the icons.
+    steady: ["icon"],
+    // Each icon is whole in the frame after the letter that brings it: a dwell kept send on the
+    // empty field until 1200 ms (Orin, pli_afbd35e4).
+    atOnce: [
+      { value: "send", at: 0 },
+      { value: "stop", at: 400 },
+    ],
+    rules: [3, 4],
+  },
+  {
+    // Audit 12: a tool line's status and count change in one frame. The probe is the box of what
+    // the line says: the place that holds the words, or, where no place does, the words' own
+    // element. It moves under rule 4; the painted words step once, unseen, between the old words
+    // and the new, which rule 3 requires, so their extent is not the probe.
     name: "tool-finishes",
     events: [[0, 1]],
     until: 400,
-    probes: ["text.w"],
-    rules: [4],
+    reading: {
+      values: ["is running", "3 calls"],
+      elements: {
+        said: "span:has(> [data-layer] > [data-status]), :not([data-layer]) > [data-status]",
+      },
+    },
+    probes: ["said.w"],
+    rules: [3, 4],
   },
   {
     // Audit 10: the profile paints once; a section that arrives with later data opens its space
@@ -152,8 +245,8 @@ export const SCENES = [
     rules: [4, 5],
   },
   {
-    // Audit 22: an unsure message learns that it overflows only when its resize observer reports,
-    // after the first paint; then its caret arrives and the line turns into the caret's button. The
+    // Audit 22: an unsure message whose words overflow paints its caret, and the line as the caret's
+    // button, from the first paint; a resize observer alone would report only after it. The
     // probes are the caret and the words' paragraph, not the words' lines, which break where the
     // platform's fonts do. The caret is the hidden mark inside the notice's button; the severity
     // icon beside its sentence is another `svg`, which a bare `svg` would read instead.
@@ -177,5 +270,40 @@ export const SCENES = [
     reading: { values: ["Read is running", "2"] },
     probes: ["text.w", "text.h"],
     rules: [3, 5],
+  },
+  {
+    // Audit 9: a wait replaces a control and shows nothing for \`motion.duration.wait\`; the place
+    // keeps the control's width until the words show, then moves to theirs, instead of closing and
+    // opening again 300 ms later.
+    name: "wait-replaces",
+    events: [[0, 1]],
+    until: 800,
+    reading: { values: ["Remove this conversation", "Removing"] },
+    probes: ["slot.w"],
+    once: true,
+    rules: [3, 4],
+  },
+  {
+    // Audit 11: a second agent joins the working line's opened list, and the divider between the
+    // lead and the rest comes with it; the list grows instead of jumping.
+    name: "agent-list",
+    events: [[0, 1]],
+    until: 400,
+    reading: { elements: { list: "[role=region]" } },
+    probes: ["list.h"],
+    once: true,
+    rules: [4],
+  },
+  {
+    // Audit 11: the agent leaves, and the divider with it; the list shrinks instead of jumping.
+    name: "agent-list",
+    label: "agent-list-leave",
+    start: 1,
+    events: [[0, 0]],
+    until: 400,
+    reading: { elements: { list: "[role=region]" } },
+    probes: ["list.h"],
+    once: true,
+    rules: [4],
   },
 ];

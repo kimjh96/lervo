@@ -103,7 +103,11 @@ export type WorkCause =
   | "dropped"
   | "handed"
   | "gone"
-  | "closed";
+  | "closed"
+  /** ADR-0737: the worker made its record wait for another record. */
+  | "waits_for"
+  /** ADR-0737: an owner-held result closed because its approved commit is on the default branch. */
+  | "landed";
 
 export interface WorkChange {
   readonly record: WorkRecord;
@@ -211,6 +215,10 @@ export type WorkLedgerEvent =
         readonly itemId: string;
         readonly revision: number;
         readonly providerSessionDigest?: string | null;
+        /** The agent whose words the delivered turn carried, when the core named it. */
+        readonly fromAgentId?: string;
+        /** With `fromAgentId`: `sha256:` and the digest of the turn's text, white space folded. */
+        readonly textDigest?: string;
       };
     }
   | {
@@ -244,6 +252,11 @@ export type WorkLedgerEvent =
         readonly itemId: string | null;
         readonly providerSessionDigest: string | null;
       };
+    }
+  | {
+      /** The state of a record its holder was last shown, written only when it changes (ADR-0737). */
+      readonly type: "plan.work.shown";
+      readonly payload: WorkShown & { readonly itemId: string; readonly occurredAt?: string };
     }
   | {
       /** The records an agent named as its next steps; empty when it named none (pli_a0cabb24). */
@@ -281,6 +294,11 @@ export interface WorkLedger {
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /**
+   * By the digest of a delivered turn's text: the agent whose words it carried, as the core named
+   * it when it made the turn (pli_79b5ffe8). Never read from the text itself.
+   */
+  readonly deliveredFrom: ReadonlyMap<string, string>;
   /** What each record's last change was, such as `answered` or `problem` (ADR-0726). */
   readonly causes: ReadonlyMap<string, WorkCause>;
   /** When each record last changed. */
@@ -318,10 +336,24 @@ export interface WorkLedger {
    * turn's end reads whether its session named them since the turn began.
    */
   readonly nextNamed: ReadonlyMap<string, WorkNextNamed>;
+  /** By record: the state its holder was last shown (ADR-0737). */
+  readonly shown: ReadonlyMap<string, WorkShown>;
   /** How many changes the fold has applied, in the store's order. */
   readonly changes: number;
   /** By record: the place of its last change in that order, so readers never compare clocks. */
   readonly changedOrder: ReadonlyMap<string, number>;
+}
+
+/** The waits of ADR-0737, in the order the first that holds is taken (work-record-wait-of.ts). */
+export const RECORD_WAITS = ["owner", "record", "review", "handed", "approval", "landing"] as const;
+export type RecordWait = (typeof RECORD_WAITS)[number];
+
+/** What a record's holder was last shown: the record's revision and what it waited for. */
+export interface WorkShown {
+  readonly revision: number;
+  readonly agentId: string;
+  readonly workspaceId: string;
+  readonly wait: RecordWait | null;
 }
 
 /** The next steps one session named, as records, and when; `next` is empty for "none". */
@@ -346,6 +378,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  deliveredFrom: new Map(),
   causes: new Map(),
   changedAt: new Map(),
   resultsGiven: new Map(),
@@ -357,6 +390,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   waits: new Map(),
   questions: new Set<string>(),
   nextNamed: new Map(),
+  shown: new Map(),
   changes: 0,
   changedOrder: new Map(),
 });
@@ -427,6 +461,7 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const deliveredFrom = new Map(base.deliveredFrom);
   const causes = new Map(base.causes);
   const changedAt = new Map(base.changedAt);
   const resultsGiven = new Map(base.resultsGiven);
@@ -438,6 +473,7 @@ export function foldWorkLedger(
   const waits = new Map(base.waits);
   const questions = new Set(base.questions);
   const nextNamed = new Map(base.nextNamed);
+  const shown = new Map(base.shown);
   const changedOrder = new Map(base.changedOrder);
   let changes = base.changes;
   for (const event of events) {
@@ -445,6 +481,11 @@ export function foldWorkLedger(
     if (event.type === "plan.work.backed") continue;
     if (event.type === "plan.work.next") {
       noteNextNamed(nextNamed, event.payload);
+      continue;
+    }
+    if (event.type === "plan.work.shown") {
+      const { itemId, revision, agentId, workspaceId, wait } = event.payload;
+      shown.set(itemId, { revision, agentId, workspaceId, wait });
       continue;
     }
     if (event.type === "plan.work.unbacked") {
@@ -471,21 +512,7 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.called") {
-      const { itemId, revision, providerSessionDigest } = event.payload;
-      if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
-      // A later call starts a turn of its own for the record: the wait was for the one before. A
-      // handed wait is for what the agent named, so it outlives that turn (ADR-0730).
-      const wait = waits.get(itemId);
-      if (wait?.ended === null && wait.on === null && revision > wait.revision)
-        waits.set(itemId, { ...wait, ended: "called", endedAt: null });
-      if (providerSessionDigest) {
-        sessions.delete(providerSessionDigest);
-        sessions.set(providerSessionDigest, { itemId, revision });
-      }
-      const missed = undelivered.get(itemId);
-      // A call that was returned and offered again is given now; returned once more, it stays so.
-      if (missed !== undefined && missed.revision < revision) undelivered.delete(itemId);
-      else if (missed?.final === true && missed.revision === revision) undelivered.delete(itemId);
+      foldCalled({ called, sessions, undelivered, waits, deliveredFrom }, event.payload);
       continue;
     }
     if (event.type === "plan.work.undelivered") {
@@ -543,6 +570,7 @@ export function foldWorkLedger(
     sessions,
     undelivered,
     causedBy,
+    deliveredFrom,
     causes,
     changedAt,
     resultsGiven,
@@ -554,6 +582,7 @@ export function foldWorkLedger(
     waits,
     questions,
     nextNamed,
+    shown,
     changes,
     changedOrder,
   };
@@ -567,6 +596,40 @@ export function withWorker(record: WorkRecord, agent: WorkAgent): boolean {
     sameParty(record.with, agent) &&
     sameParty(record.worker, agent)
   );
+}
+
+type Mutable<T> = T extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never;
+
+/**
+ * A call reached its session: the revision it gave, the session that took it, the wait and the
+ * missed delivery it ends, and the agent whose words it carried (pli_79b5ffe8).
+ */
+function foldCalled(
+  ledger: {
+    [Key in "called" | "sessions" | "undelivered" | "waits" | "deliveredFrom"]: Mutable<
+      WorkLedger[Key]
+    >;
+  },
+  payload: Extract<WorkLedgerEvent, { type: "plan.work.called" }>["payload"],
+): void {
+  const { called, sessions, undelivered, waits, deliveredFrom } = ledger;
+  const { itemId, revision, providerSessionDigest, fromAgentId, textDigest } = payload;
+  if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
+  if (fromAgentId !== undefined && textDigest !== undefined)
+    deliveredFrom.set(textDigest, fromAgentId);
+  // A later call starts a turn of its own for the record: the wait was for the one before. A
+  // handed wait is for what the agent named, so it outlives that turn (ADR-0730).
+  const wait = waits.get(itemId);
+  if (wait?.ended === null && wait.on === null && revision > wait.revision)
+    waits.set(itemId, { ...wait, ended: "called", endedAt: null });
+  if (providerSessionDigest) {
+    sessions.delete(providerSessionDigest);
+    sessions.set(providerSessionDigest, { itemId, revision });
+  }
+  const missed = undelivered.get(itemId);
+  // A call that was returned and offered again is given now; returned once more, it stays so.
+  if (missed !== undefined && missed.revision < revision) undelivered.delete(itemId);
+  else if (missed?.final === true && missed.revision === revision) undelivered.delete(itemId);
 }
 
 /**

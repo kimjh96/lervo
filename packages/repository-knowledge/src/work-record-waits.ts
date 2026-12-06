@@ -9,6 +9,7 @@ import {
   type WorkWait,
   type WorkWaitEnd,
 } from "./work-record.js";
+import { workCircle } from "./work-record-circle.js";
 import { waitingFor } from "./work-record-links.js";
 import { moveUp, refuseWork, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
@@ -211,6 +212,31 @@ export function handWait(
     itemId,
     events: [{ type: "plan.work.waiting", payload: { ...payload, revision: record.revision } }],
   };
+}
+
+/**
+ * ADR-0737: the worker makes its record wait for another record it is not linked to, such as its
+ * merge for the release record. That record joins its `after` list, so the record has the `record`
+ * wait, rule 2 does not judge its turn ends, and it is called when that record ends.
+ */
+export function waitForRecord(
+  ledger: WorkLedger,
+  input: { readonly itemId: string; readonly agent: WorkAgent; readonly forItemId: string },
+): WorkMove {
+  const { itemId, agent, forItemId } = input;
+  const record = ledger.records.get(itemId);
+  if (record === undefined) return refuseWork("work_unknown", itemId);
+  if (record.state !== "open") return refuseWork("work_ended", itemId);
+  if (!withWorker(record, agent)) return refuseWork("work_not_yours", itemId);
+  const target = ledger.records.get(forItemId);
+  if (target === undefined) return refuseWork("work_unknown", forItemId);
+  if (target.state !== "open") return refuseWork("work_ended", forItemId);
+  const circle = forItemId === itemId ? [itemId] : workCircle(ledger, itemId, forItemId);
+  if (circle !== null) return refuseWork("work_circle", forItemId, circle);
+  if (record.after.includes(forItemId)) return { ok: true, itemId, events: [] };
+  const draft = new WorkDraft(ledger, agent);
+  draft.change(itemId, "waits_for", { after: [...record.after, forItemId] });
+  return draft.move(itemId);
 }
 
 /** A handed wait's end: met, timed out, or not seen. Its worker is woken once and told why. */

@@ -2,7 +2,7 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
-import type { EndedWorkTurn, OwnerMessage } from "./work-room.js";
+import type { DeliverySender, EndedWorkTurn, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
@@ -36,6 +36,10 @@ export interface WorkLinkRoom {
     agentId: string,
     sessions: readonly string[],
   ): Promise<string | null>;
+  /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
+  senderOf(deliveryId: string): DeliverySender | null;
+  /** The agents delivered turns read back from a transcript came from, as their calls' records say. */
+  sentBy(texts: readonly (string | null)[]): Promise<(string | null)[]>;
 }
 
 export interface WorkLinkPorts {
@@ -46,6 +50,11 @@ export interface WorkLinkPorts {
   watchRecords(changed: () => void): Promise<() => void>;
   /** Shows a line in the session's conversation, with the owner's words when they are its subject. */
   notice(sessionId: string, code: WorkNotice, shown?: NoticeShown): void;
+  /**
+   * Logs why something could not be saved, each try: without it a line such as
+   * `work_turn_unrecorded` says that a save failed but nowhere why (pli_6e2c6336).
+   */
+  failed?(code: WorkNotice, tries: number, error: unknown): void;
   /** Why the repository has no work records yet, or null when that is not known. */
   notRaised?(repositoryRoot: string): string | null;
   /** Keeps the owner's messages until they are with their agent; absent, in memory alone. */
@@ -61,7 +70,8 @@ export interface WorkLinkPorts {
 /**
  * What could not be saved, or cannot be recorded in this repository yet. `work_message_unsure`: nobody
  * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
- * line: it says which names of the turn's last message a record backs (rule_5a63f674).
+ * line: it says which names of the turn's messages a record backs (rule_5a63f674); nor does
+ * `work_next`, which says which records the turn named as its next steps (ADR-0731).
  */
 export type WorkNotice =
   | "work_stop_unsaved"
@@ -71,7 +81,8 @@ export type WorkNotice =
   | "work_turn_unrecorded"
   | "owner_words_unsaved"
   | "work_inactive"
-  | "work_mentions";
+  | "work_mentions"
+  | "work_next";
 
 /**
  * What a line shows: the beginning of a message of the owner's with its number, by which the same
@@ -81,4 +92,4 @@ export type WorkNotice =
 export type NoticeShown =
   | { readonly text: string; readonly message: string }
   | { readonly reason: string }
-  | Readonly<Record<`mention${number}`, string>>;
+  | (Readonly<Record<`mention${number}`, string>> & { readonly turn?: "true" });

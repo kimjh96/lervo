@@ -61,7 +61,6 @@ function Row(props: {
       data-depth={props.depth === 1 ? "1" : undefined}
       data-arrived={props.arrived ? "true" : undefined}
       data-revealed={revealed ? "" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >
@@ -74,12 +73,7 @@ function Row(props: {
 function Heading(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
   const space = useItemSpace<HTMLHeadingElement>(props.arrived, props.leaving);
   return (
-    <h3
-      ref={space}
-      className={styles.repository}
-      data-arrived={props.arrived ? "true" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
-    >
+    <h3 ref={space} className={styles.repository} data-arrived={props.arrived ? "true" : undefined}>
       {props.children}
     </h3>
   );
@@ -154,7 +148,7 @@ function WorkspaceRow(props: {
               place's block layer they sat on a line box, which WebKit made 19.2 px against the
               label's 18.9 px, so a working row grew (owner, 2026-12-02; ADE craft rules, 23). */}
           {props.signs?.(workspace, folded ? props.subs : [])}
-          <Presence as="span" className={styles.sign}>
+          <Presence dwell={false} as="span" className={styles.sign}>
             {workspace.pinnedAt === undefined ? null : (
               <span role="img" aria-label={intl.formatMessage({ id: "workspaces.pinned" })}>
                 <PinIcon size="sm" />
@@ -275,14 +269,14 @@ function Failures() {
   const changeFailure = useWorkspaceStore((store) => store.changeFailure);
   return (
     <>
-      <Presence className={styles.failure}>
+      <Presence dwell={false} className={styles.failure}>
         {listFailure === null ? null : (
           <InlineAlert size="caption">
             <FormattedMessage id="workspaces.unavailable" values={{ code: listFailure }} />
           </InlineAlert>
         )}
       </Presence>
-      <Presence className={styles.failure}>
+      <Presence dwell={false} className={styles.failure}>
         {changeFailure === null ? null : (
           <InlineAlert size="caption">
             <FormattedMessage id="workspaces.changeFailed" values={{ code: changeFailure }} />

@@ -10,6 +10,24 @@
 }
 
 /* A call with nothing to show: its name and status in the line's place. */
+/* What the line says sits in one place that changes in place, as wide as its words, so its width
+   moves between the old words and the new (ADE motion, rule 4). Each of its layers lays out its
+   parts as the line does, so the name, the subject, and the result keep their gaps, and is no
+   wider than the place, so a long subject still ends in an ellipsis. Its class is its own: a rule
+   on its layers that also reached a Lervo sentence's parts laid the sentence's command out as a
+   block, under its words with the row's width free (pli_367d35e4). */
+.place {
+  min-width: 0;
+}
+
+.place > * {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  max-width: 100%;
+}
+
 .bare {
   min-width: 0;
   overflow: hidden;

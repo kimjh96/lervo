@@ -8,7 +8,6 @@ import {
   ownerWrote,
   shownResults,
   type WorkAgent,
-  type WorkCall,
   workOf,
   type WorkTurnEnding,
 } from "@lervo/repository-knowledge";
@@ -28,15 +27,20 @@ import {
   lastWorked,
   nextRecordTime,
   readable,
+  recordedSenders,
   WorkDeliveries,
+  type DeliverySender,
   type WorkRoomPorts,
 } from "./work-room-deliveries.js";
 
 export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+export type { DeliverySender } from "./work-room-deliveries.js";
 
 export interface EndedWorkTurn {
   readonly end: WorkTurnEnding;
   readonly text: string | null;
+  /** Every message of the turn that may name an agent, its last words too (pli_6e2c6336). */
+  readonly said: readonly string[];
   /** A command or a subagent the turn started still runs, so the turn has not ended yet. */
   readonly background: boolean;
 }
@@ -173,7 +177,7 @@ export class WorkRoom {
     const call = callOf(deliveryId);
     const root = context.repositoryRoot;
     if (call === null || root === undefined) return;
-    await this.record(root, call, await this.ports.sessionDigest(sessionId));
+    await this.deliveries.recorded(root, call, await this.ports.sessionDigest(sessionId));
     await this.start(root, sessionId, call.itemId);
   }
 
@@ -340,7 +344,11 @@ export class WorkRoom {
       const record = records.get(call.itemId);
       if (record === undefined || call.revision > record.revision) continue;
       if (report.outcome === "written") {
-        await this.record(root, call, await this.ports.sessionDigest(report.sessionId!));
+        await this.deliveries.recorded(
+          root,
+          call,
+          await this.ports.sessionDigest(report.sessionId!),
+        );
         return true;
       }
       const code = report.outcome === "unknown" ? "unknown" : report.code!;
@@ -350,28 +358,14 @@ export class WorkRoom {
     return false;
   }
 
-  private async record(
-    root: string,
-    call: Pick<WorkCall, "itemId" | "revision">,
-    digest: string | null,
-  ): Promise<void> {
-    await this.ports.move(
-      root,
-      (ledger) => ({
-        ok: true,
-        itemId: call.itemId,
-        events:
-          call.revision > (ledger.called.get(call.itemId) ?? 0)
-            ? [
-                {
-                  type: "plan.work.called",
-                  payload: { ...call, providerSessionDigest: digest },
-                },
-              ]
-            : [],
-      }),
-      digest,
-    );
+  /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
+  senderOf(deliveryId: string): DeliverySender | null {
+    return this.deliveries.senderOf(deliveryId);
+  }
+
+  /** {@link recordedSenders} */
+  sentBy(texts: readonly (string | null)[]): Promise<(string | null)[]> {
+    return recordedSenders(this.ports, texts);
   }
 
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */

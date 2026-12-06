@@ -1,7 +1,8 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import { motion } from "../design/generated/motion";
-import { reducedMotion } from "./reduced-motion";
+import { markLeaving, turnBack } from "./leaving";
+import { changingMs, reducedMotion } from "./reduced-motion";
 
 /** Which size of an element its space is: its height, or its width inside a line of controls. */
 export type SpaceAxis = "block" | "inline";
@@ -59,6 +60,34 @@ export function marginsOf(element: Element, axis: SpaceAxis): Margins {
 
 const NO_MARGINS: Margins = [0, 0];
 
+/** Whether an element takes a place in its parent's flow, so the parent's gap stands beside it. */
+function laidOut(element: Element): boolean {
+  const style = getComputedStyle(element);
+  return style.display !== "none" && style.position !== "absolute" && style.position !== "fixed";
+}
+
+/**
+ * The margins of a closed place: minus the gap its parent's flex or grid layout puts beside it, so
+ * a gap that comes and goes with a child opens and closes with the child's space instead of
+ * jumping in the frame where the child joins or leaves (ADE motion, rule 4). The gap stands before
+ * the place when an item lays out before it, and otherwise after it.
+ */
+export function closedMargins(element: Element, axis: SpaceAxis): Margins {
+  const parent = element.parentElement;
+  if (parent === null) return NO_MARGINS;
+  const style = getComputedStyle(parent);
+  const flex = style.display.endsWith("flex");
+  if (flex && style.flexDirection.startsWith("row") !== (axis === "inline")) return NO_MARGINS;
+  // A grid's rows stand in a column, as a block place's space moves.
+  if (!flex && !(style.display.endsWith("grid") && axis === "block")) return NO_MARGINS;
+  const gap = Number.parseFloat(axis === "inline" ? style.columnGap : style.rowGap) || 0;
+  if (gap === 0) return NO_MARGINS;
+  const siblings = [...parent.children].filter((child) => child === element || laidOut(child));
+  const index = siblings.indexOf(element);
+  if (index > 0) return [-gap, 0];
+  return index >= 0 && index < siblings.length - 1 ? [0, -gap] : NO_MARGINS;
+}
+
 /** Each element's latest move, which alone ends the clipping when it is cancelled. */
 const latestMove = new WeakMap<HTMLElement, Animation>();
 
@@ -78,6 +107,8 @@ export function moveSpace(
     from: number;
     to: number;
     duration: number;
+    /** How long the move waits before it starts, holding its first size meanwhile. */
+    delay?: number;
     hold: boolean;
     margins?: { from: Margins; to: Margins };
   },
@@ -100,7 +131,12 @@ export function moveSpace(
   element.style.setProperty(clipped, "clip");
   const animation = element.animate(
     [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)],
-    { duration: move.duration, easing: motion.fadeEasing, fill: "forwards" },
+    {
+      duration: move.duration,
+      delay: move.delay ?? 0,
+      easing: motion.fadeEasing,
+      fill: (move.delay ?? 0) > 0 ? "both" : "forwards",
+    },
   );
   latestMove.set(element, animation);
   // A cancelled move reports it later, after the move that replaced it has begun: only the
@@ -116,35 +152,49 @@ export function moveSpace(
 }
 
 /**
- * Fades an item that came back while it was leaving in from the strength its leaving fade had
- * reached, so it turns around where it is instead of showing whole in one frame (ADE motion,
- * principle 6). The fade ran with the closing move, over the same duration on the same easing, so
- * the move's progress is how much of the item had faded: 1 once the move holds its end. Nothing
- * fades without a closing move, as under reduced motion, where no fade ran.
+ * Holds an element's space at a size, until the caller cancels the hold, so a place whose new
+ * content has no size yet keeps the old size instead of closing (ADE motion, rule 5). What overflows
+ * along the axis is clipped while it holds. Nothing holds under reduced motion or without the Web
+ * Animations API.
  */
-export function returnFade(element: HTMLElement, closing: Pick<Animation, "effect"> | null): void {
-  const faded = closing?.effect?.getComputedTiming().progress;
-  if (faded == null) return;
-  element.animate([{ opacity: 1 - faded }, { opacity: 1 }], {
-    duration: motion.enterMs,
-    easing: motion.fadeEasing,
+export function holdSpace(element: HTMLElement, axis: SpaceAxis, size: number): Animation | null {
+  if (reducedMotion() || typeof element.animate !== "function") return null;
+  const property = axis === "block" ? "height" : "width";
+  const clipped = axis === "block" ? "overflow-y" : "overflow-x";
+  element.style.setProperty(clipped, "clip");
+  const hold = element.animate([{ [property]: `${size}px` }, { [property]: `${size}px` }], {
+    duration: 1,
+    fill: "forwards",
   });
+  latestMove.set(element, hold);
+  hold.addEventListener("cancel", () => {
+    if (latestMove.get(element) === hold) element.style.removeProperty(clipped);
+  });
+  return hold;
 }
 
 /**
  * The space of one list item that arrives while the person watches or leaves the list: it opens
  * from nothing when the item mounts as an arrival and closes to nothing when it starts leaving,
- * with the item's own fade (ADE motion, "Space"). An item that comes back while it leaves opens
- * again from the size it had closed to and fades back in from where its fade was. Its closed space
- * was held until the item unmounted, so one that came back kept no width or height for as long as
- * it stayed: a working agent's mark left its row's ring around the marks beside it, and a quick
- * fold and unfold left the sub-conversations' rows shut (owner, 2026-11-30).
+ * with the item's own fade (ADE motion, "Space"). It marks the item `data-leaving` itself, from the
+ * opacity on screen, so an item must not render the mark (rule 3). An item that comes back while
+ * it leaves opens again from the size it had closed to and fades back in from where its fade was.
+ * Its closed space was held until the item unmounted, so one that came back kept no width or
+ * height for as long as it stayed: a working agent's mark left its row's ring around the marks
+ * beside it, and a quick fold and unfold left the sub-conversations' rows shut (owner,
+ * 2026-11-30). The gap its parent puts beside it opens and closes with it (`closedMargins`).
  */
 export function useItemSpace<T extends HTMLElement>(
   arrived: boolean,
   leaving: boolean,
   /** The axis the item's space takes: `block` in a column, `inline` in a row such as a tray. */
   axis: SpaceAxis = "block",
+  /**
+   * Whether a leaving item fades in place first and closes its space only once it is gone, as a
+   * name leaves a line of text: closing while it faded clipped the words that still showed and
+   * set the names on either side against each other (ADE motion, principle 12, rule 6).
+   */
+  fadesFirst = false,
 ): RefObject<T | null> {
   const element = useRef<T>(null);
   const animation = useRef<Animation | null>(null);
@@ -160,8 +210,10 @@ export function useItemSpace<T extends HTMLElement>(
     // move still applies, so it continues from where that one is.
     const arriving = was === null && !leaving;
     const from = arriving ? 0 : sizeOf(item, axis);
-    const margins = arriving ? NO_MARGINS : marginsOf(item, axis);
-    if (!leaving) returnFade(item, animation.current);
+    const closed = closedMargins(item, axis);
+    const margins = arriving ? closed : marginsOf(item, axis);
+    if (leaving) markLeaving(item);
+    else if (item.hasAttribute("data-leaving")) turnBack(item);
     animation.current?.cancel();
     // With the closing move cancelled, an item that came back lays out at the size it opens to.
     animation.current = moveSpace(item, {
@@ -169,10 +221,11 @@ export function useItemSpace<T extends HTMLElement>(
       from,
       to: leaving ? 0 : sizeOf(item, axis),
       duration: leaving ? motion.leaveMs : motion.enterMs,
+      ...(leaving && fadesFirst ? { delay: changingMs() } : {}),
       hold: leaving,
-      margins: { from: margins, to: leaving ? NO_MARGINS : marginsOf(item, axis) },
+      margins: { from: margins, to: leaving ? closed : marginsOf(item, axis) },
     });
-  }, [leaving, axis]);
+  }, [leaving, axis, fadesFirst]);
   return element;
 }
 

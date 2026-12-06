@@ -141,12 +141,12 @@ export function ProjectSwitcher() {
           }}
           // Switching projects crossfades the mark and name in place, as the lists below do.
           leading={
-            <Presence as="span" contentKey={current.projectId}>
+            <Presence dwell={false} as="span" contentKey={current.projectId}>
               <ProjectMark project={current} size="md" />
             </Presence>
           }
           label={
-            <Presence as="span" contentKey={current.projectId} fill>
+            <Presence dwell={false} as="span" contentKey={current.projectId} fill>
               <span className={styles.name}>{projectName(current)}</span>
             </Presence>
           }
@@ -164,12 +164,12 @@ export function ProjectSwitcher() {
           }
         />
       )}
-      <Presence>
+      <Presence dwell={false}>
         {expanded && surface !== null ? (
           <surface.ProjectList context={context} current={current} />
         ) : null}
       </Presence>
-      <Presence className={styles.failure}>
+      <Presence dwell={false} className={styles.failure}>
         {failure === null ? null : (
           <InlineAlert size="caption">
             <FormattedMessage id="projects.failed" values={{ code: failure }} />

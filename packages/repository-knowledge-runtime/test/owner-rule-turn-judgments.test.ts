@@ -1,0 +1,274 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
+
+import { judgeOwnerRuleTurn, type OwnerRuleTurnAsk } from "../src/owner-rule-turn-judge.js";
+import {
+  readTurnTranscript,
+  TURN_TRANSCRIPT_BYTES,
+  turnJudgmentEvidence,
+} from "../src/owner-rule-turn-evidence.js";
+import {
+  MAXIMUM_TURN_JUDGMENTS,
+  noteUnrecordedTurnJudgment,
+  readTurnJudgments,
+  readUnrecordedTurnJudgments,
+  writeTurnJudgments,
+  type TurnJudgmentEntry,
+} from "../src/owner-rule-turn-judgments.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+async function temporaryRoot(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-judgments-"));
+  roots.push(root);
+  return root;
+}
+
+const now = new Date("2026-12-06T12:00:00.000Z");
+const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+function entry(turnKey: string, overrides: Partial<TurnJudgmentEntry> = {}): TurnJudgmentEntry {
+  return {
+    turnKey,
+    at: now.toISOString(),
+    updatedAt: now.toISOString(),
+    agentId: "agt_noel",
+    sessionDigest: "sha256:session",
+    turnDigest: `sha256:${turnKey}`,
+    provider: "claude",
+    judge: null,
+    status: "judged",
+    rules: [],
+    violations: [],
+    transcript: null,
+    ...overrides,
+  };
+}
+
+describe("the turn judgment record (ADR-0738)", () => {
+  it("reads an abandoned pending entry as unchecked and a day-old unchecked one as unjudged", async () => {
+    const root = await temporaryRoot();
+    await writeTurnJudgments(
+      root,
+      [
+        entry("fresh", { status: "pending", at: minutesAgo(0.5), updatedAt: minutesAgo(0.5) }),
+        entry("ended", { status: "pending", at: minutesAgo(2), updatedAt: minutesAgo(2) }),
+        entry("old", { status: "unchecked", reason: "budget", at: minutesAgo(25 * 60) }),
+      ],
+      { now, waitMs: 1_000 },
+    );
+    const read = new Map((await readTurnJudgments(root, now)).map((item) => [item.turnKey, item]));
+    expect(read.get("fresh")).toMatchObject({ status: "pending" });
+    expect(read.get("ended")).toMatchObject({ status: "unchecked", reason: "hook_ended" });
+    expect(read.get("old")).toMatchObject({ status: "unjudged" });
+  });
+
+  it("keeps the newest 7 days and at most 4,000 judgments", async () => {
+    const root = await temporaryRoot();
+    const many = Array.from({ length: MAXIMUM_TURN_JUDGMENTS + 5 }, (_, index) =>
+      entry(`t${String(index).padStart(5, "0")}`, {
+        at: minutesAgo(MAXIMUM_TURN_JUDGMENTS - index),
+      }),
+    );
+    await writeTurnJudgments(root, [...many, entry("week", { at: minutesAgo(8 * 24 * 60) })], {
+      now,
+      waitMs: 1_000,
+    });
+    const kept = await readTurnJudgments(root, now);
+    expect(kept).toHaveLength(MAXIMUM_TURN_JUDGMENTS);
+    expect(kept.some((item) => item.turnKey === "week")).toBe(false);
+    expect(kept[0]!.turnKey).toBe("t00005");
+  });
+
+  it("merges only each writer's entries, so eight Stops writing pending at once keep all eight", async () => {
+    const root = await temporaryRoot();
+    await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        writeTurnJudgments(root, [entry(`stop${index}`, { status: "pending" })], {
+          now,
+          waitMs: 5_000,
+        }),
+      ),
+    );
+    expect((await readTurnJudgments(root, now)).map((item) => item.turnKey).sort()).toEqual(
+      Array.from({ length: 8 }, (_, index) => `stop${index}`),
+    );
+  });
+
+  it("replaces an entry only as the writer's guard allows", async () => {
+    const root = await temporaryRoot();
+    await writeTurnJudgments(root, [entry("turn", { status: "judged" })], { now, waitMs: 1_000 });
+    await writeTurnJudgments(root, [entry("turn", { status: "unchecked", reason: "timeout" })], {
+      now,
+      waitMs: 1_000,
+      replaces: (latest) => latest?.status === "unchecked",
+    });
+    expect((await readTurnJudgments(root, now))[0]).toMatchObject({ status: "judged" });
+  });
+
+  it("notes a judgment it could not record, without the record's lock", async () => {
+    const root = await temporaryRoot();
+    await noteUnrecordedTurnJudgment(root, {
+      at: minutesAgo(1),
+      sessionDigest: "s",
+      agentId: null,
+    });
+    await noteUnrecordedTurnJudgment(root, {
+      at: minutesAgo(30 * 60),
+      sessionDigest: "s",
+      agentId: null,
+    });
+    expect(await readUnrecordedTurnJudgments(root, now, 24 * 60 * 60_000)).toHaveLength(1);
+  });
+});
+
+describe("one turn's judgment and its checks (ADR-0738)", () => {
+  const rules = [
+    { ruleId: "rule_a", text: "Owner rule rule_a:\n# Korean\n\nAll language is Korean." },
+    { ruleId: "rule_b", text: "Owner rule rule_b:\n# Reconcile\n\nAct on open work." },
+  ];
+  const evidence = {
+    basis: "turn" as const,
+    messages: ["Now the diffs.", "작업을 마쳤어요."],
+    actions: [],
+    actionsNotShown: 0,
+    earlierTurnNotRead: false,
+    openWork: [],
+  };
+
+  it("checks each named violation on its own and confirms only what the check agrees with", async () => {
+    const calls: string[] = [];
+    const ask: OwnerRuleTurnAsk = async ({ stage, request }) => {
+      calls.push(stage);
+      if (stage === "judge")
+        return {
+          status: "answered",
+          value: {
+            schemaVersion: 1,
+            kept: [],
+            notJudgeable: [],
+            violated: [
+              { rule: 0, violations: [{ kind: "message", index: 0, quote: "Now the diffs." }] },
+              { rule: 1, violations: [{ kind: "message", index: 1, quote: "작업을 마쳤어요." }] },
+            ],
+          },
+        };
+      const item = (request as unknown as { untrustedItem: { text: string } }).untrustedItem.text;
+      return {
+        status: "answered",
+        value: { schemaVersion: 1, verdict: item.startsWith("Now") ? "violation" : "no_violation" },
+      };
+    };
+    const judgment = await judgeOwnerRuleTurn({ rules, evidence, ask });
+    expect(calls).toEqual(["judge", "check", "check"]);
+    expect(judgment).toMatchObject({
+      status: "judged",
+      rules: [
+        { ruleId: "rule_a", result: "violated" },
+        { ruleId: "rule_b", result: "cleared" },
+      ],
+      violations: [{ ruleId: "rule_a", kind: "message", index: 0, quote: "Now the diffs." }],
+    });
+    if (judgment.status === "judged") {
+      expect(judgment.violations[0]!.judgmentDigest).toMatch(/^sha256:[a-f0-9]{64}$/u);
+      expect(judgment.violations[0]!.checkDigest).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    }
+  });
+
+  it("leaves the turn unchecked when the judgment fails or answers outside its contract", async () => {
+    expect(
+      await judgeOwnerRuleTurn({
+        rules,
+        evidence,
+        ask: async () => ({ status: "failed", reason: "timeout" }),
+      }),
+    ).toEqual({ status: "unchecked", reason: "timeout" });
+    expect(
+      await judgeOwnerRuleTurn({
+        rules,
+        evidence,
+        ask: async () => ({ status: "answered", value: { schemaVersion: 1 } }),
+      }),
+    ).toEqual({ status: "unchecked", reason: "response_invalid" });
+  });
+
+  it("makes no call for a turn given no rules", async () => {
+    let called = false;
+    const ask: OwnerRuleTurnAsk = async () => {
+      called = true;
+      return { status: "failed", reason: "call_failed" };
+    };
+    expect(await judgeOwnerRuleTurn({ rules: [], evidence, ask })).toEqual({
+      status: "judged",
+      rules: [],
+      violations: [],
+    });
+    expect(called).toBe(false);
+  });
+});
+
+describe("what a judgment reads of a turn (ADR-0738)", () => {
+  const assistant = (id: string, block: unknown) =>
+    JSON.stringify({ type: "assistant", message: { id, model: "m", content: [block] } });
+
+  it("cuts each action to 300 characters and all of them to 8,000, counting the rest", () => {
+    const path = `/repo/${"x".repeat(400)}.ts`;
+    const lines = [
+      assistant("m1", { type: "text", text: "Reading." }),
+      ...Array.from({ length: 40 }, (_, index) =>
+        assistant(`r${index}`, { type: "tool_use", name: "Read", input: { file_path: path } }),
+      ),
+    ];
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript: { lines, end: 0, earlierNotRead: false },
+      lastMessage: "Done.",
+      executionRoot: "/repo",
+      openWork: [],
+    });
+    expect(evidence.messages).toEqual(["Reading.", "Done."]);
+    expect(evidence.actions.every((action) => action.length <= 300)).toBe(true);
+    expect(evidence.actions.join("").length).toBeLessThanOrEqual(8_000);
+    expect(evidence.actions.length + evidence.actionsNotShown).toBe(40);
+    expect(evidence.actionsNotShown).toBeGreaterThan(0);
+  });
+
+  it("judges a provider without a transcript reading on its last message alone", () => {
+    expect(
+      turnJudgmentEvidence({
+        reading: codexKnowledge,
+        transcript: {
+          lines: [assistant("m1", { type: "text", text: "Hidden." })],
+          end: 0,
+          earlierNotRead: false,
+        },
+        lastMessage: "마쳤어요.",
+        executionRoot: "/repo",
+        openWork: [],
+      }),
+    ).toMatchObject({ basis: "last_message", messages: ["마쳤어요."], actions: [] });
+  });
+
+  it("reads at most the last 1 MiB of a turn, whole lines only, and says so", async () => {
+    const root = await temporaryRoot();
+    const path = resolve(root, "session.jsonl");
+    const filler = `${JSON.stringify({ type: "user", message: { content: "y".repeat(1000) } })}\n`;
+    const body = filler.repeat(Math.ceil((TURN_TRANSCRIPT_BYTES + 5_000) / filler.length));
+    const last = `${assistant("m9", { type: "text", text: "끝났어요." })}\n`;
+    await writeFile(path, body + last);
+    const read = await readTurnTranscript(path, 0);
+    expect(read?.earlierNotRead).toBe(true);
+    expect(read?.lines.every((line) => line === "" || JSON.parse(line) !== null)).toBe(true);
+    expect(claudeKnowledge.turnMessages!(read!.lines)).toEqual([
+      { kind: "text", text: "끝났어요." },
+    ]);
+    expect(await readTurnTranscript("relative.jsonl", 0)).toBeNull();
+  });
+});

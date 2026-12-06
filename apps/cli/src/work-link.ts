@@ -4,8 +4,9 @@
 import type { HostedDecodedEvent, HostedTurnEnd } from "@lervo/adapter-contract";
 
 import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-push.js";
+import { isMessage, itemOfMessage, messageOfItem } from "./owner-message-ids.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { followTurn } from "./room-turn.js";
+import { followTurn, takeTurnWords } from "./room-turn.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import type { WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
@@ -16,12 +17,6 @@ export type { NoticeShown, WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./wor
 
 type End = HostedTurnEnd | { readonly kind: "cut_off" };
 type Session = WorkSession<End>;
-
-/** The number the app gives a message of the owner's, and the record it makes. */
-const MESSAGE = /^msg_([a-f0-9]{24})$/u;
-const isMessage = (id: string): boolean => MESSAGE.test(id);
-const itemOfMessage = (id: string): string => `pli_${MESSAGE.exec(id)![1]!}`;
-const messageOfItem = (id: string): string => id.replace(/^pli_/u, "msg_");
 
 type Push = (turns: readonly RoomDelivery[]) => void;
 
@@ -98,9 +93,13 @@ export class WorkLink {
         if (context !== null) await work(context);
         return true;
       } catch (error) {
-        if (isInactive(error)) this.tellInactive(sessionId, context);
-        else if (tries === 1) continue;
-        else this.ports.notice(sessionId, unsaved);
+        if (isInactive(error)) {
+          this.tellInactive(sessionId, context);
+          return false;
+        }
+        this.ports.failed?.(unsaved, tries, error);
+        if (tries === 1) continue;
+        this.ports.notice(sessionId, unsaved);
         return false;
       }
   }
@@ -215,8 +214,7 @@ export class WorkLink {
   }
 
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
-    const ended = { end, text: session.turn.last, background: session.tasks > 0 };
-    session.turn.last = null;
+    const ended = { end, ...takeTurnWords(session.turn), background: session.tasks > 0 };
     if (end.kind !== "cut_off")
       void this.inOrder(() => this.messages.turnEnded(sessionId)).catch(() => undefined);
     // The stopped turn says nothing more, but what waited for its last words may start now.
@@ -301,9 +299,9 @@ export class WorkLink {
       : null;
   }
 
-  /** {@link WorkLinkRoom.lastWorked} */
-  lastWorked(...of: Parameters<WorkLinkRoom["lastWorked"]>): Promise<string | null> {
-    return this.room.lastWorked(...of);
+  /** What the room reads of its records and of the turns it made, changing nothing. */
+  get records(): Pick<WorkLinkRoom, "lastWorked" | "senderOf" | "sentBy"> {
+    return this.room;
   }
 
   /** The session's process ended; a turn it was in was cut off. */
@@ -315,7 +313,7 @@ export class WorkLink {
     if (session?.running !== true) return;
     void this.judged(sessionId, {
       end: { kind: "cut_off" },
-      text: session.turn.last,
+      ...takeTurnWords(session.turn),
       background: false,
     })
       .then((due) => this.given(due))

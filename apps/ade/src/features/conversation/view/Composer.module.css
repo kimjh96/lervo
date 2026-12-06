@@ -10,13 +10,3 @@
   margin-block-start: var(--space-6);
   padding-inline: var(--space-4);
 }
-
-/* The card's button sits at the end of the field's last line and keeps its middle on that line's
-   middle as the text wraps or breaks: the field's text sits one bleed (space.6) above the card's
-   padding, and the button is half a control below half of the field's line (owner, 2026-12-06). */
-.action {
-  margin-block-end: calc(
-    var(--space-6) + var(--type-body-size) * var(--type-input-line-height) / 2 -
-      var(--size-control-md) / 2
-  );
-}

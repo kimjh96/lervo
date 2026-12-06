@@ -1,8 +1,9 @@
 // The motion harness's page (ADE motion, "The six motion rules"). It mounts real components in
 // one place each, the shared `Presence` and `ViewPresence`, the working line, a sidebar row's signs
-// with the real working marks, the reply card with its first attachment, a tool line, an agent's
-// profile, and an unsure message, and changes what they show on a virtual clock, so a driver can
-// read every frame of the change. `scripts/check-motion-rules.mjs` drives it in WebKit through
+// with the real working marks, the reply card with its first attachment and its first letter, a
+// tool line, an agent's profile, an unsure message, a wait that replaces a control, and the working
+// line's opened list of agents, and changes what they show on a virtual clock, so a driver can read
+// every frame of the change. `scripts/check-motion-rules.mjs` drives it in WebKit through
 // `__motion`.
 //
 // It lives outside `src`, as the catalog does, and reaches the features' internals on purpose: the
@@ -20,8 +21,10 @@ import { useAgentStore } from "../../src/features/agents";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import { type LineAgent, lineShapeOf } from "../../src/features/conversation/model/working-line";
+import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { ReplyButton } from "../../src/features/conversation/view/ReplyButton";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { WorkingAgents } from "../../src/features/conversation/view/WorkingAgents";
@@ -30,15 +33,18 @@ import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { PinIcon } from "../../src/ui/icons";
-import { InputCard } from "../../src/ui/InputCard";
+import { InputCard, InputField } from "../../src/ui/InputCard";
 import { Presence } from "../../src/ui/Presence";
 import { ViewPresence } from "../../src/ui/ViewPresence";
+import { Waiting } from "../../src/ui/Waiting";
 import { tick } from "./clock";
 import { read, type Reading, watch } from "./frames";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
 const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
+const REMOVE = "Remove this conversation";
+const REMOVING = "Removing";
 
 /** A scene: what its place shows in each state, how wide the place is, and what a state sets. */
 interface Scene {
@@ -54,11 +60,33 @@ const said = (...texts: readonly (string | null)[]) =>
     <Presence contentKey={text ?? "none"}>{text === null ? null : <span>{text}</span>}</Presence>
   ));
 
+/** The same, for a change the person makes, which waits for no dwell. */
+const answered = (...texts: readonly string[]) =>
+  texts.map((text) => () => (
+    <Presence contentKey={text} dwell={false}>
+      <span>{text}</span>
+    </Presence>
+  ));
+
 const AGENTS: readonly (readonly [name: string, activity: string, group: string])[] = [
   ["Ada", "Thinking", "Thinking"],
   ["Ben", "Read is running", "Read"],
   ["Cleo", "Writing a reply", "Writing"],
 ];
+
+/** The agents of the working line, the first `count` of them, as the line and its list get them. */
+function lineAgents(count: number): LineAgent[] {
+  return AGENTS.slice(0, count).map(([name, activity, group], index) => ({
+    agentId: `agt_${name}`,
+    name,
+    lead: index === 0,
+    needsYou: false,
+    retrying: false,
+    activity,
+    group,
+    startedAtMs: null,
+  }));
+}
 
 /**
  * The working line with the first agents, or the agents named, the second doing `second` when it
@@ -140,6 +168,7 @@ const SCENES: Record<string, Scene> = {
     states: said("Reading files", "Running tests", "Checking types", "Waiting for review"),
   },
   dwell: { states: said(null, "Restarted", "Connecting") },
+  "swap-back": { states: answered("Stop", "Send", "Stop") },
   activity: {
     width: 960,
     states: [
@@ -183,6 +212,43 @@ const SCENES: Record<string, Scene> = {
       </div>
     )),
   },
+  // The reply card empty, with its first letter, and empty again: its button comes and goes.
+  "reply-first-letter": {
+    width: 480,
+    states: ["", "W", ""].map((text) => () => (
+      <InputCard surface="floating" layout="line" onSubmit={() => {}}>
+        <InputField
+          size="body"
+          rows={1}
+          label={ASK}
+          placeholder={ASK}
+          value={text}
+          onChange={() => {}}
+          onSubmit={() => {}}
+        />
+        <ReplyButton shown={text !== ""} stops={false} disabled={false} onStop={undefined} />
+      </InputCard>
+    )),
+  },
+  // During a turn the reply card's button stops; a letter turns it into send, and deleting the
+  // letter turns it back.
+  "reply-stop-swap": {
+    width: 480,
+    states: ["", "W", ""].map((text) => () => (
+      <InputCard surface="floating" layout="line" onSubmit={() => {}}>
+        <InputField
+          size="body"
+          rows={1}
+          label={ASK}
+          placeholder={ASK}
+          value={text}
+          onChange={() => {}}
+          onSubmit={() => {}}
+        />
+        <ReplyButton shown stops={text === ""} disabled={false} onStop={() => {}} />
+      </InputCard>
+    )),
+  },
   "tool-finishes": { width: 480, states: [tool("running", 1), tool("succeeded", 3)] },
   "profile-late-section": {
     width: 480,
@@ -208,6 +274,20 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   "working-line-first-paint": { width: 360, states: [() => null, () => line(3)] },
+  "agent-list": {
+    width: 360,
+    states: [1, 2].map((count) => () => <ListOfAgents agents={lineAgents(count)} />),
+  },
+  "wait-replaces": {
+    width: 480,
+    states: [false, true].map((waiting) => () => (
+      <span data-probe="slot" style={{ display: "inline-flex" }}>
+        <Presence as="span" justify="end" contentKey={waiting ? "waiting" : "idle"}>
+          {waiting ? <Waiting label={REMOVING} justify="end" /> : <span>{REMOVE}</span>}
+        </Presence>
+      </span>
+    )),
+  },
 };
 
 function profile(): ReactNode {

@@ -1,5 +1,5 @@
 // What one turn's end writes (ADR-0700): the record the turn was for is judged, and the names its
-// last words said are written in the same write: the ones no open record backs are kept for the
+// messages said are written in the same write: the ones no open record backs are kept for the
 // sender's next turn, and the backed ones are listed with their records, so a surface shows each as
 // the hand-over it goes with (rule_5a63f674). A name calls nobody; this end also clears what the
 // sender's last end kept (decided 2026-12-02). An end that waits for its command or subagent has its
@@ -9,6 +9,7 @@ import {
   endWorkTurn,
   foldWorkLedger,
   MAXIMUM_BACKED_NAMES,
+  nextStepsOfTurn,
   ownerStopped,
   turnNames,
   withHeldEnd,
@@ -20,11 +21,13 @@ import {
   type WorkMove,
   type WorkTurnEnd,
   type WorkTurnEnding,
+  type OnMain,
   waitForBackground,
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
 import { landedOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { onMainOf } from "./work-room-landing.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export interface TurnEndInput {
@@ -35,8 +38,15 @@ export interface TurnEndInput {
   readonly changedFiles: boolean;
   /** What the merge commits of the results the turn was shown landed. */
   readonly landed: WorkLanded;
+  /** Which of their commits the default branch holds; null where nothing reads Git (ADR-0737). */
+  readonly onMain: OnMain;
   /** The turn's last words; only the agents they name are kept, never the words. */
   readonly text: string | null;
+  /**
+   * Every message of the turn that may name an agent, the last words too: a name in an earlier
+   * message is the turn's as well (pli_6e2c6336). Only the agents they name are kept.
+   */
+  readonly said: readonly string[];
   readonly team: readonly Pick<TeamAgent, "agentId" | "displayName">[];
   readonly providerSessionDigest: string | null;
   /** When the turn started, when this process saw it start; earlier changes back none of its names. */
@@ -60,10 +70,19 @@ export type TurnEndPart = "whole" | "names" | "held";
 
 const NAME_EVENTS: ReadonlySet<string> = new Set(["plan.work.backed", "plan.work.unbacked"]);
 
+/** The agents the turn's messages name, in the order the turn first named them. */
+export function namedInTurn(
+  { text, said }: Pick<TurnEndInput, "text" | "said">,
+  team: TurnEndInput["team"],
+): string[] {
+  const messages = text === null || said.includes(text) ? said : [...said, text];
+  return [...new Set(messages.flatMap((message) => mentionedAgents(message, team)))];
+}
+
 function namedIn(input: TurnEndInput): NamedInTurn {
   return {
     agent: input.agent,
-    named: input.text === null ? [] : mentionedAgents(input.text, input.team),
+    named: namedInTurn(input, input.team),
     itemId: input.turn?.itemId ?? null,
     providerSessionDigest: input.providerSessionDigest,
     since: input.since,
@@ -91,6 +110,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
           ending,
           changedFiles: input.changedFiles,
           landed: input.landed,
+          onMain: input.onMain,
           heldSince: judgedSince,
         })
       : ending.kind === "stopped"
@@ -108,7 +128,14 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
 
 type TurnEndPorts = Pick<
   WorkRoomPorts,
-  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "sessionDigest"
+  | "changedFiles"
+  | "landed"
+  | "ledger"
+  | "mentioned"
+  | "nextNamed"
+  | "move"
+  | "onMain"
+  | "sessionDigest"
 >;
 
 /** Where a turn ended: its session, its agent, the team its words may name, and what it was for. */
@@ -152,6 +179,29 @@ function mention(
   return all;
 }
 
+/**
+ * Tells the conversation which records the ended turn named as its next steps (ADR-0731). A turn
+ * that named none, or whose start or session is not known, tells nothing; a read that fails tells
+ * nothing either, since the line only shows what was recorded.
+ */
+async function tellNextSteps(
+  ports: TurnEndPorts,
+  root: string,
+  sessionId: string,
+  at: {
+    readonly agent: WorkAgent;
+    readonly turn: TurnAt["turn"];
+    readonly providerSessionDigest: string | null;
+  },
+): Promise<void> {
+  const since = sinceOf(at.turn);
+  if (ports.nextNamed === undefined || since === null || at.providerSessionDigest === null) return;
+  const ledger = await ports.ledger(root).catch(() => null);
+  const next =
+    ledger === null ? null : nextStepsOfTurn(ledger, at.providerSessionDigest, since, at.agent);
+  if (next !== null) ports.nextNamed(sessionId, next);
+}
+
 /** The records the saved end changed itself. */
 const changedBy = (saved: WorkMove): string[] =>
   saved.ok
@@ -170,7 +220,7 @@ const changedBy = (saved: WorkMove): string[] =>
 export async function saveTurnEnd(
   ports: TurnEndPorts,
   { root, sessionId, agent, team, turn }: TurnAt,
-  { end, text }: { readonly end: WorkTurnEnding; readonly text: string | null },
+  { end, text, said }: Pick<TurnEndInput, "text" | "said"> & { readonly end: WorkTurnEnding },
   part: TurnEndPart,
   held: { readonly earlier?: readonly BackedName[]; readonly since: string | null } = {
     since: null,
@@ -184,6 +234,7 @@ export async function saveTurnEnd(
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
   const landed = await landedOf(ports, root, shown);
+  const onMain = await onMainOf(ports, root, shown);
   const saved = await ports.move(root, (ledger) =>
     turnEndMove(ledger, {
       agent,
@@ -191,7 +242,9 @@ export async function saveTurnEnd(
       ending: end,
       changedFiles,
       landed,
+      onMain,
       text,
+      said,
       team,
       providerSessionDigest,
       since: sinceOf(turn),
@@ -200,11 +253,13 @@ export async function saveTurnEnd(
       namesSaved: held.earlier !== undefined,
     }),
   );
-  const said = mention(ports, sessionId, saved, part, held.earlier);
+  const shownNames = mention(ports, sessionId, saved, part, held.earlier);
+  if (part !== "held")
+    await tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest });
   const waited =
     saved.ok &&
     saved.events.some(
       (event) => event.type === "plan.work.waiting" && event.payload.ended === null,
     );
-  return { said, waited, changed: changedBy(saved) };
+  return { said: shownNames, waited, changed: changedBy(saved) };
 }

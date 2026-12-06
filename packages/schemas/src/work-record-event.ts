@@ -14,6 +14,7 @@ export const workRecordEventTypes = [
   "plan.work.backed",
   "plan.work.next",
   "plan.work.waiting",
+  "plan.work.shown",
 ] as const;
 
 const itemId = { type: "string", pattern: "^pli_[a-f0-9]{24}$" } as const;
@@ -153,6 +154,8 @@ export const planWorkChangedEventPayloadSchema = {
         "handed",
         "gone",
         "closed",
+        "waits_for",
+        "landed",
       ],
     },
     by: party,
@@ -176,6 +179,13 @@ export const planWorkCalledEventPayloadSchema = {
     revision,
     /** sha256 of the provider session id, or null when the session is not known. */
     providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    /**
+     * The agent whose words the delivered turn carried, as the core named it when it made the
+     * turn; absent for Lervo's own word and when the core no longer knew it (pli_79b5ffe8).
+     */
+    fromAgentId: agentId,
+    /** With `fromAgentId`: the digest of the delivered turn's text, white space folded. */
+    textDigest: sha256Schema,
     occurredAt: timestampSchema,
   },
   required: ["itemId", "revision", "providerSessionDigest", "occurredAt"],
@@ -308,6 +318,30 @@ export const planWorkNextEventPayloadSchema = {
     occurredAt: timestampSchema,
   },
   required: ["agentId", "workspaceId", "next", "itemId", "providerSessionDigest", "occurredAt"],
+} as const;
+
+/**
+ * ADR-0737: the state of a record its holder was last shown: the record's revision and what it
+ * waited for. Written only when either differs from the last one, so it is bounded by the record's
+ * changes. IDs, a revision, and a wait name only: no text and no commit.
+ */
+export const planWorkShownEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    itemId,
+    revision,
+    agentId,
+    workspaceId,
+    wait: {
+      anyOf: [
+        { enum: ["owner", "record", "review", "handed", "approval", "landing"] },
+        { type: "null" },
+      ],
+    },
+    occurredAt: timestampSchema,
+  },
+  required: ["itemId", "revision", "agentId", "workspaceId", "wait"],
 } as const;
 
 /**

@@ -13,6 +13,7 @@ import {
   nextFit,
 } from "../src/features/conversation/model/line-fit";
 import { chipName } from "../src/features/conversation/view/messages";
+import { commasOf } from "../src/features/conversation/view/NamedAgents";
 import { WorkingAgents } from "../src/features/conversation/view/WorkingAgents";
 import { everyMessage } from "./every-message";
 import {
@@ -308,14 +309,20 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(turnStartedAt([{ kind: "agent_message", createdAtMs: 2 }])).toBeNull();
   });
 
-  it("opens the list above the line, out of the flow, on a row that never wraps", () => {
-    const css = readFileSync(
-      join(import.meta.dirname, "../src/features/conversation/view/WorkingAgents.module.css"),
-      "utf8",
-    );
-    const above = /\.above \{([^}]*)\}/u.exec(css)?.[1] ?? "";
-    expect(above).toContain("position: absolute;");
-    expect(above).toContain("inset-block-end: calc(100% + var(--space-8));");
+  it("opens the list above the line in the shared glass popover, on a row that never wraps", () => {
+    const view = join(import.meta.dirname, "../src/features/conversation/view");
+    const css = readFileSync(join(view, "WorkingAgents.module.css"), "utf8");
+    const source = readFileSync(join(view, "WorkingAgents.tsx"), "utf8");
+    // The window's body draws the lists, so the line's fading layers never take their blur.
+    expect(source).toContain('{ side: "above", gap: sizes.space["8"], withinOpener: true }');
+    expect(source.match(/<Popover popover=/gu)).toHaveLength(2);
+    // The lists hold only their contents; the glass is the popover's alone.
+    for (const sheet of [css, readFileSync(join(view, "BackgroundWork.module.css"), "utf8")]) {
+      const list = /\.list \{([^}]*)\}/u.exec(sheet)?.[1] ?? "";
+      expect(list).toContain("overflow: auto;");
+      expect(list).not.toMatch(/background|box-shadow|backdrop-filter/u);
+    }
+    expect(css).not.toContain(".above");
     // The backstop: one line that hides what overflows, so a late measurement never grows it.
     const row =
       /\.row \{([^}]*)\}/u.exec(css.replace(/\.row \{\s*position: relative;\s*\}/u, ""))?.[1] ?? "";
@@ -324,5 +331,36 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     // The row fills the line: a row as wide as what it shows would never unfold (Bora, #944).
     expect(row).toContain("display: flex;");
     expect(row).not.toMatch(/(?:^|[\s;])(?:max-|inline-)?(?:width|size):|float:/u);
+  });
+});
+
+describe("the commas of the working line's names (ADE motion, rule 6)", () => {
+  const entries = (...leaving: boolean[]) => leaving.map((each) => ({ leaving: each }));
+  /** Each entry as its commas and a dot: ",." holds one before, ".," one after. */
+  const read = (...leaving: boolean[]) =>
+    commasOf(entries(...leaving))
+      .map((commas) => `${commas.before ? "," : ""}.${commas.after ? "," : ""}`)
+      .join(" ");
+
+  it("gives every name that stays after the first the comma before it", () => {
+    expect(read(false, false, false)).toBe(". ,. ,.");
+  });
+
+  it("lets the last name take the comma before it, and keeps one comma between the others", () => {
+    expect(read(false, false, true)).toBe(". ,. ,.");
+  });
+
+  it("lets a middle name take the comma after it, and keeps the one before it on the name before", () => {
+    expect(read(false, true, false)).toBe("., ., .");
+  });
+
+  it("lets the first name take the comma after it, which the next name gives up", () => {
+    expect(read(true, false, false)).toBe("., . ,.");
+  });
+
+  it("gives one comma to each leaving name, and one between each two that stay", () => {
+    expect(read(true)).toBe(".");
+    expect(read(true, true, false)).toBe("., ., .");
+    expect(read(false, false, true, false)).toBe(". ,., ., .");
   });
 });

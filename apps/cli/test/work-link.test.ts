@@ -53,9 +53,13 @@ function link(
   let cutOffFails = options.cutOffFails ?? 0;
   let firstSaved = options.firstSaved;
   const notices: string[] = [];
+  const failures: string[] = [];
+  const turnMessages: (readonly string[])[] = [];
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
+    senderOf: () => null,
+    sentBy: async (texts) => texts.map(() => null),
     messageReturned: async (_c, _s, messageId) => void did.push(`returned ${messageId}`),
     ownerWrote: async (_c, sessionId, busy) => {
       did.push(`owner ${sessionId} ${busy ? "busy" : "free"}`);
@@ -66,7 +70,8 @@ function link(
       }
     },
     began: async (_c, sessionId, deliveryId) => void did.push(`began ${sessionId} ${deliveryId}`),
-    ended: async (_c, sessionId, { end, text, background }) => {
+    ended: async (_c, sessionId, { end, text, said: messages, background }) => {
+      turnMessages.push(messages);
       const saving = firstSaved;
       firstSaved = undefined;
       await saving;
@@ -122,6 +127,8 @@ function link(
       return () => timers.splice(timers.indexOf(timer), 1);
     },
     notice: (sessionId, code) => notices.push(`${sessionId} ${code}`),
+    failed: (code, tries, error) =>
+      failures.push(`${code} ${tries} ${error instanceof Error ? error.message : "?"}`),
     newItemId: () => "pli_1",
     watchRecords: async (changed) => {
       records = changed;
@@ -139,6 +146,8 @@ function link(
     made,
     did,
     notices,
+    failures,
+    turnMessages,
     timers,
     end,
     change: () => records(),
@@ -288,6 +297,29 @@ describe("what cannot be read or saved (ADR-0700)", () => {
     expect(await twice.end("juno", [{ kind: "normal" }], [said("x"), finished])).toEqual([]);
     expect(twice.notices).toEqual(["juno work_turn_unrecorded"]);
     expect(twice.made.runs("juno")).toBe(false);
+  });
+
+  it("logs why an end could not be saved, each try (pli_6e2c6336)", async () => {
+    const once = link({ endFails: 1 });
+    await once.end("juno", [{ kind: "normal" }], [said("x"), finished]);
+    expect(once.failures).toEqual(["work_turn_unrecorded 1 the store cannot be written"]);
+    const twice = link({ endFails: 2 });
+    await twice.end("juno", [{ kind: "normal" }], [said("x"), finished]);
+    expect(twice.failures).toEqual([
+      "work_turn_unrecorded 1 the store cannot be written",
+      "work_turn_unrecorded 2 the store cannot be written",
+    ]);
+    expect(twice.notices).toEqual(["juno work_turn_unrecorded"]);
+  });
+
+  it("passes every message of the turn that may name an agent, and starts the next turn with none (pli_6e2c6336)", async () => {
+    const { end, did, turnMessages } = link();
+    await end("juno", [], [said("@Orin, please review #1279."), said("No name here.")]);
+    await end("juno", [{ kind: "normal" }], [said("Rewritten, as the rule asks."), finished]);
+    expect(did).toEqual(["ended juno normal Rewritten, as the rule asks. done"]);
+    expect(turnMessages).toEqual([["@Orin, please review #1279."]]);
+    await end("juno", [{ kind: "normal" }], [said("@Noel, yours."), finished]);
+    expect(turnMessages.at(-1)).toEqual(["@Noel, yours."]);
   });
 
   it("reads a conversation once more before it gives anything up", async () => {

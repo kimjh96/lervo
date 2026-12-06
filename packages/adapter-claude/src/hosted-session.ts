@@ -1,9 +1,9 @@
 import {
+  HOSTED_CONTEXT_BUDGET_TOKENS,
   assertHostedLaunchIntent,
   type HostedStreamDecoding,
   type HostedLaunch,
   type HostedLaunchIntent,
-  type HostedModels,
   type HostedSessionAdapter,
   type HostedSessionCapabilities,
   type HostedSessionRecords,
@@ -12,6 +12,7 @@ import {
   type HostedClaimAnswering,
 } from "@lervo/adapter-contract";
 
+import { claudeHostedModels } from "./hosted-models.js";
 import { claudeSignInState } from "./hosted-sign-in.js";
 import type { ClaudeSystemPromptSupport } from "./hosted-system-prompt-probe.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
@@ -124,16 +125,7 @@ const CLAIM_HOOK_TIMEOUT_SECONDS = 60;
 /** Seconds the every-reply handler may take, as the project's own group allows (ADR-0728). */
 const EVERY_REPLY_HOOK_TIMEOUT_SECONDS = 10;
 
-/**
- * Claude Code's model aliases by tier. An alias always names the latest model of its line, so a
- * new model needs no change here (`claude --help`, 2026-11-27).
- */
-export const claudeHostedModels: HostedModels = {
-  frontier: { model: "fable", displayName: "Fable" },
-  strong: { model: "opus", displayName: "Opus" },
-  balanced: { model: "sonnet", displayName: "Sonnet" },
-  fast: { model: "haiku", displayName: "Haiku" },
-};
+export { claudeHostedModels } from "./hosted-models.js";
 
 /**
  * The session-scoped settings: Lervo's handler for the session's start and end, which prints
@@ -141,8 +133,15 @@ export const claudeHostedModels: HostedModels = {
  * `terminal`, Lervo's terminal hooks join for the events the project's settings lack, and their
  * output is the Lervo context the model should receive; so does the every-reply group, which ends
  * the answers of the tools the knowledge handler does not send with the rules for every reply.
+ * `autoCompactWindow` is the context budget (ADR-0740): Claude Code compacts the session there
+ * instead of near the model's window, and the working state ADR-0726 restores follows at
+ * `SessionStart`.
  */
-export function claudeSessionSettings(command: string, terminal?: HostedTerminalHooks): string {
+export function claudeSessionSettings(
+  command: string,
+  terminal?: HostedTerminalHooks,
+  contextBudget: number = HOSTED_CONTEXT_BUDGET_TOKENS,
+): string {
   const recording = { hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }] };
   const hooks: Record<string, unknown[]> = { SessionStart: [recording], SessionEnd: [recording] };
   const terminalCommand = terminal?.command ?? "";
@@ -176,7 +175,7 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
         ],
       },
     ];
-  return `${JSON.stringify({ hooks }, null, 2)}\n`;
+  return `${JSON.stringify({ hooks, autoCompactWindow: contextBudget }, null, 2)}\n`;
 }
 
 /**
@@ -292,7 +291,11 @@ export function createClaudeHostedSessionAdapter(
             ? null
             : {
                 path: intent.hooks.settingsPath,
-                content: claudeSessionSettings(intent.hooks.command, intent.hooks.terminal),
+                content: claudeSessionSettings(
+                  intent.hooks.command,
+                  intent.hooks.terminal,
+                  intent.contextBudget,
+                ),
               },
         systemPromptFile:
           intent.systemPrompt === undefined

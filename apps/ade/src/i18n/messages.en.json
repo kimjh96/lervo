@@ -543,6 +543,38 @@
     "defaultMessage": "Agents stopped in a loop · {decider} decides, or reply to resume",
     "description": "In the working line's row while no work runs: the conversation's agents went turns without progress, so Lervo holds their messages until the owner replies or {decider}, the agent that got the loop's summary (the product owner, or the lead), resumes the exchange."
   },
+  "conversation.origin.conversation": {
+    "defaultMessage": "Conversation",
+    "description": "The label of the conversation a message came from, in the popover of its origin marker."
+  },
+  "conversation.origin.label": {
+    "defaultMessage": "{relation, select, sub {From the sub-conversation {title}} parent {From the parent conversation {title}} other {From {title}}}, run on {place}, {when}",
+    "description": "The accessible name of a speaker line's origin marker: where the message came from, where it ran, and when it was sent, such as From the sub-conversation Long waits, run on This Mac, Today, 14:02."
+  },
+  "conversation.origin.onDay": {
+    "defaultMessage": "{date}, {time}",
+    "description": "When a message from elsewhere was sent, on a day before today, such as Dec 5, 14:02."
+  },
+  "conversation.origin.ranOn": {
+    "defaultMessage": "Ran on",
+    "description": "The label of where a message from elsewhere ran, in its origin marker's popover."
+  },
+  "conversation.origin.sent": {
+    "defaultMessage": "Sent",
+    "description": "The label of when a message from elsewhere was sent, in its origin marker's popover."
+  },
+  "conversation.origin.thisMac": {
+    "defaultMessage": "This Mac",
+    "description": "Where a message from elsewhere ran, when it ran on this computer."
+  },
+  "conversation.origin.title": {
+    "defaultMessage": "Where this message came from",
+    "description": "The accessible name of the origin marker's popover."
+  },
+  "conversation.origin.today": {
+    "defaultMessage": "Today, {time}",
+    "description": "When a message from elsewhere was sent, today, such as Today, 14:02."
+  },
   "conversation.peer.from": {
     "defaultMessage": "From {name}",
     "description": "Above a message another agent session sent this one; {name} is that session's name, such as lervo-b9."
@@ -1362,6 +1394,10 @@
   "lervo.command.knowledge.rules": {
     "defaultMessage": "Read the owner's rules",
     "description": "What Lervo did when the agent ran `lervo knowledge rules`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules.violations": {
+    "defaultMessage": "Read the owner rule violations",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules violations`, reading the turn judgments and the owner rule violations they confirmed, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.skills": {
     "defaultMessage": "Read the learned skills",

@@ -5,22 +5,32 @@
  * No word of its message is read; only the records it names are checked.
  */
 import { refuseWork, type WorkMove } from "./work-record-draft.js";
+import { reachedInTurn } from "./work-record-names.js";
 import {
   foldWorkLedger,
   sameAgent,
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
+  type WorkWait,
 } from "./work-record.js";
 
 /** At most this many next steps are named at once. */
 export const MAXIMUM_NEXT_STEPS = 16;
 
-/** Whether `itemId` is open and brings `agent` back: it holds it, or its result comes back to it. */
+/**
+ * Whether `itemId` is open and brings `agent` back: it holds it; it works on it with no result yet,
+ * so a question it asked comes back to it with the answer (pli_eea252a8); or its result comes back
+ * to it as the requester.
+ */
 export function bringsBack(ledger: WorkLedger, itemId: string, agent: WorkAgent): boolean {
   const record = ledger.records.get(itemId);
   if (record?.state !== "open") return false;
-  return sameAgent(record.with, agent) || sameAgent(record.requester, agent);
+  return (
+    sameAgent(record.with, agent) ||
+    (sameAgent(record.worker, agent) && record.result === null) ||
+    sameAgent(record.requester, agent)
+  );
 }
 
 export interface NamedNext {
@@ -64,6 +74,58 @@ export function withNextSteps(move: WorkMove, ledger: WorkLedger, input: NamedNe
   return named.ok ? { ...move, events: [...move.events, ...named.events] } : named;
 }
 
+const handedSince = (wait: WorkWait, since: string, agent: WorkAgent): boolean =>
+  wait.on !== null && wait.ended === null && wait.since >= since && sameAgent(wait.agent, agent);
+
+/**
+ * The records a turn named as its next steps, for a surface: those the session named since `since`
+ * (empty for `none`), else the records of waits the agent handed Lervo since then that still hold;
+ * null when it named none.
+ */
+export function nextStepsOfTurn(
+  ledger: WorkLedger,
+  providerSessionDigest: string,
+  since: string,
+  agent: WorkAgent,
+): readonly string[] | null {
+  const named = ledger.nextNamed.get(providerSessionDigest);
+  if (named !== undefined && named.at >= since) return named.next;
+  const waits = [...ledger.waits.entries()]
+    .filter(([, wait]) => handedSince(wait, since, agent))
+    .map(([itemId]) => itemId);
+  return waits.length === 0 ? null : waits.slice(0, MAXIMUM_NEXT_STEPS);
+}
+
+/** A named step whose record another agent holds, and the agent that holds it. IDs only. */
+export interface UnreachedStep {
+  readonly itemId: string;
+  readonly agentId: string;
+}
+
+/**
+ * The records the session named since `since` that another agent holds while no change of the
+ * turn reached that agent (pli_42fc216b). Whatever the turn's words ask of that agent, nothing new
+ * went to it: a record named as it stood is only its earlier work. A record the turn assigned,
+ * asked of, handed, or returned to that agent backs every step it holds. Waits are the agent's own
+ * and are never listed.
+ */
+export function unreachedNextSteps(
+  ledger: WorkLedger,
+  providerSessionDigest: string,
+  since: string,
+  agent: WorkAgent,
+): UnreachedStep[] {
+  const named = ledger.nextNamed.get(providerSessionDigest);
+  if (named === undefined || named.at < since) return [];
+  const reached = reachedInTurn(ledger, agent, since);
+  return named.next.flatMap((itemId) => {
+    const holder = ledger.records.get(itemId);
+    if (holder?.state !== "open" || holder.with.kind !== "agent") return [];
+    if (sameAgent(holder.with, agent) || reached.has(holder.with.agentId)) return [];
+    return [{ itemId, agentId: holder.with.agentId }];
+  });
+}
+
 /**
  * Whether the session named its next steps since `since`, in this ledger. A wait the agent handed
  * Lervo since then that still holds names one too: it brings the agent back by itself (ADR-0730).
@@ -78,12 +140,6 @@ export function namedNextSince(
   if (named !== undefined && named.at >= since) return true;
   return (
     agent !== undefined &&
-    [...ledger.waits.values()].some(
-      (wait) =>
-        wait.on !== null &&
-        wait.ended === null &&
-        wait.since >= since &&
-        sameAgent(wait.agent, agent),
-    )
+    [...ledger.waits.values()].some((wait) => handedSince(wait, since, agent))
   );
 }
