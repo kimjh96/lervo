@@ -27,6 +27,7 @@ import { runAgentMemoryPromoteCommand } from "../src/agent-memory-promote-comman
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import type { CliIo } from "../src/types.js";
+import { keepLearned } from "../src/work-learned.js";
 
 vi.mock("@lervo/project", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/project")>();
@@ -500,5 +501,130 @@ describe("lervo agent memory record (ADR-0693)", () => {
     ).toBe(1);
     expect(held.stderr.join("")).toContain("schema 21");
     expect((await stored(root)).version).toBe(0);
+  });
+});
+
+describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
+  it("starts a subject from its paths, never replaces one the session has not seen, and joins one it has", async () => {
+    const { root } = await repository();
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      const base = {
+        paths: ["apps/cli/src/work-words-store.ts"],
+        commit: null,
+        record: {
+          itemId: "pli_0123456789abcdef01234567",
+          title: "Keep the exchanged words",
+          doneWhen: "A compacted session sees them",
+        },
+        agent: { agentId, workspaceId: `wsp_${"a".repeat(24)}` },
+        sessionDigest: sha256("claude\0session"),
+        delivered: {},
+        repositoryRoot: root,
+        storage,
+        readPlanLedger: (() => {
+          throw new Error("no plan reference is named");
+        }) as never,
+        now: new Date("2026-12-06T03:00:00.000Z"),
+      };
+      const first =
+        "writePrivateJsonFile indents JSON; measure the bytes you write, not a compact copy.";
+      expect(await keepLearned({ ...base, text: first })).toMatch(
+        /^Kept what you learned as your lesson "apps\/cli\/src" \(memory_/u,
+      );
+      const [kept] = (await readAgentMemory(storage, agentId)).entries;
+      expect(kept!.entry).toMatchObject({
+        subject: "apps/cli/src",
+        kind: "decision",
+        text: first,
+        scope: { paths: ["apps/cli/src/work-words-store.ts"] },
+      });
+      // The session was never shown that lesson: its text is not replaced, and the reply shows it.
+      const second =
+        "Count bytes in UTF-8: Korean takes three bytes a character, so bound files in bytes.";
+      const unseen = await keepLearned({ ...base, text: second });
+      expect(unseen).toContain("which this session has not seen; it was not changed");
+      expect(unseen).toContain(first);
+      expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.text).toBe(first);
+      // Once shown, a lesson on the same paths joins it as its new version.
+      const seen = await keepLearned({
+        ...base,
+        text: `${first} ${second}`,
+        delivered: { [kept!.itemId]: kept!.contentHash },
+      });
+      expect(seen).toMatch(
+        /^Kept what you learned as the whole new text of your lesson "apps\/cli\/src" \(memory_[^)]+\); its earlier text stays in its history\.$/u,
+      );
+      const after = (await readAgentMemory(storage, agentId)).entries;
+      expect(after).toHaveLength(1);
+      expect(after[0]!.entry.text).toBe(`${first} ${second}`);
+    } finally {
+      await storage.close();
+    }
+  });
+
+  it("never writes over a dormant lesson on the subject, nor over one another session just made (Orin, #1240)", async () => {
+    const { root } = await repository();
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      const entry = {
+        schemaVersion: 1 as const,
+        agentId,
+        workspaceId: `wsp_${"a".repeat(24)}`,
+        subject: "apps/cli/src",
+        kind: "decision" as const,
+        text: "An old lesson on these files that evidence put to rest, kept in its history.",
+        scope: { paths: ["apps/cli/src/old.ts"], actions: [] },
+        source: {
+          origin: "agent_record" as const,
+          sessionDigest: sha256("claude\0other"),
+          workDigest: null,
+          evidence: [],
+        },
+        anchors: [],
+        closesOn: [],
+        waitsOn: null,
+        level: "agent" as const,
+        recordedAt: "2026-12-06T02:00:00.000Z",
+        dormant: { reason: "retired" as const, at: "2026-12-06T02:30:00.000Z" },
+      };
+      const check = () => Promise.resolve(null) as never;
+      await recordAgentMemory(storage, { entry, checkEvidence: check });
+      const said = await keepLearned({
+        text: "Measure the bytes you write, never a compact copy of what you write.",
+        paths: ["apps/cli/src/work-words-store.ts"],
+        commit: null,
+        record: { itemId: "pli_0123456789abcdef01234567", title: "Keep words", doneWhen: "Kept" },
+        agent: { agentId, workspaceId: `wsp_${"a".repeat(24)}` },
+        sessionDigest: sha256("claude\0session"),
+        delivered: {},
+        repositoryRoot: root,
+        storage,
+        readPlanLedger: (() => undefined) as never,
+        now: new Date("2026-12-06T03:00:00.000Z"),
+      });
+      expect(said).toContain(
+        'your lesson "apps/cli/src" (dormant), which this session has not seen',
+      );
+      expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.text).toBe(entry.text);
+      // A null base means "does not exist yet": a subject another session made meanwhile is kept.
+      await expect(
+        recordAgentMemory(storage, {
+          entry: { ...entry, dormant: null, text: "Another session's text, written first." },
+          checkEvidence: check,
+          expectedContentHash: null,
+        }),
+      ).rejects.toMatchObject({ code: "agent_memory_superseded" });
+      const fresh = { ...entry, subject: "host/hooks", dormant: null };
+      expect(
+        await recordAgentMemory(storage, {
+          entry: fresh,
+          checkEvidence: check,
+          expectedContentHash: null,
+        }),
+      ).toMatchObject({ outcome: "recorded" });
+    } finally {
+      await storage.close();
+    }
   });
 });
