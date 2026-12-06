@@ -15,17 +15,15 @@
 //   node scripts/check-views.mjs
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { ADE_ROOT, readTokensSync } from "./token-file.mjs";
 
 /** The blur radius of opened floating glass, read from the token so the check follows its value. */
-const OPEN_BLUR = Number.parseFloat(
-  JSON.parse(readFileSync(new URL("../src/design/tokens.json", import.meta.url), "utf8")).glass
-    .overlay.blur.$value,
-);
+const OPEN_BLUR = Number.parseFloat(readTokensSync(ADE_ROOT, "views").glass.overlay.blur.$value);
 const isOpenBlur = (blur) => Math.abs(blur - OPEN_BLUR) < 0.5;
 
 /** The times of a crossing to read, in milliseconds from the change. */

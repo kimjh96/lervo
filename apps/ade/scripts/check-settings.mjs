@@ -5,6 +5,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
+import { readTokens } from "./token-file.mjs";
+
 /** The one glass a floating surface draws. */
 const GLASS = "blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate))";
 /** The blur of the window behind a dialog or the image viewer, a layer with no fill of its own. */
@@ -203,7 +205,7 @@ async function* files(directory, extension) {
 
 /** Every violation in the interface's stylesheets and scripts. */
 export async function checkSettings(root) {
-  const tokens = JSON.parse(await readFile(join(root, "src/design/tokens.json"), "utf8"));
+  const tokens = await readTokens(root, "settings");
   const instant = instantDurations(tokens);
   const violations = [];
   for await (const path of files(join(root, "src"), /\.css$/u)) {
