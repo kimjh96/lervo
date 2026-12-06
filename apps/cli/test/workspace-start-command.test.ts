@@ -463,13 +463,18 @@ describe("lervo workspace start and open", () => {
     const hooks = JSON.parse(await readFile(settings, "utf8")) as {
       hooks: Record<string, { hooks: { command: string }[] }[]>;
     };
-    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event.
+    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event, and
+    // the every-reply group of ADR-0728 for the tools the knowledge handler does not answer.
     expect(Object.keys(hooks.hooks)).toEqual([
       "SessionStart",
       "SessionEnd",
       "UserPromptSubmit",
       "Stop",
+      "PreToolUse",
     ]);
+    expect(hooks.hooks.PreToolUse?.[0]?.hooks[0]?.command).toMatch(
+      /^(?:lervo terminal hook|node '.*\/launcher\.mjs') --provider claude --contract 2 --every-reply$/u,
+    );
     // The host launcher runs where the install has one, and the CLI's hook where it has none.
     expect(hooks.hooks.UserPromptSubmit?.[0]?.hooks[0]?.command).toMatch(
       /^(?:lervo terminal hook|node '.*\/launcher\.mjs') --provider claude --contract 2$/u,
