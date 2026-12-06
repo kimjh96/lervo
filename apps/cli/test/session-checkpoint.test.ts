@@ -12,6 +12,7 @@ import {
 } from "../src/session-checkpoint.js";
 import {
   CHECKPOINT_TAIL_BYTES,
+  claudeTranscriptTail,
   enrichSessionCheckpoint,
 } from "../src/session-checkpoint-capture.js";
 
@@ -158,5 +159,53 @@ describe("a session checkpoint (ADR-0726 decision 0)", () => {
       }),
     ).rejects.toThrow();
     expect(await readSessionCheckpoints(checkpoints)).toEqual([written]);
+  });
+
+  it("keeps an endedAt that SessionEnd wrote while it parsed", async () => {
+    const { path, checkpoints } = await transcript([said("A", 1)]);
+    await hookCheckpoint(checkpoints, { trigger: "stop", lastMessage: "B" });
+    const completed = await enrichSessionCheckpoint({
+      sessionId: "s-1",
+      transcriptPath: path,
+      directory: checkpoints,
+      readTranscript: async (at) => {
+        await markSessionCheckpointEnded("claude", "s-1", "2026-12-06T00:00:10.000Z", checkpoints);
+        return claudeTranscriptTail(at);
+      },
+    });
+    expect(completed).toMatchObject({ endedAt: "2026-12-06T00:00:10.000Z", lastMessage: "B" });
+    expect((await readSessionCheckpoints(checkpoints))[0]).toMatchObject({
+      endedAt: "2026-12-06T00:00:10.000Z",
+    });
+  });
+
+  it("never overwrites a newer checkpoint written while it parsed", async () => {
+    const { path, checkpoints } = await transcript([said("A", 1)]);
+    await hookCheckpoint(checkpoints, { trigger: "stop", lastMessage: "first" });
+    const newer = {
+      schemaVersion: 1 as const,
+      provider: "claude" as const,
+      sessionId: "s-1",
+      agentId: "agt_juno",
+      worktree: "/work/juno",
+      at: at(20),
+      trigger: "stop" as const,
+      lastMessage: "second",
+      commands: [],
+      background: [],
+      records: [],
+    };
+    expect(
+      await enrichSessionCheckpoint({
+        sessionId: "s-1",
+        transcriptPath: path,
+        directory: checkpoints,
+        readTranscript: async (tail) => {
+          await writeSessionCheckpoint(newer, checkpoints);
+          return claudeTranscriptTail(tail);
+        },
+      }),
+    ).toBeNull();
+    expect(await readSessionCheckpoints(checkpoints)).toEqual([newer]);
   });
 });

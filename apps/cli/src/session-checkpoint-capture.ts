@@ -40,26 +40,33 @@ export async function claudeTranscriptTail(path: string): Promise<HostedTranscri
 
 /**
  * Fills the session's checkpoint with what its transcript's tail shows: the last commands, the
- * background starts, the records named, and the last message when the hook gave none. Null when
- * the session has no checkpoint yet; the checkpoint is left as the hook wrote it when the
- * transcript cannot be read.
+ * background starts, the records named, and the last message when the hook gave none. It parses
+ * first and reads the checkpoint again just before writing: a checkpoint written meanwhile, such as
+ * a later `Stop`'s, is never overwritten, and an `endedAt` that `SessionEnd` added meanwhile stays.
+ * Null when there is nothing to complete or a newer checkpoint took its place.
  */
 export async function enrichSessionCheckpoint(input: {
   readonly sessionId: string;
   readonly transcriptPath: string;
   readonly directory?: string;
+  /** Reads the transcript's items; the tail reader unless a test replaces it. */
+  readonly readTranscript?: (path: string) => Promise<HostedTranscriptItem[]>;
 }): Promise<SessionCheckpoint | null> {
   const directory = input.directory ?? sessionCheckpointDirectory();
-  const written = await readSessionCheckpoint("claude", input.sessionId, directory);
-  if (written === null) return null;
-  const found = checkpointFromTranscript(await claudeTranscriptTail(input.transcriptPath));
+  const first = await readSessionCheckpoint("claude", input.sessionId, directory);
+  if (first === null) return null;
+  const found = checkpointFromTranscript(
+    await (input.readTranscript ?? claudeTranscriptTail)(input.transcriptPath),
+  );
+  const current = await readSessionCheckpoint("claude", input.sessionId, directory);
+  if (current === null || current.at !== first.at) return null;
   const checkpoint: SessionCheckpoint = {
-    ...written,
+    ...current,
     commands: found.commands,
     background: found.background,
     records: found.records,
     // The hook's own last message is the turn's last word; the transcript may not hold it yet.
-    lastMessage: written.lastMessage ?? found.lastMessage,
+    lastMessage: current.lastMessage ?? found.lastMessage,
   };
   await writeSessionCheckpoint(checkpoint, directory);
   return checkpoint;
