@@ -1,0 +1,46 @@
+# ADR-0746: Wait for current main only on pull requests that carry a release
+
+Status: `proposed`
+Decision date: 2026-12-06
+Amends: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: the release wait asks the same of the same pull requests)
+Related: [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md), [fleet release deployment](../../../../distribution/fleet-release-deployment.md), `pli_d4dcd18a`
+
+## Context
+
+ADR-0725 turned the `strict` branch protection setting off because `main` moved faster than pull requests could be brought up to date, and kept the up-to-date requirement only for pull requests that carry a release (decision 3). The release skill's wait did not follow it. `wait-release.sh pr` ended with exit 3 whenever a head did not contain current `main`, whatever the head carried.
+
+- **The same starvation came back.** On 2026-12-06, #1279, #1316, and #1325 ended three waits within 15 minutes, at 17:03Z and 17:16Z, while `main` moved. Juno updated each branch, which started each pull request's checks again.
+- **Main gained nothing for it.** A pull request run that tests only what the pull request affects publishes no tests receipt (ADR-0725, decision 1), so `main` cannot reuse it, whether or not the head contained `main`. Main runs its own full suite and the main guard marks a red `main` (decision 2). #1331, #1334, and #1327 merged 2, 23, and 42 commits behind `main`, and `main` stayed green.
+- **A release still needs it.** A release candidate verified against an older `main` merges a tree nobody checked, and `main` then checks release metadata exactly until the tag exists. That is how #1153 deadlocked tagging (ADR-0725, Context).
+
+## Decision
+
+`wait-release.sh pr` ends with exit 3 only when the head adds a `chore(cli): prepare release` or `chore(ade): prepare release` commit over its base and does not contain the base.
+
+- **Reading it.** One compare request (`repos/{owner}/{repo}/compare/<base>...<head>`) returns the comparison status and the number of the head's commits whose message starts with either subject. `ahead` or `identical` passes. `behind` or `diverged` ends with exit 3 when that number is above zero, and passes when it is zero.
+- **By subject, not author.** ADE preparation commits are made by the owner's account, and CLI ones by `lervo-release[bot]`. A lookalike subject by anyone else makes the wait stricter, never looser.
+- **Every other head is judged on its base.** Its own pull request checks decide, then main's full check decides after the merge.
+- **The release candidate stays strict.** `wait-release.sh release-pr` still requires the candidate to contain current `main`, because it is a release by definition.
+- **Failure meaning.** A comparison whose status or count cannot be read is not judged: the wait keeps waiting and ends with exit 2 at its time limit, reporting freshness as unknown.
+- **The way back.** On exit 3, rerun the preparation of a pull request that carries a CLI preparation (`gh workflow run release-pull-request.yml -f pull_request=<number>`), or run `gh pr update-branch <number>` for an ADE preparation, then wait again.
+
+## Consequences
+
+- A feature pull request is no longer sent back to update when `main` moves during its wait. Its checks run once for its head.
+- A feature pull request can merge on a base that differs from current `main`. A conflict between the two shows up on `main`'s full check, and the main guard handles it (ADR-0725, decision 2).
+- The merge gate of ADR-0725 decision 3 and this wait now agree on which pull requests must be up to date. The gate also requires that the CLI preparation was made by the bot; the wait does not, which only makes the wait stricter.
+
+## Limits
+
+- The count reads up to 250 commits of the comparison, the GitHub compare limit. A head that adds a preparation after more than 250 other commits would pass the wait; the merge gate of ADR-0725 still refuses it.
+- The wait reads one head. A head that moves during the checks is judged again, as before.
+
+## Verification
+
+- `scripts/release/test/deploy-release-wait.test.mjs`: a head without a release preparation passes behind or diverged from its base; one that adds a CLI or ADE preparation, by subject, ends with exit 3 and names the way back; a subject that only mentions a preparation passes; an unreadable comparison keeps waiting; a release candidate must always contain `main`.
+- Mutations that require every head to be current, apply this rule to the release candidate, ignore the count, match only the CLI subject, or drop the subject's anchor each fail at least one test.
+
+## Rollout
+
+1. The script, the skill, and the fleet deployment document change together in one pull request (Sena).
+2. No CLI release is needed: the release skill runs from the repository.

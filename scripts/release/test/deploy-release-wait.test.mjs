@@ -53,7 +53,12 @@ case "$1 $2" in
     esac ;;
   'pr checks') echo "$FAKE_CHECKS"; exit "\${FAKE_CHECKS_STATUS:-0}" ;;
   'run rerun') echo "$FAKE_TAG_MATRIX_AFTER_RERUN" >"$FAKE_TRACE.rerun" ;;
-  api\\ *compare*) echo "$FAKE_COMPARE" ;;
+  api\\ *compare*)
+    # FAKE_COMPARE_JSON is a compare response; jq then evaluates the script's own filter on it.
+    if [ -n "\${FAKE_COMPARE_JSON:-}" ]; then
+      while [ "$1" != --jq ]; do shift; done
+      printf '%s' "$FAKE_COMPARE_JSON" | jq -r "$2"
+    else echo "$FAKE_COMPARE"; fi ;;
   api\\ */jobs*)
     [ -n "\${FAKE_JOBS_STATUS:-}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit "$FAKE_JOBS_STATUS"; }
     echo "$FAKE_JOBS" ;;
@@ -179,9 +184,11 @@ describe("deploy-lervo-release pull-request wait", () => {
   });
 
   it("reports stale heads and preparation results before any verification", async () => {
-    const stale = await wait({ FAKE_COMPARE: "behind", FAKE_DISPATCH: "11 completed success" });
+    const stale = await wait({ FAKE_COMPARE: "behind 1", FAKE_DISPATCH: "11 completed success" });
     assert.equal(stale.status, 3);
-    assert.match(stale.stdout, /gh pr update-branch 7/u);
+    assert.match(stale.stdout, /carries a release preparation/u);
+    assert.match(stale.stdout, /release-pull-request\.yml -f pull_request=7/u);
+    assert.match(stale.trace, /prepare release/u);
     assert.equal((await wait({ FAKE_PREPARATION: "completed/failure" })).status, 1);
     const running = await wait(
       { FAKE_PREPARATION: "in_progress/", FAKE_DISPATCH: "11 completed success" },
@@ -189,6 +196,38 @@ describe("deploy-lervo-release pull-request wait", () => {
     );
     assert.equal(running.status, 2);
     assert.match(running.stdout, /release preparation in_progress/u);
+  });
+
+  // pli_d4dcd18a: requiring current main of every head ended three waits with exit 3 within 15
+  // minutes while main moved, and main reuses no tests receipt of a run that tested only what it
+  // affects (ADR-0725).
+  it("judges a head without a release preparation on the base it has", async () => {
+    const author = { FAKE_AUTHOR: "Owner|feat: add capability" };
+    for (const compare of ["diverged 0", "behind 0"]) {
+      const passed = await wait({ ...author, FAKE_COMPARE: compare });
+      assert.equal(passed.status, 0, `${compare}: ${passed.stdout}`);
+      assert.match(passed.stdout, /--match-head-commit b{40}/u);
+    }
+    const unknown = await wait({ ...author, FAKE_COMPARE: "diverged" }, "0");
+    assert.equal(unknown.status, 2, unknown.stdout);
+    assert.match(unknown.stdout, /freshness unknown/u);
+    const carried = await wait({ ...author, FAKE_COMPARE: "diverged 2" });
+    assert.equal(carried.status, 3, carried.stdout);
+  });
+
+  it("finds a CLI or ADE release preparation among the head's commits", async () => {
+    const author = { FAKE_AUTHOR: "Owner|feat: add capability" };
+    const compare = (...subjects) =>
+      JSON.stringify({
+        status: "diverged",
+        commits: subjects.map((message) => ({ commit: { message } })),
+      });
+    for (const subject of ["chore(cli): prepare release", "chore(ade): prepare release\n\nBody"]) {
+      const stale = await wait({ ...author, FAKE_COMPARE_JSON: compare("feat: x", subject) });
+      assert.equal(stale.status, 3, `${subject}: ${stale.stdout}`);
+    }
+    const plain = compare("feat: x", "docs: mention chore(cli): prepare release");
+    assert.equal((await wait({ ...author, FAKE_COMPARE_JSON: plain })).status, 0);
   });
 
   it("requires a prepared head's own dispatched release matrix before it passes", async () => {
