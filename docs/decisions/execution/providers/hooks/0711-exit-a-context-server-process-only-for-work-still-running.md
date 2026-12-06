@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0677](0677-serve-concurrent-hooks-in-context-server-lanes.md), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)
-Amended by: [ADR-0722](0722-warm-the-context-server-only-in-a-quiet-time-and-name-the-work-behind-each-exit.md) (each exit line names the work still running)
+Amended by: [ADR-0722](0722-warm-the-context-server-only-in-a-quiet-time-and-name-the-work-behind-each-exit.md) (each exit line names the work still running), [ADR-0734](0734-drain-abandoned-work-up-to-the-run-limit.md) (the drain waits up to the run limit instead of two seconds)
 Related: [ADR-0705](0705-keep-context-server-lanes-light-and-name-each-replacement.md), [ADR-0645](0645-answer-an-unserved-prompt-from-the-cached-base.md)
 
 ## Context
