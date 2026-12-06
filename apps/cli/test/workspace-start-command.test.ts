@@ -467,6 +467,7 @@ describe("lervo workspace start and open", () => {
     expect(Object.keys(hooks.hooks)).toEqual([
       "SessionStart",
       "SessionEnd",
+      "PreCompact",
       "UserPromptSubmit",
       "Stop",
     ]);

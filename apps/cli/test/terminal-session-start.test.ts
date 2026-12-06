@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -32,7 +32,10 @@ beforeEach(async () => {
     rules: [],
   });
 });
-afterEach(async () => rm(root, { recursive: true, force: true }));
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(root, { recursive: true, force: true });
+});
 
 async function sessionStart(source: unknown) {
   const output: string[] = [];
@@ -123,4 +126,62 @@ it("reads the session start source and keeps prompt parsing strict", () => {
   expect(() =>
     parseTerminalHookIngress(JSON.stringify({ hook_event_name: "SessionStart", session_id: "" })),
   ).toThrow("The provider session coordinate is missing or invalid.");
+});
+
+it("hands over where the session left off before compaction, first in the compacted session's context (ADR-0726)", async () => {
+  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "state"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
+  const transcript = join(root, "claude", "projects", "repo", "session-1.jsonl");
+  await mkdir(join(root, "claude", "projects", "repo"), { recursive: true });
+  const line = (value: unknown) => JSON.stringify(value);
+  await writeFile(
+    transcript,
+    [
+      line({
+        type: "assistant",
+        timestamp: "2026-12-06T00:00:01.000Z",
+        message: {
+          content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "git push" } }],
+        },
+      }),
+      line({
+        type: "user",
+        timestamp: "2026-12-06T00:00:02.000Z",
+        message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] },
+      }),
+      line({
+        type: "assistant",
+        timestamp: "2026-12-06T00:00:03.000Z",
+        message: { content: [{ type: "text", text: "Pushed; next I merge once CI is green." }] },
+      }),
+    ].join("\n") + "\n",
+  );
+  const output: string[] = [];
+  expect(
+    await runTerminalHookCommand(
+      ["--provider", "claude", "--contract", "2"],
+      {
+        cwd: root,
+        stdout: (value) => output.push(value),
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({
+            hook_event_name: "PreCompact",
+            session_id: "session-1",
+            trigger: "auto",
+            transcript_path: transcript,
+          }),
+      },
+      { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
+    ),
+  ).toBe(0);
+  expect(output.join("")).toBe("{}\n");
+  const { output: started } = await sessionStart("compact");
+  const context = (started.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  expect(context.startsWith("Lervo handover:")).toBe(true);
+  expect(context).toContain("Where you left off (this session, before compaction");
+  expect(context).toContain("Your last message: Pushed; next I merge once CI is green.");
+  expect(context).toContain("`git push` (succeeded)");
+  expect(context).toContain("Pick up from where you left off without waiting to be told");
+  expect(context).toContain("Lervo base context for this context compaction");
 });

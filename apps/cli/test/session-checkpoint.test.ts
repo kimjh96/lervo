@@ -1,0 +1,124 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { readSessionCheckpoints } from "../src/session-checkpoint.js";
+import {
+  CHECKPOINT_TAIL_BYTES,
+  captureSessionCheckpoint,
+} from "../src/session-checkpoint-capture.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const at = (second: number) => new Date(Date.UTC(2026, 11, 6, 0, 0, second)).toISOString();
+const tool = (id: string, command: string, second: number) => ({
+  type: "assistant",
+  timestamp: at(second),
+  message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] },
+});
+const result = (id: string, content: string, second: number, error = false) => ({
+  type: "user",
+  timestamp: at(second),
+  message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: error }] },
+});
+const said = (text: string, second: number) => ({
+  type: "assistant",
+  timestamp: at(second),
+  message: { content: [{ type: "text", text }] },
+});
+
+/** A Claude transcript under a temporary `CLAUDE_CONFIG_DIR`, as Claude Code writes it. */
+async function transcript(lines: readonly unknown[], padding = 0) {
+  const root = await mkdtemp(join(tmpdir(), "lervo-checkpoint-"));
+  roots.push(root);
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
+  const directory = join(root, "claude", "projects", "repo");
+  await mkdir(directory, { recursive: true });
+  const path = join(directory, "session.jsonl");
+  const filler = Array.from({ length: padding }, (_, index) =>
+    JSON.stringify(said(`earlier ${index} ${"x".repeat(200)}`, 0)),
+  );
+  await writeFile(
+    path,
+    [...filler, ...lines.map((line) => JSON.stringify(line))].join("\n") + "\n",
+  );
+  return { root, path, checkpoints: join(root, "checkpoints") };
+}
+
+describe("a session checkpoint (ADR-0726 decision 0)", () => {
+  it("keeps the last message, the last commands with their status, background starts, and records", async () => {
+    const { path, checkpoints } = await transcript([
+      tool("t1", "git push -q origin juno/memory", 1),
+      result("t1", "pushed", 2),
+      tool("t2", "gh pr checks 1230 --watch", 3),
+      result("t2", "Command running in background with ID: bx1. Output is being written to …", 4),
+      tool("t3", "lervo work done pli_0123456789abcdef01234567 --commit abc", 5),
+      result("t3", "refused", 6, true),
+      said("CI를 지켜보는 중입니다. 통과하면 머지합니다.", 7),
+    ]);
+    const written = await captureSessionCheckpoint({
+      provider: "claude",
+      sessionId: "s-1",
+      agentId: "agt_juno",
+      worktree: "/work/juno",
+      trigger: "pre_compact",
+      transcriptPath: path,
+      now: new Date(at(8)),
+      directory: checkpoints,
+    });
+    expect(written).toMatchObject({
+      lastMessage: "CI를 지켜보는 중입니다. 통과하면 머지합니다.",
+      commands: [
+        { text: "git push -q origin juno/memory", status: "succeeded" },
+        { text: "gh pr checks 1230 --watch", status: "succeeded" },
+        { text: "lervo work done pli_0123456789abcdef01234567 --commit abc", status: "failed" },
+      ],
+      background: ["gh pr checks 1230 --watch"],
+      records: ["pli_0123456789abcdef01234567"],
+      trigger: "pre_compact",
+    });
+    expect(await readSessionCheckpoints(checkpoints)).toEqual([written]);
+  });
+
+  it("reads only the transcript's tail, however long the session", async () => {
+    const { path, checkpoints } = await transcript([said("the last step", 9)], 4_000);
+    const written = await captureSessionCheckpoint({
+      provider: "claude",
+      sessionId: "s-2",
+      agentId: null,
+      worktree: "/work",
+      trigger: "stop",
+      transcriptPath: path,
+      directory: checkpoints,
+    });
+    expect(4_000 * 200).toBeGreaterThan(CHECKPOINT_TAIL_BYTES);
+    expect(written.lastMessage).toBe("the last step");
+  });
+
+  it("overwrites one checkpoint per session and keeps the hook's message when the transcript is unreadable", async () => {
+    const { checkpoints } = await transcript([]);
+    const base = {
+      provider: "claude" as const,
+      sessionId: "s-3",
+      agentId: "agt_juno",
+      worktree: "/work",
+      directory: checkpoints,
+    };
+    await captureSessionCheckpoint({ ...base, trigger: "stop", lastAssistantMessage: "first" });
+    await captureSessionCheckpoint({
+      ...base,
+      trigger: "stop",
+      transcriptPath: "/not/a/transcript.jsonl",
+      lastAssistantMessage: "second",
+    });
+    const found = await readSessionCheckpoints(checkpoints);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ lastMessage: "second", commands: [] });
+  });
+});

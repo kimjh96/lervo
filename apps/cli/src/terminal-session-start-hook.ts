@@ -21,6 +21,8 @@ import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import type { CliIo } from "./types.js";
+import { readHandoverBlock } from "./session-handover-read.js";
+import { WORKSTREAM_NOT_INSPECTED } from "./terminal-degraded-context.js";
 
 /**
  * ADR-0669: a cached-base prompt of this session after its open turn ended that turn, which is
@@ -96,12 +98,14 @@ export async function answerSessionStart(
 ): Promise<void> {
   // The session's agent from its launch record, once the base block's lookup found it.
   let agent: SessionAgent | null = null;
+  let roots: { evidenceRoot: string; executionRoot: string } | null = null;
   const additionalContext = await withinTerminalDeadline(
     startedAt + TERMINAL_HOOK_BUDGET_MS,
     "session_start",
     async () => {
       // The base block, its rules, and the session's epoch belong to the repository.
       const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
+      roots = { evidenceRoot, executionRoot };
       const now = new Date();
       // ADR-0693: the session's agent and conversation from its launch record, never the hook
       // process's environment; records that do not read deliver no agent's memory, and say so.
@@ -133,7 +137,24 @@ export async function answerSessionStart(
       : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "room_block", () =>
           roomBlock(input.providerSessionId),
         ).catch(() => null);
-  const context = [additionalContext, room].filter((part) => part !== null).join("\n\n");
+  // ADR-0726 decision 0: work in progress hands over first, after compaction too.
+  const resolved = roots as { evidenceRoot: string; executionRoot: string } | null;
+  const handover =
+    resolved === null
+      ? null
+      : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "handover", () =>
+          readHandoverBlock({
+            sessionId: input.providerSessionId,
+            agent,
+            root: resolved.evidenceRoot,
+            worktree: resolved.executionRoot,
+          }),
+        ).catch(() => null);
+  const base =
+    handover !== null && additionalContext !== null && handover.includes("Your workstream (")
+      ? additionalContext.replace(`${WORKSTREAM_NOT_INSPECTED}\n`, "")
+      : additionalContext;
+  const context = [handover, base, room].filter((part) => part !== null).join("\n\n");
   io.stdout(
     context.length === 0
       ? "{}\n"

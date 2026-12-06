@@ -35,6 +35,8 @@ export type TerminalWorkName =
   | "room_block"
   | "session_agent"
   | "session_start"
+  | "handover"
+  | "checkpoint"
   | "session_start_knowledge"
   | "stage_record"
   | "stop_launch"

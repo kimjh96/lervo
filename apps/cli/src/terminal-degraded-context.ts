@@ -41,6 +41,10 @@ export async function prepareTerminalBaseContext(
  * `checkoutRoot`'s branch continues, which a linked worktree passes. No owner rule is read here:
  * knowledge delivery brings them (ADR-0687, ADR-0719).
  */
+/** Said when the base block shows only the headline; the handover block replaces it (ADR-0726). */
+export const WORKSTREAM_NOT_INSPECTED =
+  "Workstream freshness was not inspected; next actions, blockers, decisions, and approvals are not presented as current.";
+
 export async function prepareTerminalBaseParts(
   root: string,
   remainingBudgetDeadline: number,
@@ -92,7 +96,7 @@ export async function prepareTerminalBaseParts(
     const snapshot = workstream.value;
     lines.push(
       `Lervo workstream: ${capContextBytes(snapshot.title, 200)} (revision ${snapshot.revision}).`,
-      "Workstream freshness was not inspected; next actions, blockers, decisions, and approvals are not presented as current.",
+      WORKSTREAM_NOT_INSPECTED,
       "If this turn changes repository-authored bytes, record the next bounded revision with `lervo workstream update --actor agent --provider <current-provider> --patch <json> --apply-now`; never ask the user to run bookkeeping.",
     );
   }

@@ -1,6 +1,7 @@
 # ADR-0726: Let each agent keep what it learned, at the moment it learned it
 
-Status: `proposed`
+Status: `accepted`
+Accepted: 2026-12-06 by the owner (pli_819ed4d3)
 Decision date: 2026-12-05
 Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (session-start delivery, what retires an entry, and the notes it removes), [ADR-0701](0701-take-agent-memory-from-work-records-not-from-reading-turns.md) (what becomes memory)
 
@@ -39,7 +40,7 @@ ADR-0701 decisions 1 (no AI reads an agent's turn), 3 (decisions from records of
 ## Decision
 
 0. **Work in progress hands over first, at compaction and at every new session.** This decision ranks above the rest. Today a provider `SessionStart`, after compaction too, gives only the workstream's title and says its next actions, blockers, and decisions "are not presented as current" (`terminal-degraded-context.ts`); a prompt shows only the first next action, cut short (`terminal-compact-format.ts`). The last step, the last commands, and the background tasks a session had running reach nobody. Now every `SessionStart` (`startup`, `resume`, `clear`, `compact`) begins with a handover block, built from local reads with no AI call:
-   - **Where you left off:** a checkpoint Lervo writes mechanically from the transcript at `PreCompact` and at each `Stop`: the agent's last message, its last commands with their exit status, and the background tasks it started that were still running. One per session, overwritten each time.
+   - **Where you left off:** a checkpoint Lervo writes mechanically from the transcript at `PreCompact` and at each `Stop`: the agent's last message, its last commands with whether each succeeded, and the commands it started in the background. One per session, overwritten each time.
    - **The workstream:** title, objective, every next action, blockers, and pending decisions, checked for freshness instead of withheld: a snapshot older than the session's last work change or `HEAD` is shown marked stale, with what changed since.
    - **Open exchanges:** each open piece of work in its current state (decision 1).
    - **Other live sessions of the same agent:** each one's checkpoint headline, so two sessions do not do the same step.

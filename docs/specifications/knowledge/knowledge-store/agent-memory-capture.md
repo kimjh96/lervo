@@ -14,13 +14,15 @@ ADR-0726 ranks this first: after compaction or a new session, the agent continue
 **The checkpoint.** At `PreCompact` and at each `Stop`, the hook writes one checkpoint per session from the transcript, with no AI call, overwriting the last:
 
 - the agent's last message, at most 600 characters;
-- its last five commands, each the first line at most 120 characters, with exit status;
-- the background tasks it started and had not seen end, with their command line;
-- the open work records it touched in that turn.
+- its last five commands, each at most 120 characters, with whether each succeeded, failed, or still ran;
+- the commands it started in the background. The decoded transcript hides a background task's completion notice, so the checkpoint says it started them and asks the next session to check whether each still runs;
+- the work records its last commands named.
 
-Checkpoints are private host state beside the launch records, never in the repository or the knowledge store. One is removed when its session's agent has had no live session for 30 days.
+A Codex session's transcript is not decoded here, so its checkpoint keeps only the last message its `Stop` hook gave. `PreCompact` is registered for Claude only.
 
-**The handover block** comes first in every `SessionStart`, in its own 1,500-character share, before memory entries:
+Checkpoints are private host state beside the launch records, never in the repository or the knowledge store. A checkpoint no session has written for 30 days is removed when the next one is written.
+
+**The handover block** comes first in every `SessionStart`, in its own 3,000-character share, before the base block and memory entries. Each section has its own part of that share and says how many lines it left out:
 
 1. **Where you left off:** the newest checkpoint of this agent in this worktree, or of the session being resumed.
 2. **The workstream:** title, objective, every next action, blockers, and pending decisions. Instead of withholding them, Lervo checks the snapshot: when its `repositoryHead` is not the worktree's `HEAD`, or the agent's work records changed after its `updatedAt`, it is shown marked stale, followed by the commits and work changes since.

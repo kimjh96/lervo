@@ -9,6 +9,7 @@ export const MAX_HOOK_COMMAND_CHARACTERS = 1024;
 /** The provider events a hosted session's terminal hooks may answer. */
 export const HOSTED_TERMINAL_HOOK_EVENTS = [
   "SessionStart",
+  "PreCompact",
   "UserPromptSubmit",
   "Stop",
   "PreToolUse",
