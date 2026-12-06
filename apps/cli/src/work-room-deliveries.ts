@@ -1,6 +1,7 @@
 // The turns the work records ask for now (ADR-0700): one for each agent's conversation that is free,
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
+  partyName,
   type BackedName,
   nextWaitEnd,
   partyKey,
@@ -271,7 +272,7 @@ export class WorkDeliveries {
   }
 
   private async sessionOf(party: WorkParty): Promise<string | null> {
-    if (party.kind === "owner") return null;
+    if (party.kind !== "agent") return null;
     const context = await this.ports.contextOf(party.workspaceId);
     return context?.sessions.get(party.agentId) ?? null;
   }
@@ -287,7 +288,7 @@ export class WorkDeliveries {
     kept: string | null,
     readBack: () => Promise<string | null>,
   ): Promise<WorkCallMessage> {
-    const own = by === undefined || by.kind === "owner" || sameParty(by, call.agent);
+    const own = by === undefined || by.kind !== "agent" || sameParty(by, call.agent);
     if (own) return { from: null, text: "Lervo gives you this work again." };
     const text =
       opening ??
@@ -305,7 +306,7 @@ export class WorkDeliveries {
 }
 
 function nameOf(context: RoomContext, party: WorkParty): string {
-  if (party.kind === "owner") return "the owner";
+  if (party.kind !== "agent") return partyName(party);
   const member = context.team.find(({ agentId }) => agentId === party.agentId);
   return member?.displayName ?? party.agentId;
 }

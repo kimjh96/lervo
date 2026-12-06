@@ -1,29 +1,22 @@
 import { resolve } from "node:path";
 
 import { recordEffectNotice } from "@lervo/project";
-import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
-import {
-  lervoOpensWork,
-  partyGone,
-  serializeAgentMemoryEntry,
-  sha256,
-  type AgentMemoryEntry,
-  type WorkAgent,
-  type WorkLedger,
-} from "@lervo/repository-knowledge";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import { serializeAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
 import { readAgentMemory, type StoredAgentMemory } from "./agent-memory-store.js";
 import { AGENT_MEMORY_UNUSED_SESSIONS } from "./agent-memory-unused.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
-import { moveWork, readWorkLedger, WorkRecordsInactiveError } from "./work-record-store.js";
 
 /**
- * ADR-0726 decision 4, as amended (pli_71aee5ca): memory has no cap, and three ways out (merge by
- * subject, supersede, retire) keep it level. An agent whose live memory grew four weeks in a row
- * has a way out that is not working, so Lervo opens a work record for that agent naming its largest
- * subjects and why none of the three took them. Nothing is refused, evicted, or held back, and
- * nothing here calls an AI. Sizes are kept per agent and week in `growth.json`.
+ * ADR-0726 decision 4, as amended (pli_71aee5ca, pli_f14835b3): memory has no cap, and three ways
+ * out (merge by subject, supersede, retire) keep it level. An agent whose live memory grew four
+ * weeks in a row has a way out that is not working. This release measures that and says it in the
+ * after-the-fact notice, with the largest subjects and why none of the three took them; the next
+ * opens work for it with Lervo as requester, once every reader knows that party. Nothing is
+ * refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent and week
+ * in `growth.json`.
  */
 export const GROWING_WEEKS = 4;
 const STATE_FILE = "growth.json";
@@ -41,8 +34,8 @@ interface WeekSize {
 
 interface GrowthState {
   readonly agents: Record<string, WeekSize[]>;
-  /** The record last opened for each agent's growing run; none is opened while it is open. */
-  readonly opened: Record<string, string>;
+  /** The week each agent's growth was last told, so it is told once a week. */
+  readonly told: Record<string, string>;
 }
 
 export interface SubjectGrowth {
@@ -125,12 +118,12 @@ export function whyKept(
 async function readState(root: string): Promise<GrowthState> {
   const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
     agents?: unknown;
-    opened?: unknown;
+    told?: unknown;
   } | null;
   const record = (value: unknown) => (typeof value === "object" && value !== null ? value : {});
   return {
     agents: record(state?.agents) as GrowthState["agents"],
-    opened: record(state?.opened) as GrowthState["opened"],
+    told: record(state?.told) as GrowthState["told"],
   };
 }
 
@@ -146,69 +139,16 @@ async function readUse(root: string) {
   };
 }
 
-/** The conversation whose agent the record goes to: where its work last changed, else its memory. */
-function conversationOf(
-  ledger: WorkLedger,
-  agentId: string,
-  entries: readonly StoredAgentMemory[],
-): WorkAgent | null {
-  let latest: { order: number; agent: WorkAgent } | null = null;
-  for (const record of ledger.records.values()) {
-    const worker = record.worker;
-    if (worker.kind !== "agent" || worker.agentId !== agentId) continue;
-    // A conversation that was removed, or an agent retired there, takes no work (Bora, #1279).
-    if (partyGone(ledger, worker)) continue;
-    const order = ledger.changedOrder.get(record.itemId) ?? 0;
-    if (latest === null || order > latest.order) latest = { order, agent: worker };
-  }
-  if (latest !== null) return latest.agent;
-  for (const { entry } of entries) {
-    if (entry.workspaceId === null) continue;
-    const agent: WorkAgent = { kind: "agent", agentId, workspaceId: entry.workspaceId };
-    if (!partyGone(ledger, agent)) return agent;
-  }
-  return null;
-}
-
-const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
-
-/** The record's title and finished-when, each one line of at most 240 characters. */
-export function growthRecordLines(growth: MemoryGrowth): { title: string; doneWhen: string } {
-  const last = growth.weeks.at(-1)!;
-  const subjects = growth.top.map(({ subject, bytes }) => `${subject} (${kb(bytes)})`).join(", ");
-  const title = `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row to ${last.entries} entries, ${kb(last.bytes)}; largest: ${subjects}`;
-  const first = growth.top[0];
-  const doneWhen =
-    first === undefined
-      ? "The way out that stopped working is found and fixed, and the next week does not grow"
-      : `Why ${first.subject} neither merged, was superseded, nor retired is fixed (${first.merged}; ${first.retired}), and the next week does not grow`;
-  const line = (text: string) =>
-    [...text].length <= 240 ? text : `${[...text].slice(0, 239).join("")}…`;
-  return { title: line(title), doneWhen: line(doneWhen) };
-}
-
-/** Whether the record opened for an agent's growth is still open; unread records count as open. */
-function stillOpen(storage: ProjectStorage, itemId: string | undefined): boolean {
-  if (itemId === undefined) return false;
-  try {
-    return readWorkLedger(storage).records.get(itemId)?.state === "open";
-  } catch {
-    return true;
-  }
-}
-
 /**
- * In the resident's anchor step: records each agent's live memory for the week, and opens one work
- * record for an agent whose memory grew four weeks in a row. While that record is open no other is
- * opened; once it ends, growth that goes on opens a new one. A repository before work records, or an
- * agent with no conversation, is named in the after-the-fact notice instead, and checked again.
+ * In the resident's anchor step: records each agent's live memory for the week, and names an agent
+ * whose memory grew four weeks in a row in the after-the-fact notice, once a week, with its largest
+ * subjects and why none of the ways out took them.
  */
 export async function checkMemoryGrowth(input: {
   readonly root: string;
   readonly store: KnowledgeStoreStorage;
-  readonly storage: ProjectStorage;
   readonly now: Date;
-}): Promise<{ opened: string[] }> {
+}): Promise<{ told: string[] }> {
   const state = await readState(input.root);
   const week = weekOf(input.now);
   const all = (await readAgentMemory(input.store, null)).entries.filter(({ entry }) => live(entry));
@@ -216,9 +156,9 @@ export async function checkMemoryGrowth(input: {
   for (const stored of all)
     byAgent.set(stored.entry.agentId, [...(byAgent.get(stored.entry.agentId) ?? []), stored]);
   const agents: Record<string, WeekSize[]> = {};
-  const opened: Record<string, string> = { ...state.opened };
+  const told: Record<string, string> = { ...state.told };
   const use = await readUse(input.root);
-  const done: string[] = [];
+  const now: string[] = [];
   for (const [agentId, entries] of byAgent) {
     const bytes = entries.reduce(
       (sum, { entry }) => sum + serializeAgentMemoryEntry(entry).byteLength,
@@ -226,7 +166,7 @@ export async function checkMemoryGrowth(input: {
     );
     const weeks = withWeek(state.agents[agentId] ?? [], { week, entries: entries.length, bytes });
     agents[agentId] = weeks;
-    if (!grewEveryWeek(weeks) || stillOpen(input.storage, opened[agentId])) continue;
+    if (!grewEveryWeek(weeks) || told[agentId] === week) continue;
     const top = [...entries]
       .map((stored) => ({ stored, bytes: serializeAgentMemoryEntry(stored.entry).byteLength }))
       .sort((left, right) => right.bytes - left.bytes)
@@ -236,78 +176,40 @@ export async function checkMemoryGrowth(input: {
         bytes,
         ...whyKept(stored, entries, use(stored.itemId)),
       }));
-    const itemId = await openGrowthRecord(input, { agentId, weeks, top }, entries);
-    if (itemId === null) continue;
-    opened[agentId] = itemId;
-    done.push(itemId);
+    await tellGrowth(input, { agentId, weeks, top });
+    told[agentId] = week;
+    now.push(agentId);
   }
   await writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
     schemaVersion: 1,
     agents,
-    opened,
+    told,
     at: input.now.toISOString(),
   });
-  return { opened: done };
+  return { told: now };
 }
 
-/** Opens the record for one growing agent; null when it cannot be opened now. */
-async function openGrowthRecord(
-  input: Parameters<typeof checkMemoryGrowth>[0],
+const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
+
+/** The notice of one growing agent: its size, its largest subjects, and why each stayed. */
+async function tellGrowth(
+  input: Pick<Parameters<typeof checkMemoryGrowth>[0], "root" | "now">,
   growth: MemoryGrowth,
-  entries: readonly StoredAgentMemory[],
-): Promise<string | null> {
-  const ledger = (() => {
-    try {
-      return readWorkLedger(input.storage);
-    } catch {
-      return null;
-    }
-  })();
-  const worker = ledger === null ? null : conversationOf(ledger, growth.agentId, entries);
-  const at = input.now.toISOString();
+): Promise<void> {
+  const last = growth.weeks.at(-1)!;
   const reasons = growth.top
-    .map((top) => `${top.subject}: ${top.merged}; ${top.superseded}; ${top.retired}`)
+    .map(
+      ({ subject, bytes, merged, superseded, retired }) =>
+        `${subject} (${kb(bytes)}): ${merged}; ${superseded}; ${retired}`,
+    )
     .join(" | ");
-  // Work that cannot be opened is said in the notice and checked again, never passed over silently.
-  const unopened = (why: string) =>
-    recordEffectNotice(input.root, {
-      noticeId: `agent_memory_growing:${growth.agentId}:${growth.weeks.at(-1)!.week}:${why}`,
-      occurredAt: at,
-      effect: "agent_memory_growing",
-      targets: [growth.agentId],
-      reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row, and no work record could be opened (${why}); ${reasons}`,
-      crossCheck: { reviewers: ["weekly sizes of live memory"], verdict: "agreed" },
-      undo: "none needed: nothing was changed",
-    }).catch(() => undefined);
-  if (worker === null) {
-    await unopened(ledger === null ? "work_records_unreadable" : "no_live_conversation");
-    return null;
-  }
-  const itemId = `pli_${sha256(`agent_memory_growing\0${growth.agentId}\0${growth.weeks.at(-1)!.week}`).slice(7, 31)}`;
-  const lines = growthRecordLines(growth);
-  try {
-    const move = moveWork(
-      input.storage,
-      (latest) => lervoOpensWork(latest, { itemId, worker, ...lines, now: at }),
-      { now: at },
-    );
-    if (!move.ok) {
-      await unopened(move.code);
-      return null;
-    }
-  } catch (error) {
-    if (!(error instanceof WorkRecordsInactiveError)) throw error;
-    await unopened("work_inactive");
-    return null;
-  }
   await recordEffectNotice(input.root, {
-    noticeId: `agent_memory_growing:${itemId}`,
-    occurredAt: at,
+    noticeId: `agent_memory_growing:${growth.agentId}:${last.week}`,
+    occurredAt: input.now.toISOString(),
     effect: "agent_memory_growing",
-    targets: [growth.agentId, itemId],
-    reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row; opened ${itemId} for it. ${reasons}`,
+    targets: [growth.agentId],
+    reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row to ${last.entries} entries, ${kb(last.bytes)}; a way out is not working. ${reasons}`,
     crossCheck: { reviewers: ["weekly sizes of live memory"], verdict: "agreed" },
-    undo: `lervo work drop ${itemId}`,
+    undo: "none needed: nothing was changed",
   }).catch(() => undefined);
-  return itemId;
 }

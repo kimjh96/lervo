@@ -11,8 +11,19 @@ export interface WorkAgent {
   /** The conversation that does the work, so two conversations of one agent never both do it. */
   readonly workspaceId: string;
 }
-export type WorkParty = WorkAgent | { readonly kind: "owner" };
+/**
+ * Who asks for work, holds it, or takes its result: an agent, the owner, or Lervo itself, for work
+ * one of its own checks opens and closes (ADR-0726 decision 4). Lervo is read before it is written:
+ * a release that reads it ships before one that opens work as it, so no reader keys it as an agent.
+ */
+export type WorkParty = WorkAgent | { readonly kind: "owner" } | { readonly kind: "lervo" };
 export const OWNER: WorkParty = Object.freeze({ kind: "owner" });
+export const LERVO: WorkParty = Object.freeze({ kind: "lervo" });
+
+/** How a party is named in a line: an agent by its ID. */
+export function partyName(party: WorkParty): string {
+  return party.kind === "owner" ? "the owner" : party.kind === "lervo" ? "Lervo" : party.agentId;
+}
 
 export type WorkVerdict = "approve" | "problem";
 
@@ -351,7 +362,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
 });
 
 export function partyKey(party: WorkParty): string {
-  return party.kind === "owner" ? "owner" : `${party.agentId}\0${party.workspaceId}`;
+  return party.kind === "agent" ? `${party.agentId}\0${party.workspaceId}` : party.kind;
 }
 
 export function sameParty(left: WorkParty, right: WorkParty): boolean {
