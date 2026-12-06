@@ -139,4 +139,45 @@ describe("a session checkpoint (ADR-0726 decision 0)", () => {
     expect((await readSessionCheckpoints(checkpoints))[0]).toMatchObject({ endedAt: at(9) });
     expect(await markSessionCheckpointEnded("claude", "s-none", at(9), checkpoints)).toBe(false);
   });
+
+  it("notes the conversation's language from the newest message the session received", async () => {
+    const korean = await transcript([
+      { type: "user", timestamp: at(1), message: { role: "user", content: "Deploy it." } },
+      {
+        type: "user",
+        timestamp: at(2),
+        message: {
+          role: "user",
+          content:
+            "[Lervo room] From Yuna (Product Owner):\n@Juno, 되살아나는 블록이 대화 언어를 따르게 해 주세요.",
+        },
+      },
+      said("Working on it.", 3),
+    ]);
+    const base = {
+      provider: "claude" as const,
+      agentId: null,
+      worktree: "/w",
+      trigger: "stop" as const,
+    };
+    expect(
+      await captureSessionCheckpoint({
+        ...base,
+        sessionId: "s-ko",
+        transcriptPath: korean.path,
+        directory: korean.checkpoints,
+      }),
+    ).toMatchObject({ language: "ko" });
+    const english = await transcript([
+      { type: "user", timestamp: at(1), message: { role: "user", content: "Please merge #1230." } },
+    ]);
+    expect(
+      await captureSessionCheckpoint({
+        ...base,
+        sessionId: "s-en",
+        transcriptPath: english.path,
+        directory: english.checkpoints,
+      }),
+    ).toMatchObject({ language: "en" });
+  });
 });

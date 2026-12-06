@@ -187,3 +187,54 @@ it("restores what the agent was doing before compaction, first in its compacted 
   expect(context).toContain("This is your own work. Continue from here without waiting to be told");
   expect(context).toContain("Lervo base context for this context compaction");
 });
+
+it("restores the state in the conversation's language when the room speaks Korean (rule_c57d6e8b)", async () => {
+  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "state"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
+  const transcript = join(root, "claude", "projects", "repo", "session-1.jsonl");
+  await mkdir(join(root, "claude", "projects", "repo"), { recursive: true });
+  await writeFile(
+    transcript,
+    [
+      {
+        type: "user",
+        timestamp: "2026-12-06T00:00:00.000Z",
+        message: {
+          role: "user",
+          content: "[Lervo room] From Yuna (Product Owner):\n@Juno, 머지까지 이어서 해 주세요.",
+        },
+      },
+      {
+        type: "assistant",
+        timestamp: "2026-12-06T00:00:03.000Z",
+        message: { content: [{ type: "text", text: "CI를 기다리는 중입니다." }] },
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n") + "\n",
+  );
+  await runTerminalHookCommand(
+    ["--provider", "claude", "--contract", "2"],
+    {
+      cwd: root,
+      stdout: () => undefined,
+      stderr: () => undefined,
+      stdin: async () =>
+        JSON.stringify({
+          hook_event_name: "PreCompact",
+          session_id: "session-1",
+          transcript_path: transcript,
+        }),
+    },
+    { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
+  );
+  const { output } = await sessionStart("compact");
+  const context = (output.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  console.log(
+    "CP>>",
+    JSON.stringify(await (await import("../src/session-checkpoint.js")).readSessionCheckpoints()),
+  );
+  expect(context.startsWith("되살린 작업 상태입니다. 컨텍스트가 압축된 뒤입니다:")).toBe(true);
+  expect(context).toContain("- 마지막으로 한 말: CI를 기다리는 중입니다.");
+  expect(context).toContain("직접 하던 일입니다. 시키지 않아도 여기서 이어 가십시오.");
+});

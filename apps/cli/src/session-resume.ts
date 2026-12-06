@@ -9,6 +9,12 @@ import { promisify } from "node:util";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 
 import { isLiveCheckpoint, type SessionCheckpoint } from "./session-checkpoint.js";
+import {
+  RESUME_WORDS,
+  type ResumeLanguage,
+  type ResumeSource,
+  type ResumeWords,
+} from "./session-resume-words.js";
 
 const run = promisify(execFile);
 
@@ -16,16 +22,6 @@ const run = promisify(execFile);
 export const RESUME_CHARACTERS = 3_000;
 const SECTION_CHARACTERS = { leftOff: 1_000, workstream: 950, work: 600, others: 300 } as const;
 const ITEM_CHARACTERS = 240;
-/** The block's first line, by why the session starts. */
-export const RESUME_HEADINGS = {
-  compact: "Your working state, restored after your context was compacted:",
-  resume: "Your working state, restored as you resume this session:",
-  startup: "Your working state, restored for this new session:",
-  clear: "Your working state, restored for this new session:",
-} as const;
-export const RESUME_CLOSING =
-  "This is your own work. Continue from here without waiting to be told, unless a newer message says otherwise.";
-
 function cut(text: string, characters: number): string {
   const chars = [...text.replace(/\s+/gu, " ").trim()];
   return chars.length <= characters
@@ -34,12 +30,12 @@ function cut(text: string, characters: number): string {
 }
 
 /** Lines while they fit in `characters`; the rest are counted, never silently left out. */
-function fitted(lines: readonly string[], characters: number): string[] {
+function fitted(lines: readonly string[], characters: number, words: ResumeWords): string[] {
   const kept: string[] = [];
   let used = 0;
   for (const [index, line] of lines.entries()) {
     if (used + line.length + 1 > characters) {
-      kept.push(`(${lines.length - index} more not shown)`);
+      kept.push(words.more(lines.length - index));
       break;
     }
     kept.push(line);
@@ -70,27 +66,31 @@ export function checkpointToResume(
   );
 }
 
-function leftOffLines(checkpoint: SessionCheckpoint, sessionId: string): string[] {
+function leftOffLines(
+  checkpoint: SessionCheckpoint,
+  sessionId: string,
+  words: ResumeWords,
+): string[] {
   const when =
     checkpoint.sessionId !== sessionId
-      ? `in your previous session ${checkpoint.sessionId.slice(0, 8)}`
+      ? words.when.previous(checkpoint.sessionId.slice(0, 8))
       : checkpoint.trigger === "pre_compact"
-        ? "just before your context was compacted"
-        : "at the end of your last turn";
-  const lines = [`What you were doing (${when}, ${checkpoint.at}):`];
-  if (checkpoint.lastMessage !== null)
-    lines.push(`- You last said: ${cut(checkpoint.lastMessage, 600)}`);
+        ? words.when.compacted
+        : words.when.turnEnd;
+  const lines = [words.doing(when, checkpoint.at)];
+  if (checkpoint.lastMessage !== null) lines.push(words.said(cut(checkpoint.lastMessage, 600)));
   if (checkpoint.commands.length > 0)
     lines.push(
-      `- You last ran: ${checkpoint.commands.map((command) => `\`${command.text}\` (${command.status})`).join("; ")}`,
+      words.ran(
+        checkpoint.commands
+          .map((command) => `\`${command.text}\` (${words.status[command.status]})`)
+          .join("; "),
+      ),
     );
   if (checkpoint.background.length > 0)
-    lines.push(
-      `- You started in the background, and may still be waiting on: ${checkpoint.background.map((text) => `\`${text}\``).join("; ")}. Check whether each still runs.`,
-    );
-  if (checkpoint.records.length > 0)
-    lines.push(`- The work records you were on: ${checkpoint.records.join(", ")}`);
-  return fitted(lines, SECTION_CHARACTERS.leftOff);
+    lines.push(words.background(checkpoint.background.map((text) => `\`${text}\``).join("; ")));
+  if (checkpoint.records.length > 0) lines.push(words.records(checkpoint.records.join(", ")));
+  return fitted(lines, SECTION_CHARACTERS.leftOff, words);
 }
 
 export interface WorkstreamFreshness {
@@ -128,34 +128,41 @@ export async function workstreamFreshness(
   };
 }
 
-function workstreamLines(snapshot: WorkstreamSnapshot, freshness: WorkstreamFreshness): string[] {
+function workstreamLines(
+  snapshot: WorkstreamSnapshot,
+  freshness: WorkstreamFreshness,
+  words: ResumeWords,
+): string[] {
   const moved = [
     ...(freshness.commitsSince !== null && freshness.commitsSince > 0
-      ? [`${freshness.commitsSince} commits since it was written`]
+      ? [words.commitsSince(freshness.commitsSince)]
       : []),
-    ...(freshness.commitsSince === null ? ["its head could not be compared with yours"] : []),
-    ...(freshness.workChangedSince > 0
-      ? [`${freshness.workChangedSince} of your work records changed since`]
-      : []),
+    ...(freshness.commitsSince === null ? [words.headUnknown] : []),
+    ...(freshness.workChangedSince > 0 ? [words.workChanged(freshness.workChangedSince)] : []),
   ];
   const lines = [
-    `Your plan (workstream revision ${snapshot.revision}, ${moved.length === 0 ? "current" : `stale: ${moved.join("; ")}`}): ${cut(snapshot.title, 200)}`,
-    `- Your objective: ${cut(snapshot.objective, ITEM_CHARACTERS)}`,
-    ...snapshot.nextActions.map(
-      (action, index) => `- Your next step ${index + 1}: ${cut(action, ITEM_CHARACTERS)}`,
+    words.plan(
+      snapshot.revision,
+      moved.length === 0 ? words.current : words.stale(moved.join("; ")),
+      cut(snapshot.title, 200),
     ),
-    ...snapshot.blockers.map((blocker) => `- What blocks you: ${cut(blocker, ITEM_CHARACTERS)}`),
-    ...(snapshot.pendingDecisions ?? []).map(
-      (decision) => `- A decision you are waiting on: ${cut(decision.question, ITEM_CHARACTERS)}`,
+    words.objective(cut(snapshot.objective, ITEM_CHARACTERS)),
+    ...snapshot.nextActions.map((action, index) =>
+      words.next(index + 1, cut(action, ITEM_CHARACTERS)),
+    ),
+    ...snapshot.blockers.map((blocker) => words.blocker(cut(blocker, ITEM_CHARACTERS))),
+    ...(snapshot.pendingDecisions ?? []).map((decision) =>
+      words.decision(cut(decision.question, ITEM_CHARACTERS)),
     ),
   ];
-  return fitted(lines, SECTION_CHARACTERS.workstream);
+  return fitted(lines, SECTION_CHARACTERS.workstream, words);
 }
 
 function otherSessionLines(
   checkpoints: readonly SessionCheckpoint[],
   input: { sessionId: string; agentId: string | null; now: number },
   shown: SessionCheckpoint | null,
+  words: ResumeWords,
 ): string[] {
   if (input.agentId === null) return [];
   const others = checkpoints.filter(
@@ -168,20 +175,27 @@ function otherSessionLines(
   if (others.length === 0) return [];
   return fitted(
     [
-      "You are also working in other sessions right now; do not repeat their steps:",
-      ...others.map(
-        (found) =>
-          `- Session ${found.sessionId.slice(0, 8)} (${found.at}): you last said ${cut(found.lastMessage ?? "nothing yet", 120)}${found.records.length === 0 ? "" : `; on ${found.records.join(", ")}`}`,
+      words.others,
+      ...others.map((found) =>
+        words.other(
+          found.sessionId.slice(0, 8),
+          found.at,
+          cut(found.lastMessage ?? words.nothingYet, 120),
+          found.records.join(", "),
+        ),
       ),
     ],
     SECTION_CHARACTERS.others,
+    words,
   );
 }
 
 export interface ResumeInput {
   readonly sessionId: string;
   /** Why the session starts: after compaction, on resume, or as a new or cleared session. */
-  readonly source?: "startup" | "resume" | "clear" | "compact";
+  readonly source?: ResumeSource;
+  /** The conversation's language; else the resumed checkpoint's, else English. */
+  readonly language?: ResumeLanguage;
   readonly agentId: string | null;
   readonly worktree: string;
   readonly checkpoints: readonly SessionCheckpoint[];
@@ -195,23 +209,25 @@ export interface ResumeInput {
 export function resumeBlock(input: ResumeInput): string | null {
   const now = input.now ?? Date.now();
   const resume = checkpointToResume(input.checkpoints, { ...input, now });
+  const words = RESUME_WORDS[input.language ?? resume?.language ?? "en"];
   const sections = [
-    ...(resume === null ? [] : [leftOffLines(resume, input.sessionId)]),
+    ...(resume === null ? [] : [leftOffLines(resume, input.sessionId, words)]),
     ...(input.workstream === null
       ? []
-      : [workstreamLines(input.workstream.snapshot, input.workstream.freshness)]),
-    ...(input.work.length === 0 ? [] : [fitted(input.work, SECTION_CHARACTERS.work)]),
+      : [workstreamLines(input.workstream.snapshot, input.workstream.freshness, words)]),
+    ...(input.work.length === 0 ? [] : [fitted(input.work, SECTION_CHARACTERS.work, words)]),
     otherSessionLines(
       input.checkpoints,
       { sessionId: input.sessionId, agentId: input.agentId, now },
       resume,
+      words,
     ),
   ].filter((lines) => lines.length > 0);
   if (sections.length === 0) return null;
   const text = [
-    RESUME_HEADINGS[input.source ?? "startup"],
+    words.heading[input.source ?? "startup"],
     ...sections.map((lines) => lines.join("\n")),
-    RESUME_CLOSING,
+    words.closing,
   ].join("\n\n");
   const chars = [...text];
   return chars.length <= RESUME_CHARACTERS

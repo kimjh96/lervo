@@ -9,6 +9,7 @@ import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { messageLanguage, type ResumeLanguage } from "./session-resume-words.js";
 
 export const CHECKPOINT_MESSAGE_CHARACTERS = 600;
 export const CHECKPOINT_COMMANDS = 5;
@@ -46,6 +47,11 @@ export interface SessionCheckpoint {
   readonly background: readonly string[];
   /** Work records the last commands named. */
   readonly records: readonly string[];
+  /**
+   * The conversation's language, from the newest message the session received (the owner's or a
+   * teammate's); absent when the tail held none.
+   */
+  readonly language?: ResumeLanguage;
   /** When the session's `SessionEnd` was recorded; a later checkpoint of the session clears it. */
   readonly endedAt?: string;
 }
@@ -69,13 +75,19 @@ function cut(text: string, characters: number): string {
 /** What the transcript's tail says about where the session stands. */
 export function checkpointFromTranscript(
   items: readonly HostedTranscriptItem[],
-): Pick<SessionCheckpoint, "lastMessage" | "commands" | "background" | "records"> {
+): Pick<SessionCheckpoint, "lastMessage" | "commands" | "background" | "records" | "language"> {
   let lastMessage: string | null = null;
+  let received: string | null = null;
   const commands: SessionCheckpointCommand[] = [];
   const background: string[] = [];
   for (const { content } of items) {
     if (content.kind === "agent_message" && content.text.trim() !== "")
       lastMessage = cut(content.text, CHECKPOINT_MESSAGE_CHARACTERS);
+    if (
+      (content.kind === "user_message" || content.kind === "peer_message") &&
+      content.text.trim() !== ""
+    )
+      received = content.text;
     if (content.kind !== "tool_activity" || content.detail?.subject.kind !== "command") continue;
     const text = cut(content.detail.subject.text, CHECKPOINT_COMMAND_CHARACTERS);
     commands.push({ text, status: content.status });
@@ -94,6 +106,7 @@ export function checkpointFromTranscript(
     commands: recent,
     background: background.slice(-CHECKPOINT_BACKGROUND),
     records: [...new Set(named)].slice(-CHECKPOINT_RECORDS),
+    ...(received === null ? {} : { language: messageLanguage(received) }),
   };
 }
 

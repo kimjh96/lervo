@@ -2,13 +2,11 @@ import type { WorkstreamSnapshot } from "@lervo/schemas";
 import { describe, expect, it } from "vitest";
 
 import type { SessionCheckpoint } from "../src/session-checkpoint.js";
-import {
-  checkpointToResume,
-  RESUME_CHARACTERS,
-  RESUME_CLOSING,
-  RESUME_HEADINGS,
-  resumeBlock,
-} from "../src/session-resume.js";
+import { checkpointToResume, RESUME_CHARACTERS, resumeBlock } from "../src/session-resume.js";
+import { RESUME_WORDS } from "../src/session-resume-words.js";
+
+const RESUME_CLOSING = RESUME_WORDS.en.closing;
+const RESUME_HEADINGS = RESUME_WORDS.en.heading;
 
 const checkpoint = (over: Partial<SessionCheckpoint>): SessionCheckpoint => ({
   schemaVersion: 1,
@@ -160,4 +158,45 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     expect(text).toMatch(/\(\d+ more not shown\)/u);
     expect(text.endsWith(RESUME_CLOSING)).toBe(true);
   });
+
+  it("speaks the conversation's language: a Korean room gets the block in Korean (rule_c57d6e8b)", () => {
+    const text = resumeBlock({
+      sessionId: "s-now",
+      source: "compact",
+      agentId: "agt_juno",
+      worktree: "/work/juno",
+      checkpoints: [checkpoint({ sessionId: "s-now", trigger: "pre_compact", language: "ko" })],
+      workstream: { snapshot, freshness: { head: "c", commitsSince: 2, workChangedSince: 0 } },
+      work: [],
+      now: Date.parse("2026-12-06T01:05:00.000Z"),
+    })!;
+    expect(text.startsWith(RESUME_WORDS.ko.heading.compact)).toBe(true);
+    expect(text).toContain("하던 일 (컨텍스트가 압축되기 직전");
+    expect(text).toContain("- 마지막으로 한 말: CI를 지켜보는 중입니다.");
+    expect(text).toContain("`gh pr checks 1230 --watch` (성공)");
+    expect(text).toContain("계획 (workstream 판 7, 낡음: 작성한 뒤 커밋 2개)");
+    expect(text).toContain("- 다음 단계 1: Merge #1230 once CI is green");
+    // The last words before the agent writes again are the conversation's.
+    expect(text.endsWith(RESUME_WORDS.ko.closing)).toBe(true);
+    // An English conversation, or one whose language is unknown, keeps English.
+    const english = resumeBlock({
+      sessionId: "s-now",
+      agentId: "agt_juno",
+      worktree: "/work/juno",
+      checkpoints: [checkpoint({ sessionId: "s-now" })],
+      workstream: null,
+      work: [],
+    })!;
+    expect(english.endsWith(RESUME_WORDS.en.closing)).toBe(true);
+  });
+});
+
+it("reads a room message as Korean by its Hangul, whatever English framing and identifiers it carries", async () => {
+  const { messageLanguage } = await import("../src/session-resume-words.js");
+  expect(
+    messageLanguage("[Lervo room] From Yuna (Product Owner):\n@Juno, 머지까지 이어서 해 주세요."),
+  ).toBe("ko");
+  expect(messageLanguage("pli_9af9c664와 #1227을 ADR-0728 기준으로 맞춰 주세요.")).toBe("ko");
+  expect(messageLanguage("[Lervo room] From Orin:\nApproved #1222 at f55c31905.")).toBe("en");
+  expect(messageLanguage("")).toBe("en");
 });

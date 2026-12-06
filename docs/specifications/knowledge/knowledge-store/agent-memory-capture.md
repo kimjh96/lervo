@@ -36,6 +36,8 @@ It is written to the agent as its own state and intent ("What you were doing", "
 4. **Your other live sessions:** what each last said and the work records it named, so the agent does not repeat their steps.
 5. One line: "This is your own work. Continue from here without waiting to be told, unless a newer message says otherwise."
 
+**In the conversation's language.** The restored state sits right before the agent writes again, and the text just before a progress line sets its language (ADR-0728, pli_8054b728). So its own words come in the conversation's language, from a fixed table with no AI call. The checkpoint notes that language from the newest message the session received, the owner's or a teammate's. A message counts as Korean when it holds at least 10 Hangul letters, or when Hangul is at least 30% of its letters; English framing such as `[Lervo room] From …` and identifiers such as `pli_…` do not outweigh it. With no message in the tail, the words are English. The owner's rules themselves, the language rule among them, are not repeated here: ADR-0728 carries them in the session's system prompt. Text the agent or others wrote, such as its last message, the workstream, and work titles, stays as written.
+
 After compaction, the provider continues the turn that was running, so the block lands where that turn resumes. In a new session, Lervo's first prompt is often only a delivery ("Lervo gives you this work again"); the restored state lets that turn continue the step instead of starting over.
 
 **The workstream stays the agent's plan.** The agent still records it at the end of each terminal turn, as AGENTS.md requires. The checkpoint covers the steps between two such records, such as a compaction in the middle of a long turn.
