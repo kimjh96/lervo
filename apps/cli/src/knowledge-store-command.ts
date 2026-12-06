@@ -34,7 +34,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreUsage = [
-  "  lervo knowledge rules [show <rule-id|former-path> | usage | restore <rule-id> [--scope | --text-from-backup <plan-id>] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
+  "  lervo knowledge rules [show <rule-id|former-path> | usage | derive <rule-id> --provider <codex|claude> | restore <rule-id> [--scope | --text-from-backup <plan-id>] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
   "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--applied-memory <memory-id|subject>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
@@ -238,7 +238,7 @@ export async function runKnowledgeRules(
     }
     if (action !== "show" || ruleId === undefined || positionals.length !== 2)
       throw new KnowledgeStoreUsageError(
-        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules audit\`, \`rules usage\`, or \`rules restore <rule-id> [--scope | --text-from-backup <plan-id>]\`.`,
+        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules audit\`, \`rules usage\`, \`rules derive <rule-id> --provider <codex|claude>\`, or \`rules restore <rule-id> [--scope | --text-from-backup <plan-id>]\`.`,
       );
     // Old events and epochs name a rule by the path it had before it moved to the store.
     const { resolvedId, rule, source } = await withStorage(io, values.root, async (input) => {

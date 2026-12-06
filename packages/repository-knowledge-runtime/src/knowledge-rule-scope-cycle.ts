@@ -6,7 +6,6 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 import {
   canonicalJson,
   KNOWLEDGE_RULE_SCOPE_GONE,
-  KNOWLEDGE_RULE_UNSURE_RETRY_MS,
   knowledgeAuthority,
   knowledgeRuleProfile,
   knowledgeRuleScopeDue,
@@ -28,13 +27,14 @@ import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import {
   deriveKnowledgeRuleScope,
   type KnowledgeRuleScopeAsk,
-  type KnowledgeRuleScopeOutcome,
 } from "./knowledge-rule-scope-derive.js";
+import { knowledgeRuleScopeRunsNow } from "./knowledge-rule-scope-place.js";
 import {
   readKnowledgeRuleScopeRepository,
   type KnowledgeRuleScopeRepository,
 } from "./knowledge-rule-scope-map.js";
 import {
+  knowledgeRuleScopeWrite,
   recordKnowledgeRuleScopes,
   type KnowledgeRuleScopeWrite,
 } from "./knowledge-rule-scope-write.js";
@@ -54,6 +54,8 @@ export type KnowledgeRuleScopeCycleResult =
       unsure: number;
       /** Decisions that changed nothing the profile held, so no version carried them. */
       unchanged: number;
+      /** Decisions the store left out because their rule changed or left it; derived again. */
+      dropped: number;
       /** Rules left for a later cycle: a call was deferred or failed, or the cycle was full. */
       waiting: number;
       version: number | null;
@@ -145,63 +147,22 @@ async function dueRules(
       delete state.held[rule.ruleId];
       dropped = true;
     }
-    if (why === null) continue;
-    const attempt =
-      attempts[rule.ruleId]?.contentHash === rule.contentHash ? attempts[rule.ruleId] : undefined;
-    const tried = [attempt?.at, profile.scopeDerivation?.decidedAt]
-      .map((at) => (at === undefined ? 0 : Date.parse(at)))
-      .reduce((latest, at) => Math.max(latest, at), 0);
-    // Any retry waits 7 days since the last attempt: the repository's documents change most days,
-    // and drawing a judgment again on each change would wear its independent check down.
-    const waited = now.getTime() - tried >= KNOWLEDGE_RULE_UNSURE_RETRY_MS;
-    if ((why === "retry_transient" || why === "retry_on_inputs") && !waited) continue;
-    if (why === "retry_on_inputs") {
-      const current = knowledgeRuleScopeInputsDigest({
-        ruleContentHash: rule.contentHash,
-        map: repository.map,
-      });
-      if ((attempt?.inputsDigest ?? profile.scopeDerivation?.inputsDigest) === current) continue;
-    }
+    if (
+      why === null ||
+      !knowledgeRuleScopeRunsNow({
+        why,
+        rule,
+        profile,
+        repository,
+        attempt: attempts[rule.ruleId],
+        now,
+      })
+    )
+      continue;
     due.push({ rule, why });
   }
   due.sort((left, right) => ORDER[left.why] - ORDER[right.why]);
   return { due, ruleIds, dropped };
-}
-
-function scopeWrite(
-  rule: KnowledgeRuleProfile,
-  derived: KnowledgeRuleScopeOutcome,
-  now: Date,
-): KnowledgeRuleScopeWrite {
-  const { decision } = derived;
-  const record = {
-    basedOn: rule.contentHash,
-    reachScheme: 2 as const,
-    evidenceRefs: derived.evidenceRefs,
-    inputsDigest: derived.inputsDigest,
-    by: "lervo" as const,
-    decidedAt: now.toISOString(),
-  };
-  return decision.outcome === "derived"
-    ? {
-        ruleId: rule.ruleId,
-        scope: decision.scope,
-        documents: decision.documents,
-        derivation: {
-          ...record,
-          outcome: "derived",
-          reach: decision.reach,
-          reasonIds: [],
-          grounds: decision.grounds,
-        },
-      }
-    : {
-        // Unsure keeps what the rule's text names: no narrower scope, so every action.
-        ruleId: rule.ruleId,
-        scope: rule.scope,
-        documents: [],
-        derivation: { ...record, outcome: "unsure", reasonIds: decision.reasonIds, grounds: [] },
-      };
 }
 
 /** A stale scope until it is derived again: the rule applies where its text says, with a notice. */
@@ -210,7 +171,7 @@ function staleFallback(
   repository: KnowledgeRuleScopeRepository,
   now: Date,
 ): KnowledgeRuleScopeWrite {
-  return scopeWrite(
+  return knowledgeRuleScopeWrite(
     rule,
     {
       decision: { outcome: "unsure", reasonIds: [KNOWLEDGE_RULE_SCOPE_GONE] },
@@ -274,7 +235,7 @@ export async function runKnowledgeRuleScopeCycle(
         break;
       }
       delete state.held[rule.ruleId];
-      writes.set(rule.ruleId, scopeWrite(rule, step.outcome, now));
+      writes.set(rule.ruleId, knowledgeRuleScopeWrite(rule, step.outcome, now));
       state.attempts[rule.ruleId] = {
         contentHash: rule.contentHash,
         inputsDigest: step.outcome.inputsDigest,
@@ -293,7 +254,8 @@ export async function runKnowledgeRuleScopeCycle(
       status: "completed",
       derived: derivedCount,
       unsure: stored.length - derivedCount,
-      unchanged: writes.size - stored.length,
+      unchanged: writes.size - stored.length - (written?.dropped.length ?? 0),
+      dropped: written?.dropped.length ?? 0,
       waiting: due.length - writes.size,
       version: written?.version ?? null,
     };

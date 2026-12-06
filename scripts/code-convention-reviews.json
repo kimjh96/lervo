@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:b956c7209306666b58b24f33ec7510771160bca160d56eda7a9b39bdf6b9a34d",
+      "contentHash": "sha256:d8628d25fa4f89e2fefc12c47e97561a9ae4284a3d2d875827927b1034f2018b",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones and exposes the store view lookup that command-run effects use, and the provider transcript boundary that session checkpoints read through (ADR-0726).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its acknowledgement gate, the local base alignment (ADR-0708), the store view lookup, the provider transcript boundary (ADR-0726), and the rule scope placement that intake and `lervo knowledge rules derive` call (ADR-0729).",
       "disposition": "cohesive"
     },
     {
