@@ -17,6 +17,7 @@ import type { LineAgent } from "../src/features/conversation/model/working-line"
 import {
   going,
   moveMsOf,
+  outOf,
   same,
   separatorsOf,
   unseenAfterOf,
@@ -303,6 +304,16 @@ describe("how the sentence changes", () => {
       expect(
         Object.fromEntries(separatorsOf(going(old, next), next, new Set(), new Set(["cleo"]))),
       ).toEqual({ ben: "whole", cleo: "hidden" });
+    });
+
+    it("fades one beside words that stay but have not shown, as a newer change comes mid-change", () => {
+      // `Clauses.tsx` calls `outOf` again before the first change's new words showed; a clause whose
+      // words are the same in the newer sentence stays yet is still unseen, so no separator may stand
+      // whole beside it alone (Orin, C4).
+      const [a, b] = [item("a", "A", false), item("b", "B", true)];
+      const phase = outOf([a, b], [a, b], new Set(["a"]), new Set());
+      expect(phase.kind === "out" && Object.fromEntries(phase.after)).toEqual({ a: "fades" });
+      expect(afterOf([ben, cleo, ada], new Set(["ben"]))).toEqual({ ben: "fades", cleo: "whole" });
     });
   });
 
