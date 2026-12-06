@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3a21239cd7c7b59fec4a37fa"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "A message an agent sends itself from another conversation continues its own message, a team agent's message from elsewhere shows under its speaker line, and handoff lines such as answered and reported no longer show."
