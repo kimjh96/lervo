@@ -258,6 +258,14 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] The provider hook refuses an agent's merge of a release pull request that is behind `main`, opens the release merge window, and treats `gh api` merges as merges (Sena). Done when the next batched CLI release carries it.
 - [ ] Branch protection requires `CI verification (lervo-ci-v1)` with `enforce_admins: true` after the probe (Sena). Done when the probe results and the undo are reported and `pli_c24b7c14` closes.
 
+### Main checks within the runner cap (2026-12-06)
+
+[ADR-0741](../../decisions/operations/services/continuous-integration/0741-run-main-checks-within-the-runner-cap.md) lets a newer `main` push check supersede an older one, so main checks fit the runner cap, and makes the main guard find a red merge among the superseded commits. It amends ADR-0712, under which a main check is never cancelled, and the guard of ADR-0725, which now reads a cancelled push run as no verdict:
+
+- [ ] The guard reads a cancelled push run on `main` as superseded, not as a verdict, and searches the superseded commits below a red head with probe runs on `lervo/main-guard/probe-<sha12>`, each step claimed by a leased marker write (Sena). Done when PR #1315 merges and two hand probe runs, one woken by its probe and one on a commit before the change, are recorded on `pli_0acad109`.
+- [ ] Shards wait for a gate job that a newer `main` push supersedes, the receipt records `superseded`, and release preparation and admission refuse a superseded head with `release_tests_superseded` (Sena). Done when its pull request merges after the search runs on `main`.
+- [ ] The measurement day is reported on `pli_0acad109` (Sena). Done when the report compares queue and wall time with the 2026-12-06 baseline.
+
 ## Related contracts
 
 - [Code convention](../../foundation/code-convention.md) and [repository script architecture](../../architecture/repository-scripts.md).
