@@ -134,12 +134,12 @@ export type SessionBlockLaunchOutcome =
   | { readonly kind: "unsupported"; readonly unsupported: SessionBlockUnsupported }
   | { readonly kind: "unchecked"; readonly unchecked: SessionBlockUnchecked };
 
-/** The keys an outcome sets: an answer the provider gave clears an earlier probe that could not tell. */
+/** The keys an outcome sets: each launch's outcome replaces what earlier launches could not carry. */
 function keysOf(outcome: SessionBlockLaunchOutcome): Record<string, unknown> {
   if (outcome.kind === "carried")
     return { sessionBlock: outcome.measure, unsupported: null, unchecked: null };
   if (outcome.kind === "unsupported") return { unsupported: outcome.unsupported, unchecked: null };
-  return { unchecked: outcome.unchecked };
+  return { unchecked: outcome.unchecked, unsupported: null };
 }
 
 /**
