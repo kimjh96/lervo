@@ -42,11 +42,12 @@ type PeerMessage = Extract<ConversationItem, { kind: "peer_message" }>;
 /**
  * The team agent that sent a peer message, or undefined when nothing the core recorded says. A
  * name alone is no sender: a session names itself, so a session named "Mira" is not Mira (Orin,
- * pli_4f00f0d4). The conversation passes none until the core names the sender's agent.
+ * pli_4f00f0d4). The core names it from its own delivery record (`fromAgentId`, pli_79b5ffe8).
  */
 export type SenderOf = (item: PeerMessage) => string | undefined;
 
-const NO_SENDER: SenderOf = () => undefined;
+/** The agent the core's delivery record names as a peer message's sender. */
+export const recordedSender: SenderOf = (item) => item.fromAgentId;
 
 /**
  * Interleaves the lead's window with the sessions of the agents that joined, by time. A delivered
@@ -60,7 +61,7 @@ export function roomView(
   lead: ConversationWindow,
   leadAgentId: string | null,
   members: readonly MemberLane[],
-  senderOf: SenderOf = NO_SENDER,
+  senderOf: SenderOf = recordedSender,
 ): RoomView {
   if (members.length === 0) {
     const { speakers, changes } = speakersOf(
@@ -126,13 +127,16 @@ export function roomView(
 
 /**
  * Who says each item, and the items before which the speaker changes. A message from another
- * session is its sender's, under the sender's speaker line, so the item after it names its own
- * speaker only when the speaker changes: the lead's message to itself from another conversation
- * continues the lead's, with no card and no "From" (owner, 2026-12-06; mockup
- * ade-owner-feedback-0606, item 3). A sender the team does not know, and the owner's message, name
- * their own senders, so the agent's next item names its speaker again: a message landing among an
- * agent's tools read as that agent's (owner, 2026-12-05). `first` is the speaker the timeline
- * starts with unnamed: the lead's, alone, or nobody's in a room.
+ * session always opens its sender's speaker line, with no card and no "From" (owner, 2026-12-06;
+ * mockup ade-owner-feedback-0606, items 2 and 3): the line ends with the origin marker of a message
+ * from another conversation, the lead's own included, and names a sender the core did not record by
+ * the name its session gave. After a message from elsewhere, or from a sender not recorded, the
+ * next item names its speaker again, so the marker covers that message alone and an agent's next
+ * item never reads as part of it; after one from this conversation, the same agent continues. The
+ * owner's message names its own sender too, so the agent's next item names its speaker again: a
+ * message landing among an agent's tools read as that agent's (owner, 2026-12-05; pli_2d319229).
+ * `first` is the speaker the timeline starts with unnamed: the lead's, alone, or nobody's in a
+ * room.
  */
 function speakersOf(
   items: readonly { item: ConversationItem; agentId: string | null }[],
@@ -155,8 +159,10 @@ function speakersOf(
       previous = first;
       continue;
     }
-    if (item.kind === "peer_message" && speaker === undefined) {
-      previous = null;
+    if (item.kind === "peer_message") {
+      if (speaker !== undefined) speakers.set(item.itemId, speaker);
+      changes.add(item.itemId);
+      previous = speaker === undefined || item.origin !== undefined ? null : speaker;
       continue;
     }
     if (speaker === undefined) continue;
