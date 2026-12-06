@@ -55,14 +55,14 @@ A session receives each of its open pieces of work as one current state, folded 
 
 ## The agent's own entries
 
-`--learned <text>` on `lervo work assign`, `ask`, `return`, and `done`, and on `lervo plan` changes, keeps what the agent learned, decided, or was corrected on. `lervo work done` and `lervo work return` with a fix require `--learned` or `--learned none`.
+`--learned <text>` on `lervo work done`, `return`, and `ask` keeps what the agent learned, decided, or was corrected on. With it go `--learned-kind <result|decision|feedback>` (a result when the command names a commit, else a decision), `--learned-path <path>`, and one of `--learned-subject` or `--learned-new-subject`. A result given with `--commit` (`done` without `--approve` or `--problem`) and a fix sent back with `--commit` (`return`) need `--learned` or `--learned none`, refused before anything changes otherwise. A verdict and a requester's take need neither. The work change is made first, and the lesson after it. A lesson that is not kept is said in one line, a warning with `--json`, and never undoes the change. The room block's instructions name `--learned`, so every agent session is told. `lervo work done` no longer writes the `result` and verdict `feedback` entries of ADR-0701, because the record holds both.
 
 **Lervo chooses the subject, so entries join instead of scattering.**
 
-- The entry's paths default to the files of the commit the command names, or `--path`.
-- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version; the others are named in the command's output.
+- The entry's paths default to the files of the commit the command names, or `--learned-path`.
+- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version.
 - With no overlapping entry, a new subject is named from the paths' longest common directory, such as `apps/cli/src/work`, so the next entry on those files finds it.
-- An entry with no paths, such as a fact about the host, must name an existing subject or give `--new-subject <name>`. The command lists the agent's subjects that share a word with it, so an agent sees a near match before it adds one.
+- An entry with no paths, such as a fact about the host, must name an existing subject with `--learned-subject` or give `--learned-new-subject <name>`. The command lists the agent's subjects that share a word with it, so an agent sees a near match before it adds one.
 
 **A new version replaces the subject's text, so it must start from what is there.** `--learned` gives the subject's whole new text. Its base is the version this session received: the delivered set already records each delivered entry's content hash. When the session never received the current version, the command keeps the work change, refuses only the entry, and prints the current text and the command that records it on that base. The agent rewrites it in the same turn. Paths that overlap an entry deliver its text before the files are read or changed, so this is rare.
 
@@ -71,7 +71,6 @@ A session receives each of its open pieces of work as one current state, folded 
 - it is shorter than 40 characters;
 - more than 60% of its words come from the work's title and finished-when condition, so it restates the record;
 - it is only a commit, pull request, or plan reference;
-- it equals the subject's current text.
 
 `--learned none` is always accepted. The checks are lexical and deterministic. What they cannot catch shows in effect: `lervo agent memory report` gives each agent's share of `none`, its entries, and how many were acknowledged, and an entry delivered in 10 sessions and never acknowledged retires.
 

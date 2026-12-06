@@ -1,0 +1,211 @@
+// What an agent learned, kept with the work command that ends or changes its work (ADR-0726
+// decision 1): `--learned <text>` on `lervo work done`, `return`, `ask`, and `assign`. Lervo, not
+// the agent, chooses the subject, so lessons join instead of scattering; filler is refused; and a
+// new version starts from the text the session was shown. Nothing here calls an AI, and a lesson
+// that is refused never undoes the work change it came with.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+import type { AgentMemoryEntry, AgentMemoryKind } from "@lervo/repository-knowledge";
+import {
+  agentMemoryEvidenceOf,
+  createAgentMemoryEvidenceCheck,
+  readAgentMemory,
+  recordAgentMemory,
+  resolveAgentMemoryRefs,
+  type StoredAgentMemory,
+} from "@lervo/repository-knowledge-runtime";
+
+const run = promisify(execFile);
+
+/** `--learned none`: the agent says it learned nothing worth keeping. Always accepted. */
+export const LEARNED_NONE = "none";
+const LEARNED_MINIMUM_CHARACTERS = 40;
+/** A lesson whose words mostly come from the work's title and finished-when restates the record. */
+const RESTATED_SHARE = 0.6;
+export const LEARNED_KINDS = ["result", "decision", "feedback"] as const;
+
+function words(text: string): string[] {
+  return (text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).filter(
+    (word) => !/^[0-9a-f]{7,40}$/u.test(word) && !/^\d+$/u.test(word),
+  );
+}
+
+/** Why a lesson is filler, or null when it says something. */
+export function learnedFillerReason(
+  text: string,
+  record: { readonly title: string; readonly doneWhen: string },
+): string | null {
+  if ([...text.trim()].length < LEARNED_MINIMUM_CHARACTERS)
+    return `it is under ${LEARNED_MINIMUM_CHARACTERS} characters, too short to say what was learned`;
+  const said = words(
+    text.replace(/(?:commit:|pr:|plan:)?(?:\bpli_[0-9a-f]+\b|#\d+\b|\b[0-9a-f]{7,40}\b)/gu, " "),
+  );
+  if (said.length === 0) return "it only names a reference";
+  const record_ = new Set(words(`${record.title} ${record.doneWhen}`));
+  const restated = said.filter((word) => record_.has(word)).length / said.length;
+  if (restated > RESTATED_SHARE) return "it restates the work's title and finished-when condition";
+  return null;
+}
+
+/** The longest directory the paths share, or the first path's directory. */
+export function commonDirectory(paths: readonly string[]): string {
+  const parts = paths.map((path) => path.split("/").slice(0, -1));
+  const first = parts[0] ?? [];
+  let length = 0;
+  while (
+    length < first.length &&
+    parts.every((part) => part[length] === first[length] && part.length > length)
+  )
+    length += 1;
+  return length === 0 ? first.join("/") || "." : first.slice(0, length).join("/");
+}
+
+function overlaps(entryPath: string, path: string): boolean {
+  const prefix = entryPath.replace(/\*+.*$/u, "");
+  return entryPath === path || (prefix !== "" && path.startsWith(prefix));
+}
+
+export type LearnedSubject =
+  | { readonly subject: string; readonly joins: StoredAgentMemory | null }
+  | { readonly refusal: string };
+
+/** The subject a lesson joins or starts: Lervo's choice, from the paths it is about. */
+export function chooseLearnedSubject(input: {
+  readonly paths: readonly string[];
+  readonly entries: readonly StoredAgentMemory[];
+  readonly subject?: string;
+  readonly newSubject?: string;
+}): LearnedSubject {
+  const bySubject = (subject: string) =>
+    input.entries.find((stored) => stored.entry.subject === subject) ?? null;
+  if (input.newSubject !== undefined)
+    return { subject: input.newSubject, joins: bySubject(input.newSubject) };
+  if (input.subject !== undefined) {
+    const joins = bySubject(input.subject);
+    if (joins !== null) return { subject: input.subject, joins };
+    const near = input.entries
+      .map((stored) => stored.entry.subject)
+      .filter((subject) => words(subject).some((word) => words(input.subject!).includes(word)));
+    return {
+      refusal: `you have no lesson on "${input.subject}"${near.length === 0 ? "" : `; near: ${near.join(", ")}`}. Name one of yours, or start one with --learned-new-subject.`,
+    };
+  }
+  if (input.paths.length === 0)
+    return {
+      refusal:
+        "it names no path and no subject. Add --learned-path, --learned-subject for one of your lessons, or --learned-new-subject.",
+    };
+  const scored = input.entries
+    .map((stored) => ({
+      stored,
+      score: input.paths.filter((path) =>
+        stored.entry.scope.paths.some((entryPath) => overlaps(entryPath, path)),
+      ).length,
+    }))
+    .filter(({ score }) => score > 0)
+    .sort((left, right) => right.score - left.score);
+  if (scored[0] !== undefined)
+    return { subject: scored[0].stored.entry.subject, joins: scored[0].stored };
+  const subject = commonDirectory(input.paths);
+  return { subject, joins: bySubject(subject) };
+}
+
+/** The files a commit changed, from Git; none when it cannot be read. */
+export async function commitFiles(repositoryRoot: string, commit: string): Promise<string[]> {
+  return run("git", ["show", "--name-only", "--pretty=format:", commit], {
+    cwd: repositoryRoot,
+    timeout: 5_000,
+  }).then(
+    ({ stdout }) => stdout.split("\n").filter((line) => line.trim() !== ""),
+    () => [],
+  );
+}
+
+export interface LearnedRequest {
+  readonly text: string;
+  readonly kind?: string;
+  readonly subject?: string;
+  readonly newSubject?: string;
+  readonly paths: readonly string[];
+  readonly commit: string | null;
+  readonly record: { readonly itemId: string; readonly title: string; readonly doneWhen: string };
+  readonly agent: { readonly agentId: string; readonly workspaceId: string };
+  readonly sessionDigest: string;
+  /** What the session was delivered: memory item ID to the content hash it saw. */
+  readonly delivered: Readonly<Record<string, string>>;
+  readonly repositoryRoot: string;
+  readonly storage: Parameters<typeof recordAgentMemory>[0];
+  readonly readPlanLedger: Parameters<typeof createAgentMemoryEvidenceCheck>[0]["readPlanLedger"];
+  readonly now: Date;
+}
+
+/** Keeps the lesson, and says what happened in one line; a refusal never fails the command. */
+export async function keepLearned(request: LearnedRequest): Promise<string> {
+  if (request.text.trim().toLowerCase() === LEARNED_NONE) return "";
+  const filler = learnedFillerReason(request.text, request.record);
+  if (filler !== null) return `What you learned was not kept: ${filler}.`;
+  const kind = (request.kind ??
+    (request.commit === null ? "decision" : "result")) as AgentMemoryKind;
+  if (!(LEARNED_KINDS as readonly string[]).includes(kind))
+    return `What you learned was not kept: --learned-kind is one of ${LEARNED_KINDS.join(", ")}.`;
+  const paths =
+    request.paths.length > 0 || request.commit === null
+      ? [...request.paths]
+      : await commitFiles(request.repositoryRoot, request.commit);
+  const live = (await readAgentMemory(request.storage, request.agent.agentId)).entries.filter(
+    ({ entry }) =>
+      (entry.dormant ?? null) === null && entry.level === "agent" && entry.kind !== "commitment",
+  );
+  const chosen = chooseLearnedSubject({
+    paths,
+    entries: live,
+    ...(request.subject === undefined ? {} : { subject: request.subject }),
+    ...(request.newSubject === undefined ? {} : { newSubject: request.newSubject }),
+  });
+  if ("refusal" in chosen) return `What you learned was not kept: ${chosen.refusal}`;
+  // A new version replaces the subject's text, so it must start from the text this session saw.
+  if (chosen.joins !== null && request.delivered[chosen.joins.itemId] !== chosen.joins.contentHash)
+    return [
+      `What you learned joins your lesson "${chosen.subject}", which this session has not seen; it was not changed. Its text now:`,
+      chosen.joins.entry.text,
+      `Write the whole new text with \`lervo agent memory record --kind ${kind} --subject "${chosen.subject}" --stdin\`.`,
+    ].join("\n");
+  const evidence =
+    request.commit === null
+      ? []
+      : (
+          await resolveAgentMemoryRefs(request.repositoryRoot, [
+            { kind: "commit", sha: request.commit },
+          ])
+        ).map(agentMemoryEvidenceOf);
+  const entry: AgentMemoryEntry = {
+    schemaVersion: 1,
+    agentId: request.agent.agentId,
+    workspaceId: request.agent.workspaceId,
+    subject: chosen.subject,
+    kind,
+    text: request.text.trim(),
+    scope: { paths: [...new Set(paths)], actions: [] },
+    source: {
+      origin: "agent_record",
+      sessionDigest: request.sessionDigest,
+      workDigest: null,
+      evidence,
+    },
+    anchors: [],
+    closesOn: [],
+    waitsOn: null,
+    level: "agent",
+    recordedAt: request.now.toISOString(),
+  };
+  const recorded = await recordAgentMemory(request.storage, {
+    entry,
+    checkEvidence: createAgentMemoryEvidenceCheck({
+      repositoryRoot: request.repositoryRoot,
+      readPlanLedger: request.readPlanLedger,
+    }),
+    ...(chosen.joins === null ? {} : { expectedContentHash: chosen.joins.contentHash }),
+  });
+  return `Kept what you learned as your lesson "${chosen.subject}" (${recorded.itemId}).`;
+}

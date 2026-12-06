@@ -19,6 +19,8 @@ export interface WorkCaller {
   readonly agent: WorkAgent;
   /** The session as the ledger names it, which says what its turn is for. */
   readonly sessionDigest: string;
+  /** The provider session itself, to read what it was delivered (ADR-0726). */
+  readonly session: { readonly provider: "claude" | "codex"; readonly providerSessionId: string };
   /** Whether a conversation is one of this project on this host. */
   knowsConversation(workspaceId: string): Promise<boolean>;
   /**
@@ -70,6 +72,7 @@ export async function callerOfWork(
       workspaceId: agent.conversationId as string,
     },
     sessionDigest: sha256(`${session.provider}\0${session.providerSessionId}`),
+    session: { provider: session.provider, providerSessionId: session.providerSessionId },
     knowsConversation: async (workspaceId) => {
       const found = await latestHostedLaunch(path, workspaceId);
       return (

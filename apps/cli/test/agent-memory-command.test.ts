@@ -27,6 +27,7 @@ import { runAgentMemoryPromoteCommand } from "../src/agent-memory-promote-comman
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import type { CliIo } from "../src/types.js";
+import { keepLearned } from "../src/work-learned.js";
 
 vi.mock("@lervo/project", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/project")>();
@@ -500,5 +501,63 @@ describe("lervo agent memory record (ADR-0693)", () => {
     ).toBe(1);
     expect(held.stderr.join("")).toContain("schema 21");
     expect((await stored(root)).version).toBe(0);
+  });
+});
+
+describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
+  it("starts a subject from its paths, never replaces one the session has not seen, and joins one it has", async () => {
+    const { root } = await repository();
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      const base = {
+        paths: ["apps/cli/src/work-words-store.ts"],
+        commit: null,
+        record: {
+          itemId: "pli_0123456789abcdef01234567",
+          title: "Keep the exchanged words",
+          doneWhen: "A compacted session sees them",
+        },
+        agent: { agentId, workspaceId: `wsp_${"a".repeat(24)}` },
+        sessionDigest: sha256("claude\0session"),
+        delivered: {},
+        repositoryRoot: root,
+        storage,
+        readPlanLedger: (() => {
+          throw new Error("no plan reference is named");
+        }) as never,
+        now: new Date("2026-12-06T03:00:00.000Z"),
+      };
+      const first =
+        "writePrivateJsonFile indents JSON; measure the bytes you write, not a compact copy.";
+      expect(await keepLearned({ ...base, text: first })).toMatch(
+        /^Kept what you learned as your lesson "apps\/cli\/src" \(memory_/u,
+      );
+      const [kept] = (await readAgentMemory(storage, agentId)).entries;
+      expect(kept!.entry).toMatchObject({
+        subject: "apps/cli/src",
+        kind: "decision",
+        text: first,
+        scope: { paths: ["apps/cli/src/work-words-store.ts"] },
+      });
+      // The session was never shown that lesson: its text is not replaced, and the reply shows it.
+      const second =
+        "Count bytes in UTF-8: Korean takes three bytes a character, so bound files in bytes.";
+      const unseen = await keepLearned({ ...base, text: second });
+      expect(unseen).toContain("which this session has not seen; it was not changed");
+      expect(unseen).toContain(first);
+      expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.text).toBe(first);
+      // Once shown, a lesson on the same paths joins it as its new version.
+      const seen = await keepLearned({
+        ...base,
+        text: `${first} ${second}`,
+        delivered: { [kept!.itemId]: kept!.contentHash },
+      });
+      expect(seen).toMatch(/^Kept what you learned as your lesson "apps\/cli\/src"/u);
+      const after = (await readAgentMemory(storage, agentId)).entries;
+      expect(after).toHaveLength(1);
+      expect(after[0]!.entry.text).toBe(`${first} ${second}`);
+    } finally {
+      await storage.close();
+    }
   });
 });
