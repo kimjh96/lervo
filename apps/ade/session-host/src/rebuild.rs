@@ -52,13 +52,20 @@ fn clear_keeping_images(directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What the index holds besides the transcript's items.
+struct Kept {
+    /// Its Lervo lines, in their order, from the segments that could be read.
+    lines: Vec<LervoNoticeItem>,
+    /// A sealed segment is damaged: the index is rebuilt whatever it holds, and the lines of that
+    /// segment are lost with it.
+    damaged: bool,
+}
+
 /// The Lervo notices of `store` whose codes no transcript item has, in their order: lines the
-/// session host and the core added, such as `work_mentions`, which the transcript never holds.
-/// A notice whose code the transcript does have, such as `turn_ended`, comes from the transcript.
-fn lervo_lines(
-    store: &mut ConversationStore,
-    items: &[Item],
-) -> Result<Vec<LervoNoticeItem>, StoreError> {
+/// session host, the core, and the live stream added, such as `work_mentions` and
+/// `provider_turn_failed`, which the transcript never holds. A notice whose code the transcript
+/// does have, such as `turn_ended`, comes from the transcript.
+fn kept(store: &mut ConversationStore, items: &[Item]) -> Result<Kept, StoreError> {
     let transcript_codes: BTreeSet<&str> = items
         .iter()
         .filter_map(|item| match &item.content {
@@ -67,10 +74,20 @@ fn lervo_lines(
         })
         .collect();
     let mut lines = Vec::new();
+    let mut damaged = false;
     let mut start = 0;
     while start < store.len() {
         let end = store.len().min(start + ITEMS_PER_SEGMENT);
-        for record in store.read(start, end)? {
+        let records = match store.read(start, end) {
+            Ok(records) => records,
+            Err(StoreError::Corrupt { .. }) => {
+                damaged = true;
+                start = end;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        for record in records {
             if let Ok(ConversationItem::LervoNoticeItem(notice)) = decode_record(&record)
                 && !transcript_codes.contains(notice.code.as_str())
             {
@@ -79,13 +96,13 @@ fn lervo_lines(
         }
         start = end;
     }
-    Ok(lines)
+    Ok(Kept { lines, damaged })
 }
 
 /// Opens the index in `directory`. When the transcript `items` differ in number from the items
-/// the index holds besides its Lervo lines, it replaces the index with them and the Lervo lines,
-/// each line before the first item made after it. An empty transcript, such as one the provider
-/// did not keep, never replaces anything.
+/// the index holds besides its Lervo lines, or a sealed segment is damaged, it replaces the index
+/// with them and the Lervo lines it could read, each line before the first item made after it.
+/// An empty transcript, such as one the provider did not keep, never replaces anything.
 pub(crate) fn open_synced(
     directory: &Path,
     cache_bytes: usize,
@@ -98,8 +115,8 @@ pub(crate) fn open_synced(
     if items.is_empty() {
         return Ok(store);
     }
-    let lines = lervo_lines(&mut store, &items)?;
-    if store.len() - lines.len() as u64 == items.len() as u64 {
+    let Kept { lines, damaged } = kept(&mut store, &items)?;
+    if !damaged && store.len() - lines.len() as u64 == items.len() as u64 {
         return Ok(store);
     }
     drop(store);
@@ -289,6 +306,37 @@ mod tests {
         // stays as it is.
         let mut store = open_synced(&path, 1024, Some(projected(transcript))).unwrap();
         assert_eq!(read_back(&mut store), kept);
+    }
+
+    #[test]
+    fn rebuilds_an_index_with_a_damaged_segment_from_the_transcript() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("ses_1");
+        let count = super::ITEMS_PER_SEGMENT + 44;
+        live_index(
+            &path,
+            (0..count)
+                .map(|at| (Content::AgentMessage(format!("said {at}")), at))
+                .collect(),
+        );
+        let segment = path.join("0000000000000000.seg");
+        let length = std::fs::metadata(&segment).unwrap().len();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&segment)
+            .unwrap()
+            .set_len(length - 3)
+            .unwrap();
+
+        let transcript: Vec<Input> = (0..=count)
+            .map(|at| Input::Item {
+                content: Content::AgentMessage(format!("said {at}")),
+                created_at_ms: at,
+            })
+            .collect();
+        let mut store = open_synced(&path, 1024, Some(projected(transcript))).unwrap();
+        assert_eq!(store.len(), count + 1);
+        assert!(read_back(&mut store).iter().all(|(_, named)| *named));
     }
 
     #[test]
