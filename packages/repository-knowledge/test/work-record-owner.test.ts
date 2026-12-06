@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { foldWorkLedger, OWNER } from "../src/work-record.js";
+import { foldWorkLedger, OWNER, sameParty } from "../src/work-record.js";
 import { ownersWork } from "../src/work-record-owner.js";
-import { at, haru, juno, Room, yuna } from "./work-record-fixture.js";
+import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const later = new Date(Date.parse(at) + 11 * 60_000).toISOString();
 
@@ -116,5 +116,57 @@ describe("the owner's list (ADR-0700)", () => {
     room.calls();
     room.given(yuna, juno, root, "next");
     expect(listed(room, later)).toEqual([]);
+  });
+
+  it("lets an agent above take a result the owner holds, and nobody else (pli_dbac1f34)", () => {
+    // Yuna could send these results back for the owner but not take them, so eight landed results
+    // waited for the owner to close them.
+    const room = new Room();
+    const root = room.owner(yuna);
+    const lead = room.given(yuna, haru, root);
+    const work = room.given(haru, juno, lead);
+    const commit = "a".repeat(40);
+    // Juno gives the same commit each time, and each holder sends it back until rule 2 reaches the
+    // owner.
+    for (let round = 0; round < 8; round += 1) {
+      const holder = room.record(work).with;
+      if (holder.kind !== "agent") break;
+      const move = sameParty(holder, juno)
+        ? room.done(juno, work, commit)
+        : room.send(holder, work);
+      expect(move.ok).toBe(true);
+    }
+    expect(room.record(work)).toMatchObject({ with: OWNER, result: { commit }, state: "open" });
+    // The worker and an agent outside the chain are still refused.
+    expect(room.done(juno, work)).toMatchObject({ ok: false, code: "work_not_yours" });
+    expect(room.done(orin, work)).toMatchObject({ ok: false, code: "work_not_yours" });
+    // Taking says nothing more, for the owner as for the holder.
+    expect(room.done(yuna, work, commit)).toMatchObject({
+      ok: false,
+      code: "work_take_has_no_verdict",
+    });
+    // The lead above the requester takes it, and the record closes.
+    expect(room.done(yuna, work).ok).toBe(true);
+    expect(room.record(work)).toMatchObject({ state: "done" });
+  });
+
+  it("lets the requester take the result the owner holds, but not unapproved", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const commit = "b".repeat(40);
+    expect(room.done(juno, work, commit).ok).toBe(true);
+    const review = room.review(yuna, orin, root, work);
+    expect(room.done(orin, review, commit, "problem").ok).toBe(true);
+    for (let round = 0; round < 2; round += 1) {
+      if (round > 0) expect(room.done(juno, work, commit).ok).toBe(true);
+      expect(room.send(yuna, work).ok).toBe(true);
+    }
+    expect(room.record(work)).toMatchObject({ with: OWNER, result: { commit } });
+    expect(room.done(yuna, work)).toMatchObject({ ok: false, code: "work_not_approved" });
+    expect(room.send(yuna, review).ok).toBe(true);
+    expect(room.done(orin, review, commit, "approve").ok).toBe(true);
+    expect(room.done(yuna, work).ok).toBe(true);
+    expect(room.record(work)).toMatchObject({ state: "done" });
   });
 });

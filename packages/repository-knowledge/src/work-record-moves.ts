@@ -200,11 +200,13 @@ export function handWork(
  * A result held by its requester, or by whoever rule 2 sent it up to, which that holder may accept.
  * Lervo offers it to the holder as a result to take, so taking it is never refused as not its move
  * (pli_78fbc400). The CLI asks it too, so a refusal names the merges of the commit this rule judges
- * (pli_9b0f6c60).
+ * (pli_9b0f6c60). A result the owner holds is taken by an agent above for the owner, as such an
+ * agent already sends one back for the owner; the owner is never left to close it (pli_dbac1f34).
  */
 export function heldResult(ledger: WorkLedger, record: WorkRecord, by: WorkAgent): boolean {
-  if (record.result === null || sameParty(record.worker, by) || !sameParty(record.with, by))
-    return false;
+  if (record.result === null || sameParty(record.worker, by)) return false;
+  const forOwner = record.with.kind === "owner" && record.stopped === null;
+  if (!forOwner && !sameParty(record.with, by)) return false;
   return sameParty(record.requester, by) || inParties(partiesAbove(ledger, record), by);
 }
 
