@@ -536,6 +536,47 @@ describe("two sessions of one agent recording one subject (ADR-0726 decision 5)"
   });
 });
 
+describe("an entry that reverses another (ADR-0726 decision 4)", () => {
+  it("rests the entry --supersedes names, and refuses one that is not the agent's own", async () => {
+    const { root } = await repository();
+    const record = async (args: string[]) => {
+      const out = io(root);
+      const code = await runAgentMemoryCommand(
+        ["record", "--kind", "decision", ...args, "--json"],
+        out.value,
+        environment,
+      );
+      return { code, out: out.stdout.join(""), err: out.stderr.join("") };
+    };
+    const earlier = await record(["--subject", "hooks/budget", "--text", "Give hooks 2 s each."]);
+    const earlierId = (JSON.parse(earlier.out) as { itemId: string }).itemId;
+    const refused = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time.",
+      "--supersedes",
+      `memory_${"0".repeat(24)}`,
+    ]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("is not one of your own entries; nothing was recorded");
+    expect((await stored(root)).memory).toHaveLength(1);
+    const later = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time, not the wall clock.",
+      "--supersedes",
+      earlierId,
+    ]);
+    expect(later.code, later.err).toBe(0);
+    const laterId = (JSON.parse(later.out) as { itemId: string }).itemId;
+    const memory = new Map((await stored(root)).memory.map((item) => [item.itemId, item.entry]));
+    expect(memory.get(earlierId)!.dormant).toMatchObject({ reason: "superseded", by: laterId });
+    expect(memory.get(laterId)!.dormant ?? null).toBeNull();
+  });
+});
+
 describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
   it("starts a subject from its paths, keeps a text the session has not seen beside its own, and replaces one it has", async () => {
     const { root } = await repository();

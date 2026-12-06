@@ -89,6 +89,30 @@ export interface AgentMemoryUnmergedText {
   recordedAt: string;
 }
 
+/** Why an entry went to rest; each is evidence, never age (ADR-0726 decision 4). */
+export type AgentMemoryDormancy =
+  | { reason: "reverted"; revertCommit: string; revertedCommits: string[]; at: string }
+  | { reason: "retired"; at: string }
+  | { reason: "superseded"; by: string; at: string }
+  | { reason: "paths_gone"; paths: string[]; at: string }
+  | { reason: "unused"; sessions: number; at: string };
+
+/** What a dormant entry's reason says, for its agent and the owner. */
+export function agentMemoryDormancyText(dormant: AgentMemoryDormancy): string {
+  switch (dormant.reason) {
+    case "reverted":
+      return `a revert (${dormant.revertCommit.slice(0, 9)}) undid the commit it rests on`;
+    case "retired":
+      return "it was retired";
+    case "superseded":
+      return `${dormant.by} reversed it`;
+    case "paths_gone":
+      return `the base branch no longer has ${dormant.paths.join(", ")}`;
+    case "unused":
+      return `its text reached ${dormant.sessions} sessions and none acknowledged it`;
+  }
+}
+
 export interface AgentMemoryEntry {
   schemaVersion: 1;
   agentId: string;
@@ -122,15 +146,14 @@ export interface AgentMemoryEntry {
    */
   heldAgainstCanon?: { ruleIds: string[]; ruleSetDigest: string; checkedAt: string } | null;
   /**
-   * Set when evidence shows the entry no longer holds (ADR-0693 decision 5), such as a result a
-   * revert undid. A dormant entry is not delivered; `lervo agent memory recall` still finds it,
-   * marked dormant. For a revert, `revertCommit` is the revert itself and `revertedCommits` the
-   * result's commits it undid; reverting that revert wakes the entry.
+   * Set when evidence shows the entry no longer holds (ADR-0693 decision 5, ADR-0726 decision 4).
+   * A dormant entry is not delivered; `lervo agent memory recall` still finds it, marked dormant.
+   * For a revert, `revertCommit` is the revert itself and `revertedCommits` the result's commits it
+   * undid; reverting that revert wakes the entry. `superseded` names the entry that reversed it,
+   * `paths_gone` the paths the base branch deleted (their return wakes it), and `unused` the
+   * sessions its text reached with no acknowledgement.
    */
-  dormant?:
-    | { reason: "reverted"; revertCommit: string; revertedCommits: string[]; at: string }
-    | { reason: "retired"; at: string }
-    | null;
+  dormant?: AgentMemoryDormancy | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: AgentMemoryLevel;
   /**

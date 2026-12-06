@@ -1,0 +1,231 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import {
+  applyInitPlan,
+  createInitPlan,
+  loadProjectManifest,
+  resolveProjectPaths,
+} from "@lervo/project";
+import type { ProjectStorage } from "@lervo/project-storage";
+import { knowledgeRuleSetDigest, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { scanGonePaths } from "../src/agent-memory-paths-gone.js";
+import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
+import { findSupersededMemory, supersedeAgentMemory } from "../src/agent-memory-supersede.js";
+import { scanUnusedMemory } from "../src/agent-memory-unused.js";
+import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
+import { recordKnowledgeDelivery } from "../src/knowledge-store-delivery.js";
+
+// ADR-0726 decision 4: memory is bounded by flow; entries rest on evidence, never on age.
+
+const execute = promisify(execFile);
+const roots: string[] = [];
+const opened: { close(): unknown }[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((handle) => handle.close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const agentId = `agt_${"a".repeat(24)}`;
+const session = (index: number) => `sha256:${index.toString(16).padStart(64, "0")}`;
+const verified = async () => ({ verdict: "verified" as const });
+
+async function project(): Promise<ProjectStorage> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-memory-retire-"));
+  roots.push(root);
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_memory_retire1" }));
+  const paths = resolveProjectPaths(root);
+  const events = await SQLiteEventStore.open({
+    path: paths.eventDatabase,
+    projectId: (await loadProjectManifest(root)).projectId,
+    writableEventSchemaVersion: 22,
+  });
+  opened.push(events);
+  return {
+    manifest: await loadProjectManifest(root),
+    paths,
+    events,
+    artifacts: await FileSystemCas.open(paths.cas),
+    writableEventSchemaVersion: 22,
+    close: async () => {},
+  };
+}
+
+const lesson = (subject: string, paths: string[], text = `A lesson on ${subject}.`) =>
+  ({
+    schemaVersion: 1,
+    agentId,
+    workspaceId: null,
+    subject,
+    kind: "decision",
+    text,
+    scope: { paths, actions: [] },
+    source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+    anchors: [],
+    closesOn: [],
+    level: "agent",
+    recordedAt: "2026-12-01T10:00:00.000Z",
+  }) satisfies AgentMemoryEntry;
+
+async function bySubject(storage: ProjectStorage) {
+  return new Map(
+    (await readAgentMemory(storage, agentId)).entries.map((stored) => [
+      stored.entry.subject,
+      stored,
+    ]),
+  );
+}
+
+describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
+  it("rests an entry whose every path the base branch deleted, never one only a branch holds, and wakes it when they return", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const git = (...args: string[]) =>
+      execute("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@lervo.invalid",
+        ...args,
+      ]);
+    await git("init", "-q", "-b", "main");
+    await mkdir(resolve(root, "old"), { recursive: true });
+    await writeFile(resolve(root, "old/a.ts"), "a\n");
+    await writeFile(resolve(root, "kept.ts"), "k\n");
+    await git("add", "old", "kept.ts");
+    await git("commit", "-q", "-m", "start");
+    for (const entry of [
+      lesson("old", ["old/"]),
+      lesson("half", ["old/a.ts", "kept.ts"]),
+      lesson("branch-only", ["fresh/b.ts"]),
+      lesson("glob", ["old/*.ts"]),
+    ])
+      await recordAgentMemory(storage, { entry, checkEvidence: verified });
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({ dormant: 0 });
+    await git("rm", "-q", "-r", "old");
+    await git("commit", "-q", "-m", "drop old");
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({
+      status: "scanned",
+      dormant: 2,
+    });
+    const rested = await bySubject(storage);
+    expect(rested.get("old")!.entry.dormant).toMatchObject({
+      reason: "paths_gone",
+      paths: ["old/"],
+    });
+    expect(rested.get("glob")!.entry.dormant).toMatchObject({ reason: "paths_gone" });
+    expect(rested.get("half")!.entry.dormant ?? null).toBeNull();
+    expect(rested.get("branch-only")!.entry.dormant ?? null).toBeNull();
+    // The same tip is not read again.
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({
+      status: "unchanged",
+    });
+    await git("revert", "--no-edit", "HEAD");
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({ woken: 2 });
+    expect((await bySubject(storage)).get("old")!.entry.dormant ?? null).toBeNull();
+  });
+
+  it("rests an entry whose text reached 10 sessions with no acknowledgement, counting from its current version", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const unused = await recordAgentMemory(storage, {
+      entry: lesson("unused", ["a/"]),
+      checkEvidence: verified,
+    });
+    const used = await recordAgentMemory(storage, {
+      entry: lesson("used", ["b/"]),
+      checkEvidence: verified,
+    });
+    const deliver = (index: number, itemId: string, at: string) =>
+      recordKnowledgeDelivery(
+        storage,
+        {
+          sessionDigest: session(index),
+          agentId,
+          adapter: "claude",
+          turnDigest: session(999),
+          version: 1,
+          trigger: "tool_call",
+          decision: "context",
+          selectedRuleIds: [],
+          loadedRuleIds: [],
+          omittedRules: [],
+          outputCharacters: 10,
+          memory: {
+            selectedMemoryIds: [itemId],
+            loadedMemory: [{ itemId, form: "text", anchors: "none" }],
+            omittedMemory: [],
+          },
+        },
+        new Date(at),
+      );
+    // Before the current version: never counted.
+    for (let index = 1; index <= 10; index += 1)
+      deliver(index, unused.itemId, "2026-11-30T10:00:00.000Z");
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    expect(await scanUnusedMemory({ store: storage, root, now })).toEqual({ dormant: 0 });
+    for (let index = 11; index <= 19; index += 1) {
+      deliver(index, unused.itemId, "2026-12-02T10:00:00.000Z");
+      deliver(index, used.itemId, "2026-12-02T10:00:00.000Z");
+    }
+    acknowledgeKnowledge(storage, {
+      sessionDigest: session(12),
+      agentId,
+      version: 1,
+      appliedRuleIds: [],
+      appliedMemoryIds: [used.itemId],
+      checkoutRuleSetDigest: knowledgeRuleSetDigest([]),
+      now: new Date("2026-12-02T11:00:00.000Z"),
+    });
+    // Nine sessions so far; the count carries over to the next scan.
+    expect(await scanUnusedMemory({ store: storage, root, now })).toEqual({ dormant: 0 });
+    deliver(20, unused.itemId, "2026-12-03T10:00:00.000Z");
+    deliver(20, used.itemId, "2026-12-03T10:00:00.000Z");
+    expect(await scanUnusedMemory({ store: storage, root, now })).toEqual({ dormant: 1 });
+    const after = await bySubject(storage);
+    expect(after.get("unused")!.entry.dormant).toMatchObject({ reason: "unused", sessions: 10 });
+    expect(after.get("used")!.entry.dormant ?? null).toBeNull();
+  });
+
+  it("supersedes only the agent's own live entry on another subject", async () => {
+    const storage = await project();
+    const earlier = await recordAgentMemory(storage, {
+      entry: lesson("hooks/budget", ["a/"]),
+      checkEvidence: verified,
+    });
+    await expect(
+      findSupersededMemory(storage, { agentId, itemId: earlier.itemId, subject: "hooks/budget" }),
+    ).rejects.toMatchObject({ code: "agent_memory_invalid" });
+    await expect(
+      findSupersededMemory(storage, {
+        agentId: `agt_${"b".repeat(24)}`,
+        itemId: earlier.itemId,
+        subject: "hooks/time",
+      }),
+    ).rejects.toMatchObject({ code: "agent_memory_invalid" });
+    const found = await findSupersededMemory(storage, {
+      agentId,
+      itemId: earlier.itemId,
+      subject: "hooks/time",
+    });
+    const later = await recordAgentMemory(storage, {
+      entry: lesson("hooks/time", ["a/"]),
+      checkEvidence: verified,
+    });
+    await supersedeAgentMemory(storage, found, later.itemId, new Date("2026-12-06T10:00:00.000Z"));
+    expect((await bySubject(storage)).get("hooks/budget")!.entry.dormant).toMatchObject({
+      reason: "superseded",
+      by: later.itemId,
+    });
+  });
+});

@@ -19,9 +19,11 @@ import {
   agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   createAgentMemoryEvidenceCheck,
+  findSupersededMemory,
   readKnowledgeStore,
   readPlanLedger,
   recordAgentMemory,
+  supersedeAgentMemory,
   resolveAgentMemoryRefs,
   resolveAgentMemoryWait,
   type AgentMemoryEvidenceCheck,
@@ -35,9 +37,10 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const agentMemoryUsage = [
-  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on room_answered:<agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim|pull_request|review|release|assign>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
+  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on room_answered:<agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim|pull_request|review|release|assign>...] [--supersedes <memory-id>] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
   "    <ref>: commit:<sha> | pr:[<owner>/<repo>#]<n>[@<sha>] | plan:<pli_…> | tag:<name> | file:<path>",
   "    --waits-on: the teammate whose answer the commitment waits on",
+  "    --supersedes: your entry on another subject that this one reverses; it stops being delivered",
 ].join("\n");
 
 const ACTIONS: readonly KnowledgeRuleAction[] = KNOWLEDGE_RULE_ACTIONS;
@@ -71,6 +74,7 @@ function parseRecordArguments(args: string[]) {
       agent: { type: "string" },
       conversation: { type: "string" },
       session: { type: "string" },
+      supersedes: { type: "string" },
       root: { type: "string" },
       json: { type: "boolean" },
     },
@@ -170,6 +174,15 @@ export async function runAgentMemoryCommand(
         // The base is the version this session saw; a text it did not see is kept beside (ADR-0726).
         const seen = await readSeenMemory(roots.evidenceRoot, caller.session);
         const current = readKnowledgeStore(storage).items.get(itemId)?.contentHash ?? null;
+        // The entry this one reverses, checked before anything is written (ADR-0726 decision 4).
+        const superseded =
+          values.supersedes === undefined
+            ? null
+            : await findSupersededMemory(storage, {
+                agentId: caller.agent.agentId,
+                itemId: values.supersedes,
+                subject: entry.subject,
+              });
         const recorded = await recordAgentMemory(storage, {
           entry,
           checkEvidence:
@@ -181,6 +194,8 @@ export async function runAgentMemoryCommand(
           expectedContentHash: writeBase(seen, itemId, current),
           ifBaseMoved: "keep_both",
         });
+        if (superseded !== null)
+          await supersedeAgentMemory(storage, superseded, recorded.itemId, new Date());
         // Unmarked, the session's next write on the subject keeps both texts: nothing is lost.
         await markMemoryShown(
           roots.evidenceRoot,
