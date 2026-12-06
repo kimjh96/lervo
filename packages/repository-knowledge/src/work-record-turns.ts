@@ -5,12 +5,14 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
+  type WorkRecord,
 } from "./work-record.js";
 import { childrenOf, waitingFor, partyGone, partiesAbove } from "./work-record-links.js";
 import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import { waitAtTurnEnd } from "./work-record-waits.js";
+import { noteShown, recordWait, seenAsIs, type OnMain } from "./work-record-wait-of.js";
 
 /** ADR-0700: what the owner's message, a turn's end, and a party that is gone do to records. */
 export type WorkTurnEnding =
@@ -36,6 +38,11 @@ export interface WorkTurnEnd {
    * because that work ended (work-record-waits.ts).
    */
   readonly heldSince?: string | null;
+  /**
+   * The commits of the results it was shown, and of its record's, that Git says the default branch
+   * holds; absent when the CLI read none (ADR-0737).
+   */
+  readonly onMain?: OnMain;
 }
 
 /**
@@ -259,16 +266,18 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
     return draft.move(end.itemId);
   const normal = end.ending.kind === "normal";
   if (normal) accept(draft, end);
+  const onMain = end.onMain ?? null;
+  noteShown(draft, end.shown, end.agent, onMain);
   let record = draft.ledger.records.get(end.itemId);
   if (record?.state !== "open" || !sameParty(record.with, end.agent)) return draft.move(end.itemId);
   // A result the turn was not shown came while it ran, or the turn was for the owner's words, which
-  // show none. It is shown in a turn of its own now, also while other work under the record is open.
+  // show none. It is shown in a turn of its own now, also while other work under the record is open,
+  // unless an earlier turn of its holder was shown it at this revision (ADR-0737).
   const shown = new Set(end.shown.map(({ itemId, revision }) => `${itemId}@${revision}`));
-  if (
-    shownResults(draft.ledger, record).some(
-      ({ itemId, revision }) => !shown.has(`${itemId}@${revision}`),
-    )
-  ) {
+  const unseen = (item: WorkRecord) =>
+    !shown.has(`${item.itemId}@${item.revision}`) &&
+    !seenAsIs(draft.ledger, item, end.agent, onMain);
+  if (shownResults(draft.ledger, record).some(unseen)) {
     draft.change(record.itemId, "ready", { urgent: true }, true);
     return draft.move(end.itemId);
   }
@@ -279,6 +288,11 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
     record = draft.change(record.itemId, "ready", { again: false, askedOf: [], handedBy: [] });
   if (byWorker && waitingFor(draft.ledger, record).length > 0) return draft.move(end.itemId);
   if (record.result !== null && openReviews(draft.ledger, record.itemId).length > 0)
+    return draft.move(end.itemId);
+  // Its result waits for a review its holder must open, or for its approved commit to land: rule 2
+  // does not read that as stopped work (ADR-0737).
+  const wait = recordWait(draft.ledger, record, onMain);
+  if (wait === "approval" || wait === "landing" || (wait === "record" && byWorker))
     return draft.move(end.itemId);
   // Something came in while the turn ran, and its call is still to be delivered.
   if (record.callRevision > (draft.ledger.called.get(record.itemId) ?? 0))

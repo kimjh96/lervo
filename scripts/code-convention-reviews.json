@@ -158,7 +158,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:891d2871a1ccb62a2de42564c847d37c673eadbf3b496389fec93f6cbd7520be",
+      "contentHash": "sha256:6a8e547a71614d4a38eb7c02e1521a352e356d2ca2928388739a5effbf714e1c",
       "responsibility": "Repository knowledge public surface",
       "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else.",
       "disposition": "cohesive"
@@ -193,9 +193,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:b3d6721bf734c6af5d2cf24c90111ac5b36ec8dbd725bcdc7068e48149eaa3cb",
+      "contentHash": "sha256:6f426e18f9403a0721ab61bd14f3a0283967db9b2b4bf703e10112e504b10823",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "It declares the work record, the ledger events and state, and the fold that applies events to that state, with one small helper per event kind; each ledger map, set, or count (questions, waits, each session's named next steps, the store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "It declares the work record, the ledger events and state, and the fold that applies events to that state, with one small helper per event kind; each ledger map, set, or count (questions, waits, named next steps, what holders were last shown, the store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits (ADR-0737) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {
@@ -242,7 +242,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:de3a547d0f0230cd333f542fbbbe7a677f616ea74a1201aec0cf4b68baaada99",
+      "contentHash": "sha256:a45f137e20e5b1f3aa911a3fa11a9dee70fc383f1423dc7e023d3d04d4617e8c",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, plan-ledger, hosted-session, room, coordination, knowledge store, work record, and turn rule check ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"

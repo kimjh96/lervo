@@ -8,6 +8,8 @@ import {
 import { waitingFor } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 import { holdInForce, pendingWorkCalls } from "./work-record-calls.js";
+import { recordWait } from "./work-record-wait-of.js";
+import { MAXIMUM_HANDED_WAIT_HOURS } from "./work-record-waits.js";
 
 /**
  * ADR-0700: the owner's list. It has what waits for the owner, and the work of agents that does not
@@ -23,6 +25,8 @@ export type OwnerWorkReason =
   | "not_started"
   | "limited"
   | "waiting"
+  /** Its holder must open a review, and has not for a day (ADR-0737). */
+  | "waiting_too_long"
   /** Its conversation is closed, so its agent takes it up nowhere. */
   | "conversation_closed";
 
@@ -37,6 +41,9 @@ export interface OwnerWork {
 
 /** A call whose agent is free starts within seconds; after this, nobody is there to start it. */
 const NOBODY_STARTS_MS = 10 * 60_000;
+
+/** How long a wait only its holder can end may stand unchanged before the owner sees it. */
+export const WAITING_TOO_LONG_MS = MAXIMUM_HANDED_WAIT_HOURS * 3_600_000;
 
 function withOwner(record: WorkRecord): OwnerWorkReason {
   if (record.stopped !== null) return "stopped";
@@ -94,6 +101,11 @@ export function ownersWork(
       !inTurn(ledger, record.with)
     )
       add("waiting");
+    else if (
+      recordWait(ledger, record) === "approval" &&
+      Date.parse(now) - Date.parse(since) >= WAITING_TOO_LONG_MS
+    )
+      add("waiting_too_long");
   }
   return listed.sort(
     (left, right) =>
