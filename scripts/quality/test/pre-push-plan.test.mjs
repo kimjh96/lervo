@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { afterEach, describe, it } from "vitest";
 
@@ -102,6 +102,30 @@ describe("the checks planned for a pushed branch", () => {
       "docs/apps/ade/Cargo.toml",
     ])
       assert.equal(command(plan([path]), "ade-release"), undefined, path);
+  });
+
+  // Bora on #1340: the checker imports five release modules, and a missing export in any of them
+  // fails it on import. Follow its relative imports so a new one cannot fall outside the trigger.
+  it("checks the ADE's release when any module the checker imports changes", async () => {
+    const root = resolve(import.meta.dirname, "../../..");
+    const modules = new Set();
+    const follow = async (path) => {
+      if (modules.has(path)) return;
+      modules.add(path);
+      const source = await readFile(resolve(root, path), "utf8");
+      for (const [, specifier] of source.matchAll(/from "(\.{1,2}\/[^"]+)"/gu))
+        await follow(relative(root, resolve(root, dirname(path), specifier)));
+    };
+    await follow("scripts/release/commands/check-ade-release.mjs");
+    assert.ok(modules.size >= 6, [...modules].join(", "));
+    const missed = [...modules].filter(
+      (path) =>
+        command(
+          plan([path], () => false),
+          "ade-release",
+        ) === undefined,
+    );
+    assert.deepEqual(missed, []);
   });
 
   it("binds commit lint, formatting, and release completion to the branch's base", () => {
