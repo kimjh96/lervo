@@ -120,6 +120,9 @@ ruleTester.run("package-shape", packageShapeRule(root), {
       code: 'import { moving } from "../src/motion/moving";',
       filename: at("packages/ui/test/a.test.ts"),
     },
+    // The icon set is the one .tsx file a concern folder holds.
+    { code: "export const Icon = () => null;", filename: at("packages/ui/src/icons/icons.tsx") },
+    { code: "it('draws', () => {});", filename: at("packages/ui/src/icons/icons.test.tsx") },
   ],
   invalid: [
     {
@@ -141,6 +144,16 @@ ruleTester.run("package-shape", packageShapeRule(root), {
       code: "export const Icon = () => null;",
       filename: at("packages/ui/src/Button/Icon.tsx"),
       errors: [{ messageId: "foreignComponent" }],
+    },
+    {
+      code: "export const Badge = () => null;",
+      filename: at("packages/ui/src/icons/Badge.tsx"),
+      errors: [{ messageId: "componentOutsideFolder" }],
+    },
+    {
+      code: "export const Edge = () => null;",
+      filename: at("packages/ui/src/scroll/ScrollEdge.tsx"),
+      errors: [{ messageId: "componentOutsideFolder" }],
     },
     {
       code: 'export { Card } from "./Card";',

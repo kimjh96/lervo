@@ -94,6 +94,8 @@ export function noDeepImportRule(root = REPOSITORY_ROOT) {
 const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/u;
 const TEST = /\.test\.tsx?$/u;
 const CSS_MODULE = ".module.css";
+/** The icon set, the one `.tsx` file a concern folder holds. */
+const ICON_SET = join("icons", "icons.tsx");
 
 /** The package's `src/` and the file's place in it, or null for a file outside one. */
 function placeOf(root, filename) {
@@ -108,7 +110,7 @@ function placeOf(root, filename) {
 
 /**
  * The shape inside a package's `src/`: only the barrel sits directly in it; a component folder
- * holds one component and its own stylesheet; a module reaches another folder through its
+ * holds one component and its own stylesheet, and a concern folder none but the icon set; a module reaches another folder through its
  * `index.ts`, and a CSS module only from its own folder.
  */
 export function packageShapeRule(root = REPOSITORY_ROOT) {
@@ -121,6 +123,8 @@ export function packageShapeRule(root = REPOSITORY_ROOT) {
           "{{file}} sits directly in src/; only the barrel does. Move it into a folder named for its component or concern (ADR-0742).",
         foreignComponent:
           "{{file}} is not named for its folder, {{folder}}/; a component folder holds one component (ADR-0742).",
+        componentOutsideFolder:
+          "{{file}} renders outside a component folder; move it into a PascalCase folder of its name, or add an icon to icons/icons.tsx (ADR-0742).",
         foreignStylesheet:
           "{{file}} is not named for its folder, {{folder}}/; a component's stylesheet is {{folder}}.module.css (ADR-0742).",
         throughIndex:
@@ -141,6 +145,14 @@ export function packageShapeRule(root = REPOSITORY_ROOT) {
         Program(node) {
           if (folder === null && file !== "index.ts")
             context.report({ node, messageId: "flatFile", data: { file } });
+          if (
+            folder !== null &&
+            !component &&
+            extname(file) === ".tsx" &&
+            !TEST.test(file) &&
+            parts.join(sep) !== ICON_SET
+          )
+            context.report({ node, messageId: "componentOutsideFolder", data: { file } });
           if (!component || parts.length !== 2) return;
           if (extname(file) === ".tsx" && !TEST.test(file) && file !== `${folder}.tsx`)
             context.report({ node, messageId: "foreignComponent", data: { file, folder } });
