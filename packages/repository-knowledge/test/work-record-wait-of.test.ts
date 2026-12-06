@@ -58,7 +58,7 @@ describe("the wait of a record (ADR-0737)", () => {
   it("does not judge by rule 2 a turn on a record that waits for its approval", () => {
     const { room, work } = uncoveredResult();
     // Its call is delivered, so nothing but the wait keeps rule 2 from judging the end.
-    room.deliver({ itemId: work, revision: room.record(work).callRevision });
+    room.deliver({ itemId: work, revision: room.record(work).callRevision, agent: yuna });
     room.end(yuna, work, { shown: [] });
     expect(room.record(work)).toMatchObject({ with: yuna, again: false, state: "open" });
   });
