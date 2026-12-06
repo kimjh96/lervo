@@ -1415,10 +1415,22 @@ export function sanitizeEventPayload(
     });
   }
   const schemaName = eventPayloadSchemas[type];
-  const invalidSchema = schemaName !== undefined && !validateSchema(schemaName, sanitized).valid;
-  // Coordinates a schema cannot state, such as an artifact ID that must name its content hash.
-  const coordinatesMatch =
-    invalidSchema || (payloadCoordinateValidators[type]?.(sanitized) ?? true);
+  let invalidSchema: boolean;
+  let coordinatesMatch: boolean;
+  try {
+    invalidSchema = schemaName !== undefined && !validateSchema(schemaName, sanitized).valid;
+    // Coordinates a schema cannot state, such as an artifact ID that must name its content hash.
+    coordinatesMatch = invalidSchema || (payloadCoordinateValidators[type]?.(sanitized) ?? true);
+  } catch (error) {
+    // A check that throws, such as uniqueItems meeting a key named valueOf, refuses the payload as
+    // invalid with its cause instead of escaping as an untyped error (#1228). It stays refused.
+    throw new RedactionError(
+      "invalid_payload",
+      "$",
+      `${type} payload could not be checked against its contract.`,
+      { cause: error },
+    );
+  }
   if (invalidSchema || !coordinatesMatch) {
     throw new RedactionError(
       "invalid_payload",
