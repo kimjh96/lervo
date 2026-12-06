@@ -249,14 +249,19 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
       <LervoSentence lervo={lervo} failed={tool.status === "failed"} />
       <ResultPlace
         result={
-          lervo.found === undefined || tool.status === "failed"
-            ? null
-            : {
-                key: `found ${String(lervo.found)}`,
-                words: (
-                  <FormattedMessage id="conversation.lervo.found" values={{ count: lervo.found }} />
-                ),
-              }
+          tool.status === "failed"
+            ? resultOf(tool)
+            : lervo.found === undefined
+              ? null
+              : {
+                  key: `found ${String(lervo.found)}`,
+                  words: (
+                    <FormattedMessage
+                      id="conversation.lervo.found"
+                      values={{ count: lervo.found }}
+                    />
+                  ),
+                }
         }
       />
     </>

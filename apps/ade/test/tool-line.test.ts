@@ -142,20 +142,28 @@ describe("tool lines", () => {
     expect(render(update)).toContain("Updated the workstream");
     expect(render(update)).toContain('aria-expanded="false"');
     expect(render(update, ["i1"])).toContain("lervo workstream update --apply-now");
-    expect(
-      render(call("lervo workstream update", { command: "workstream update" }, "failed")),
-    ).toMatch(/lervo workstream update<\/span> failed/u);
+    // The name column says Lervo, so the sentence never says it again (Mira, pli_4cd42f45): a
+    // failure names the command alone and says so at the line's end.
+    const failed = render(
+      call("lervo workstream update", { command: "workstream update" }, "failed"),
+    );
+    expect(failed).toMatch(/>workstream update<\/span>/u);
+    expect(failed).not.toMatch(/>lervo workstream update</u);
+    expect(failed).toMatch(/data-status="failed"[^>]*>failed</u);
     expect(
       render(
         call("lervo workstream update --help", { command: "workstream update", flag: "help" }),
       ),
-    ).toMatch(/Looked up the help for <span[^>]*>lervo workstream update/u);
+    ).toMatch(/Looked up the help for <span[^>]*>workstream update</u);
     expect(render(call("lervo --version", { command: "", flag: "version" }))).toContain(
-      "Checked Lervo&#x27;s version",
+      "Checked the version",
     );
-    expect(render(call("lervo garden prune", { command: "garden" }))).toMatch(
-      /Ran <span[^>]*>lervo garden/u,
+    expect(render(call("lervo --help", { command: "", flag: "help" }))).toContain(
+      "Looked up the commands",
     );
+    const unknown = render(call("lervo garden prune", { command: "garden" }));
+    expect(unknown).toMatch(/<span[^>]*>garden<\/span>/u);
+    expect(unknown).not.toContain("Ran ");
   });
 
   it("reads a line that also ran other commands as what Lervo did, and opens to all of it", () => {

@@ -399,20 +399,16 @@
     "defaultMessage": "Jump to latest",
     "description": "Returns the conversation to its newest messages."
   },
-  "conversation.lervo.failed": {
-    "defaultMessage": "{command} failed",
-    "description": "A Lervo command the agent ran failed; {command} is the command in the mono face, such as lervo workstream update."
-  },
   "conversation.lervo.found": {
     "defaultMessage": "{count} found",
     "description": "How many documents a Lervo knowledge search found, at the end of its line."
   },
   "conversation.lervo.help": {
     "defaultMessage": "Looked up the help for {command}",
-    "description": "The agent read a Lervo command's help; {command} is the command in the mono face."
+    "description": "The agent read a Lervo command's help, after Lervo in the name column; {command} is the command without lervo, in the mono face, such as work assign."
   },
   "conversation.lervo.help.root": {
-    "defaultMessage": "Looked up Lervo's commands",
+    "defaultMessage": "Looked up the commands",
     "description": "The agent read the Lervo CLI's overall help."
   },
   "conversation.lervo.more": {
@@ -423,12 +419,8 @@
     "defaultMessage": "stale",
     "description": "Beside a document a Lervo search found that Lervo marks stale: its content may be out of date."
   },
-  "conversation.lervo.unknown": {
-    "defaultMessage": "Ran {command}",
-    "description": "The agent ran a Lervo command this version of the app has no sentence for, such as a newer CLI's; {command} is the command in the mono face."
-  },
   "conversation.lervo.version": {
-    "defaultMessage": "Checked Lervo's version",
+    "defaultMessage": "Checked the version",
     "description": "The agent ran lervo --version."
   },
   "conversation.mention.backedLabel": {

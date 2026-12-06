@@ -12,19 +12,15 @@ const knows = (command: string): command is LervoCommandId =>
 /**
  * What Lervo did, in its own words, for a Lervo command the agent ran (approved mockup 3, "Lervo's
  * own work", 2026-11-25). The agent's tools read as code; this reads as a plain sentence a step
- * quieter. A failure, a help lookup, and a command this app has no sentence for name the command
- * itself in the mono face.
+ * quieter. The name column already says "Lervo", so the sentence never says it again, nor
+ * `lervo` (Mira, pli_4cd42f45): a failure and a command this app has no sentence for name the
+ * command alone in the mono face, `workstream update`, and a failure says so at the line's end.
  */
 export function LervoSentence(props: { lervo: LervoCall; failed: boolean }) {
   const { lervo } = props;
-  const command = (
-    <span className={styles.inlineCommand}>
-      {lervo.command === "" ? "lervo" : `lervo ${lervo.command}`}
-    </span>
-  );
+  const command = <span className={styles.inlineCommand}>{lervo.command}</span>;
   let sentence;
-  if (props.failed)
-    sentence = <FormattedMessage id="conversation.lervo.failed" values={{ command }} />;
+  if (props.failed) sentence = command;
   else if (lervo.flag === "version")
     sentence = <FormattedMessage id="conversation.lervo.version" />;
   else if (lervo.flag === "help" && lervo.command === "")
@@ -41,10 +37,6 @@ export function LervoSentence(props: { lervo: LervoCall; failed: boolean }) {
         }}
       />
     );
-  else sentence = <FormattedMessage id="conversation.lervo.unknown" values={{ command }} />;
-  return (
-    <span className={styles.said} data-status={props.failed ? "failed" : undefined}>
-      {sentence}
-    </span>
-  );
+  else sentence = command;
+  return <span className={styles.said}>{sentence}</span>;
 }

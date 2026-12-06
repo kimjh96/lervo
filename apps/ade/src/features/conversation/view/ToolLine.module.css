@@ -108,10 +108,6 @@
   white-space: nowrap;
 }
 
-.said[data-status="failed"] {
-  color: var(--color-status-failed);
-}
-
 .inlineCommand {
   font-family: var(--font-family-mono);
   font-size: var(--type-mono-size);
