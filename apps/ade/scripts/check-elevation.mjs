@@ -37,10 +37,13 @@ const FLOATING_SHADOW = /box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u;
 const LAYER_SHADOW = /^var\(--shadow-(?:menu|window|floating-card)\)$/u;
 
 /**
- * The surface's own focus, whose ring marks the focus, not the surface's edge. `:focus-within`
- * is not one: a menu holds the focus of its items as long as it is open, so its ring would stay.
+ * The surface's own focus, whose ring marks the focus, not the surface's edge: its `:focus` or
+ * `:focus-visible`, or `data-keyboard-focus`, which the input card sets while its field holds a
+ * focus that came from the keyboard, since the card draws its field's ring (`ui/InputCard.tsx`).
+ * `:focus-within` is not one: a menu holds the focus of its items as long as it is open, so its ring
+ * would stay.
  */
-const FOCUS = /:focus(?:-visible)?(?![\w-])/u;
+const FOCUS = /:focus(?:-visible)?(?![\w-])|\[data-keyboard-focus\]/u;
 
 /** An outline that draws a line; `0` and `none` draw none, and its offset alone draws nothing. */
 const DRAWN_OUTLINE = /(?:^|;)\s*outline(?:-(?:style|width|color))?\s*:\s*(?!0\b|none\b)\S/u;
@@ -58,8 +61,8 @@ const rules = (css) =>
   );
 
 /**
- * The element each part of a selector styles, read from its last compound: its classes and its
- * attributes, each with its value or `null`. `.menu[data-open]`, `.menu:hover`, and `.menu::before`
+ * The element each part of a selector styles, read from its last compound with what its pseudo-
+ * classes hold left out: its classes and its attributes, each with its value or `null`. `.menu[data-open]`, `.menu:hover`, and `.menu::before`
  * style the menu; `.menu .row` styles the row.
  */
 function subjects(selector) {
@@ -77,7 +80,7 @@ function subjects(selector) {
         value ?? null,
       ]),
     );
-    return { part: part.trim(), classes, attributes };
+    return { part: part.trim(), last, classes, attributes };
   });
 }
 
@@ -104,11 +107,14 @@ const shadows = (body) =>
 /**
  * A line drawn around a floating surface, in any rule that styles it: a border that draws, an
  * outline, or a box-shadow beyond its layer's own, such as an inset 1 px ring. The surface's own
- * focus ring, an outline or a ring, is the focus, not an edge.
+ * focus ring, an outline or a ring under its own `:focus` or `:focus-visible`, is the focus, not an
+ * edge; a border never is.
  */
-function drawsEdge(part, body) {
+function drawsEdge(element, body) {
   if (DRAWN_EDGE.test(body)) return true;
-  if (FOCUS.test(part)) return false;
+  // Read on the compound with what `:has()` or `:is()` hold left out, so a descendant's focus
+  // (`.menu:has(:focus)`) is not the surface's own.
+  if (FOCUS.test(element.last)) return false;
   return (
     DRAWN_OUTLINE.test(body) ||
     shadows(body).some((value) => value !== "none" && !LAYER_SHADOW.test(value))
@@ -145,7 +151,7 @@ export function elevationViolations(css, file) {
     // around one read as a band apart from its body (ADE craft rules, 1; owner, 2026-12-06).
     for (const element of subjects(selector)) {
       const { part } = element;
-      if (!drawsEdge(part, body)) continue;
+      if (!drawsEdge(element, body)) continue;
       if (cards.some((surface) => styles(element, surface)))
         violations.push(`${file}: ${part} is a floating card with a drawn edge`);
       else if (floating.some((surface) => styles(element, surface)))
