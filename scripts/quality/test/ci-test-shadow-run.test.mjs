@@ -164,6 +164,70 @@ describe("history loading", () => {
     });
   });
 
+  // pli_f8c11f90: on 2026-12-06 two shadows passed the gate with one reading from 16:33Z, and
+  // together spent the token to its limit by 16:39Z.
+  it("stops shadows that started together before they spend the release reserve", async () => {
+    // One token; inspecting a run here costs its whole worst case, half of it per request.
+    const runs = 80;
+    const gate = runs * CI_TEST_HISTORY_REQUESTS_PER_RUN;
+    let remaining = GITHUB_API_RELEASE_RESERVE + gate + 2;
+    const request = (path) => {
+      if (path.includes("/workflows/")) {
+        remaining -= 1;
+        return { workflow_runs: Array.from({ length: runs }, (_, index) => runOf(100 + index)) };
+      }
+      remaining -= CI_TEST_HISTORY_REQUESTS_PER_RUN / 2;
+      return path.includes("/artifacts") ? { artifacts: [] } : { jobs: shardJobs() };
+    };
+    const budget = () => ({ remaining, limit: 1000, reset: 0 });
+    const results = await Promise.all([load(request, { budget }), load(request, { budget })]);
+    for (const result of results)
+      expect(result).toEqual({
+        complete: false,
+        entries: [],
+        problems: [{ run: null, code: "ci_test_history_api_budget" }],
+      });
+    // The gate alone let each spend 640. Each now stops while what is left still pays for the
+    // runs in flight, so the reserve stays whole and little above it goes unused.
+    expect(remaining).toBeGreaterThanOrEqual(GITHUB_API_RELEASE_RESERVE);
+    expect(remaining).toBeLessThan(
+      GITHUB_API_RELEASE_RESERVE + 2 * 8 * CI_TEST_HISTORY_REQUESTS_PER_RUN,
+    );
+  });
+
+  it("stops downloading when other work spends the token meanwhile", async () => {
+    let remaining = GITHUB_API_RELEASE_RESERVE + 1000;
+    const request = (path) => {
+      remaining -= 1;
+      if (path.includes("/workflows/"))
+        return { workflow_runs: Array.from({ length: 40 }, (_, index) => runOf(100 + index)) };
+      return path.includes("/artifacts")
+        ? { artifacts: [{ name: "lervo-ci-test-ledger-1", expired: false }] }
+        : { jobs: shardJobs() };
+    };
+    let downloads = 0;
+    // Each download comes with 100 requests of other workflows on the same token.
+    const download = () => {
+      downloads += 1;
+      remaining -= 100;
+    };
+    // The hour resets right after the refusal. The runs skipped meanwhile stay missing, so loading
+    // must not resume and call the history complete.
+    const budget = () => {
+      const reading = { remaining, limit: 1000, reset: 0 };
+      if (remaining < GITHUB_API_RELEASE_RESERVE + 128)
+        remaining = GITHUB_API_RELEASE_RESERVE + 1000;
+      return reading;
+    };
+    expect(await load(request, { budget, download })).toEqual({
+      complete: false,
+      entries: [],
+      problems: [{ run: null, code: "ci_test_history_api_budget" }],
+    });
+    // The first batch of 8 leaves 119 above the reserve, less than 16 runs in flight could cost.
+    expect(downloads).toBe(8);
+  });
+
   it("cannot load a day like 2026-12-04 even with the token's whole hour", async () => {
     // 249 Code quality runs in the window need 1,992 requests; 750 are above the reserve.
     const request = (path) =>

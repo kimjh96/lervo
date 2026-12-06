@@ -186,7 +186,8 @@ function shardsThatRanTests(jobs) {
  * history incomplete, because the missing run could hold a failure. Runs load `concurrency` at
  * a time. A problem found while listing what runs published returns before any download, with
  * no entries. So does a token whose budget, less the release reserve, cannot pay for listing and
- * loading every run. Returns `{ complete, entries, problems }`.
+ * loading every run, or that stops paying for the runs in flight while they load. Returns
+ * `{ complete, entries, problems }`.
  */
 export async function loadCiTestShadowHistory({
   repository,
@@ -232,9 +233,24 @@ export async function loadCiTestShadowHistory({
     .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
   if (spendableGitHubApi(budget()) < candidates.length * CI_TEST_HISTORY_REQUESTS_PER_RUN)
     return outOfBudget;
+  // That reading is shared: shadows of runs that start together read the same count, each passes,
+  // and each then spends its whole history. On 2026-12-06 two did so from 16:33Z and spent the
+  // token to its limit by 16:39Z, so release admission was refused at 16:41Z (pli_f8c11f90). So
+  // the budget is read again before every `concurrency` runs start, and loading stops unless what
+  // is left above the reserve pays for the runs in flight and the next `concurrency`. It does not
+  // resume when the hour resets: the runs it skipped would be missing from a history called complete.
+  let started = 0;
+  let exhausted = false;
+  const affordable = () => {
+    if (!exhausted && started % concurrency === 0)
+      exhausted = spendableGitHubApi(budget()) < 2 * concurrency * CI_TEST_HISTORY_REQUESTS_PER_RUN;
+    started += 1;
+    return !exhausted;
+  };
   // First learn what every run published. An incomplete history reruns every file whatever the
   // other runs hold, so one run that cannot load ends loading before any download.
   const inspected = await mapBounded(candidates, concurrency, async (run) => {
+    if (!affordable()) return null;
     try {
       const [{ artifacts }, { jobs }] = await Promise.all([
         request(`repos/${repository}/actions/runs/${run.id}/artifacts?per_page=100`),
@@ -267,6 +283,7 @@ export async function loadCiTestShadowHistory({
     inspected.filter(Boolean),
     concurrency,
     async ({ run, trusted, names }) => {
+      if (!affordable()) return {};
       try {
         const runDirectory = resolve(directory, String(run.id));
         await download({ repository, runId: run.id, names, directory: runDirectory });
@@ -276,6 +293,7 @@ export async function loadCiTestShadowHistory({
       }
     },
   );
+  if (exhausted) return outOfBudget;
   for (const { problem } of loaded) if (problem) problems.push(problem);
   const entries = loaded.filter(({ entry }) => entry).map(({ entry }) => entry);
   return { complete: problems.length === 0, entries, problems };

@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 
 /**
  * Requests an hour that optional work leaves on this repository's Actions token for release
- * approval and tagging (ADR-0704). GitHub gives `GITHUB_TOKEN` 1,000 requests an hour per
- * repository, and every workflow shares them. On 2026-12-04 the token ran out and release
+ * approval and tagging (ADR-0704). Every workflow shares the token's hour. GitHub documents
+ * 1,000 requests for `GITHUB_TOKEN`; on 2026-12-06 it reported at least 4,000 left (ADR-0718,
+ * Limits), so code reads the budget instead of assuming one. On 2026-12-04 the token ran out and release
  * preparation failed to admit or tag four times. One release path, from admission through
  * candidate, tag and matrix publication, makes under 100 requests. The reserve covers a few of
  * them in the same hour.
