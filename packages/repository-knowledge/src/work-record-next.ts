@@ -5,6 +5,7 @@
  * No word of its message is read; only the records it names are checked.
  */
 import { refuseWork, type WorkMove } from "./work-record-draft.js";
+import { reachedInTurn } from "./work-record-names.js";
 import {
   foldWorkLedger,
   sameAgent,
@@ -93,6 +94,36 @@ export function nextStepsOfTurn(
     .filter(([, wait]) => handedSince(wait, since, agent))
     .map(([itemId]) => itemId);
   return waits.length === 0 ? null : waits.slice(0, MAXIMUM_NEXT_STEPS);
+}
+
+/** A named step whose record another agent holds, and the agent that holds it. IDs only. */
+export interface UnreachedStep {
+  readonly itemId: string;
+  readonly agentId: string;
+}
+
+/**
+ * The records the session named since `since` that another agent holds while no change of the
+ * turn reached that agent (pli_42fc216b). Whatever the turn's words ask of that agent, nothing new
+ * went to it: a record named as it stood is only its earlier work. A record the turn assigned,
+ * asked of, handed, or returned to that agent backs every step it holds. Waits are the agent's own
+ * and are never listed.
+ */
+export function unreachedNextSteps(
+  ledger: WorkLedger,
+  providerSessionDigest: string,
+  since: string,
+  agent: WorkAgent,
+): UnreachedStep[] {
+  const named = ledger.nextNamed.get(providerSessionDigest);
+  if (named === undefined || named.at < since) return [];
+  const reached = reachedInTurn(ledger, agent, since);
+  return named.next.flatMap((itemId) => {
+    const holder = ledger.records.get(itemId);
+    if (holder?.state !== "open" || holder.with.kind !== "agent") return [];
+    if (sameAgent(holder.with, agent) || reached.has(holder.with.agentId)) return [];
+    return [{ itemId, agentId: holder.with.agentId }];
+  });
 }
 
 /**
