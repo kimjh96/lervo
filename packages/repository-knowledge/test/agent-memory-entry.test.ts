@@ -78,4 +78,26 @@ describe("agent memory entries (ADR-0693)", () => {
     expect(agentMemoryEntryProblem(entry({ closesOn: [merge] }))).toMatch(/commitment/u);
     expect(agentMemoryEntryProblem(entry({ kind: "commitment", closesOn: [merge] }))).toBeNull();
   });
+
+  it("keeps unmerged texts bounded like its own, each with its session and time (ADR-0726)", () => {
+    const other = {
+      text: "Another session's text.",
+      kind: "result" as const,
+      sessionDigest: `sha256:${"e".repeat(64)}`,
+      recordedAt: "2026-12-01T09:00:00.000Z",
+    };
+    expect(agentMemoryEntryProblem(entry({ unmerged: [other] }))).toBeNull();
+    expect(
+      parseAgentMemoryEntry(serializeAgentMemoryEntry(entry({ unmerged: [other] }))),
+    ).not.toBeNull();
+    expect(agentMemoryEntryProblem(entry({ unmerged: [{ ...other, text: " padded " }] }))).toMatch(
+      /An unmerged text is non-empty and trimmed/u,
+    );
+    expect(
+      agentMemoryEntryProblem(entry({ unmerged: [{ ...other, recordedAt: "later" }] })),
+    ).toMatch(/names its time/u);
+    expect(agentMemoryEntryProblem(entry({ unmerged: Array(17).fill(other) }))).toMatch(
+      /at most 16 unmerged texts/u,
+    );
+  });
 });

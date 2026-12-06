@@ -7,6 +7,7 @@
  * anchors' states.
  */
 import { type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { agentMemoryUnmergedLines } from "./agent-memory-unmerged.js";
 import {
   agentMemoryMark,
   heldAgainstCanon,
@@ -192,7 +193,11 @@ function textSelection(
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
     const line = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}`;
-    const text = `${line}: ${stored.entry.text} [${stored.itemId}]`;
+    // Texts another session kept beside this one follow it, so its agent writes them as one.
+    const text = [
+      `${line}: ${stored.entry.text} [${stored.itemId}]`,
+      ...agentMemoryUnmergedLines(stored.entry),
+    ].join("\n");
     const subject = `${line} [${stored.itemId}]`;
     // At session start an entry whose text no longer fits is named by its subject line while room
     // is left (ADR-0726 decision 2); it can be recalled by that subject.

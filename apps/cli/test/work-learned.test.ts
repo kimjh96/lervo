@@ -1,6 +1,7 @@
 import type { StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
+import { NOTHING_SEEN, writeBase } from "../src/agent-memory-seen.js";
 import { checkWorkArguments, parseWorkArguments } from "../src/work-command-arguments.js";
 import {
   chooseLearnedSubject,
@@ -82,20 +83,22 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       record: { itemId: "pli_0123456789abcdef01234567", ...record },
       agent: { agentId: "agt_juno", workspaceId: "wsp_room" },
       sessionDigest: "sha256:s",
-      delivered: {},
+      seen: NOTHING_SEEN,
       repositoryRoot: "/repo",
       storage: null as never,
       readPlanLedger: null as never,
       now: new Date(),
     };
-    expect(await keepLearned({ ...base, text: "none" })).toBe("");
-    expect(await keepLearned({ ...base, text: "ok" })).toMatch(/not kept: it is under 40/u);
+    expect((await keepLearned({ ...base, text: "none" })).line).toBe("");
+    expect((await keepLearned({ ...base, text: "ok" })).line).toMatch(/not kept: it is under 40/u);
     expect(
-      await keepLearned({
-        ...base,
-        text: "A cap evicts useful entries; bound memory by flow instead of a size.",
-        kind: "commitment",
-      }),
+      (
+        await keepLearned({
+          ...base,
+          text: "A cap evicts useful entries; bound memory by flow instead of a size.",
+          kind: "commitment",
+        })
+      ).line,
     ).toMatch(/--learned-kind is one of result, decision, feedback/u);
   });
 
@@ -138,5 +141,12 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     const retired = at("agent", "apps/cli/src", { reason: "retired", at: "t" });
     expect(existingLesson([risen], "apps/cli/src")).toBeNull();
     expect(existingLesson([risen, retired], "apps/cli/src")).toBe(retired);
+  });
+
+  it("bases a write on the version the session saw, preferring the current one (ADR-0726 decision 5)", () => {
+    const seen = { shown: { memory_a: "sha256:shown" }, delivered: { memory_a: "sha256:hook" } };
+    expect(writeBase(seen, "memory_a", "sha256:hook")).toBe("sha256:hook");
+    expect(writeBase(seen, "memory_a", "sha256:other")).toBe("sha256:shown");
+    expect(writeBase(NOTHING_SEEN, "memory_a", "sha256:other")).toBeNull();
   });
 });
