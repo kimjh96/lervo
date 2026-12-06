@@ -42,32 +42,10 @@
   display: block;
 }
 
-/* Where the popover hangs, under the marker; it holds no space of its own, and the window's body
-   draws it over the conversation. */
-.place {
-  position: fixed;
-  z-index: var(--stack-overlay);
-  width: max-content;
-  --overlay-origin: top left;
-}
-
-/* The popover floats as a menu does: glass and its whole shadow from the first frame, rising from
-   0.98 at its top edge (ADE motion, principle 13), its words readable over the blurred messages
-   behind it. */
+/* The popover (`ui/Popover`), its words readable over the blurred messages behind it. */
 .popover {
-  box-sizing: border-box;
   max-width: var(--layout-popover-width);
   padding: var(--space-10) var(--space-14);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-floating);
-  box-shadow: var(--shadow-menu);
-  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
-  outline: none;
-}
-
-/* Its words fade in on their own, so the glass keeps its blur. */
-.popover > * {
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 /* What, where, and when, as labels over their values in two columns. */
