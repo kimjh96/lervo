@@ -10,7 +10,7 @@ import styles from "./WorkingAgents.module.css";
 /**
  * The agents named on the line. One that joins opens its place and fades in, and one that leaves
  * fades out and closes its place, so the others slide instead of the line jumping (ADE motion,
- * "Coming and going"); the comma before the last name goes with it.
+ * "Coming and going"). Each comma belongs to an entry and leaves with it (ADE motion, rule 6).
  */
 export function Named(props: { agents: readonly LineAgent[]; measuring: boolean }) {
   const departing = useDepartingInPlace(props.agents, agentIdOf);
@@ -23,12 +23,13 @@ export function Named(props: { agents: readonly LineAgent[]; measuring: boolean 
   const shown = props.measuring
     ? props.agents.map((item) => ({ item, leaving: false }))
     : departing;
-  const last = shown.filter((entry) => !entry.leaving).at(-1)?.item.agentId;
-  return shown.map(({ item: agent, leaving }) => (
+  const commas = commasOf(shown);
+  return shown.map(({ item: agent, leaving }, index) => (
     <NamedEntry
       key={agent.agentId}
       arrived={!initial.has(agent.agentId) && !props.measuring}
       leaving={leaving}
+      comma={commas[index] ?? null}
     >
       <LinePresence measuring={props.measuring} contentKey={`${agent.needsYou}${agent.activity}`}>
         <span className={agent.needsYou ? styles.waits : styles.works}>
@@ -40,26 +41,51 @@ export function Named(props: { agents: readonly LineAgent[]; measuring: boolean 
           />
         </span>
       </LinePresence>
-      <LinePresence measuring={props.measuring}>
-        {leaving || agent.agentId === last ? null : (
-          <span className={styles.comma}>
-            <FormattedMessage id="conversation.working.comma" />
-          </span>
-        )}
-      </LinePresence>
     </NamedEntry>
   ));
+}
+
+/** Where an entry's comma stands: before its name, after it, or nowhere. */
+export type CommaSide = "before" | "after" | null;
+
+/**
+ * The comma each entry holds, so a leaving entry takes exactly one comma next to it and the
+ * entries that stay keep one between each two (ADE motion, rule 6). An entry that stays holds the
+ * comma before it, unless it is the first to stay. A leaving entry holds the comma before it when
+ * an entry that stays comes before it, and otherwise the one after it, when one stays after it.
+ * The comma a leaving first entry takes was the next entry's, which gives it up in the same frame:
+ * it stands in the same place, so nothing moves.
+ */
+export function commasOf(shown: readonly { readonly leaving: boolean }[]): CommaSide[] {
+  const firstStaying = shown.findIndex((entry) => !entry.leaving);
+  const lastStaying = shown.findLastIndex((entry) => !entry.leaving);
+  return shown.map((entry, index) => {
+    if (!entry.leaving) return index === firstStaying ? null : "before";
+    if (firstStaying >= 0 && firstStaying < index) return "before";
+    return lastStaying > index ? "after" : null;
+  });
 }
 
 /**
  * One agent's place on the line, as a mark's place in a group: an arrival opens its width from
  * nothing as it fades in, and a leaving one fades out as its width closes, so the entries beside
- * it slide (ADE motion, "Coming and going" and "Space"; craft rules, 26).
+ * it slide (ADE motion, "Coming and going" and "Space"; craft rules, 26). Its comma comes and goes
+ * with it, and a leaving comma is gone before the name (ADE motion, rule 6).
  */
-function NamedEntry(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
+function NamedEntry(props: {
+  arrived: boolean;
+  leaving: boolean;
+  comma: CommaSide;
+  children: ReactNode;
+}) {
   // Whether it arrived is read once, when it mounts: the entries already shown stay still.
   const [arrived] = useState(props.arrived);
   const space = useItemSpace<HTMLSpanElement>(arrived, props.leaving, "inline");
+  const comma = (
+    <span className={styles.comma}>
+      <FormattedMessage id="conversation.working.comma" />
+    </span>
+  );
   return (
     <span
       ref={space}
@@ -67,7 +93,11 @@ function NamedEntry(props: { arrived: boolean; leaving: boolean; children: React
       data-arrived={arrived ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
     >
+      {/* motion: Separators */}
+      {props.comma === "before" ? comma : null}
       {props.children}
+      {/* motion: Separators */}
+      {props.comma === "after" ? comma : null}
     </span>
   );
 }

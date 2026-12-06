@@ -110,14 +110,24 @@
   }
 
   .entry[data-arrived]:not([data-leaving]),
-  .entry[data-leaving] {
+  .entry[data-leaving],
+  .entry[data-leaving] > .comma {
     animation: none;
   }
 }
 
+/* A comma stands right after the name before it, with the space before the next name. It belongs
+   to an entry, before or after its name, and leaves with it (ADE motion, rule 6). */
 .comma {
+  flex: none;
   margin-inline-end: var(--space-6);
   color: var(--color-text-tertiary);
+}
+
+/* A leaving entry's comma fades over `change`, faster than its name, so no frame shows a comma
+   without a name on each side, even where the entry's closing place clips the name first. */
+.entry[data-leaving] > .comma {
+  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
 .separator {

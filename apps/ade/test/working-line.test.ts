@@ -13,6 +13,7 @@ import {
   nextFit,
 } from "../src/features/conversation/model/line-fit";
 import { chipName } from "../src/features/conversation/view/messages";
+import { commasOf } from "../src/features/conversation/view/NamedAgents";
 import { WorkingAgents } from "../src/features/conversation/view/WorkingAgents";
 import { everyMessage } from "./every-message";
 import {
@@ -324,5 +325,30 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     // The row fills the line: a row as wide as what it shows would never unfold (Bora, #944).
     expect(row).toContain("display: flex;");
     expect(row).not.toMatch(/(?:^|[\s;])(?:max-|inline-)?(?:width|size):|float:/u);
+  });
+});
+
+describe("the commas of the working line's names (ADE motion, rule 6)", () => {
+  const entries = (...leaving: boolean[]) => leaving.map((each) => ({ leaving: each }));
+
+  it("gives every name that stays after the first the comma before it", () => {
+    expect(commasOf(entries(false, false, false))).toEqual([null, "before", "before"]);
+  });
+
+  it("lets the last name take the comma before it, and keeps one comma between the others", () => {
+    expect(commasOf(entries(false, false, true))).toEqual([null, "before", "before"]);
+  });
+
+  it("lets a middle name take the comma before it", () => {
+    expect(commasOf(entries(false, true, false))).toEqual([null, "before", "before"]);
+  });
+
+  it("lets the first name take the comma after it, which the next name gives up", () => {
+    expect(commasOf(entries(true, false, false))).toEqual(["after", null, "before"]);
+  });
+
+  it("leaves a lone leaving name, and names leaving around it, without a comma of their own", () => {
+    expect(commasOf(entries(true))).toEqual([null]);
+    expect(commasOf(entries(true, true, false))).toEqual(["after", "after", null]);
   });
 });
