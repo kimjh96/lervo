@@ -96,8 +96,9 @@ export function runAutonomousKnowledgeWorker(
 /**
  * ADR-0545: the owner stated these rules, so no review command waits on the owner or an agent. A
  * failure leaves every candidate stored for the next cycle and blocks nothing. The owner-turn work
- * applies them between capture and scope derivation, so a captured rule is placed in the cycle
- * that stores it (ADR-0732), and an upgrade waiting by then stops them first (ADR-0574).
+ * applies them between capture and scope derivation, so a captured rule is due for derivation
+ * in the cycle that stores it (ADR-0732), and an upgrade waiting by then stops them first
+ * (ADR-0574).
  */
 function ownerRuleApply(
   apply: (() => Promise<unknown>) | undefined,

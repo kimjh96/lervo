@@ -196,6 +196,7 @@ export async function intakeDurableInstruction(input: {
   let candidate: DurableInstructionCandidateInspection;
   let stored: DurableInstructionIntakeResult;
   let placement: Awaited<ReturnType<typeof placeIntakeRuleScope>>;
+  let appliesHere: boolean;
   try {
     const currentWorkstream = await verifiedCurrentWorkstream(storage);
     // An agent's request is never the owner's words, so the rule is classified and written from
@@ -236,8 +237,12 @@ export async function intakeDurableInstruction(input: {
       await clearHeldOwnerRule(input.repositoryRoot, proposed);
       return { ...stored, status: "current" };
     }
-    // Placed before the candidate is stored, so no resident cycle applies the rule without it.
+    // ADR-0732: derived before the candidate is stored, so its calls never run while the candidate
+    // waits in the apply queue, and only where this command applies the rule itself.
+    appliesHere =
+      (await instructionCandidateApplyAuthority(input.repositoryRoot)).status !== "owner_elsewhere";
     placement = await placeIntakeRuleScope({
+      applies: appliesHere,
       repositoryRoot: input.repositoryRoot,
       provider: input.provider,
       plan,
@@ -268,33 +273,45 @@ export async function intakeDurableInstruction(input: {
   } finally {
     await storage.close();
   }
-  // ADR-0606: a stored candidate the command cannot apply here waits for the resident.
+  // ADR-0606: a candidate the command cannot apply here waits for the resident, which is asked to
+  // look only after this command's own apply, so it never takes the candidate without its scope.
+  const result = appliesHere
+    ? await applyHere(input, stored, candidate, placement)
+    : { ...stored, candidate, scope: intakeScopeReport(placement, null) };
   await requestKnowledgeResidentCycle(input.repositoryRoot);
-  if ((await instructionCandidateApplyAuthority(input.repositoryRoot)).status !== "owner_elsewhere")
-    try {
-      const applied = await applyDurableInstructionCandidate({
-        repositoryRoot: input.repositoryRoot,
-        candidateId: candidate.candidateId,
-        now: input.now,
-        ...(placement?.status === "placed" ? { scope: placement.write } : {}),
-      });
-      return {
-        ...stored,
-        status: applied.status,
-        planId: applied.planId,
-        replacedPaths: applied.replacedPaths,
-        heldReplacementPaths: applied.heldReplacementPaths,
-        commitHash: applied.commitHash,
-        scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
-      };
-    } catch {
-      // The stored candidate stays; the resident's next cycle applies it and derives its scope.
-      return {
-        ...stored,
-        candidate,
-        reasonIds: [...stored.reasonIds, "apply_deferred"],
-        scope: intakeScopeReport(placement, null),
-      };
-    }
-  return { ...stored, candidate, scope: intakeScopeReport(placement, null) };
+  return result;
+}
+
+/** Applies the stored candidate in this command, with the scope intake derived for it. */
+async function applyHere(
+  input: { repositoryRoot: string; now: Date },
+  stored: DurableInstructionIntakeResult,
+  candidate: DurableInstructionCandidateInspection,
+  placement: Awaited<ReturnType<typeof placeIntakeRuleScope>>,
+): Promise<DurableInstructionIntakeResult> {
+  try {
+    const applied = await applyDurableInstructionCandidate({
+      repositoryRoot: input.repositoryRoot,
+      candidateId: candidate.candidateId,
+      now: input.now,
+      ...(placement?.status === "placed" ? { scope: placement.write } : {}),
+    });
+    return {
+      ...stored,
+      status: applied.status,
+      planId: applied.planId,
+      replacedPaths: applied.replacedPaths,
+      heldReplacementPaths: applied.heldReplacementPaths,
+      commitHash: applied.commitHash,
+      scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
+    };
+  } catch {
+    // The stored candidate stays; the resident's next cycle applies it and derives its scope.
+    return {
+      ...stored,
+      candidate,
+      reasonIds: [...stored.reasonIds, "apply_deferred"],
+      scope: intakeScopeReport(placement, null),
+    };
+  }
 }

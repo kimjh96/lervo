@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
-import { knowledgeRuleEveryReply, sha256 } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleEveryReply,
+  sha256,
+  type DurableInstructionPlan,
+} from "@lervo/repository-knowledge";
 import {
   placeKnowledgeRuleScopeAtWrite,
   readKnowledgeRuleProfile,
@@ -17,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runOwnerTurnCaptureWork } from "../../../packages/repository-knowledge-runtime/src/owner-turn-capture-work.js";
 
+import { placeIntakeRuleScope } from "../src/durable-instruction-scope.js";
 import { runKnowledgeCommand } from "../src/knowledge-command.js";
 import { runKnowledgeRules } from "../src/knowledge-store-command.js";
 import {
@@ -326,5 +331,27 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
     expect(profile.basedOn).toBe(sha256(new TextEncoder().encode(changed)));
     expect(profile.state).toBe("active");
     expect(profile.scopeDerivation).toBeUndefined();
+  });
+
+  it("derives no scope in an intake that leaves the apply to another host's resident (Orin, finding 2)", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const plan = {
+      ruleId: koreanId,
+      operations: [{ content: korean.replace("is Korean.", "is Korean, always.") }],
+    } as unknown as DurableInstructionPlan;
+    const args = {
+      repositoryRoot: root,
+      provider: "claude" as const,
+      plan,
+      now: new Date("2026-12-06T00:00:00.000Z"),
+      ask: () => every(calls),
+    };
+    expect(await placeIntakeRuleScope({ ...args, applies: false })).toBeNull();
+    expect(calls).toEqual([]);
+    expect(await placeIntakeRuleScope({ ...args, applies: true })).toMatchObject({
+      status: "placed",
+    });
+    expect(calls).toEqual(["derive", "check"]);
   });
 });

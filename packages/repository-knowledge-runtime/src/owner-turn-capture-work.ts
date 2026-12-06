@@ -33,8 +33,9 @@ export async function runOwnerTurnCaptureWork(input: {
   providerQuantum?: { remaining: number };
   /**
    * Applies the owner rules capture and intake stored (ADR-0545), between capture and scope
-   * derivation, so a rule this cycle captured is placed in the same cycle (ADR-0732). Only the
-   * convergence owner or a single host passes it; a failure leaves every candidate stored.
+   * derivation, so a rule this cycle captured is due for derivation in the same cycle, placed
+   * when the cycle is admitted both its calls (ADR-0732). Only the convergence owner or a single
+   * host passes it; a failure leaves every candidate stored.
    */
   applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;
 }): Promise<OwnerTurnCaptureWorkResult> {
@@ -54,8 +55,8 @@ export async function runOwnerTurnCaptureWork(input: {
     (): InstructionCaptureCycleResult => ({ status: "unavailable" }),
   );
   await input.applyOwnerStatedInstructions?.().catch(() => undefined);
-  // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is derived in the
-  // same cycle, through the path every earlier rule takes.
+  // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is due in the same
+  // cycle, through the path every earlier rule takes.
   const ruleScope = await runKnowledgeRuleScopeCycle(context).catch(
     (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
   );

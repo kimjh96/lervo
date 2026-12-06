@@ -12,8 +12,9 @@ import {
 import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
 
 /**
- * The placement of a ready plan's rule, or null when nothing can be placed here: no scope call is
- * available, the plan writes no rule text, or the repository still holds its owner rules.
+ * The placement of a ready plan's rule, or null when nothing can be placed here: another host
+ * applies the rule, no scope call is available, the plan writes no rule text, or the repository
+ * still holds its owner rules.
  */
 export async function placeIntakeRuleScope(input: {
   repositoryRoot: string;
@@ -21,9 +22,12 @@ export async function placeIntakeRuleScope(input: {
   plan: DurableInstructionPlan;
   now: Date;
   ask: AskKnowledgeRuleScope | undefined;
+  /** Whether this command applies the rule; a scope it cannot store with the rule is not derived. */
+  applies: boolean;
 }): Promise<KnowledgeRuleScopePlacement | null> {
   const operation = input.plan.operations[0];
   if (
+    !input.applies ||
     input.ask === undefined ||
     input.plan.ruleId === null ||
     operation === undefined ||
