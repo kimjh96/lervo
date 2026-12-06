@@ -123,12 +123,17 @@ impl Process {
         self.holders.load(Ordering::Acquire) == 0 && lock(&self.pending).is_empty()
     }
 
-    /// The stream decoders in a turn on the process, and the requests that wait on it. A pin
-    /// that only carries a request is not a turn; once sent, the request counts as waiting.
-    pub(crate) fn load(&self) -> (u64, u64) {
+    /// What keeps the process from being idle: the stream decoders in a turn on it, the pins that
+    /// carry only a decoder's request, and the requests that wait for its answer. A request pin
+    /// holds the process from before its request is sent until its answer is read, so a sent one
+    /// also counts as waiting. All three are 0 exactly when the process is idle.
+    pub(crate) fn load(&self) -> (u64, u64, u64) {
         let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+        let turns = self.turns.load(Ordering::Acquire);
+        let holders = self.holders.load(Ordering::Acquire);
         (
-            count(self.turns.load(Ordering::Acquire)),
+            count(turns),
+            count(holders.saturating_sub(turns)),
             count(lock(&self.pending).len()),
         )
     }

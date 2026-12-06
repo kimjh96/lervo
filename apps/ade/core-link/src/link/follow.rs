@@ -62,7 +62,7 @@ impl Link {
             return Followed::Outdated;
         };
         let generation = fresh.generation;
-        let (held, waiting) = {
+        let (held, pinned, waiting) = {
             let mut residents = self.residents();
             if residents.current.as_ref().map(|p| p.generation) != Some(outdated) {
                 // The outdated process ended meanwhile, and a request started the installed one.
@@ -82,6 +82,7 @@ impl Link {
             generation,
             replaced: outdated,
             held,
+            pinned,
             waiting,
         });
         Followed::Swapped(generation, result)

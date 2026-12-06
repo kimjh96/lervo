@@ -60,7 +60,7 @@ pub(crate) struct Pin {
     link: Arc<Link>,
     pub(crate) generation: u64,
     /// Whether the pin holds a decoder's turn rather than one request; `core.swapped` counts
-    /// only these as `held`.
+    /// these as `held` and the others as `pinned`.
     turn: bool,
 }
 

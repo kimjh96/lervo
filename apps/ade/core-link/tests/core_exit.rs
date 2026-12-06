@@ -207,6 +207,7 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
             generation: 2,
             replaced: 1,
             held: 0,
+            pinned: 0,
             waiting: 0,
         })
     );
@@ -258,6 +259,7 @@ async fn counts_the_turns_that_hold_a_swapped_process_and_not_their_requests() {
         generation,
         replaced: generation - 1,
         held,
+        pinned: 0,
         waiting: 0,
     };
     // A turn runs on the first process when the installed CLI changes: one turn holds it.

@@ -62,7 +62,8 @@ async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() 
     assert!(link.runs(first), "a held process drains");
     drop(request);
     assert!(link.runs(first), "the turn still holds it");
-    // The log says why the old process still runs: one decoder's turn holds it.
+    // The log says why the old process still runs: one decoder's turn holds it, and a request
+    // pin that is not yet sent holds it too.
     let swapped = || -> Vec<_> {
         reported
             .lock()
@@ -78,6 +79,7 @@ async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() 
             generation: first + 1,
             replaced: first,
             held: 1,
+            pinned: 1,
             waiting: 0,
         }]
     );
@@ -98,6 +100,8 @@ async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() 
     assert!(link.pin(first).is_none(), "an ended process takes no pin");
     assert_eq!(link.follow(deadline).await, Followed::Current);
     // A request pin alone, with no turn, keeps the process until it drops but holds no turn.
+    // Orin's review of #1317: before it is sent, it counted nowhere, so an entry of all zeros
+    // stood beside a process that kept running.
     let request = link.pin(first + 1).unwrap();
     upgrade();
     assert!(matches!(
@@ -110,6 +114,7 @@ async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() 
             generation: first + 2,
             replaced: first + 1,
             held: 0,
+            pinned: 1,
             waiting: 0,
         })
     );

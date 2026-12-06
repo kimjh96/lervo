@@ -42,6 +42,7 @@ fn record(diagnostics: &Diagnostics, report: &CoreReport) {
             generation,
             replaced,
             held,
+            pinned,
             waiting,
         } => diagnostics.record(
             "core.swapped",
@@ -49,6 +50,7 @@ fn record(diagnostics: &Diagnostics, report: &CoreReport) {
                 ("generation", Field::Number(*generation)),
                 ("replaced", Field::Number(*replaced)),
                 ("held", Field::Number(*held)),
+                ("pinned", Field::Number(*pinned)),
                 ("waiting", Field::Number(*waiting)),
             ],
         ),
@@ -159,6 +161,7 @@ mod tests {
             generation: 3,
             replaced: 2,
             held: 1,
+            pinned: 2,
             waiting: 0,
         });
         let entries = written(&path, 1);
@@ -167,6 +170,7 @@ mod tests {
         assert_eq!(entries[0]["generation"], 3);
         assert_eq!(entries[0]["replaced"], 2);
         assert_eq!(entries[0]["held"], 1);
+        assert_eq!(entries[0]["pinned"], 2);
         assert_eq!(entries[0]["waiting"], 0);
         Ok(())
     }
