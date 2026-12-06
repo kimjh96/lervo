@@ -56,9 +56,13 @@ export function MiddleTruncate(props: { text: string; className?: string | undef
     const context = document.createElement("canvas").getContext("2d");
     if (context === null) return;
     const fit = () => {
-      context.font = getComputedStyle(element).font;
+      const style = getComputedStyle(element);
+      context.font = style.font;
       const measure = (text: string) => context.measureText(text).width;
-      const width = element.clientWidth;
+      // The place's laid-out width, fractions included: `clientWidth` rounds to whole pixels, which
+      // left the file's name up to half a pixel off the ellipsis (Orin, pli_8425c07b), and a
+      // bounding box scales with a rising menu or a fading layer around the path.
+      const width = Number.parseFloat(style.width);
       const shown = fittedStart(head, width, measure);
       // Whole folders fill their place, which is as wide as they are; only a cut leaves a blank.
       setFitted({ shown, blank: shown === head ? 0 : Math.max(0, width - measure(shown)) });

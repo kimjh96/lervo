@@ -24,8 +24,9 @@
   --notice-tint: var(--opacity-tint-notice-failure);
 }
 
-/* A notice that opens deepens its tint under the pointer, as a mention's fill does. */
-.notice:has(> .line:hover) {
+/* A notice that opens deepens its tint under the pointer, as a mention's fill does; one that does
+   not open stays still, so nothing about it reads as pressable (Orin, pli_8425c07b). */
+.notice:has(> button.line:hover) {
   --notice-tint: var(--opacity-tint-notice-active);
 }
 
