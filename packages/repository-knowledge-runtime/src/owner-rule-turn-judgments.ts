@@ -137,6 +137,19 @@ export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJu
   return entry;
 }
 
+/**
+ * What `entry` is under every settlement time alone makes: `settledTurnJudgment` only turns an
+ * abandoned `pending` into `unchecked` (`hook_ended`) and an `unchecked` into `unjudged`, and no
+ * writer writes either result itself, so two reads of one entry at different times agree here.
+ */
+function unsettled(entry: TurnJudgmentEntry): string {
+  const open =
+    entry.status === "pending"
+      ? { ...entry, status: "unchecked" as const, reason: "hook_ended" as const }
+      : entry;
+  return canonicalJson(open.status === "unjudged" ? { ...open, status: "unchecked" } : open);
+}
+
 /** When an `unjudged` turn became so: when it ended if no transcript range names its words, else a day later. */
 export function turnJudgmentUnjudgedAt(entry: TurnJudgmentEntry): string {
   return entry.transcript === null
@@ -217,11 +230,12 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
  * replaces the entry with its turn key, and every other entry stays as another writer left it.
  * A writer reads an entry before its calls and writes after them, so `readAs` names the copies it
  * read: an entry whose turn key one of them has is written only while the record still holds
- * exactly that copy, and otherwise is dropped, so nothing another writer recorded meanwhile is
- * undone. With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now,
- * where that one has none, and nothing else of it is written: a second `Stop` read its named
- * entries before its calls, and a judgment the resident recorded meanwhile stays. The lock wait
- * is at most `waitMs`; past it this throws the lock's contention error, and nothing was written.
+ * that copy, as time alone may have settled it since, and otherwise is dropped, so nothing
+ * another writer recorded meanwhile is undone. With `only: "afterHold"`, each entry adds its
+ * `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
+ * is written: a second `Stop` read its named entries before its calls, and a judgment the
+ * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
+ * lock's contention error, and nothing was written.
  * Returns how many entries were written.
  */
 export async function writeTurnJudgments(
@@ -242,14 +256,13 @@ export async function writeTurnJudgments(
       const current = await readTurnJudgments(root, options.now);
       const held = new Map(current.map((entry) => [entry.turnKey, entry]));
       const read = new Map(
-        (options.readAs ?? []).map((entry) => [entry.turnKey, canonicalJson(entry)]),
+        (options.readAs ?? []).map((entry) => [entry.turnKey, unsettled(entry)]),
       );
       const replaced = new Map<string, TurnJudgmentEntry>();
       for (const entry of own) {
         const latest = held.get(entry.turnKey);
         const copy = read.get(entry.turnKey);
-        if (copy !== undefined && (latest === undefined || canonicalJson(latest) !== copy))
-          continue;
+        if (copy !== undefined && (latest === undefined || unsettled(latest) !== copy)) continue;
         if (options.only !== "afterHold") replaced.set(entry.turnKey, entry);
         else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
           replaced.set(entry.turnKey, {

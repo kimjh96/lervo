@@ -148,6 +148,46 @@ describe("the turn judgment record (ADR-0738)", () => {
     ]);
   });
 
+  it("writes an entry it read when only time has settled the record's copy since", async () => {
+    const root = await temporaryRoot();
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    const transcript = { path: resolve(root, "session.jsonl"), start: 0, end: 10 };
+    await writeTurnJudgments(
+      root,
+      [
+        // Pending for 55 seconds when read, so abandoned (`hook_ended`) 10 seconds later.
+        entry("pending", { status: "pending", updatedAt: at(-55_000).toISOString() }),
+        // Unchecked for a day less 5 seconds when read, so unjudged 10 seconds later.
+        entry("day", {
+          status: "unchecked",
+          reason: "timeout",
+          transcript,
+          at: at(-86_395_000).toISOString(),
+        }),
+      ],
+      { now: at(-55_000), waitMs: 1_000 },
+    );
+    const read = await readTurnJudgments(root, now);
+    expect(read.map((item) => [item.turnKey, item.status])).toEqual([
+      ["day", "unchecked"],
+      ["pending", "pending"],
+    ]);
+    const written = await writeTurnJudgments(
+      root,
+      read.map((item) => ({
+        ...item,
+        status: "judged" as const,
+        updatedAt: at(10_000).toISOString(),
+      })),
+      { now: at(10_000), waitMs: 1_000, readAs: read },
+    );
+    expect(written).toBe(2);
+    expect((await readTurnJudgments(root, at(10_000))).map((item) => item.status)).toEqual([
+      "judged",
+      "judged",
+    ]);
+  });
+
   it("adds only afterHold onto the entry as it is now, and only where it has none", async () => {
     const root = await temporaryRoot();
     const afterHold = { status: "judged" as const, violations: [] };

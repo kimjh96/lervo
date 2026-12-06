@@ -199,6 +199,25 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     });
   });
 
+  it("records a judgment that finishes after its turn turned a day old", async () => {
+    const { idle, root } = await unchecked();
+    // The cycle starts 5 seconds before the turn reads as unjudged and ends 5 seconds after.
+    let clock = new Date(now.getTime() + 24 * 60 * 60 * 1000 - 5_000);
+    const judging = oneAtATime();
+    const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+      clock = new Date(now.getTime() + 24 * 60 * 60 * 1000 + 5_000);
+      return judging(entry, call);
+    };
+    const late = { ...idle, now: () => clock };
+    expect(await runOwnerRuleTurnRejudgeCycle(late, { ask, rules: async () => rules })).toEqual({
+      status: "judged",
+      turnKey: "t1",
+    });
+    expect(
+      (await readTurnJudgments(root, clock)).find((entry) => entry.turnKey === "t1"),
+    ).toMatchObject({ status: "judged", violations: [{ quote: "Now the diffs." }, {}] });
+  });
+
   it("counts a judgment whose checks were held back only on the entry as it read it", async () => {
     const { idle, root } = await unchecked();
     const afterHold = { status: "judged" as const, violations: [] };
