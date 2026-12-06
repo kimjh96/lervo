@@ -142,7 +142,12 @@ const checks = {
       // Once it half shows, it leaves from where it was instead of flashing whole.
       await page.evaluate(() => globalThis.__views.show("start"));
       const reached = await page.evaluate((words) => {
-        for (const animation of document.getAnimations()) animation.currentTime = 200;
+        // Paused where it is sought: running, the arrival went on in the runner's own time until
+        // the cut, and a slow runner cut a whole view (CI run 47647369429, pli_6d1cb68b).
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 200;
+        }
         const shown = [...document.querySelectorAll("[data-views] > :not([data-leaving]) p")];
         const chain = (element) => {
           let opacity = 1;

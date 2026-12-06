@@ -16,6 +16,19 @@ export const SCENES = [
     rules: [3],
   },
   {
+    // Audit 25: content that arrived after old content left kept its arrival's delay, so when the
+    // person changed it back, it stayed whole that long before it left.
+    name: "swap-back",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { values: ["Stop", "Send"] },
+    answers: { value: "Send", at: 400 },
+    rules: [3],
+  },
+  {
     // Audit 1: an arrival cut off by its leaving flashes whole.
     name: "interrupt",
     events: [
@@ -183,6 +196,51 @@ export const SCENES = [
     until: 400,
     probes: ["card.h"],
     rules: [4],
+  },
+  {
+    // Audit 24: the reply card's button opened its own space as the first letter came and closed it
+    // as the last left, so the field narrowed and its text reflowed (pli_3573d6f3). The probes are
+    // the field's own box, which both versions draw.
+    name: "reply-first-letter",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { elements: { field: "textarea" }, values: ["What should Lervo do?"] },
+    probes: ["field.x", "field.w"],
+    held: ["field.x", "field.w"],
+    // Audit 26: the cleared field's placeholder faded in again over `enter` (pli_8fb50d30).
+    atOnce: { value: "What should Lervo do?", at: 400 },
+    rules: [3, 4],
+  },
+  {
+    // Audit 25: during a turn, a letter turns the reply card's stop into send and deleting it turns
+    // it back. The icon sat half a pixel above the circle's middle on WebKit's button padding, and
+    // the change back to stop waited for the arrow's dwell (pli_0c90936b). The probes are the
+    // button and the first icon in it, the leaving one while two show; both versions draw them.
+    name: "reply-stop-swap",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: {
+      elements: { button: "button", icon: "button svg" },
+      marks: { icon: "button svg", send: "button svg:has(path)", stop: "button svg:has(rect)" },
+    },
+    probes: ["button.x", "button.y"],
+    centered: [["icon", "button"]],
+    // The icon is the button's state, so it changes in one frame, as the owner confirmed in the
+    // composer button mockup (2026-12-06): a crossfade left the circle empty between the icons.
+    steady: ["icon"],
+    // Each icon is whole in the frame after the letter that brings it: a dwell kept send on the
+    // empty field until 1200 ms (Orin, pli_afbd35e4).
+    atOnce: [
+      { value: "send", at: 0 },
+      { value: "stop", at: 400 },
+    ],
+    rules: [3, 4],
   },
   {
     // Audit 12: a tool line's status and count change in one frame. The probe is the box of what

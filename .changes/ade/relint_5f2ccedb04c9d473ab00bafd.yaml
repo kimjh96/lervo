@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5f2ccedb04c9d473ab00bafd"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The reply card keeps its width as you start typing or clear it, its send and stop icons sit in the middle of the button and switch the moment you type or delete, and a cleared field shows its placeholder at once instead of fading it in."

@@ -8,7 +8,8 @@
 // listed one that passes fails too, so the baseline only shrinks, as the long-function registry
 // does. `--frames <scene>` prints a scene's frames instead, as evidence for the audit, and
 // `--shots <directory>` saves a picture of each scene's place every 32 ms, in light and in dark,
-// as `<scene>/<scheme>-<ms>.png`, for a designer to read the frames by eye.
+// as `<scene>/<scheme>-<ms>.png`, for a designer to read the frames by eye; with `--frames
+// <scene>`, it saves that scene's every 16 ms frame instead.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-motion-rules.mjs
@@ -149,7 +150,7 @@ try {
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
         const shoot = async (t) => {
-          if (shots === null || t % (2 * FRAME_MS) !== 0) return;
+          if (shots === null || t % ((only === null ? 2 : 1) * FRAME_MS) !== 0) return;
           const folder = join(shots, labelOf(scene));
           mkdirSync(folder, { recursive: true });
           // A fixed region around the place, so an empty place shows too and frames line up.

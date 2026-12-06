@@ -141,9 +141,20 @@ export function returned(state: PresenceState, id: number): PresenceState {
   return whole({ ...state, layers: back }, id);
 }
 
-/** The shown layer is whole: a person can read it, so it dwells from now (rule 2). */
+/**
+ * The shown layer is whole: a person can read it, so it dwells from now (rule 2). Its arrival is
+ * over, so it turns still: a layer that kept its arrival replayed it whenever its place came back
+ * from `display: none`, as the reply card's placeholder faded in again over `enter` each time the
+ * field cleared (pli_8fb50d30).
+ */
 export function whole(state: PresenceState, id: number): PresenceState {
-  return shownLayer(state)?.id === id && state.dwelling !== id ? { ...state, dwelling: id } : state;
+  const shown = shownLayer(state);
+  if (shown?.id !== id || (shown.still && state.dwelling === id)) return state;
+  return {
+    ...state,
+    layers: state.layers.map((layer) => (layer === shown ? { ...layer, still: true } : layer)),
+    dwelling: id,
+  };
 }
 
 /** The dwell is over: the change that waited, the latest one, now takes the place. */
