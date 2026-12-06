@@ -108,12 +108,16 @@ describe("turn judgment attention (ADR-0738)", () => {
         entry({ status: "unjudged", reason: "timeout", at: hoursAgo(30), transcript: words }),
         // Ended 50 hours ago, so it went unjudged 26 hours ago.
         entry({ status: "unjudged", reason: "timeout", at: hoursAgo(50), transcript: words }),
+        // No range names its words, so it went unjudged when it ended: 30 hours ago, not 6.
+        entry({ status: "unjudged", reason: "timeout", at: hoursAgo(30), transcript: null }),
+        // Likewise, 3 hours ago.
+        entry({ status: "unjudged", reason: "timeout", at: hoursAgo(3), transcript: null }),
       ],
       [],
       now,
     );
     expect(items).toEqual([
-      expect.objectContaining({ unchecked: 0, unjudged: 1, oldestAt: hoursAgo(30) }),
+      expect.objectContaining({ unchecked: 0, unjudged: 2, oldestAt: hoursAgo(30) }),
     ]);
   });
 });
