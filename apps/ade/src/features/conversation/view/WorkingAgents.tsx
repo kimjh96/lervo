@@ -1,8 +1,9 @@
-import { type CSSProperties, type MouseEvent, useCallback, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
-import { useDismiss } from "../../../ui/dismiss";
+import { sizes } from "../../../design/generated/sizes";
 import { ChevronDownIcon } from "../../../ui/icons";
+import { Popover, usePopover } from "../../../ui/Popover";
 import { Presence } from "../../../ui/Presence";
 import { MarkStack, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
@@ -29,6 +30,9 @@ import styles from "./WorkingAgents.module.css";
 /** The most marks the chip shows. */
 const CHIP_MARKS = 3;
 
+/** How the opened lists hang: above the line, `space.8` from it, and never wider than the line. */
+const ABOVE = { side: "above", gap: sizes.space["8"], withinOpener: true } as const;
+
 /**
  * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). Every
  * stage is laid out once, out of sight, and the row shows the first that fits its width (Mira's
@@ -36,7 +40,7 @@ const CHIP_MARKS = 3;
  * width or the words change, and it steps back to a fuller stage only with 24 px to spare, so it
  * never flips back and forth. The row never wraps and hides what overflows, so a measurement a
  * frame late never grows it. The chip that holds the agents the row does not name opens every
- * agent's state, in place above the line, so the conversation never moves.
+ * agent's state in a popover above the line, so the conversation never moves.
  */
 export function WorkingAgents(props: {
   shape: LineShape;
@@ -45,17 +49,10 @@ export function WorkingAgents(props: {
 }) {
   // One list is open at a time: opening one closes the other.
   const [open, setOpen] = useState<"agents" | "background" | null>(null);
-  // Where the opened list rises from: the middle of the control that opened it, at the line.
-  const [origin, setOrigin] = useState("bottom left");
   const place = useRef<HTMLDivElement>(null);
   const parts = useRef<HTMLSpanElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const places = useMemo(() => [parts, list], []);
-  useDismiss(
-    places,
-    open !== null,
-    useCallback(() => setOpen(null), []),
-  );
+  const agentList = usePopover(open === "agents", ABOVE);
+  const backgroundList = usePopover(open === "background", ABOVE);
   const { stages } = props.shape;
   const key = stages.map(stageKey).join("|");
   const [row, measured, index, fresh, known] = useFittedStage(key, stages.length);
@@ -66,12 +63,14 @@ export function WorkingAgents(props: {
   const background = props.background;
   const dot = lineDot(props.agents, background !== null);
   if (open === "background" && background === null) setOpen(null);
-  const toggle = (list: "agents" | "background") => (event: MouseEvent<HTMLElement>) => {
-    const line = place.current?.getBoundingClientRect();
-    const control = event.currentTarget.getBoundingClientRect();
-    if (line !== undefined) setOrigin(`${control.left + control.width / 2 - line.left}px bottom`);
+  // A list hangs from the line, rising from the middle of the control that opened it.
+  const toggle = (list: "agents" | "background", event: MouseEvent<HTMLElement>) => {
+    const line = place.current;
+    if (line !== null)
+      (list === "agents" ? agentList : backgroundList).hang(line, event.currentTarget);
     setOpen((opened) => (opened === list ? null : list));
   };
+  const close = () => setOpen(null);
   return (
     <div ref={place} className={styles.place}>
       {/* Read aloud only when who is on the line changes, never at each new activity. */}
@@ -93,7 +92,11 @@ export function WorkingAgents(props: {
           <span ref={parts} className={styles.own}>
             <Presence as="span" enterOnMount={false}>
               {stage === undefined ? null : (
-                <Form form={stage.form} open={open === "agents"} onToggle={toggle("agents")} />
+                <Form
+                  form={stage.form}
+                  open={open === "agents"}
+                  onToggle={(event) => toggle("agents", event)}
+                />
               )}
             </Presence>
             <Presence as="span" enterOnMount={false}>
@@ -103,7 +106,7 @@ export function WorkingAgents(props: {
                   afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
                   form={stage.background}
                   open={open === "background"}
-                  onToggle={toggle("background")}
+                  onToggle={(event) => toggle("background", event)}
                 />
               )}
             </Presence>
@@ -114,7 +117,12 @@ export function WorkingAgents(props: {
             <span key={stageKey(candidate)} className={styles.candidate}>
               {/* motion: Fixed parts */}
               {dot === null ? null : <span className={styles.dot} />}
-              <Form form={candidate.form} open={false} onToggle={toggle("agents")} measuring />
+              <Form
+                form={candidate.form}
+                open={false}
+                onToggle={(event) => toggle("agents", event)}
+                measuring
+              />
               {/* motion: Fixed parts */}
               {background === null || candidate.background === null ? null : (
                 <BackgroundWork
@@ -122,7 +130,7 @@ export function WorkingAgents(props: {
                   afterTurns={candidate.form.named.length > 0 || candidate.form.chip !== null}
                   form={candidate.background}
                   open={false}
-                  onToggle={toggle("background")}
+                  onToggle={(event) => toggle("background", event)}
                   measuring
                 />
               )}
@@ -130,18 +138,15 @@ export function WorkingAgents(props: {
           ))}
         </span>
       </div>
-      {/* The lists float over the conversation as overlays, rising from the control that opened
-          them, so nothing clips them or their shadow (ADE motion, "Overlays"). */}
-      <div ref={list} style={{ "--overlay-origin": origin } as CSSProperties}>
-        <Presence className={styles.above} arrival="overlay">
-          {open === "agents" ? <AgentList agents={props.agents} /> : null}
-        </Presence>
-        <Presence className={styles.above} arrival="overlay">
-          {open === "background" && background !== null ? (
-            <BackgroundList line={background} />
-          ) : null}
-        </Presence>
-      </div>
+      {/* The lists float over the conversation as glass, rising from the control that opened
+          them; the window's body draws them, so the line's fading layers never take their blur. */}
+      <Popover popover={agentList} opener={parts} onDismiss={close}>
+        <AgentList agents={props.agents} />
+      </Popover>
+      <Popover popover={backgroundList} opener={parts} onDismiss={close}>
+        {/* motion: Overlays: command palette, menus, popovers */}
+        {background === null ? null : <BackgroundList line={background} />}
+      </Popover>
     </div>
   );
 }

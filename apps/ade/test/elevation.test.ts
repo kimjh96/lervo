@@ -1,3 +1,5 @@
+import { mkdir, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -97,11 +99,11 @@ describe("the elevation check", () => {
         `.ok { ${card} border: 0; box-shadow: var(--shadow-floating-card); }\n` +
           `.flat { ${card} }\n` +
           `.edged { ${card} border: 1px solid var(--color-border-subtle); box-shadow: var(--shadow-floating-card); }`,
-        "src/features/conversation/view/QuestionCard.module.css",
+        "src/ui/FloatingCard.module.css",
       ),
     ).toEqual([
-      "src/features/conversation/view/QuestionCard.module.css: .flat is a floating card without shadow.floatingCard",
-      "src/features/conversation/view/QuestionCard.module.css: .edged is a floating card with a drawn edge",
+      "src/ui/FloatingCard.module.css: .flat is a floating card without shadow.floatingCard",
+      "src/ui/FloatingCard.module.css: .edged is a floating card with a drawn edge",
     ]);
   });
 
@@ -134,5 +136,22 @@ describe("the elevation check", () => {
     ).toEqual([
       "src/ui/PopoverMenu.module.css: .menu floats over the window without z-index var(--stack-overlay)",
     ]);
+  });
+
+  it("rejects the floating surface's fill without its glass", () => {
+    expect(
+      elevationViolations(
+        ".open { background: var(--color-surface-floating); }",
+        "src/ui/FileChip.module.css",
+      ),
+    ).toEqual(["src/ui/FileChip.module.css: .open takes the floating surface without its glass"]);
+  });
+
+  it("fails on a stylesheet it names that is gone, as when the design system moves", async () => {
+    const root = await mkdtemp(join(tmpdir(), "elevation-"));
+    await mkdir(join(root, "src"));
+    expect(await checkElevation(root)).toContain(
+      "src/ui/Sheet.module.css: named by the elevation check but missing; move the check with it",
+    );
   });
 });

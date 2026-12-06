@@ -65,6 +65,18 @@ function reachedBy(ledger: WorkLedger, input: NamedInTurn): Map<string, string> 
   return reaching;
 }
 
+/**
+ * The agents the sender's changes reached since `since`, each with its record: what a turn gave
+ * each agent, read the same way for its names and for its next steps (pli_42fc216b).
+ */
+export function reachedInTurn(
+  ledger: WorkLedger,
+  agent: WorkAgent,
+  since: string,
+): ReadonlyMap<string, string> {
+  return reachedBy(ledger, { agent, named: [], itemId: null, providerSessionDigest: null, since });
+}
+
 /** The names the turn said, once each, without the sender. */
 function othersNamed({ agent, named }: NamedInTurn): string[] {
   return [...new Set(named)].filter((agentId) => agentId !== agent.agentId);

@@ -1004,6 +1004,27 @@ describe("lervo work (ADR-0700)", () => {
     },
   );
 
+  it("takes a merge whose conflict the worker resolved as the fix a return names (pli_4b5dfd7e)", async () => {
+    await inWorktree(async (at, own) => {
+      const record = await given(at);
+      expect(await giver(at, record)(await own.commit("first"))).toEqual(party(at.orin));
+      const done = await at.run(at.orin, "done", record.itemId);
+      expect(done.code, done.text).toBe(0);
+      // Main changes the same file, so merging it stops at a conflict the worker resolves.
+      await writeFile(resolve(at.root, "own.txt"), "theirs");
+      await at.git("add", ".");
+      await at.git("commit", "-q", "-m", "theirs");
+      await own.git("merge", "-q", "--no-commit", "main").catch(() => undefined);
+      const merge = await own.commit("both");
+      expect(await own.git("log", "-g", "-n1", "--format=%gs")).toMatch(/^commit \(merge\):/u);
+      const back = await at.run(at.juno, "return", record.itemId, "--commit", merge);
+      expect(back, back.text).toMatchObject({ code: 0, record: { with: party(at.orin) } });
+      await at.run(at.orin, "done", record.itemId);
+      const again = await at.run(at.juno, "return", record.itemId, "--commit", merge);
+      expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
+    });
+  });
+
   it("ends work on a commit that was there before, which is ground but nothing new", async () => {
     await inWorktree(async (at, { others }) => {
       const before = await others("already finished here");

@@ -59,13 +59,16 @@ describe("lines for a conversation (ADR-0700)", () => {
     const many = Array.from({ length: 20 }, (_, n) => ({ agentId: `agt_n${n}`, itemId: item }));
     made.add("s1", "work_mentions", mentionsShown(many));
     const lines = written.flatMap(({ notices: sent }) => sent as { parameters: object }[]);
+    // `turn` says the names were judged in every message of the turn (pli_6e2c6336); it takes one
+    // of the line's 16 values, so 15 names fit.
     expect(lines.map(({ parameters }) => parameters)).toMatchObject([
-      { mention0: `agt_orin ${item}` },
-      {},
-      { mention0: `agt_n0 ${item}`, mention15: `agt_n15 ${item}` },
+      { turn: "true", mention0: `agt_orin ${item}` },
+      { turn: "true" },
+      { turn: "true", mention0: `agt_n0 ${item}`, mention14: `agt_n14 ${item}` },
     ]);
-    expect(Object.keys(lines[1]!.parameters)).toEqual([]);
+    expect(Object.keys(lines[1]!.parameters)).toEqual(["turn"]);
     expect(Object.keys(lines[2]!.parameters)).toHaveLength(16);
+    expect(lines[2]!.parameters).not.toHaveProperty("mention15");
     for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
   });
 

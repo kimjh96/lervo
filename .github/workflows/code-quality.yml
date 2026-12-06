@@ -793,7 +793,7 @@ jobs:
     # function: the implicit success() would also require every transitive job, and the macOS native
     # build is skipped whenever a verified build is restored.
     needs: [verification]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && needs.verification.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.expected_sha != '' && !startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-') && needs.verification.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -824,3 +824,22 @@ jobs:
             exit 0
           fi
           release_dispatch_once cli-release-matrix.yml "${BRANCH}" "${EXPECTED_SHA}"
+
+  wake-guard:
+    name: Wake the main guard after its probe
+    # ADR-0741, decision 3: the main guard probes a superseded commit with a dispatched run on its
+    # probe branch. The Actions token's dispatch starts no `workflow_run` when it ends, so this last
+    # job dispatches the guard with the run's id, whatever the outcome, only to continue sooner; the
+    # guard's schedule continues a probe whose commit lacks this job.
+    # The guard waits for the whole run to end; these are the jobs that end last.
+    needs: [verification, dispatched-status, release-matrix]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the main guard for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run main-guard.yml --repo "${GITHUB_REPOSITORY}" -f "run_id=${GITHUB_RUN_ID}"

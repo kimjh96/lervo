@@ -65,7 +65,7 @@ export function textHandoffMessage(names: Team): string {
   return [
     `Lervo kept this turn open once: your last message names ${list}, but none of this turn's work changes reached ${names.length === 1 ? "that agent" : "those agents"}, and a name calls nobody.`,
     "Hand the work over on a record before you end: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, `lervo work ask` for a question, or `lervo work return <item-id>` for an answer or a result. Then end with the same message.",
-    "If you meant no hand-over, remove the `@` from the name and end again.",
+    "If you meant no hand-over, end again. The message is already shown, so writing the name again without `@` does not take it back: the name stays marked as one that called nobody, and your next turn is told so.",
   ].join("\n");
 }
 

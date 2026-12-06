@@ -2,7 +2,8 @@
 // opens it in a headless WebKit, and checks what only a real layout shows: the working line unfolds
 // when the window widens, an opened list stays open while an agent's activity changes, and the row
 // keeps one height. It also opens and folds a message nobody can tell the agent got, whose caret
-// must stay while it is open, and keeps each tool line to one line (`layout-tool-lines.mjs`).
+// must stay while it is open, keeps each opened list within the line and the window
+// (`layout-list-width.mjs`), and keeps each tool line to one line (`layout-tool-lines.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -17,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { listWidthChecks } from "./layout-list-width.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
 
 const HEIGHT = 900;
@@ -158,26 +160,6 @@ const checks = {
         LIST,
         { timeout: 5000 },
       );
-      await page.keyboard.press("Escape");
-      await listsBecome(page, 0);
-    }
-  },
-
-  "an opened list never runs past the line, however long its words": async (page) => {
-    const command = "pnpm --filter everything run verify ".repeat(12);
-    for (const width of [NARROW, 664, 720]) {
-      await resize(page, width);
-      await show(page, { agents: 0 });
-      await show(page, { agents: 1, background: 2, command });
-      await page.locator(PART).click();
-      await listsBecome(page, 1);
-      const past = await page.evaluate(
-        ([list, row]) =>
-          document.querySelector(list).getBoundingClientRect().right -
-          document.querySelector(row).getBoundingClientRect().right,
-        [LIST, ROW],
-      );
-      assert.ok(past <= 0.5, `at ${width} px it runs ${past} px past the line`);
       await page.keyboard.press("Escape");
       await listsBecome(page, 0);
     }
@@ -326,7 +308,19 @@ checks["an unsure message the person opens keeps its caret and folds again"] = a
   assert.equal((await unsureState(page)).caret, null, "a message that fits has a caret");
 };
 
-Object.assign(checks, toolLineChecks);
+Object.assign(
+  checks,
+  listWidthChecks({
+    resize,
+    show,
+    settle,
+    listsBecome,
+    lists,
+    sizes: { NARROW },
+    at: { LIST, ROW, PART },
+  }),
+  toolLineChecks,
+);
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
 let failed = 0;
