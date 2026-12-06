@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { recordEffectNotice } from "@lervo/project";
+import { EFFECT_NOTICE_REASON_LENGTH, readEffectNotices, recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { serializeAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
@@ -13,10 +13,10 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * ADR-0726 decision 4, as amended (pli_71aee5ca, pli_f14835b3): memory has no cap, and three ways
  * out (merge by subject, supersede, retire) keep it level. An agent whose live memory grew four
  * weeks in a row has a way out that is not working. This release measures that and says it in the
- * after-the-fact notice, with the largest subjects and why none of the three took them; the next
- * opens work for it with Lervo as requester, once every reader knows that party. Nothing is
- * refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent and week
- * in `growth.json`.
+ * after-the-fact notice, with the largest subjects; `growth.json` keeps why none of the three took
+ * them. The next opens work for it with Lervo as requester, once every reader knows that party.
+ * Nothing is refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent
+ * and week in `growth.json`.
  */
 export const GROWING_WEEKS = 4;
 const STATE_FILE = "growth.json";
@@ -36,12 +36,26 @@ interface GrowthState {
   readonly agents: Record<string, WeekSize[]>;
   /** The week each agent's growth was last told, so it is told once a week. */
   readonly told: Record<string, string>;
+  /** Each told agent's largest subjects with why each stayed, which the notice only summarizes. */
+  readonly reports: Record<string, { readonly week: string; readonly top: SubjectGrowth[] }>;
+  /** A week whose notice was not kept: why, so the next anchor step tries again (rule_71ba2fb3). */
+  readonly unsent: Record<string, { readonly week: string; readonly code: string }>;
+}
+
+/** What kept a subject from each way out, read from its entry and the use counts. */
+export interface KeptFacts {
+  /** The agent's other live subjects sharing its directories: none leaves nothing to merge with. */
+  readonly near: number;
+  /** Whether it names paths, which the base branch still holds while it is live. */
+  readonly paths: boolean;
+  /** The sessions its text reached without use, or `acknowledged` once one named it. */
+  readonly use: number | "acknowledged";
 }
 
 export interface SubjectGrowth {
   readonly subject: string;
   readonly bytes: number;
-  /** Why each way out did not take it, in words the record and the notice carry. */
+  /** Why each way out did not take it, in the words `growth.json` keeps. */
   readonly merged: string;
   readonly superseded: string;
   readonly retired: string;
@@ -50,7 +64,7 @@ export interface SubjectGrowth {
 export interface MemoryGrowth {
   readonly agentId: string;
   readonly weeks: readonly WeekSize[];
-  readonly top: readonly SubjectGrowth[];
+  readonly top: readonly (SubjectGrowth & { readonly brief: string })[];
 }
 
 /** The Monday that starts `at`'s week, UTC. */
@@ -80,50 +94,91 @@ export function withWeek(weeks: readonly WeekSize[], size: WeekSize): WeekSize[]
     .slice(-WEEKS_KEPT);
 }
 
+const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
+
 const live = (entry: AgentMemoryEntry) =>
   (entry.dormant ?? null) === null && entry.level === "agent";
 
 const directoryOf = (path: string) => path.replace(/\/+$/u, "").split("/").slice(0, 2).join("/");
 
-/** Why none of the three ways out took a subject, read from its entry and the use counts. */
-export function whyKept(
+/** What kept a subject from each way out, read from its entry and the use counts. */
+export function keptFacts(
   stored: StoredAgentMemory,
   others: readonly StoredAgentMemory[],
   use: { readonly sessions: number; readonly acknowledged: boolean } | undefined,
-): Omit<SubjectGrowth, "subject" | "bytes"> {
+): KeptFacts {
   const { entry } = stored;
   const directories = new Set(entry.scope.paths.map(directoryOf));
-  const near = others.filter(
-    (other) =>
-      other.itemId !== stored.itemId &&
-      other.entry.scope.paths.some((path) => directories.has(directoryOf(path))),
-  ).length;
+  return {
+    near: others.filter(
+      (other) =>
+        other.itemId !== stored.itemId &&
+        other.entry.scope.paths.some((path) => directories.has(directoryOf(path))),
+    ).length,
+    paths: entry.scope.paths.length > 0,
+    use: use?.acknowledged === true ? "acknowledged" : (use?.sessions ?? 0),
+  };
+}
+
+/** Why none of the three ways out took a subject, in words. */
+export function whyKept(facts: KeptFacts): Omit<SubjectGrowth, "subject" | "bytes"> {
+  const held = facts.paths ? "the base branch still holds its paths" : "it names no path";
   return {
     merged:
-      near === 0
+      facts.near === 0
         ? "no other live subject of the agent shares its directories"
-        : `${near} other live subjects share its directories, so lessons there were kept under other subjects`,
+        : `${facts.near} other live subjects share its directories, so lessons there were kept under other subjects`,
     superseded: "no later entry names it with --supersedes",
     retired:
-      entry.scope.paths.length === 0
-        ? use?.acknowledged === true
-          ? "it names no path, and a session acknowledged its text"
-          : `it names no path, and its text reached ${use?.sessions ?? 0} of ${AGENT_MEMORY_UNUSED_SESSIONS} sessions without use`
-        : use?.acknowledged === true
-          ? "the base branch still holds its paths, and a session acknowledged its text"
-          : `the base branch still holds its paths, and its text reached ${use?.sessions ?? 0} of ${AGENT_MEMORY_UNUSED_SESSIONS} sessions without use`,
+      facts.use === "acknowledged"
+        ? `${held}, and a session acknowledged its text`
+        : `${held}, and its text reached ${facts.use} of ${AGENT_MEMORY_UNUSED_SESSIONS} sessions without use`,
   };
+}
+
+/** The same three reasons, short enough that the notice names whole subjects. */
+export function briefly(facts: KeptFacts): string {
+  return [
+    `${facts.near} near`,
+    "unsuperseded",
+    facts.paths ? "paths held" : "no paths",
+    facts.use === "acknowledged"
+      ? "acknowledged"
+      : `${facts.use}/${AGENT_MEMORY_UNUSED_SESSIONS} unused`,
+  ].join(", ");
+}
+
+/**
+ * The notice's reason: the agent's size, then as many of its largest subjects, each whole and in
+ * brief, as the notice's length allows, then how many more `growth.json` holds. Nothing is cut
+ * mid-subject, and the full reasons are always in `growth.json`.
+ */
+export function growthReason(growth: MemoryGrowth): string {
+  const last = growth.weeks.at(-1)!;
+  const head = `${growth.agentId} memory grew ${GROWING_WEEKS} weeks running: ${last.entries} entries, ${kb(last.bytes)}. Largest (reasons in growth.json):`;
+  const parts = growth.top.map(
+    ({ subject, bytes, brief }) => `${subject} (${kb(bytes)}): ${brief}`,
+  );
+  for (let shown = parts.length; ; shown -= 1) {
+    const more = parts.length - shown;
+    const reason = `${head} ${parts.slice(0, shown).join(" | ")}${more === 0 ? "" : `${shown === 0 ? "" : " | "}${more} more in growth.json`}`;
+    if (reason.length <= EFFECT_NOTICE_REASON_LENGTH || shown === 0) return reason;
+  }
 }
 
 async function readState(root: string): Promise<GrowthState> {
   const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
     agents?: unknown;
     told?: unknown;
+    reports?: unknown;
+    unsent?: unknown;
   } | null;
   const record = (value: unknown) => (typeof value === "object" && value !== null ? value : {});
   return {
     agents: record(state?.agents) as GrowthState["agents"],
     told: record(state?.told) as GrowthState["told"],
+    reports: record(state?.reports) as GrowthState["reports"],
+    unsent: record(state?.unsent) as GrowthState["unsent"],
   };
 }
 
@@ -142,13 +197,14 @@ async function readUse(root: string) {
 /**
  * In the resident's anchor step: records each agent's live memory for the week, and names an agent
  * whose memory grew four weeks in a row in the after-the-fact notice, once a week, with its largest
- * subjects and why none of the ways out took them.
+ * subjects and why none of the ways out took them. A week counts as told only once the journal
+ * holds its notice; until then `unsent` says why, and the next step tries again.
  */
 export async function checkMemoryGrowth(input: {
   readonly root: string;
   readonly store: KnowledgeStoreStorage;
   readonly now: Date;
-}): Promise<{ told: string[] }> {
+}): Promise<{ told: string[]; unsent: string[] }> {
   const state = await readState(input.root);
   const week = weekOf(input.now);
   const all = (await readAgentMemory(input.store, null)).entries.filter(({ entry }) => live(entry));
@@ -157,8 +213,10 @@ export async function checkMemoryGrowth(input: {
     byAgent.set(stored.entry.agentId, [...(byAgent.get(stored.entry.agentId) ?? []), stored]);
   const agents: Record<string, WeekSize[]> = {};
   const told: Record<string, string> = { ...state.told };
+  const reports: Record<string, GrowthState["reports"][string]> = {};
+  const unsent: Record<string, GrowthState["unsent"][string]> = {};
   const use = await readUse(input.root);
-  const now: string[] = [];
+  const result = { told: [] as string[], unsent: [] as string[] };
   for (const [agentId, entries] of byAgent) {
     const bytes = entries.reduce(
       (sum, { entry }) => sum + serializeAgentMemoryEntry(entry).byteLength,
@@ -166,50 +224,71 @@ export async function checkMemoryGrowth(input: {
     );
     const weeks = withWeek(state.agents[agentId] ?? [], { week, entries: entries.length, bytes });
     agents[agentId] = weeks;
+    if (state.reports[agentId] !== undefined) reports[agentId] = state.reports[agentId];
     if (!grewEveryWeek(weeks) || told[agentId] === week) continue;
     const top = [...entries]
       .map((stored) => ({ stored, bytes: serializeAgentMemoryEntry(stored.entry).byteLength }))
       .sort((left, right) => right.bytes - left.bytes)
       .slice(0, TOP_SUBJECTS)
-      .map(({ stored, bytes }) => ({
-        subject: stored.entry.subject,
+      .map(({ stored, bytes }) => {
+        const facts = keptFacts(stored, entries, use(stored.itemId));
+        return { subject: stored.entry.subject, bytes, ...whyKept(facts), brief: briefly(facts) };
+      });
+    reports[agentId] = {
+      week,
+      top: top.map(({ subject, bytes, merged, superseded, retired }) => ({
+        subject,
         bytes,
-        ...whyKept(stored, entries, use(stored.itemId)),
-      }));
-    await tellGrowth(input, { agentId, weeks, top });
-    told[agentId] = week;
-    now.push(agentId);
+        merged,
+        superseded,
+        retired,
+      })),
+    };
+    const failure = await tellGrowth(input, { agentId, weeks, top });
+    if (failure === null) {
+      told[agentId] = week;
+      result.told.push(agentId);
+    } else {
+      unsent[agentId] = { week, code: failure };
+      result.unsent.push(agentId);
+    }
   }
   await writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
     schemaVersion: 1,
     agents,
     told,
+    reports,
+    unsent,
     at: input.now.toISOString(),
   });
-  return { told: now };
+  return result;
 }
 
-const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
-
-/** The notice of one growing agent: its size, its largest subjects, and why each stayed. */
+/**
+ * Records one growing agent's notice and reads it back: `null` once the journal holds it, else why
+ * not. A write that throws, or one a concurrent writer replaced, leaves the week untold.
+ */
 async function tellGrowth(
   input: Pick<Parameters<typeof checkMemoryGrowth>[0], "root" | "now">,
   growth: MemoryGrowth,
-): Promise<void> {
-  const last = growth.weeks.at(-1)!;
-  const reasons = growth.top
-    .map(
-      ({ subject, bytes, merged, superseded, retired }) =>
-        `${subject} (${kb(bytes)}): ${merged}; ${superseded}; ${retired}`,
-    )
-    .join(" | ");
-  await recordEffectNotice(input.root, {
-    noticeId: `agent_memory_growing:${growth.agentId}:${last.week}`,
-    occurredAt: input.now.toISOString(),
-    effect: "agent_memory_growing",
-    targets: [growth.agentId],
-    reason: `Memory of ${growth.agentId} grew ${GROWING_WEEKS} weeks in a row to ${last.entries} entries, ${kb(last.bytes)}; a way out is not working. ${reasons}`,
-    crossCheck: { reviewers: ["weekly sizes of live memory"], verdict: "agreed" },
-    undo: "none needed: nothing was changed",
-  }).catch(() => undefined);
+): Promise<string | null> {
+  const noticeId = `agent_memory_growing:${growth.agentId}:${growth.weeks.at(-1)!.week}`;
+  try {
+    await recordEffectNotice(input.root, {
+      noticeId,
+      occurredAt: input.now.toISOString(),
+      effect: "agent_memory_growing",
+      targets: [growth.agentId],
+      reason: growthReason(growth),
+      crossCheck: { reviewers: ["weekly sizes of live memory"], verdict: "agreed" },
+      undo: "none needed: nothing was changed",
+    });
+  } catch (error) {
+    return `notice_write_failed: ${error instanceof Error ? error.message : String(error)}`.slice(
+      0,
+      200,
+    );
+  }
+  const kept = (await readEffectNotices(input.root)).some((notice) => notice.noticeId === noticeId);
+  return kept ? null : "notice_not_kept";
 }

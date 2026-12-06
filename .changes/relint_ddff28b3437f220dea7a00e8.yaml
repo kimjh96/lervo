@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ddff28b3437f220dea7a00e8"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Work records read Lervo as a party, a requester that is never a worker, and agent memory that grew four weeks in a row is named in the after-the-fact notice with its largest subjects; growth.json keeps why none merged, was superseded, or retired."
