@@ -15,6 +15,7 @@ import {
   planKnowledgeStoreMigration,
   readKnowledgeStore,
   recordKnowledgeRuleScopes,
+  writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -86,6 +87,9 @@ async function checkout(placed: boolean): Promise<string> {
   return root;
 }
 
+/** The permission decision of the last hook answer, when it made one. */
+let lastDecision: string | null = null;
+
 async function hook(root: string, flag: string[], input: Record<string, unknown>) {
   const stdout: string[] = [];
   const code = await runTerminalHookCommand(
@@ -100,9 +104,19 @@ async function hook(root: string, flag: string[], input: Record<string, unknown>
   );
   expect(code).toBe(0);
   const answer = JSON.parse(stdout.join("")) as {
-    hookSpecificOutput?: { additionalContext?: string; permissionDecisionReason?: string };
+    hookSpecificOutput?: {
+      additionalContext?: string;
+      permissionDecision?: string;
+      permissionDecisionReason?: string;
+    };
   };
-  return answer.hookSpecificOutput?.additionalContext ?? null;
+  lastDecision = answer.hookSpecificOutput?.permissionDecision ?? null;
+  // A deny's reason is what the model reads in place of the context.
+  return (
+    answer.hookSpecificOutput?.additionalContext ??
+    answer.hookSpecificOutput?.permissionDecisionReason ??
+    null
+  );
 }
 
 const tool = (name: string, toolInput: Record<string, unknown>) => ({
@@ -128,6 +142,26 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(await hook(root, ["--every-reply"], tool("mcp__docs__read", {}))).toBe(ENDING);
   });
 
+  it("ends a deny with the placed rules, after the rules that held the call", async () => {
+    const root = await checkout(true);
+    const commitRuleId = `rule_${"d".repeat(24)}`;
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_commit_rule",
+        ruleId: commitRuleId,
+        text: `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${commitRuleId}\n    authority: explicit_user\n    scope:\n      actions: [commit]\n---\n\n# Sign commits\n\nSign every commit.\n`,
+        supersedes: [],
+      });
+    } finally {
+      await storage.close();
+    }
+    const denied = await hook(root, ["--knowledge"], tool("Bash", { command: "git commit -m x" }));
+    expect(lastDecision).toBe("deny");
+    expect(denied).toContain("Sign every commit.");
+    expect(denied?.endsWith(ENDING)).toBe(true);
+  });
+
   it("ends a prompt answer with the placed rules, after all other context", async () => {
     const root = await checkout(true);
     // The fixture's stray lineage file degrades a prompt's knowledge inspection; a degraded
@@ -149,15 +183,12 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(bash ?? "").not.toContain(EVERY_REPLY_RULES_HEADING);
   });
 
-  it("ends the cached base after its cap, or says it carries no owner rule", () => {
-    const answer = (ending: string | null) =>
-      (
-        JSON.parse(formatTerminalCachedBase(["pointer", "x".repeat(40_000)], new Date(0), ending))
-          .hookSpecificOutput as { additionalContext: string }
-      ).additionalContext;
-    expect(answer(ENDING).endsWith(ENDING)).toBe(true);
-    expect(answer(ENDING)).toContain("carries only the rules for every reply");
-    expect(answer(null)).toContain("carries none rather than part of them");
-    expect(answer(null)).not.toContain(EVERY_REPLY_RULES_HEADING);
+  it("ends no cached base: a base up to 30 minutes old could carry a retired rule (ADR-0719)", () => {
+    const answer = (
+      JSON.parse(formatTerminalCachedBase(["pointer", "x".repeat(400)], new Date(0)))
+        .hookSpecificOutput as { additionalContext: string }
+    ).additionalContext;
+    expect(answer).toContain("carries none rather than part of them");
+    expect(answer).not.toContain(EVERY_REPLY_RULES_HEADING);
   });
 });

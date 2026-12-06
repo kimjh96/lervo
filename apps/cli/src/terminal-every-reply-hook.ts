@@ -5,7 +5,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
-import { knowledgeReading } from "./terminal-knowledge-hooks.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import type { CliIo } from "./types.js";
 
 export async function answerEveryReplyHook(

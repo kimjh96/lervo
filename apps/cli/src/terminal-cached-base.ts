@@ -24,7 +24,6 @@ import {
   terminalCachedBaseNameDigest,
 } from "./terminal-cached-base-turn.js";
 import { TERMINAL_CONTEXT_ENVIRONMENT } from "./terminal-context-request.js";
-import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { checkoutPathDigests } from "./checkout-path-digests.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
@@ -53,31 +52,18 @@ export function terminalCachedBaseKey(
   return terminalCachedBaseNameDigest([cwd, ...args, values].join("\0"));
 }
 
-/**
- * The prompt answer the launcher prints, saying it is the cached base and when it was made. It
- * ends with the rules for every reply when the server read them (ADR-0728), after the capped base,
- * so no cap ever cuts one; otherwise it says it carries no owner rule.
- */
-export function formatTerminalCachedBase(
-  lines: readonly string[],
-  preparedAt: Date,
-  ending: string | null = null,
-): string {
+/** The prompt answer the launcher prints, saying it is the cached base and when it was made. */
+export function formatTerminalCachedBase(lines: readonly string[], preparedAt: Date): string {
   const [pointer, ...rest] = lines;
   const notice = `Lervo cached base context, prepared ${preparedAt.toISOString()}: the context server could not take this prompt, so no documents, repository state, or knowledge health were inspected and this turn records no context.`;
-  const base = capContextBytes(
-    [pointer, notice, ending === null ? DEGRADED_OWNER_RULES_LINE : EVERY_REPLY_ONLY_LINE, ...rest]
+  const additionalContext = capContextBytes(
+    [pointer, notice, DEGRADED_OWNER_RULES_LINE, ...rest]
       .filter((line) => line !== undefined)
       .join("\n\n"),
     MAXIMUM_COMPACT_CONTEXT_BYTES,
   );
-  const additionalContext = endedWithEveryReplyRules(base, ending);
   return `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 }
-
-/** What a cached base that ends with the rules for every reply says of the other owner rules. */
-export const EVERY_REPLY_ONLY_LINE =
-  "Owner rules: this prompt's answer carries only the rules for every reply, at its end. Every rule that applies to every action still reaches you in full; read them all now with `lervo knowledge rules`.";
 
 /** Replaces `path` with `content`, synced with its directory. */
 const writeAtomically = (path: string, content: string) => replaceFile(path, content);
@@ -126,8 +112,6 @@ export interface TerminalCachedBasePorts {
     deadline: number,
   ) => Promise<{ lines: string[]; abandoned: boolean; complete: boolean; reads: Promise<void> }>;
   openStorage: (evidenceRoot: string) => Promise<BaseDeliveryStorage>;
-  /** ADR-0728: the rules for every reply that end the base, or null when none could be read. */
-  ending: (evidenceRoot: string, executionRoot: string, now: Date) => Promise<string | null>;
 }
 
 const defaultPorts: TerminalCachedBasePorts = {
@@ -143,8 +127,6 @@ const defaultPorts: TerminalCachedBasePorts = {
     // ADR-0687: a prompt's rules come from knowledge delivery, per session, not the shared base.
     prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot),
   openStorage: openProjectStorage,
-  ending: (evidenceRoot, executionRoot, now) =>
-    everyReplyEndingFor({ evidenceRoot, executionRoot, hook: "cached_base", now }),
 };
 
 /** A hold this old belongs to a process that exited while it kept the checkout. */
@@ -270,17 +252,17 @@ async function keepHeldCheckout(input: {
   const waited = await ageMilliseconds(retry, now());
   if (waited !== null && waited > -1_000 && waited < REFRESH_AFTER_MS)
     return { recorded, refreshed: false, settled: true };
-  const [{ lines, abandoned, complete, reads }, ending] = await Promise.all([
-    ports.prepare(evidenceRoot, executionRoot, performance.now() + PREPARATION_MS),
-    ports.ending(evidenceRoot, executionRoot, new Date(now())).catch(() => null),
-  ]);
+  const { lines, abandoned, complete, reads } = await ports.prepare(
+    evidenceRoot,
+    executionRoot,
+    performance.now() + PREPARATION_MS,
+  );
   // Reads the deadline abandoned only read: waiting for them keeps this process busy a moment
   // longer, where exiting would replace the server and its lanes with cold processes.
   const settled =
     !abandoned || (await endsWithin(reads, input.abandonedReadsMs ?? ABANDONED_READS_MS));
   // A base missing a read would stand for half an hour without it; a prompt after the wait retries.
-  // Owner rules are no part of it beyond the rules for every reply at its end: knowledge delivery
-  // brings the rest to each session (ADR-0687, ADR-0728).
+  // Owner rules are no part of it: knowledge delivery brings them to each session (ADR-0687).
   if (!complete) {
     await writeAtomically(retry, "").catch(() => undefined);
     return { recorded, refreshed: false, settled };
@@ -288,7 +270,7 @@ async function keepHeldCheckout(input: {
   // A base that cannot be written leaves the old one to expire and waits as after a failure.
   const written = await writeAtomically(
     file,
-    formatTerminalCachedBase(lines, new Date(now()), ending),
+    formatTerminalCachedBase(lines, new Date(now())),
   ).then(
     () => true,
     () => false,

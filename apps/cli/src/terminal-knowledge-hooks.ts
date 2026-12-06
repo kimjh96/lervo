@@ -1,12 +1,7 @@
 // Where terminal hooks deliver knowledge (ADR-0687, delivery): the session start, a tool call the
 // pre-tool hook sends, and a prompt of a session whose pre-tool hook never ran. Each answers within
 // its budget and fails open: a hook that cannot deliver says nothing and never blocks the session.
-import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
-import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
-import type {
-  KnowledgeDeliveryReading,
-  KnowledgeSessionStartSource,
-} from "@lervo/adapter-contract";
+import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   installedRuleParts,
@@ -48,48 +43,15 @@ import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { settingsText } from "./hosted-terminal-hooks.js";
+import {
+  answerLimit,
+  contextResets,
+  knowledgeObservable,
+  knowledgeReading,
+  repositoryWideAnswerCharacters,
+} from "./terminal-knowledge-reading.js";
+
 import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
-
-/**
- * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
- * adapters. A provider without one has no pre-tool hook for knowledge, so its prompts carry its
- * rules; so does a session whose provider never ran its pre-tool hook, such as Codex in a path its
- * owner has not trusted.
- */
-const readers: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
-  ["claude", claudeKnowledge],
-  ["codex", codexKnowledge],
-]);
-
-/** Whether a provider's deliveries can be observed in its transcript, so one is queued. */
-export function knowledgeObservable(provider: string): boolean {
-  return knowledgeReading(provider)?.modelContexts !== undefined;
-}
-
-/**
- * Whether the model may no longer hold what earlier hooks gave it at this point: a start the
- * provider declares as a reset, or any start or prompt of a provider with no observable signal.
- */
-function contextResets(provider: string, source: KnowledgeSessionStartSource | "prompt"): boolean {
-  const resets = knowledgeReading(provider)?.contextResetSources ?? "each_prompt";
-  return resets === "each_prompt" || (source !== "prompt" && resets.includes(source));
-}
-
-export function knowledgeReading(provider: string): KnowledgeDeliveryReading | null {
-  return readers.get(provider) ?? null;
-}
-
-/**
- * ADR-0719: room a prompt or tool call answer gives the rules that apply to every action the
- * session has not received, beside the rules its scope selects and the rest of the answer. What
- * does not fit comes with the next answer, so a rule is delayed, never left out.
- */
-export function repositoryWideAnswerCharacters(contextCharacterLimit: number): number {
-  return Math.max(
-    KNOWLEDGE_ACTION_CHARACTERS,
-    Math.min(4000, contextCharacterLimit - KNOWLEDGE_ACTION_CHARACTERS - 1000),
-  );
-}
 
 /**
  * Whether part handlers carry the rules that apply to every action at this start, from the
@@ -108,10 +70,6 @@ async function partHandlersCarry(
   );
   return installedRuleParts(provider, settings, source) > 0;
 }
-
-/** The largest answer a provider takes into the model's context whole. */
-const answerLimit = (provider: TerminalIntegrationProvider) =>
-  knowledgeReading(provider)?.contextCharacterLimit ?? KNOWLEDGE_ACTION_CHARACTERS;
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -224,7 +182,11 @@ async function knowledgeHookAnswer(
       providerSessionId: input.providerSessionId,
       calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(reading.contextCharacterLimit),
+      // ADR-0728: the endings' room comes out of the answer first, so they are never what a
+      // provider's limit cuts.
+      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
+        reading.contextCharacterLimit - ((await ending)?.length ?? 0),
+      ),
       answerCharacterLimit: reading.contextCharacterLimit,
       occasion: input.toolUseId ?? now.toISOString(),
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
