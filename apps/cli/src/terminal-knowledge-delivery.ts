@@ -35,6 +35,8 @@ import {
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { withCheckedWrites } from "./terminal-turn-rules.js";
+import { addUncheckedWrites } from "./terminal-turn-rules-record.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
@@ -116,6 +118,8 @@ export async function deliverTerminalKnowledge(
   try {
     storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   } catch {
+    // pli_c15a8772: a write the pre-tool hook could not check still runs; its turn counts it.
+    if (input.enforcement !== undefined) await addUncheckedWrites(input).catch(() => undefined);
     return NOTHING;
   }
   try {
@@ -211,6 +215,17 @@ export async function deliverTerminalKnowledge(
       const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
       if (delivery !== null) session = await record({ session, ...delivery });
     }
+    // pli_c15a8772: a write the pre-tool hook lets run is checked against what the session held
+    // before this answer, since the call was written before the model read it.
+    if (input.enforcement !== undefined && !denied)
+      session = withCheckedWrites(session, {
+        rules: rules.rules,
+        triggers,
+        delivered: adjusted.delivered,
+        version: rules.version,
+        agentId: input.agentId,
+        now: input.now,
+      });
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
     if (JSON.stringify(kept) !== JSON.stringify(stored))

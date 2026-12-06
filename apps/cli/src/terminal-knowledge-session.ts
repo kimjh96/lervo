@@ -13,7 +13,14 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
-export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState {
+import {
+  turnRuleCheckFields,
+  type EndedTurnRuleChecks,
+  type TurnRuleCheckState,
+} from "./terminal-turn-rules.js";
+
+export interface TerminalKnowledgeSession
+  extends KnowledgeDeliverySessionState, TurnRuleCheckState {
   /**
    * When this session's pre-tool hook first ran. Until then its prompts carry its rules
    * (`knowledgeChangeDelivery: consequential_action_only`); after, its tool calls do.
@@ -196,28 +203,41 @@ function observationField(value: unknown): { observation?: TerminalKnowledgeObse
   };
 }
 
-/** Every session with deliveries still to observe, for the observer that runs after a turn. */
-export async function listPendingKnowledgeObservations(
-  root: string,
-): Promise<TerminalKnowledgeObservation[]> {
+/** Each stored session's state as parsed, skipping any file that does not read. */
+async function storedSessions(root: string): Promise<Record<string, unknown>[]> {
   const directory = await stateDirectory(root, false);
   if (directory === null) return [];
-  const found: TerminalKnowledgeObservation[] = [];
+  const found: Record<string, unknown>[] = [];
   for (const name of await readdir(directory)) {
     if (!/^[a-f0-9]{32}\.json$/u.test(name)) continue;
     const stats = await lstat(resolve(directory, name)).catch(() => null);
     if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES) continue;
     try {
-      const { observation } = observationField(
-        (JSON.parse(await readFile(resolve(directory, name), "utf8")) as Record<string, unknown>)
-          .observation,
-      );
-      if (observation !== undefined && observation.pending.length > 0) found.push(observation);
+      const parsed: unknown = JSON.parse(await readFile(resolve(directory, name), "utf8"));
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
+        found.push(parsed as Record<string, unknown>);
     } catch {
       continue;
     }
   }
   return found;
+}
+
+/** Every session with deliveries still to observe, for the observer that runs after a turn. */
+export async function listPendingKnowledgeObservations(
+  root: string,
+): Promise<TerminalKnowledgeObservation[]> {
+  return (await storedSessions(root)).flatMap((parsed) => {
+    const { observation } = observationField(parsed.observation);
+    return observation !== undefined && observation.pending.length > 0 ? [observation] : [];
+  });
+}
+
+/** Every ended turn still to record, for the same observer (pli_c15a8772). */
+export async function listEndedTurnRuleChecks(root: string): Promise<EndedTurnRuleChecks[]> {
+  return (await storedSessions(root)).flatMap(
+    (parsed) => turnRuleCheckFields(parsed).endedTurnChecks ?? [],
+  );
 }
 
 /** The session's state; a session never seen, or one whose file is unreadable, received nothing. */
@@ -246,6 +266,7 @@ export async function readTerminalKnowledgeSession(
       ...enforcementFields(parsed),
       ...observationField(parsed.observation),
       ...redeliveredField(parsed.redelivered),
+      ...turnRuleCheckFields(parsed),
     };
   } catch {
     return EMPTY_TERMINAL_KNOWLEDGE_SESSION;

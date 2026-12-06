@@ -44,6 +44,15 @@ export {
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
 export {
+  TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION,
+  turnRulesCheckedWritable,
+} from "./knowledge-store-writability.js";
+export {
+  recordKnowledgeTurnRulesChecked,
+  type KnowledgeTurnRuleMissing,
+  type KnowledgeTurnRulesChecked,
+} from "./knowledge-turn-rules-checked.js";
+export {
   knowledgeStoreEmptyHost,
   listKnowledgeRules,
   listKnowledgeSkills,

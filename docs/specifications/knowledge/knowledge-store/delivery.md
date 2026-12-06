@@ -1,7 +1,7 @@
 # Knowledge delivery
 
 Status: `active`
-As of: 2026-12-04
+As of: 2026-12-06
 
 This page defines how [the knowledge store](../knowledge-store.md) reaches a working agent for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -113,6 +113,15 @@ The same state keeps three values for enforcement. They stay on the host and nev
 - `writtenPaths`: the repository-relative paths this turn's tool calls wrote, newest last, at most 64. Each prompt empties it.
 
 An unreadable state reads as a session that received nothing and has no baseline. An agent session is then held until it acknowledges, never let through on a guess.
+
+### Rules a turn's writes were checked against
+
+pli_c15a8772 measures whether a session held a rule when it wrote, not only whether the rule was delivered at some point. The same host-private state keeps two more values, and neither enters an event as it is.
+
+- `turnChecks`: the running turn. A write the pre-tool hook lets run adds its paths, at most 64, and each owner rule its path scope selects, at most 64 rules. Each rule is `held` when the session's delivered set, before this answer, holds its current content hash and the rule is not one delivered by its title line (a dormant or `reference` rule), else `not_received`, `older_text`, or `title_only`. Text in that same answer reaches the model after the call was written, so it never counts. A denied write did not run and adds nothing. A rule missing at any write stays missing for the turn. A write whose hook did not finish, or whose knowledge store did not open, adds to `uncheckedWrites` within one more second.
+- `endedTurnChecks`: turns that ended and wait for the observer, at most 4, the oldest dropped first. Every `Stop`, including one that re-enters after an earlier `Stop` sent the turn back, ends the running turn within half a second; the next prompt ends any turn still running as `next_prompt`.
+
+After a `Stop`, the detached `observe-knowledge` process records each ended turn as [`knowledge.turn.rules_checked`](events.md#knowledgeturnrules_checked) and takes it out of the state. Below writer schema 23 it drops ended turns without a record. A `Stop` answered from the cached base launches no observer, so its turn waits for the next one.
 
 ### Next tool call after a change
 

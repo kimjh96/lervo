@@ -18,12 +18,10 @@ import {
   deliverTerminalKnowledge,
   type TerminalKnowledgeCall,
 } from "./terminal-knowledge-delivery.js";
-import {
-  readTerminalKnowledgeSession,
-  writeTerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
+import { countUncheckedWrites, startPromptTurn } from "./terminal-turn-rules-record.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
@@ -206,8 +204,18 @@ async function knowledgeHookAnswer(
     });
   }).catch(() => null);
   answering = false;
-  // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
-  if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
+  // The call runs unchecked: each consequential action in it is recorded as `failed_open`, and
+  // each write is counted in the turn's rule check (pli_c15a8772).
+  if (answer === null) {
+    await recordUncheckedActions(workingDirectory, calls, now);
+    await countUncheckedWrites({
+      workingDirectory,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls,
+      now,
+    });
+  }
   if (answer?.decision === "deny") return deny(answer.text);
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
@@ -319,18 +327,7 @@ export async function promptKnowledge(input: {
       input.providerSessionId,
     );
     if (current.preToolHookObservedAt !== null) {
-      // A prompt starts a turn: the paths a change lists are only the ones this turn wrote. A
-      // provider with no observable compaction starts each prompt from an empty delivered set, and
-      // its tool calls bring the rules again.
-      const { writtenPaths, ...next } = current;
-      const reset = contextResets(input.provider, "prompt");
-      if (writtenPaths !== undefined || (reset && Object.keys(current.delivered).length > 0))
-        await writeTerminalKnowledgeSession(
-          input.evidenceRoot,
-          input.provider,
-          input.providerSessionId,
-          reset ? { ...next, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION } : next,
-        );
+      await startPromptTurn({ ...input, current, reset: contextResets(input.provider, "prompt") });
       return null;
     }
     return deliverTerminalKnowledge({
