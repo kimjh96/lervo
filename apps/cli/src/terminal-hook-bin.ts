@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { openTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { consumeTerminalRuntimeLaunchReceipt } from "./terminal-runtime-launch-receipt.js";
 import { verifyTerminalHookRuntimeArtifact } from "@lervo/repository-knowledge";
 
@@ -72,6 +73,7 @@ if (
       },
     },
     {
+      openTurnJudgmentAsk,
       createTerminalStageObservation: (digest) =>
         Object.assign(createTerminalStageObservation(digest), { delivery: () => delivery }),
     },

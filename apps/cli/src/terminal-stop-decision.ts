@@ -1,8 +1,9 @@
 // What a `Stop` answers before the turn is recorded. Only the conversation's reconciliation (Lervo
 // ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), next steps the
 // turn did not name (next-steps-stop.ts, ADR-0731), and living documents the turn's own change left
-// suspect (ADR-0716) may refuse the end of a turn, together and once: neither work an agent holds
-// nor a stored proposal does (ADR-0700).
+// suspect (ADR-0716), and owner rules the turn broke (turn-judgment-stop.ts, ADR-0738) may refuse
+// the end of a turn, together and once: neither work an agent holds nor a stored proposal does
+// (ADR-0700).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
@@ -18,6 +19,10 @@ import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js
 import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
+import { resolveTerminalRoots } from "./terminal-roots.js";
+import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
+import { turnJudgmentAtReenteredStop } from "./turn-judgment-stop.js";
 
 /**
  * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its
@@ -27,7 +32,8 @@ import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 export async function answerStopWithoutContext(
   timing: TerminalStageObservationPort,
   io: CliIo,
-  blockReason: string | null,
+  /** The whole block, once the turn's judgment is in (ADR-0738). */
+  blockReason: Promise<string | null>,
   turn: Parameters<typeof recordCachedBaseTurnAtStop>[0],
 ): Promise<number> {
   await timing
@@ -39,8 +45,14 @@ export async function answerStopWithoutContext(
     provider: turn.provider,
     providerSessionId: turn.providerSessionId,
   });
-  io.stdout(stopAnswer(blockReason));
+  io.stdout(stopAnswer(await blockReason));
   return 0;
+}
+
+/** The reasons of the turn-end checks that keep the turn open, in one answer; null when none. */
+export function joinStopBlocks(...reasons: readonly (string | null)[]): string | null {
+  const blocks = reasons.filter((reason) => reason !== null);
+  return blocks.length === 0 ? null : blocks.join("\n\n");
 }
 
 /** A conversation's reconciliation at `Stop`: the block reason, or null to let the turn end. */
@@ -102,10 +114,7 @@ export async function stopBlockReason(
     since: expectation?.preparedAt ?? null,
     deadline: performance.now() + NEXT_STEPS_CHECK_MS,
   });
-  const blocks = [reconciliationBlock, handoffBlock, nextBlock, freshnessBlock].filter(
-    (reason) => reason !== null,
-  );
-  return blocks.length === 0 ? null : blocks.join("\n\n");
+  return joinStopBlocks(reconciliationBlock, handoffBlock, nextBlock, freshnessBlock);
 }
 
 /**
@@ -113,10 +122,15 @@ export async function stopBlockReason(
  * second run lets the turn end, and a conversation's remaining conflicts become unresolved.
  */
 export async function answerReenteredStop(
-  input: { readonly providerSessionId: string },
+  input: Pick<
+    ParsedTerminalHookInput,
+    "providerSessionId" | "lastAssistantMessage" | "transcriptPath"
+  >,
   provider: TerminalIntegrationProvider,
   io: CliIo,
   startedAt: number,
+  /** The provider call of the turn's judgment (ADR-0738); without it nothing is judged. */
+  openTurnJudgmentAsk?: OpenTurnJudgmentAsk,
 ): Promise<number> {
   await reconcileStop(input, provider, io.cwd, startedAt, true);
   // pli_c15a8772: what the turn wrote after its first Stop sent it back ends with it.
@@ -131,6 +145,35 @@ export async function answerReenteredStop(
     providerSessionId: input.providerSessionId,
     now: new Date(),
   });
+  // ADR-0738: what the turn wrote after its first Stop is judged and recorded, never held again.
+  if (openTurnJudgmentAsk !== undefined)
+    await judgmentAtReenteredStop(input, provider, io, startedAt, openTurnJudgmentAsk);
   io.stdout(stopAnswer(null));
   return 0;
+}
+
+async function judgmentAtReenteredStop(
+  input: Pick<
+    ParsedTerminalHookInput,
+    "providerSessionId" | "lastAssistantMessage" | "transcriptPath"
+  >,
+  provider: TerminalIntegrationProvider,
+  io: CliIo,
+  startedAt: number,
+  openAsk: OpenTurnJudgmentAsk,
+): Promise<void> {
+  const roots = await resolveTerminalRoots(io.cwd).catch(() => null);
+  if (roots === null) return;
+  await turnJudgmentAtReenteredStop(
+    {
+      evidenceRoot: roots.evidenceRoot,
+      executionRoot: roots.executionRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      lastAssistantMessage: input.lastAssistantMessage ?? null,
+      ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+      startedAt,
+    },
+    { ...defaultTurnJudgmentStopPorts, openAsk },
+  );
 }

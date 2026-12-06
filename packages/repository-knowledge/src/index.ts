@@ -319,6 +319,8 @@ export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
+export * from "./owner-rule-turn-judgment-contract.js";
+export * from "./owner-rule-turn-judgment-decision.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
 export {

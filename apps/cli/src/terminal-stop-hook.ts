@@ -26,6 +26,7 @@ import {
 } from "./terminal-workspace-lifecycle.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
+import { joinStopBlocks } from "./terminal-stop-decision.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 
 /**
@@ -106,6 +107,7 @@ export async function completeTerminalHookTurn({
   io,
   onRepositoryCaptured,
   reconciliationBlock = null,
+  turnJudgment,
 }: {
   /** The repository the turn's evidence, queues, and shared state belong to. */
   root: string;
@@ -123,6 +125,11 @@ export async function completeTerminalHookTurn({
   onRepositoryCaptured?: () => void;
   /** Why the first `Stop` refuses the end of the turn, if it does: reconciliation or unbacked names. */
   reconciliationBlock?: string | null;
+  /**
+   * The turn's judgment against the owner rules (ADR-0738), running beside this; its reason joins
+   * the block in the answer. The activation receipt records the other checks' result only.
+   */
+  turnJudgment?: Promise<string | null>;
 }): Promise<number> {
   const lifecycle = await timing.measure("lifecycle_inspection", () =>
     inspectTerminalLifecycle(root, expectation, undefined, executionRoot, onRepositoryCaptured),
@@ -196,11 +203,10 @@ export async function completeTerminalHookTurn({
   await launchWithin(timing, () => launchTerminalTurnSettlements(root, executionRoot)).catch(
     () => false,
   );
-  const blockReason =
+  const workerBlocked =
     expectation.workspaceBinding?.executionKind === "worker" &&
-    lifecycle.status === "action_required"
-      ? workerBlockReason(lifecycle.issues)
-      : reconciliationBlock;
+    lifecycle.status === "action_required";
+  const blockReason = workerBlocked ? workerBlockReason(lifecycle.issues) : reconciliationBlock;
   await timing.measure("event_commit", () =>
     writeTerminalActivationReceipt(root, {
       schemaVersion: 1,
@@ -229,7 +235,11 @@ export async function completeTerminalHookTurn({
     ...(failureReason === undefined ? {} : { failureReason }),
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
-  io.stdout(stopAnswer(blockReason));
+  io.stdout(
+    stopAnswer(
+      workerBlocked ? blockReason : joinStopBlocks(blockReason, (await turnJudgment) ?? null),
+    ),
+  );
   return 0;
 }
 

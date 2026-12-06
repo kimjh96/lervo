@@ -1,0 +1,185 @@
+// `lervo knowledge rules violations [--agent <agent-id>] [--since <time>]` (ADR-0738, "The audit
+// view"): the turn judgments this host kept, per rule and per confirmed violation. A rule that is
+// never judgeable shows as one that reviews must keep; unchecked turns are counted, never kept.
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import {
+  readTurnJudgments,
+  readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_RETENTION_MS,
+  type TurnJudgmentEntry,
+} from "@lervo/repository-knowledge-runtime";
+
+import { writeCommandError } from "./command-error-output.js";
+import { resolveCommandRoots } from "./terminal-roots.js";
+import type { CliIo } from "./types.js";
+
+const RESULTS = ["kept", "violated", "cleared", "not_judgeable", "unchecked"] as const;
+
+/** An ISO time, or a span back from `now` such as `6h` or `2d`. */
+export function violationsSince(value: string | undefined, now: Date): Date {
+  if (value === undefined) return new Date(now.getTime() - TURN_JUDGMENT_RETENTION_MS);
+  const span = /^(\d+)([hd])$/u.exec(value);
+  if (span !== null)
+    return new Date(now.getTime() - Number(span[1]) * (span[2] === "h" ? 3_600_000 : 86_400_000));
+  const at = Date.parse(value);
+  if (!Number.isFinite(at))
+    throw new Error("--since takes an ISO time or a span such as 6h or 2d.");
+  return new Date(at);
+}
+
+export interface RuleViolationsReport {
+  schemaVersion: 1;
+  since: string;
+  agentId: string | null;
+  turns: Record<TurnJudgmentEntry["status"], number> & { unrecorded: number };
+  rules: Record<string, Record<(typeof RESULTS)[number], number>>;
+  violations: {
+    at: string;
+    agentId: string | null;
+    ruleId: string;
+    kind: "message" | "action";
+    index: number;
+    quote: string;
+    /** `first_stop` for what the first `Stop` judged; `after_hold` for what the turn wrote after. */
+    found: "first_stop" | "after_hold";
+    held: boolean;
+    /** Whether the turn, held for this rule, was judged after and found to keep it. */
+    putRight: boolean | null;
+  }[];
+}
+
+export function ruleViolationsReport(input: {
+  entries: readonly TurnJudgmentEntry[];
+  unrecorded: number;
+  since: Date;
+  agentId: string | null;
+}): RuleViolationsReport {
+  const entries = input.entries.filter(
+    (entry) =>
+      Date.parse(entry.at) >= input.since.getTime() &&
+      (input.agentId === null || entry.agentId === input.agentId),
+  );
+  const turns = { pending: 0, judged: 0, unchecked: 0, unjudged: 0, unrecorded: input.unrecorded };
+  const rules: RuleViolationsReport["rules"] = {};
+  const violations: RuleViolationsReport["violations"] = [];
+  for (const entry of entries) {
+    turns[entry.status] += 1;
+    for (const { ruleId, result } of entry.rules) {
+      rules[ruleId] ??= { kept: 0, violated: 0, cleared: 0, not_judgeable: 0, unchecked: 0 };
+      rules[ruleId][result] += 1;
+    }
+    const afterHold = entry.afterHold;
+    for (const violation of entry.violations)
+      violations.push({
+        at: entry.at,
+        agentId: entry.agentId,
+        ruleId: violation.ruleId,
+        kind: violation.kind,
+        index: violation.index,
+        quote: violation.quote,
+        found: "first_stop",
+        held: entry.held === true,
+        putRight:
+          entry.held !== true || afterHold?.status !== "judged"
+            ? null
+            : !afterHold.violations.some((after) => after.ruleId === violation.ruleId),
+      });
+    for (const violation of afterHold?.violations ?? [])
+      violations.push({
+        at: entry.at,
+        agentId: entry.agentId,
+        ruleId: violation.ruleId,
+        kind: violation.kind,
+        index: violation.index,
+        quote: violation.quote,
+        found: "after_hold",
+        held: false,
+        putRight: null,
+      });
+  }
+  return {
+    schemaVersion: 1,
+    since: input.since.toISOString(),
+    agentId: input.agentId,
+    turns,
+    rules: Object.fromEntries(
+      Object.entries(rules).sort(([left], [right]) => (left < right ? -1 : 1)),
+    ),
+    violations,
+  };
+}
+
+export function formatRuleViolations(report: RuleViolationsReport): string {
+  const { turns } = report;
+  const lines = [
+    `Turn judgments since ${report.since}${report.agentId === null ? "" : ` for ${report.agentId}`}: ${turns.judged} judged, ${turns.unchecked} unchecked, ${turns.unjudged} unjudged, ${turns.pending} pending, ${turns.unrecorded} not recorded.`,
+  ];
+  const rules = Object.entries(report.rules);
+  if (rules.length > 0) {
+    lines.push("Per rule (kept · violated · cleared · not judgeable · unchecked):");
+    for (const [ruleId, counts] of rules)
+      lines.push(`  ${ruleId}  ${RESULTS.map((result) => counts[result]).join(" · ")}`);
+  }
+  if (report.violations.length === 0) lines.push("No confirmed violations.");
+  else {
+    lines.push("Confirmed violations:");
+    for (const item of report.violations) {
+      const what =
+        item.kind === "message" ? `message ${item.index + 1}` : `action ${item.index + 1}`;
+      const outcome =
+        item.found === "after_hold"
+          ? "after the turn was held"
+          : item.held
+            ? item.putRight === true
+              ? "held, put right"
+              : item.putRight === false
+                ? "held, not put right"
+                : "held"
+            : "not held";
+      lines.push(
+        `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome})`,
+      );
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** `lervo knowledge rules violations [--agent <agent-id>] [--since <time>] [--root <path>] [--json]`. */
+export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Promise<number> {
+  const json = args.includes("--json");
+  try {
+    const { values } = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: false,
+      options: {
+        agent: { type: "string" },
+        since: { type: "string" },
+        root: { type: "string" },
+        json: { type: "boolean" },
+      },
+    });
+    const now = new Date();
+    const since = violationsSince(values.since, now);
+    // The record is the host's: a linked worktree reads the registered checkout's.
+    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    const [entries, unrecorded] = await Promise.all([
+      readTurnJudgments(roots.evidenceRoot, now),
+      readUnrecordedTurnJudgments(roots.evidenceRoot, now, now.getTime() - since.getTime()),
+    ]);
+    const agentId = values.agent ?? null;
+    const report = ruleViolationsReport({
+      entries,
+      unrecorded: unrecorded.filter((note) => agentId === null || note.agentId === agentId).length,
+      since,
+      agentId,
+    });
+    io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
+    return 0;
+  } catch (error) {
+    writeCommandError(io, error, { json });
+    return 1;
+  }
+}

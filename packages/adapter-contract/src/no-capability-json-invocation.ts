@@ -97,6 +97,11 @@ export interface NoCapabilityJsonInvocationStrategy {
   readonly disabledCapabilities: readonly string[];
   /** Names how `parseRun` reads native token counters, for resource accounting descriptors. */
   readonly usageSemanticsId: string;
+  /**
+   * The model of the provider's fast tier (ADR-0647), for calls that must answer within a hook's
+   * time, such as a turn's judgment (ADR-0738). Absent when the provider runs its own default.
+   */
+  readonly fastModel?: string;
   readonly admission: NoCapabilityAdmission;
   instructedRun(request: NoCapabilityInstructedJsonRunRequest): NoCapabilityJsonInvocation;
   documentNormalizationRun(

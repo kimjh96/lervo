@@ -1,0 +1,49 @@
+// ADR-0738, "A violation is sent back in the same turn": the reason the first `Stop` gives when
+// it keeps a turn open for confirmed violations. It names each broken rule by ID, gives its full
+// text as delivered, and quotes what broke it.
+import type { TurnJudgmentViolation } from "@lervo/repository-knowledge-runtime";
+
+/** One turn's confirmed violations, with the full text of each rule they break. */
+export interface HeldTurnViolations {
+  /** Null for the turn this `Stop` ends; the time an earlier turn of the session ended otherwise. */
+  earlierTurnEndedAt: string | null;
+  violations: readonly TurnJudgmentViolation[];
+  ruleText: ReadonlyMap<string, { readonly text: string }>;
+}
+
+function where(violation: TurnJudgmentViolation, earlier: string | null): string {
+  const item =
+    violation.kind === "message"
+      ? `your message ${violation.index + 1}`
+      : `your action ${violation.index + 1}`;
+  return earlier === null
+    ? `${item} of this turn`
+    : `${item} of an earlier turn that ended at ${earlier}`;
+}
+
+export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): string | null {
+  const parts: string[] = [];
+  for (const turn of turns) {
+    const byRule = new Map<string, TurnJudgmentViolation[]>();
+    for (const violation of turn.violations)
+      byRule.set(violation.ruleId, [...(byRule.get(violation.ruleId) ?? []), violation]);
+    for (const [ruleId, violations] of byRule) {
+      const quotes = violations.map(
+        (violation) => `- In ${where(violation, turn.earlierTurnEndedAt)}: "${violation.quote}"`,
+      );
+      parts.push(
+        [
+          turn.ruleText.get(ruleId)?.text ?? `Owner rule ${ruleId}`,
+          "What broke it:",
+          ...quotes,
+        ].join("\n"),
+      );
+    }
+  }
+  if (parts.length === 0) return null;
+  return [
+    "Lervo kept this turn open once: an independent check confirmed that it broke owner rules it was given.",
+    ...parts,
+    "Put it right before you end, for example by writing the message again as the rule asks, such as in the conversation's language, or by acting on the open work it left. Then end the turn; the next Stop lets it end.",
+  ].join("\n\n");
+}

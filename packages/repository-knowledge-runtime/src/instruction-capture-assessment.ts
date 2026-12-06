@@ -125,6 +125,11 @@ interface GovernedCallIdentity {
    * the foreground share's spacing; the caller bounds it to two calls per text.
    */
   placement?: boolean;
+  /**
+   * A call admitted only while no foreground turn runs (ADR-0738): it never takes the share and
+   * yields while a turn runs.
+   */
+  idleOnly?: boolean;
 }
 
 /**
@@ -177,7 +182,11 @@ export async function runGovernedCaptureCall(input: {
     admission = await acquireKnowledgeProviderAdmission({
       repositoryRoot: context.storage.paths.repositoryRoot,
       provider: context.provider,
-      ...(placement ? { purpose: "owner_rule_placement" as const } : {}),
+      ...(placement
+        ? { purpose: "owner_rule_placement" as const }
+        : input.call.idleOnly === true
+          ? { purpose: "idle_only" as const }
+          : {}),
       liveWorkPending: () => context.liveWorkPending(),
       ...(context.admissionDirectory === undefined
         ? {}
