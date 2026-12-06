@@ -46,6 +46,8 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
  * The ledger each open store last folded, with the sequence of its last ledger event. A store
  * folds again only once a later ledger event exists, so a tool hook's delivery replays the ledger
  * once however many of its reads ask (pli_2936fbd1). A closed store drops its entry with itself.
+ * It holds only because no read follows an append in the same transaction: a fold taken then and
+ * rolled back would keep a sequence the next write reuses.
  */
 const folded = new WeakMap<KnowledgeStoreStorage, { ledger: KnowledgeStoreLedger; seq: number }>();
 
