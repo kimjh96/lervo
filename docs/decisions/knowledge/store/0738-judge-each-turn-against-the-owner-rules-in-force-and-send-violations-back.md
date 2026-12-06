@@ -64,7 +64,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
 - **Contracts.** Both response contracts are built with `providerOutputSchema` (ADR-0608).
 - **Who answers.** Both calls run through the host's no-capability provider adapter, the same one scope derivation uses, on the provider's fast tier.
-- **Budget from the time left.** They run as part of the turn, not as background work, so the foreground share of ADR-0675 does not apply. Claude Code ends a `Stop` handler at its 30-second timeout, and on 2026-12-06 Lervo's `Stop` already reached 30.4 seconds once and passed 10 seconds 181 times in 28,848 runs (Orin, review of #1288). The judgment therefore takes the time left: 30 seconds less what the hook has spent and a 3-second margin for its answer. Below 8 seconds it makes no call and records the turn `unchecked` (`budget`). The checks run in parallel within the same deadline.
+- **Budget from the time left.** They run as part of the turn, not as background work, so the foreground share of ADR-0675 does not apply. Claude Code ends a `Stop` handler at its 30-second timeout, and on 2026-12-06 Lervo's `Stop` already reached 30.4 seconds once and passed 10 seconds 181 times in 28,848 runs (Orin, review of #1288). The judgment therefore takes the time left until the handler is ended, less a 3-second margin for its answer; a served `Stop` ends at the context server's 20-second limit (amended 2026-12-06). Below 8 seconds it makes no call and records the turn `unchecked` (`budget`). The checks run in parallel within the same deadline.
 - **Written before it is asked.** Before the first call, the turn's entry is written to the judgment record as `pending`. A judgment that finishes replaces it. A handler that the provider ends at its timeout leaves `pending`, and the next reader counts a `pending` entry older than 60 seconds as `unchecked` (`hook_ended`). A turn is never left with no entry.
 - **One writer at a time.** Every `Stop` of the host writes the same file, about 105 times an hour. Each write holds `withSqliteFileLock` on the file, reads it, merges only its own entries, and writes it back, as the scope attempt record does (#1260). Waiting for the lock counts against the judgment's time left.
 
@@ -107,7 +107,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 ## Consequences
 
 - **Every turn end.**
-  - A clean turn ends about 5 seconds later.
+  - A clean turn ends about 10 seconds later with 23 rules (amended 2026-12-06).
   - A turn with a violation is held once and ends about 10 seconds later.
   - Input per judgment: about 4,500 tokens of fixed instruction and provider overhead, as the trial showed, plus the turn's evidence. On 2026-12-06 that evidence was about 1,000 characters of words, 900 of actions, and 5,500 of rules with no narrower scope at the median, about 8,000 tokens a judgment in all, and about 10,000 at the 90th percentile. At 105 turns an hour that is about 850,000 to 1,000,000 fast-tier input tokens an hour, plus one check per suspected violation. As derivation narrows the unplaced rules, the rules' share falls.
 - **Rules that cannot be judged from a turn.** Eleven of the 23, in the coverage table. They stay with reviews and checks. Their `not_judgeable` answers are counted per rule, so a rule that is never judgeable is visible.
@@ -116,7 +116,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
 ## Verification
 
-- **Replay.** Replay the 2026-12-06 audit's sessions through the judgment and the check. The judgment must name all 38 English messages after 0.88.0 and confirm none of the Korean messages that hold only code, versions, or commands. The result goes in an evidence page with the precision and recall per rule.
+- **Replay.** Replay the 2026-12-06 audit's sessions through the judgment and the check. The judgment must name the 36 of the 38 English messages after 0.88.0 that do not quote English text (amended 2026-12-06), and confirm none of the Korean messages that hold only code, versions, or commands. The result goes in an evidence page with the precision and recall per rule.
 - **Tests.**
   - `apps/cli` turn-end tests: a turn with a confirmed violation is held once with the rule's text and the quote; the second `Stop` ends it; a judgment that times out ends the turn and records `unchecked`; a `Stop` with less than 8 seconds left makes no call and records `unchecked` (`budget`); a handler ended mid-call leaves `pending`, which a reader counts as `unchecked`; eight `Stop` hooks writing `pending` at once leave all eight entries; the next `Stop` of the session judges the oldest `unchecked` turn first.
   - A quote that is not in the message, a rule the judgment was not given, and a check that disagrees each count as no violation.
@@ -124,13 +124,3 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   - The judgment record keeps 7 days and 4,000 entries, an entry `unchecked` for 24 hours becomes `unjudged`, and the attention items appear and clear.
   - No turn judgment writes `knowledge.rule.violation_observed`.
 - **After install.** One hour of transcripts after the release is installed holds no confirmed violation of a rule judged `kept` or `violated`. The scan reports `not_judgeable` and `unchecked` counts beside it. A turn held once and put right counts as a violation that was sent back, and the scan reports it apart.
-
-## Amendment (2026-12-06): what the implementation and its replay showed
-
-The implementation (PR #1299) and the replay recorded in [the replay evidence](../../../evidence/quality/owner-rule-turn-judge-replay.md) changed three statements above.
-
-- **The time left.** A served `Stop` is ended by the context server at its 20-second run limit, before Claude Code's 30-second timeout. The judgment therefore ends 3 seconds before the earlier of the two limits, which for a served hook is 17 seconds after the hook starts. It starts as the `Stop` starts and runs beside the other checks, so the time they spend does not come out of it.
-- **The cost in time.** With the 23 rules of 2026-12-06, a judgment took a median of about 10 seconds and a check about 3, not the trial's 4 to 6 seconds with one rule; the fast model thinks before it answers, and the CLI offers no way to turn that off. A clean turn therefore ends about 10 seconds later. About one turn in nine ran past the time a served `Stop` leaves; it is recorded `unchecked` and judged later, as "A judgment that could not finish" describes.
-- **The replay target.** The judgment named 36 of the audit's 38 English messages, and no other message, in both final runs. The other two quote Yuna's English done-when inside Korean messages. Quoted text is not the agent's own words, as "Two calls" says, so 36 with those two named is the target the replay meets.
-
-The implementation also makes two points explicit. A judgment whose check of some violation did not finish leaves the turn `unchecked` (`check_unfinished`), so it is judged again and counted, never kept. The narrower rules a turn's consequential actions select are judged with the rules its writes selected, since `knowledge.turn.rules_checked` records writes only.
