@@ -36,11 +36,25 @@ export function repositoryRuleSetPath(storeDirectory: string): string {
 
 function ruleOf(value: unknown): RepositoryRuleSetRule | null {
   const rule = value as Record<string, unknown> | null;
-  return typeof rule?.ruleId === "string" &&
-    typeof rule.contentHash === "string" &&
-    typeof rule.block === "string"
-    ? { ruleId: rule.ruleId, contentHash: rule.contentHash, block: rule.block }
-    : null;
+  if (
+    typeof rule?.ruleId !== "string" ||
+    typeof rule.contentHash !== "string" ||
+    typeof rule.block !== "string" ||
+    (rule.everyReply !== undefined && rule.everyReply !== true) ||
+    (rule.fixedLanguage !== undefined &&
+      (rule.everyReply !== true ||
+        typeof rule.fixedLanguage !== "string" ||
+        !/^[a-z]{2,3}$/u.test(rule.fixedLanguage)))
+  )
+    return null;
+  // ADR-0729: which rules are placed in `every_reply`, and the language a placed rule fixes.
+  return {
+    ruleId: rule.ruleId,
+    contentHash: rule.contentHash,
+    block: rule.block,
+    ...(rule.everyReply === true ? { everyReply: true as const } : {}),
+    ...(typeof rule.fixedLanguage === "string" ? { fixedLanguage: rule.fixedLanguage } : {}),
+  };
 }
 
 function setOf(value: unknown): RepositoryRuleSetFile | null {

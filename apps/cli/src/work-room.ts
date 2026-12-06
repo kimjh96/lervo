@@ -22,6 +22,7 @@ import { judgeHeldEndsBehindCalls } from "./work-room-held-calls.js";
 import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
+import { persistWorkWords } from "./work-words-store.js";
 import {
   callOf,
   lastWorked,
@@ -64,7 +65,7 @@ const partyOf = (context: RoomContext): WorkAgent => ({
 export class WorkRoom {
   private readonly turns = new Map<string, Turn>();
   private readonly held = new HeldEnds();
-  private readonly words = new TurnWords();
+  private readonly words = new TurnWords(persistWorkWords());
 
   /** Settles when everything that arrived before is done: what arrives is handled in order. */
   private last: Promise<unknown> = Promise.resolve();

@@ -67,6 +67,7 @@ export function evaluateHostedSessionContract(
       violations.push(`${where}: a new launch without an instruction delivers input`);
   }
   violations.push(...hookViolations(adapter, workingDirectory, sessionId, instruction));
+  violations.push(...systemPromptViolations(adapter, workingDirectory, sessionId, instruction));
   if (adapter.capabilities.nativeConversation !== hasStreamDecoder(adapter))
     violations.push(
       `${adapter.provider}: nativeConversation and a stream decoder must come together`,
@@ -140,6 +141,74 @@ function readAccessViolations(
 }
 
 /**
+ * A launch carries a system prompt file only for an adapter that declares `systemPromptFile`, at
+ * the path Lervo chose with the intent's text, and passes it in every mode, for a new session and
+ * a resume; an undeclared adapter refuses the intent with its code (ADR-0728).
+ */
+function systemPromptViolations(
+  adapter: HostedSessionAdapter,
+  workingDirectory: string,
+  sessionId: string,
+  instruction: string,
+): string[] {
+  const systemPrompt = {
+    text: "Lervo session block\n\nOwner rule rule_example:\nAnswer in the owner's language.",
+    path: `${workingDirectory}/.hosted-system-prompt.md`,
+  };
+  const mode = preferredConversationMode(adapter.capabilities);
+  const plain = adapter.prepareLaunch({
+    sessionId,
+    mode,
+    workingDirectory,
+    start: { kind: "new", instruction },
+  });
+  if (plain.systemPromptFile !== null)
+    return [`${adapter.provider}: a launch without a system prompt carries a system prompt file`];
+  if (!adapter.capabilities.systemPromptFile) {
+    try {
+      adapter.prepareLaunch({
+        sessionId,
+        mode,
+        workingDirectory,
+        start: { kind: "new", instruction },
+        systemPrompt,
+      });
+      return [`${adapter.provider}: an undeclared system prompt file did not fail`];
+    } catch (error) {
+      return error instanceof HostedLaunchError && error.code === "launch_intent_invalid"
+        ? []
+        : [`${adapter.provider}: an undeclared system prompt file failed without its code`];
+    }
+  }
+  const violations: string[] = [];
+  const starts = [
+    { kind: "new", instruction },
+    ...(adapter.capabilities.resume ? [{ kind: "resume" } as const] : []),
+  ] as const;
+  for (const each of hostedConversationModes(adapter.capabilities))
+    for (const start of starts) {
+      const launch = adapter.prepareLaunch({
+        sessionId,
+        mode: each,
+        workingDirectory,
+        start,
+        systemPrompt,
+      });
+      const where = `${adapter.provider} ${each} ${start.kind}`;
+      if (
+        launch.systemPromptFile?.path !== systemPrompt.path ||
+        launch.systemPromptFile.content !== systemPrompt.text
+      )
+        violations.push(`${where}: the launch does not write the system prompt file as given`);
+      if (!launch.arguments.includes(systemPrompt.path))
+        violations.push(`${where}: the launch does not pass the system prompt file`);
+      if (launch.arguments.includes(systemPrompt.text))
+        violations.push(`${where}: the launch passes the system prompt text as an argument`);
+    }
+  return violations;
+}
+
+/**
  * A launch carries a settings file only for an adapter that declares `hooks`, at the path Lervo
  * chose, with the hook command in it; an undeclared adapter refuses hooks with a code.
  */
@@ -188,25 +257,29 @@ function hookViolations(
       violations.push(`${where}: the settings file does not run the hook command`);
     if (!launch.arguments.includes(hooks.settingsPath))
       violations.push(`${where}: the launch does not pass the settings file`);
-    // Terminal hooks: a handler for every listed event, with its matcher, or none at all.
+    // Terminal hooks: a handler for every listed event, with its matcher, and the every-reply
+    // group, or none at all.
     const terminal = {
       command: "lervo terminal",
       events: [
         { name: "SessionStart" as const, matcher: "resume|compact" },
         { name: "Stop" as const },
       ],
+      everyReply: { command: "lervo terminal --every-reply", matcher: "Agent|WebFetch" },
     };
     const content =
       adapter.prepareLaunch({ ...intent, mode, hooks: { ...hooks, terminal } }).settingsFile
         ?.content ?? "";
-    if (
-      content.includes(JSON.stringify(terminal.command)) &&
-      !terminal.events.every(
+    const answered = [
+      ...terminal.events.map(
         (event) =>
           content.includes(JSON.stringify(event.name)) &&
           ("matcher" in event ? content.includes(JSON.stringify(event.matcher)) : true),
-      )
-    )
+      ),
+      content.includes(JSON.stringify(terminal.everyReply.command)) &&
+        content.includes(JSON.stringify(terminal.everyReply.matcher)),
+    ];
+    if (content.includes(JSON.stringify(terminal.command)) && answered.includes(false))
       violations.push(`${where}: the settings file answers only some terminal hook events`);
   }
   return violations;

@@ -35,6 +35,18 @@ export interface HostedTerminalHooks {
    * as the claim handler, so a launcher that no server answers can defer it without reading it.
    */
   readonly claimCommand?: string;
+  /**
+   * ADR-0728: the second Lervo `PreToolUse` group, for the tools the knowledge handler does not
+   * answer, whose command prints only the rules for every reply. Present only when no settings
+   * file the session merges runs it; an adapter that writes terminal hooks writes it too.
+   */
+  readonly everyReply?: HostedEveryReplyHook;
+}
+
+/** The every-reply handler's command and the tools it answers, such as `Agent|WebFetch`. */
+export interface HostedEveryReplyHook {
+  readonly command: string;
+  readonly matcher: string;
 }
 
 /**
@@ -63,13 +75,20 @@ export function hostedSessionHooksProblem(hooks: HostedSessionHooks): string | n
   if (terminal === undefined) return null;
   if (!validCommand(terminal.command))
     return "The terminal hook command must be one line of 1 to 1,024 characters.";
+  const everyReply = terminal.everyReply;
+  if (everyReply !== undefined) {
+    if (!validCommand(everyReply.command))
+      return "The every-reply hook command must be one line of 1 to 1,024 characters.";
+    if (!toolMatcher(everyReply.matcher))
+      return "The every-reply hook takes a matcher of one to eight tool names.";
+  }
   const names = terminal.events.map((event) => event.name);
   if (
-    names.length === 0 ||
+    (names.length === 0 && everyReply === undefined) ||
     new Set(names).size !== names.length ||
     !names.every((name) => (HOSTED_TERMINAL_HOOK_EVENTS as readonly string[]).includes(name))
   )
-    return "The terminal hook events must be known, unique, and at least one.";
+    return "Terminal hooks need an event or an every-reply hook, and known, unique events.";
   if (
     names.includes("PreToolUse") &&
     (terminal.claimCommand === undefined || !validCommand(terminal.claimCommand))
@@ -77,11 +96,7 @@ export function hostedSessionHooksProblem(hooks: HostedSessionHooks): string | n
     return "A PreToolUse terminal hook needs a claim command of 1 to 1,024 characters.";
   for (const event of terminal.events) {
     if (event.name === "PreToolUse") {
-      // A tool name, or a pattern over tool names such as `.*[Gg]it[Hh]ub.*`.
-      if (
-        event.matcher === undefined ||
-        !/^[A-Za-z.*[\]][\w.*[\]-]*(?:\|[A-Za-z.*[\]][\w.*[\]-]*){0,7}$/u.test(event.matcher)
-      )
+      if (event.matcher === undefined || !toolMatcher(event.matcher))
         return "A PreToolUse terminal hook takes a matcher of one to eight tool names.";
     } else if (
       event.matcher !== undefined &&
@@ -90,6 +105,11 @@ export function hostedSessionHooksProblem(hooks: HostedSessionHooks): string | n
       return "Only a SessionStart terminal hook takes a matcher of session sources.";
   }
   return null;
+}
+
+/** A tool name, or a pattern over tool names such as `.*[Gg]it[Hh]ub.*`: one to eight of them. */
+function toolMatcher(matcher: string): boolean {
+  return /^[A-Za-z.*[\]][\w.*[\]-]*(?:\|[A-Za-z.*[\]][\w.*[\]-]*){0,7}$/u.test(matcher);
 }
 
 function validCommand(command: string): boolean {

@@ -14,7 +14,7 @@ import {
   recordKnowledgeDeliveryObservation,
 } from "@lervo/repository-knowledge-runtime";
 
-import { knowledgeReading } from "./terminal-knowledge-hooks.js";
+import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   acquireKnowledgeObserver,
   listPendingKnowledgeObservations,

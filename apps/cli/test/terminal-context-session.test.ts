@@ -60,3 +60,23 @@ it("changes nothing for a client that sent no session", () => {
   applyTerminalContextSessionEnvironment(undefined, environment)();
   expect(environment).toEqual({ PATH: "/service/bin", GIT_DIR: "/g" });
 });
+
+it("carries the hosted launch ID only when set, and removes the server's own for another session", () => {
+  expect(
+    terminalContextSessionEnvironment({
+      PATH: "/usr/bin",
+      LERVO_LAUNCH_ID: "lch_" + "a".repeat(24),
+    }),
+  ).toMatchObject({ LERVO_LAUNCH_ID: "lch_" + "a".repeat(24) });
+  expect(terminalContextSessionEnvironment({ PATH: "/usr/bin" })).not.toHaveProperty(
+    "LERVO_LAUNCH_ID",
+  );
+  const base = { PATH: "/usr/bin", XDG_RUNTIME_DIR: null, DBUS_SESSION_BUS_ADDRESS: null };
+  expect(validTerminalContextSessionEnvironment({ ...base, LERVO_LAUNCH_ID: "lch_1" })).toBe(true);
+  // A server started from a hosted session must not lend its launch to another session's hook.
+  const environment: NodeJS.ProcessEnv = { PATH: "/service/bin", LERVO_LAUNCH_ID: "lch_server" };
+  const restore = applyTerminalContextSessionEnvironment(base, environment);
+  expect(environment).toEqual({ PATH: "/usr/bin" });
+  restore();
+  expect(environment).toEqual({ PATH: "/service/bin", LERVO_LAUNCH_ID: "lch_server" });
+});

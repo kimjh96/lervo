@@ -7,6 +7,8 @@ import {
   initialKnowledgeRuleProfile,
   KNOWLEDGE_ACTION_CHARACTERS,
   knowledgeRuleBlock,
+  knowledgeRuleDeliveredText,
+  knowledgeRuleEveryReply,
   knowledgeRuleProfile,
   knowledgeRuleScopeDue,
   knowledgeRuleScopeInputsDigest,
@@ -53,6 +55,7 @@ const narrower: KnowledgeRuleScopeProposal = {
       quote: "the ADE design system",
     },
   ],
+  language: null,
   confidence: "high",
 };
 const agree = { verdict: "agree" as const, reasonIds: [] };
@@ -73,6 +76,8 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
   it("accepts a grounded proposal the check agrees with", () => {
     expect(decide(narrower)).toEqual({
       outcome: "derived",
+      reach: "narrower",
+      language: null,
       scope: { paths: ["apps/ade/**"], roles: [], phases: [], actions: [] },
       documents: ["docs/specifications/execution/product-surfaces/ade-design-system.md"],
       grounds: [
@@ -111,7 +116,12 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     expect(
       unsure({ documents: [{ path: "apps/cli/src/bin.ts", quote: "the ADE design system" }] }),
     ).toMatchObject({ reasonIds: ["document_missing"] });
-    expect(unsure({ reach: "repository" })).toMatchObject({ reasonIds: ["response_inconsistent"] });
+    expect(unsure({ reach: "every_reply" })).toMatchObject({
+      reasonIds: ["response_inconsistent"],
+    });
+    expect(unsure({ language: { tag: "ko", quote: "every Lervo ADE surface" } })).toMatchObject({
+      reasonIds: ["response_inconsistent"],
+    });
     expect(
       unsure({ actions: [{ action: "commit", quote: "every Lervo ADE surface" }] }),
     ).toMatchObject({ reasonIds: ["response_inconsistent"] });
@@ -127,18 +137,89 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
   it("keeps the scope without the documents when the check disputes only the documents", () => {
     expect(decide(narrower, { verdict: "disagree", reasonIds: ["document_not_named"] })).toEqual({
       outcome: "derived",
+      reach: "narrower",
+      language: null,
       scope: { paths: ["apps/ade/**"], roles: [], phases: [], actions: [] },
       documents: [],
       grounds: [{ target: "apps/ade/**", quote: "every Lervo ADE surface" }],
     });
   });
 
-  it("keeps a repository-wide rule without a check when it names no documents", () => {
-    const repository = { ...narrower, reach: "repository" as const, paths: [], documents: [] };
-    expect(decide(repository, null)).toMatchObject({
-      outcome: "derived",
-      scope: { paths: [], actions: [] },
+  it("places a rule in every_reply, and the language it fixes, only with an agreeing check (ADR-0729)", () => {
+    const language = rule(
+      "language",
+      "All language in the conversation is Korean, without exception.",
+      "Conversation language is Korean",
+    );
+    const everyReply: KnowledgeRuleScopeProposal = {
+      reach: "every_reply",
+      paths: [],
+      actions: [],
       documents: [],
+      language: { tag: "ko", quote: "All language in the conversation is Korean" },
+      confidence: "high",
+    };
+    const judge = (
+      check: Parameters<typeof decideKnowledgeRuleScope>[0]["check"],
+      proposal = everyReply,
+    ) =>
+      decideKnowledgeRuleScope({
+        ruleText: knowledgeRuleDeliveredText(language.text),
+        proposal,
+        check,
+        trackedPaths: tracked,
+        documentPaths: [],
+      });
+    expect(judge(agree)).toEqual({
+      outcome: "derived",
+      reach: "every_reply",
+      language: { tag: "ko", quote: "All language in the conversation is Korean" },
+      scope: { paths: [], roles: [], phases: [], actions: [] },
+      documents: [],
+      grounds: [{ target: "language:ko", quote: "All language in the conversation is Korean" }],
+    });
+    // Neither the reach nor the language holds without the check.
+    expect(judge(null)).toEqual({ outcome: "unsure", reasonIds: ["check_unavailable"] });
+    expect(judge({ verdict: "disagree", reasonIds: ["should_be_narrower"] })).toEqual({
+      outcome: "unsure",
+      reasonIds: ["check_disagreed", "check_should_be_narrower"],
+    });
+    // A disputed language leaves the reach and leaves the language unjudged.
+    expect(judge({ verdict: "disagree", reasonIds: ["language_wrong"] })).toMatchObject({
+      outcome: "derived",
+      reach: "every_reply",
+      language: null,
+      grounds: [],
+    });
+    expect(
+      judge(agree, { ...everyReply, language: { tag: "ko", quote: "Korean, always" } }),
+    ).toMatchObject({ reasonIds: ["quote_not_in_rule"] });
+  });
+
+  it("names the actions of conversation work in a narrower scope (ADR-0729)", () => {
+    const review = rule("review", "Record reviews only in Lervo work records.", "Reviews");
+    expect(
+      decideKnowledgeRuleScope({
+        ruleText: knowledgeRuleDeliveredText(review.text),
+        proposal: {
+          reach: "narrower",
+          paths: [],
+          actions: [
+            { action: "review", quote: "Record reviews" },
+            { action: "pull_request", quote: "Record reviews" },
+          ],
+          documents: [],
+          language: null,
+          confidence: "high",
+        },
+        check: agree,
+        trackedPaths: tracked,
+        documentPaths: [],
+      }),
+    ).toMatchObject({
+      outcome: "derived",
+      reach: "narrower",
+      scope: { paths: [], actions: ["pull_request", "review"] },
     });
   });
 
@@ -153,15 +234,29 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
       parseKnowledgeRuleScopeResponse({
         ...narrower,
         schemaVersion: 1,
-        actions: [{ action: "edit", quote: "x" }],
+        actions: [{ action: "deploy", quote: "x" }],
       }),
     ).toThrow(TypeError);
+    expect(() =>
+      parseKnowledgeRuleScopeResponse({ ...narrower, schemaVersion: 1, reach: "repository" }),
+    ).toThrow(TypeError);
+    expect(() =>
+      parseKnowledgeRuleScopeResponse({
+        ...narrower,
+        schemaVersion: 1,
+        language: { tag: "Korean", quote: "x" },
+      }),
+    ).toThrow(TypeError);
+    expect(() => {
+      const { language: _language, ...withoutLanguage } = narrower;
+      return parseKnowledgeRuleScopeResponse({ ...withoutLanguage, schemaVersion: 1 });
+    }).toThrow(TypeError);
     expect(parseKnowledgeRuleScopeCheckResponse({ schemaVersion: 1, ...agree })).toEqual(agree);
     expect(() =>
       parseKnowledgeRuleScopeCheckResponse({
         schemaVersion: 1,
         verdict: "agree",
-        reasonIds: ["should_be_repository"],
+        reasonIds: ["should_be_every_reply"],
       }),
     ).toThrow(TypeError);
     expect(() =>
@@ -212,6 +307,39 @@ describe("when a rule's scope is derived, and what it keeps", () => {
       "sha256:stated",
     )!;
     expect(knowledgeRuleScopeDue(stated, initialKnowledgeRuleProfile(stated), tracked)).toBeNull();
+  });
+
+  it("derives a decision made under the old reach at once, unless it left a narrower scope (ADR-0729)", () => {
+    const due = (profile: StoredKnowledgeRuleProfile) =>
+      knowledgeRuleScopeDue(ade, profile, tracked);
+    const unscoped = (derivation: Partial<StoredKnowledgeRuleProfile["scopeDerivation"]>) =>
+      ({
+        ...derived("derived"),
+        scope: { paths: [], roles: [], phases: [], actions: [] },
+        documents: [],
+        scopeDerivation: { ...derived("derived").scopeDerivation, ...derivation },
+      }) as StoredKnowledgeRuleProfile;
+    // Scheme 1: the old `repository` reach, derived or unsure, is a new judgment now.
+    expect(due(unscoped({}))).toBe("reach_scheme");
+    expect(due(unscoped({ outcome: "unsure", reasonIds: ["check_disagreed"] }))).toBe(
+      "reach_scheme",
+    );
+    // The 7-day wait of a judgment does not apply: the due reason is not a retry.
+    expect(due(unscoped({ outcome: "unsure", reasonIds: ["low_confidence"] }))).toBe(
+      "reach_scheme",
+    );
+    // A narrower decision made earlier stays, and so does a taken-back one.
+    expect(due(derived("derived"))).toBeNull();
+    expect(due(unscoped({ outcome: "withdrawn", reasonIds: ["restored"] }))).toBeNull();
+    // Scheme 2 is not derived again on that account.
+    const placed = unscoped({ reachScheme: 2, reach: "every_reply" });
+    expect(due(placed)).toBeNull();
+    expect(knowledgeRuleEveryReply(placed)).toBe(true);
+    expect(knowledgeRuleEveryReply(unscoped({}))).toBe(false);
+    expect(
+      due(unscoped({ reachScheme: 2, outcome: "unsure", reasonIds: ["low_confidence"] })),
+    ).toBe("retry_on_inputs");
+    expect(withStoredKnowledgeRuleProfile(ade, placed).everyReply).toBe(true);
   });
 
   it("finds a derived scope whose files are gone (Bora's review of #1060, B1)", () => {

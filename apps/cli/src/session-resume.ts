@@ -14,13 +14,18 @@ import {
   type ResumeLanguage,
   type ResumeSource,
   type ResumeWords,
+  type ExchangeCause,
 } from "./session-resume-words.js";
 
 const run = promisify(execFile);
 
 /** The restored state's own share of the start context, apart from the base and the room block. */
 export const RESUME_CHARACTERS = 3_000;
-const SECTION_CHARACTERS = { leftOff: 1_000, workstream: 950, work: 600, others: 300 } as const;
+const SECTION_CHARACTERS = { leftOff: 800, workstream: 700, work: 900, others: 300 } as const;
+/** The most of the words of one exchange shown under its work. */
+const EXCHANGE_SHOWN_CHARACTERS = 300;
+/** The newest exchanges shown under each piece of work. */
+const EXCHANGES_SHOWN = 2;
 const ITEM_CHARACTERS = 240;
 function cut(text: string, characters: number): string {
   const chars = [...text.replace(/\s+/gu, " ").trim()];
@@ -190,6 +195,51 @@ function otherSessionLines(
   );
 }
 
+export interface ShownExchange {
+  readonly from: string;
+  readonly cause: string | null;
+  readonly at: string;
+  readonly text: string;
+}
+
+const KNOWN_CAUSES = new Set<string>([
+  "assigned",
+  "asked",
+  "answered",
+  "returned",
+  "problem",
+  "done",
+  "handed",
+  "again",
+]);
+
+/** The open work lines, each followed by what was last said on it and by whom. */
+function workLines(
+  work: readonly string[],
+  exchanges: ReadonlyMap<string, readonly ShownExchange[]>,
+  words: ResumeWords,
+): string[] {
+  return work.flatMap((line) => {
+    const itemId = /^- (pli_[0-9a-f]{24})\b/u.exec(line)?.[1];
+    const said = itemId === undefined ? [] : (exchanges.get(itemId) ?? []).slice(-EXCHANGES_SHOWN);
+    return [
+      line,
+      ...said.map((exchange) =>
+        words.exchange(
+          exchange.from,
+          words.causes[
+            (exchange.cause !== null && KNOWN_CAUSES.has(exchange.cause)
+              ? exchange.cause
+              : "other") as ExchangeCause
+          ],
+          exchange.at,
+          cut(exchange.text, EXCHANGE_SHOWN_CHARACTERS),
+        ),
+      ),
+    ];
+  });
+}
+
 export interface ResumeInput {
   readonly sessionId: string;
   /** Why the session starts: after compaction, on resume, or as a new or cleared session. */
@@ -202,6 +252,8 @@ export interface ResumeInput {
   readonly workstream: { snapshot: WorkstreamSnapshot; freshness: WorkstreamFreshness } | null;
   /** The open work lines the prompt hook shows, headline first. */
   readonly work: readonly string[];
+  /** The words exchanged on each open piece of work, oldest first (ADR-0726 decision 1). */
+  readonly exchanges?: ReadonlyMap<string, readonly ShownExchange[]>;
   readonly now?: number;
 }
 
@@ -215,7 +267,15 @@ export function resumeBlock(input: ResumeInput): string | null {
     ...(input.workstream === null
       ? []
       : [workstreamLines(input.workstream.snapshot, input.workstream.freshness, words)]),
-    ...(input.work.length === 0 ? [] : [fitted(input.work, SECTION_CHARACTERS.work, words)]),
+    ...(input.work.length === 0
+      ? []
+      : [
+          fitted(
+            workLines(input.work, input.exchanges ?? new Map(), words),
+            SECTION_CHARACTERS.work,
+            words,
+          ),
+        ]),
     otherSessionLines(
       input.checkpoints,
       { sessionId: input.sessionId, agentId: input.agentId, now },

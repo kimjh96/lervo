@@ -20,7 +20,7 @@ import {
 } from "../src/knowledge-freshness-gate.js";
 import { runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
-import { knowledgeReading } from "../src/terminal-knowledge-hooks.js";
+import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 
 const roots: string[] = [];
 afterEach(async () => {

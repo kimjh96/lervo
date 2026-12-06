@@ -7,6 +7,16 @@ import type { ConversationLanguage } from "@lervo/repository-knowledge";
 
 export type ResumeLanguage = ConversationLanguage;
 export type ResumeSource = "startup" | "resume" | "clear" | "compact";
+export type ExchangeCause =
+  | "assigned"
+  | "asked"
+  | "answered"
+  | "returned"
+  | "problem"
+  | "done"
+  | "handed"
+  | "again"
+  | "other";
 
 export interface ResumeWords {
   readonly heading: Record<ResumeSource, string>;
@@ -35,6 +45,9 @@ export interface ResumeWords {
   readonly other: (session: string, at: string, said: string, records: string) => string;
   readonly nothingYet: string;
   readonly more: (count: number) => string;
+  /** What a change on the agent's work was, by its cause; `other` for any other cause. */
+  readonly causes: Record<ExchangeCause, string>;
+  readonly exchange: (from: string, cause: string, at: string, text: string) => string;
   readonly closing: string;
 }
 
@@ -73,6 +86,18 @@ const EN: ResumeWords = {
     `- Session ${session} (${at}): you last said ${said}${records === "" ? "" : `; on ${records}`}`,
   nothingYet: "nothing yet",
   more: (count) => `(${count} more not shown)`,
+  causes: {
+    assigned: "gave this work",
+    asked: "asked",
+    answered: "answered",
+    returned: "sent it back",
+    problem: "found a problem",
+    done: "gave the result",
+    handed: "handed it over",
+    again: "asked again",
+    other: "changed it",
+  },
+  exchange: (from, cause, at, text) => `  - ${from} ${cause} (${at}): ${text}`,
   closing:
     "This is your own work. Continue from here without waiting to be told, unless a newer message says otherwise.",
 };
@@ -111,6 +136,18 @@ const KO: ResumeWords = {
     `- 세션 ${session} (${at}): 마지막으로 한 말 ${said}${records === "" ? "" : `; 다루는 일 ${records}`}`,
   nothingYet: "아직 없음",
   more: (count) => `(나머지 ${count}줄은 생략)`,
+  causes: {
+    assigned: "일을 맡김",
+    asked: "물음",
+    answered: "답함",
+    returned: "돌려보냄",
+    problem: "문제를 찾음",
+    done: "결과를 줌",
+    handed: "넘김",
+    again: "다시 요청함",
+    other: "바꿈",
+  },
+  exchange: (from, cause, at, text) => `  - ${from}: ${cause} (${at}): ${text}`,
   closing:
     "직접 하던 일입니다. 시키지 않아도 여기서 이어 가십시오. 더 새 메시지가 다르게 말하면 그 말을 따르십시오.",
 };
