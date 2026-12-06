@@ -13,6 +13,7 @@ import {
   persistWorkWords,
   readWorkWords,
   WORDS_FILE_BYTES,
+  wordsFile,
 } from "../src/work-words-store.js";
 
 const roots: string[] = [];
@@ -114,5 +115,36 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
       Array.from({ length: kept.length }, (_, index) => KEPT_EXCHANGES + 2 - kept.length + index),
     );
     expect((await stat(join(at, `${item}.json`))).size).toBeLessThanOrEqual(WORDS_FILE_BYTES);
+  });
+
+  it("measures the bytes it writes: a file whose compact form fits but written form does not is trimmed", async () => {
+    const at = await directory();
+    // Four-byte characters, five exchanges: find a length whose compact JSON is just under the
+    // bound while the written, indented JSON is over it.
+    const exchangesOf = (length: number) =>
+      Array.from({ length: 5 }, (_, index) => exchange(index + 1, "😀".repeat(length)));
+    let length = 1;
+    while (
+      Buffer.byteLength(
+        JSON.stringify({ schemaVersion: 1, itemId: item, exchanges: exchangesOf(length + 1) }),
+      ) <=
+      WORDS_FILE_BYTES - 100
+    )
+      length += 1;
+    const compact = JSON.stringify({
+      schemaVersion: 1,
+      itemId: item,
+      exchanges: exchangesOf(length),
+    });
+    expect(Buffer.byteLength(compact)).toBeLessThanOrEqual(WORDS_FILE_BYTES - 100);
+    expect(Buffer.byteLength(wordsFile(item, exchangesOf(length)))).toBeGreaterThan(
+      WORDS_FILE_BYTES,
+    );
+    for (let revision = 1; revision <= 5; revision += 1)
+      await keepWorkWords([item], () => exchange(revision, "😀".repeat(length)), at);
+    expect((await stat(join(at, `${item}.json`))).size).toBeLessThanOrEqual(WORDS_FILE_BYTES);
+    const kept = await readWorkWords(item, at);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.at(-1)!.revision).toBe(5);
   });
 });

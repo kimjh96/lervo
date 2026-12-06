@@ -8,7 +8,7 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type { WorkCause } from "@lervo/repository-knowledge";
-import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
+import { readPrivateJsonFile, writePrivateTextFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import type { PersistWords } from "./work-room-words.js";
@@ -53,6 +53,11 @@ function exchangesOf(value: unknown): WorkExchange[] {
   );
 }
 
+/** A record's file as it is written, the one form whose size a write measures. */
+export function wordsFile(itemId: string, exchanges: readonly WorkExchange[]): string {
+  return `${JSON.stringify({ schemaVersion: 1, itemId, exchanges }, null, 2)}\n`;
+}
+
 /** The record's kept exchanges, oldest first; none when it has none or they cannot be read. */
 export async function readWorkWords(
   itemId: string,
@@ -85,10 +90,13 @@ export async function keepWorkWords(
     const exchanges = [...kept, { ...next, text }].slice(-KEPT_EXCHANGES);
     // Long Korean words take three bytes a character: the oldest leave until the file fits what a
     // read accepts, so a full file never reads as empty and loses every exchange (Bora, #1237).
-    const file = () => ({ schemaVersion: 1, itemId, exchanges });
-    while (exchanges.length > 1 && Buffer.byteLength(JSON.stringify(file())) > WORDS_FILE_BYTES)
+    // The bytes measured are the bytes written.
+    let content = wordsFile(itemId, exchanges);
+    while (exchanges.length > 1 && Buffer.byteLength(content) > WORDS_FILE_BYTES) {
       exchanges.shift();
-    await writePrivateJsonFile(path, file());
+      content = wordsFile(itemId, exchanges);
+    }
+    await writePrivateTextFile(path, content);
   }
   const now = Date.now();
   for (const name of await readdir(directory).catch(() => [] as string[])) {
