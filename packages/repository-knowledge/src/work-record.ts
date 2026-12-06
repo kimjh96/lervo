@@ -92,7 +92,11 @@ export type WorkCause =
   | "dropped"
   | "handed"
   | "gone"
-  | "closed";
+  | "closed"
+  /** ADR-0737: the worker made its record wait for another record. */
+  | "waits_for"
+  /** ADR-0737: an owner-held result closed because its approved commit is on the default branch. */
+  | "landed";
 
 export interface WorkChange {
   readonly record: WorkRecord;

@@ -147,6 +147,8 @@ export const planWorkChangedEventPayloadSchema = {
         "handed",
         "gone",
         "closed",
+        "waits_for",
+        "landed",
       ],
     },
     by: party,

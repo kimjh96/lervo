@@ -9,6 +9,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   handWait,
   MAXIMUM_HANDED_WAIT_HOURS,
+  waitForRecord,
   type HandedWaitKind,
   type WorkAgent,
   type WorkMove,
@@ -17,7 +18,7 @@ import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { BACKGROUND_MARK } from "./background-mark.js";
 import { CommandFailure } from "./command-error-output.js";
-import { WorkUsageError, type WorkValues } from "./work-command-arguments.js";
+import { ITEM_ID, WorkUsageError, type WorkValues } from "./work-command-arguments.js";
 import {
   handedWaitDirectory,
   outputPath,
@@ -172,6 +173,38 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
     throw new WaitRefused(move);
   }
   return { move, itemId, on, since, until, output: outputPath(directory) };
+}
+
+/** A record wait: the caller's record now waits for `forItemId` (ADR-0737). */
+export interface RecordWaitHanded {
+  readonly move: WorkMove & { readonly ok: true };
+  readonly itemId: string;
+  readonly forItemId: string;
+}
+
+/**
+ * Makes the caller's record wait for another record it is not linked to. Nothing runs and no time
+ * is set: the record has the `record` wait until that record ends.
+ */
+export function handRecordWait(
+  input: Pick<
+    WaitInput,
+    "storage" | "agent" | "itemId" | "values" | "program" | "now" | "executedBy"
+  >,
+): RecordWaitHanded {
+  const { values, program } = input;
+  const forItemId = values.for!;
+  if (values.run === true || values.until !== undefined || values.within !== undefined)
+    throw new WorkUsageError("--for goes alone, without --run, --within, or --until.");
+  if (program.length > 0) throw new WorkUsageError("--for takes no program after --.");
+  if (!ITEM_ID.test(forItemId)) throw new WorkUsageError("--for names a record, as pli_<24 hex>.");
+  const { storage, itemId, agent, executedBy } = input;
+  const move = moveWork(storage, (ledger) => waitForRecord(ledger, { itemId, agent, forItemId }), {
+    now: input.now.toISOString(),
+    executedBy,
+  });
+  if (!move.ok) throw new WaitRefused(move);
+  return { move, itemId, forItemId };
 }
 
 export const isWaitRefused = (error: unknown): error is WaitRefused => error instanceof WaitRefused;

@@ -51,8 +51,8 @@ import {
 } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { handOverWait, isWaitRefused, type StartRunner } from "./work-wait.js";
-import { waitAnswer } from "./work-wait-text.js";
+import { handOverWait, handRecordWait, isWaitRefused, type StartRunner } from "./work-wait.js";
+import { recordWaitAnswer, waitAnswer } from "./work-wait-text.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
@@ -291,6 +291,25 @@ export async function runWorkCommand(
       }
       if (program.length > 0 && action !== "wait")
         throw new WorkUsageError(`${action} takes no program after --.`);
+      if (action === "wait" && values.for !== undefined) {
+        const waiting = (() => {
+          try {
+            return handRecordWait({
+              storage,
+              agent: caller.agent,
+              itemId: itemOf(context, readWorkLedger(storage)),
+              values,
+              program,
+              now: context.now,
+              executedBy: context.executedBy,
+            });
+          } catch (error) {
+            throw isWaitRefused(error) ? refusalFailure(error.move, context.misses) : error;
+          }
+        })();
+        io.stdout(recordWaitAnswer(waiting.itemId, waiting.forItemId, json, warnings));
+        return 0;
+      }
       if (action === "wait") {
         const handed = await handOverWait({
           storage,

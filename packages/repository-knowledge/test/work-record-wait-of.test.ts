@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { recordWait } from "../src/work-record-wait-of.js";
-import { juno, orin, Room, yuna } from "./work-record-fixture.js";
+import { waitForRecord } from "../src/work-record-waits.js";
+import { haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /**
  * pli_06d53379 on 2026-12-06: the worker's review approved before any result, the requester sent
@@ -73,5 +74,35 @@ describe("the wait of a record (ADR-0737)", () => {
     expect(recordWait(room.ledger, record)).toBeNull();
     expect(recordWait(room.ledger, record, new Set())).toBe("landing");
     expect(recordWait(room.ledger, record, new Set([commit]))).toBeNull();
+  });
+
+  it("lets a worker wait for a record it is not linked to, as a merge waits for a release", () => {
+    // 2026-12-06: merge holds were plain records with nothing they waited for, so each turn end
+    // was judged as stopped work and climbed to Yuna (Mira pli_69e5e96b, Noel pli_62bc2d6e).
+    const room = new Room();
+    const root = room.owner(yuna);
+    const release = room.given(yuna, haru, root);
+    const merge = room.given(yuna, juno, root);
+    const plain = room.given(yuna, orin, root);
+    room.calls();
+    const waits = waitForRecord(room.ledger, { itemId: merge, agent: juno, forItemId: release });
+    expect(room.apply(waits).ok).toBe(true);
+    expect(recordWait(room.ledger, room.record(merge))).toBe("record");
+    // Its worker's turn ends are not judged while the release is open; a plain record's are.
+    room.end(juno, merge, { shown: [] });
+    room.end(orin, plain, { shown: [] });
+    expect(room.record(merge)).toMatchObject({ with: juno, again: false });
+    expect(room.record(plain)).toMatchObject({ again: true });
+    // Only its own worker may say so, and never for a record that waits for it.
+    expect(
+      waitForRecord(room.ledger, { itemId: merge, agent: orin, forItemId: release }),
+    ).toMatchObject({ ok: false, code: "work_not_yours" });
+    const back = waitForRecord(room.ledger, { itemId: release, agent: haru, forItemId: merge });
+    expect(back).toMatchObject({ ok: false, code: "work_circle" });
+    // The release ends, and the merge's worker is called on it.
+    expect(room.done(haru, release).ok).toBe(true);
+    expect(room.done(yuna, release).ok).toBe(true);
+    expect(recordWait(room.ledger, room.record(merge))).toBeNull();
+    expect(room.pending().map(({ itemId }) => itemId)).toContain(merge);
   });
 });
