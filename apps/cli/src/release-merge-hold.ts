@@ -62,8 +62,11 @@ async function git(root: string, args: string[]): Promise<string> {
 const tracking = (target: ReleaseHoldTarget) =>
   `refs/remotes/${target.remote}/${target.baseBranch}`;
 
-/** Exit 128 means the fetched base lacks the path, or there is no fetched base at all. */
-async function releaseTooling(root: string, target: ReleaseHoldTarget): Promise<boolean> {
+/**
+ * Whether the fetched base carries the release workflows. Exit 128 means the fetched base lacks
+ * the path, or there is no fetched base at all; any other Git failure throws.
+ */
+export async function releaseTooling(root: string, target: ReleaseHoldTarget): Promise<boolean> {
   for (const path of RELEASE_WORKFLOWS) {
     const present = await git(root, ["cat-file", "-e", `${tracking(target)}:${path}`]).then(
       () => true,
