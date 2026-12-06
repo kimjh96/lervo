@@ -1,6 +1,6 @@
 # ADR-0729: Narrow owner rules to the actions they govern and check the conversation language
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-06
 Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (an action is denied while rules it selects are undelivered)
 Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
