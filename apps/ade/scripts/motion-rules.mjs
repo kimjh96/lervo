@@ -171,8 +171,29 @@ export const RULES = {
   6: separatorsFollow,
 };
 
-/** Each of a scene's rules that its frames break, with the sentence that says where. */
+/**
+ * A probe the frames do not hold: one whose element is missing from a frame after the scene's
+ * mount, or from any frame of a scene without one. A missing box measured as 0 would hold still,
+ * so a scene that probes nothing would pass (Orin, pli_c222a814; owner rule rule_71ba2fb3).
+ */
+function missingProbe(frames, scene) {
+  const read =
+    scene.mount === undefined ? frames : frames.filter((frame) => frame.t >= scene.mount);
+  for (const probe of scene.probes ?? []) {
+    const [name] = probe.split(".");
+    const frame = read.find((each) => each.boxes[name] === undefined);
+    if (frame !== undefined) return `${probe} is missing at ${frame.t} ms, so nothing was measured`;
+  }
+  return null;
+}
+
+/**
+ * Each of a scene's rules that its frames break, with the sentence that says where. A probe the
+ * frames do not hold breaks every rule of the scene, since none of them was checked.
+ */
 export function brokenRules(frames, scene) {
+  const missing = missingProbe(frames, scene);
+  if (missing !== null) return scene.rules.map((rule) => ({ rule, failure: missing }));
   return scene.rules
     .map((rule) => ({ rule, failure: RULES[rule](frames, scene) }))
     .filter((result) => result.failure !== null);

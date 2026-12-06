@@ -89,6 +89,19 @@ describe("the motion rules", () => {
     expect(broken({ rules: [4], probes: ["place.w"] }, snaps)).toEqual([4]);
   });
 
+  it("fails every rule of a scene whose probe the frames do not hold", () => {
+    const box: [number, number, number, number] = [0, 0, 26, 20];
+    const held = frames(400, () => ({ boxes: { place: box } }));
+    expect(broken({ rules: [3, 4], probes: ["place.w"] }, held)).toEqual([]);
+    const missing = frames(400, () => ({ boxes: {} }));
+    expect(broken({ rules: [3, 4], probes: ["place.w"] }, missing)).toEqual([3, 4]);
+    // Before its mount, a scene's probe may be missing.
+    const mounted = frames(400, (t) => ({ boxes: t < 32 ? {} : { place: box } }));
+    expect(
+      broken({ rules: [4], probes: ["place.w"], mount: 32, events: [[32, 1]] }, mounted),
+    ).toEqual([]);
+  });
+
   it("rule 5 lets nothing move after the first paint until the next change", () => {
     const box = (height: number): [number, number, number, number] => [0, 0, 100, height];
     const scene = { rules: [5], mount: 32, events: [[32, 1]], probes: ["place.h"] };
