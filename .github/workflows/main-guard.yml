@@ -3,20 +3,26 @@ name: Main guard
 # ADR-0725, decision 2: after each Code quality push run on main, rerun a first failure once, mark a
 # second one red in refs/lervo/main-red with its failing test files, open a revert of the merge
 # whose parent passed, and clear the mark once a commit that contains the red one passes. Pull
-# request plans read the mark with Git and run the failing files too.
+# request plans read the mark with Git and run the failing files too. ADR-0741, decision 3: when the
+# red head's parent has no full pass, probe the superseded commits below it one at a time.
 on:
   workflow_run:
     workflows: [Code quality]
     branches: [main]
     types: [completed]
   # A rerun started with the Actions token starts no workflow_run when it ends, so whoever reruns a
-  # main check dispatches the guard for it; the dispatched guard waits for the rerun to end.
+  # main check dispatches the guard for it; the dispatched guard waits for the rerun to end. A probe
+  # run's last job dispatches it too, so the search continues as soon as the probe ends.
   workflow_dispatch:
     inputs:
       run_id:
-        description: Code quality push run on main to guard once it finishes
+        description: Code quality push run on main, or the search's probe run, to guard once it ends
         type: string
         required: true
+  # A probe's own commit may lack the job that wakes the guard, so the schedule continues a pending
+  # search; with none pending it reads the marker and exits.
+  schedule:
+    - cron: "*/15 * * * *"
 
 permissions:
   # Pushes the marker ref and the revert branch.
@@ -35,6 +41,7 @@ jobs:
     name: Guard main
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
       (github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
@@ -55,7 +62,7 @@ jobs:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
-      - name: Rerun, mark, revert, or clear
+      - name: Rerun, mark, revert, clear, or search
         env:
           GH_TOKEN: ${{ github.token }}
           DISPATCHED_RUN_ID: ${{ inputs.run_id }}

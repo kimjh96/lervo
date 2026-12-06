@@ -1,6 +1,6 @@
 # ADR-0741: Run main checks within the runner cap
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decisions 1 and 2), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 2)
 Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md), pli_0acad109
@@ -44,7 +44,8 @@ When a head's full run fails twice (ADR-0725, decision 2), the guard finds the n
 - **A pass** counts as that commit's full pass for `parentPassed`, removes it from `pending`, and dispatches the next one.
 - **A first failure** of a test shard starts a second probe, a new dispatch rather than a rerun. The marker records each counted failure with its run's `run_id` and `run_attempt`, and only a failure of a different probe run counts as the second; a guard that reads the already counted run again does nothing. A second failure makes that commit the red commit. A failure outside the test shards, such as the plan, names no commit: the search stops with `cause: unattributed`.
 - **The revert.** The marker exists by then, and `mark()` today opens a revert only when no marker exists. For a commit that the search names, only that one condition is lifted, and only when its parent has a full pass, its own or one found here. Every other condition stays: a merge that brings a release preparation is only marked and commented on, a release metadata failure opens no revert, and a commit that is not a pull request merge is not reverted. Otherwise only the marker moves to the named commit.
-- **Failure meaning.** A dispatched run that is cancelled or cannot start marks `main` red at the head with `selectFull` and `cause: unattributed`, and opens no revert. A marker that cannot be written refuses as today.
+- **Failure meaning.** A dispatched run that is cancelled or cannot start marks `main` red at the head with `selectFull` and `cause: unattributed`, and opens no revert. A marker that cannot be written refuses as today. Two guards that claim the same step in the same second write the same marker commit, and Git reports the second push as up to date without checking its lease; that push counts as a lost lease, unless its lease named that very commit, which is an unchanged rewrite.
+- **No release.** A probe run passes `expected_sha`, as a release preparation dispatch does, so the release matrix job skips any run on a `lervo/main-guard/probe-*` branch.
 - **Cost.** Only a red head costs these runs; a green head costs none.
 
 ## Consequences
@@ -63,7 +64,7 @@ When a head's full run fails twice (ADR-0725, decision 2), the guard finds the n
 - For a superseded push run: `parentPassed` is false; release admission refuses with `release_tests_superseded`; the guard neither reruns, marks, nor clears.
 - `main-guard.test.mjs`: a dispatched run's pass counts as the parent's pass; a first dispatched failure is dispatched again and a pass moves to the next commit; the `pending` list carries across two guard runs; a cancelled dispatch, or a dispatch whose plan fails, marks red with `cause: unattributed` and no revert; a probe dispatch's `expected_sha` equals its branch head; with a head marker and `pending`, a commit C that fails twice with a passing parent gets a revert pull request.
 - `ci-release-admission.test.mjs`: a `main` push with pending intent, skipped distribution, and passing shards is `ready`; a cancelled run whose receipt says `superseded` is refused with `release_tests_superseded`.
-- Workflow tests: only the gate job and the probe run's guard dispatch job have `actions: write`; a `superseded` run starts no release preparation job; on a `lervo/main-guard/probe-*` branch the guard dispatch job runs whatever the run's outcome, and on any other ref it does not run.
+- Workflow tests: besides the jobs that had it before (the release matrix and the native runtime quarantine), only the gate job and the probe run's guard dispatch job have `actions: write`; a `superseded` run starts no release preparation job; on a `lervo/main-guard/probe-*` branch the guard dispatch job runs whatever the run's outcome, and on any other ref it does not run.
 - `main-guard.test.mjs`: when the search names a merge that brings a release preparation, only the marker moves and no revert pull request opens.
 - `main-guard.test.mjs`: a probe of a commit without the wake-up job continues at the next guard run; a probe not finished 90 minutes after its dispatch ends the search with `cause: unattributed` and no revert.
 - `main-guard.test.mjs`: a run without `RUN_ID` and no `pending` does nothing; with `pending` it continues only the head entry and reruns, marks, and clears nothing; two guards that read the same marker and the same finished probe dispatch once, count a first failure once, and start one second probe; a guard that reads the counted failure's `run_id` and `run_attempt` again after the claim, before the second probe starts, names no commit and opens no revert; a first probe that took 80 minutes and a second probe dispatched 30 minutes ago is not yet `unattributed`.
@@ -75,5 +76,5 @@ When a head's full run fails twice (ADR-0725, decision 2), the guard finds the n
 ## Rollout
 
 1. This ADR, reviewed by Bora (Sena).
-2. The workflow and guard changes with their tests (Sena).
+2. The workflow and guard changes with their tests (Sena), in two pull requests: first the guard's search and its reading of a superseded run (decisions 2 and 3), then the gate, the `superseded` receipt, and the release readers (decisions 1 and 2). The search runs on `main` before any gate supersedes a run.
 3. The measurement day, reported on pli_0acad109 (Sena).

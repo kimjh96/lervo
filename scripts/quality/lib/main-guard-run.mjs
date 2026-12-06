@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 import { classifyFailure, decideMainGuard, failedLedgerFiles } from "./main-guard.mjs";
 import { dispatchGuard } from "./main-guard-dispatch.mjs";
+import { probeBranch } from "./main-guard-search.mjs";
+import { revertAfterMark } from "./main-guard-revert.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
 
 /**
@@ -21,13 +23,6 @@ export function ghPort(cwd) {
     return result.stdout ?? "";
   };
 }
-
-const BOT = [
-  "-c",
-  "user.name=github-actions[bot]",
-  "-c",
-  "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-];
 
 /** How the finished commit relates to the marker's first and latest red commits. */
 function relations(git, marker, commit) {
@@ -49,7 +44,7 @@ function tagged(git, commit) {
 }
 
 /** Whether the merge brings a release preparation, which the guard never reverts. */
-function carriesRelease(git, commit) {
+export function carriesRelease(git, commit) {
   const subjects = git(["log", "--format=%an%x00%s", `${commit}^1..${commit}`]).stdout.split("\n");
   return subjects.some(
     (line) =>
@@ -58,20 +53,50 @@ function carriesRelease(git, commit) {
   );
 }
 
-/** Whether the first parent's own Code quality push run passed; unknown counts as not passed. */
-function parentPassed(gh, repository, commit) {
-  const runs = JSON.parse(
-    gh([
-      "api",
-      `repos/${repository}/actions/workflows/code-quality.yml/runs?head_sha=${commit}&event=push&per_page=5`,
-    ]),
-  ).workflow_runs;
-  const newest = runs?.[0];
-  return newest?.status === "completed" && newest.conclusion === "success";
+/** The newest Code quality runs of `commit` for one event, newest first. */
+function codeQualityRuns(gh, repository, commit, event) {
+  return (
+    JSON.parse(
+      gh([
+        "api",
+        `repos/${repository}/actions/workflows/code-quality.yml/runs?head_sha=${commit}&event=${event}&per_page=5`,
+      ]),
+    ).workflow_runs ?? []
+  );
+}
+
+/**
+ * The verdict of `commit`'s newest Code quality push run: `passed`, `superseded` (a cancelled push
+ * run on `main`, which only the superseded gate cancels, ADR-0741), or `other`.
+ */
+export function pushVerdict(gh, repository, commit) {
+  const newest = codeQualityRuns(gh, repository, commit, "push")[0];
+  if (newest?.status !== "completed") return "other";
+  if (newest.conclusion === "success") return "passed";
+  return newest.conclusion === "cancelled" ? "superseded" : "other";
+}
+
+/**
+ * Whether `commit` has a full pass (ADR-0741, decision 2): its newest push run passed, or a guard
+ * probe of it, a dispatched run on its probe branch, passed. A superseded run is no verdict, and
+ * unknown counts as not passed.
+ */
+export function fullPass(gh, repository, commit) {
+  return pushVerdict(gh, repository, commit) === "passed" || probePassed(gh, repository, commit);
+}
+
+/** Whether a guard probe of `commit`, a dispatched run on its probe branch, passed. */
+export function probePassed(gh, repository, commit) {
+  return codeQualityRuns(gh, repository, commit, "workflow_dispatch").some(
+    (run) =>
+      run.head_branch === probeBranch(commit) &&
+      run.status === "completed" &&
+      run.conclusion === "success",
+  );
 }
 
 /** The run attempt's failed jobs, each with the names of its failed steps. */
-function failedJobs(gh, repository, runId, attempt) {
+export function failedJobs(gh, repository, runId, attempt) {
   const { jobs } = JSON.parse(
     gh(["api", `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]),
   );
@@ -86,7 +111,7 @@ function failedJobs(gh, repository, runId, attempt) {
 }
 
 /** The run's shard ledgers; a run whose shards never ran has none, and only its jobs are named. */
-function ledgers(gh, repository, runId, directory) {
+export function ledgers(gh, repository, runId, directory) {
   try {
     gh([
       "run",
@@ -110,7 +135,7 @@ function ledgers(gh, repository, runId, directory) {
 }
 
 /** Whether the merged pull request's own affected selection would have missed a failing file. */
-function selectionMiss(git, repositoryRoot, commit, files) {
+export function selectionMiss(git, repositoryRoot, commit, files) {
   if (files.length === 0) return null;
   const paths = git(["diff", "--no-renames", "--name-only", "-z", `${commit}^1`, commit])
     .stdout.split("\0")
@@ -124,59 +149,11 @@ function selectionMiss(git, repositoryRoot, commit, files) {
   return files.some((file) => !selection.testUnits.some((unit) => file.startsWith(`${unit}/`)));
 }
 
-/** Opens the revert of `commit` on current `main`; null when it conflicts. */
-function openRevert({ git, gh, repository, revert, runId, jobs }) {
-  const branch = `lervo/main-guard/revert-${revert.commit.slice(0, 12)}`;
-  git(["switch", "--quiet", "-C", branch, "refs/remotes/origin/main"]);
-  if (git([...BOT, "revert", "--no-edit", "-m", "1", "--no-commit", revert.commit]).status !== 0) {
-    git(["revert", "--abort"]);
-    return null;
-  }
-  const title = `revert: undo #${revert.pullRequest}, which turned main red`;
-  const body = `This reverts merge ${revert.commit}. Code quality run ${runId} failed on it twice: ${jobs.join(", ")}.`;
-  if (git([...BOT, "commit", "--quiet", "-m", title, "-m", body]).status !== 0)
-    throw new Error("main_guard_revert_unwritable");
-  const head = git(["rev-parse", "HEAD"]).stdout.trim();
-  if (git(["push", "--quiet", "--force", "origin", `HEAD:refs/heads/${branch}`]).status !== 0)
-    throw new Error("main_guard_revert_push_rejected");
-  const url = gh([
-    "pr",
-    "create",
-    "--repo",
-    repository,
-    "--base",
-    "main",
-    "--head",
-    branch,
-    "--title",
-    title,
-    "--body",
-    `## Summary\n\n${body}\n\nThe main guard opened this pull request (ADR-0725). Merge it once its verification passes, or close it when a fix lands first; a passing main check closes it.\n`,
-  ]).trim();
-  const pullRequest = Number(/\/pull\/(\d+)$/u.exec(url)?.[1] ?? Number.NaN);
-  return { pullRequest, branch, head };
-}
-
-/** Dispatches the revert's full verification, which posts the aggregate status on its head. */
-function verifyRevert({ git, gh, repository, opened }) {
-  const { branch, head } = opened;
-  gh([
-    "workflow",
-    "run",
-    "code-quality.yml",
-    "--repo",
-    repository,
-    "--ref",
-    branch,
-    "-f",
-    `expected_sha=${head}`,
-    "-f",
-    `base_sha=${git(["rev-parse", "refs/remotes/origin/main"]).stdout.trim()}`,
-  ]);
-}
-
 function clear({ git, gh, repository, read, commit }) {
   deleteMainRed(git, read.commit);
+  // A search still pending has nothing left to find; its probe branch is only a ref.
+  const probed = read.marker.search?.pending[0]?.commit;
+  if (probed) git(["push", "--quiet", "origin", `:refs/heads/${probeBranch(probed)}`]);
   const revert = read.marker.revertPullRequest;
   if (!Number.isSafeInteger(revert)) return;
   const state = JSON.parse(
@@ -193,22 +170,6 @@ function clear({ git, gh, repository, read, commit }) {
       "--comment",
       `Main passed at ${commit}, which contains ${read.marker.redCommit}; the main guard closes this revert.`,
     ]);
-}
-
-function comment({ gh, repository, revert, runId, commit, jobs, revertPullRequest }) {
-  const note =
-    revertPullRequest === null
-      ? `The main guard could not revert ${commit} cleanly (main_guard_revert_conflict); fix main or revert it by hand.`
-      : `The main guard opened #${revertPullRequest} to revert it.`;
-  gh([
-    "pr",
-    "comment",
-    String(revert.pullRequest),
-    "--repo",
-    repository,
-    "--body",
-    `Code quality run ${runId} failed twice on this merge (${commit}): ${jobs.join(", ")}. Main is marked red in \`refs/lervo/main-red\`, so pull requests on it also run the failing tests, or the full suite. ${note}`,
-  ]);
 }
 
 /** What the run saw, read once: it does not change between marker write attempts. */
@@ -268,6 +229,10 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     const read = readMainRed(git);
     if (read.status === "unreadable") throw new Error("main_guard_marker_unreadable");
     const marker = read.status === "read" ? read.marker : null;
+    const passed =
+      seen.parentCommit !== null && marker === null
+        ? fullPass(gh, repository, seen.parentCommit)
+        : false;
     const decision = decideMainGuard({
       ...seen,
       ...relations(git, marker, commit),
@@ -277,10 +242,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       marker,
       now,
       runId: Number(runId),
-      parentPassed:
-        seen.parentCommit !== null && marker === null
-          ? parentPassed(gh, repository, seen.parentCommit)
-          : false,
+      parentPassed: passed,
     });
     if (decision.action === "rerun" || decision.action === "rerun_all") {
       gh([
@@ -316,46 +278,14 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     const revert = decision.revert
       ? revertAfterMark({ git, gh, repository, runId, commit, seen, decision, written })
       : null;
-    return { action: "mark", cause: decision.cause, ...(revert === null ? {} : { revert }) };
+    // A new break in the tests whose parent has no full pass may lie in a superseded commit below
+    // it, which ran no tests (ADR-0741, decision 3); the caller starts that search.
+    const search = marker === null && seen.kind === "tests" && !passed ? { commit } : null;
+    return {
+      action: "mark",
+      cause: decision.cause,
+      ...(revert === null ? {} : { revert }),
+      ...(search === null ? {} : { search }),
+    };
   }
-}
-
-/**
- * Opens the revert and comments after the marker is written. Each step may fail without undoing
- * the mark; a failure is returned as a closed code, and the run fails visibly after the mark.
- */
-function revertAfterMark({ git, gh, repository, runId, commit, seen, decision, written }) {
-  const revert = decision.revert;
-  const jobs = seen.failedJobs;
-  let opened;
-  try {
-    opened = openRevert({ git, gh, repository, revert, runId, jobs });
-  } catch {
-    return "main_guard_revert_failed";
-  }
-  const revertPullRequest = opened === null ? null : opened.pullRequest;
-  // The number is recorded the moment the pull request exists, so a later step that fails never
-  // leaves a revert that no passing commit would close.
-  if (opened !== null) {
-    try {
-      writeMainRed(git, { ...decision.marker, revertPullRequest }, written);
-    } catch {
-      return "main_guard_revert_unrecorded";
-    }
-  }
-  const failures = [];
-  if (opened !== null) {
-    try {
-      verifyRevert({ git, gh, repository, opened });
-    } catch {
-      failures.push("main_guard_revert_unverified");
-    }
-  }
-  try {
-    comment({ gh, repository, revert, runId, commit, jobs, revertPullRequest });
-  } catch {
-    failures.push("main_guard_comment_failed");
-  }
-  if (failures.length > 0) return failures[0];
-  return opened === null ? "main_guard_revert_conflict" : "opened";
 }

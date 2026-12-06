@@ -1,4 +1,5 @@
 import { validTestFile } from "./ci-test-selection.mjs";
+import { validSearch } from "./main-guard-search.mjs";
 
 /**
  * ADR-0725, decision 2: what the main guard does after a Code quality push run on `main` ends.
@@ -28,7 +29,8 @@ export function parseMainRed(text) {
     !Array.isArray(value.failedFiles) ||
     !value.failedFiles.every(validTestFile) ||
     !Array.isArray(value.failedJobs) ||
-    !value.failedJobs.every((job) => typeof job === "string")
+    !value.failedJobs.every((job) => typeof job === "string") ||
+    !validSearch(value.search)
   )
     return null;
   return {
@@ -118,6 +120,13 @@ export function decideMainGuard(input) {
   return mark(input);
 }
 
+/** The marker's failing jobs and files with a run's added, sorted and bounded. */
+export function mergedFailures(marker, failedJobs, failedFiles) {
+  const files = [...new Set([...(marker?.failedFiles ?? []), ...failedFiles])].sort();
+  const jobs = [...new Set([...(marker?.failedJobs ?? []), ...failedJobs])].sort();
+  return { failedJobs: jobs, failedFiles: files.slice(0, MAXIMUM_FILES) };
+}
+
 function mark({
   attempt,
   commit,
@@ -135,8 +144,6 @@ function mark({
   runId,
   now,
 }) {
-  const files = [...new Set([...(marker?.failedFiles ?? []), ...failedFiles])].sort();
-  const jobs = [...new Set([...(marker?.failedJobs ?? []), ...failedJobs])].sort();
   // Without failing files, or with a failure outside the tests, the files cannot stand for the
   // break, so a pull request on this base runs the full suite.
   const selectFull = (marker?.selectFull ?? false) || kind !== "tests" || failedFiles.length === 0;
@@ -148,7 +155,7 @@ function mark({
         : selectionMiss
           ? "selection_miss"
           : "combined";
-  const bounded = { failedJobs: jobs, failedFiles: files.slice(0, MAXIMUM_FILES), selectFull };
+  const bounded = { ...mergedFailures(marker, failedJobs, failedFiles), selectFull };
   // A later commit of an already red `main` adds what it saw and becomes the latest red commit.
   if (marker !== null && containsRed)
     return {

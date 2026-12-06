@@ -6,45 +6,87 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { awaitGuardedRun } from "./lib/main-guard-dispatch.mjs";
 import { ghPort, runMainGuard } from "./lib/main-guard-run.mjs";
-import { gitPort } from "./lib/main-red-marker.mjs";
+import { continueSearch, startSearchBelow } from "./lib/main-guard-search-run.mjs";
+import { gitPort, readMainRed } from "./lib/main-red-marker.mjs";
 
 // ADR-0725, decision 2: the main guard, run by main-guard.yml after a Code quality push run on
 // main, or dispatched with `DISPATCHED_RUN_ID` for a run that was rerun with the Actions token.
+// ADR-0741, decision 3: it also continues the search for a red merge among superseded commits,
+// after any guarded push run, when a probe dispatches it at its end, and on a schedule that only
+// continues the search, so a lost wake-up costs time and never the search.
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 const git = gitPort(repositoryRoot);
 const gh = ghPort(repositoryRoot);
+const repository = process.env.GITHUB_REPOSITORY;
+const ledgerDirectory = () =>
+  mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "main-guard-ledgers-"));
+const report = (label, action) => {
+  const revert = action.revert === undefined ? "" : `, revert ${action.revert}`;
+  process.stdout.write(
+    `${label}: ${action.action}${action.cause ? ` (${action.cause})` : ""}${revert}\n`,
+  );
+  // The mark stands; a revert step that failed after it fails the run visibly.
+  if (
+    action.revert !== undefined &&
+    !["opened", "main_guard_revert_conflict"].includes(action.revert)
+  )
+    process.exitCode = 1;
+};
+const search = () =>
+  report(
+    "main guard search",
+    continueSearch({
+      git,
+      gh,
+      repository,
+      repositoryRoot,
+      ledgerDirectory: ledgerDirectory(),
+      now: new Date(),
+    }),
+  );
+
+/** The search's head pending commit, whose probe run may wake this guard, or null. */
+function pendingHead() {
+  const read = readMainRed(git);
+  return read.status === "read" ? (read.marker.search?.pending[0].commit ?? null) : null;
+}
+
 let environment = process.env;
+let guardsPush = Boolean(process.env.RUN_ID);
 if (process.env.DISPATCHED_RUN_ID) {
   const guarded = await awaitGuardedRun({
     gh,
-    repository: process.env.GITHUB_REPOSITORY,
+    repository,
     runId: process.env.DISPATCHED_RUN_ID,
+    probeCommit: pendingHead(),
     sleep,
   });
   if (guarded === null) {
-    process.stdout.write("main guard: not a Code quality push run on main; nothing to guard\n");
+    process.stdout.write("main guard: not a Code quality run the guard reads; nothing to guard\n");
     process.exit(0);
   }
-  // The guard reads the finished commit's workspace, as a `workflow_run` checkout gives it.
-  if (git(["checkout", "--quiet", "--detach", guarded.HEAD_SHA]).status !== 0)
-    throw new Error("main_guard_checkout_failed");
-  environment = { ...process.env, ...guarded };
+  if (!guarded.probe) {
+    // The guard reads the finished commit's workspace, as a `workflow_run` checkout gives it.
+    if (git(["checkout", "--quiet", "--detach", guarded.HEAD_SHA]).status !== 0)
+      throw new Error("main_guard_checkout_failed");
+    environment = { ...process.env, ...guarded };
+    guardsPush = true;
+  }
 }
-const action = runMainGuard({
-  git,
-  gh,
-  repositoryRoot,
-  environment,
-  now: new Date(),
-  ledgerDirectory: mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "main-guard-ledgers-")),
-});
-const revert = action.revert === undefined ? "" : `, revert ${action.revert}`;
-process.stdout.write(
-  `main guard: ${action.action}${action.cause ? ` (${action.cause})` : ""}${revert}\n`,
-);
-// The mark stands; a revert step that failed after it fails the run visibly.
-if (
-  action.revert !== undefined &&
-  !["opened", "main_guard_revert_conflict"].includes(action.revert)
-)
-  process.exitCode = 1;
+if (guardsPush) {
+  const action = runMainGuard({
+    git,
+    gh,
+    repositoryRoot,
+    environment,
+    now: new Date(),
+    ledgerDirectory: ledgerDirectory(),
+  });
+  report("main guard", action);
+  if (action.search)
+    report(
+      "main guard search start",
+      startSearchBelow({ git, gh, repository, now: new Date() }, action.search.commit),
+    );
+}
+search();
