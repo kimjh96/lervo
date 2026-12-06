@@ -89,8 +89,19 @@ const parts = (value) => {
   return [...found, value.slice(start)].map((part) => part.trim());
 };
 
+/** Whether a word names a color: a color function or value, or a color token. */
 const isColor = (word) =>
   /--color-|^(?:#|rgba?\(|hsla?\(|color-mix\(|light-dark\()|^(?:currentcolor|transparent)$/iu.test(
+    word,
+  );
+
+/**
+ * Whether a word is plainly a length: a number, a width keyword, arithmetic on lengths, or a custom
+ * property of a length family in the token set. A custom property of no known family may be either,
+ * so a line and a shadow read it by its place.
+ */
+const isLength = (word) =>
+  /^[-+.\d]|^(?:thin|medium|thick)$|^(?:calc|min|max|clamp)\(|^var\(--(?:space|size|border-width|focus-ring|radius)-/u.test(
     word,
   );
 
@@ -102,11 +113,18 @@ const drawn = (color) => color !== "transparent" && !MARK.test(color);
 /** A line's style, width, and color, as far as one shorthand value names them. */
 const line = (value) => {
   const found = {};
+  const unknown = [];
   for (const word of words(value)) {
     if (STYLES.has(word)) found.style = word;
     else if (isColor(word)) found.color = word;
-    else found.width = word;
+    else if (isLength(word)) found.width = word;
+    else unknown.push(word);
   }
+  // A word of no known kind is the color the line lacks, or else its width: either way the line
+  // counts as drawn unless a mark's color is named.
+  for (const word of unknown)
+    if (found.color === undefined) found.color = word;
+    else found.width = word;
   return found;
 };
 
@@ -125,7 +143,10 @@ const spread = (values, sides) => {
 const declarations = (body) =>
   body
     .split(";")
-    .map((declaration) => /^\s*([a-z-]+)\s*:\s*([\s\S]*?)\s*$/u.exec(declaration))
+    // A declaration marked `!important` draws the same line, so the mark is read off its value.
+    .map((declaration) =>
+      /^\s*([a-z-]+)\s*:\s*([\s\S]*?)\s*(?:!\s*important\s*)?$/iu.exec(declaration),
+    )
     .filter((match) => match !== null)
     .map(([, property, value]) => [property, value]);
 
@@ -168,6 +189,22 @@ const drawsOutline = (body) => {
 };
 
 /**
+ * How a shadow's words may divide into its lengths and its color. The color stands first or last,
+ * so four words are four lengths in the current color, and of five the color is an end that is not
+ * plainly a length; when neither end is known, both readings stand, and a ring in either counts.
+ */
+const readings = (all) =>
+  (all.length === 4
+    ? [{ color: "currentcolor", lengths: all }]
+    : all.length === 5
+      ? [
+          { color: all[0], lengths: all.slice(1) },
+          { color: all[4], lengths: all.slice(0, 4) },
+        ]
+      : []
+  ).filter(({ color, lengths }) => !isLength(color) && !lengths.some(isColor));
+
+/**
  * The rings a rule's shadow draws: a shadow with no offset and no blur that only spreads, in a
  * neutral color, other than the faint inset edge.
  */
@@ -178,13 +215,12 @@ const rings = (body) =>
     .filter((shadow) => {
       const all = words(shadow);
       const inset = all.includes("inset");
-      const color = all.find(isColor) ?? "currentcolor";
-      const lengths = all.filter((word) => word !== "inset" && !isColor(word));
-      if (lengths.length !== 4) return false;
-      const [x, y, blur, spreadBy] = lengths;
-      if (!isZero(x) || !isZero(y) || !isZero(blur) || isZero(spreadBy)) return false;
-      if (inset && color === EDGE) return false;
-      return drawn(color);
+      return readings(all.filter((word) => word !== "inset")).some(({ color, lengths }) => {
+        const [x, y, blur, spreadBy] = lengths;
+        if (!isZero(x) || !isZero(y) || !isZero(blur) || isZero(spreadBy)) return false;
+        if (inset && color === EDGE) return false;
+        return drawn(color);
+      });
     });
 
 const rules = (css) =>
