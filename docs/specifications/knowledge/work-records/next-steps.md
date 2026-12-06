@@ -45,9 +45,14 @@ The second `Stop` lets the turn end.
 
 A check that does not finish within 3 seconds, or cannot read the launch records or the ledger, gives a reason that says so, `next_steps_deadline` or `next_steps_unreadable`, and is never passed as checked.
 
+## The line a conversation is shown
+
+Once a turn's end is saved, the core tells that session's conversation which records the turn named, with the line `work_next` through `core.notices`. Its parameters are `next0` to `next15`, each an item ID, in the order named; a line with none says the turn named `none`. When the turn named nothing but handed Lervo a wait, the wait's records are the steps. A turn that named none, whose start or session is not known, or whose ledger cannot be read, sends no line. The line shows nothing by itself and ends no turn. The core sends it only to a session host whose `turns.watch` says `nextSteps: true` with `notices: true`, because an app that does not know a code shows it as a warning ([turns the core starts](../../execution/product-surfaces/ade-core-link/turns-the-core-starts.md)).
+
 ## Tests
 
 - A record the agent holds and one whose result comes back to it are taken. Another agent's record, an ended one, and an unknown one are refused, and nothing is written.
 - `none` is recorded as an empty list. A session's last naming counts only at or after the turn's start.
 - An assign names the work it creates with `--next new`. A move with a refused step is refused as a whole. 17 steps are refused as too many.
+- A saved turn end sends `work_next` with the records named, none for `none`, the records of a handed wait when nothing was named, and no line when nothing was; the core link drops it for a session host that did not say `nextSteps: true`.
 - A conversation agent's turn that named none is held once. One that named steps or `none` ends. A session outside a conversation, a turn without a recorded start, and a repository before work records are not asked. A failed read is said.

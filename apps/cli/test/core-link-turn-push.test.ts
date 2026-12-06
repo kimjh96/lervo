@@ -85,6 +85,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
       unknown: ["s2"],
       messageIds: false,
       notices: false,
+      nextSteps: false,
     });
   });
 
