@@ -28,12 +28,21 @@ async function folder(files: Record<string, string>): Promise<string> {
   return root;
 }
 
-/** Settings running `command` for `events`. */
-const settings = (events: string[], command = projectCommand) =>
+const EVERY_REPLY_TOOLS = "Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*";
+/** The every-reply group for `command`, as the installer writes it (ADR-0728). */
+const everyReplyGroup = (command: string, matcher = EVERY_REPLY_TOOLS) => ({
+  matcher,
+  hooks: [{ type: "command", command: `${command} --every-reply`, timeout: 10 }],
+});
+/** Settings running `command` for `events`, and its every-reply group unless told otherwise. */
+const settings = (events: string[], command = projectCommand, everyReply = true) =>
   JSON.stringify({
-    hooks: Object.fromEntries(
-      events.map((event) => [event, [{ hooks: [{ type: "command", command, timeout: 30 }] }]]),
-    ),
+    hooks: {
+      ...Object.fromEntries(
+        events.map((event) => [event, [{ hooks: [{ type: "command", command, timeout: 30 }] }]]),
+      ),
+      ...(everyReply ? { PreToolUse: [everyReplyGroup(command)] } : {}),
+    },
   });
 const EVERY_EVENT = ["SessionStart", "UserPromptSubmit", "Stop"];
 
@@ -67,7 +76,51 @@ describe("the terminal hooks a hosted session adds", () => {
       command: "lervo terminal hook --provider claude --contract 2",
       events: [{ name: "SessionStart" }, { name: "UserPromptSubmit" }, { name: "Stop" }],
       via: "cli",
+      everyReply: {
+        command: "lervo terminal hook --provider claude --contract 2 --every-reply",
+        matcher: EVERY_REPLY_TOOLS,
+      },
     });
+  });
+
+  it("adds the every-reply group only when no merged settings file runs it", async () => {
+    const command = "lervo terminal hook --provider claude --contract 2";
+    // A project that hooks every event but predates ADR-0728 gets the group alone.
+    const older = await folder({ ".claude/settings.json": settings(EVERY_EVENT, command, false) });
+    const planned = await plan(older);
+    expect(planned).toEqual({
+      command,
+      events: [],
+      via: "cli",
+      everyReply: { command: `${command} --every-reply`, matcher: EVERY_REPLY_TOOLS },
+    });
+    if (planned === undefined) throw new Error("no plan");
+    const written = claudeSessionSettings("lervo hosted-hook", planned);
+    expect(JSON.parse(written).hooks.PreToolUse).toEqual([
+      {
+        matcher: EVERY_REPLY_TOOLS,
+        hooks: [{ type: "command", command: `${command} --every-reply`, timeout: 10 }],
+      },
+    ]);
+    expect(writtenTerminalHooks(planned, { content: written })).toEqual({
+      events: [],
+      via: "cli",
+      everyReply: true,
+    });
+    // A settings file that skipped the group proves nothing.
+    expect(writtenTerminalHooks(planned, { content: "{}" })).toBeUndefined();
+    // Any group that runs the handler covers it, whatever its matcher, so no answer ends twice.
+    const user = await folder({
+      ".claude/settings.json": JSON.stringify({
+        hooks: {
+          PreToolUse: [everyReplyGroup(command, "Agent")],
+        },
+      }),
+    });
+    const project = await folder({
+      ".claude/settings.json": settings(EVERY_EVENT, command, false),
+    });
+    expect(await plan(project, { home: user })).toBeUndefined();
   });
 
   it("runs the host launcher, quoted as one shell word, only when it is this CLI's launcher", async () => {
@@ -126,10 +179,11 @@ describe("the terminal hooks a hosted session adds", () => {
     });
     expect(await plan(await folder({}), { home })).toBeUndefined();
     const noLauncher = await folder({
-      ".claude/settings.json": settings(["SessionStart", "UserPromptSubmit", "Stop"]),
+      ".claude/settings.json": settings(EVERY_EVENT),
     });
-    // The three terminal events run the missing launcher.
+    // The three terminal events and the every-reply group run the missing launcher.
     expect((await plan(noLauncher))?.events).toHaveLength(3);
+    expect((await plan(noLauncher))?.everyReply).toBeDefined();
   });
 
   it("adds only the SessionStart sources a project's matcher leaves out", async () => {
@@ -189,6 +243,7 @@ describe("the terminal hooks a hosted session adds", () => {
     expect(writtenTerminalHooks(planned, { content: written })).toEqual({
       events: ["SessionStart", "UserPromptSubmit", "Stop", "PreToolUse"],
       via: "cli",
+      everyReply: true,
     });
   });
 

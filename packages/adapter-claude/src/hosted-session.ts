@@ -118,6 +118,8 @@ export const CLAUDE_HOSTED_ENVIRONMENT: Readonly<Record<string, string>> = {
 const TERMINAL_HOOK_TIMEOUT_SECONDS = 30;
 /** Seconds a pre-tool claim may hold a tool call: a served answer, then an in-process one. */
 const CLAIM_HOOK_TIMEOUT_SECONDS = 60;
+/** Seconds the every-reply handler may take, as the project's own group allows (ADR-0728). */
+const EVERY_REPLY_HOOK_TIMEOUT_SECONDS = 10;
 
 /**
  * Claude Code's model aliases by tier. An alias always names the latest model of its line, so a
@@ -134,7 +136,8 @@ export const claudeHostedModels: HostedModels = {
  * The session-scoped settings: Lervo's handler for the session's start and end, which prints
  * nothing because Claude Code adds a `SessionStart` handler's output to the model's context. With
  * `terminal`, Lervo's terminal hooks join for the events the project's settings lack, and their
- * output is the Lervo context the model should receive.
+ * output is the Lervo context the model should receive; so does the every-reply group, which ends
+ * the answers of the tools the knowledge handler does not send with the rules for every reply.
  */
 export function claudeSessionSettings(command: string, terminal?: HostedTerminalHooks): string {
   const recording = { hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }] };
@@ -155,6 +158,21 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
     };
     hooks[event.name] = [...(hooks[event.name] ?? []), handler];
   }
+  const everyReply = terminal?.everyReply;
+  if (everyReply !== undefined)
+    hooks.PreToolUse = [
+      ...(hooks.PreToolUse ?? []),
+      {
+        matcher: everyReply.matcher,
+        hooks: [
+          {
+            type: "command",
+            command: everyReply.command,
+            timeout: EVERY_REPLY_HOOK_TIMEOUT_SECONDS,
+          },
+        ],
+      },
+    ];
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }
 
