@@ -4003,7 +4003,7 @@
   "lervo.command.work.wait": [
     {
       "type": 0,
-      "value": "Handed Lervo a wait"
+      "value": "Handed off a wait"
     }
   ],
   "lervo.command.workspace.cleanup": [

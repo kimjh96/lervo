@@ -1668,7 +1668,7 @@
     "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
   },
   "lervo.command.work.wait": {
-    "defaultMessage": "Handed Lervo a wait",
+    "defaultMessage": "Handed off a wait",
     "description": "What Lervo did when the agent ran `lervo work wait`: Lervo holds a wait that outlives the agent's session, a program it runs apart from the session or a time, and starts the agent's next turn when it ends (ADR-0730). A quiet line in the conversation."
   },
   "lervo.command.workspace.cleanup": {
