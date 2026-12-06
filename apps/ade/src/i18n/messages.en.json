@@ -2521,7 +2521,7 @@
   },
   "agents.more": {
     "defaultMessage": "+{count, number}",
-    "description": "The round count after the first three marks in a group of agents' marks, such as a working sidebar row's: how many more agents the group holds. The group's accessible name lists them all."
+    "description": "The count after the first three marks in a group of agents' marks, such as a working sidebar row's: how many more agents the group holds. The group's accessible name lists them all."
   },
   "agents.status.inBackground": {
     "defaultMessage": "In background",

@@ -132,11 +132,14 @@ describe("work the core starts in sub-conversations (owner, 2026-12-06)", () => 
         createElement(MarkStack, { agents: team.slice(0, 3), more: 2 }),
       ),
     );
-    // Each place in the group, three marks and the count, is one of the group's own places.
+    // Three marks, then the count as plain figures in a place of its own, not another mark, so
+    // the last mark stays whole (Mira, 2026-12-06).
     const group = /class="_marks_([a-z0-9]+)"/u.exec(html)?.[1];
     expect(group).toBeDefined();
-    expect(html.split(`<span class="_mark_${group}"`)).toHaveLength(5);
-    expect(html).toMatch(/<span class="_more_[a-z0-9]+" aria-hidden="true">.*\+2(<\/span>)+$/u);
+    expect(html.split(`<span class="_mark_${group}"`)).toHaveLength(4);
+    expect(html).toMatch(
+      new RegExp(`<span class="_count_${group}" aria-hidden="true">.*\\+2(</span>)+$`, "u"),
+    );
     expect(
       renderToStaticMarkup(
         createElement(
