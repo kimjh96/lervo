@@ -5,11 +5,13 @@ import {
   agentMemoryEntryItemId,
   canonicalJson,
   parseAgentMemoryEntry,
+  keepBesideCurrent,
   serializeAgentMemoryEntry,
   sha256,
   type AgentMemoryEntry,
   type AgentMemoryEvidence,
   type AgentMemoryKind,
+  type AgentMemoryUnmergedText,
   provesResult,
 } from "@lervo/repository-knowledge";
 
@@ -59,6 +61,10 @@ export interface AgentMemoryRecordResult {
   itemId: string;
   /** The store version that holds the entry. */
   version: number;
+  /** The item's content now, which a session that is shown it can name as its next base. */
+  contentHash: string;
+  /** The texts kept beside the entry's own because its base had moved; empty when none. */
+  unmerged: AgentMemoryUnmergedText[];
 }
 
 function describe(evidence: AgentMemoryEvidence): string {
@@ -138,84 +144,139 @@ function readFromTurn(entry: AgentMemoryEntry): boolean {
   return entry.source.origin === "turn_capture" || entry.source.origin === "observed";
 }
 
+/** How many times a write is decided again after its base moved before it gives up, visibly. */
+const RECORD_ATTEMPTS = 8;
+
+export interface AgentMemoryRecordInput {
+  entry: AgentMemoryEntry;
+  checkEvidence: AgentMemoryEvidenceCheck;
+  /**
+   * The content hash the writer built `entry` from, or null when it read that the item does not
+   * exist. Without it, the base is the item as this call reads it.
+   */
+  expectedContentHash?: string | null;
+  /**
+   * What happens when the item moved past the base. `refuse`, for a writer that rewrites a state it
+   * read, such as the check against canon: `agent_memory_superseded`, and it reads again; a writer
+   * that named no base decides again on the current item. `keep_both`, for an agent's own text:
+   * one version keeps its text and the current ones, marked unmerged (ADR-0726 decision 5).
+   */
+  ifBaseMoved?: "refuse" | "keep_both";
+}
+
+const superseded = (subject: string) =>
+  new AgentMemoryError(
+    "agent_memory_superseded",
+    `"${subject}" changed after it was read; read it again.`,
+  );
+
+async function storedEntry(
+  storage: KnowledgeStoreStorage,
+  contentHash: string | undefined,
+): Promise<AgentMemoryEntry | null> {
+  if (contentHash === undefined) return null;
+  // A base can name content this store never held, such as a subject line a hook delivered.
+  return readKnowledgeContent(storage, contentHash).then(parseAgentMemoryEntry, () => null);
+}
+
+/**
+ * An open commitment ends only by its result, a newer commitment, or its own close; a decision or a
+ * correction on its subject would otherwise end it with nothing fulfilled.
+ */
+function refuseOverOpenCommitment(stored: AgentMemoryEntry | null, entry: AgentMemoryEntry): void {
+  if (
+    stored !== null &&
+    stored.kind === "commitment" &&
+    (stored.dormant ?? null) === null &&
+    (entry.kind === "decision" || entry.kind === "feedback" || readFromTurn(entry))
+  )
+    throw new AgentMemoryError(
+      "agent_memory_commitment_open",
+      `"${entry.subject}" holds an open commitment; record its result or a new commitment, or use another subject.`,
+    );
+}
+
 /**
  * Records `entry` as the current version of its agent's item on its subject. The same agent and
  * subject is one item, so a later entry merges into it, and the earlier one stays in history. A
- * repeat of the current entry changes nothing.
+ * repeat of the current entry changes nothing. The writer decides the write on its base: a write
+ * never replaces a version its author did not read.
  */
 export async function recordAgentMemory(
   storage: KnowledgeStoreStorage,
-  input: {
-    entry: AgentMemoryEntry;
-    checkEvidence: AgentMemoryEvidenceCheck;
-    /**
-     * For a writer that built `entry` from an earlier read, such as the check against canon: the
-     * content hash it read, or null when it read that the item does not exist. The write is refused
-     * with `agent_memory_superseded` once the item moved, or once it exists for a null.
-     */
-    expectedContentHash?: string | null;
-  },
+  input: AgentMemoryRecordInput,
 ): Promise<AgentMemoryRecordResult> {
-  const { entry } = input;
-  const problem = agentMemoryEntryProblem(entry);
+  const problem = agentMemoryEntryProblem(input.entry);
   if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
-  if (entry.kind === "commitment" && workRecordsWritten(storage))
+  if (input.entry.kind === "commitment" && workRecordsWritten(storage))
     throw new AgentMemoryError(
       "agent_memory_commitment_retired",
       "A commitment is a work record now; nothing was recorded.",
     );
-  const itemId = agentMemoryEntryItemId(entry);
+  const itemId = agentMemoryEntryItemId(input.entry);
   const before = readKnowledgeStore(storage).items.get(itemId);
-  const earlier =
-    before === undefined
-      ? null
-      : parseAgentMemoryEntry(await readKnowledgeContent(storage, before.contentHash));
-  await checkEvidence(entry, earlier, input.checkEvidence);
-  const ledger = readKnowledgeStore(storage);
-  const current = ledger.items.get(itemId);
-  if (
-    input.expectedContentHash !== undefined &&
-    (current?.contentHash ?? null) !== input.expectedContentHash
-  )
-    throw new AgentMemoryError(
-      "agent_memory_superseded",
-      `"${entry.subject}" changed after it was read; read it again.`,
-    );
-  if (current !== undefined) {
-    const stored = parseAgentMemoryEntry(await readKnowledgeContent(storage, current.contentHash));
-    if (stored !== null && sameEntry(stored, entry, input.expectedContentHash === undefined))
-      return { outcome: "unchanged", itemId, version: ledger.version };
-    // An open commitment ends only by its result, a newer commitment, or its own close; a decision
-    // or a correction on its subject would otherwise end it with nothing fulfilled.
-    if (
-      stored !== null &&
-      stored.kind === "commitment" &&
-      (stored.dormant ?? null) === null &&
-      (entry.kind === "decision" || entry.kind === "feedback" || readFromTurn(entry))
-    )
-      throw new AgentMemoryError(
-        "agent_memory_commitment_open",
-        `"${entry.subject}" holds an open commitment; record its result or a new commitment, or use another subject.`,
-      );
+  await checkEvidence(
+    input.entry,
+    await storedEntry(storage, before?.contentHash),
+    input.checkEvidence,
+  );
+  // The base is what the author read, through every attempt: each one rebuilds the write on the
+  // item as it is then, so a text written meanwhile is kept beside it, never replaced.
+  const base =
+    input.expectedContentHash === undefined
+      ? (before?.contentHash ?? null)
+      : input.expectedContentHash;
+  for (let attempt = 0; attempt < RECORD_ATTEMPTS; attempt += 1) {
+    const written = await writeOnBase(storage, input, itemId, base);
+    if (written !== "moved") return written;
   }
-  // Read again after the awaits above: a writer that read an earlier version never overwrites a
-  // newer one written meanwhile.
-  if (
-    input.expectedContentHash !== undefined &&
-    (readKnowledgeStore(storage).items.get(itemId)?.contentHash ?? null) !==
-      input.expectedContentHash
-  )
-    throw new AgentMemoryError(
-      "agent_memory_superseded",
-      `"${entry.subject}" changed after it was read; read it again.`,
-    );
+  throw new AgentMemoryError(
+    "agent_memory_superseded",
+    `"${input.entry.subject}" kept changing while it was recorded; nothing was recorded, record it again.`,
+  );
+}
+
+/**
+ * One attempt on the item as it is now: the entry, or, once the item moved past `base`, every text
+ * kept beside the current one. `moved` when another write landed before the writer decided this.
+ */
+async function writeOnBase(
+  storage: KnowledgeStoreStorage,
+  input: AgentMemoryRecordInput,
+  itemId: string,
+  base: string | null,
+): Promise<AgentMemoryRecordResult | "moved"> {
+  const ledger = readKnowledgeStore(storage);
+  const currentHash = ledger.items.get(itemId)?.contentHash ?? null;
+  const stored = await storedEntry(storage, currentHash ?? undefined);
+  let entry = input.entry;
+  if (currentHash !== base) {
+    if ((input.ifBaseMoved ?? "refuse") === "keep_both")
+      entry =
+        stored === null
+          ? entry
+          : keepBesideCurrent(stored, entry, await storedEntry(storage, base ?? undefined));
+    else if (input.expectedContentHash !== undefined) throw superseded(entry.subject);
+  }
+  if (stored !== null && sameEntry(stored, entry, input.expectedContentHash === undefined))
+    return {
+      outcome: "unchanged",
+      itemId,
+      version: ledger.version,
+      contentHash: currentHash!,
+      unmerged: stored.unmerged ?? [],
+    };
+  refuseOverOpenCommitment(stored, entry);
+  const problem = agentMemoryEntryProblem(entry);
+  if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
   const bytes = serializeAgentMemoryEntry(entry);
   const contentHash = sha256(bytes);
-  const requestId = `kwr_${sha256(canonicalJson([itemId, contentHash, ledger.version])).slice(7, 31)}`;
   const decision = await writeKnowledge(storage, {
     request: {
-      requestId,
+      requestId: `kwr_${sha256(canonicalJson([itemId, contentHash, ledger.version])).slice(7, 31)}`,
       origin: "lervo",
+      // The item at this version is `currentHash`, which `entry` was built on; the writer refuses
+      // the write if another landed since.
       baseVersion: ledger.version,
       afterRequestIds: [],
       changes: [{ itemId, kind: "agent_memory", contentHash }],
@@ -227,16 +288,17 @@ export async function recordAgentMemory(
   switch (decision.outcome) {
     case "publish":
     case "already_applied":
-      return { outcome: "recorded", itemId, version: decision.version };
     case "unchanged":
-      return { outcome: "unchanged", itemId, version: decision.version };
+      return {
+        outcome: decision.outcome === "unchanged" ? "unchanged" : "recorded",
+        itemId,
+        version: decision.version,
+        contentHash,
+        unmerged: entry.unmerged ?? [],
+      };
     case "rejected":
-      throw new AgentMemoryError(
-        "agent_memory_invalid",
-        decision.failureCode === "request_invalid"
-          ? decision.detail
-          : "The store changed while recording; record the entry again.",
-      );
+      if (decision.failureCode === "base_superseded") return "moved";
+      throw new AgentMemoryError("agent_memory_invalid", decision.detail);
   }
 }
 

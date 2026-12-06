@@ -7,6 +7,7 @@ export {
   type AgentMemoryErrorCode,
   type AgentMemoryEvidenceCheck,
   type AgentMemoryEvidenceVerdict,
+  type AgentMemoryRecordInput,
   type AgentMemoryRecordResult,
   type StoredAgentMemory,
 } from "./agent-memory-store.js";

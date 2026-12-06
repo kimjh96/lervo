@@ -152,6 +152,34 @@ describe("agent memory delivery (ADR-0693)", () => {
     ).toEqual([]);
   });
 
+  it("gives every text of an unmerged entry, and asks its agent to write them as one (ADR-0726)", () => {
+    const entry = stored(1, {
+      scope: { paths: ["packages/schemas/src/"], actions: [] },
+      unmerged: [
+        {
+          text: "Another session's text on the subject.",
+          kind: "result",
+          sessionDigest: null,
+          recordedAt: "2026-12-01T09:00:00.000Z",
+        },
+      ],
+    });
+    const text = selectAgentMemoryForAction({
+      entries: [entry],
+      states: none,
+      trigger: { kind: "read", paths: ["packages/schemas/src/event.ts"] },
+      delivered: {},
+      characterLimit: 1500,
+    }).text;
+    expect(text).toContain("Decision 1 for later work.");
+    expect(text).toContain(
+      "  - also written 2026-12-01T09:00:00.000Z (result): Another session's text on the subject.",
+    );
+    expect(text).toContain(
+      "write them as one with `lervo agent memory record --subject area/topic-1`",
+    );
+  });
+
   it("recalls on a named anchor, commit, path, or subject, and never on a matching word", () => {
     const entries = [
       stored(1, { anchors: [pr(888)] }),

@@ -7,6 +7,7 @@
  * anchors' states.
  */
 import { type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { agentMemoryDeliveredText } from "./agent-memory-unmerged.js";
 import {
   agentMemoryMark,
   heldAgainstCanon,
@@ -178,7 +179,7 @@ function textSelection(
     }
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}: ${stored.entry.text}`;
+    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}: ${agentMemoryDeliveredText(stored.entry)}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;

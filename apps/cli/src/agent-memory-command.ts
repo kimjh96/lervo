@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_KINDS,
+  agentMemoryEntryItemId,
   parseAgentMemoryRef,
   sha256,
   type AgentMemoryEntry,
@@ -17,14 +18,17 @@ import {
   agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   createAgentMemoryEvidenceCheck,
+  readKnowledgeStore,
   readPlanLedger,
   recordAgentMemory,
   resolveAgentMemoryRefs,
   resolveAgentMemoryWait,
   type AgentMemoryEvidenceCheck,
+  type AgentMemoryRecordResult,
 } from "@lervo/repository-knowledge-runtime";
 
 import { callerAgent } from "./agent-memory-caller.js";
+import { markMemoryShown, readSeenMemory, unmergedLines, writeBase } from "./agent-memory-seen.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
@@ -125,6 +129,14 @@ async function entryOf(
   };
 }
 
+function recordedLines(entry: AgentMemoryEntry, recorded: AgentMemoryRecordResult): string {
+  const line =
+    recorded.outcome === "unchanged"
+      ? `Memory on ${entry.subject} is already this entry (${recorded.itemId}).`
+      : `Recorded ${entry.kind} on ${entry.subject} as ${recorded.itemId} (store version ${recorded.version}).`;
+  return `${[line, ...unmergedLines({ subject: entry.subject, kind: entry.kind, text: entry.text, unmerged: recorded.unmerged })].join("\n")}\n`;
+}
+
 /**
  * `lervo agent memory record`: an agent records a result, a decision, a correction it received,
  * or a commitment (ADR-0693). Agent bookkeeping, never asked of the owner. The same agent and
@@ -153,6 +165,10 @@ export async function runAgentMemoryCommand(
       const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
       try {
         const readLedger = () => readPlanLedger(project);
+        const itemId = agentMemoryEntryItemId(entry);
+        // The base is the version this session saw; a text it did not see is kept beside (ADR-0726).
+        const seen = await readSeenMemory(roots.evidenceRoot, caller.session);
+        const current = readKnowledgeStore(storage).items.get(itemId)?.contentHash ?? null;
         const recorded = await recordAgentMemory(storage, {
           entry,
           checkEvidence:
@@ -161,13 +177,20 @@ export async function runAgentMemoryCommand(
               repositoryRoot: roots.executionRoot,
               readPlanLedger: readLedger,
             }),
+          expectedContentHash: writeBase(seen, itemId, current),
+          ifBaseMoved: "keep_both",
         });
+        // Unmarked, the session's next write on the subject keeps both texts: nothing is lost.
+        await markMemoryShown(
+          roots.evidenceRoot,
+          caller.session,
+          recorded.itemId,
+          recorded.contentHash,
+        ).catch(() => undefined);
         io.stdout(
           json
             ? `${JSON.stringify({ schemaVersion: 1, ...recorded, subject: entry.subject, kind: entry.kind }, null, 2)}\n`
-            : recorded.outcome === "unchanged"
-              ? `Memory on ${entry.subject} is already this entry (${recorded.itemId}).\n`
-              : `Recorded ${entry.kind} on ${entry.subject} as ${recorded.itemId} (store version ${recorded.version}).\n`,
+            : recordedLines(entry, recorded),
         );
         return 0;
       } finally {

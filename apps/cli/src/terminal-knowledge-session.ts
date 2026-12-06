@@ -41,6 +41,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * transcript, keyed `<item>@<content hash>`, so one that never shows is not sent forever.
    */
   redelivered?: Record<string, number>;
+  /**
+   * Memory versions a command showed this session in full, by item, such as the texts a lesson was
+   * kept beside. With `delivered`, the base of the session's next write on the item (ADR-0726).
+   */
+  memoryShown?: Record<string, string>;
 }
 
 export interface KnowledgeSessionBaseline {
@@ -122,6 +127,11 @@ function stringRecord(value: unknown): Record<string, string> {
       (entry): entry is [string, string] => typeof entry[1] === "string",
     ),
   );
+}
+
+function memoryShownField(value: unknown): { memoryShown?: Record<string, string> } {
+  const shown = stringRecord(value);
+  return Object.keys(shown).length === 0 ? {} : { memoryShown: shown };
 }
 
 function redeliveredField(value: unknown): { redelivered?: Record<string, number> } {
@@ -246,6 +256,7 @@ export async function readTerminalKnowledgeSession(
       ...enforcementFields(parsed),
       ...observationField(parsed.observation),
       ...redeliveredField(parsed.redelivered),
+      ...memoryShownField(parsed.memoryShown),
     };
   } catch {
     return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
