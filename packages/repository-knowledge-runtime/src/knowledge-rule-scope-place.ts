@@ -84,14 +84,18 @@ export function knowledgeRuleScopeRunsNow(input: {
 /**
  * Where a rule's scope stands after a placement. `placed`: a decision, derived or unsure, is ready
  * to store. `stated`: the text names its own scope, which no derivation replaces. `kept`: the rule
- * has a current decision, or its retry is not due yet. `not_placed`: a provider call gave no
- * answer, so nothing was decided and the resident derives it.
+ * has a current decision, or its retry is not due yet. `not_placed`: no decision is stored, and
+ * the resident derives the rule. Its reason is `no_answer` when a provider call gave none,
+ * `rule_changed` when the rule's text changed or the rule left the store while it was derived,
+ * and `not_applied` when intake could not store the rule with its decision.
  */
+export type KnowledgeRuleScopeNotPlacedReason = "no_answer" | "rule_changed" | "not_applied";
+
 export type KnowledgeRuleScopePlacement =
   | { status: "placed"; write: KnowledgeRuleScopeWrite }
   | { status: "stated" }
   | { status: "kept"; due: KnowledgeRuleScopeDueReason | null }
-  | { status: "not_placed" };
+  | { status: "not_placed"; reason: KnowledgeRuleScopeNotPlacedReason };
 
 /** What a command prints and returns about a placement; never the rule's text or quotes. */
 export interface KnowledgeRuleScopePlacementReport {
@@ -104,6 +108,8 @@ export interface KnowledgeRuleScopePlacementReport {
 export function knowledgeRuleScopePlacementReport(
   placement: KnowledgeRuleScopePlacement,
 ): KnowledgeRuleScopePlacementReport {
+  if (placement.status === "not_placed")
+    return { status: "not_placed", reasonIds: [placement.reason] };
   if (placement.status !== "placed") return { status: placement.status };
   const { derivation } = placement.write;
   return {
@@ -141,7 +147,7 @@ async function place(input: {
     ask: input.ask,
   });
   // A caller's call never defers its check, so only a proposal call without an answer stops here.
-  if (step.status !== "decided") return { status: "not_placed" };
+  if (step.status !== "decided") return { status: "not_placed", reason: "no_answer" };
   return { status: "placed", write: knowledgeRuleScopeWrite(input.rule, step.outcome, input.now) };
 }
 
@@ -164,7 +170,7 @@ export async function placeKnowledgeRuleScopeAtWrite(input: {
     input.text,
     sha256(new TextEncoder().encode(input.text)),
   );
-  if (rule === null) return { status: "not_placed" };
+  if (rule === null) return { status: "not_placed", reason: "rule_changed" };
   if (rule.scopeStated === true) return { status: "stated" };
   // The store is read and closed before any provider call, so no call holds it open.
   const previous = await withKnowledgeStoreAt(input.repositoryRoot, async (storage) =>
@@ -249,6 +255,9 @@ export async function deriveKnowledgeRuleScopeNow(input: {
   const written = await withKnowledgeStoreAt(input.repositoryRoot, (storage) =>
     recordKnowledgeRuleScopes(storage, [placement.write], input.now),
   );
+  // A decision for a text the rule no longer has was never stored, so it is no attempt either.
+  if (written.dropped.includes(rule.ruleId))
+    return { placement: { status: "not_placed", reason: "rule_changed" }, version: null };
   // Read again just before writing, so an attempt the resident recorded meanwhile is kept.
   const latest = await readKnowledgeRuleScopeState(input.repositoryRoot);
   delete latest.held[rule.ruleId];
@@ -260,5 +269,5 @@ export async function deriveKnowledgeRuleScopeNow(input: {
       at: input.now.toISOString(),
     };
   await writeKnowledgeRuleScopeState(input.repositoryRoot, latest, read.ruleIds);
-  return { placement, version: written?.version ?? null };
+  return { placement, version: written.version };
 }

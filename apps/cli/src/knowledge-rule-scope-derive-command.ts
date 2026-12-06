@@ -40,7 +40,9 @@ function describe(
         ? `Owner rule ${ruleId} already has a current scope decision. Nothing changed.\n`
         : `Owner rule ${ruleId} was derived before (${placement.due}); it is derived again only 7 days after its last attempt, and a judgment only once its inputs change. Nothing changed.\n`;
     case "not_placed":
-      return `The derivation of owner rule ${ruleId} gave no answer. Nothing changed; the knowledge resident derives it.\n`;
+      return placement.reason === "rule_changed"
+        ? `Owner rule ${ruleId} changed or left the store while it was derived, so its decision was not stored. Nothing changed; the knowledge resident derives its current text.\n`
+        : `The derivation of owner rule ${ruleId} gave no answer. Nothing changed; the knowledge resident derives it.\n`;
     default:
       return placement satisfies never;
   }

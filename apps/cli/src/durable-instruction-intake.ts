@@ -285,7 +285,7 @@ export async function intakeDurableInstruction(input: {
         replacedPaths: applied.replacedPaths,
         heldReplacementPaths: applied.heldReplacementPaths,
         commitHash: applied.commitHash,
-        scope: intakeScopeReport(placement, applied.scopePlaced),
+        scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
       };
     } catch {
       // The stored candidate stays; the resident's next cycle applies it and derives its scope.
@@ -293,8 +293,8 @@ export async function intakeDurableInstruction(input: {
         ...stored,
         candidate,
         reasonIds: [...stored.reasonIds, "apply_deferred"],
-        scope: intakeScopeReport(placement, false),
+        scope: intakeScopeReport(placement, null),
       };
     }
-  return { ...stored, candidate, scope: intakeScopeReport(placement, false) };
+  return { ...stored, candidate, scope: intakeScopeReport(placement, null) };
 }

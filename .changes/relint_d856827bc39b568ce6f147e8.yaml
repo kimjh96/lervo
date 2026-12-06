@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d856827bc39b568ce6f147e8"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Place an owner rule's scope where it is written: intake stores the rule and its scope in one version, a captured rule is placed in the resident cycle that stores it when a call is admitted, and lervo knowledge rules derive places a stored rule now."

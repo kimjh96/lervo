@@ -216,3 +216,15 @@ it(
     expect(ownerRulesApplied).toBe(false);
   },
 );
+
+it(
+  "measures the owner-rule apply inside the owner-turn work, under owner_turns/owner_rules (ADR-0729)",
+  { timeout: 120_000 },
+  async () => {
+    // No upgrade waits: the cycle applies the owner rules between capture and scope derivation.
+    const { scopes, ownerRulesApplied } = await yieldAfterStage("no_such_stage");
+    expect(ownerRulesApplied).toBe(true);
+    expect(scopes["owner_turns/owner_rules"]).toBeDefined();
+    expect(scopes.owner_rules).toBeUndefined();
+  },
+);
