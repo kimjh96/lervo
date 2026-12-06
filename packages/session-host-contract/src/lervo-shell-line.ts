@@ -8,6 +8,12 @@ export type LervoCall = NonNullable<ToolDetail["lervo"]>;
 /** A shell line's Lervo call, and the commands it also ran that are not Lervo's. */
 export interface LervoShellLine {
   readonly call: LervoCall;
+  /**
+   * The call's flag as the line spells it, such as `-h` or `--version`, when the line typed it.
+   * `call.flag` also names a help lookup the line only implies, such as a bare `lervo` or a command
+   * group alone, which prints its usage; this tells the two apart.
+   */
+  readonly typedFlag?: string;
   /** The line's other commands as it spells them, joined by their operators. */
   readonly others?: string;
 }
@@ -249,10 +255,14 @@ export function readLervoShellLine(
   commands: ReadonlySet<string>,
 ): LervoShellLine | undefined {
   let found: LervoCall | undefined;
+  let typedFlag: string | undefined;
   const parts: { readonly pipeline: Pipeline; readonly work: boolean }[] = [];
   for (const pipeline of pipelines(line)) {
     if (pipeline.lervo !== undefined) {
-      found ??= call(pipeline.lervo, commands);
+      if (found === undefined) {
+        found = call(pipeline.lervo, commands);
+        typedFlag = flagAsTyped(pipeline.lervo, found);
+      }
       continue;
     }
     const first = pipeline.words[0];
@@ -263,11 +273,25 @@ export function readLervoShellLine(
     });
   }
   if (found === undefined) return undefined;
-  if (!parts.some((part) => part.work)) return { call: found };
+  const typed = typedFlag === undefined ? {} : { typedFlag };
+  if (!parts.some((part) => part.work)) return { call: found, ...typed };
   const others = parts
     .map(({ pipeline }, index) =>
       index === 0 ? pipeline.source : `${JOINS[pipeline.operator] ?? "; "}${pipeline.source}`,
     )
     .join("");
-  return { call: found, others: shortenedText(others) };
+  return { call: found, ...typed, others: shortenedText(others) };
+}
+
+/** The spellings of each flag a call can carry. */
+const FLAG_SPELLINGS: Readonly<Record<NonNullable<LervoCall["flag"]>, readonly string[]>> = {
+  help: ["--help", "-h"],
+  version: ["--version"],
+};
+
+/** The call's flag as the arguments spell it, or undefined when they only imply it. */
+function flagAsTyped(arguments_: readonly Token[], found: LervoCall): string | undefined {
+  if (found.flag === undefined) return undefined;
+  const spellings = FLAG_SPELLINGS[found.flag];
+  return arguments_.find((token) => !token.quoted && spellings.includes(token.text))?.text;
 }

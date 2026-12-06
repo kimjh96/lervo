@@ -1,4 +1,8 @@
-import { type ConversationItem, lervoCommandIds } from "@lervo/session-host-contract";
+import {
+  type ConversationItem,
+  lervoCommandIds,
+  readLervoShellLine,
+} from "@lervo/session-host-contract";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
@@ -164,15 +168,20 @@ describe("tool lines", () => {
     const unknown = render(call("lervo garden prune", { command: "garden" }));
     expect(unknown).toMatch(/<span[^>]*>garden<\/span>/u);
     expect(unknown).not.toContain("Ran ");
-    // A failed call names what was typed after lervo, its flag included; a bare lervo names nothing
-    // (Mira, pli_045b3140).
-    const failedFlag = (lervo: object) => render(call("lervo", lervo, "failed"));
-    expect(failedFlag({ command: "", flag: "version" })).toMatch(/>--version<\/span>/u);
-    expect(failedFlag({ command: "work assign", flag: "help" })).toMatch(
-      />work assign --help<\/span>/u,
-    );
-    const bare = failedFlag({ command: "" });
-    expect(bare).not.toMatch(/<span[^>]*>lervo<\/span>/u);
+    // A failed call names what was typed after lervo, its flag as the line spells it, never a help
+    // lookup the parser only implies; a bare lervo names nothing (Mira, pli_045b3140; Orin,
+    // pli_d38f64de). Each call comes from the real parser, as the core's does.
+    const failedLine = (text: string) => {
+      const parsed = readLervoShellLine(text, new Set(lervoCommandIds));
+      if (parsed === undefined) throw new Error(text);
+      return render(call(text, parsed.call, "failed"));
+    };
+    expect(failedLine("lervo --version")).toMatch(/>--version<\/span>/u);
+    expect(failedLine("lervo work assign --help")).toMatch(/>work assign --help<\/span>/u);
+    expect(failedLine("lervo -h")).toMatch(/>-h<\/span>/u);
+    expect(failedLine("lervo role")).toMatch(/>role<\/span>/u);
+    const bare = failedLine("lervo");
+    expect(bare).not.toMatch(/--help|<span[^>]*>lervo<\/span>/u);
     expect(bare).toMatch(/data-status="failed"[^>]*>failed</u);
     expect(render(call("lervo doctor", { command: "doctor" }))).toContain("Ran a health check");
   });

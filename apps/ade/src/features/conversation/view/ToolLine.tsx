@@ -234,8 +234,8 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
         <ResultPlace result={resultOf(tool)} />
       </>
     );
-  const others = readLervoShellLine(detail.subject.text, LERVO_COMMANDS)?.others;
-  if (others !== undefined)
+  const line = readLervoShellLine(detail.subject.text, LERVO_COMMANDS);
+  if (line?.others !== undefined)
     return (
       <>
         <LervoName />
@@ -246,7 +246,7 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
   return (
     <>
       <LervoName />
-      <LervoSentence lervo={lervo} failed={tool.status === "failed"} />
+      <LervoSentence lervo={lervo} failed={tool.status === "failed"} typedFlag={line?.typedFlag} />
       <ResultPlace
         result={
           tool.status === "failed"
