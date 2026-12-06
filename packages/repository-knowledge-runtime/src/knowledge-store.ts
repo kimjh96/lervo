@@ -110,6 +110,11 @@ export interface KnowledgeVersionEvent {
   type: KnowledgeStoreEventType;
   /** The payload without `occurredAt`, which the write sets. */
   payload: Record<string, unknown>;
+  /**
+   * What the event's ID derives from, when a writer must later ask whether it was recorded, as
+   * for a declined proposal; the payload with its time by default, so a repeat is a new event.
+   */
+  identity?: unknown;
 }
 
 /**
@@ -339,9 +344,10 @@ function decisionEvents(
           occurredAt,
         }),
         // A version and the events it carries are one write: neither is recorded without the other.
-        ...(input.withVersion?.(decision.version) ?? []).map((event) =>
-          draft(storage, event.type, { ...event.payload, occurredAt }),
-        ),
+        ...(input.withVersion?.(decision.version) ?? []).map((event) => {
+          const payload = { ...event.payload, occurredAt };
+          return draft(storage, event.type, payload, event.identity ?? payload);
+        }),
       ];
     case "rejected":
       return [

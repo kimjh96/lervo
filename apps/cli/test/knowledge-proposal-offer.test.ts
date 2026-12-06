@@ -27,8 +27,11 @@ import {
   documentProposalEventId,
   documentProposalItemId,
   encodeDocumentProposal,
+  type DocumentProposal,
+  type StoredDocumentProposal,
 } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
 import { recordAgedDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-proposal-lifecycle.js";
+import { planHarvestGroup } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-harvest-plan.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import {
@@ -344,6 +347,111 @@ describe("the proposal gate", () => {
     const listed = io(root);
     expect(await runKnowledgeProposal(["list"], listed.value)).toBe(0);
     expect(listed.out.join("")).toBe("No stored document proposals.\n");
+  });
+
+  it("declines a proposal stored again with the same content, and harvest stores it no more", async () => {
+    // kpr_e388793d: declined at 09:27Z on 2026-12-06, stored again with the same content at
+    // 09:37Z, and a second decline printed Declined while the store kept it (pli_e5069900).
+    const { root, proposalId } = await checkoutWithProposal();
+    const agentSession = {
+      ...process.env,
+      CLAUDE_CODE_SESSION_ID: SESSION,
+      LERVO_AGENT_ID: AGENT,
+    };
+    const decline = async () => {
+      const declined = io(root);
+      const code = await runKnowledgeProposal(
+        ["decline", proposalId, "--reason", "superseded"],
+        declined.value,
+        agentSession,
+      );
+      return { code, out: declined.out.join(""), err: declined.err.join("") };
+    };
+    expect((await decline()).code).toBe(0);
+    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
+    const harvest = (storage: KnowledgeStoreStorage, existing: StoredDocumentProposal) =>
+      planHarvestGroup({
+        group: ["docs/guide.md"],
+        changed: new Map([["docs/guide.md", Buffer.from(PROPOSED)]]),
+        committed: new Map([["docs/guide.md", Buffer.from(GUIDE)]]),
+        ownership: new Map(),
+        aliases: new Map(),
+        existing: new Map([[item, existing]]),
+        baseProposals: new Map(),
+        superseded: () => [],
+        stored: () => false,
+        freshnessApplied: new Map(),
+        storage,
+        checkout: sha256(root),
+      });
+    const proposed = await withStore(root, async (storage) => {
+      // A writer that does not ask stores the same content again, as harvest did before.
+      const proposal: DocumentProposal = {
+        schemaVersion: 1,
+        path: "docs/guide.md",
+        baseHash: sha256(Buffer.from(GUIDE)),
+        contentHash: sha256(Buffer.from(PROPOSED)),
+        checkoutDigest: sha256(root),
+        kinds: ["normalization"],
+      };
+      const bytes = encodeDocumentProposal(proposal);
+      await writeKnowledge(storage, {
+        request: {
+          requestId: `kwr_${"8".repeat(24)}`,
+          origin: "lervo",
+          baseVersion: readKnowledgeStore(storage).version,
+          afterRequestIds: [],
+          changes: [{ itemId: item, kind: "document_proposal", contentHash: sha256(bytes) }],
+        },
+        contents: new Map([[sha256(bytes), bytes]]),
+        writer: "local",
+        now: at,
+      });
+      const planned = await harvest(storage, {
+        ...proposal,
+        itemId: item,
+        itemContentHash: sha256(bytes),
+      });
+      return "plan" in planned ? planned.plan : null;
+    });
+    // The declined bytes for this base are not proposed again, and the stored copy is removed.
+    expect(proposed).toMatchObject({ proposals: 0 });
+    expect(proposed?.changes).toEqual([
+      { itemId: item, kind: "document_proposal", contentHash: null },
+    ]);
+    const again = await decline();
+    expect(again).toMatchObject({ code: 0, err: "" });
+    expect(again.out).toContain(`Declined ${proposalId}`);
+    expect((await proposalEvents(root)).map((event) => event.state)).toEqual([
+      "declined",
+      "declined",
+    ]);
+    const listed = io(root);
+    expect(await runKnowledgeProposal(["list"], listed.value)).toBe(0);
+    expect(listed.out.join("")).toBe("No stored document proposals.\n");
+    // A decline of what is no longer stored says so, and is not reported as done.
+    const gone = await decline();
+    expect(gone.code).toBe(1);
+    expect(gone.err).toContain("knowledge_proposal_unknown");
+    // Other bytes for the same base are a new proposal, and harvest stores them.
+    const other = await withStore(root, async (storage) => {
+      const planned = await planHarvestGroup({
+        group: ["docs/guide.md"],
+        changed: new Map([["docs/guide.md", Buffer.from(STAGED)]]),
+        committed: new Map([["docs/guide.md", Buffer.from(GUIDE)]]),
+        ownership: new Map(),
+        aliases: new Map(),
+        existing: new Map(),
+        baseProposals: new Map(),
+        superseded: () => [],
+        stored: () => false,
+        freshnessApplied: new Map(),
+        storage,
+        checkout: sha256(root),
+      });
+      return "plan" in planned ? planned.plan.proposals : null;
+    });
+    expect(other).toBe(1);
   });
 
   it("records aged once after 7 days unapplied and raises it as Lervo debt", async () => {

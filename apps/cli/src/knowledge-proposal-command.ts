@@ -212,7 +212,7 @@ export async function runKnowledgeProposal(
               : "knowledge_proposal_session_required",
             "Only an agent session declines a proposal; run it from the session it was offered to.",
           );
-        await declineDocumentProposal(input.storage, {
+        const settlement = await declineDocumentProposal(input.storage, {
           proposal,
           sessionDigest: providerSessionDigest(
             session.session.provider,
@@ -221,6 +221,17 @@ export async function runKnowledgeProposal(
           reasonCode,
           now,
         });
+        // Only a decline that removed the item is reported as one (pli_e5069900).
+        if (settlement === "replaced")
+          throw new ProposalCommandError(
+            "knowledge_proposal_changed",
+            `${proposal.proposalId} changed after it was read; nothing was declined. Run \`lervo knowledge proposal list\` and decline what it holds now.`,
+          );
+        if (settlement === "gone")
+          throw new ProposalCommandError(
+            "knowledge_proposal_settled",
+            `${proposal.proposalId} was settled by another writer after it was read; nothing was declined.`,
+          );
         return { proposalId: proposal.proposalId, path: proposal.path, declined: reasonCode };
       }
       throw new ProposalCommandError(

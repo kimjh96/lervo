@@ -7,6 +7,8 @@ import { canonicalJson, sha256, type KnowledgeStoreLedger } from "@lervo/reposit
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import {
+  declinedDocumentProposalIdentity,
+  documentProposalDeclined,
   documentProposalEventId,
   documentProposalPending,
   readDocumentProposals,
@@ -214,40 +216,74 @@ export function documentProposalOffered(
   });
 }
 
+/**
+ * What settling did: `settled` removed the item now; `gone` found it settled already; `replaced`
+ * found newer content for the same base, which this settlement does not speak for.
+ */
+export type DocumentProposalSettlement = "settled" | "gone" | "replaced";
+
+/** The proposal item's content as the store holds it now. */
+function held(storage: KnowledgeStoreStorage, proposal: StoredDocumentProposal) {
+  const ledger = readKnowledgeStore(storage);
+  const contentHash = ledger.items.get(proposal.itemId)?.contentHash;
+  return {
+    ledger,
+    state:
+      contentHash === undefined
+        ? ("gone" as const)
+        : contentHash === proposal.itemContentHash
+          ? ("held" as const)
+          : ("replaced" as const),
+  };
+}
+
 /** Removes the proposal item and records its last event in the same version. */
 async function settle(
   storage: KnowledgeStoreStorage,
   proposal: StoredDocumentProposal,
   fields: Record<string, unknown>,
   now: Date,
-): Promise<void> {
-  const ledger = readKnowledgeStore(storage);
-  // Settled already, or replaced by newer content since it was read: nothing to remove.
-  if (ledger.items.get(proposal.itemId)?.contentHash !== proposal.itemContentHash) return;
+  identity?: unknown,
+): Promise<DocumentProposalSettlement> {
+  const before = held(storage, proposal);
+  if (before.state !== "held") return before.state;
+  // The request names the version that stored this content: a proposal stored again with the same
+  // content after an earlier settlement is a new item, and must not read as that request applied
+  // (kpr_e388793d, declined at 09:27Z on 2026-12-06 and stored again at 09:37Z, stayed pending).
+  const storedIn = before.ledger.history.get(proposal.itemId)?.at(-1)?.version ?? null;
+  const request = canonicalJson({ settle: proposal.itemContentHash, storedIn, ...fields });
   const decision = await writeKnowledge(storage, {
     request: {
-      requestId: `kwr_${sha256(canonicalJson({ settle: proposal.itemContentHash, ...fields })).slice(7, 31)}`,
+      requestId: `kwr_${sha256(request).slice(7, 31)}`,
       origin: "lervo",
-      baseVersion: ledger.version,
+      baseVersion: before.ledger.version,
       afterRequestIds: [],
       changes: [{ itemId: proposal.itemId, kind: "document_proposal", contentHash: null }],
     },
     contents: new Map(),
     writer: "local",
     now,
-    withVersion: () => [{ type: EVENT, payload: payload(storage, proposal, fields) }],
+    withVersion: () => [{ type: EVENT, payload: payload(storage, proposal, fields), identity }],
   });
   if (decision.outcome === "rejected")
     throw new Error(
       `The proposal ${proposal.itemId} could not be settled (${decision.failureCode}).`,
     );
+  if (decision.outcome === "publish") return "settled";
+  // No version: another writer may have settled it between the read and the write. A proposal the
+  // store still holds unchanged was not settled, and saying it was would hide that.
+  const after = held(storage, proposal);
+  if (after.state !== "held") return after.state;
+  throw new Error(
+    `The proposal ${proposal.itemId} is still stored after settling it (${decision.outcome}).`,
+  );
 }
 
 /** A commit applied the proposal: the item goes, with `applied` and the commit, in one version. */
 export function settleAppliedDocumentProposal(
   storage: KnowledgeStoreStorage,
   input: { proposal: StoredDocumentProposal; sessionDigest: string; commitSha: string; now: Date },
-): Promise<void> {
+): Promise<DocumentProposalSettlement> {
   return settle(
     storage,
     input.proposal,
@@ -265,12 +301,17 @@ export function declineDocumentProposal(
     reasonCode: DocumentProposalDeclineReason;
     now: Date;
   },
-): Promise<void> {
+): Promise<DocumentProposalSettlement> {
+  const { itemId, contentHash } = input.proposal;
+  // Writers ask this identity before storing these bytes for this base again. A second decline
+  // of them, possible only through a writer that did not ask, keeps the default identity.
+  const declined = declinedDocumentProposalIdentity(itemId, contentHash);
   return settle(
     storage,
     input.proposal,
     { state: "declined", sessionDigest: input.sessionDigest, reasonCode: input.reasonCode },
     input.now,
+    documentProposalDeclined(storage, itemId, contentHash) ? undefined : declined,
   );
 }
 
