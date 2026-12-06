@@ -41,7 +41,6 @@ import {
   withPendingObservation,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-import { sessionWorkPaths } from "./session-work-paths.js";
 
 export interface SessionMemory {
   /** The entries that reach the agent, then those a handoff gave this session. */
@@ -63,6 +62,11 @@ export async function readSessionMemory(input: {
   executionRoot: string;
   agentId: string | null;
   delivered?: Readonly<Record<string, string>>;
+  /**
+   * The files the session's work touches, read only for a session start, which alone ranks by
+   * them (Bora, #1241): a read or action hook runs no Git for them.
+   */
+  workPaths?: (executionRoot: string) => Promise<readonly string[]>;
   now: Date;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
@@ -121,7 +125,9 @@ export async function readSessionMemory(input: {
     entries: marked,
     states,
     handed,
-    workPaths: await sessionWorkPaths(input.executionRoot),
+    ...(input.workPaths === undefined
+      ? {}
+      : { workPaths: await input.workPaths(input.executionRoot) }),
   };
 }
 

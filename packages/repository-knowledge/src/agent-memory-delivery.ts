@@ -146,7 +146,7 @@ export function selectAgentMemoryAtStart(input: {
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
   const limit = Math.min(input.share ?? AGENT_MEMORY_START_SHARE, input.characterLimit);
-  return textSelection(ordered, input.states, limit, {}, { header: START_HEADER, nameHeld: true });
+  return textSelection(ordered, input.states, limit, {}, { header: START_HEADER, atStart: true });
 }
 
 /** Whether `entry`'s scope selects it for `trigger`; an unscoped entry never rides on an action. */
@@ -169,9 +169,9 @@ function textSelection(
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
   characterLimit: number,
   delivered: Readonly<Record<string, string>>,
-  options: { readonly header: string; readonly nameHeld: boolean } = {
+  options: { readonly header: string; readonly atStart: boolean } = {
     header: TEXT_HEADER,
-    nameHeld: false,
+    atStart: false,
   },
 ): AgentMemorySelection {
   const header = options.header;
@@ -185,15 +185,24 @@ function textSelection(
     // Canon wins over memory: a held entry's text reaches no one. At session start its agent is
     // still told its subject, held, so it supersedes it (ADR-0693, "Against canon").
     const held = heldAgainstCanon(stored.entry);
-    if (held && !options.nameHeld) {
+    if (held && !options.atStart) {
       omitted.push({ itemId: stored.itemId, reason: "against_canon" });
       continue;
     }
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
     const line = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}`;
-    const block = held ? line : `${line}: ${stored.entry.text} [${stored.itemId}]`;
-    if (used + 1 + block.length > characterLimit) {
+    const text = `${line}: ${stored.entry.text} [${stored.itemId}]`;
+    const subject = `${line} [${stored.itemId}]`;
+    // At session start an entry whose text no longer fits is named by its subject line while room
+    // is left (ADR-0726 decision 2); it can be recalled by that subject.
+    const block =
+      !held && used + 1 + text.length <= characterLimit
+        ? text
+        : (held || options.atStart) && used + 1 + subject.length <= characterLimit
+          ? subject
+          : null;
+    if (block === null) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
     }
@@ -201,10 +210,10 @@ function textSelection(
     blocks.push(block);
     loaded.push({
       itemId: stored.itemId,
-      form: held ? "subject" : "text",
+      form: block === text ? "text" : "subject",
       anchors: agentMemoryAnchorView(stored.entry, states),
     });
-    if (!held) deliveredText[stored.itemId] = stored.contentHash;
+    if (block === text) deliveredText[stored.itemId] = stored.contentHash;
   }
   return {
     text: blocks.length === 0 ? "" : [header, ...blocks, AGENT_MEMORY_ACK_LINE].join("\n"),

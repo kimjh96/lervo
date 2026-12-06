@@ -15,6 +15,7 @@ import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launc
 import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
 import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
 import { roomBlock } from "../src/room-context.js";
+import { sessionWorkPaths } from "../src/session-work-paths.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
 import {
@@ -31,6 +32,12 @@ vi.mock("../src/room-context.js", async (original) => ({
   ...(await original<typeof import("../src/room-context.js")>()),
   roomBlock: vi.fn(async () => null),
 }));
+
+// The files a session's work touches are read only at session start (Bora, #1241); counted here.
+vi.mock("../src/session-work-paths.js", async (original) => {
+  const actual = await original<typeof import("../src/session-work-paths.js")>();
+  return { ...actual, sessionWorkPaths: vi.fn(actual.sessionWorkPaths) };
+});
 
 // ADR-0693: an agent's own memory through the same hooks as owner rules.
 /** The agent each repository hires; only a registered agent records its memory. */
@@ -142,6 +149,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     await launchSession(hookSession);
     // The server was started from another agent's session; the session's record names this one.
     servedBy(other);
+    vi.mocked(sessionWorkPaths).mockClear();
     const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
     expect(start).toContain("Your memory (non-canonical");
     // The session's room is asked for because its record names an agent.
@@ -152,8 +160,11 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       "- decision apps/layout (unchecked against owner rules: not_checked_yet): Keep one command per module under apps. [memory_",
     );
     expect(start).toContain("`lervo knowledge ack --applied-memory <memory-id>`");
+    expect(sessionWorkPaths).toHaveBeenCalledTimes(1);
     // The text reached the session at its start, so the read it is scoped to does not repeat it.
     const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    // A read runs no Git for the work's files: only session start ranks by them.
+    expect(sessionWorkPaths).toHaveBeenCalledTimes(1);
     expect(read.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
 
     const recorded = await deliveries(root);

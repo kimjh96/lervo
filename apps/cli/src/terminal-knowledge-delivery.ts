@@ -23,6 +23,7 @@ import {
 } from "./terminal-knowledge-enforcement.js";
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import { sessionWorkPaths } from "./session-work-paths.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
 import {
   knowledgeDeliveryRecorder,
@@ -164,6 +165,9 @@ export async function deliverTerminalKnowledge(
           executionRoot: input.executionRoot,
           agentId: input.agentId,
           delivered: session.delivered,
+          ...(input.calls.some((call) => call.kind === "session_start")
+            ? { workPaths: sessionWorkPaths }
+            : {}),
           now: input.now,
         }).catch(() => null);
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and

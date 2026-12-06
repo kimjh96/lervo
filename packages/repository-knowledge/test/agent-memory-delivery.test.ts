@@ -143,7 +143,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       characterLimit: 2000,
     });
     expect(start.text.split("\n")[1]).toBe(
-      "- decision area/topic-6 (held: owner rule rule_12345678 decides differently; supersede it)",
+      `- decision area/topic-6 (held: owner rule rule_12345678 decides differently; supersede it) [${held.itemId}]`,
     );
     expect(start.text).not.toContain("Decision 6 for later work.");
     expect(start.loadedMemory[0]).toMatchObject({ itemId: held.itemId, form: "subject" });
@@ -165,6 +165,55 @@ describe("agent memory delivery (ADR-0693)", () => {
       selectAgentMemoryAtStart({ entries, states: none, conversationId: null, characterLimit: 0 })
         .text,
     ).toBe("");
+  });
+
+  it("names an entry whose text does not fit by its subject line while room is left (Bora, #1241)", () => {
+    const long = (index: number) =>
+      stored(index, {
+        text: `${"A lesson long enough to fill a share. ".repeat(10).trim()} ${index}`,
+      });
+    const entries = [long(3), long(2), long(1)];
+    const size = (index: number) =>
+      `- decision area/topic-${index}: ${long(index).entry.text} [${long(index).itemId}]`.length;
+    const subject = `- decision area/topic-1 [${long(1).itemId}]`;
+    const header = selectAgentMemoryAtStart({
+      entries,
+      states: none,
+      conversationId: null,
+      characterLimit: 5000,
+      share: 5000,
+    }).text.split("\n")[0]!;
+    // Room for two texts and the third's subject line, not three texts.
+    const share =
+      header.length +
+      1 +
+      size(3) +
+      1 +
+      size(2) +
+      1 +
+      subject.length +
+      1 +
+      AGENT_MEMORY_ACK_LINE.length;
+    const selection = selectAgentMemoryAtStart({
+      entries,
+      states: none,
+      conversationId: null,
+      characterLimit: 5000,
+      share,
+    });
+    expect(selection.loadedMemory.map(({ form }) => form)).toEqual(["text", "text", "subject"]);
+    expect(selection.text.split("\n")).toContain(subject);
+    expect(selection.deliveredText).not.toHaveProperty(long(1).itemId);
+    expect(selection.text.length).toBeLessThanOrEqual(share);
+    // With no room left even for the subject line, it is left out.
+    const tight = selectAgentMemoryAtStart({
+      entries,
+      states: none,
+      conversationId: null,
+      characterLimit: 5000,
+      share: share - 1,
+    });
+    expect(tight.omittedMemory).toEqual([{ itemId: long(1).itemId, reason: "character_limit" }]);
   });
 
   it("marks an entry whose anchor moved as stale, with the current state beside it", () => {
