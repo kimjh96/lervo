@@ -99,9 +99,11 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* A leaving entry fades whole in place, its comma with it, over `change`; its place closes only
+   once it is gone (ADE motion, principle 12, rule 6). */
 .entry[data-leaving] {
   pointer-events: none;
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -115,7 +117,10 @@
   }
 }
 
+/* A comma stands right after the name before it, with the space before the next name. It belongs
+   to an entry, before or after its name, and leaves with it (ADE motion, rule 6). */
 .comma {
+  flex: none;
   margin-inline-end: var(--space-6);
   color: var(--color-text-tertiary);
 }
@@ -264,6 +269,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* An entry of the opened list holds its row's or its divider's margins inside its own box, so the
+   space that opens and closes with it includes them instead of their collapsing outside it. */
+.entryRow {
+  display: flow-root;
+}
+
+/* An entry of the opened list that joins fades in as its space opens; one that leaves fades out as
+   it closes (ADE motion, "Coming and going"). */
+.entryRow[data-arrived]:not([data-leaving]) {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.entryRow[data-leaving] {
+  pointer-events: none;
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
 .divider {
   height: 1px;
   margin: var(--space-4) var(--space-8);
@@ -272,6 +294,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .entryRow[data-arrived]:not([data-leaving]),
+  .entryRow[data-leaving] {
+    animation: none;
+  }
+
   .caret {
     transition: none;
   }

@@ -56,6 +56,8 @@ function link(
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
+    senderOf: () => null,
+    sentBy: async (texts) => texts.map(() => null),
     messageReturned: async (_c, _s, messageId) => void did.push(`returned ${messageId}`),
     ownerWrote: async (_c, sessionId, busy) => {
       did.push(`owner ${sessionId} ${busy ? "busy" : "free"}`);

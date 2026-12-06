@@ -88,10 +88,17 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-/* Leaving eases in and out, so the content never drops out at the end of its fade. */
+/* Leaving eases in and out, so the content never drops out at the end of its fade. It starts from
+   the opacity on screen, which the layer motion keeps as the layer's own (ADE motion, rule 3). */
 .layer[data-leaving] {
   pointer-events: none;
   animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
+/* Content that new content replaces leaves over `change`, and only then does the new content
+   arrive (ADE motion, rule 3). */
+.layer[data-leaving="replaced"] {
+  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
 /* Glass that rose leaves by its glass, never by its opacity, so it keeps its blur to its last frame,
@@ -114,11 +121,11 @@
   pointer-events: auto;
 }
 
-/* In one place, the new content starts halfway through the old content's leaving, as views do:
-   the two cross while both are faint, so two texts never read over each other, and no blank gap
-   blinks. */
+/* In one place, the new content arrives only once the old content is gone, so two contents never
+   show at once (ADE motion, rule 3). The layer motion sets the delay to what the old content's
+   leaving still runs; until then it is the leaving of content that new content replaces. */
 .layer[data-after][data-enter]:not([data-leaving]) {
-  animation-delay: calc(var(--motion-duration-leave) / 2);
+  animation-delay: var(--motion-duration-change);
   animation-fill-mode: backwards;
 }
 

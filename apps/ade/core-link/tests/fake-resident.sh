@@ -21,7 +21,9 @@
 # each `room.join` and answer it with a joined session.
 # "naming" also advertises `session.decoder`, and "closing" `session.decoder` and `room.interrupted`.
 # "origins" also advertises `decoder.peer_origin`, and answers a `transcript.read` that asks for
-# `peerOrigin` with one peer message that names the conversation it came from.
+# `peerOrigin` with one peer message that names the conversation it came from. "senders" also
+# advertises `decoder.peer_sender`, and adds the sending agent to that message for a read that asks
+# for `peerSender`.
 # "signals" also advertises `session.background` and `session.activity`, and answers output
 # "work\n" (`d29yawo=`) with a retry's activity and one background command.
 # Every release records each `decoder.close`.
@@ -102,6 +104,7 @@ while IFS= read -r line; do
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;
             origins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin"]}}\n' "$id" ;;
+            senders) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin","decoder.peer_sender"]}}\n' "$id" ;;
             *) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt"]}}\n' "$id" ;;
           esac ;;
         *'"room.join"'*)
@@ -155,6 +158,7 @@ while IFS= read -r line; do
       printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
     transcript.read)
       case "$line" in
+        *'"peerSender":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"peer_message","from":"Yuna","text":"Ship it.","origin":{"workspaceId":"wsp_room"},"fromAgentId":"agt_yuna"},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"peerOrigin":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"peer_message","from":"Yuna","text":"Ship it.","origin":{"workspaceId":"wsp_room"}},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"offset":0'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"from the terminal"},"createdAtMs":5}],"complete":false}\n' "$id" ;;
         *) printf '{"kind":"transcript.page","id":%s,"items":[],"complete":true}\n' "$id" ;;

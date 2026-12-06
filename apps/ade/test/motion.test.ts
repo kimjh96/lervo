@@ -20,7 +20,7 @@ describe("the motion check", () => {
     `;
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: an arrival runs over something other than enter on the fade easing",
-      "x.css: a leaving runs over something other than leave on the fade easing",
+      "x.css: a leaving runs over something other than leave or change on the fade easing",
     ]);
   });
 

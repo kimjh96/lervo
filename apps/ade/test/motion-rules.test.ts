@@ -9,6 +9,7 @@ interface Frame {
   whole?: number;
   boxes?: Record<string, [number, number, number, number]>;
   changes?: number;
+  leaving?: { opacity: number; width: number } | null;
 }
 
 /** Frames every 16 ms from 0, each from what `at` says about its time. */
@@ -72,6 +73,34 @@ describe("the motion rules", () => {
     expect(broken({ rules: [4], probes: ["place.w"] }, gap)).toEqual([4]);
     const jump = frames(400, (t) => ({ boxes: { place: box(t < 96 ? 0 : 26) } }));
     expect(broken({ rules: [4], probes: ["place.w"] }, jump)).toEqual([4]);
+    // A space that closes and opens again ends where it started; how far it went is its change.
+    const closing = (t: number) => (t < 96 ? t / 96 : Math.max(0, 1 - (t - 96) / 192));
+    const back = frames(400, (t) => ({ boxes: { place: box(26 - 12 * closing(t)) } }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, back)).toEqual([]);
+    // A space that dips and jumps back on its way to its end moves too far in one frame.
+    const dips = frames(400, (t) => ({ boxes: { place: box(t < 96 ? 170 : t < 112 ? 1 : 57) } }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, dips)).toEqual([4]);
+    // A space that changes once never closes on the way and opens again.
+    const reopens = frames(800, (t) => ({
+      boxes: { place: box(t < 300 ? 170 * (1 - ramp(t, 0)) : 57 * ramp(t, 300)) },
+    }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, reopens)).toEqual([]);
+    expect(broken({ rules: [4], probes: ["place.w"], once: true }, reopens)).toEqual([4]);
+    const snaps = frames(400, (t) => ({ boxes: { place: box(t >= 96 && t < 128 ? 14 : 26) } }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, snaps)).toEqual([4]);
+  });
+
+  it("fails every rule of a scene whose probe the frames do not hold", () => {
+    const box: [number, number, number, number] = [0, 0, 26, 20];
+    const held = frames(400, () => ({ boxes: { place: box } }));
+    expect(broken({ rules: [3, 4], probes: ["place.w"] }, held)).toEqual([]);
+    const missing = frames(400, () => ({ boxes: {} }));
+    expect(broken({ rules: [3, 4], probes: ["place.w"] }, missing)).toEqual([3, 4]);
+    // Before its mount, a scene's probe may be missing.
+    const mounted = frames(400, (t) => ({ boxes: t < 32 ? {} : { place: box } }));
+    expect(
+      broken({ rules: [4], probes: ["place.w"], mount: 32, events: [[32, 1]] }, mounted),
+    ).toEqual([]);
   });
 
   it("rule 5 lets nothing move after the first paint until the next change", () => {
@@ -133,6 +162,50 @@ describe("the motion rules", () => {
     expect(broken({ rules: [6] }, one)).toEqual([]);
     const none = frames(400, () => ({ separators: [], whole: 2 }));
     expect(broken({ rules: [6] }, none)).toEqual([6]);
+    // A leaving name's comma fades at the name's opacity, never ahead of it, though clipping may
+    // hide it first.
+    const name = (t: number) => 1 - ramp(t, 0);
+    const clipped = frames(400, (t) => ({
+      separators: [{ at: 0, before: 1, after: name(t) / 2, opacity: name(t), beside: name(t) }],
+    }));
+    expect(broken({ rules: [6] }, clipped)).toEqual([]);
+    const ahead = frames(400, (t) => ({
+      separators: [
+        { at: 0, before: 1, after: name(t), opacity: 1 - ramp(t, 0, 120), beside: name(t) },
+      ],
+    }));
+    expect(broken({ rules: [6] }, ahead)).toEqual([6]);
+    // A leaving item keeps its width while it shows, and closes only once it is gone.
+    const fadesFirst = frames(400, (t) => ({
+      leaving: { opacity: 1 - ramp(t, 0, 120), width: t < 128 ? 120 : 120 * (1 - ramp(t, 128)) },
+    }));
+    expect(broken({ rules: [6] }, fadesFirst)).toEqual([]);
+    const closesAtOnce = frames(400, (t) => ({
+      leaving: { opacity: 1 - ramp(t, 0), width: 120 * (1 - ramp(t, 0)) },
+    }));
+    expect(broken({ rules: [6] }, closesAtOnce)).toEqual([6]);
+    // A scene that names the leaving item but never finds it fails.
+    const reading = { leaving: "[data-leaving]" };
+    expect(
+      broken(
+        { rules: [6], reading },
+        frames(400, () => ({ leaving: null })),
+      ),
+    ).toEqual([6]);
+    // A comma that stays never stands whole after a name that has gone.
+    const floats = frames(400, (t) => ({
+      separators: [
+        {
+          at: 1,
+          before: 1,
+          after: 1,
+          opacity: 1,
+          beside: 1 - ramp(t, 0, 120),
+          previous: 1 - ramp(t, 0, 120),
+        },
+      ],
+    }));
+    expect(broken({ rules: [6] }, floats)).toEqual([6]);
   });
 
   it("lets the baseline only shrink", () => {

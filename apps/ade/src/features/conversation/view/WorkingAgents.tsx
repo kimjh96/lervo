@@ -58,7 +58,7 @@ export function WorkingAgents(props: {
   );
   const { stages } = props.shape;
   const key = stages.map(stageKey).join("|");
-  const [row, measured, index, fresh] = useFittedStage(key, stages.length);
+  const [row, measured, index, fresh, known] = useFittedStage(key, stages.length);
   const stage = stages[Math.min(index, stages.length - 1)];
   // The list closes with the chip that opened it, so a later fold never opens it unasked; words not
   // measured yet never close it.
@@ -85,24 +85,30 @@ export function WorkingAgents(props: {
         <Presence as="span" enterOnMount={false}>
           {dot === null ? null : <span className={styles.dot} data-dot={dot} aria-hidden="true" />}
         </Presence>
-        <span ref={parts} className={styles.own}>
-          <Presence as="span" enterOnMount={false}>
-            {stage === undefined ? null : (
-              <Form form={stage.form} open={open === "agents"} onToggle={toggle("agents")} />
-            )}
-          </Presence>
-          <Presence as="span" enterOnMount={false}>
-            {background === null || stage === undefined || stage.background === null ? null : (
-              <BackgroundWork
-                line={background}
-                afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
-                form={stage.background}
-                open={open === "background"}
-                onToggle={toggle("background")}
-              />
-            )}
-          </Presence>
-        </span>
+        {/* The line's own parts render once the stages are measured, in the same commit, before
+            the first frame paints: their first paint is the stage that fits, so they never paint
+            the widest stage and then change to it (ADE motion, rule 5; audit 6). */}
+        {/* motion: Fixed parts */}
+        {known ? (
+          <span ref={parts} className={styles.own}>
+            <Presence as="span" enterOnMount={false}>
+              {stage === undefined ? null : (
+                <Form form={stage.form} open={open === "agents"} onToggle={toggle("agents")} />
+              )}
+            </Presence>
+            <Presence as="span" enterOnMount={false}>
+              {background === null || stage === undefined || stage.background === null ? null : (
+                <BackgroundWork
+                  line={background}
+                  afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
+                  form={stage.background}
+                  open={open === "background"}
+                  onToggle={toggle("background")}
+                />
+              )}
+            </Presence>
+          </span>
+        ) : null}
         <span ref={measured} className={styles.measure} aria-hidden="true">
           {stages.map((candidate) => (
             <span key={stageKey(candidate)} className={styles.candidate}>

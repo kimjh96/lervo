@@ -16,7 +16,7 @@ This specification defines the sessions of the Lervo ADE that [ADR-0613](../../.
 A hosted session is the default agent session. Lervo prepares its launch, and the session host executes it. For Claude Code, the launch uses these documented [CLI options](https://code.claude.com/docs/en/cli-reference):
 
 - `--session-id` with a Lervo UUID, so hook events bind to the session that Lervo started;
-- `--settings` with a session-scoped file that adds Lervo's hook handlers, leaving the user's settings files unchanged (invariant 5);
+- `--settings` with a session-scoped file that adds Lervo's hook handlers, leaving the user's settings files unchanged (invariant 5); The same file sets `autoCompactWindow` to the hosted context budget, so Claude Code compacts the session there ([ADR-0740](../../../decisions/execution/providers/resource-limits/0740-compact-a-hosted-session-at-a-context-budget.md)).
 - `--mcp-config` with Lervo's MCP server;
 - `--append-system-prompt-file` with the session block, and `--system-prompt-snapshot off`, so a resume sends this launch's block rather than the first launch's (below).
 

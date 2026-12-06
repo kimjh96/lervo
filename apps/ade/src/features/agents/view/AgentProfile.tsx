@@ -8,14 +8,14 @@ import { InlineAlert } from "../../../ui/InlineAlert";
 import { ListRow } from "../../../ui/ListRow";
 import { Presence } from "../../../ui/Presence";
 import { SectionHeading } from "../../../ui/SectionHeading";
-import { Select } from "../../../ui/Select";
 import { useItemSpace } from "../../../ui/space";
 import { useWorkspaceStore } from "../../workspaces";
-import { renameAgent, setAgentModel, setAgentStatus } from "../model/controller";
-import { autoModelName, effortChange, tierChangeable, tierChoices } from "../model/model-choices";
+import { renameAgent, setAgentStatus } from "../model/controller";
+import { tierChangeable } from "../model/model-choices";
 import { changeFailureCode } from "../model/roles";
 import { useAgentStore } from "../model/store";
 import styles from "./AgentProfile.module.css";
+import { ModelSection } from "./ModelSection";
 import { PauseSection } from "./PauseSection";
 import { ProfileMark } from "./ProfileMark";
 import { RoleSection } from "./RoleSection";
@@ -25,16 +25,6 @@ const failedMessage = (failure: { code: string; auto: boolean }): MessageDescrip
   failure.auto && failure.code === "agent_invalid"
     ? { id: "agents.profile.failed.autoTier" }
     : { id: "agents.profile.failed" };
-
-/** Each effort's words: the provider's own choice first, then lowest first. */
-const EFFORTS: readonly { value: string; message: MessageDescriptor }[] = [
-  { value: "auto", message: { id: "agents.profile.effort.auto" } },
-  { value: "low", message: { id: "agents.profile.effort.low" } },
-  { value: "medium", message: { id: "agents.profile.effort.medium" } },
-  { value: "high", message: { id: "agents.profile.effort.high" } },
-  { value: "xhigh", message: { id: "agents.profile.effort.xhigh" } },
-  { value: "max", message: { id: "agents.profile.effort.max" } },
-];
 
 /**
  * The agent's name, renamed in place (ADE craft rules, 12): pressing it turns it into a field with
@@ -140,70 +130,26 @@ export function AgentProfile(props: { agentId: string }) {
           <p className={styles.role}>{agent.roleName}</p>
         </div>
       </header>
-      <RoleSection agent={agent} projectId={projectId} run={run} />
-      {/* motion: History loads or a workspace reopens */}
-      {model === undefined ? null : (
-        <section className={styles.section}>
-          <SectionHeading label={intl.formatMessage({ id: "agents.profile.model" })} />
-          <div className={styles.model}>
-            {/* motion: History loads or a workspace reopens */}
-            {choosesModel ? (
-              <>
-                <Select
-                  label={intl.formatMessage({ id: "agents.profile.model" })}
-                  value={model.tier}
-                  options={tierChoices(model, models)}
-                  onChange={(tier) =>
-                    run(() =>
-                      setAgentModel(commands, projectId, agent, { tier, effort: model.effort }),
-                    )
-                  }
-                />
-                <Select
-                  label={intl.formatMessage({ id: "agents.profile.effort" })}
-                  value={model.effort}
-                  options={EFFORTS.map((effort) => ({
-                    value: effort.value,
-                    text: intl.formatMessage(effort.message),
-                  }))}
-                  onChange={(effort) =>
-                    run(
-                      () => setAgentModel(commands, projectId, agent, effortChange(model, effort)),
-                      effort === "auto",
-                    )
-                  }
-                />
-              </>
-            ) : (
-              <p className={styles.value}>{model.displayName ?? model.tier}</p>
-            )}
-          </div>
-          <Presence contentKey={model.source}>
-            {model.source === "role" ? (
-              <p className={styles.note}>
-                <FormattedMessage
-                  id="agents.profile.model.role"
-                  values={{ role: agent.roleName }}
-                />
-              </p>
-            ) : (
-              <p className={styles.note}>
-                <FormattedMessage id="agents.profile.model.owner" />
-              </p>
-            )}
-          </Presence>
-          <Presence>
-            {choosesModel && autoHolds ? (
-              <p className={styles.note}>
-                <FormattedMessage
-                  id="agents.profile.model.auto"
-                  values={{ model: autoModelName(model, models) }}
-                />
-              </p>
-            ) : null}
-          </Presence>
-        </section>
-      )}
+      {/* What the profile knows when it first paints shows at once; a section that arrives with
+          later data, such as the commands a core advertises, opens its space and fades in (ADE
+          motion, rules 4 and 5; mockup 4-3). */}
+      <Presence enterOnMount={false}>
+        {advertised?.includes("agent.role") === true ? (
+          <RoleSection agent={agent} projectId={projectId} run={run} />
+        ) : null}
+      </Presence>
+      <Presence enterOnMount={false}>
+        {model === undefined ? null : (
+          <ModelSection
+            agent={agent}
+            model={model}
+            projectId={projectId}
+            choosesModel={choosesModel}
+            autoHolds={autoHolds}
+            run={run}
+          />
+        )}
+      </Presence>
       <section className={styles.section}>
         <SectionHeading label={intl.formatMessage({ id: "agents.profile.conversations" })} />
         <Presence contentKey={conversations.length === 0 ? "none" : "listed"}>
@@ -218,16 +164,17 @@ export function AgentProfile(props: { agentId: string }) {
           )}
         </Presence>
       </section>
-      {/* motion: History loads or a workspace reopens */}
-      {pauses ? (
-        <PauseSection
-          agent={agent}
-          onChange={(pause) =>
-            run(() => setAgentStatus(commands, projectId, agent, pause ? "suspended" : "active"))
-          }
-        />
-      ) : null}
-      <Presence>
+      <Presence enterOnMount={false}>
+        {pauses ? (
+          <PauseSection
+            agent={agent}
+            onChange={(pause) =>
+              run(() => setAgentStatus(commands, projectId, agent, pause ? "suspended" : "active"))
+            }
+          />
+        ) : null}
+      </Presence>
+      <Presence dwell={false}>
         {failure === null ? null : (
           <InlineAlert size="meta">
             <FormattedMessage {...failedMessage(failure)} values={{ code: failure.code }} />
@@ -275,7 +222,6 @@ function ConversationRow(props: { arrived: boolean; leaving: boolean; children: 
       ref={space}
       className={styles.conversation}
       data-arrived={props.arrived ? "true" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
 
 import { FloatingButton } from "../../../ui/FloatingButton";
@@ -188,10 +189,14 @@ export function Conversation(props: {
   );
 
   // The list keeps room below its last item for the dock, whose height follows the reply's text.
+  // It is measured before the first paint, and each later height renders in the rendering update
+  // that observed it, before that frame paints: as an ordinary update it came a frame late, and
+  // the space under the log followed the card behind it (ADE motion, rule 5; audit 15).
   useLayoutEffect(() => {
     const element = dock.current;
     if (element === null) return;
-    const observer = new ResizeObserver(() => setDockHeight(element.offsetHeight));
+    setDockHeight(element.offsetHeight);
+    const observer = new ResizeObserver(() => flushSync(() => setDockHeight(element.offsetHeight)));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);

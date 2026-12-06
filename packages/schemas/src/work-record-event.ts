@@ -169,6 +169,13 @@ export const planWorkCalledEventPayloadSchema = {
     revision,
     /** sha256 of the provider session id, or null when the session is not known. */
     providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    /**
+     * The agent whose words the delivered turn carried, as the core named it when it made the
+     * turn; absent for Lervo's own word and when the core no longer knew it (pli_79b5ffe8).
+     */
+    fromAgentId: agentId,
+    /** With `fromAgentId`: the digest of the delivered turn's text, white space folded. */
+    textDigest: sha256Schema,
     occurredAt: timestampSchema,
   },
   required: ["itemId", "revision", "providerSessionDigest", "occurredAt"],

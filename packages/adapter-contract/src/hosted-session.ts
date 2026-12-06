@@ -67,6 +67,15 @@ export function hostedConversationModes(
 }
 
 /** What Lervo asks for. The session ID is a lowercase UUID that Lervo generated. */
+/**
+ * The context a hosted session may carry into a call before its provider compacts it (ADR-0740).
+ * Every call re-reads the whole session, so a session that runs long reads close to the model's
+ * window at each tool call; compacting at this size, with the working state ADR-0726 restores after
+ * a compaction, keeps each call near it. Measured 2026-12-06: 394k context tokens per call, 34k at
+ * a session's first call.
+ */
+export const HOSTED_CONTEXT_BUDGET_TOKENS = 200_000;
+
 export interface HostedLaunchIntent {
   readonly sessionId: string;
   readonly mode: HostedConversationMode;
@@ -96,6 +105,11 @@ export interface HostedLaunchIntent {
    * private file Lervo writes it to (ADR-0728). Needs an adapter that declares `systemPromptFile`.
    */
   readonly systemPrompt?: HostedSystemPrompt;
+  /**
+   * The context, in tokens, past which the provider compacts the session (ADR-0740), for an
+   * adapter that declares `contextBudget`; `HOSTED_CONTEXT_BUDGET_TOKENS` when absent.
+   */
+  readonly contextBudget?: number;
 }
 
 /** The session block a launch appends to the provider's system prompt (ADR-0728). */

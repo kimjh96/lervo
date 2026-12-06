@@ -294,24 +294,33 @@ export function ToolLine({ item }: { item: ToolItem }) {
             {opens ? <ChevronDownIcon size="sm" /> : null}
           </Presence>
         </span>
-        {/* motion: Fixed parts */}
-        {detail === undefined ? (
-          <span className={styles.bare} data-status={tool.status}>
-            <FormattedMessage
-              {...toolMessages[tool.status]}
-              values={{
-                name: <span className={styles.name}>{tool.name}</span>,
-                calls: tool.calls,
-              }}
-            />
-          </span>
-        ) : (
-          <Summary tool={tool} detail={detail} />
-        )}
+        {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
+            detail: the old words leave, then the new arrive, and the width moves between them
+            (ADE motion, "Changing in place", rules 3 and 4). Loaded history shows at once. */}
+        <Presence
+          as="span"
+          enterOnMount={false}
+          className={styles.said}
+          contentKey={detail === undefined ? `${tool.status} ${tool.calls}` : "detail"}
+        >
+          {detail === undefined ? (
+            <span className={styles.bare} data-status={tool.status}>
+              <FormattedMessage
+                {...toolMessages[tool.status]}
+                values={{
+                  name: <span className={styles.name}>{tool.name}</span>,
+                  calls: tool.calls,
+                }}
+              />
+            </span>
+          ) : (
+            <Summary tool={tool} detail={detail} />
+          )}
+        </Presence>
       </SummaryRow>
       {/* Opened details open their space and fade in; closed ones fade out and close it. Details
           open in loaded history show at once (ADE motion, "Disclosure"). */}
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
         {opened && opens ? (
           <PreviewLines
             command={lervo === undefined && !shortened ? undefined : detail.subject.text}

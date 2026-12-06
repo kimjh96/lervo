@@ -9,7 +9,7 @@ Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordi
 
 Only a sub-conversation is closed by itself. The owner closes the others.
 
-It is finished when it had work, and no open record names anyone in it as worker, requester, or whose move it is. A result that still waits for its requester is open. One that never had a record is not finished, so conversations from before the records stay.
+It is finished when it had work, and no open record names anyone in it as worker, requester, or whose move it is, except a record only the owner can move. A result that still waits for its requester is open. A record that waits for the owner, such as one rule 2 sent up, does not keep the conversation: on 2026-12-06 such records kept 38 finished sub-conversations idle for up to six days (pli_8a906bf8). When the conversation closes, that record moves as [where work goes](#where-work-goes) says and stays open in the owner's list. A record the owner stopped keeps it, since only the owner's word ends a stop. So does a question that waits for the owner's answer: once the conversation is gone, its agent is gone, and neither the owner's answer nor an agent above answering for the owner reaches it (`work_worker_gone`). One that never had a record is not finished, so conversations from before the records stay.
 
 Each command that changes a record notes it in the conversation's profile, and takes it back when work comes in. A note looks at every sub-conversation of the project, so a missed one is made up by the next. No timer runs.
 
