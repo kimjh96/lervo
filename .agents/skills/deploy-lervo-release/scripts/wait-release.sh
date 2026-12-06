@@ -88,7 +88,7 @@ pr_checks() {
   # the base branch requires counts only once it reported and passed: early in a run the list holds
   # only the checks that started, and each of them can have passed. On 2026-12-06 #1307 passed with
   # Conventional Commits and GitGuardian alone, before Code quality had started.
-  local summary total pending failed base required passed context missing=""
+  local checks bucket name total=0 pending=0 failed=0 base required settled="" context missing=""
   base=$(gh_query pr view "$1" --json baseRefName --jq .baseRefName) || return 3
   # Branch protection and rulesets can each require checks; both are read, and an unreadable one
   # concludes nothing.
@@ -96,14 +96,25 @@ pr_checks() {
     --jq '.protection.required_status_checks.contexts[]?') || return 3
   required="$required"$'\n'$(gh_query api "repos/{owner}/{repo}/rules/branches/$base" \
     --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || return 3
-  summary=$(gh_query --output-decides pr checks "$1" --json name,bucket --jq '"\(length) \([.[]|select(.bucket=="pending")]|length) \([.[]|select(.bucket=="fail" or .bucket=="cancel")]|length) \([.[]|select(.bucket!="skipping")|"\(.name)=\(.bucket)"]|join(", "))"')
-  read -r total pending failed last <<<"$summary"
-  [[ "${total:-}" =~ ^[0-9]+$ ]] || return 3
+  # One read decides the round, so the counts and the required checks judge the same moment.
+  checks=$(gh_query --output-decides pr checks "$1" --json name,bucket --jq '.[] | "\(.bucket)\t\(.name)"') || return 3
+  last=""
+  while IFS=$'\t' read -r bucket name; do
+    [ -n "$bucket" ] || continue
+    total=$((total + 1))
+    case "$bucket" in
+      pending) pending=$((pending + 1)) ;;
+      fail | cancel) failed=$((failed + 1)) ;;
+    esac
+    # GitHub lets a required check that its condition skipped count as passed, so a merge is not
+    # refused for it, and the wait does not hold out for it either.
+    case "$bucket" in pass | skipping) settled="$settled$name"$'\n' ;; esac
+    [ "$bucket" = skipping ] || last="$last${last:+, }$name=$bucket"
+  done <<<"$checks"
   [ "$total" -gt 0 ] && [ "$pending" -eq 0 ] || return 3
   [ "$failed" -eq 0 ] || return 1
-  passed=$(gh_query --output-decides pr checks "$1" --json name,bucket --jq '.[] | select(.bucket=="pass") | .name') || return 3
   while IFS= read -r context; do
-    [ -z "$context" ] || grep -Fxq -- "$context" <<<"$passed" || missing="$missing${missing:+, }$context"
+    [ -z "$context" ] || grep -Fxq -- "$context" <<<"$settled" || missing="$missing${missing:+, }$context"
   done <<<"$required"
   [ -z "$missing" ] && return 0
   last="$last; waiting for required check(s) on $base: $missing"
