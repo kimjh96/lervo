@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 
 import { claudeSessionSettings, createClaudeHostedSessionAdapter } from "@lervo/adapter-claude";
 import { createCodexHostedSessionAdapter } from "@lervo/adapter-codex";
+import { hostedSessionHooksProblem } from "@lervo/adapter-contract";
+import { EVERY_REPLY_HOOK_TOOLS, PROVIDERS } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hostedTerminalHooks, writtenTerminalHooks } from "../src/hosted-terminal-hooks.js";
@@ -251,5 +253,30 @@ describe("the terminal hooks a hosted session adds", () => {
     expect(
       await hostedTerminalHooks(createCodexHostedSessionAdapter("/opt/codex"), await folder({})),
     ).toBeUndefined();
+  });
+
+  it("plans every provider's every-reply tools within what the adapter contract accepts", async () => {
+    // The contract takes one to eight tool names; a longer list would refuse the whole launch.
+    for (const provider of PROVIDERS) {
+      const matcher = EVERY_REPLY_HOOK_TOOLS[provider];
+      if (matcher === undefined) continue;
+      const terminal = {
+        command: "lervo terminal hook",
+        events: [],
+        everyReply: { command: "lervo terminal hook --every-reply", matcher },
+      };
+      expect(
+        hostedSessionHooksProblem({ settingsPath: "/state/s.json", command: "lervo", terminal }),
+      ).toBeNull();
+    }
+    const planned = await plan(await folder({}));
+    if (planned === undefined) throw new Error("no plan");
+    expect(
+      hostedSessionHooksProblem({
+        settingsPath: "/state/s.json",
+        command: "lervo",
+        terminal: planned,
+      }),
+    ).toBeNull();
   });
 });
