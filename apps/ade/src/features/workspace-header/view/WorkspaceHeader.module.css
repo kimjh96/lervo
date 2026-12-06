@@ -1,8 +1,19 @@
 /* The header's end: the repository of work starting, then the workspace's controls in its place.
-   It keeps the controls' width from the start, so the title never shortens when they arrive. */
+   It keeps the controls' width from the start, so the title never shortens when they arrive: the
+   trash button's, and with agents chosen, their marks overlapping by space.4 and the space.12
+   before the button (`--marks`, how many; Orin, 2026-12-06). */
 .end {
+  display: inline-flex;
   flex: none;
-  min-width: calc(var(--size-control-lg) * 2 + var(--space-6));
+  justify-content: flex-end;
+  min-width: var(--size-control-lg);
+}
+
+.end[data-marks] {
+  min-width: calc(
+    var(--marks) * (var(--size-mark-sm) - var(--space-4)) + var(--space-4) + var(--space-12) +
+      var(--size-control-lg)
+  );
 }
 
 .repository {
