@@ -1,0 +1,146 @@
+// The motion rules check (ADE motion, "The six motion rules"). It builds the page of
+// `harness/motion`, opens it in a headless WebKit with a fake clock, plays each scene's changes on
+// real components, and reads every 16 ms frame. The page moves every animation to the virtual time
+// by itself, so a slow runner reads the same frames as a fast one. Headless WebKit draws no blur,
+// so the check reads computed values only.
+//
+// A scene that breaks a rule fails unless `motion-rules-baseline.json` lists it as `scene:rule`; a
+// listed one that passes fails too, so the baseline only shrinks, as the long-function registry
+// does. `--frames <scene>` prints a scene's frames instead, as evidence for the audit.
+//
+//   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
+//   node scripts/check-motion-rules.mjs
+/* global document, ResizeObserver -- handed to the page */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { againstBaseline, brokenRules, DWELL_MS } from "./motion-rules.mjs";
+import { SCENES } from "./motion-rules-scenes.mjs";
+
+const FRAME_MS = 16;
+/** How long the first state settles before a scene's changes, in virtual milliseconds. */
+const SETTLE_MS = 1200;
+
+const labelOf = (scene) => scene.label ?? scene.name;
+
+/**
+ * Lets the page run its tasks and two rendering updates, where animation events are sent. The fake
+ * clock holds frame callbacks, so a resize observation, which the update sends after animation
+ * events, marks each one.
+ */
+const settle = (page) =>
+  page.evaluate(async () => {
+    // One mark outside the scene, whose width each update changes; the callback changes nothing.
+    const state = (globalThis.__updates ??= { mark: document.createElement("div"), waiting: [] });
+    if (state.mark.isConnected === false) {
+      state.mark.style.cssText = "position: fixed; inset-block-start: 0; block-size: 1px";
+      document.body.append(state.mark);
+      new ResizeObserver(() => state.waiting.splice(0).forEach((done) => done())).observe(
+        state.mark,
+      );
+    }
+    const update = () =>
+      new Promise((done) => {
+        state.waiting.push(done);
+        state.mark.style.inlineSize = state.mark.style.inlineSize === "1px" ? "2px" : "1px";
+      });
+    // A task between updates, so no width changes while observations are still being sent.
+    const task = () =>
+      new Promise((done) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = done;
+        channel.port2.postMessage(null);
+      });
+    await task();
+    await update();
+    await task();
+    await update();
+    await task();
+  });
+
+/** Plays a scene and returns its frames, each at its time from the scene's first change. */
+async function play(page, scene) {
+  const show = (state) =>
+    page.evaluate(([name, index]) => globalThis.__motion.show(name, index), [scene.name, state]);
+  const frame = (now) =>
+    page.evaluate(
+      ([at, reading]) => globalThis.__motion.frame(at, reading),
+      [now, scene.reading ?? {}],
+    );
+  await show(scene.start ?? 0);
+  for (let now = 0; now < SETTLE_MS; now += 4 * FRAME_MS) {
+    await settle(page);
+    await frame(now);
+    await page.clock.runFor(4 * FRAME_MS);
+  }
+  const frames = [];
+  const events = [...scene.events];
+  const until = Math.max(scene.until, scene.seen === undefined ? 0 : 400 + DWELL_MS);
+  for (let t = -FRAME_MS; t <= until; t += FRAME_MS) {
+    while (events.length > 0 && events[0][0] <= t) await show(events.shift()[1]);
+    await settle(page);
+    frames.push({ t, ...(await frame(SETTLE_MS + t)) });
+    await page.clock.runFor(FRAME_MS);
+  }
+  return frames;
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const baseline = JSON.parse(readFileSync(join(here, "motion-rules-baseline.json"), "utf8"));
+const only = process.argv.includes("--frames") ? process.argv.at(-1) : null;
+const directory = mkdtempSync(join(tmpdir(), "lervo-motion-"));
+const failed = [];
+let broken = 0;
+try {
+  await buildPage("motion", directory);
+  const site = await serve(directory);
+  const browser = await (await webkit()).launch();
+  try {
+    for (const scene of SCENES.filter((each) => only === null || labelOf(each) === only)) {
+      const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      try {
+        await page.clock.install({ time: 0 });
+        await page.goto(site.url);
+        await page.waitForFunction(() => globalThis.__motion !== undefined);
+        // The installed clock flows on its own until it pauses; from here only the driver moves it.
+        await page.clock.pauseAt(10 * 60 * 1000);
+        const frames = await play(page, scene);
+        if (errors.length > 0) throw new Error(errors.join("; "));
+        if (only !== null) {
+          process.stdout.write(`${JSON.stringify(frames, null, 1)}\n`);
+          continue;
+        }
+        const results = brokenRules(frames, scene);
+        for (const rule of scene.rules) {
+          const result = results.find((each) => each.rule === rule);
+          const key = `${labelOf(scene)}:${rule}`;
+          if (result !== undefined) failed.push(key);
+          const mark =
+            result === undefined ? "ok     " : baseline.includes(key) ? "known  " : "FAILED ";
+          process.stdout.write(
+            `${mark} ${key}${result === undefined ? "" : `  ${result.failure}`}\n`,
+          );
+        }
+      } catch (error) {
+        broken += 1;
+        process.stdout.write(`FAILED  ${labelOf(scene)}\n        ${error.message}\n`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    site.close();
+  }
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}
+const known = SCENES.flatMap((scene) => scene.rules.map((rule) => `${labelOf(scene)}:${rule}`));
+const problems = only === null ? againstBaseline(failed, baseline, known) : [];
+for (const problem of problems) process.stdout.write(`FAILED  ${problem}\n`);
+process.exitCode = problems.length === 0 && broken === 0 ? 0 : 1;

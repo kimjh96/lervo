@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+
+import { againstBaseline, brokenRules, DWELL_MS } from "../scripts/motion-rules.mjs";
+
+interface Frame {
+  t: number;
+  values?: Record<string, number>;
+  separators?: { at: number; before: number; after: number }[];
+  boxes?: Record<string, [number, number, number, number]>;
+  moved?: number;
+  changes?: number;
+}
+
+/** Frames every 16 ms from 0, each from what `at` says about its time. */
+const frames = (until: number, at: (t: number) => Omit<Frame, "t">) =>
+  Array.from({ length: until / 16 + 1 }, (_, index) => {
+    const t = index * 16;
+    return { values: {}, separators: [], boxes: {}, moved: 0, changes: 0, ...at(t), t };
+  });
+
+const ramp = (t: number, start: number, length = 200) =>
+  Math.min(1, Math.max(0, (t - start) / length));
+
+const broken = (scene: Record<string, unknown>, played: Frame[]) =>
+  brokenRules(played, { rules: [], ...scene }).map((result) => result.rule);
+
+describe("the motion rules", () => {
+  it("rule 1 lets only the last of a burst show past half", () => {
+    const passing = frames(400, (t) => ({ values: { B: t < 48 ? ramp(t, 0) : 0 } }));
+    expect(broken({ rules: [1], passing: ["B"] }, passing)).toEqual([]);
+    const flashing = frames(400, (t) => ({ values: { B: t === 48 ? 1 : 0 } }));
+    expect(broken({ rules: [1], passing: ["B"] }, flashing)).toEqual([1]);
+  });
+
+  it("rule 2 keeps what showed whole for the dwell", () => {
+    const stays = frames(1200, (t) => ({ values: { A: t < 200 + DWELL_MS ? ramp(t, 0) : 0 } }));
+    expect(broken({ rules: [2], seen: "A" }, stays)).toEqual([]);
+    const leaves = frames(1200, (t) => ({ values: { A: t < 400 ? ramp(t, 0) : 0 } }));
+    expect(broken({ rules: [2], seen: "A" }, leaves)).toEqual([2]);
+  });
+
+  it("rule 3 shows one value at a time and continues a cut-off fade", () => {
+    const sequential = frames(400, (t) => ({
+      values: { A: 1 - ramp(t, 0, 120), B: ramp(t, 120) },
+    }));
+    expect(broken({ rules: [3] }, sequential)).toEqual([]);
+    const crossing = frames(400, (t) => ({ values: { A: 1 - ramp(t, 0), B: ramp(t, 100) } }));
+    expect(broken({ rules: [3] }, crossing)).toEqual([3]);
+    const cut = { value: "A", at: 64 };
+    const continues = frames(400, (t) => ({
+      values: { A: t < 64 ? ramp(t, 0) : Math.max(0, 0.32 - ramp(t, 64)) },
+    }));
+    expect(broken({ rules: [3], interrupted: cut }, continues)).toEqual([]);
+    const flashes = frames(400, (t) => ({
+      values: { A: t < 64 ? ramp(t, 0) : 1 - ramp(t, 64) },
+    }));
+    expect(broken({ rules: [3], interrupted: cut }, flashes)).toEqual([3]);
+  });
+
+  it("rule 4 moves a space over frames, and never as an element joins or leaves", () => {
+    const box = (width: number): [number, number, number, number] => [0, 0, width, 20];
+    // The element joins at 16 ms, after a frame without it.
+    const smooth = frames(400, (t) => ({
+      boxes: { place: box(26 * ramp(t, 16)) },
+      changes: t === 16 ? 1 : 0,
+    }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, smooth)).toEqual([]);
+    const gap = frames(400, (t) => ({
+      boxes: { place: box(t < 16 ? 0 : 6 + 20 * ramp(t, 16)) },
+      changes: t === 16 ? 1 : 0,
+    }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, gap)).toEqual([4]);
+    const jump = frames(400, (t) => ({ boxes: { place: box(t < 96 ? 0 : 26) } }));
+    expect(broken({ rules: [4], probes: ["place.w"] }, jump)).toEqual([4]);
+  });
+
+  it("rule 5 lets nothing move after the first frame unless a move runs", () => {
+    const box = (height: number): [number, number, number, number] => [0, 0, 100, height];
+    const once = frames(400, () => ({ boxes: { place: box(40) } }));
+    expect(broken({ rules: [5], mount: 0, probes: ["place.h"] }, once)).toEqual([]);
+    const animated = frames(400, (t) => ({
+      boxes: { place: box(40 + 80 * ramp(t, 96)) },
+      // A move ran in each frame whose value changed.
+      moved: ramp(t, 96) > ramp(t - 16, 96) ? 1 : 0,
+    }));
+    expect(broken({ rules: [5], mount: 0, probes: ["place.h"] }, animated)).toEqual([]);
+    const late = frames(400, (t) => ({ boxes: { place: box(t < 96 ? 40 : 120) } }));
+    expect(broken({ rules: [5], mount: 0, probes: ["place.h"] }, late)).toEqual([5]);
+  });
+
+  it("rule 6 lets a separator show no more than a name on each side", () => {
+    const together = frames(400, (t) => ({
+      separators: [{ at: 1 - ramp(t, 0), before: 1, after: 1 - ramp(t, 0) }],
+    }));
+    expect(broken({ rules: [6] }, together)).toEqual([]);
+    const alone = frames(400, (t) => ({
+      separators: [{ at: 1 - ramp(t, 0), before: 1, after: (1 - ramp(t, 0)) ** 2 }],
+    }));
+    expect(broken({ rules: [6] }, alone)).toEqual([6]);
+  });
+
+  it("lets the baseline only shrink", () => {
+    const known = ["a:1", "b:2", "c:3"];
+    expect(againstBaseline(["a:1"], ["a:1"], known)).toEqual([]);
+    expect(againstBaseline(["a:1", "b:2"], ["a:1"], known)).toEqual([
+      "b:2 fails and is not in the baseline",
+    ]);
+    expect(againstBaseline([], ["a:1"], known)).toEqual([
+      "a:1 passes now; remove it from the baseline",
+    ]);
+    expect(againstBaseline([], ["z:9"], known)).toEqual([
+      "z:9 in the baseline names no scene and rule",
+    ]);
+  });
+});

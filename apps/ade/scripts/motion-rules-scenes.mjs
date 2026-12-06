@@ -1,0 +1,163 @@
+// The scenes of the motion rules check (ADE motion, "The six motion rules"). Each names a scene of
+// `harness/motion`, the state it settles in, its changes as `[ms, state]`, how long it plays, what
+// the page reads, and the rules it holds to. Audit items are the rows of ADE motion's audit.
+
+/**
+ * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
+ * what the page reads, and the rules it holds to.
+ */
+export const SCENES = [
+  {
+    // Audit 5: two words cross in one place.
+    name: "swap",
+    events: [[0, 1]],
+    until: 400,
+    reading: { values: ["Saving the file", "Saved"] },
+    rules: [3],
+  },
+  {
+    // Audit 1: an arrival cut off by its leaving flashes whole.
+    name: "interrupt",
+    events: [
+      [0, 1],
+      [64, 0],
+    ],
+    until: 400,
+    reading: { values: ["Restarted"] },
+    interrupted: { value: "Restarted", at: 64 },
+    rules: [3],
+  },
+  {
+    // Audit 1 and 2: a burst of changes shows each value in turn, each starting whole.
+    name: "rapid",
+    events: [
+      [0, 1],
+      [48, 2],
+      [96, 3],
+    ],
+    until: 600,
+    reading: { values: ["Reading files", "Running tests", "Checking types", "Waiting for review"] },
+    passing: ["Running tests", "Checking types"],
+    rules: [1, 3],
+  },
+  {
+    // Audit 3 and 18: a result leaves before anyone could read it.
+    name: "dwell",
+    events: [
+      [0, 1],
+      [304, 2],
+    ],
+    until: 1200,
+    reading: { values: ["Restarted", "Connecting"] },
+    seen: "Restarted",
+    rules: [2],
+  },
+  {
+    // Audit 2: the working line restarts its crossfade on every change of an agent's activity.
+    name: "activity",
+    events: [
+      [0, 1],
+      [48, 2],
+      [96, 3],
+    ],
+    until: 600,
+    reading: {
+      values: ["Read is running", "Bash is running", "Grep is running", "Writing a reply"],
+    },
+    passing: ["Bash is running", "Grep is running"],
+    rules: [1, 3],
+  },
+  {
+    // pli_6dc4234e: the comma before the last name stays after the name leaves.
+    name: "names-last-leaves",
+    events: [[0, 1]],
+    until: 400,
+    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    rules: [6],
+  },
+  {
+    // pli_6dc4234e: a name in the middle leaves with its own comma.
+    name: "names-middle-leaves",
+    events: [[0, 1]],
+    until: 400,
+    reading: { names: ["Ada", "Ben", "Cleo"], separator: "," },
+    rules: [6],
+  },
+  {
+    // Audit 4 and 5: views that change quickly cross, and a cut-off arrival leaves from whole.
+    name: "views",
+    events: [
+      [0, 1],
+      [48, 2],
+    ],
+    until: 600,
+    reading: { values: ["Fix the flaky test", "Ship the release", "Read the logs"] },
+    interrupted: { value: "Ship the release", at: 48 },
+    passing: ["Ship the release"],
+    rules: [1, 3],
+  },
+  {
+    // Audit 7: the signs' gap opens in one frame when a row's first agent starts working.
+    name: "sidebar-marks",
+    events: [[0, 1]],
+    until: 400,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
+    // Audit 7: the gap closes in one frame when the row's last agent stops.
+    name: "sidebar-marks",
+    label: "sidebar-marks-leave",
+    start: 1,
+    events: [[0, 0]],
+    until: 400,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
+    // Audit 8: the card's top padding jumps when its first attachment arrives.
+    name: "first-attachment",
+    events: [[0, 1]],
+    until: 400,
+    probes: ["card.h"],
+    rules: [4],
+  },
+  {
+    // Audit 12: a tool line's status and count change in one frame.
+    name: "tool-finishes",
+    events: [[0, 1]],
+    until: 400,
+    probes: ["text.w"],
+    rules: [4],
+  },
+  {
+    // Audit 10: a profile section that arrives with late data drops in without motion.
+    name: "profile-late-section",
+    events: [
+      [0, 1],
+      [96, 2],
+    ],
+    mount: 0,
+    until: 600,
+    probes: ["profile.h"],
+    rules: [5],
+  },
+  {
+    // Audit 22: an unsure message's caret arrives a frame after the message.
+    name: "unsure-first-paint",
+    events: [[0, 1]],
+    mount: 0,
+    until: 400,
+    probes: ["text.w", "text.h"],
+    rules: [5],
+  },
+  {
+    // Audit 6: the working line paints before it is measured.
+    name: "working-line-first-paint",
+    events: [[0, 1]],
+    mount: 0,
+    until: 400,
+    probes: ["text.w", "text.h"],
+    rules: [5],
+  },
+];

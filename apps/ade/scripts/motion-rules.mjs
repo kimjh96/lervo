@@ -1,0 +1,161 @@
+// The six motion rules as checks on frames (ADE motion, "The six motion rules"). A frame is what
+// the motion harness read at one virtual time: how visible each named text is, each separator with
+// the names beside it, each probe's box, how many moves of layout advanced since the frame before,
+// and how many elements joined or left the place. Each rule returns null when the frames keep it,
+// or one sentence that names the frame that breaks it.
+
+/** How long content a person has seen stays, `motion.duration.dwell` (ADE motion, rule 2). */
+export const DWELL_MS = 800;
+
+/** A text counts as showing above this opacity, and as fully shown at or above `WHOLE`. */
+const SHOWS = 0.05;
+const WHOLE = 0.95;
+
+/** A text that passes in a burst may reach this opacity at most (rule 1). */
+const PASSING = 0.5;
+
+/** How far a box may move in a frame without motion, in pixels: below what a person sees. */
+const STILL_PX = 1.5;
+
+const fixed = (value) => value.toFixed(2);
+const shown = (frame) =>
+  Object.entries(frame.values)
+    .filter(([, opacity]) => opacity > SHOWS)
+    .map(([value, opacity]) => `"${value}" ${fixed(opacity)}`)
+    .join(", ");
+
+/** Rule 1: a value that a later one replaced before it showed never shows past half. */
+function coalesces(frames, scene) {
+  for (const value of scene.passing ?? []) {
+    const peak = frames.reduce((best, frame) =>
+      (frame.values[value] ?? 0) > (best.values[value] ?? 0) ? frame : best,
+    );
+    if ((peak.values[value] ?? 0) > PASSING)
+      return `"${value}", replaced before it showed, reaches ${fixed(peak.values[value])} at ${peak.t} ms`;
+  }
+  return null;
+}
+
+/** Rule 2: content shown whole stays whole for `DWELL_MS`. */
+function dwells(frames, scene) {
+  const value = scene.seen;
+  const whole = frames.find((frame) => (frame.values[value] ?? 0) >= WHOLE);
+  if (whole === undefined) return `"${value}" never shows whole`;
+  const early = frames.find(
+    (frame) =>
+      frame.t > whole.t && frame.t < whole.t + DWELL_MS && (frame.values[value] ?? 0) < WHOLE,
+  );
+  return early === undefined
+    ? null
+    : `"${value}", whole at ${whole.t} ms, falls to ${fixed(early.values[value] ?? 0)} at ${early.t} ms, before ${whole.t + DWELL_MS} ms`;
+}
+
+/**
+ * Rule 3: one place never shows two values at once, and a fade that a change cuts off continues
+ * from the opacity it had reached instead of jumping.
+ */
+function leavesFirst(frames, scene) {
+  // The frame where the fainter of the two strongest values shows most.
+  const second = (frame) => Object.values(frame.values).sort((a, b) => b - a)[1] ?? 0;
+  const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
+  if (second(crossing) > SHOWS) return `at ${crossing.t} ms the place shows ${shown(crossing)}`;
+  const cut = scene.interrupted;
+  if (cut === undefined) return null;
+  const before = frames.filter((frame) => frame.t < cut.at).at(-1);
+  const reached = before?.values[cut.value] ?? 0;
+  const jump = frames.find(
+    (frame) => frame.t >= cut.at && (frame.values[cut.value] ?? 0) > reached + 0.1,
+  );
+  return jump === undefined
+    ? null
+    : `"${cut.value}" had reached ${fixed(reached)} when cut off at ${cut.at} ms, then shows ${fixed(jump.values[cut.value])} at ${jump.t} ms`;
+}
+
+/** The value of a probe such as `signs.w` in a frame: a box's x, y, width, or height. */
+const measure = (frame, probe) => {
+  const [name, side] = probe.split(".");
+  const box = frame.boxes[name];
+  return box === undefined ? 0 : box["xywh".indexOf(side)];
+};
+
+/**
+ * Rule 4: a size or a position never moves more than half its whole change within one frame, and
+ * nothing moves in a frame where an element joins or leaves the place, since a space that moves
+ * starts from where it stood and ends where its element leaves.
+ */
+function sizesMove(frames, scene) {
+  for (const probe of scene.probes ?? []) {
+    const whole = Math.abs(measure(frames.at(-1), probe) - measure(frames[0], probe));
+    for (let index = 1; index < frames.length; index += 1) {
+      const frame = frames[index];
+      const step = Math.abs(measure(frame, probe) - measure(frames[index - 1], probe));
+      if (step <= STILL_PX) continue;
+      if (step > whole / 2)
+        return `${probe} moves ${fixed(step)} px of its ${fixed(whole)} px at ${frame.t} ms`;
+      if (frame.changes > 0)
+        return `${probe} jumps ${fixed(step)} px at ${frame.t} ms, as an element joins or leaves`;
+    }
+  }
+  return null;
+}
+
+/** Rule 5: after the first frame paints, nothing moves unless a move of layout runs. */
+function paintsOnce(frames, scene) {
+  const painted = frames.findIndex((frame) => frame.t >= scene.mount + 16);
+  if (painted < 0) return null;
+  for (let index = painted + 1; index < frames.length; index += 1) {
+    const frame = frames[index];
+    if (frame.moved > 0) continue;
+    for (const probe of scene.probes ?? []) {
+      const step = measure(frame, probe) - measure(frames[index - 1], probe);
+      if (Math.abs(step) > 0.5)
+        return `${probe} moves ${fixed(step)} px at ${frame.t} ms without motion, after the first frame painted at ${frames[painted].t} ms`;
+    }
+  }
+  return null;
+}
+
+/** Rule 6: a separator never shows more than the names on both sides of it. */
+function separatorsFollow(frames) {
+  let worst = null;
+  for (const frame of frames)
+    for (const separator of frame.separators) {
+      const alone = separator.at - Math.min(separator.before, separator.after);
+      if (separator.at > SHOWS && alone > SHOWS && (worst === null || alone > worst.alone))
+        worst = { frame, separator, alone };
+    }
+  return worst === null
+    ? null
+    : `at ${worst.frame.t} ms a separator shows ${fixed(worst.separator.at)} beside names showing ${fixed(worst.separator.before)} and ${fixed(worst.separator.after)}`;
+}
+
+export const RULES = {
+  1: coalesces,
+  2: dwells,
+  3: leavesFirst,
+  4: sizesMove,
+  5: paintsOnce,
+  6: separatorsFollow,
+};
+
+/** Each of a scene's rules that its frames break, with the sentence that says where. */
+export function brokenRules(frames, scene) {
+  return scene.rules
+    .map((rule) => ({ rule, failure: RULES[rule](frames, scene) }))
+    .filter((result) => result.failure !== null);
+}
+
+/**
+ * Compares what failed with the baseline of known failures, `scene:rule` keys. A failure the
+ * baseline lacks is new; a baseline entry that passed is fixed and must leave the baseline, so the
+ * baseline only shrinks. Returns the problems, one sentence each.
+ */
+export function againstBaseline(failed, baseline, known) {
+  const problems = [];
+  for (const key of failed)
+    if (!baseline.includes(key)) problems.push(`${key} fails and is not in the baseline`);
+  for (const key of baseline)
+    if (!known.includes(key)) problems.push(`${key} in the baseline names no scene and rule`);
+    else if (!failed.includes(key)) problems.push(`${key} passes now; remove it from the baseline`);
+  return problems;
+}

@@ -1,0 +1,146 @@
+// The motion harness's eyes (ADE motion, "The six motion rules"): what a person would see in a
+// scene's place, how visible each text is and where its probes stand, and which elements join or
+// leave it.
+
+/** What one frame of a scene shows. */
+export interface Frame {
+  /** The highest painted opacity of each named text in the place. */
+  readonly values: Readonly<Record<string, number>>;
+  /**
+   * Each separator in the place, in order, with how much of it shows and how much the most visible
+   * name on each side of it shows: opacity times the share no clipping cuts off.
+   */
+  readonly separators: readonly { at: number; before: number; after: number }[];
+  /** Each probe's box, and `text` for the box of the place's text. */
+  readonly boxes: Readonly<Record<string, readonly [number, number, number, number]>>;
+}
+
+/** What a driver asks a frame for: the texts to follow and the separator between names. */
+export interface Reading {
+  readonly values?: readonly string[];
+  readonly names?: readonly string[];
+  readonly separator?: string;
+}
+
+/** An element's opacity as painted: its own times every ancestor's, and 0 when it is hidden. */
+function seen(element: Element | null): number {
+  if (element === null) return 0;
+  if (getComputedStyle(element).visibility === "hidden") return 0;
+  let opacity = 1;
+  for (let box: Element | null = element; box !== null; box = box.parentElement)
+    opacity *= Number(getComputedStyle(box).opacity);
+  return opacity;
+}
+
+/**
+ * How much of a text a person sees: its opacity times the share of its box that no clipping
+ * ancestor cuts off, such as a place whose space closes around it.
+ */
+function visible(node: Text): number {
+  const opacity = seen(node.parentElement);
+  if (opacity === 0) return 0;
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const whole = range.getBoundingClientRect();
+  const area = whole.width * whole.height;
+  if (area === 0) return 0;
+  let [left, top, right, bottom] = [whole.left, whole.top, whole.right, whole.bottom];
+  for (let box = node.parentElement; box !== null; box = box.parentElement) {
+    const style = getComputedStyle(box);
+    const edge = box.getBoundingClientRect();
+    if (style.overflowX !== "visible")
+      [left, right] = [Math.max(left, edge.left), Math.min(right, edge.right)];
+    if (style.overflowY !== "visible")
+      [top, bottom] = [Math.max(top, edge.top), Math.min(bottom, edge.bottom)];
+  }
+  return (opacity * Math.max(0, right - left) * Math.max(0, bottom - top)) / area;
+}
+
+const textsOf = (place: Element): Text[] => {
+  const walker = document.createTreeWalker(place, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode())
+    if ((node.textContent ?? "").trim() !== "") texts.push(node as Text);
+  return texts;
+};
+
+const boxOf = (rect: DOMRect) =>
+  [rect.x, rect.y, rect.width, rect.height].map((value) => Math.round(value * 100) / 100) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+
+/** Reads the frame the scene's place shows now. */
+export function read(place: Element, reading: Reading): Frame {
+  const texts = textsOf(place).map((node) => ({
+    text: (node.textContent ?? "").trim(),
+    opacity: seen(node.parentElement),
+    shows: visible(node),
+  }));
+  const values: Record<string, number> = {};
+  for (const value of reading.values ?? [])
+    values[value] = Math.max(
+      0,
+      ...texts.filter((each) => each.text.includes(value)).map((each) => each.opacity),
+    );
+  const names = reading.names ?? [];
+  const isName = (text: string) => names.some((name) => text.includes(name));
+  const separators: { at: number; before: number; after: number }[] = [];
+  if (reading.separator !== undefined)
+    texts.forEach((each, index) => {
+      if (each.text !== reading.separator) return;
+      // A separator stands between the names that show on each side, however many leave between.
+      const most = (side: typeof texts) =>
+        Math.max(0, ...side.filter((other) => isName(other.text)).map((other) => other.shows));
+      const before = most(texts.slice(0, index));
+      const after = most(texts.slice(index + 1));
+      separators.push({ at: each.shows, before, after });
+    });
+  const boxes: Record<string, [number, number, number, number]> = {};
+  for (const probe of place.querySelectorAll<HTMLElement>("[data-probe]"))
+    boxes[probe.dataset.probe ?? ""] = boxOf(probe.getBoundingClientRect());
+  // The text's box joins the boxes of the texts that paint, so a block's width does not hide it.
+  const painted = textsOf(place)
+    .filter((node) => seen(node.parentElement) > 0)
+    .map((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect();
+    })
+    .filter((rect) => rect.width > 0);
+  const left = Math.min(...painted.map((rect) => rect.left));
+  const top = Math.min(...painted.map((rect) => rect.top));
+  boxes.text =
+    painted.length === 0
+      ? [0, 0, 0, 0]
+      : boxOf(
+          new DOMRect(
+            left,
+            top,
+            Math.max(...painted.map((rect) => rect.right)) - left,
+            Math.max(...painted.map((rect) => rect.bottom)) - top,
+          ),
+        );
+  return { values, separators, boxes };
+}
+
+/** Counts the elements that join or leave the place, so a driver knows the frames they did. */
+export function watch(place: Element): () => number {
+  let changes = 0;
+  const count = (records: readonly MutationRecord[]) => {
+    for (const record of records)
+      changes += [...record.addedNodes, ...record.removedNodes].filter(
+        (node) => node.nodeType === Node.ELEMENT_NODE,
+      ).length;
+  };
+  const observer = new MutationObserver(count);
+  observer.observe(place, { childList: true, subtree: true });
+  return () => {
+    count(observer.takeRecords());
+    const counted = changes;
+    changes = 0;
+    return counted;
+  };
+}
