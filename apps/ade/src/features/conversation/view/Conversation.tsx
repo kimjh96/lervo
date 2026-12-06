@@ -18,7 +18,6 @@ import { repeatedMessages } from "../model/repeated-messages";
 import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
 import { type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
-import { useSenderOf } from "./peer-sender";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
@@ -57,9 +56,8 @@ function useTimeline() {
   const lead = useConversationStore((store) => store.window);
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const members = useRoomStore((store) => store.members);
-  const senderOf = useSenderOf();
   return useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members), senderOf);
+    const view = roomView(lead, leadAgentId, Object.values(members));
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const judgments = mentionJudgments(
@@ -67,7 +65,7 @@ function useTimeline() {
       (itemId) => view.speakers.get(itemId) ?? leadAgentId,
     );
     return { ...view, judgments };
-  }, [lead, leadAgentId, members, senderOf]);
+  }, [lead, leadAgentId, members]);
 }
 
 /** A row's item, with the notices it waits on and the core's judgment of its mentions. */

@@ -37,8 +37,14 @@ function spokenByAgent(item: ConversationItem): boolean {
   return item.kind === "agent_message" || item.kind === "tool_activity" || item.kind === "question";
 }
 
-/** Finds the agent a peer message names as its sender, by the name its session reported. */
-export type SenderOf = (name: string) => string | undefined;
+type PeerMessage = Extract<ConversationItem, { kind: "peer_message" }>;
+
+/**
+ * The team agent that sent a peer message, or undefined when nothing the core recorded says. A
+ * name alone is no sender: a session names itself, so a session named "Mira" is not Mira (Orin,
+ * pli_4f00f0d4). The conversation passes none until the core names the sender's agent.
+ */
+export type SenderOf = (item: PeerMessage) => string | undefined;
 
 const NO_SENDER: SenderOf = () => undefined;
 
@@ -139,7 +145,7 @@ function speakersOf(
   for (const { item, agentId } of items) {
     const speaker =
       item.kind === "peer_message"
-        ? senderOf(item.from)
+        ? senderOf(item)
         : spokenByAgent(item)
           ? (agentId ?? undefined)
           : undefined;
