@@ -36,8 +36,7 @@ import {
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-import { checkedWriteLine, uncheckedWriteLine } from "./terminal-turn-rules.js";
-import { appendTurnWriteLine } from "./terminal-turn-rules-record.js";
+import { appendCallWrites } from "./terminal-turn-rules-record.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
@@ -125,13 +124,7 @@ export async function deliverTerminalKnowledge(
     storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   } catch {
     // pli_c15a8772: a write the pre-tool hook could not check still runs; its turn counts it.
-    if (input.enforcement !== undefined)
-      await appendTurnWriteLine(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        uncheckedWriteLine({ ...input, adapter: input.provider }),
-      ).catch(() => undefined);
+    if (input.enforcement !== undefined) await appendCallWrites(input, null);
     return NOTHING;
   }
   try {
@@ -237,25 +230,9 @@ export async function deliverTerminalKnowledge(
       const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
       if (delivery !== null) session = await record({ session, ...delivery });
     }
-    // pli_c15a8772: a write the pre-tool hook lets run is checked against what the session held
-    // before this answer, since the call was written before the model read it. Past the deadline
-    // the hook counts the write as unchecked instead.
+    // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead.
     if (input.enforcement !== undefined && !denied && answering())
-      await appendTurnWriteLine(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        checkedWriteLine({
-          rules: rules.rules,
-          triggers,
-          delivered: adjusted.delivered,
-          version: rules.version,
-          adapter: input.provider,
-          providerSessionId: input.providerSessionId,
-          agentId: input.agentId,
-          now: input.now,
-        }),
-      ).catch(() => undefined);
+      await appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered });
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
     if (JSON.stringify(kept) !== JSON.stringify(stored))

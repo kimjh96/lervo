@@ -12,6 +12,8 @@ import { basename, resolve } from "node:path";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+  type KnowledgeDeliveryTrigger,
+  type KnowledgeRuleProfile,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
@@ -30,6 +32,7 @@ import {
 } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import {
+  checkedWriteLine,
   endedTurnRecord,
   parseTurnWriteLine,
   uncheckedWriteLine,
@@ -135,6 +138,39 @@ async function endRunningFile(
   for (const name of waiting.slice(0, Math.max(0, waiting.length - MAXIMUM_ENDED_TURNS)))
     await rm(resolve(directory, name), { force: true });
   return true;
+}
+
+/**
+ * Appends the writes of one call the pre-tool hook answered: judged against `judged.delivered`,
+ * the set before this call's answer, since the call was written before the model read the answer;
+ * or, with null, as writes that ran without a check. A line that cannot be written is lost.
+ */
+export async function appendCallWrites(
+  input: {
+    evidenceRoot: string;
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    calls: readonly TerminalKnowledgeCall[];
+    agentId: string | null;
+    now: Date;
+  },
+  judged: {
+    rules: readonly KnowledgeRuleProfile[];
+    version: number;
+    triggers: readonly KnowledgeDeliveryTrigger[];
+    delivered: Readonly<Record<string, string>>;
+  } | null,
+): Promise<void> {
+  const line =
+    judged === null
+      ? uncheckedWriteLine({ ...input, adapter: input.provider })
+      : checkedWriteLine({ ...input, ...judged, adapter: input.provider });
+  await appendTurnWriteLine(
+    input.evidenceRoot,
+    input.provider,
+    input.providerSessionId,
+    line,
+  ).catch(() => undefined);
 }
 
 /**
