@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { readSessionCheckpoints } from "../src/session-checkpoint.js";
+import { markSessionCheckpointEnded, readSessionCheckpoints } from "../src/session-checkpoint.js";
 import {
   CHECKPOINT_TAIL_BYTES,
   captureSessionCheckpoint,
@@ -120,5 +120,23 @@ describe("a session checkpoint (ADR-0726 decision 0)", () => {
     const found = await readSessionCheckpoints(checkpoints);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ lastMessage: "second", commands: [] });
+  });
+
+  it("keeps the hook's last message over the transcript's, and lets SessionEnd mark the session ended", async () => {
+    const { path, checkpoints } = await transcript([said("A", 1)]);
+    const written = await captureSessionCheckpoint({
+      provider: "claude",
+      sessionId: "s-4",
+      agentId: "agt_juno",
+      worktree: "/work",
+      trigger: "stop",
+      transcriptPath: path,
+      lastAssistantMessage: "B",
+      directory: checkpoints,
+    });
+    expect(written.lastMessage).toBe("B");
+    expect(await markSessionCheckpointEnded("claude", "s-4", at(9), checkpoints)).toBe(true);
+    expect((await readSessionCheckpoints(checkpoints))[0]).toMatchObject({ endedAt: at(9) });
+    expect(await markSessionCheckpointEnded("claude", "s-none", at(9), checkpoints)).toBe(false);
   });
 });

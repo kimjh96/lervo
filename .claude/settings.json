@@ -33,17 +33,6 @@
         ]
       }
     ],
-    "PreCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs\" --provider claude --contract 2",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
         "matcher": "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit",

@@ -44,16 +44,16 @@ export interface CheckpointCaptureInput {
   readonly worktree: string;
   readonly trigger: SessionCheckpoint["trigger"];
   readonly transcriptPath?: string;
-  /** The provider's own copy of the last message, used when the transcript cannot be read. */
+  /** The provider's own last message of the turn (`Stop`), preferred to the transcript's. */
   readonly lastAssistantMessage?: string;
   readonly now?: Date;
   readonly directory?: string;
 }
 
 /**
- * Writes the session's checkpoint. A Claude transcript gives the last message, commands, and
- * background starts; a Codex session, whose transcript Lervo does not decode here, keeps the last
- * message the hook gave. Returns what was written.
+ * Writes the session's checkpoint. A Claude transcript gives the commands, background starts,
+ * and, when the hook gave none, the last message; a Codex session, whose transcript Lervo does
+ * not decode here, keeps the last message the hook gave. Returns what was written.
  */
 export async function captureSessionCheckpoint(
   input: CheckpointCaptureInput,
@@ -63,7 +63,7 @@ export async function captureSessionCheckpoint(
       ? await claudeTranscriptTail(input.transcriptPath).catch(() => [])
       : [];
   const found = checkpointFromTranscript(items);
-  const fallback = input.lastAssistantMessage?.trim();
+  const hookMessage = input.lastAssistantMessage?.trim();
   const checkpoint: SessionCheckpoint = {
     schemaVersion: 1,
     provider: input.provider,
@@ -73,11 +73,11 @@ export async function captureSessionCheckpoint(
     at: (input.now ?? new Date()).toISOString(),
     trigger: input.trigger,
     ...found,
+    // The hook's own last message is the turn's last word; the transcript may not hold it yet.
     lastMessage:
-      found.lastMessage ??
-      (fallback === undefined || fallback === ""
-        ? null
-        : [...fallback].slice(0, CHECKPOINT_MESSAGE_CHARACTERS).join("")),
+      hookMessage === undefined || hookMessage === ""
+        ? found.lastMessage
+        : [...hookMessage].slice(0, CHECKPOINT_MESSAGE_CHARACTERS).join(""),
   };
   await writeSessionCheckpoint(checkpoint, input.directory ?? sessionCheckpointDirectory());
   return checkpoint;

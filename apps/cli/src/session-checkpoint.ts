@@ -16,6 +16,11 @@ export const CHECKPOINT_COMMAND_CHARACTERS = 120;
 const CHECKPOINT_BACKGROUND = 5;
 const CHECKPOINT_RECORDS = 8;
 const CHECKPOINT_FILE_BYTES = 16 * 1024;
+/**
+ * A session is live while its `SessionEnd` has not been recorded and its last checkpoint is this
+ * recent; one that ended without `SessionEnd`, such as a crash, stops counting as live after it.
+ */
+export const LIVE_SESSION_MS = 2 * 60 * 60 * 1000;
 /** A checkpoint whose session has not written one for this long is removed. */
 const CHECKPOINT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const WORK_ITEM = /\bpli_[0-9a-f]{24}\b/gu;
@@ -41,6 +46,17 @@ export interface SessionCheckpoint {
   readonly background: readonly string[];
   /** Work records the last commands named. */
   readonly records: readonly string[];
+  /** When the session's `SessionEnd` was recorded; a later checkpoint of the session clears it. */
+  readonly endedAt?: string;
+}
+
+/**
+ * Whether the checkpoint's session may still be working. The one signal both resuming and the
+ * list of the agent's other sessions use, so one session's state is never taken up by another
+ * while it still runs.
+ */
+export function isLiveCheckpoint(checkpoint: SessionCheckpoint, now: number): boolean {
+  return checkpoint.endedAt === undefined && now - Date.parse(checkpoint.at) < LIVE_SESSION_MS;
 }
 
 /** One line, at most `characters` long, ending with an ellipsis when cut. */
@@ -138,4 +154,19 @@ export async function readSessionCheckpoints(
     if (checkpoint !== null) found.push(checkpoint);
   }
   return found.sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
+}
+
+/** Records that the session ended (`SessionEnd`), so another session of its agent may resume it. */
+export async function markSessionCheckpointEnded(
+  provider: SessionCheckpoint["provider"],
+  sessionId: string,
+  at: string,
+  directory: string = sessionCheckpointDirectory(),
+): Promise<boolean> {
+  const path = checkpointPath(directory, provider, sessionId);
+  const read = await readPrivateJsonFile(path, CHECKPOINT_FILE_BYTES);
+  const checkpoint = read.status === "read" ? parsed(read.value) : null;
+  if (checkpoint === null) return false;
+  await writePrivateJsonFile(path, { ...checkpoint, endedAt: at });
+  return true;
 }

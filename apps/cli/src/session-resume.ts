@@ -8,16 +8,14 @@ import { promisify } from "node:util";
 
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 
-import type { SessionCheckpoint } from "./session-checkpoint.js";
+import { isLiveCheckpoint, type SessionCheckpoint } from "./session-checkpoint.js";
 
 const run = promisify(execFile);
 
 /** The restored state's own share of the start context, apart from the base and the room block. */
 export const RESUME_CHARACTERS = 3_000;
-const SECTION_CHARACTERS = { leftOff: 1_000, workstream: 950, work: 650, others: 200 } as const;
+const SECTION_CHARACTERS = { leftOff: 1_000, workstream: 950, work: 600, others: 300 } as const;
 const ITEM_CHARACTERS = 240;
-/** Another session of the agent counts as live while its checkpoint is this recent. */
-const LIVE_SESSION_MS = 2 * 60 * 60 * 1000;
 /** The block's first line, by why the session starts. */
 export const RESUME_HEADINGS = {
   compact: "Your working state, restored after your context was compacted:",
@@ -50,17 +48,23 @@ function fitted(lines: readonly string[], characters: number): string[] {
   return kept;
 }
 
-/** This session's own checkpoint, or else the newest of another session of the same agent here. */
+/**
+ * This session's own checkpoint, or else the newest of the agent's ended sessions in this
+ * checkout. A session that is still live is never resumed by another; it is listed instead.
+ */
 export function checkpointToResume(
   checkpoints: readonly SessionCheckpoint[],
-  input: { sessionId: string; agentId: string | null; worktree: string },
+  input: { sessionId: string; agentId: string | null; worktree: string; now: number },
 ): SessionCheckpoint | null {
   return (
     checkpoints.find((found) => found.sessionId === input.sessionId) ??
     (input.agentId === null
       ? undefined
       : checkpoints.find(
-          (found) => found.agentId === input.agentId && found.worktree === input.worktree,
+          (found) =>
+            found.agentId === input.agentId &&
+            found.worktree === input.worktree &&
+            !isLiveCheckpoint(found, input.now),
         )) ??
     null
   );
@@ -159,7 +163,7 @@ function otherSessionLines(
       found.agentId === input.agentId &&
       found.sessionId !== input.sessionId &&
       found.sessionId !== shown?.sessionId &&
-      input.now - Date.parse(found.at) < LIVE_SESSION_MS,
+      isLiveCheckpoint(found, input.now),
   );
   if (others.length === 0) return [];
   return fitted(
@@ -167,7 +171,7 @@ function otherSessionLines(
       "You are also working in other sessions right now; do not repeat their steps:",
       ...others.map(
         (found) =>
-          `- Session ${found.sessionId.slice(0, 8)} (${found.at}): you last said ${cut(found.lastMessage ?? "nothing yet", 120)}`,
+          `- Session ${found.sessionId.slice(0, 8)} (${found.at}): you last said ${cut(found.lastMessage ?? "nothing yet", 120)}${found.records.length === 0 ? "" : `; on ${found.records.join(", ")}`}`,
       ),
     ],
     SECTION_CHARACTERS.others,
@@ -189,7 +193,8 @@ export interface ResumeInput {
 
 /** The agent's restored working state, or null when there is none to restore. */
 export function resumeBlock(input: ResumeInput): string | null {
-  const resume = checkpointToResume(input.checkpoints, input);
+  const now = input.now ?? Date.now();
+  const resume = checkpointToResume(input.checkpoints, { ...input, now });
   const sections = [
     ...(resume === null ? [] : [leftOffLines(resume, input.sessionId)]),
     ...(input.workstream === null
@@ -198,7 +203,7 @@ export function resumeBlock(input: ResumeInput): string | null {
     ...(input.work.length === 0 ? [] : [fitted(input.work, SECTION_CHARACTERS.work)]),
     otherSessionLines(
       input.checkpoints,
-      { sessionId: input.sessionId, agentId: input.agentId, now: input.now ?? Date.now() },
+      { sessionId: input.sessionId, agentId: input.agentId, now },
       resume,
     ),
   ].filter((lines) => lines.length > 0);

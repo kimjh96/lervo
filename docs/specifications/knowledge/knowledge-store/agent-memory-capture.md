@@ -13,12 +13,16 @@ ADR-0726 ranks this first: after compaction or a new session, the agent continue
 
 **The checkpoint.** At `PreCompact` and at each `Stop`, the hook writes one checkpoint per session from the transcript, with no AI call, overwriting the last:
 
-- the agent's last message, at most 600 characters;
+- the agent's last message, at most 600 characters: at `Stop`, the one the hook gives, which is the turn's last word even when the transcript does not hold it yet;
 - its last five commands, each at most 120 characters, with whether each succeeded, failed, or still ran;
 - the commands it started in the background. The decoded transcript hides a background task's completion notice, so the checkpoint says it started them and asks the next session to check whether each still runs;
 - the work records its last commands named.
 
 A Codex session's transcript is not decoded here, so its checkpoint keeps only the last message its `Stop` hook gave. `PreCompact` is registered for Claude only.
+
+**Whether a session is live.** One signal decides it everywhere: a session is live while its `SessionEnd` has not been recorded and its last checkpoint is under two hours old. A hosted session's `SessionEnd` hook marks its checkpoint ended; a later checkpoint of the same session, as on resume, makes it live again. A session that ended without `SessionEnd`, such as a crash, stops counting as live two hours after its last checkpoint.
+
+**Readers first.** The installed CLI runs a repository's hooks, so `PreCompact` is registered in a repository's own `.claude/settings.json` only after a release that reads it is installed. Until then, hosted sessions written by that release add it themselves, and `lervo upgrade` adds it to a repository.
 
 Checkpoints are private host state beside the launch records, never in the repository or the knowledge store. A checkpoint no session has written for 30 days is removed when the next one is written.
 
@@ -26,10 +30,10 @@ Checkpoints are private host state beside the launch records, never in the repos
 
 It is written to the agent as its own state and intent ("What you were doing", "You last ran", "Your next step"), never as a note from someone else, and opens with why the session starts: after compaction, on resume, or as a new session.
 
-1. **What you were doing:** the checkpoint of the session being resumed, or else the agent's newest in this worktree.
+1. **What you were doing:** the checkpoint of the session being resumed, or else the newest checkpoint of the agent's ended sessions in this worktree. A live session's state is never resumed by another session; it is listed in 4 instead.
 2. **Your plan:** the workstream's title, objective, every next step, blockers, and pending decisions. Instead of withholding them, Lervo checks the snapshot: when its `repositoryHead` is not the worktree's `HEAD`, or the agent's work records changed after its `updatedAt`, it is shown marked stale, followed by the commits and work changes since.
 3. **Your open work:** each open piece of work in its current state, those waiting on this agent first.
-4. **Your other live sessions:** what each last said, so the agent does not repeat their steps.
+4. **Your other live sessions:** what each last said and the work records it named, so the agent does not repeat their steps.
 5. One line: "This is your own work. Continue from here without waiting to be told, unless a newer message says otherwise."
 
 After compaction, the provider continues the turn that was running, so the block lands where that turn resumes. In a new session, Lervo's first prompt is often only a delivery ("Lervo gives you this work again"); the restored state lets that turn continue the step instead of starting over.

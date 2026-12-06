@@ -39,15 +39,21 @@ const snapshot = {
 } as unknown as WorkstreamSnapshot;
 
 describe("the agent's restored working state (ADR-0726 decision 0)", () => {
-  it("resumes this session's own checkpoint, else the agent's newest in the same checkout", () => {
+  it("resumes this session's own checkpoint, else only an ended session of the agent in this checkout", () => {
+    const now = Date.parse("2026-12-06T01:05:00.000Z");
     const own = checkpoint({ sessionId: "s-now" });
-    const other = checkpoint({ sessionId: "s-old" });
-    const elsewhere = checkpoint({ sessionId: "s-far", worktree: "/work/other" });
-    const input = { sessionId: "s-now", agentId: "agt_juno", worktree: "/work/juno" };
-    expect(checkpointToResume([other, own], input)).toBe(own);
-    expect(checkpointToResume([elsewhere, other], { ...input, sessionId: "s-new" })).toBe(other);
+    const ended = checkpoint({ sessionId: "s-old", endedAt: "2026-12-06T01:01:00.000Z" });
+    const elsewhere = checkpoint({ sessionId: "s-far", worktree: "/work/other", endedAt: "x" });
+    const input = { sessionId: "s-now", agentId: "agt_juno", worktree: "/work/juno", now };
+    expect(checkpointToResume([ended, own], input)).toBe(own);
+    expect(checkpointToResume([elsewhere, ended], { ...input, sessionId: "s-new" })).toBe(ended);
     // A session with no agent resumes only its own.
-    expect(checkpointToResume([other], { ...input, sessionId: "s-new", agentId: null })).toBeNull();
+    expect(checkpointToResume([ended], { ...input, sessionId: "s-new", agentId: null })).toBeNull();
+    // A live session is never resumed by another; one silent past the live window is.
+    const live = checkpoint({ sessionId: "s-live" });
+    expect(checkpointToResume([live], { ...input, sessionId: "s-new" })).toBeNull();
+    const silent = checkpoint({ sessionId: "s-silent", at: "2026-12-05T20:00:00.000Z" });
+    expect(checkpointToResume([silent], { ...input, sessionId: "s-new" })).toBe(silent);
   });
 
   it("reads as the agent's own state and plan, and closes by telling it to continue", () => {
@@ -55,7 +61,7 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
-      checkpoints: [checkpoint({})],
+      checkpoints: [checkpoint({ endedAt: "2026-12-06T01:02:00.000Z" })],
       workstream: { snapshot, freshness: { head: "b", commitsSince: 0, workChangedSince: 0 } },
       work: ["Lervo work: 1 is yours (`lervo work list`).", '- pli_1 "Merge #1230": yours to do'],
       now: Date.parse("2026-12-06T01:05:00.000Z"),
@@ -90,19 +96,16 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     expect(text).toContain("- Your next step 1: Merge #1230 once CI is green");
   });
 
-  it("names the agent's other live sessions, and nothing when there is nothing to hand over", () => {
+  it("lists a live session of the agent instead of resuming it, with the records it is on", () => {
     const now = Date.parse("2026-12-06T01:05:00.000Z");
     const text = resumeBlock({
       sessionId: "s-new",
       agentId: "agt_juno",
       worktree: "/work/juno",
       checkpoints: [
-        checkpoint({ sessionId: "s-own", worktree: "/work/juno" }),
-        checkpoint({
-          sessionId: "s-live",
-          worktree: "/work/side",
-          lastMessage: "Reviewing #1231.",
-        }),
+        // The same agent and checkout, five minutes ago, and not ended: still at work.
+        checkpoint({ sessionId: "s-live", at: "2026-12-06T01:00:00.000Z" }),
+        checkpoint({ sessionId: "s-ended", endedAt: "2026-12-06T00:59:00.000Z" }),
         checkpoint({
           sessionId: "s-stale",
           worktree: "/work/side",
@@ -113,10 +116,17 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
       work: [],
       now,
     })!;
-    expect(text).toContain(
+    const [leftOff, others] = [
+      text.slice(text.indexOf("What you were doing"), text.indexOf("You are also working")),
+      text.slice(text.indexOf("You are also working")),
+    ];
+    expect(leftOff).toContain("in your previous session s-ended");
+    expect(leftOff).not.toContain("s-live");
+    expect(others).toContain(
       "You are also working in other sessions right now; do not repeat their steps:",
     );
-    expect(text).toContain("s-live");
+    expect(others).toContain("- Session s-live");
+    expect(others).toContain("; on pli_0123456789abcdef01234567");
     expect(text).not.toContain("s-stale");
     expect(
       resumeBlock({
