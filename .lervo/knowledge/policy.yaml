@@ -5,6 +5,9 @@ publication:
   language: en
   maxNavigationEntries: 24
   maxNavigationBytes: 8192
+conversation:
+  # The owner's rule_c57d6e8b: all language in the conversation is Korean, without exception.
+  language: ko
 normalization:
   exclude:
     # The PR authoring contract and its exact test own these template bytes.

@@ -158,6 +158,7 @@ export const lervoCommandIds = [
   "state restore",
   "state status",
   "terminal budget",
+  "terminal checkpoint",
   "terminal coverage",
   "terminal declare",
   "terminal hook",
