@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AGENT_MEMORY_ACK_LINE,
+  AGENT_MEMORY_START_SHARE,
   anchorKey,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
@@ -42,7 +44,7 @@ function stored(index: number, overrides: Partial<AgentMemoryEntry> = {}): Deliv
 const none = new Map<string, AgentMemoryAnchorView>();
 
 describe("agent memory delivery (ADR-0693)", () => {
-  it("starts with subject lines only: commitments, this conversation, then the newest", () => {
+  it("starts with the entries' text: commitments, this conversation, then the newest (ADR-0726)", () => {
     const entries = [
       stored(1),
       stored(2, { workspaceId: here }),
@@ -55,14 +57,51 @@ describe("agent memory delivery (ADR-0693)", () => {
       conversationId: here,
       characterLimit: 2000,
     });
-    expect(selection.text.split("\n").slice(1)).toEqual([
+    const lines = selection.text.split("\n");
+    expect(lines.slice(1, -1).map((line) => line.replace(/: .*$/u, ""))).toEqual([
       "- commitment area/topic-4",
       "- decision area/topic-2",
       "- decision area/topic-3",
       "- decision area/topic-1",
     ]);
-    expect(selection.text).not.toContain("Decision");
-    expect(selection.loadedMemory.every((load) => load.form === "subject")).toBe(true);
+    // Each line carries its text and memory ID, and the block says how to count one as used.
+    expect(lines[2]).toContain(`Decision 2 for later work. [${entries[1]!.itemId}]`);
+    expect(lines.at(-1)).toBe(AGENT_MEMORY_ACK_LINE);
+    expect(selection.loadedMemory.every((load) => load.form === "text")).toBe(true);
+    expect(selection.deliveredText).toEqual(
+      Object.fromEntries(entries.map((entry) => [entry.itemId, entry.contentHash])),
+    );
+  });
+
+  it("ranks lessons on the files the session's work touches first, and leaves out ADR-0701's work-record entries", () => {
+    const observed = {
+      origin: "observed" as const,
+      sessionDigest: null,
+      workDigest: null,
+      evidence: [],
+    };
+    const entries = [
+      stored(1),
+      stored(2, { workspaceId: here }),
+      stored(3, { scope: { paths: ["apps/cli/src/work-*"], actions: [] } }),
+      stored(4, { kind: "result", subject: "plan/0123456789abcdef01234567", source: observed }),
+      stored(5, { kind: "feedback", subject: "review/0123456789abcdef01234567", source: observed }),
+    ];
+    const selection = selectAgentMemoryAtStart({
+      entries,
+      states: none,
+      conversationId: here,
+      characterLimit: 2000,
+      relevantPaths: ["apps/cli/src/work-words-store.ts"],
+    });
+    expect(
+      selection.text
+        .split("\n")
+        .slice(1, -1)
+        .map((line) => line.replace(/: .*$/u, "")),
+    ).toEqual(["- decision area/topic-3", "- decision area/topic-2", "- decision area/topic-1"]);
+    expect(selection.text).not.toContain("plan/");
+    expect(selection.text).not.toContain("review/");
   });
 
   it("names an entry no check against canon settled, at start and with its text", () => {
@@ -97,7 +136,7 @@ describe("agent memory delivery (ADR-0693)", () => {
       conversationId: null,
       characterLimit: 2000,
     });
-    expect(selection.text.length).toBeLessThanOrEqual(500);
+    expect(selection.text.length).toBeLessThanOrEqual(AGENT_MEMORY_START_SHARE);
     expect(selection.loadedMemory.length + selection.omittedMemory.length).toBe(30);
     expect(selection.omittedMemory[0]).toMatchObject({ reason: "character_limit" });
     expect(
@@ -117,7 +156,7 @@ describe("agent memory delivery (ADR-0693)", () => {
     });
     expect(selection.text).toContain("- decision area/topic-1 (stale: PR #888 merged)");
     expect(selection.loadedMemory).toEqual([
-      { itemId: entry.itemId, form: "subject", anchors: "stale" },
+      { itemId: entry.itemId, form: "text", anchors: "stale" },
     ]);
   });
 

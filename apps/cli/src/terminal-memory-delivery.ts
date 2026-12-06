@@ -41,6 +41,7 @@ import {
   withPendingObservation,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { sessionWorkPaths } from "./session-work-paths.js";
 
 export interface SessionMemory {
   /** The entries that reach the agent, then those a handoff gave this session. */
@@ -48,6 +49,8 @@ export interface SessionMemory {
   states: Map<string, AgentMemoryAnchorView>;
   /** Item IDs a handoff gave this session; session start leaves them out. */
   handed: ReadonlySet<string>;
+  /** The files the session's work touches, which rank lessons at session start (ADR-0726). */
+  workPaths?: readonly string[];
 }
 
 /**
@@ -118,10 +121,11 @@ export async function readSessionMemory(input: {
     entries: marked,
     states,
     handed,
+    workPaths: await sessionWorkPaths(input.executionRoot),
   };
 }
 
-/** What memory one call carries: subject lines at session start, text on a matching action. */
+/** What memory one call carries: text at session start and on a matching action (ADR-0726). */
 export function memoryForTrigger(
   memory: SessionMemory,
   trigger: KnowledgeDeliveryTrigger,
@@ -139,6 +143,7 @@ export function memoryForTrigger(
       states: memory.states,
       conversationId: input.conversationId,
       characterLimit: input.characterLimit,
+      relevantPaths: memory.workPaths ?? [],
     });
   if (trigger.kind === "prompt") return null;
   return selectAgentMemoryForAction({

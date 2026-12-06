@@ -50,7 +50,7 @@ The base block's handler answers, within 2,000 characters for its knowledge, in 
 
 No rule with a narrower scope is delivered at session start, and skill bodies never are. A resume keeps the transcript, so no part handler runs and nothing is recorded again.
 
-An agent session also receives its own memory's subject lines within what the rules leave, and its entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
+An agent session also receives its own memory's text at its start, nearest its work first, within what the rules leave, and its other entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
 
 ### Before an action
 

@@ -137,7 +137,7 @@ async function agentRepository() {
 }
 
 describe("agent memory through terminal hooks (ADR-0693)", () => {
-  it("starts an agent session with subject lines, then gives text where its scope matches", async () => {
+  it("starts an agent session with its entries' text, given once, and counts it (ADR-0726)", async () => {
     const root = await agentRepository();
     await launchSession(hookSession);
     // The server was started from another agent's session; the session's record names this one.
@@ -146,24 +146,23 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(start).toContain("Your memory (non-canonical");
     // The session's room is asked for because its record names an agent.
     expect(roomBlock).toHaveBeenCalledWith(hookSession);
-    expect(start).toContain("- commitment review/888\n- decision apps/layout");
-    expect(start).not.toContain("Keep one command per module");
-
-    const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
-    expect(read.hookSpecificOutput?.additionalContext).toContain(
-      // No check against the owner rules has settled it yet, so it says so (ADR-0693).
-      "decision apps/layout (unchecked against owner rules: not_checked_yet): Keep one command per module under apps.",
+    expect(start).toContain("- commitment review/888");
+    // No check against the owner rules has settled it yet, so it says so (ADR-0693).
+    expect(start).toContain(
+      "- decision apps/layout (unchecked against owner rules: not_checked_yet): Keep one command per module under apps. [memory_",
     );
-    const again = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
-    expect(again.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
+    expect(start).toContain("`lervo knowledge ack --applied-memory <memory-id>`");
+    // The text reached the session at its start, so the read it is scoped to does not repeat it.
+    const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    expect(read.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
 
     const recorded = await deliveries(root);
     expect(recorded[0]).toMatchObject({
       trigger: "session_start",
       agentId,
       loadedMemory: [
-        expect.objectContaining({ form: "subject", anchors: "unknown" }),
-        expect.objectContaining({ form: "subject", anchors: "none" }),
+        expect.objectContaining({ form: "text", anchors: "unknown" }),
+        expect.objectContaining({ form: "text", anchors: "none" }),
       ],
     });
     expect(recorded.some((delivery) => JSON.stringify(delivery).includes("Keep one command"))).toBe(
@@ -171,7 +170,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     );
     expect(
       recorded.find((delivery) => delivery.trigger === "tool_call" && "loadedMemory" in delivery),
-    ).toMatchObject({ loadedMemory: [expect.objectContaining({ form: "text" })] });
+    ).toBeUndefined();
     expect(recorded.every((delivery) => delivery.agentId === agentId)).toBe(true);
   });
 
