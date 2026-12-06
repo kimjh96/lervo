@@ -15,7 +15,7 @@ import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";
-import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
+import { mentionJudgments } from "../model/mention-judgments";
 import { type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
@@ -69,22 +69,35 @@ function useTimeline() {
   }, [lead, leadAgentId, members]);
 }
 
-/** A row's item, with the notices it waits on and the core's judgment of its mentions. */
+/**
+ * A row's speaker line, when the speaker changes there, and its item, with the notices it waits
+ * on, the core's judgment of its mentions, and the sender the timeline gave it.
+ */
 function RowItem(props: {
   item: ConversationItem;
   over: ReadonlySet<string>;
-  judgment: MentionJudgment | undefined;
+  room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
+  history: string | undefined;
 }) {
+  const { item, room } = props;
   return (
-    <NoticesOver over={props.over}>
-      <MentionJudgmentProvider
-        judgment={props.judgment ?? null}
-        Unsent={UnsentMention}
-        Backed={BackedMention}
-      >
-        <ConversationItemView item={props.item} />
-      </MentionJudgmentProvider>
-    </NoticesOver>
+    <>
+      <SpeakerPlace
+        history={props.history}
+        agentId={room.changes.has(item.itemId) ? (room.speakers.get(item.itemId) ?? "") : undefined}
+      />
+      <PeerSenders speakers={room.speakers}>
+        <NoticesOver over={props.over}>
+          <MentionJudgmentProvider
+            judgment={room.judgments.get(item.itemId) ?? null}
+            Unsent={UnsentMention}
+            Backed={BackedMention}
+          >
+            <ConversationItemView item={item} />
+          </MentionJudgmentProvider>
+        </NoticesOver>
+      </PeerSenders>
+    </>
   );
 }
 
@@ -140,7 +153,6 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const window = room.window;
-  const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
   const over = useOver(window.items);
   const arrived = useConversationStore((store) => store.arrived);
@@ -193,82 +205,67 @@ export function Conversation(props: {
 
   return (
     <Questions view={questions}>
-      <PeerSenders speakers={room.speakers}>
+      <div className={styles.frame} style={{ "--dock-height": `${dockHeight}px` } as CSSProperties}>
         <div
-          className={styles.frame}
-          style={{ "--dock-height": `${dockHeight}px` } as CSSProperties}
+          ref={scroller}
+          className={styles.scroller}
+          data-live={live ? "true" : undefined}
+          role="log"
+          aria-live="polite"
+          // The log scrolls, so it takes keyboard focus for the arrow and page keys.
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
         >
           <div
-            ref={scroller}
-            className={styles.scroller}
-            data-live={live ? "true" : undefined}
-            role="log"
-            aria-live="polite"
-            // The log scrolls, so it takes keyboard focus for the arrow and page keys.
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-            tabIndex={0}
+            className={styles.list}
+            data-placed={placed ?? undefined}
+            style={{ height: totalSize }}
           >
-            <div
-              className={styles.list}
-              data-placed={placed ?? undefined}
-              style={{ height: totalSize }}
-            >
-              {virtualizer.getVirtualItems().map((row) => {
-                const item = shown[row.index];
-                if (item === undefined) return null;
-                return (
-                  <div
-                    key={row.key}
-                    ref={virtualizer.measureElement}
-                    data-index={row.index}
-                    data-kind={item.kind}
-                    data-silent={showsNothing(item, over) ? "true" : undefined}
-                    data-ends={goesWhenOver(item) ? "true" : undefined}
-                    data-follows={followedKind(window.items, row.index + behind, over)}
-                    className={styles.row}
-                    data-arrived={
-                      arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
-                    }
-                    style={{ transform: `translateY(${row.start}px)` }}
-                  >
-                    <SpeakerPlace
-                      history={window.items[0]?.itemId}
-                      agentId={
-                        room.changes.has(item.itemId)
-                          ? (room.speakers.get(item.itemId) ?? "")
-                          : undefined
-                      }
-                    />
-                    <RowItem item={item} over={over} judgment={judgments.get(item.itemId)} />
-                    <Presence className={styles.queued} enterOnMount={false}>
-                      {queued.has(item.itemId) ? (
-                        <FormattedMessage id="conversation.queued" />
-                      ) : null}
+            {virtualizer.getVirtualItems().map((row) => {
+              const item = shown[row.index];
+              if (item === undefined) return null;
+              return (
+                <div
+                  key={row.key}
+                  ref={virtualizer.measureElement}
+                  data-index={row.index}
+                  data-kind={item.kind}
+                  data-silent={showsNothing(item, over) ? "true" : undefined}
+                  data-ends={goesWhenOver(item) ? "true" : undefined}
+                  data-follows={followedKind(window.items, row.index + behind, over)}
+                  className={styles.row}
+                  data-arrived={
+                    arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
+                  }
+                  style={{ transform: `translateY(${row.start}px)` }}
+                >
+                  <RowItem item={item} over={over} room={room} history={window.items[0]?.itemId} />
+                  <Presence className={styles.queued} enterOnMount={false}>
+                    {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
+                  </Presence>
+                  <TurnEndLine end={ends.get(row.index + behind)} />
+                  {/* motion: Lervo notices in the conversation */}
+                  {row.index === 0 && !window.hasEarlier ? (
+                    <Presence className={styles.lead} enterOnMount={false}>
+                      {props.lead ?? null}
                     </Presence>
-                    <TurnEndLine end={ends.get(row.index + behind)} />
-                    {/* motion: Lervo notices in the conversation */}
-                    {row.index === 0 && !window.hasEarlier ? (
-                      <Presence className={styles.lead} enterOnMount={false}>
-                        {props.lead ?? null}
-                      </Presence>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
-            <Presence arrival="rise" className={styles.jump}>
-              {live ? null : (
-                <FloatingButton onClick={jump}>
-                  <FormattedMessage id="conversation.jumpToLatest" />
-                </FloatingButton>
-              )}
-            </Presence>
-            {props.dock(live)}
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         </div>
-      </PeerSenders>
+        <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
+          <Presence arrival="rise" className={styles.jump}>
+            {live ? null : (
+              <FloatingButton onClick={jump}>
+                <FormattedMessage id="conversation.jumpToLatest" />
+              </FloatingButton>
+            )}
+          </Presence>
+          {props.dock(live)}
+        </div>
+      </div>
     </Questions>
   );
 }
