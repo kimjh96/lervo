@@ -1,8 +1,11 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { type DetachedLaunch, handOffDetachedLaunches } from "../src/detached-knowledge-worker.js";
+import { enrichSessionCheckpoint } from "../src/session-checkpoint-capture.js";
+import { checkpointCompletionArguments } from "../src/terminal-checkpoint-hook.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress, parseTerminalHookInput } from "../src/terminal-hook-input.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
@@ -12,12 +15,22 @@ vi.mock("../src/terminal-degraded-context.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-degraded-context.js")>()),
   prepareTerminalBaseParts: ports.base,
 }));
+// The installed CLI entry the hooks start detached work through (ADR-0542).
+vi.mock("../src/terminal-worker-entry.js", () => ({
+  terminalWorkerEntry: async () => "/installed/lervo/bin.js",
+}));
 vi.mock("../src/terminal-repository-root.js", () => ({
   resolveTerminalRepositoryRoot: ports.root,
 }));
 
 let root: string;
+let launches: DetachedLaunch[] = [];
 beforeEach(async () => {
+  launches = [];
+  handOffDetachedLaunches((launch) => {
+    launches.push(launch);
+    return true;
+  });
   vi.resetAllMocks();
   root = await mkdtemp(join(tmpdir(), "lervo-session-start-"));
   ports.root.mockResolvedValue(root);
@@ -32,7 +45,11 @@ beforeEach(async () => {
     rules: [],
   });
 });
-afterEach(async () => rm(root, { recursive: true, force: true }));
+afterEach(async () => {
+  handOffDetachedLaunches(null);
+  vi.unstubAllEnvs();
+  await rm(root, { recursive: true, force: true });
+});
 
 async function sessionStart(source: unknown) {
   const output: string[] = [];
@@ -123,4 +140,129 @@ it("reads the session start source and keeps prompt parsing strict", () => {
   expect(() =>
     parseTerminalHookIngress(JSON.stringify({ hook_event_name: "SessionStart", session_id: "" })),
   ).toThrow("The provider session coordinate is missing or invalid.");
+});
+
+it("restores what the agent was doing before compaction, first in its compacted context (ADR-0726)", async () => {
+  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "state"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
+  const transcript = join(root, "claude", "projects", "repo", "session-1.jsonl");
+  await mkdir(join(root, "claude", "projects", "repo"), { recursive: true });
+  const line = (value: unknown) => JSON.stringify(value);
+  await writeFile(
+    transcript,
+    [
+      line({
+        type: "assistant",
+        timestamp: "2026-12-06T00:00:01.000Z",
+        message: {
+          content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "git push" } }],
+        },
+      }),
+      line({
+        type: "user",
+        timestamp: "2026-12-06T00:00:02.000Z",
+        message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] },
+      }),
+      line({
+        type: "assistant",
+        timestamp: "2026-12-06T00:00:03.000Z",
+        message: { content: [{ type: "text", text: "Pushed; next I merge once CI is green." }] },
+      }),
+    ].join("\n") + "\n",
+  );
+  const output: string[] = [];
+  expect(
+    await runTerminalHookCommand(
+      ["--provider", "claude", "--contract", "2"],
+      {
+        cwd: root,
+        stdout: (value) => output.push(value),
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({
+            hook_event_name: "PreCompact",
+            session_id: "session-1",
+            trigger: "auto",
+            transcript_path: transcript,
+          }),
+      },
+      { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
+    ),
+  ).toBe(0);
+  expect(output.join("")).toBe("{}\n");
+  // The hook read no transcript; it started the full CLI to complete the checkpoint (ADR-0542).
+  expect(launches).toEqual([
+    expect.objectContaining({
+      entry: "/installed/lervo/bin.js",
+      args: checkpointCompletionArguments("session-1", transcript),
+    }),
+  ]);
+  await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });
+  const { output: started } = await sessionStart("compact");
+  const context = (started.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  expect(context.startsWith("Your working state, restored after your context was compacted:")).toBe(
+    true,
+  );
+  expect(context).toContain("What you were doing (just before your context was compacted");
+  expect(context).toContain("- You last said: Pushed; next I merge once CI is green.");
+  expect(context).toContain("`git push` (succeeded)");
+  expect(context).toContain("This is your own work. Continue from here without waiting to be told");
+  expect(context).toContain("Lervo base context for this context compaction");
+});
+
+it("restores the state in the conversation language the repository policy sets (rule_c57d6e8b)", async () => {
+  await mkdir(join(root, ".lervo", "knowledge"), { recursive: true });
+  await writeFile(
+    join(root, ".lervo", "knowledge", "policy.yaml"),
+    await readFile(join(import.meta.dirname, "../../../.lervo/knowledge/policy.yaml"), "utf8"),
+  );
+  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "state"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
+  const transcript = join(root, "claude", "projects", "repo", "session-1.jsonl");
+  await mkdir(join(root, "claude", "projects", "repo"), { recursive: true });
+  await writeFile(
+    transcript,
+    [
+      {
+        type: "user",
+        timestamp: "2026-12-06T00:00:00.000Z",
+        message: {
+          role: "user",
+          content: "[Lervo room] From Yuna (Product Owner):\n@Juno, 머지까지 이어서 해 주세요.",
+        },
+      },
+      {
+        type: "assistant",
+        timestamp: "2026-12-06T00:00:03.000Z",
+        message: { content: [{ type: "text", text: "CI를 기다리는 중입니다." }] },
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n") + "\n",
+  );
+  await runTerminalHookCommand(
+    ["--provider", "claude", "--contract", "2"],
+    {
+      cwd: root,
+      stdout: () => undefined,
+      stderr: () => undefined,
+      stdin: async () =>
+        JSON.stringify({
+          hook_event_name: "PreCompact",
+          session_id: "session-1",
+          transcript_path: transcript,
+        }),
+    },
+    { createTerminalStageObservation: () => new DisabledTerminalStageObservation() },
+  );
+  await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });
+  const { output } = await sessionStart("compact");
+  const context = (output.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  console.log(
+    "CP>>",
+    JSON.stringify(await (await import("../src/session-checkpoint.js")).readSessionCheckpoints()),
+  );
+  expect(context.startsWith("되살린 작업 상태입니다. 컨텍스트가 압축된 뒤입니다:")).toBe(true);
+  expect(context).toContain("- 마지막으로 한 말: CI를 기다리는 중입니다.");
+  expect(context).toContain("직접 하던 일입니다. 시키지 않아도 여기서 이어 가십시오.");
 });

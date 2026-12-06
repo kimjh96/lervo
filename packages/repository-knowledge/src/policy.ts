@@ -6,6 +6,7 @@ import { transientToolCacheDirectoryNames } from "@lervo/context";
 
 import type { RepositoryKnowledgePolicy } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
+import { isConversationLanguage } from "./conversation-language.js";
 import { supportedRepositoryPublicationLanguages } from "./publication-language.js";
 import { documentFreshnessPolicySectionValid } from "./document-freshness-policy.js";
 import {
@@ -117,6 +118,17 @@ function knowledgeSectionValid(value: unknown): boolean {
   );
 }
 
+/** ADR-0726: `conversation.language`, the only key of an optional section. */
+function conversationSectionValid(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const section = value as Record<string, unknown>;
+  return (
+    Object.keys(section).every((key) => key === "language") &&
+    isConversationLanguage(section.language)
+  );
+}
+
 export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKnowledgePolicy {
   const item = value as Partial<RepositoryKnowledgePolicy> | null;
   const publication = item?.publication ?? defaultRepositoryKnowledgePolicy.publication;
@@ -154,7 +166,8 @@ export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKno
     item.limits.maxTotalBytes < 1 ||
     !workstreamPolicyValid(item.workstream) ||
     !documentFreshnessPolicySectionValid(item.documentFreshness) ||
-    !knowledgeSectionValid(item.knowledge)
+    !knowledgeSectionValid(item.knowledge) ||
+    !conversationSectionValid(item.conversation)
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_source_unsafe",
@@ -165,6 +178,7 @@ export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKno
     ...(item as RepositoryKnowledgePolicy),
     publication: { ...publication },
     normalization: { exclude: [...normalization.exclude] },
+    ...(item.conversation === undefined ? {} : { conversation: { ...item.conversation } }),
     ...(item.workstream === undefined ? {} : { workstream: { ...item.workstream } }),
     ...(item.documentFreshness === undefined
       ? {}
