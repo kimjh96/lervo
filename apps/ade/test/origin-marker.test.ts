@@ -30,5 +30,6 @@ describe('a message from elsewhere (ADE design patterns, "Messages from elsewher
     expect(render("parent", "Rebuild plan")).toContain("From the parent conversation Rebuild plan");
     expect(render(undefined, "Log format")).toContain('aria-label="From Log format');
     expect(render("own", null)).toContain("From a closed conversation");
+    expect(render("parent", null)).toContain('aria-label="From a closed conversation,');
   });
 });
