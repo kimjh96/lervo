@@ -1598,4 +1598,49 @@ describe("event payload privacy boundary", () => {
       }),
     ).toMatchObject({ payload: reconciled });
   });
+
+  it("checks an array of distinct objects that must be unique", () => {
+    // On 2026-12-05 every turn end that named two agents it had just handed work to failed with
+    // `TypeError: s.valueOf is not a function` and showed work_turn_unrecorded (pli_32f90710): the
+    // sanitized entries had no prototype, and the schema's uniqueItems compares objects through it.
+    const payload = {
+      agentId: `agt_${"a".repeat(24)}`,
+      workspaceId: `wsp_${"b".repeat(24)}`,
+      backed: [
+        { agentId: `agt_${"c".repeat(24)}`, itemId: `pli_${"d".repeat(24)}` },
+        { agentId: `agt_${"e".repeat(24)}`, itemId: `pli_${"f".repeat(24)}` },
+      ],
+      itemId: null,
+      providerSessionDigest: null,
+      occurredAt: "2026-12-05T10:20:16.500Z",
+    };
+    expect(sanitizeEventPayload("plan.work.backed", payload).payload).toEqual(payload);
+    expect(() =>
+      sanitizeEventPayload("plan.work.backed", {
+        ...payload,
+        backed: [payload.backed[0], { ...payload.backed[0] }],
+      }),
+    ).toThrow(RedactionError);
+  });
+
+  it("refuses with a visible error when the schema check itself throws", () => {
+    // A key named valueOf shadows the method the schema's uniqueItems calls, so the check threw a
+    // raw TypeError that the store never recorded (Bora on #1228). It is invalid_payload now.
+    const entry = (agent: string) => ({
+      agentId: `agt_${agent.repeat(24)}`,
+      itemId: `pli_${"d".repeat(24)}`,
+      valueOf: "not a method",
+    });
+    const attempt = () =>
+      sanitizeEventPayload("plan.work.backed", {
+        agentId: `agt_${"a".repeat(24)}`,
+        workspaceId: `wsp_${"b".repeat(24)}`,
+        backed: [entry("c"), entry("e")],
+        itemId: null,
+        providerSessionDigest: null,
+        occurredAt: "2026-12-06T02:00:00.000Z",
+      });
+    expect(attempt).toThrow(RedactionError);
+    expect(attempt).toThrow(expect.objectContaining({ code: "invalid_payload" }));
+  });
 });

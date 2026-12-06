@@ -1246,6 +1246,11 @@ const sensitiveFragments = [
   "toolinput",
 ] as const;
 
+/**
+ * Keys never copied, so a sanitized object can be a plain one, as `JSON.parse` gives every reader.
+ * One without a prototype cannot be checked: a schema's `uniqueItems` compares objects through
+ * `valueOf`, and every turn end that named two agents it handed work to failed (pli_32f90710).
+ */
 const unsafeObjectKeys = new Set(["__proto__", "constructor", "prototype"]);
 /** Count paths whose names contain "token"; a top-level one is kept only where allowlisted. */
 const safeSensitiveCoordinatePaths = new Set([
@@ -1343,7 +1348,7 @@ function sanitizeNested(
         `${path} can store only plain JSON objects.`,
       );
     }
-    const output: Record<string, JsonValue> = Object.create(null) as Record<string, JsonValue>;
+    const output: Record<string, JsonValue> = {};
     for (const [key, nestedValue] of Object.entries(value)) {
       const nestedPath = `${path}.${key}`;
       if (unsafeObjectKeys.has(key)) {
@@ -1367,7 +1372,7 @@ export function sanitizeEventPayload(
   payload: Readonly<Record<string, unknown>>,
 ): SanitizedPayload {
   const allowed = new Set<string>(eventPayloadAllowlists[type]);
-  const sanitized: Record<string, JsonValue> = Object.create(null) as Record<string, JsonValue>;
+  const sanitized: Record<string, JsonValue> = {};
   const redactions: RedactionRecord[] = [];
   const ancestors = new WeakSet<object>();
 
@@ -1410,10 +1415,22 @@ export function sanitizeEventPayload(
     });
   }
   const schemaName = eventPayloadSchemas[type];
-  const invalidSchema = schemaName !== undefined && !validateSchema(schemaName, sanitized).valid;
-  // Coordinates a schema cannot state, such as an artifact ID that must name its content hash.
-  const coordinatesMatch =
-    invalidSchema || (payloadCoordinateValidators[type]?.(sanitized) ?? true);
+  let invalidSchema: boolean;
+  let coordinatesMatch: boolean;
+  try {
+    invalidSchema = schemaName !== undefined && !validateSchema(schemaName, sanitized).valid;
+    // Coordinates a schema cannot state, such as an artifact ID that must name its content hash.
+    coordinatesMatch = invalidSchema || (payloadCoordinateValidators[type]?.(sanitized) ?? true);
+  } catch (error) {
+    // A check that throws, such as uniqueItems meeting a key named valueOf, refuses the payload as
+    // invalid with its cause instead of escaping as an untyped error (#1228). It stays refused.
+    throw new RedactionError(
+      "invalid_payload",
+      "$",
+      `${type} payload could not be checked against its contract.`,
+      { cause: error },
+    );
+  }
   if (invalidSchema || !coordinatesMatch) {
     throw new RedactionError(
       "invalid_payload",

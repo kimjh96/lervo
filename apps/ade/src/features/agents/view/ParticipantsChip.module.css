@@ -1,4 +1,5 @@
-/* The start card's participants chip: overlapping marks (`MarkStack`) and names on a quiet fill. */
+/* The start card's participants chip: overlapping marks (`MarkStack`) and names, quiet until the
+   pointer is over it, as the card's other chooser is (composer mockup v6). */
 .chip {
   display: inline-flex;
   gap: var(--space-6);
@@ -12,14 +13,17 @@
   color: var(--color-text-secondary);
   font: inherit;
   font-size: var(--type-meta-size);
-  /* The chip sits in the start card's input fill, so it takes the filled-surface tints, which
-     also show in light mode. */
-  background: var(--color-surface-hover-filled);
+  background: transparent;
   cursor: pointer;
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-.chip:hover,
+/* The chip sits in the start card's input fill, so it takes the filled-surface tints, which also
+   show in light mode. */
+.chip:hover {
+  background: var(--color-surface-hover-filled);
+}
+
 .chip[aria-expanded="true"] {
   background: var(--color-surface-selected-filled);
 }

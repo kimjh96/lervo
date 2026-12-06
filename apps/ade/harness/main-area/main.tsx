@@ -64,7 +64,7 @@ function itemsOf(count: number): ConversationItem[] {
 function ReplyCard() {
   const [text, setText] = useState("");
   return (
-    <InputCard surface="floating" layout="inline" onSubmit={() => setText("")}>
+    <InputCard surface="floating" layout="line" onSubmit={() => setText("")}>
       <InputField
         label={REPLY}
         placeholder={REPLY}

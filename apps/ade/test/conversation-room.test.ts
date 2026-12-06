@@ -82,6 +82,52 @@ describe("a conversation of several agents' sessions", () => {
     expect(view.changes.has("i2")).toBe(false);
   });
 
+  it("names the agent again after a message from another conversation lands among its items", () => {
+    // Mira works in the lead's room; a message Eren sent from another conversation lands between
+    // her tools, and her next item names her again, so the message never reads as hers.
+    const lead = {
+      items: [
+        owner("i1", 1000, "@Mira look"),
+        item("i2", 4000, {
+          kind: "peer_message",
+          from: "Eren",
+          text: "**CI:** green.",
+          origin: { workspaceId: "wsp_sub" },
+        }),
+      ],
+      hasEarlier: false,
+      hasLater: false,
+    };
+    const mira = {
+      agentId: "agt_mira",
+      sessionId: "ses_mira",
+      window: {
+        items: [
+          owner("i1", 1100, "@Mira look"),
+          item("i2", 3000, {
+            kind: "tool_activity",
+            tool: { name: "Read", status: "succeeded", calls: 1 },
+          }),
+          item("i3", 5000, {
+            kind: "tool_activity",
+            tool: { name: "Read", status: "succeeded", calls: 1 },
+          }),
+        ],
+        hasEarlier: false,
+        hasLater: false,
+      },
+    };
+    const view = roomView(lead, "agt_yuna", [mira]);
+    expect(view.window.items.map((entry) => entry.itemId)).toEqual([
+      "i1",
+      "ses_mira:i2",
+      "i2",
+      "ses_mira:i3",
+    ]);
+    expect(view.changes.has("ses_mira:i2")).toBe(true);
+    expect(view.changes.has("ses_mira:i3")).toBe(true);
+  });
+
   it("shows the owner's turn to several agents once, and a one-agent conversation unchanged", () => {
     const lead = {
       items: [owner("i1", 1000, "@Ciel @Arin look")],

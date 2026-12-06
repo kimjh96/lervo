@@ -19,6 +19,7 @@ export type TerminalWorkName =
   | "claim_decision"
   | "claim_record"
   | "commit_freshness"
+  | "every_reply_rules"
   | "failure_record"
   /** The hook itself, which had not answered. */
   | "hook"
@@ -35,12 +36,16 @@ export type TerminalWorkName =
   | "room_block"
   | "session_agent"
   | "session_start"
+  | "resume"
+  | "checkpoint"
   | "session_start_knowledge"
   | "stage_record"
   | "stop_launch"
   | "text_handoff_check"
   | "turn_freshness"
+  | "turn_rules_end"
   | "unchecked_record"
+  | "unchecked_write"
   /** The context server's own warming, which a hook waits for before it runs. */
   | "warming"
   | "work_change";

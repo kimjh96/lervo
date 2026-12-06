@@ -33,6 +33,16 @@ export interface RepositoryRuleSetRule {
   ruleId: string;
   contentHash: string;
   block: string;
+  /**
+   * Derivation placed the rule in `every_reply` (ADR-0729), so it also ends each prompt and tool
+   * answer (ADR-0728). Absent for a rule not placed there.
+   */
+  everyReply?: true;
+  /**
+   * The conversation language a placed rule fixes, as its confirmed derivation grounds it; only
+   * the conversation language check reads it (ADR-0729).
+   */
+  fixedLanguage?: string;
 }
 
 /** The store coordinates a set was built from, which its version line names. */
@@ -74,6 +84,10 @@ export function buildRepositoryRuleSet(
         ruleId: rule.ruleId,
         contentHash: rule.contentHash,
         block: knowledgeRuleBlock(rule),
+        ...(rule.everyReply === true ? { everyReply: true as const } : {}),
+        ...(rule.everyReply === true && typeof rule.fixedLanguage === "string"
+          ? { fixedLanguage: rule.fixedLanguage }
+          : {}),
       })),
   };
 }

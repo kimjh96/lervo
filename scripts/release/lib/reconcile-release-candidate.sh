@@ -13,11 +13,15 @@ previous_sha="$(git ls-remote --heads origin refs/heads/lervo/release-cli | cut 
 open_pr_number="$(gh pr list --base main --head lervo/release-cli --state open --json number --jq '.[0].number // empty')"
 # An open candidate stays while main moves (ADR-0712): intent merged after its preparation waits for
 # the next release. A dispatched run, a source main no longer contains, or a conflict refreshes it.
+# A run whose source is older than the candidate's keeps it too: main checks finish out of order, so
+# a late check of an older commit must not replace a newer candidate (pli_813e018e).
 if [ -n "${open_pr_number}" ] && [ -n "${previous_sha}" ] && [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]; then
   git fetch origin "${previous_sha}"
   candidate_source="$(git rev-parse "${previous_sha}^")"
   mergeable="$(gh pr view "${open_pr_number}" --json mergeable --jq .mergeable)"
-  if git merge-base --is-ancestor "${candidate_source}" "${RELEASE_SOURCE_SHA}" && [ "${mergeable}" != CONFLICTING ]; then
+  if { git merge-base --is-ancestor "${candidate_source}" "${RELEASE_SOURCE_SHA}" ||
+    git merge-base --is-ancestor "${RELEASE_SOURCE_SHA}" "${candidate_source}"; } &&
+    [ "${mergeable}" != CONFLICTING ]; then
     echo "Release pull request #${open_pr_number} keeps its candidate prepared from ${candidate_source}."
     release_verification_dispatch lervo/release-cli "${previous_sha}" "${candidate_source}"
     echo 'disposition=release_pr_kept' >>"${GITHUB_OUTPUT}"

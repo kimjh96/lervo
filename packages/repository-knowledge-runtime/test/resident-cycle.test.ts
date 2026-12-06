@@ -476,3 +476,43 @@ describe("resident cycle state", () => {
     }
   });
 });
+
+describe("local due times read after the cycle (ADR-0727)", () => {
+  async function timed(input: { observedDue: number | null; after: number | null }) {
+    // The cycle starts at NOW and ends ten seconds later.
+    const clock = [NOW, NOW + 10_000];
+    return runResidentCycle({
+      repositoryRoot: "/work/repo",
+      previous: null,
+      now: () => clock.shift() ?? NOW + 10_000,
+      observe: () => ({
+        fingerprint: FINGERPRINT,
+        sourceDigest: FINGERPRINT,
+        earliestAvailableAt: input.observedDue,
+      }),
+      runFull: async () => idleResult() as never,
+      observeLocalWake: () => input.after,
+    });
+  }
+
+  it("schedules a due time the cycle itself wrote, such as a record's quiet time", async () => {
+    const midnight = NOW + 13 * 3_600_000;
+    const quietEnds = NOW + 5 * 60_000;
+    // Before ADR-0727 the next wake was the fence's pre-cycle value, the next UTC day.
+    expect((await timed({ observedDue: midnight, after: quietEnds })).earliestAvailableAt).toBe(
+      quietEnds,
+    );
+  });
+
+  it("runs again at once for work that fell due while the cycle ran", async () => {
+    const outcome = await timed({ observedDue: null, after: NOW + 5_000 });
+    expect(outcome.earliestAvailableAt).toBe(NOW + 10_000 + 1_000);
+  });
+
+  it("never spins on work that was due before the cycle began", async () => {
+    const midnight = NOW + 13 * 3_600_000;
+    expect((await timed({ observedDue: midnight, after: NOW - 60_000 })).earliestAvailableAt).toBe(
+      midnight,
+    );
+  });
+});

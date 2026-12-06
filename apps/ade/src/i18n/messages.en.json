@@ -559,6 +559,46 @@
     "defaultMessage": "{relation, select, sub {From the sub-conversation <link>{title}</link>} parent {From the parent conversation <link>{title}</link>} own {From <link>{title}</link>} other {From {name}, in <link>{title}</link>}}",
     "description": "Above a message that crossed from another conversation: by its relation when both are this conversation's lead's own (its sub-conversation, its parent, or another it leads), and otherwise by {name}, the agent that sent it; {title} names that conversation and opens it."
   },
+  "conversation.question.agent": {
+    "defaultMessage": "Agent",
+    "description": "Names the agent of a conversation without team agents: its tab in the card above the reply card, 'Agent withdrew the questions', and 'Answers to Agent'."
+  },
+  "conversation.question.answered": {
+    "defaultMessage": "Answered",
+    "description": "Where an agent asked questions with choices, once the owner answered them right after."
+  },
+  "conversation.question.answeredLater": {
+    "defaultMessage": "Answered {after} later · <link>Show answer</link>",
+    "description": "Where an agent asked questions with choices, once the owner answered them after other messages came between; {after} is how long after, such as 2 hours; the link scrolls to the answer."
+  },
+  "conversation.question.answers": {
+    "defaultMessage": "Answers to {name} · asked {before} earlier",
+    "description": "Above the owner's late answer to an agent's questions with choices; {name} is the agent, {before} how long before the answer it asked, such as 2 hours."
+  },
+  "conversation.question.asked": {
+    "defaultMessage": "{count, plural, one {# question} other {# questions}}",
+    "description": "Where an agent asked questions with choices, while the conversation's later messages are not loaded yet."
+  },
+  "conversation.question.askedAgo": {
+    "defaultMessage": "Asked {unit, select, minute {{count, plural, one {# minute ago} other {# minutes ago}}} hour {{count, plural, one {# hour ago} other {# hours ago}}} day {{count, plural, one {# day ago} other {# days ago}}} other {just now}}",
+    "description": "In the card above the reply card: how long the shown questions have waited, such as Asked 2 hours ago."
+  },
+  "conversation.question.askers": {
+    "defaultMessage": "Agents asking",
+    "description": "The accessible name of the tabs, one for each agent whose questions wait, at the top of the card above the reply card."
+  },
+  "conversation.question.back": {
+    "defaultMessage": "Back",
+    "description": "In the card above the reply card: shows the agent's previous question."
+  },
+  "conversation.question.card": {
+    "defaultMessage": "Questions from {name}",
+    "description": "The accessible name of the card above the reply card; {name} is the agent whose questions it shows."
+  },
+  "conversation.question.cardAgent": {
+    "defaultMessage": "Questions from the agent",
+    "description": "The accessible name of the card above the reply card, in a conversation without team agents."
+  },
   "conversation.question.closed": {
     "defaultMessage": "This question no longer waits for an answer.",
     "description": "The person chose an answer after the agent's question had closed."
@@ -567,13 +607,45 @@
     "defaultMessage": "The answer did not reach the agent ({code}).",
     "description": "An answer to an agent's question failed; {code} is the protocol code."
   },
-  "conversation.question.reply": {
-    "defaultMessage": "Or reply in your own words below",
-    "description": "Under an agent's choices: a reply in the reply card answers instead."
+  "conversation.question.next": {
+    "defaultMessage": "Next",
+    "description": "In the card above the reply card: shows the agent's next question; nothing is sent yet."
+  },
+  "conversation.question.other": {
+    "defaultMessage": "Other answer",
+    "description": "The placeholder of the field where the owner writes their own answer to an agent's question, under its options."
+  },
+  "conversation.question.otherChoice": {
+    "defaultMessage": "Your own answer",
+    "description": "The accessible name of the choice beside the field for the owner's own answer to an agent's question."
+  },
+  "conversation.question.otherWords": {
+    "defaultMessage": "Your own answer",
+    "description": "The accessible name of the field where the owner writes their own answer to an agent's question."
   },
   "conversation.question.send": {
     "defaultMessage": "Send answers",
-    "description": "Sends the chosen answers to an agent's questions with choices."
+    "description": "On the last of an agent's questions in the card above the reply card: sends the answers to all of them at once."
+  },
+  "conversation.question.sendOne": {
+    "defaultMessage": "Send answer",
+    "description": "In the card above the reply card, for an agent that asked one question: sends its answer."
+  },
+  "conversation.question.span": {
+    "defaultMessage": "{unit, select, minute {{count, plural, one {# minute} other {# minutes}}} hour {{count, plural, one {# hour} other {# hours}}} day {{count, plural, one {# day} other {# days}}} other {a moment}}",
+    "description": "A span of time in its largest unit, such as 2 hours, inside 'Answered {after} later' and 'asked {before} earlier'."
+  },
+  "conversation.question.unanswered": {
+    "defaultMessage": "The turn ended before an answer",
+    "description": "Where an agent asked questions with choices whose turn was stopped or failed before the owner answered. {count} is how many questions it asked."
+  },
+  "conversation.question.waiting": {
+    "defaultMessage": "{count, plural, one {# question} other {# questions}} · Answer below",
+    "description": "Where an agent asked questions with choices that still wait: the questions wait in the card above the reply card; pressing the line shows its asker's questions there. {count} is how many questions it asked."
+  },
+  "conversation.question.withdrawn": {
+    "defaultMessage": "{name} withdrew the {count, plural, one {question} other {questions}}",
+    "description": "Where an agent asked questions with choices that it went on from without an answer; {name} is the agent's name."
   },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",
@@ -1554,6 +1626,10 @@
   "lervo.command.terminal.coverage": {
     "defaultMessage": "Checked terminal coverage",
     "description": "What Lervo did when the agent ran `lervo terminal coverage`, as a quiet line in the conversation."
+  },
+  "lervo.command.terminal.checkpoint": {
+    "defaultMessage": "Saved where the session left off",
+    "description": "What Lervo did when `lervo terminal checkpoint` ran: it completed the session's checkpoint from its transcript, so a compacted or new session resumes the step it was on. Usually started by a hook, not the agent."
   },
   "lervo.command.terminal.declare": {
     "defaultMessage": "Declared the turn",

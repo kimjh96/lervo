@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error The focus check is a plain build script without type declarations.
 import {
   checkFocus,
+  keyboardRingViolations,
   overlayViolations,
   ringViolations,
   scrollViolations,
@@ -13,6 +14,24 @@ import {
 describe("the focus check", () => {
   it("finds no violation in the interface", async () => {
     expect(await checkFocus(join(import.meta.dirname, ".."))).toEqual([]);
+  });
+
+  it("holds an input card's ring for its field to focus that came from the keyboard", () => {
+    const file = "src/ui/InputCard.module.css";
+    const ring = "outline: var(--focus-ring-width) solid var(--color-accent);";
+    expect(
+      keyboardRingViolations(`.card[data-keyboard-focus]:has(.field:focus) { ${ring} }`, file),
+    ).toEqual([]);
+    expect(keyboardRingViolations(`.card:has(.field:focus-visible) { ${ring} }`, file)).toEqual([
+      `${file}: .card:has(.field:focus-visible) rings the field on a press of the pointer, not only from the keyboard`,
+    ]);
+    expect(keyboardRingViolations(`.card { gap: 8px; }`, file)).toEqual([
+      `${file}: an input card draws no ring for its field`,
+    ]);
+    // Another stylesheet's container ring, such as a rename field's, is not an input card's.
+    expect(
+      keyboardRingViolations(`.renaming:has(.input:focus-visible) { ${ring} }`, "src/X.css"),
+    ).toEqual([]);
   });
 
   it("rejects a control a key reaches without a focus ring", () => {

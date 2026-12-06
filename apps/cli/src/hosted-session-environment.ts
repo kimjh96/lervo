@@ -3,6 +3,7 @@
 // uses, so the session's own lervo commands read the same registry and workspaces as the core.
 import type { HostedLaunch } from "@lervo/adapter-contract";
 
+import { LAUNCH_ID_VARIABLE } from "./session-prompt-evidence.js";
 import { sessionLabel } from "./session-label.js";
 
 /**
@@ -29,6 +30,11 @@ export interface SessionNames {
    * apart, and the provider's own session ID never leaves the host's records.
    */
   readonly session?: { readonly provider: string; readonly sessionId: string };
+  /**
+   * The launch whose session block the system prompt carries (ADR-0728), so the session's hooks
+   * use that launch's evidence and no other's.
+   */
+  readonly launchId?: string;
 }
 
 /** The names of a session that writes for `agentId`, when it has one, in `conversationId`. */
@@ -55,7 +61,7 @@ export function withSessionEnvironment(
       return value === undefined || value.length === 0 ? [] : [[name, value]];
     }),
   );
-  const { agentId, conversationId, session } = names;
+  const { agentId, conversationId, session, launchId } = names;
   return {
     ...launch,
     environment: {
@@ -66,6 +72,7 @@ export function withSessionEnvironment(
       ...(session === undefined
         ? {}
         : { LERVO_SESSION_LABEL: sessionLabel(session.provider, session.sessionId) }),
+      ...(launchId === undefined ? {} : { [LAUNCH_ID_VARIABLE]: launchId }),
     },
   };
 }

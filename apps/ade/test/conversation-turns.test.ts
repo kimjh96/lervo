@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
+import { roomView } from "../src/features/conversation/model/room";
 import { queuedReplies, turnEnds } from "../src/features/conversation/model/turns";
 import { followedKind, showsNothing } from "../src/features/conversation/model/shown-items";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
@@ -66,6 +67,125 @@ describe("turns in the conversation", () => {
       [1, { turn: "u1", elapsedMs: 3_000, window: { startedAtMs: 1_000, endedAtMs: 20_000 } }],
       [4, { turn: "u2", elapsedMs: 3_000, window: { startedAtMs: 20_000 } }],
     ]);
+  });
+
+  it("keeps a reply sent while the agent worked inside its turn, to the agent's stop (pli_f6518b82)", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    const items = [
+      user("u1", 1_000),
+      agent("a1", 4_000),
+      ended("e1", 4_100),
+      user("u2", 10_000),
+      agent("a2", 12_000),
+      // Sent while the agent worked; the agent reads it between steps and goes on.
+      user("u3", 13_000),
+      agent("a3", 30_000),
+      ended("e2", 30_100),
+    ];
+    expect([...turnEnds(items, false).entries()]).toEqual([
+      [1, { turn: "u1", elapsedMs: 3_000, window: { startedAtMs: 1_000, endedAtMs: 4_100 } }],
+      [6, { turn: "u2", elapsedMs: 20_000, window: { startedAtMs: 10_000, endedAtMs: 30_100 } }],
+    ]);
+    // While the agent still works, the reply ends nothing and no line shows early.
+    expect([...turnEnds(items.slice(0, 7), true).keys()]).toEqual([1]);
+    // Before the window's first mark, as a session host before the mark recorded, a message ends
+    // the turn before it.
+    const older = [user("u0", 0), agent("a0", 500), ...items];
+    expect(turnEnds(older, false).get(1)).toMatchObject({ turn: "u0", elapsedMs: 500 });
+    // Work after a mark with no message of its own, such as a turn whose message the room left
+    // out, is a turn named by its first item.
+    const started = [...items, agent("a4", 40_000), ended("e3", 40_100)];
+    expect(turnEnds(started, false).get(8)).toMatchObject({ turn: "a4", elapsedMs: 0 });
+    expect(showsNothing(ended("e4", 1))).toBe(true);
+  });
+
+  it("gives the message after a provider that ended mid-turn its own line (Orin, #1194)", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    // The session host marks the end of a turn whose provider ended in the middle of it (a forced
+    // stop or a crash) as it marks a finished turn.
+    const items = [
+      ended("e0", 0),
+      user("u2", 1_000),
+      agent("a2", 2_000),
+      ended("e1", 2_500),
+      user("u3", 10_000),
+      agent("a3", 14_000),
+      ended("e2", 14_100),
+    ];
+    expect([...turnEnds(items, false).entries()]).toEqual([
+      [2, { turn: "u2", elapsedMs: 1_000, window: { startedAtMs: 1_000, endedAtMs: 2_500 } }],
+      [5, { turn: "u3", elapsedMs: 4_000, window: { startedAtMs: 10_000, endedAtMs: 14_100 } }],
+    ]);
+  });
+
+  it("keeps the lead's turn whole whatever a teammate marks, and starts one at a delivered message", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    const peer = (id: string, at: number): ConversationItem => ({
+      kind: "peer_message",
+      itemId: id,
+      createdAtMs: at,
+      state: "complete",
+      from: "Yuna",
+      text: "Review the fix.",
+    });
+    // A joined agent's session interleaves with the lead's; its mark in the middle of the lead's
+    // turn ends nothing of the lead's, and its own turns get no line.
+    const items = [
+      ended("e0", 0),
+      ended("ses_b:e0", 0),
+      user("u1", 1_000),
+      agent("a1", 2_000),
+      agent("ses_b:b1", 2_200),
+      ended("ses_b:e1", 2_300),
+      agent("a2", 4_000),
+      ended("e1", 4_100),
+      peer("p2", 6_000),
+      agent("a3", 9_000),
+      ended("e2", 9_100),
+    ];
+    expect([...turnEnds(items, false).entries()]).toEqual([
+      [6, { turn: "u1", elapsedMs: 3_000, window: { startedAtMs: 1_000, endedAtMs: 4_100 } }],
+      [9, { turn: "p2", elapsedMs: 3_000, window: { startedAtMs: 6_000, endedAtMs: 9_100 } }],
+    ]);
+  });
+
+  it("gives only the lead's turns a line in a room's timeline (Orin, #1194)", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    const window = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
+    // The owner writes to both agents; the room keeps one copy of the message, and the teammate's
+    // next turn starts with a message the lead's turn delivered, which the room drops too.
+    const lead = window([
+      ended("e0", 0),
+      user("u1", 1_000),
+      agent("a1", 3_000),
+      ended("e1", 3_100),
+    ]);
+    const member = {
+      agentId: "agt_arin",
+      sessionId: "ses_arin",
+      window: window([
+        ended("e0", 0),
+        user("u1", 1_200),
+        agent("b1", 2_000),
+        ended("e1", 2_100),
+        {
+          kind: "peer_message",
+          itemId: "p2",
+          createdAtMs: 5_000,
+          state: "complete",
+          from: "Ciel",
+          text: "Review it.",
+        },
+        agent("b2", 7_000),
+        ended("e2", 7_100),
+      ]),
+    };
+    const items = roomView(lead, "agt_ciel", [member]).window.items;
+    expect(items.map((each) => each.itemId)).not.toContain("ses_arin:p2");
+    // A teammate's records are its own session's, which the turn summary does not read, and the
+    // room shows no message that started its turns, so they get no line.
+    const ends = [...turnEnds(items, false).values()].map((end) => [end.turn, end.elapsedMs]);
+    expect(ends).toEqual([["u1", 2_000]]);
   });
 
   it("keeps the answer to a question with choices within the turn that asked it", () => {

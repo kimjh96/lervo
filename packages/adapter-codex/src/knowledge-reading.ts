@@ -10,7 +10,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
   shellCommandWords,
-  shellConsequentialAction,
+  shellConsequentialActions,
   shellStatements,
 } from "@lervo/adapter-contract/shell";
 
@@ -68,10 +68,9 @@ export function codexKnowledgeToolCalls(
   if (toolName !== "Bash") return [];
   const command = shellCommand(input);
   if (command === null) return [];
-  return shellStatements(command).flatMap(({ words }) => {
-    const action = shellConsequentialAction(shellCommandWords(words));
-    return action === null ? [] : [action];
-  });
+  return shellStatements(command).flatMap(({ words }) =>
+    shellConsequentialActions(shellCommandWords(words)),
+  );
 }
 
 const answer = (hookSpecificOutput: Record<string, string>) =>

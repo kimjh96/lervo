@@ -343,6 +343,7 @@ it("tells the owner where Lervo scoped a rule, with its undo", async () => {
                     paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
                     actions: [],
                     documents: [],
+                    language: null,
                     confidence: "high",
                   },
                 },

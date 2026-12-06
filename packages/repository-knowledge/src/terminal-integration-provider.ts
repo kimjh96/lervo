@@ -5,6 +5,7 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { sha256 } from "./integrity.js";
 import { isObject } from "./terminal-integration-files.js";
 import { mergeKnowledgeHandler } from "./terminal-knowledge-handler.js";
+import { mergeEveryReplyHandler } from "./terminal-every-reply-handler.js";
 import { isRulePartCommand, mergeRulePartHandlers } from "./terminal-rule-part-handler.js";
 import { removeObservationHandler } from "./terminal-observation-handler.js";
 import {
@@ -180,6 +181,14 @@ export function mergeTarget(
   );
   if ("blocker" in knowledge) return blockedTarget(provider, existing, knowledge.blocker);
   output = knowledge.content;
+  // ADR-0728: the group that ends the answers of the other tools with the rules for every reply.
+  const everyReply = mergeEveryReplyHandler(
+    output,
+    provider,
+    `${terminalHookCommand(provider)} --every-reply`,
+  );
+  if ("blocker" in everyReply) return blockedTarget(provider, existing, everyReply.blocker);
+  output = everyReply.content;
   // ADR-0719: the session-start handlers that carry the rules that apply to every action.
   const parts = mergeRulePartHandlers(output, provider, terminalHookCommand(provider));
   if ("blocker" in parts) return blockedTarget(provider, existing, parts.blocker);

@@ -197,16 +197,15 @@ export function handWork(
 }
 
 /**
- * A result its requester holds, which that requester may accept. The CLI asks it too, so a refusal
- * names the merges of the commit this rule judges (pli_9b0f6c60).
+ * A result held by its requester, or by whoever rule 2 sent it up to, which that holder may accept.
+ * Lervo offers it to the holder as a result to take, so taking it is never refused as not its move
+ * (pli_78fbc400). The CLI asks it too, so a refusal names the merges of the commit this rule judges
+ * (pli_9b0f6c60).
  */
-export function heldResult(record: WorkRecord, by: WorkAgent): boolean {
-  return (
-    record.result !== null &&
-    !sameParty(record.worker, by) &&
-    sameParty(record.requester, by) &&
-    sameParty(record.with, by)
-  );
+export function heldResult(ledger: WorkLedger, record: WorkRecord, by: WorkAgent): boolean {
+  if (record.result === null || sameParty(record.worker, by) || !sameParty(record.with, by))
+    return false;
+  return sameParty(record.requester, by) || inParties(partiesAbove(ledger, record), by);
 }
 
 /**
@@ -251,7 +250,7 @@ export function finishWork(
   const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
-  if (heldResult(record, input.by)) return acceptResult(ledger, record, input);
+  if (heldResult(ledger, record, input.by)) return acceptResult(ledger, record, input);
   // pli_293d7c2c: a worker that asked the owner may end the work without the answer.
   // pli_77e9d35f: an agent gives the result of its own work from any of its sessions.
   const as = finishingSession(record, askingSession(record, input.by));

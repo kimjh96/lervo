@@ -1,15 +1,24 @@
 // Items the conversation records but does not show (Lervo ADE patterns, "A compaction").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+/** The session host's mark where the agent stopped: a turn ends there, whatever came between. */
+export const TURN_ENDED = "turn_ended";
+
 /**
- * Codes that show nothing: a record of the core's, one that only takes another line back, and the
- * backed names of the agent message before it (rule_5a63f674), which its mentions show.
+ * Codes that show nothing: a record of the core's, one that only takes another line back, the
+ * backed names of the agent message before it (rule_5a63f674), which its mentions show, and where
+ * a turn ended.
  */
 const SILENT: ReadonlySet<string> = new Set([
   "context_compacted",
   "turns_waiting_over",
   "work_mentions",
+  TURN_ENDED,
 ]);
+
+/** Whether `item` marks where the agent stopped. */
+export const endsTurn = (item: ConversationItem | undefined): boolean =>
+  item?.kind === "lervo_notice" && item.code === TURN_ENDED;
 const NONE_OVER: ReadonlySet<string> = new Set();
 
 /**
@@ -21,7 +30,7 @@ const NONE_OVER: ReadonlySet<string> = new Set();
 export const showsNothing = (
   item: ConversationItem,
   over: ReadonlySet<string> = NONE_OVER,
-): boolean => item.kind === "lervo_notice" && (SILENT.has(item.code) || over.has(item.itemId));
+): boolean => over.has(item.itemId) || (item.kind === "lervo_notice" && SILENT.has(item.code));
 
 /**
  * The kind of the nearest item before `index` that shows, which sets the room above an item: a

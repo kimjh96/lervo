@@ -1,0 +1,102 @@
+// The reply card's checks in the questions harness (composer mockup v4 B): the card must stay open
+// while the pointer presses its button with the caret in its field, so the press reaches stop, or
+// send for an image alone. WebKit gives a pressed button no focus, so the focus left the card on the
+// press, the card closed to its line, and the release landed beside the moved button (Orin,
+// pli_c8cb2628). An overlay opened from the card, such as the image viewer, gives the caret back
+// while React commits, so the card must follow native focus events and open again (Orin,
+// pli_dcf40d1d).
+/* global document */
+import assert from "node:assert/strict";
+
+/** The reply card's height, which only its text's wrapping and breaks may change. */
+const replyHeight = (page) =>
+  page.evaluate(
+    () => document.querySelector("textarea")?.closest("form")?.getBoundingClientRect().height,
+  );
+
+/**
+ * Puts the caret in the empty reply card with the pointer, then presses its button with the pointer
+ * and holds it past the card's closing motion.
+ */
+async function pressReplyButton(page, theme, name, settle) {
+  const rest = await replyHeight(page);
+  await page.locator("textarea").click();
+  await settle(page);
+  assert.equal(
+    await replyHeight(page),
+    rest,
+    `${theme}: the pressed field changed the card's height`,
+  );
+  const card = page.locator("form").filter({ has: page.locator("textarea") });
+  const box = await card.getByRole("button", { name, exact: true }).boundingBox();
+  assert.ok(box !== null, `${theme}: the card shows no ${name}`);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  assert.equal(await replyHeight(page), rest, `${theme}: the card moved under the press`);
+  await page.mouse.up();
+  await settle(page);
+}
+
+/** The reply card's checks in one theme, by name, over the harness's `show` and `settle`. */
+export function replyCardChecks(theme, { show, settle }) {
+  return {
+    [`a press on stop with the caret in the reply card stops the turn, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await page.evaluate(() => globalThis.__questions.stoppable(true));
+      await settle(page);
+      await pressReplyButton(page, theme, "Stop", settle);
+      const stops = await page.evaluate(() => globalThis.__questions.stops());
+      assert.equal(stops, 1, `${theme}: the press did not stop the turn`);
+    },
+    [`a press on send with the caret and an image alone sends it, in ${theme}`]: async (page) => {
+      await show(page, "L2", theme);
+      await page.evaluate(() => globalThis.__questions.drop(["/Users/me/Pictures/a.png"]));
+      await settle(page);
+      await pressReplyButton(page, theme, "Send", settle);
+      assert.deepEqual(
+        await page.evaluate(() => globalThis.__questions.replies),
+        [{ text: "", images: 1 }],
+        `${theme}: the image did not go`,
+      );
+    },
+    [`closing the image viewer gives the caret back to the reply card, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await page.evaluate(() => globalThis.__questions.drop(["/Users/me/Pictures/a.png"]));
+      await settle(page);
+      await page.locator("textarea").click();
+      await settle(page);
+      const card = page.locator("form").filter({ has: page.locator("textarea") });
+      await card.locator("li button").first().click();
+      await settle(page);
+      assert.equal(await page.getByRole("dialog").count(), 1, `${theme}: no image viewer`);
+      await page.keyboard.press("Escape");
+      await settle(page);
+      const at = await page.evaluate(() => document.activeElement?.tagName);
+      assert.equal(at, "TEXTAREA", `${theme}: the caret went to ${at}`);
+    },
+    [`the reply card stays one line, without send until text, and grows at a break, in ${theme}`]:
+      async (page) => {
+        await show(page, "L2", theme);
+        const rest = await replyHeight(page);
+        await page.locator("textarea").click();
+        await settle(page);
+        // A press on the empty card moves nothing: no button takes room from the field.
+        const card = page.locator("form").filter({ has: page.locator("textarea") });
+        const buttons = await card.getByRole("button", { name: "Send", exact: true }).count();
+        assert.equal(buttons, 0, `${theme}: the pressed empty card shows send`);
+        await page.keyboard.type("Looks right.");
+        await settle(page);
+        assert.equal(await replyHeight(page), rest, `${theme}: typing one line grew the card`);
+        await page.keyboard.press("Shift+Enter");
+        await page.keyboard.type("Ship it.");
+        await settle(page);
+        const broken = await replyHeight(page);
+        assert.ok(broken > rest, `${theme}: a new line left the card at ${broken} px`);
+      },
+  };
+}

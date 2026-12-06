@@ -9,6 +9,9 @@ import type { HostedSessionAdapter, HostedSessionHooks } from "@lervo/adapter-co
 import { writePrivateTextFile } from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
+const PROMPT_SUFFIX = ".prompt.md";
+const SETTINGS_SUFFIX = ".json";
+
 /** The directory of the host's settings files, next to the repository registry. */
 export function hostedSessionSettingsDirectory(
   environment: NodeJS.ProcessEnv = process.env,
@@ -32,6 +35,17 @@ export function hostedSessionHooks(
   };
 }
 
+/**
+ * Where a launch writes its session block for the provider to append to the system prompt
+ * (ADR-0728): beside the session's settings file, private to the user, rewritten at every launch.
+ */
+export function hostedSessionPromptPath(
+  sessionId: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): string {
+  return resolve(hostedSessionSettingsDirectory(environment), `${sessionId}${PROMPT_SUFFIX}`);
+}
+
 /** The digest the launch descriptor record keeps for the settings file. */
 export function settingsFileDigest(file: { readonly content: string }): string {
   return `sha256:${createHash("sha256").update(file.content).digest("hex")}`;
@@ -44,7 +58,7 @@ export async function writeHostedSessionSettings(file: {
   await writePrivateTextFile(file.path, file.content);
 }
 
-/** Removes the settings files of sessions that no kept launch record names. */
+/** Removes the settings and session block files of sessions that no kept launch record names. */
 export async function pruneHostedSessionSettings(
   directory: string,
   keep: ReadonlySet<string>,
@@ -55,7 +69,9 @@ export async function pruneHostedSessionSettings(
   } catch {
     return;
   }
-  for (const name of names)
-    if (name.endsWith(".json") && !keep.has(name.slice(0, -".json".length)))
+  for (const name of names) {
+    const suffix = [PROMPT_SUFFIX, SETTINGS_SUFFIX].find((each) => name.endsWith(each));
+    if (suffix !== undefined && !keep.has(name.slice(0, -suffix.length)))
       await rm(resolve(directory, name), { force: true });
+  }
 }

@@ -6,6 +6,7 @@ import { CloseIcon, FolderIcon } from "./icons";
  * folder it is in (file mockup, "A"). `tray` is the size beside image thumbnails in an input card,
  * `message` the size in a sent message's bubble. Opening it shows the file in Finder; a missing
  * file is faint and does not open. With `onRemove`, a remove button shows on hover and focus.
+ * Without its `edge`, as in an input card's tray, it stands on a quiet fill alone.
  */
 export function FileChip(props: {
   name: string;
@@ -16,6 +17,8 @@ export function FileChip(props: {
   folder?: boolean | undefined;
   missing?: boolean | undefined;
   size: "tray" | "message";
+  /** Whether it draws its edge; true unless given. */
+  edge?: boolean | undefined;
   /** The accessible name of the chip, which opens the file. */
   label: string;
   onOpen: () => void;
@@ -26,6 +29,7 @@ export function FileChip(props: {
     <span
       className={styles.chip}
       data-size={props.size}
+      data-edgeless={props.edge === false ? "" : undefined}
       data-missing={props.missing ? "" : undefined}
     >
       <button

@@ -5,6 +5,7 @@
 .userText,
 .agent p,
 .question p,
+.peerText p,
 .notice {
   margin: 0;
   white-space: pre-wrap;
@@ -83,13 +84,14 @@
   line-height: var(--type-meta-line-height);
 }
 
+/* Markdown, as an agent's text renders, in the secondary color and the note's line height. */
 .peerText {
-  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
   color: var(--color-text-secondary);
   font-size: var(--type-body-size);
   line-height: var(--type-note-line-height);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .source {

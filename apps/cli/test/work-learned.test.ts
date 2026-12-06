@@ -1,0 +1,152 @@
+import type { StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it } from "vitest";
+
+import { NOTHING_SEEN, writeBase } from "../src/agent-memory-seen.js";
+import { checkWorkArguments, parseWorkArguments } from "../src/work-command-arguments.js";
+import {
+  chooseLearnedSubject,
+  commonDirectory,
+  existingLesson,
+  keepLearned,
+  learnedFillerReason,
+} from "../src/work-learned.js";
+
+const record = {
+  title: "Bound memory by flow",
+  doneWhen: "Merge, supersede, and retire keep it level",
+};
+const lesson = (subject: string, paths: string[]): StoredAgentMemory =>
+  ({
+    itemId: `memory_${subject}`,
+    contentHash: `sha256:${subject}`,
+    version: 1,
+    entry: { subject, kind: "decision", text: "x", scope: { paths, actions: [] } },
+  }) as unknown as StoredAgentMemory;
+
+describe("what an agent learned, kept with its work command (ADR-0726 decision 1)", () => {
+  it("refuses filler and keeps a lesson that says something", () => {
+    expect(learnedFillerReason("Fixed it.", record)).toMatch(/under 40 characters/u);
+    expect(
+      learnedFillerReason("pli_0123456789abcdef01234567 #1237 e49d470d1 commit:abcdef1234", record),
+    ).toMatch(/only names a reference/u);
+    expect(
+      learnedFillerReason(
+        "Bound memory by flow: merge, supersede, and retire keep it level.",
+        record,
+      ),
+    ).toMatch(/restates the work/u);
+    expect(
+      learnedFillerReason(
+        "writePrivateJsonFile indents JSON, so measure the bytes you write, not a compact copy.",
+        record,
+      ),
+    ).toBeNull();
+  });
+
+  it("names a new subject from the paths' shared directory", () => {
+    expect(commonDirectory(["apps/cli/src/work-words-store.ts", "apps/cli/src/work-room.ts"])).toBe(
+      "apps/cli/src",
+    );
+    expect(commonDirectory(["apps/cli/src/a.ts", "packages/x/src/b.ts"])).toBe("apps/cli/src");
+    expect(commonDirectory(["README.md"])).toBe(".");
+  });
+
+  it("joins the lesson whose paths overlap most, and otherwise starts one Lervo names", () => {
+    const entries = [
+      lesson("apps/cli/src", ["apps/cli/src/work-*"]),
+      lesson("release/ci", [".github/workflows/ci.yml"]),
+    ];
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-words-store.ts"], entries }),
+    ).toMatchObject({ subject: "apps/cli/src", joins: { itemId: "memory_apps/cli/src" } });
+    expect(chooseLearnedSubject({ paths: ["packages/schemas/src/a.ts"], entries })).toEqual({
+      subject: "packages/schemas/src",
+      joins: null,
+    });
+    // With no path, an existing subject or a new one is named; a near miss is listed.
+    expect(chooseLearnedSubject({ paths: [], entries })).toMatchObject({
+      refusal: expect.stringContaining("names no path and no subject"),
+    });
+    expect(chooseLearnedSubject({ paths: [], entries, subject: "release/cd" })).toMatchObject({
+      refusal: expect.stringContaining("near: release/ci"),
+    });
+    expect(chooseLearnedSubject({ paths: [], entries, newSubject: "host/hooks" })).toEqual({
+      subject: "host/hooks",
+      joins: null,
+    });
+  });
+
+  it("keeps nothing for `none`, and says why filler or an unknown kind is not kept", async () => {
+    const base = {
+      paths: [],
+      commit: null,
+      record: { itemId: "pli_0123456789abcdef01234567", ...record },
+      agent: { agentId: "agt_juno", workspaceId: "wsp_room" },
+      sessionDigest: "sha256:s",
+      seen: NOTHING_SEEN,
+      repositoryRoot: "/repo",
+      storage: null as never,
+      readPlanLedger: null as never,
+      now: new Date(),
+    };
+    expect((await keepLearned({ ...base, text: "none" })).line).toBe("");
+    expect((await keepLearned({ ...base, text: "ok" })).line).toMatch(/not kept: it is under 40/u);
+    expect(
+      (
+        await keepLearned({
+          ...base,
+          text: "A cap evicts useful entries; bound memory by flow instead of a size.",
+          kind: "commitment",
+        })
+      ).line,
+    ).toMatch(/--learned-kind is one of result, decision, feedback/u);
+  });
+
+  it("requires a lesson or `none` on a result or a fix with a commit, never on a verdict", () => {
+    const check = (args: string[]) => {
+      const { values, positionals } = parseWorkArguments(args);
+      checkWorkArguments(positionals[0], positionals, values);
+    };
+    expect(() => check(["done", "--commit", "abc1234"])).toThrow(
+      /--learned <text>, or --learned none/u,
+    );
+    expect(() => check(["return", "pli_0123456789abcdef01234567", "--commit", "abc1234"])).toThrow(
+      /--learned/u,
+    );
+    expect(() => check(["done", "--commit", "abc1234", "--learned", "none"])).not.toThrow();
+    expect(() => check(["done", "--commit", "abc1234", "--approve"])).not.toThrow();
+    expect(() => check(["done"])).not.toThrow();
+    expect(() => check(["done", "--learned-path", "a.ts"])).toThrow(/goes with --learned/u);
+    expect(() =>
+      check(["ask", "--learned", "x", "--learned-subject", "a", "--learned-new-subject", "b"]),
+    ).toThrow(/one of --learned-subject and --learned-new-subject/u);
+  });
+
+  it("takes as a lesson's base only the agent's own item on the subject, never a risen one (Orin, #1240)", () => {
+    const at = (level: string, subject: string, dormant: unknown = null) =>
+      ({
+        itemId: `memory_${level}_${subject}`,
+        contentHash: `sha256:${level}`,
+        version: 1,
+        entry: {
+          subject,
+          level,
+          dormant,
+          kind: "decision",
+          text: level,
+          scope: { paths: [], actions: [] },
+        },
+      }) as unknown as StoredAgentMemory;
+    const risen = at("role", "apps/cli/src");
+    const retired = at("agent", "apps/cli/src", { reason: "retired", at: "t" });
+    expect(existingLesson([risen], "apps/cli/src")).toBeNull();
+    expect(existingLesson([risen, retired], "apps/cli/src")).toBe(retired);
+  });
+
+  it("bases a write on the version the session saw, preferring the current one (ADR-0726 decision 5)", () => {
+    const seen = { shown: { memory_a: "sha256:shown" }, delivered: { memory_a: "sha256:hook" } };
+    expect(writeBase(seen, "memory_a", "sha256:hook")).toBe("sha256:hook");
+    expect(writeBase(seen, "memory_a", "sha256:other")).toBe("sha256:shown");
+    expect(writeBase(NOTHING_SEEN, "memory_a", "sha256:other")).toBeNull();
+  });
+});

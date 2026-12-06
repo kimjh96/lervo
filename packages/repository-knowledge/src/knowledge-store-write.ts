@@ -45,8 +45,8 @@ export type KnowledgeWriteDecision =
       supersededOwnerItems: { itemId: string; discardedContentHash: string | null }[];
     }
   /**
-   * A derived write whose owner text changed since its base, or any write whose rule profile
-   * changed since its base; its author decides again on the current version.
+   * A derived write whose owner text changed since its base, or any write whose rule profile or
+   * agent memory changed since its base; its author decides again on the current version.
    */
   | { outcome: "rejected"; failureCode: "base_superseded"; itemIds: string[] }
   | { outcome: "rejected"; failureCode: "request_invalid"; detail: string }
@@ -94,11 +94,15 @@ function invalid(request: KnowledgeWriteRequest, ledger: KnowledgeStoreLedger): 
   return null;
 }
 
+/** Kinds whose writes are decided on the content their author read, whatever their origin. */
+const decidedOnBase = (kind: KnowledgeItemKind): boolean =>
+  kind === "rule_profile" || kind === "agent_memory";
+
 /**
  * ADR-0687's conflict rule. A request conflicts on an item when the item's current hash differs
  * from its hash at the effective base. Rebuildable items apply in the order the writer receives
- * requests. A derived (`lervo`) write never overrides or conflicts with an owner statement: it is
- * rejected and derived again. When two owner requests disagree, the later one in receipt order is
+ * requests; rule profiles and agent memory are decided on their base. A derived (`lervo`) write
+ * never overrides or conflicts with an owner statement: it is rejected and derived again. When two owner requests disagree, the later one in receipt order is
  * in effect at once, and the text it replaces is reported so the owner can be told after the fact
  * (owner, 2026-11-30). Wall-clock time orders nothing.
  */
@@ -124,17 +128,19 @@ export function decideKnowledgeWrite(
     return { outcome: "rejected", failureCode: "base_superseded", itemIds: ownerConflicts };
   // A rule's profile is decided on the profile its author read. One changed since then, by the
   // owner or by Lervo, is decided again on the new one, so no write replaces a state change it
-  // never saw and a transition never lands without its event (rule lifecycle).
-  const profileConflicts = request.changes
+  // never saw and a transition never lands without its event (rule lifecycle). An agent's memory
+  // is decided the same way: one session's text never replaces another's it did not read, and its
+  // author keeps both (ADR-0726 decision 5).
+  const baseConflicts = request.changes
     .filter(
       (change) =>
-        change.kind === "rule_profile" &&
+        decidedOnBase(change.kind) &&
         (ledger.items.get(change.itemId)?.contentHash ?? null) !==
           effectiveBaseHash(ledger, request, change.itemId),
     )
     .map((change) => change.itemId);
-  if (profileConflicts.length > 0)
-    return { outcome: "rejected", failureCode: "base_superseded", itemIds: profileConflicts };
+  if (baseConflicts.length > 0)
+    return { outcome: "rejected", failureCode: "base_superseded", itemIds: baseConflicts };
 
   const itemChanges: KnowledgeItemChange[] = [];
   for (const change of request.changes) {

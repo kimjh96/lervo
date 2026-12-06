@@ -11,6 +11,7 @@ import { installedTerminalSkills } from "./terminal-installed-skills.js";
 import {
   queuedTerminalSkillTurns,
   removeTerminalSkillTurn,
+  TERMINAL_SKILL_QUEUE_MAXIMUM,
   type QueuedTerminalSkillTurn,
 } from "./terminal-skill-queue.js";
 import { readVerifiedTerminalTranscript } from "./terminal-skill-transcript.js";
@@ -31,6 +32,13 @@ function matches(
   );
 }
 
+/**
+ * ADR-0727: the queue is drained in batches every ten minutes, so one cycle takes the whole queue,
+ * up to its bound. A record the cycle could not take was due before it began, so it would wait for
+ * the next change instead of the next batch.
+ */
+export const TERMINAL_SKILL_TURNS_PER_CYCLE = TERMINAL_SKILL_QUEUE_MAXIMUM;
+
 /** Runs under the resident worker lock on every host, before any provider or convergence stage. */
 export async function runTerminalSkillObservationCycle(input: {
   storage: ProjectStorage;
@@ -44,7 +52,7 @@ export async function runTerminalSkillObservationCycle(input: {
     installedTerminalSkills(root).catch(() => null),
   );
   let assessedCount = 0;
-  for (const turn of queue.slice(0, 4)) {
+  for (const turn of queue.slice(0, TERMINAL_SKILL_TURNS_PER_CYCLE)) {
     const assessedId = terminalSkillEventId(turn.contextEventId, "assessed");
     if (storage.events.get(assessedId) !== null) {
       await removeTerminalSkillTurn(root, turn.contextEventId);

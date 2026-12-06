@@ -7,10 +7,8 @@ import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 import type { OutboxStore } from "@lervo/storage-contract";
 
 import { observeConvergenceQueue } from "./convergence-queue-observation.js";
-import { freshnessUsagePauseEndsAt } from "./freshness-usage-pause.js";
-import { nextUtcDayAt, observePracticeSchedule } from "./practice-schedule.js";
-import { PRACTICE_ROOT } from "./practice-store.js";
 import { repositoryHeadIdentity } from "./repository-head-identity.js";
+import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
 
 const MAXIMUM_OBSERVED_PATHS = 20_000;
@@ -34,9 +32,7 @@ export interface ConvergenceSourceFingerprint {
 }
 
 /** The earlier of two optional moments. */
-export function earliestMoment(left: number | null, right: number | null): number | null {
-  return left === null ? right : right === null ? left : Math.min(left, right);
-}
+export { earliestMoment };
 
 function git(root: string, args: string[]): string {
   recordSynchronousGitProcess(args);
@@ -242,41 +238,26 @@ export function convergenceSourceFingerprint(input: {
   owner?: boolean;
 }): ConvergenceSourceFingerprint {
   const sourceDigest = residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
-  const queue = observeConvergenceQueue(input.events, { owner: input.owner !== false });
   const now = Date.now();
-  const offset = input.wakeOffsetMilliseconds ?? 0;
-  // ADR-0595: practice enters the fence by what is due, not by a 30-minute clock window.
-  // ADR-0602: an unreadable schedule enters by the state file's identity, so the full cycle,
-  // whose practice stage reports the invalid state, runs once for it and again when it is
-  // rewritten, with no clock window to wake for.
-  let practiceDue: unknown;
-  let practiceWakeAt: number | null;
-  try {
-    const schedule = observePracticeSchedule(input.repositoryRoot, now, offset);
-    practiceDue = schedule.dueDigest;
-    practiceWakeAt = schedule.nextDueAt;
-  } catch {
-    practiceDue = [
-      "unreadable",
-      metadata(resolve(input.repositoryRoot, PRACTICE_ROOT, "state.json")),
-    ];
-    practiceWakeAt = null;
-  }
-  const localWakeAt = earliestMoment(
-    earliestMoment(practiceWakeAt, nextUtcDayAt(now, offset)),
-    freshnessUsagePauseEndsAt(input.repositoryRoot, now),
+  const { practiceDue, localWakeAt, exchange } = residentLocalWake(
+    input.repositoryRoot,
+    now,
+    input.wakeOffsetMilliseconds ?? 0,
   );
+  const offset = input.wakeOffsetMilliseconds ?? 0;
+  // ADR-0727: work records count only while an owner's messages wait for their open record.
+  const queue = observeConvergenceQueue(input.events, {
+    owner: input.owner !== false,
+    exchangeWaiting: exchange.waiting,
+  });
   return {
     fingerprint: sha256(
       canonicalJson({
         sourceDigest,
         ...queue,
-        terminalSkills: metadata(
-          resolve(input.repositoryRoot, KNOWLEDGE_STATE, "terminal-skills", "queue"),
-        ),
-        practice: metadata(
-          resolve(input.repositoryRoot, KNOWLEDGE_STATE, "practice", "state.json"),
-        ),
+        // ADR-0727: neither the terminal skill queue nor the practice state enters by metadata.
+        // Only the resident's own cycle writes the practice state, and `practiceDue` reads what in
+        // it is due; queued turns are due by time, through `localWakeAt` below.
         practiceDue,
         // ADR-0595: the host hold store lives outside the repository, so a hold or its release
         // changes the fence explicitly and wakes a backed-off held resident.

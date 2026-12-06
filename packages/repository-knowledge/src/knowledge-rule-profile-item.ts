@@ -1,7 +1,11 @@
 import { canonicalJson } from "./integrity.js";
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleLifecycle } from "./knowledge-rule-lifecycle.js";
-import type { KnowledgeRuleProfile, KnowledgeRuleScope } from "./knowledge-rule-profile.js";
+import {
+  knowledgeRuleUnscoped,
+  type KnowledgeRuleProfile,
+  type KnowledgeRuleScope,
+} from "./knowledge-rule-profile.js";
 
 /**
  * The content of a `rule_profile` item: an owner rule's lifecycle state, weight, and scope as
@@ -32,7 +36,18 @@ export interface KnowledgeRuleScopeDerivation {
   basedOn: string;
   outcome: "derived" | "unsure" | "withdrawn";
   reasonIds: string[];
-  /** Each scope entry and document, with the words of the rule that ground it. */
+  /**
+   * The reaches the decision chose between: `2` for `every_reply` and `narrower` (ADR-0729).
+   * Absent in a decision made under the old `repository` reach.
+   */
+  reachScheme?: 2;
+  /** The reach a `derived` decision placed the rule in; absent otherwise. */
+  reach?: "every_reply" | "narrower";
+  /**
+   * Each scope entry and document, with the words of the rule that ground it. The conversation
+   * language an `every_reply` rule fixes is the target `language:<tag>`; it is evidence for the
+   * language check, never a language Lervo reads (ADR-0729).
+   */
   grounds: { target: string; quote: string }[];
   /** sha256 digests of the derivation's and the cross-check's responses, or the restore's evidence. */
   evidenceRefs: string[];
@@ -75,6 +90,10 @@ function derivationReads(value: unknown): value is KnowledgeRuleScopeDerivation 
     strings(derivation.evidenceRefs) &&
     (derivation.by === "owner" || derivation.by === "lervo") &&
     typeof derivation.decidedAt === "string" &&
+    (derivation.reachScheme === undefined || derivation.reachScheme === 2) &&
+    (derivation.reach === undefined ||
+      derivation.reach === "every_reply" ||
+      derivation.reach === "narrower") &&
     (derivation.inputsDigest === undefined ||
       (typeof derivation.inputsDigest === "string" &&
         CONTENT_HASH.test(derivation.inputsDigest))) &&
@@ -173,23 +192,27 @@ export function knowledgeRuleScopeStale(
  * "Deriving scope"). Only a rule in force or dormant whose text names no scope is derived.
  *
  * - `derive`: no derivation holds for its current text, or its derived files are gone.
+ * - `reach_scheme`: a decision made under the old `repository` reach that left the rule with no
+ *   narrower scope; it is a new judgment, so it is due at once (ADR-0729).
  * - `stale`: a derived scope names files the repository no longer tracks; it is derived again,
  *   and falls back to the scope its text names until then.
  * - `retry_transient`: unsure because a call failed in passing; tried again after 7 days.
  * - `retry_on_inputs`: unsure on judgment; derived again only once its inputs change.
  *
- * A derived scope whose files remain, and a taken-back one, are not derived again.
+ * A derived scope whose files remain, a narrower one made under the old reaches, and a taken-back
+ * one are not derived again.
  */
 export function knowledgeRuleScopeDue(
   rule: KnowledgeRuleProfile,
   profile: StoredKnowledgeRuleProfile,
   trackedPaths: readonly string[],
-): "derive" | "stale" | "retry_transient" | "retry_on_inputs" | null {
+): "derive" | "reach_scheme" | "stale" | "retry_transient" | "retry_on_inputs" | null {
   if (rule.scopeStated === true) return null;
   if (profile.state !== "active" && profile.state !== "dormant") return null;
   const derivation = profile.scopeDerivation;
   if (derivation === undefined || derivation.basedOn !== rule.contentHash) return "derive";
   if (derivation.outcome === "withdrawn") return null;
+  if (derivation.reachScheme !== 2 && knowledgeRuleUnscoped(profile.scope)) return "reach_scheme";
   if (derivation.outcome === "derived")
     return knowledgeRuleScopeStale(profile, trackedPaths) ? "stale" : null;
   if (derivation.reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE)) return "derive";
@@ -198,6 +221,39 @@ export function knowledgeRuleScopeDue(
   )
     ? "retry_transient"
     : "retry_on_inputs";
+}
+
+/**
+ * Whether the rule's current derivation placed it in `every_reply` (ADR-0729): derived on its
+ * current text by a decision with `reachScheme: 2`, with no narrower scope left.
+ */
+export function knowledgeRuleEveryReply(
+  profile: Pick<StoredKnowledgeRuleProfile, "basedOn" | "scope" | "scopeDerivation">,
+): boolean {
+  const derivation = profile.scopeDerivation;
+  return (
+    derivation?.outcome === "derived" &&
+    derivation.reachScheme === 2 &&
+    derivation.reach === "every_reply" &&
+    derivation.basedOn === profile.basedOn &&
+    knowledgeRuleUnscoped(profile.scope)
+  );
+}
+
+/**
+ * The conversation language an `every_reply` rule fixes, as its confirmed derivation grounds it,
+ * or null. Only the conversation language check reads it (ADR-0729).
+ */
+export function knowledgeRuleFixedLanguage(
+  profile: Pick<StoredKnowledgeRuleProfile, "basedOn" | "scope" | "scopeDerivation">,
+): { tag: string; quote: string } | null {
+  if (!knowledgeRuleEveryReply(profile)) return null;
+  const ground = profile.scopeDerivation!.grounds.find((entry) =>
+    /^language:[a-z]{2,3}$/u.test(entry.target),
+  );
+  return ground === undefined
+    ? null
+    : { tag: ground.target.slice("language:".length), quote: ground.quote };
 }
 
 /** A transition an owner statement made, for the event its version records. */
@@ -273,6 +329,8 @@ export function withStoredKnowledgeRuleProfile(
     weight: current.weight,
     scope: current.scope,
     documents: current.documents ?? [],
+    everyReply: knowledgeRuleEveryReply(current),
+    fixedLanguage: knowledgeRuleFixedLanguage(current)?.tag ?? null,
     dormantBecause: current.dormantBecause,
   };
 }

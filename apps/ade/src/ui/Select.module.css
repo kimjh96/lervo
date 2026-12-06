@@ -8,7 +8,9 @@
 
 .chip select {
   height: var(--size-control-md);
-  padding-inline: var(--space-8) var(--space-20);
+  /* The chosen option and its arrow sit as the participants chip's names and arrow do: the arrow
+     `space.6` after the words and `space.8` from the end (Mira, pli_fe12d781). */
+  padding-inline: var(--space-8) calc(var(--space-8) + var(--size-icon-sm) + var(--space-6));
   border: 0;
   border-radius: var(--radius-sm);
   color: inherit;
@@ -32,8 +34,12 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+.chip[data-round] select {
+  border-radius: var(--radius-full);
+}
+
 .chip svg {
   position: absolute;
-  inset-inline-end: var(--space-6);
+  inset-inline-end: var(--space-8);
   pointer-events: none;
 }

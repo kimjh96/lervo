@@ -13,6 +13,7 @@ import {
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
+  findSupersededMemory,
   listQueuedInstructionCaptures,
   readAgentMemory,
   readKnowledgeStore,
@@ -27,6 +28,14 @@ import { runAgentMemoryPromoteCommand } from "../src/agent-memory-promote-comman
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import type { CliIo } from "../src/types.js";
+import { NOTHING_SEEN, readSeenMemory } from "../src/agent-memory-seen.js";
+import { keepLearned } from "../src/work-learned.js";
+
+// The check of an entry --supersedes names, wrapped so a test can write between it and the rest.
+vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>();
+  return { ...actual, findSupersededMemory: vi.fn(actual.findSupersededMemory) };
+});
 
 vi.mock("@lervo/project", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/project")>();
@@ -500,5 +509,263 @@ describe("lervo agent memory record (ADR-0693)", () => {
     ).toBe(1);
     expect(held.stderr.join("")).toContain("schema 21");
     expect((await stored(root)).version).toBe(0);
+  });
+});
+
+describe("two sessions of one agent recording one subject (ADR-0726 decision 5)", () => {
+  it("keeps the text a session did not see beside its own, shows both, and lets it write them as one", async () => {
+    const { root } = await repository();
+    const record = async (env: Record<string, string>, text: string) => {
+      const out = io(root);
+      const args = ["record", "--kind", "decision", "--subject", "hooks/budget", "--text", text];
+      expect(await runAgentMemoryCommand(args, out.value, env), out.stderr.join("")).toBe(0);
+      return out.stdout.join("");
+    };
+    const first = "Keep each hook under its deadline; a miss keeps the previous checkpoint.";
+    expect(await record(environment, first)).toMatch(/^Recorded decision on hooks\/budget/u);
+    const other = "0f8a2c1e-9b7d-4e3f-8a6b-0123456789ab";
+    await launchSession(agentId, {
+      provider: "claude",
+      id: other,
+      conversation: `wsp_${"d".repeat(24)}`,
+    });
+    const otherEnvironment = { ...environment, CLAUDE_CODE_SESSION_ID: other };
+    const second = "Measure hook time with process.cpuUsage, not only the wall clock.";
+    const unseen = await record(otherEnvironment, second);
+    expect(unseen).toContain('"hooks/budget" had text this session had not seen');
+    expect(unseen).toContain(`: ${first}`);
+    expect((await stored(root)).memory[0]!.entry.unmerged).toHaveLength(1);
+    // The command showed that session both texts, so its next write replaces them.
+    expect(await record(otherEnvironment, `${first} ${second}`)).not.toContain("had not seen");
+    const [after] = (await stored(root)).memory;
+    expect(after!.entry.text).toBe(`${first} ${second}`);
+    expect(after!.entry.unmerged).toBeUndefined();
+  });
+});
+
+describe("an entry that reverses another (ADR-0726 decision 4)", () => {
+  it("rests the entry --supersedes names, and refuses one that is not the agent's own", async () => {
+    const { root } = await repository();
+    const record = async (args: string[]) => {
+      const out = io(root);
+      const code = await runAgentMemoryCommand(
+        ["record", "--kind", "decision", ...args, "--json"],
+        out.value,
+        environment,
+      );
+      return { code, out: out.stdout.join(""), err: out.stderr.join("") };
+    };
+    const earlier = await record(["--subject", "hooks/budget", "--text", "Give hooks 2 s each."]);
+    const earlierId = (JSON.parse(earlier.out) as { itemId: string }).itemId;
+    const refused = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time.",
+      "--supersedes",
+      `memory_${"0".repeat(24)}`,
+    ]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("is not one of your own entries; nothing was recorded");
+    expect((await stored(root)).memory).toHaveLength(1);
+    const later = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time, not the wall clock.",
+      "--supersedes",
+      earlierId,
+    ]);
+    expect(later.code, later.err).toBe(0);
+    const laterId = (JSON.parse(later.out) as { itemId: string }).itemId;
+    const memory = new Map((await stored(root)).memory.map((item) => [item.itemId, item.entry]));
+    expect(memory.get(earlierId)!.dormant).toMatchObject({ reason: "superseded", by: laterId });
+    expect(memory.get(laterId)!.dormant ?? null).toBeNull();
+  });
+
+  it("reports the new entry and what became of the old one when the old one moved meanwhile (Bora, #1245)", async () => {
+    const { root } = await repository();
+    const record = async (args: string[]) => {
+      const out = io(root);
+      const code = await runAgentMemoryCommand(
+        ["record", "--kind", "decision", ...args],
+        out.value,
+        environment,
+      );
+      return { code, out: out.stdout.join(""), err: out.stderr.join("") };
+    };
+    await record(["--subject", "hooks/budget", "--text", "Give hooks 2 s each."]);
+    const [earlier] = (await stored(root)).memory;
+    const actual = await vi.importActual<typeof import("@lervo/repository-knowledge-runtime")>(
+      "@lervo/repository-knowledge-runtime",
+    );
+    // Between the check and the rest, something else puts the old entry to rest.
+    vi.mocked(findSupersededMemory).mockImplementationOnce(async (storage, input) => {
+      const found = await actual.findSupersededMemory(storage, input);
+      await actual.recordAgentMemory(storage, {
+        entry: { ...found.entry, dormant: { reason: "retired", at: new Date().toISOString() } },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+      return found;
+    });
+    const later = await record([
+      "--subject",
+      "hooks/time",
+      "--text",
+      "Measure hooks by CPU time, not the wall clock.",
+      "--supersedes",
+      earlier!.itemId,
+    ]);
+    expect(later.code, later.err).toBe(0);
+    expect(later.out).toMatch(/^Recorded decision on hooks\/time as memory_/u);
+    expect(later.out).toContain(`${earlier!.itemId} was already put to rest meanwhile`);
+    const memory = new Map((await stored(root)).memory.map((item) => [item.entry.subject, item]));
+    expect(memory.get("hooks/budget")!.entry.dormant).toMatchObject({ reason: "retired" });
+    // The session was shown the new entry, so its next write on the subject starts from it.
+    const seen = await readSeenMemory(root, {
+      provider: "claude",
+      providerSessionId: environment.CLAUDE_CODE_SESSION_ID!,
+    });
+    expect(seen.shown[memory.get("hooks/time")!.itemId]).toBe(
+      memory.get("hooks/time")!.contentHash,
+    );
+  });
+});
+
+describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
+  it("starts a subject from its paths, keeps a text the session has not seen beside its own, and replaces one it has", async () => {
+    const { root } = await repository();
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      const base = {
+        paths: ["apps/cli/src/work-words-store.ts"],
+        commit: null,
+        record: {
+          itemId: "pli_0123456789abcdef01234567",
+          title: "Keep the exchanged words",
+          doneWhen: "A compacted session sees them",
+        },
+        agent: { agentId, workspaceId: `wsp_${"a".repeat(24)}` },
+        sessionDigest: sha256("claude\0session"),
+        seen: NOTHING_SEEN,
+        repositoryRoot: root,
+        storage,
+        readPlanLedger: (() => {
+          throw new Error("no plan reference is named");
+        }) as never,
+        now: new Date("2026-12-06T03:00:00.000Z"),
+      };
+      const first =
+        "writePrivateJsonFile indents JSON; measure the bytes you write, not a compact copy.";
+      const started = await keepLearned({ ...base, text: first });
+      expect(started.line).toMatch(
+        /^Kept what you learned as your lesson "apps\/cli\/src" \(memory_[^)]+\)\.$/u,
+      );
+      const [kept] = (await readAgentMemory(storage, agentId)).entries;
+      expect(started.shown).toEqual({ itemId: kept!.itemId, contentHash: kept!.contentHash });
+      expect(kept!.entry).toMatchObject({
+        subject: "apps/cli/src",
+        kind: "decision",
+        text: first,
+        scope: { paths: ["apps/cli/src/work-words-store.ts"] },
+      });
+      // Another session never saw that lesson: its text is kept beside, and the reply shows both.
+      const second =
+        "Count bytes in UTF-8: Korean takes three bytes a character, so bound files in bytes.";
+      const unseen = await keepLearned({
+        ...base,
+        text: second,
+        sessionDigest: sha256("claude\0other"),
+      });
+      expect(unseen.line).toContain('"apps/cli/src" had text this session had not seen');
+      expect(unseen.line).toContain(`- yours: ${second}`);
+      expect(unseen.line).toContain(first);
+      const both = (await readAgentMemory(storage, agentId)).entries;
+      expect(both).toHaveLength(1);
+      expect(both[0]!.entry.text).toBe(second);
+      expect(both[0]!.entry.unmerged).toEqual([
+        expect.objectContaining({ text: first, sessionDigest: sha256("claude\0session") }),
+      ]);
+      // Written from the version that shows both, one text replaces them, and the mark clears.
+      const merged = await keepLearned({
+        ...base,
+        text: `${first} ${second}`,
+        seen: { shown: { [both[0]!.itemId]: both[0]!.contentHash }, delivered: {} },
+      });
+      expect(merged.line).toMatch(
+        /^Kept what you learned as the whole new text of your lesson "apps\/cli\/src" \(memory_[^)]+\); its earlier text stays in its history\.$/u,
+      );
+      const after = (await readAgentMemory(storage, agentId)).entries;
+      expect(after).toHaveLength(1);
+      expect(after[0]!.entry.text).toBe(`${first} ${second}`);
+      expect(after[0]!.entry.unmerged).toBeUndefined();
+    } finally {
+      await storage.close();
+    }
+  });
+
+  it("never writes over a dormant lesson on the subject, nor over one another session just made (Orin, #1240)", async () => {
+    const { root } = await repository();
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      const entry = {
+        schemaVersion: 1 as const,
+        agentId,
+        workspaceId: `wsp_${"a".repeat(24)}`,
+        subject: "apps/cli/src",
+        kind: "decision" as const,
+        text: "An old lesson on these files that evidence put to rest, kept in its history.",
+        scope: { paths: ["apps/cli/src/old.ts"], actions: [] },
+        source: {
+          origin: "agent_record" as const,
+          sessionDigest: sha256("claude\0other"),
+          workDigest: null,
+          evidence: [],
+        },
+        anchors: [],
+        closesOn: [],
+        waitsOn: null,
+        level: "agent" as const,
+        recordedAt: "2026-12-06T02:00:00.000Z",
+        dormant: { reason: "retired" as const, at: "2026-12-06T02:30:00.000Z" },
+      };
+      const check = () => Promise.resolve(null) as never;
+      await recordAgentMemory(storage, { entry, checkEvidence: check });
+      const said = await keepLearned({
+        text: "Measure the bytes you write, never a compact copy of what you write.",
+        paths: ["apps/cli/src/work-words-store.ts"],
+        commit: null,
+        record: { itemId: "pli_0123456789abcdef01234567", title: "Keep words", doneWhen: "Kept" },
+        agent: { agentId, workspaceId: `wsp_${"a".repeat(24)}` },
+        sessionDigest: sha256("claude\0session"),
+        seen: NOTHING_SEEN,
+        repositoryRoot: root,
+        storage,
+        readPlanLedger: (() => undefined) as never,
+        now: new Date("2026-12-06T03:00:00.000Z"),
+      });
+      expect(said.line).toContain(
+        'your lesson "apps/cli/src" (dormant), which this session has not seen',
+      );
+      expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.text).toBe(entry.text);
+      // A null base means "does not exist yet": a subject another session made meanwhile is kept.
+      await expect(
+        recordAgentMemory(storage, {
+          entry: { ...entry, dormant: null, text: "Another session's text, written first." },
+          checkEvidence: check,
+          expectedContentHash: null,
+        }),
+      ).rejects.toMatchObject({ code: "agent_memory_superseded" });
+      const fresh = { ...entry, subject: "host/hooks", dormant: null };
+      expect(
+        await recordAgentMemory(storage, {
+          entry: fresh,
+          checkEvidence: check,
+          expectedContentHash: null,
+        }),
+      ).toMatchObject({ outcome: "recorded" });
+    } finally {
+      await storage.close();
+    }
   });
 });

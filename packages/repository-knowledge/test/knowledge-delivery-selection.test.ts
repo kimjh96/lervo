@@ -273,7 +273,7 @@ describe("knowledge delivery selection", () => {
     expect(delivery.decision).toBe("context");
   });
 
-  it("denies a write or action once per scope, only for unseen required or normal rules", () => {
+  it("denies a write once per scope, and an action while it selects unseen required or normal rules", () => {
     const commit = rule("c1", "scope:\n  actions: [commit]");
     const action = { kind: "action", action: "commit" } as const;
     const denied = select([commit], action);
@@ -281,9 +281,12 @@ describe("knowledge delivery selection", () => {
     expect(denied.text).toContain("Body of c1");
     const after = select([commit], action, denied.session);
     expect(after.decision).toBe("none");
-    // A changed rule is delivered, but the scope was denied once already.
+    // A changed rule is delivered whole, and the action waits for it again (ADR-0729).
     const changed = rule("c1", "scope:\n  actions: [commit]", "Changed.", "sha256:c2");
-    expect(select([changed], action, denied.session).decision).toBe("context");
+    expect(select([changed], action, denied.session)).toMatchObject({
+      decision: "deny",
+      text: expect.stringContaining("Changed."),
+    });
     // Only reference rules never deny.
     expect(
       select([rule("f1", "weight: reference\nscope:\n  actions: [commit]")], action).decision,
@@ -293,9 +296,87 @@ describe("knowledge delivery selection", () => {
     const write = select([path], { kind: "write", paths: ["docs/new.md"] });
     expect(write.decision).toBe("deny");
     expect(write.session.deniedScopes).toEqual(["path:docs/**"]);
-    // A rule too long to carry in a reason is named, never the cause of a deny.
+    // An action's rule longer than its budget still comes whole, never named (ADR-0729).
     const huge = rule("h1", "scope:\n  actions: [push]", "z".repeat(5000));
     const push = select([huge], { kind: "action", action: "push" });
-    expect(push).toMatchObject({ decision: "context", loadedRuleIds: [] });
+    expect(push).toMatchObject({ decision: "deny", loadedRuleIds: [huge.ruleId] });
+    expect(push.text).toContain("z".repeat(5000));
+    expect(select([huge], { kind: "action", action: "push" }, push.session).decision).toBe("none");
+  });
+
+  it("denies an action again with the next rules while any it selects is undelivered (ADR-0729)", () => {
+    // Three rules narrowed to `review`, together over the action's 1,500 characters.
+    const reviews = ["r1", "r2", "r3"].map((id) =>
+      rule(id, "scope:\n  actions: [review]", `${id} `.repeat(150)),
+    );
+    const review = { kind: "action", action: "review" } as const;
+    const seen = new Set<string>();
+    const answer = (session = EMPTY_KNOWLEDGE_DELIVERY_SESSION) => {
+      const delivery = select(reviews, review, session);
+      // No rule is ever named in place of its text.
+      expect(delivery.text).not.toContain("lervo knowledge rules show");
+      for (const ruleId of delivery.loadedRuleIds) {
+        expect(delivery.text).toContain(`Owner rule ${ruleId}:`);
+        seen.add(ruleId);
+      }
+      return delivery;
+    };
+    const first = answer();
+    expect(first).toMatchObject({
+      decision: "deny",
+      loadedRuleIds: reviews.slice(0, 2).map((r) => r.ruleId),
+    });
+    expect(first.text).toContain(
+      "1 more owner rule this call selects comes in full when you repeat it",
+    );
+    expect(first.deferredRuleIds).toEqual([reviews[2]!.ruleId]);
+    const second = answer(first.session);
+    expect(second).toMatchObject({ decision: "deny", loadedRuleIds: [reviews[2]!.ruleId] });
+    const third = answer(second.session);
+    expect(third.decision).toBe("none");
+    expect([...seen].sort()).toEqual(reviews.map((r) => r.ruleId).sort());
+  });
+
+  it("holds a write to a path until every rule its scope selects arrived whole (ADR-0729)", () => {
+    // Five ADE rules of about 720 characters each, about 3,600 in all: a write without a read
+    // first is denied until all five came in full, and none is ever named in place of its text.
+    const ade = ["a1", "a2", "a3", "a4", "a5"].map((id) =>
+      rule(id, "scope:\n  paths: [apps/ade/**]", `${id} `.repeat(230)),
+    );
+    const write = { kind: "write", paths: ["apps/ade/src/app.tsx"] } as const;
+    let session = EMPTY_KNOWLEDGE_DELIVERY_SESSION;
+    const loaded: string[] = [];
+    let denials = 0;
+    for (;;) {
+      const delivery = select(ade, write, session);
+      expect(delivery.text).not.toContain("lervo knowledge rules show");
+      for (const ruleId of delivery.loadedRuleIds)
+        expect(delivery.text).toContain(`Owner rule ${ruleId}:`);
+      loaded.push(...delivery.loadedRuleIds);
+      session = delivery.session;
+      if (delivery.decision !== "deny") break;
+      denials += 1;
+      expect(denials).toBeLessThan(6);
+    }
+    expect(denials).toBeGreaterThan(1);
+    expect(loaded.sort()).toEqual(ade.map((r) => r.ruleId).sort());
+
+    // A read names what does not fit, and a rule too long for its budget; the write brings each
+    // of them whole all the same.
+    const huge = rule("h2", "scope:\n  paths: [apps/ade/**]", "z".repeat(3000));
+    const read = select([huge, ...ade], { kind: "read", paths: ["apps/ade/src/app.tsx"] });
+    expect(read.decision).toBe("context");
+    expect(read.text).toContain(huge.ruleId);
+    expect(read.text).not.toContain("z".repeat(3000));
+    let after = read.session;
+    const brought: string[] = [...read.loadedRuleIds];
+    for (let call = 0; call < 8; call += 1) {
+      const next = select([huge, ...ade], write, after);
+      brought.push(...next.loadedRuleIds);
+      after = next.session;
+      if (next.decision !== "deny") break;
+    }
+    expect(brought).toContain(huge.ruleId);
+    expect(select([huge, ...ade], write, after).decision).toBe("none");
   });
 });

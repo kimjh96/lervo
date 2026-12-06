@@ -1,6 +1,7 @@
 import type {
   ParsedPostToolUseInput,
   ParsedPreToolUseInput,
+  ParsedPreCompactInput,
   ParsedSessionStartInput,
   ParsedTerminalHookInput,
 } from "./terminal-hook-contract.js";
@@ -24,6 +25,7 @@ export function parseTerminalHookInput(value: string): ParsedTerminalHookInput {
   const input = parseTerminalHookIngress(value);
   if (
     input.event === "SessionStart" ||
+    input.event === "PreCompact" ||
     input.event === "PreToolUse" ||
     input.event === "PostToolUse"
   )
@@ -37,6 +39,7 @@ export function parseTerminalHookIngress(
 ):
   | ParsedTerminalHookInput
   | ParsedSessionStartInput
+  | ParsedPreCompactInput
   | ParsedPreToolUseInput
   | ParsedPostToolUseInput {
   if (Buffer.byteLength(value) > 256 * 1024)
@@ -44,6 +47,7 @@ export function parseTerminalHookIngress(
   const parsed = JSON.parse(value) as {
     hook_event_name?: unknown;
     source?: unknown;
+    trigger?: unknown;
     session_id?: unknown;
     turn_id?: unknown;
     prompt?: unknown;
@@ -60,6 +64,7 @@ export function parseTerminalHookIngress(
     parsed?.hook_event_name !== "UserPromptSubmit" &&
     parsed?.hook_event_name !== "Stop" &&
     parsed?.hook_event_name !== "SessionStart" &&
+    parsed?.hook_event_name !== "PreCompact" &&
     parsed?.hook_event_name !== "PreToolUse" &&
     parsed?.hook_event_name !== "PostToolUse" &&
     parsed?.hook_event_name !== "PostToolUseFailure"
@@ -120,6 +125,7 @@ export function parseTerminalHookIngress(
         : {}),
     };
   }
+  if (parsed.hook_event_name === "PreCompact") return preCompactInput(parsed, parsed.session_id);
   if (parsed.hook_event_name === "SessionStart")
     return {
       event: "SessionStart",
@@ -168,6 +174,21 @@ export function parseTerminalHookIngress(
     ...(typeof parsed.prompt === "string" ? { prompt: boundedPrompt(parsed.prompt) } : {}),
     ...(parsed.last_assistant_message === null || typeof parsed.last_assistant_message === "string"
       ? { lastAssistantMessage: parsed.last_assistant_message }
+      : {}),
+  };
+}
+
+/** A `PreCompact` (ADR-0726 decision 0): an unknown trigger reads as Claude's automatic one. */
+function preCompactInput(
+  parsed: { trigger?: unknown; transcript_path?: unknown },
+  providerSessionId: string,
+): ParsedPreCompactInput {
+  return {
+    event: "PreCompact",
+    providerSessionId,
+    trigger: parsed.trigger === "manual" ? "manual" : "auto",
+    ...(typeof parsed.transcript_path === "string" && parsed.transcript_path.length <= 4096
+      ? { transcriptPath: parsed.transcript_path }
       : {}),
   };
 }

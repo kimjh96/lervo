@@ -12,7 +12,8 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { runCli } from "../src/main.js";
 import { runCoreLinkWorkspaceCommand } from "../src/core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "../src/workspace-list-service.js";
-import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
 import { pendingStart, pendingStartsPath } from "../src/room-starts.js";
@@ -463,13 +464,19 @@ describe("lervo workspace start and open", () => {
     const hooks = JSON.parse(await readFile(settings, "utf8")) as {
       hooks: Record<string, { hooks: { command: string }[] }[]>;
     };
-    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event.
+    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event, and
+    // the every-reply group of ADR-0728 for the tools the knowledge handler does not answer.
     expect(Object.keys(hooks.hooks)).toEqual([
       "SessionStart",
       "SessionEnd",
+      "PreCompact",
       "UserPromptSubmit",
       "Stop",
+      "PreToolUse",
     ]);
+    expect(hooks.hooks.PreToolUse?.[0]?.hooks[0]?.command).toMatch(
+      /^(?:lervo terminal hook|node '.*\/launcher\.mjs') --provider claude --contract 2 --every-reply$/u,
+    );
     // The host launcher runs where the install has one, and the CLI's hook where it has none.
     expect(hooks.hooks.UserPromptSubmit?.[0]?.hooks[0]?.command).toMatch(
       /^(?:lervo terminal hook|node '.*\/launcher\.mjs') --provider claude --contract 2$/u,

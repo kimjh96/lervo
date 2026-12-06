@@ -5,6 +5,15 @@ import { sameParty, type WorkLedger, type WorkRecord } from "./work-record.js";
  * results a turn is shown are the ones it accepts unless it sends them back.
  */
 
+/**
+ * Whether a turn that leaves this result takes it. A result its requester sent back, which then went
+ * up by rule 2, is taken only by `lervo work done`: silence of whoever it went up to takes nothing.
+ * The call says what this says, so a turn is never told that leaving takes it when it does not.
+ */
+export function leavingTakes(record: WorkRecord): boolean {
+  return record.sentBack === null || sameParty(record.with, record.requester);
+}
+
 /** Whether the requester sees this result with the record it assigned the work under. */
 export function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
   const parent = record.parentId === null ? undefined : ledger.records.get(record.parentId);

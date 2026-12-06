@@ -90,11 +90,20 @@ interface DueRule {
   why: NonNullable<ReturnType<typeof knowledgeRuleScopeDue>> | "held";
 }
 
-const ORDER = { held: 0, stale: 1, derive: 2, retry_on_inputs: 3, retry_transient: 4 } as const;
+const ORDER = {
+  held: 0,
+  stale: 1,
+  derive: 2,
+  reach_scheme: 3,
+  retry_on_inputs: 4,
+  retry_transient: 5,
+} as const;
 
 /**
  * The rules a derivation is due for: a held proposal's check first, then stale scopes, then rules
- * never derived, then retries.
+ * never derived, then decisions made under the old `repository` reach (ADR-0729), then retries.
+ * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
+ * about language before it judges it.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
  * after 7 days and only once its inputs changed. The record keeps a retry whose result changed
  * nothing from repeating.
@@ -167,6 +176,7 @@ function scopeWrite(
   const { decision } = derived;
   const record = {
     basedOn: rule.contentHash,
+    reachScheme: 2 as const,
     evidenceRefs: derived.evidenceRefs,
     inputsDigest: derived.inputsDigest,
     by: "lervo" as const,
@@ -177,7 +187,13 @@ function scopeWrite(
         ruleId: rule.ruleId,
         scope: decision.scope,
         documents: decision.documents,
-        derivation: { ...record, outcome: "derived", reasonIds: [], grounds: decision.grounds },
+        derivation: {
+          ...record,
+          outcome: "derived",
+          reach: decision.reach,
+          reasonIds: [],
+          grounds: decision.grounds,
+        },
       }
     : {
         // Unsure keeps what the rule's text names: no narrower scope, so every action.

@@ -40,9 +40,10 @@ import {
 } from "./work-command-arguments.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { commitNamed } from "./work-commits.js";
+import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
 import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
-import { keepWorkMemory, memoryMissText, workDoneMemory } from "./work-memory.js";
+import { learnedLine } from "./work-learned-command.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { teamAgents } from "./workspace-participants.js";
@@ -320,21 +321,16 @@ export async function runWorkCommand(
         action === "done" &&
         record.worker.kind === "agent" &&
         record.worker.agentId !== caller.agent.agentId;
-      // ADR-0701: the memory a result or a verdict makes, written once, with the change.
-      const memory =
-        action === "done" && !accepted && move.events.length > 0
-          ? workDoneMemory(ledger, move.itemId)
-          : null;
-      const memoryMiss =
-        memory === null
-          ? null
-          : await keepWorkMemory({
-              storage,
-              repositoryRoot: roots.executionRoot,
-              change: memory,
-              now: context.now,
-            });
-      if (memoryMiss !== null && !json) io.stderr(memoryMissText(memoryMiss));
+      // ADR-0726 decision 1: what the agent learned, in its own words, kept with the change. The
+      // record and its verdicts already say what was done, so no entry is written for that.
+      const learned =
+        values.learned === undefined || move.events.length === 0
+          ? ""
+          : await learnedLine(context, roots, record, values).catch(
+              (error: unknown) =>
+                `What you learned was not kept: ${error instanceof Error ? error.message : String(error)}`,
+            );
+      if (learned !== "" && json) warnings.push(learned);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
         () => undefined,
@@ -347,11 +343,13 @@ export async function runWorkCommand(
           record,
           accepted,
           question: ledger.questions.has(record.itemId),
-          memoryMiss,
+          memoryMiss: null,
           movedUpTo: movedUpTo(move.events, move.itemId),
+          heldTarget: heldTarget(ledger, record, caller.agent.agentId, context.now.toISOString()),
           warnings,
         }),
       );
+      if (learned !== "" && !json) io.stdout(`${learned}\n`);
       return 0;
     } finally {
       await storage.close();

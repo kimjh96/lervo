@@ -15,6 +15,7 @@ import type { TerminalStageObservationPort } from "./terminal-stage-observation.
 import { stopAnswer } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
 import type { CliIo } from "./types.js";
+import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 
 /**
  * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its
@@ -30,6 +31,12 @@ export async function answerStopWithoutContext(
   await timing
     .measure("event_commit", () => recordCachedBaseTurnAtStop(turn))
     .catch(() => undefined);
+  // pli_c15a8772: the turn's rule checks end; the next observer records them.
+  await endTurnRuleChecksAtStop({
+    workingDirectory: io.cwd,
+    provider: turn.provider,
+    providerSessionId: turn.providerSessionId,
+  });
   io.stdout(stopAnswer(blockReason));
   return 0;
 }
@@ -102,6 +109,12 @@ export async function answerReenteredStop(
   startedAt: number,
 ): Promise<number> {
   await reconcileStop(input, provider, io.cwd, startedAt, true);
+  // pli_c15a8772: what the turn wrote after its first Stop sent it back ends with it.
+  await endTurnRuleChecksAtStop({
+    workingDirectory: io.cwd,
+    provider,
+    providerSessionId: input.providerSessionId,
+  });
   // ADR-0716: the turn ends; suspicions its first Stop listed stay with its work as unresolved.
   await settleFreshnessAtReenteredStop({
     workingDirectory: io.cwd,

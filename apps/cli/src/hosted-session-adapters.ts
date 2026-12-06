@@ -2,7 +2,10 @@ import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { delimiter, isAbsolute, resolve } from "node:path";
 
-import { createClaudeHostedSessionAdapter } from "@lervo/adapter-claude";
+import {
+  createClaudeHostedSessionAdapter,
+  probeClaudeSystemPromptSupport,
+} from "@lervo/adapter-claude";
 import { createCodexHostedSessionAdapter } from "@lervo/adapter-codex";
 import {
   type HostedModels,
@@ -21,14 +24,30 @@ interface HostedProvider {
   /** The executable name on `PATH`. */
   readonly executable: string;
   readonly create: (executable: string) => HostedSessionAdapter;
+  /**
+   * The adapter for the located CLI after what it reports of itself is read, such as whether it
+   * takes the session block in its system prompt (ADR-0728); absent, `create` serves.
+   */
+  readonly probe?: (executable: string) => Promise<HostedSessionAdapter>;
 }
 
 /**
  * The admitted hosted-session adapters by provider. A new provider adds one entry here and its
  * adapter package; callers read the adapter's capabilities, never the provider name.
  */
-const hostedProviders: ReadonlyMap<string, HostedProvider> = new Map([
-  ["claude", { executable: "claude", create: createClaudeHostedSessionAdapter }],
+const hostedProviders: ReadonlyMap<string, HostedProvider> = new Map<string, HostedProvider>([
+  [
+    "claude",
+    {
+      executable: "claude",
+      create: createClaudeHostedSessionAdapter,
+      probe: async (executable) =>
+        createClaudeHostedSessionAdapter(
+          executable,
+          await probeClaudeSystemPromptSupport(executable),
+        ),
+    },
+  ],
   ["codex", { executable: "codex", create: createCodexHostedSessionAdapter }],
 ]);
 
@@ -80,7 +99,8 @@ export async function listHostedProviders(
   const providers = await Promise.all(
     [...hostedProviders.entries()].map(async ([provider, entry]) => {
       const located = await findOnPath(entry.executable, environment);
-      const adapter = entry.create(located ?? entry.executable);
+      const adapter =
+        located === null ? entry.create(entry.executable) : await probed(entry, located);
       return {
         provider,
         displayName: adapter.displayName,
@@ -101,6 +121,13 @@ export function hostedProviderModes(provider: string): HostedConversationMode[] 
   return entry === undefined
     ? null
     : hostedConversationModes(entry.create(entry.executable).capabilities);
+}
+
+/** The adapter for a located CLI, probed when its provider reads the CLI; never throws. */
+function probed(entry: HostedProvider, executable: string): Promise<HostedSessionAdapter> {
+  return entry.probe === undefined
+    ? Promise.resolve(entry.create(executable))
+    : entry.probe(executable).catch(() => entry.create(executable));
 }
 
 /** The first executable file named `name` on `PATH`, or null. */
@@ -143,7 +170,7 @@ export async function resolveHostedSessionAdapter(
       `The ${entry.executable} CLI was not found on PATH.`,
       { provider },
     );
-  const adapter = entry.create(executable);
+  const adapter = await probed(entry, executable);
   // An unknown sign-in state never blocks a launch; only a provider that says no one is signed
   // in does.
   if ((await signInState(executable, adapter, environment)) === false)

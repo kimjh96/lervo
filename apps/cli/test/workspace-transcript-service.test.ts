@@ -72,4 +72,19 @@ describe("workspace transcripts in pages", () => {
     const none = new WorkspaceTranscripts(async () => null);
     expect(await none.read("wsp_1", 0, 500)).toEqual({ items: [], complete: true });
   });
+
+  it("marks where each turn ended after the item it ended with (pli_f6518b82)", async () => {
+    const ended: HostedTranscriptItem = { ...message("done", 2), endsTurn: true };
+    const transcripts = new WorkspaceTranscripts(
+      source([message("m0", 1), ended, message("m2", 3)]).open,
+    );
+    const page = await transcripts.read("wsp_1", 0, 10);
+    expect(page.items.map((item) => item.content)).toEqual([
+      { kind: "agent_message", text: "m0" },
+      { kind: "agent_message", text: "done" },
+      { kind: "lervo_notice", code: "turn_ended", parameters: {} },
+      { kind: "agent_message", text: "m2" },
+    ]);
+    expect(page.items[2]?.createdAtMs).toBe(2);
+  });
 });

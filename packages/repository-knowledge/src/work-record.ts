@@ -237,6 +237,8 @@ export interface WorkLedger {
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /** What each record's last change was, such as `answered` or `problem` (ADR-0726). */
+  readonly causes: ReadonlyMap<string, WorkCause>;
   /** When each record last changed. */
   readonly changedAt: ReadonlyMap<string, string>;
   /** How many results each record was given: changes from no result to one, in order. */
@@ -289,6 +291,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  causes: new Map(),
   changedAt: new Map(),
   resultsGiven: new Map(),
   resultOfVerdict: new Map(),
@@ -327,6 +330,7 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const causes = new Map(base.causes);
   const changedAt = new Map(base.changedAt);
   const resultsGiven = new Map(base.resultsGiven);
   const resultOfVerdict = new Map(base.resultOfVerdict);
@@ -415,6 +419,7 @@ export function foldWorkLedger(
     if (wait?.ended === null && !withWorker(record, wait.agent))
       waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
+    causes.set(record.itemId, event.payload.cause);
     const at = event.payload.occurredAt ?? record.createdAt;
     changedAt.set(record.itemId, at);
     const agentId = calledAgent(record, event.payload.by);
@@ -445,6 +450,7 @@ export function foldWorkLedger(
     sessions,
     undelivered,
     causedBy,
+    causes,
     changedAt,
     resultsGiven,
     resultOfVerdict,

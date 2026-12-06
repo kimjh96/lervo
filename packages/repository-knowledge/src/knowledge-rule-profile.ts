@@ -11,7 +11,22 @@ import { knowledgeRuleTitle } from "./knowledge-store-items.js";
  */
 export type KnowledgeRuleWeight = "required" | "normal" | "reference";
 export type KnowledgeRuleState = "active" | "dormant" | "superseded" | "retired";
-export type KnowledgeRuleAction = "edit" | "commit" | "push" | "merge" | "claim";
+/**
+ * The actions a rule's scope can name (rule lifecycle, "Weight and scope"): `edit`, any write, and
+ * the consequential actions delivery brings rules before, the last four from ADR-0729.
+ */
+export const KNOWLEDGE_RULE_ACTIONS = [
+  "edit",
+  "commit",
+  "push",
+  "merge",
+  "claim",
+  "pull_request",
+  "review",
+  "release",
+  "assign",
+] as const;
+export type KnowledgeRuleAction = (typeof KNOWLEDGE_RULE_ACTIONS)[number];
 export type KnowledgeRulePhase = "design" | "implementation" | "review";
 export type KnowledgeRuleDormancy = "scope_unmatched" | "imported" | "unused";
 
@@ -40,13 +55,22 @@ export interface KnowledgeRuleProfile {
    * "Deriving scope"); delivery lists them after the rule's text. A rule's text names none.
    */
   documents?: string[];
+  /**
+   * Whether derivation and its check placed the rule in `every_reply` (ADR-0729), so it ends each
+   * prompt and tool answer (ADR-0728). A rule's text never places it there.
+   */
+  everyReply?: boolean;
+  /**
+   * The conversation language an `every_reply` rule fixes, as its confirmed derivation grounds it.
+   * Only the conversation language check reads it; readers take the language from the policy.
+   */
+  fixedLanguage?: string | null;
   state: KnowledgeRuleState;
   dormantBecause: KnowledgeRuleDormancy | null;
 }
 
 const WEIGHTS: readonly KnowledgeRuleWeight[] = ["required", "normal", "reference"];
 const STATES: readonly KnowledgeRuleState[] = ["active", "dormant", "superseded", "retired"];
-const ACTIONS: readonly KnowledgeRuleAction[] = ["edit", "commit", "push", "merge", "claim"];
 const PHASES: readonly KnowledgeRulePhase[] = ["design", "implementation", "review"];
 const DORMANCY: readonly KnowledgeRuleDormancy[] = ["scope_unmatched", "imported", "unused"];
 // The bounds applied instruction preparation sets for its `paths` list.
@@ -118,7 +142,7 @@ export function knowledgeRuleProfile(
       .slice(0, MAXIMUM_SCOPE_ENTRIES),
     roles: list<string>(scope.roles),
     phases: list(scope.phases, PHASES),
-    actions: list(scope.actions, ACTIONS),
+    actions: list(scope.actions, KNOWLEDGE_RULE_ACTIONS),
   };
   return {
     ruleId,

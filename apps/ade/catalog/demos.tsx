@@ -34,16 +34,20 @@ export function SegmentedDemo(props: { disabled?: boolean }) {
 
 export function CardDemo(props: {
   surface: "input" | "floating";
-  layout: "stacked" | "inline";
+  /** `stacked` as the start card; `growing` stays one line and grows as its text wraps or breaks. */
+  layout: "stacked" | "growing";
   dropHint?: string;
 }) {
   const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
   const stacked = props.layout === "stacked";
+  const writing = focused || text !== "";
   return (
     <div style={{ width: "100%", maxWidth: "var(--layout-start-max-width)" }}>
       <InputCard
         surface={props.surface}
-        layout={props.layout}
+        layout={stacked ? "stacked" : "line"}
+        onFocusWithin={setFocused}
         dropHint={props.dropHint}
         onSubmit={() => setText("")}
       >
@@ -61,12 +65,15 @@ export function CardDemo(props: {
           onChange={setText}
           onSubmit={() => setText("")}
         />
-        <IconButton
-          type="submit"
-          label="Send"
-          icon={<ArrowUpIcon size="lg" />}
-          disabled={text.length === 0}
-        />
+        {stacked || writing ? (
+          <IconButton
+            type="submit"
+            round
+            label="Send"
+            icon={<ArrowUpIcon size="lg" />}
+            disabled={text.length === 0}
+          />
+        ) : null}
       </InputCard>
     </div>
   );

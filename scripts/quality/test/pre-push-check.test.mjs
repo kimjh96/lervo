@@ -1,7 +1,7 @@
 // The pre-push check's refusals, run as Git runs it against a scratch repository. Each one ends
 // before any command runs, so the scratch repository needs no installed dependencies.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -106,5 +106,30 @@ describe("the pre-push check as Git runs it", () => {
     const result = prePush(clone, [`refs/heads/other ${seed} refs/heads/other ${ZERO}`]);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /refs\/heads\/other is not the checked-out commit/u);
+  });
+});
+
+describe("the pre-push check run by hand", () => {
+  it("reads no input, so a standard input that never closes does not hold it", async () => {
+    const { clone } = await scratch({ installed: false });
+    // An agent's shell gives a socket that stays open; this pipe is never ended.
+    const child = spawn(process.execPath, [script], {
+      cwd: clone,
+      stdio: ["pipe", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const status = await new Promise((done) => {
+      const timer = setTimeout(() => {
+        child.kill();
+        done("timed out");
+      }, 4_000);
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        done(code);
+      });
+    });
+    assert.equal(status, 1, stderr);
+    assert.match(stderr, /run `pnpm install`/u);
   });
 });

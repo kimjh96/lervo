@@ -21,6 +21,7 @@ export * from "./agent-artifact-profile.js";
 export * from "./anchor-check.js";
 export * from "./anchor-find.js";
 export * from "./agent-memory-entry.js";
+export * from "./agent-memory-unmerged.js";
 export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-canon-contract.js";
@@ -312,6 +313,7 @@ export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export * from "./knowledge-delivery-selection.js";
 export * from "./knowledge-repository-rule-set.js";
+export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
@@ -394,3 +396,4 @@ export {
   type ProviderJsonRequest,
   type ProviderOutputSchema,
 } from "@lervo/schemas";
+export * from "./conversation-language.js";

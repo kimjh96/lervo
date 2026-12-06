@@ -37,13 +37,18 @@ import { useMentions } from "./mentions";
 const MAX_LINES = 8;
 
 /**
- * The reply card (approved mockup "2a"). Enter sends; Shift+Enter starts a new line; composition
- * is respected. The input grows with its text, keeps it as a draft under `draftKey`, and a failed
- * send puts the text back. While the agent's turn can be stopped, the empty card's button stops
- * it and Escape does too; typed text turns the button back into send, so a reply can still go.
- * Pasted images wait as thumbnails above the field and go with the next reply, which may be images
- * alone (image mockup, "1"). Other files, pasted or dropped anywhere on the window, wait as chips
- * beside them and go as their paths at the end of the text (file mockup, "A").
+ * The reply card (composer mockup v4 B, without its attach button). It is one line, its placeholder
+ * alone at rest, and stays one line while the person types: it grows only when the text wraps or
+ * the person starts a new line, with its button at the end of the last line, as before 0.24.0
+ * (owner, 2026-12-06). Enter sends; Shift+Enter starts a new line; composition is respected. The
+ * input grows with its text, keeps it as a draft under
+ * `draftKey`, and a failed send puts the text back. While the agent's turn can be stopped, the
+ * empty card's button stops it and Escape does too; typed text turns the button back into send, so
+ * a reply can still go. Pasted images wait as thumbnails above the field and go with the next
+ * reply, which may be images alone (image mockup, "1"). Other files, pasted or dropped anywhere on
+ * the window, wait as chips beside them and go as their paths at the end of the text (file mockup,
+ * "A"). What waits takes its own line above the field, at rest too, where send shows at the end of
+ * the field's one line, since what waits can go alone.
  */
 /** What the reply card takes. */
 interface ComposerProps {
@@ -63,12 +68,20 @@ interface ComposerProps {
   acceptsImages?: boolean | undefined;
   /** The agents `@` offers: the conversation's, then the rest of the team (Lervo ADE rooms). */
   mentionables?: readonly Mentionable[] | undefined;
+  /**
+   * Hears whether the card holds text, so the question card above it gives its accent to the
+   * send that can go now (composer mockup v5).
+   */
+  onWriting?: ((writing: boolean) => void) | undefined;
 }
 
 export function Composer(props: ComposerProps) {
   const intl = useIntl();
   const open = useOpenImages();
   const [text, setText] = useDraft(props.draftKey);
+  const writing = text.trim() !== "";
+  const { onWriting } = props;
+  useEffect(() => onWriting?.(writing), [onWriting, writing]);
   const field = useRef<HTMLTextAreaElement>(null);
   const mentions = useMentions({
     text,
@@ -133,12 +146,15 @@ export function Composer(props: ComposerProps) {
     );
   };
   const tray = attachments.tray(intl);
+  // The button shows only when it can act: there is text or what waits to send, or a turn to stop.
+  // A press on the empty card moves nothing (mockup ade-owner-feedback-0606, item 1).
+  const acts = text !== "" || busy || stops || attachments.holds;
   return (
     // Paste reaches the card from its field, where the person pastes.
     <div className={styles.composer} onPaste={attachments.paste} onBlur={mentions.close}>
       <InputCard
         surface="floating"
-        layout="inline"
+        layout="line"
         onSubmit={send}
         dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
         attachments={
@@ -184,10 +200,37 @@ export function Composer(props: ComposerProps) {
           ref={field}
         />
         {mentions.list}
-        {/* The button stays; its icon changes in place. */}
-        <IconButton
-          type={stops ? "button" : "submit"}
+        <ReplyButton
+          shown={acts}
+          stops={stops}
           disabled={!stops && (empty || attachments.preparing || busy)}
+          onStop={stop}
+        />
+      </InputCard>
+      <ReplyAlert alert={alert} notice={attachments.notice} />
+    </div>
+  );
+}
+
+/**
+ * The reply card's one button: send, or stop while the agent's turn can be stopped. Once shown, it
+ * stays while the card can act, and its icon changes in place.
+ */
+function ReplyButton(props: {
+  shown: boolean;
+  stops: boolean;
+  disabled: boolean;
+  onStop: (() => void) | undefined;
+}) {
+  const intl = useIntl();
+  const { stops } = props;
+  return (
+    <Presence as="span" className={styles.action}>
+      {!props.shown ? null : (
+        <IconButton
+          round
+          type={stops ? "button" : "submit"}
+          disabled={props.disabled}
           label={
             stops
               ? intl.formatMessage({ id: "conversation.stop" })
@@ -198,11 +241,10 @@ export function Composer(props: ComposerProps) {
               {stops ? <StopIcon size="lg" /> : <ArrowUpIcon size="lg" />}
             </Presence>
           }
-          onClick={stops ? stop : undefined}
+          onClick={stops ? props.onStop : undefined}
         />
-      </InputCard>
-      <ReplyAlert alert={alert} notice={attachments.notice} />
-    </div>
+      )}
+    </Presence>
   );
 }
 
