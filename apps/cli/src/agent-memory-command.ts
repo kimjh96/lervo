@@ -28,6 +28,7 @@ import {
   resolveAgentMemoryWait,
   type AgentMemoryEvidenceCheck,
   type AgentMemoryRecordResult,
+  type AgentMemorySupersedeOutcome,
 } from "@lervo/repository-knowledge-runtime";
 
 import { callerAgent } from "./agent-memory-caller.js";
@@ -142,6 +143,20 @@ function recordedLines(entry: AgentMemoryEntry, recorded: AgentMemoryRecordResul
   return `${[line, ...unmergedLines({ subject: entry.subject, kind: entry.kind, text: entry.text, unmerged: recorded.unmerged })].join("\n")}\n`;
 }
 
+function supersededLine(supersedes: {
+  itemId: string;
+  outcome: AgentMemorySupersedeOutcome;
+}): string {
+  switch (supersedes.outcome) {
+    case "superseded":
+      return `${supersedes.itemId} now rests, superseded by this entry; it is no longer delivered.`;
+    case "already_resting":
+      return `${supersedes.itemId} was already put to rest meanwhile; it stays as it is.`;
+    case "not_superseded":
+      return `${supersedes.itemId} kept changing and was not put to rest; this entry is recorded. Run \`lervo agent memory record\` with --supersedes ${supersedes.itemId} again.`;
+  }
+}
+
 /**
  * `lervo agent memory record`: an agent records a result, a decision, a correction it received,
  * or a commitment (ADR-0693). Agent bookkeeping, never asked of the owner. The same agent and
@@ -194,8 +209,6 @@ export async function runAgentMemoryCommand(
           expectedContentHash: writeBase(seen, itemId, current),
           ifBaseMoved: "keep_both",
         });
-        if (superseded !== null)
-          await supersedeAgentMemory(storage, superseded, recorded.itemId, new Date());
         // Unmarked, the session's next write on the subject keeps both texts: nothing is lost.
         await markMemoryShown(
           roots.evidenceRoot,
@@ -203,10 +216,27 @@ export async function runAgentMemoryCommand(
           recorded.itemId,
           recorded.contentHash,
         ).catch(() => undefined);
+        // The new entry is recorded whatever happens to the one it reverses, and says so.
+        const supersedes =
+          superseded === null
+            ? null
+            : {
+                itemId: superseded.itemId,
+                outcome: await supersedeAgentMemory(
+                  storage,
+                  superseded,
+                  recorded.itemId,
+                  new Date(),
+                ).catch((error: unknown) =>
+                  error instanceof AgentMemoryError
+                    ? ("not_superseded" as const)
+                    : Promise.reject(error),
+                ),
+              };
         io.stdout(
           json
-            ? `${JSON.stringify({ schemaVersion: 1, ...recorded, subject: entry.subject, kind: entry.kind }, null, 2)}\n`
-            : recordedLines(entry, recorded),
+            ? `${JSON.stringify({ schemaVersion: 1, ...recorded, subject: entry.subject, kind: entry.kind, ...(supersedes === null ? {} : { supersedes }) }, null, 2)}\n`
+            : `${recordedLines(entry, recorded)}${supersedes === null ? "" : `${supersededLine(supersedes)}\n`}`,
         );
         return 0;
       } finally {

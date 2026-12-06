@@ -11,7 +11,11 @@ export {
   type AgentMemoryRecordResult,
   type StoredAgentMemory,
 } from "./agent-memory-store.js";
-export { findSupersededMemory, supersedeAgentMemory } from "./agent-memory-supersede.js";
+export {
+  findSupersededMemory,
+  supersedeAgentMemory,
+  type AgentMemorySupersedeOutcome,
+} from "./agent-memory-supersede.js";
 export { scanGonePaths, type AgentMemoryPathsScan } from "./agent-memory-paths-gone.js";
 export { AGENT_MEMORY_UNUSED_SESSIONS, scanUnusedMemory } from "./agent-memory-unused.js";
 export {

@@ -222,10 +222,45 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
       entry: lesson("hooks/time", ["a/"]),
       checkEvidence: verified,
     });
-    await supersedeAgentMemory(storage, found, later.itemId, new Date("2026-12-06T10:00:00.000Z"));
+    // Another write lands on it between the check and the rest: the rest is written on that one.
+    await recordAgentMemory(storage, {
+      entry: lesson("hooks/budget", ["a/"], "Its text, changed meanwhile."),
+      checkEvidence: verified,
+    });
+    expect(
+      await supersedeAgentMemory(
+        storage,
+        found,
+        later.itemId,
+        new Date("2026-12-06T10:00:00.000Z"),
+      ),
+    ).toBe("superseded");
+    expect((await bySubject(storage)).get("hooks/budget")!.entry).toMatchObject({
+      text: "Its text, changed meanwhile.",
+      dormant: { reason: "superseded", by: later.itemId },
+    });
+  });
+
+  it("leaves an entry something else put to rest meanwhile as it is (Bora, #1245)", async () => {
+    const storage = await project();
+    const earlier = await recordAgentMemory(storage, {
+      entry: lesson("hooks/budget", ["a/"]),
+      checkEvidence: verified,
+    });
+    const found = await findSupersededMemory(storage, {
+      agentId,
+      itemId: earlier.itemId,
+      subject: "hooks/time",
+    });
+    await recordAgentMemory(storage, {
+      entry: { ...found.entry, dormant: { reason: "retired", at: "2026-12-06T09:00:00.000Z" } },
+      checkEvidence: verified,
+    });
+    expect(await supersedeAgentMemory(storage, found, "memory_x", new Date())).toBe(
+      "already_resting",
+    );
     expect((await bySubject(storage)).get("hooks/budget")!.entry.dormant).toMatchObject({
-      reason: "superseded",
-      by: later.itemId,
+      reason: "retired",
     });
   });
 });
