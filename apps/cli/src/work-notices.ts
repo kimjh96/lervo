@@ -44,6 +44,16 @@ export function mentionsShown(backed: readonly BackedName[]): NoticeShown {
   );
 }
 
+/**
+ * What `work_next` carries (ADR-0731): `next0` to `next15`, each the item ID of one record the turn
+ * named as a next step, in the order named. None at all says the turn named `none`.
+ */
+export function nextShown(next: readonly string[]): NoticeShown {
+  return Object.fromEntries(
+    next.slice(0, VALUES_OF_A_LINE).map((itemId, at) => [`next${at}`, itemId]),
+  );
+}
+
 export class WorkNotices {
   private waiting: WorkNoticeLine[] = [];
   private write: ((line: string) => void) | null = null;

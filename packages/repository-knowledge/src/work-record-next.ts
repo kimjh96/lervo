@@ -11,6 +11,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
+  type WorkWait,
 } from "./work-record.js";
 
 /** At most this many next steps are named at once. */
@@ -64,6 +65,28 @@ export function withNextSteps(move: WorkMove, ledger: WorkLedger, input: NamedNe
   return named.ok ? { ...move, events: [...move.events, ...named.events] } : named;
 }
 
+const handedSince = (wait: WorkWait, since: string, agent: WorkAgent): boolean =>
+  wait.on !== null && wait.ended === null && wait.since >= since && sameAgent(wait.agent, agent);
+
+/**
+ * The records a turn named as its next steps, for a surface: those the session named since `since`
+ * (empty for `none`), else the records of waits the agent handed Lervo since then that still hold;
+ * null when it named none.
+ */
+export function nextStepsOfTurn(
+  ledger: WorkLedger,
+  providerSessionDigest: string,
+  since: string,
+  agent: WorkAgent,
+): readonly string[] | null {
+  const named = ledger.nextNamed.get(providerSessionDigest);
+  if (named !== undefined && named.at >= since) return named.next;
+  const waits = [...ledger.waits.entries()]
+    .filter(([, wait]) => handedSince(wait, since, agent))
+    .map(([itemId]) => itemId);
+  return waits.length === 0 ? null : waits.slice(0, MAXIMUM_NEXT_STEPS);
+}
+
 /**
  * Whether the session named its next steps since `since`, in this ledger. A wait the agent handed
  * Lervo since then that still holds names one too: it brings the agent back by itself (ADR-0730).
@@ -78,12 +101,6 @@ export function namedNextSince(
   if (named !== undefined && named.at >= since) return true;
   return (
     agent !== undefined &&
-    [...ledger.waits.values()].some(
-      (wait) =>
-        wait.on !== null &&
-        wait.ended === null &&
-        wait.since >= since &&
-        sameAgent(wait.agent, agent),
-    )
+    [...ledger.waits.values()].some((wait) => handedSince(wait, since, agent))
   );
 }
