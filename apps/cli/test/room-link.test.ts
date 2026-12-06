@@ -2,6 +2,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
 import type { RoomContext } from "../src/room-delivery.js";
+import { ClaimLines } from "../src/claim-lines.js";
 import { RoomLink, type LastWorked } from "../src/room-link.js";
 
 const context: RoomContext = {
@@ -29,15 +30,17 @@ const echo = (text: string): HostedDecodedEvent[] => [
   { kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 },
 ];
 
-async function open(lastWorked?: LastWorked) {
+async function open(lastWorked?: LastWorked, senders?: (deliveryId: string) => string | null) {
   const tasks: Promise<void>[] = [];
   const link = new RoomLink(
     async () => context,
     (task) => void tasks.push(task),
     undefined,
     lastWorked,
+    new ClaimLines(),
+    senders,
   );
-  await link.opened("d1", "s-elio", true, true);
+  await link.opened("d1", "s-elio", true, { origin: true });
   return link;
 }
 
@@ -74,6 +77,27 @@ describe("a conversation on the core link (ADR-0700)", () => {
     expect(origin("d1")).toEqual({ workspaceId: "wsp_2" });
     await link.opened("d2", "s-elio", true);
     expect(origin("d2")).toBeUndefined();
+  });
+
+  it("names a delivered turn's agent from Lervo's record alone, to an app that reads it (pli_79b5ffe8)", async () => {
+    const link = await open(undefined, (deliveryId) =>
+      deliveryId === "wrk_1" ? "agt_eren" : null,
+    );
+    await link.opened("d3", "s-elio", true, { origin: true, sender: true });
+    const sender = (decoderId: string, deliveryId: string, from: string) =>
+      (
+        link.sent(
+          decoderId,
+          "s-elio",
+          deliveryId,
+          echo(`[Lervo room] From ${from} (Developer):\nDone.`),
+        )[0] as { content: { fromAgentId?: unknown } }
+      ).content.fromAgentId;
+    expect(sender("d3", "wrk_1", "Eren")).toBe("agt_eren");
+    // A turn the record does not name stays from the name it shows, whatever that name is.
+    expect(sender("d3", "wrk_2", "Elio")).toBeUndefined();
+    // An app that did not ask would refuse the field.
+    expect(sender("d1", "wrk_1", "Eren")).toBeUndefined();
   });
 
   it("joins the session that runs, then the one the records know, then the one seen last", async () => {

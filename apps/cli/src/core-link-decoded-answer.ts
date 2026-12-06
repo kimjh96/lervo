@@ -9,6 +9,7 @@ import type {
 } from "@lervo/adapter-contract";
 
 import { withoutShellOutput } from "./lervo-command-detail.js";
+import { withRecordedSender } from "./room-transcript-content.js";
 import type { RoomDelivery } from "./room-delivery.js";
 
 /** What a `decoder.decoded` answer carries besides its events. */
@@ -23,12 +24,16 @@ export interface DecodedExtras {
   readonly activity?: HostedTurnActivity | null;
 }
 
-/** An item as the session host receives it: annotated, and never with a shell output. */
+/**
+ * An item as the session host receives it: annotated, never with a shell output, and with a peer
+ * message's sender only when the core named it from its record.
+ */
 export function shownContent(
   content: HostedDecodedContent,
   annotate: ((content: HostedDecodedContent) => HostedDecodedContent) | undefined,
 ): HostedDecodedContent {
-  return withoutShellOutput(annotate?.(content) ?? content);
+  const recorded = withRecordedSender(content);
+  return withoutShellOutput(annotate?.(recorded) ?? recorded);
 }
 
 /** The answer's line, with `annotate` applied to every item before its shell output is dropped. */

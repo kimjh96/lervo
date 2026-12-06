@@ -11,7 +11,7 @@ import {
 import { validateCoreLinkRequest } from "@lervo/session-host-contract";
 
 import { commandAnswer, type Started } from "./core-link-commands.js";
-import { decodedAnswer, shownContent, type DecodedExtras } from "./core-link-decoded-answer.js";
+import { decodedAnswer, type DecodedExtras } from "./core-link-decoded-answer.js";
 import { DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
@@ -23,7 +23,7 @@ import type { RoomDelivery } from "./room-delivery.js";
 import { CoreLinkWork, type SentIds } from "./core-link-work.js";
 import { coreLinkRooms } from "./core-link-rooms.js";
 import { type RoomLink, roomReads } from "./room-link.js";
-import { roomTranscriptContent } from "./room-transcript-content.js";
+import { transcriptPage } from "./core-link-transcript-page.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 
 /** Decoders open at once. Each belongs to one native session of the session host. */
@@ -173,23 +173,11 @@ export class CoreLinkServer {
         request.offset as number,
         request.limit as number,
       )
+      .then((page) =>
+        transcriptPage(request, page, this.work.senders.readBack, this.handlers.annotate),
+      )
       .then(
-        (page) =>
-          this.write(
-            JSON.stringify({
-              kind: "transcript.page",
-              id: request.id,
-              complete: page.complete,
-              items: page.items.map((item) => ({
-                // Only what the contract names: an item's turn-end mark stays in the core.
-                createdAtMs: item.createdAtMs,
-                content: shownContent(
-                  roomTranscriptContent(item.content, request.peerOrigin === true),
-                  this.handlers.annotate,
-                ),
-              })),
-            }),
-          ),
+        (page) => this.write(JSON.stringify(page)),
         (error: unknown) => this.fail(request.id, error),
       );
     this.wait(task);

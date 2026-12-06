@@ -278,6 +278,7 @@ impl StreamDecoder for LineDecoder {
                 from: "Elio".to_owned(),
                 text: text.to_owned(),
                 origin: None,
+                from_agent_id: None,
             },
             created_at_ms: 1,
         });

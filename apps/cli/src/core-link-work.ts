@@ -13,7 +13,7 @@ import { KEEP_WAIT_MS, within } from "./core-link-wait.js";
 import type { TurnReport, WatchTurns } from "./core-link-turn-push.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
-import type { LastWorked } from "./room-link.js";
+import type { DeliverySenders, LastWorked } from "./room-link.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import type { WorkLink } from "./work-link.js";
 import { WorkNotices } from "./work-notices.js";
@@ -193,5 +193,12 @@ export class CoreLinkWork {
   }
 
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
-  readonly lastWorked: LastWorked = async (...of) => (await this.link?.lastWorked(...of)) ?? null;
+  readonly lastWorked: LastWorked = async (...of) =>
+    (await this.link?.records.lastWorked(...of)) ?? null;
+
+  /** The agent whose words a delivered turn carries, from Lervo's own records only (pli_79b5ffe8). */
+  readonly senders: DeliverySenders = {
+    live: (deliveryId) => this.link?.records.senderOf(deliveryId)?.fromAgentId ?? null,
+    readBack: async (texts) => (await this.link?.records.sentBy(texts)) ?? texts.map(() => null),
+  };
 }
