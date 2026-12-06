@@ -21,7 +21,7 @@ Per-file reuse on `main` (ADR-0565) was weighed and rejected (Bora's review, pli
 
 ### 1. A push that is no longer the head skips its tests
 
-A light gate job runs after the release artifacts job and before the test shards. It reads `main`'s head with `git ls-remote`. If the push is no longer the head, the gate cancels its own run with one API request, so the test shards never start. Only the gate job gets `actions: write`; every other job keeps `actions: read`. That is about 40 requests a day at 2026-12-06's volume, inside ADR-0718's budget. Lint, release metadata, and the commit convention have run by then for every push, because they are cheap and name a broken commit directly. A release preparation commit, a dispatched run, and the daily audit never skip.
+A light gate job runs after the release artifacts job and before the test shards. It reads `main`'s head with `git ls-remote`. If the push is no longer the head, the gate cancels its own run with one API request, so the test shards never start. Only the gate job gets `actions: write`; every other job keeps `actions: read`. That is about 40 requests a day at 2026-12-06's volume. A search adds one dispatch per probe run and one per guard wake-up, and only on a red head. Both stay inside ADR-0718's budget. Lint, release metadata, and the commit convention have run by then for every push, because they are cheap and name a broken commit directly. A release preparation commit, a dispatched run, and the daily audit never skip.
 
 On 2026-12-06 this gate would have skipped 40 of 69 runs and 1,580 of 2,481 test job-minutes (64%). Deciding at the end of the plan instead would have skipped only 20 runs and 773 job-minutes (31%), because the plan ends long before the shards are queued.
 
@@ -38,10 +38,10 @@ ADR-0712 cancels no `main` push run for any other reason, so a cancelled push ru
 
 When a head's full run fails twice (ADR-0725, decision 2), the guard finds the newest first-parent commit below it with a full pass, and records the superseded first-parent commits between them in the `refs/lervo/main-red` marker as `pending`, oldest first. It then pushes `lervo/main-guard/probe-<sha12>` at the oldest one and dispatches Code quality on that branch, so the run's `expected_sha` is the branch's head, as for a revert branch. A dispatch on `main` would test `main`'s head and stop with `ci_revision_mismatch`. The probe branch is deleted when its run ends.
 
-- **Waking.** `main-guard.yml` also runs when a dispatched Code quality run on a `main` commit ends, and continues from the marker. No guard job waits for a run.
+- **Waking.** A run started with the Actions token, as the guard's dispatch is, starts no `workflow_run` when it ends; `main-guard.yml` already says so for reruns, and its `workflow_run` trigger is limited to `main`. So the probe run wakes the guard itself, as a rerun does today: its last job runs with `if: always()` on a `lervo/main-guard/probe-*` branch and dispatches `main-guard.yml` with its own `run_id`. Only that job gets `actions: write`. The guard continues from the marker, and no guard job waits for a run.
 - **A pass** counts as that commit's full pass for `parentPassed`, removes it from `pending`, and dispatches the next one.
 - **A first failure** of a test shard is dispatched once more, as a push run's is today. A second one makes that commit the red commit. A failure outside the test shards, such as the plan, names no commit: the search stops with `cause: unattributed`.
-- **The revert.** The marker exists by then, and `mark()` today opens a revert only when no marker exists. A commit that the search names is reverted anyway when its parent has a full pass, its own or one found here, and the marker moves to it. Otherwise only the marker moves.
+- **The revert.** The marker exists by then, and `mark()` today opens a revert only when no marker exists. For a commit that the search names, only that one condition is lifted, and only when its parent has a full pass, its own or one found here. Every other condition stays: a merge that brings a release preparation is only marked and commented on, a release metadata failure opens no revert, and a commit that is not a pull request merge is not reverted. Otherwise only the marker moves to the named commit.
 - **Failure meaning.** A dispatched run that is cancelled or cannot start marks `main` red at the head with `selectFull` and `cause: unattributed`, and opens no revert. A marker that cannot be written refuses as today.
 - **Cost.** Only a red head costs these runs; a green head costs none.
 
@@ -61,7 +61,9 @@ When a head's full run fails twice (ADR-0725, decision 2), the guard finds the n
 - For a superseded push run: `parentPassed` is false; release admission refuses with `release_tests_superseded`; the guard neither reruns, marks, nor clears.
 - `main-guard.test.mjs`: a dispatched run's pass counts as the parent's pass; a first dispatched failure is dispatched again and a pass moves to the next commit; the `pending` list carries across two guard runs; a cancelled dispatch, or a dispatch whose plan fails, marks red with `cause: unattributed` and no revert; a probe dispatch's `expected_sha` equals its branch head; with a head marker and `pending`, a commit C that fails twice with a passing parent gets a revert pull request.
 - `ci-release-admission.test.mjs`: a `main` push with pending intent, skipped distribution, and passing shards is `ready`; a cancelled run whose receipt says `superseded` is refused with `release_tests_superseded`.
-- Workflow tests: only the gate job has `actions: write`; a `superseded` run starts no release preparation job.
+- Workflow tests: only the gate job and the probe run's guard dispatch job have `actions: write`; a `superseded` run starts no release preparation job; on a `lervo/main-guard/probe-*` branch the guard dispatch job runs whatever the run's outcome, and on any other ref it does not run.
+- `main-guard.test.mjs`: when the search names a merge that brings a release preparation, only the marker moves and no revert pull request opens.
+- Before enforcing, one probe run on a real commit is dispatched by hand, and its run number and the guard run it woke are recorded on pli_0acad109.
 - After it ships, one day of `main` push runs is measured the same way. Done when the median and p90 wall time of head runs are reported and no release waits more than 20 minutes for a green head.
 
 ## Rollout
