@@ -2,8 +2,8 @@
 // that launch, neither print nor send again the rules the block holds at their current content.
 // They record them as loaded at the launch, send a changed rule in full, and tell a rule that no
 // longer applies once, then in one line.
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
-import { retiredNotice } from "../src/terminal-launch-carried-rules.js";
+import { noLongerApplies, retiredNotice } from "../src/terminal-launch-carried-rules.js";
 import { loadRepositoryRuleSet } from "../src/terminal-repository-rule-set.js";
 import { answerRulePart, withoutLaunchCarried } from "../src/terminal-rule-part-hook.js";
 import { repository, required, storeEvents } from "./knowledge-delivery-fixture.js";
@@ -134,7 +134,7 @@ describe("hooks of a launch that carried the session block (ADR-0728)", () => {
     );
   });
 
-  it("tell a rule that no longer applies once, then name it in one line", async () => {
+  it("tell a rule whose file is gone once, then name it in one line", async () => {
     const root = await repository();
     await launch(root, "session-gone", [
       { ruleId: required, contentHash: await carriedHash(root, required) },
@@ -147,6 +147,42 @@ describe("hooks of a launch that carried the session block (ADR-0728)", () => {
     const second = await deliver(root, "session-gone", launched, "tool-2");
     expect(second.text).toContain(`No longer applies: ${gone}`);
     expect(second.text).not.toContain("do not follow it");
+  });
+
+  it("never call a rule they could not read retired, nor count it as loaded", async () => {
+    const root = await repository();
+    const hash = await carriedHash(root, required);
+    await launch(root, "session-unread", [{ ruleId: required, contentHash: hash }]);
+    const file = resolve(root, `docs/instructions/generated/${required}.md`);
+    await chmod(file, 0o000);
+    try {
+      const answer = await deliver(root, "session-unread", launched, "tool-1");
+      expect(answer.text).not.toContain("do not follow");
+      expect(answer.text).not.toContain("No longer applies");
+      expect(
+        (await readTerminalKnowledgeSession(root, "claude", "session-unread")).delivered[required],
+      ).toBeUndefined();
+      expect(await storeEvents(root, "knowledge.delivery.recorded")).not.toContainEqual(
+        expect.objectContaining({ loadedRuleIds: [required] }),
+      );
+    } finally {
+      await chmod(file, 0o644);
+    }
+  });
+
+  it("treat only a retired, superseded, or truly absent rule as no longer applying", () => {
+    const rule = (state: "active" | "retired" | "superseded") =>
+      ({ ruleId: "rule_a", state }) as Parameters<typeof noLongerApplies>[0]["rules"][number];
+    const read = { unreadable: [], emptyHost: false };
+    expect(noLongerApplies({ ...read, rules: [rule("active")] }, "rule_a")).toBe(false);
+    expect(noLongerApplies({ ...read, rules: [rule("retired")] }, "rule_a")).toBe(true);
+    expect(noLongerApplies({ ...read, rules: [rule("superseded")] }, "rule_a")).toBe(true);
+    expect(noLongerApplies({ ...read, rules: [] }, "rule_a")).toBe(true);
+    // Unread, or on a host that holds no knowledge yet: not retired.
+    expect(noLongerApplies({ rules: [], unreadable: ["rule_a"], emptyHost: false }, "rule_a")).toBe(
+      false,
+    );
+    expect(noLongerApplies({ rules: [], unreadable: [], emptyHost: true }, "rule_a")).toBe(false);
   });
 
   it("name the successor of a superseded rule", async () => {

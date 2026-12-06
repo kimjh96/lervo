@@ -50,8 +50,20 @@ const nothing = (session: TerminalKnowledgeSession): LaunchCarriedRules => ({
   told: async () => undefined,
 });
 
-const gone = (rule: KnowledgeRuleProfile | undefined) =>
-  rule === undefined || rule.state === "retired" || rule.state === "superseded";
+/**
+ * Whether a rule the launch carried no longer applies: retired or superseded, or gone from the
+ * rules Lervo could read with nothing to say it was only unread. A rule whose file or item could
+ * not be read, or any rule on a host that holds no knowledge yet, is not retired: the session is
+ * told nothing about it here, and ADR-0719's delivery names what it could not read.
+ */
+export function noLongerApplies(
+  rules: Pick<DeliverableKnowledgeRules, "rules" | "unreadable" | "emptyHost">,
+  ruleId: string,
+): boolean {
+  const rule = rules.rules.find((candidate) => candidate.ruleId === ruleId);
+  if (rule !== undefined) return rule.state === "retired" || rule.state === "superseded";
+  return !rules.emptyHost && !rules.unreadable.includes(ruleId);
+}
 
 /** Applies the launch's evidence to a delivery; without matching evidence it changes nothing. */
 export async function applyLaunchCarriedRules(input: LaunchInput): Promise<LaunchCarriedRules> {
@@ -86,7 +98,7 @@ export async function applyLaunchCarriedRules(input: LaunchInput): Promise<Launc
       observe: false,
     });
   }
-  const retired = evidence.rules.filter((rule) => gone(current.get(rule.ruleId)));
+  const retired = evidence.rules.filter((rule) => noLongerApplies(input.rules, rule.ruleId));
   if (retired.length === 0) return { ...nothing(session) };
   const untold = retired.filter((rule) => !evidence.told.includes(rule.ruleId));
   const successors = await successorsOf(input.storage, untold, current);
