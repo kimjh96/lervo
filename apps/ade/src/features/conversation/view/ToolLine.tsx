@@ -207,7 +207,20 @@ function PreviewLines(props: {
 }
 
 /**
- * What a closed line says. A Lervo command reads as what Lervo did, and opens to the exact command
+ * A Lervo command's name: "Lervo", in the column every tool's name takes, so its line reads as a
+ * tool line and its sentence starts where every subject does (ADE design patterns, "One tool-line
+ * shape").
+ */
+function LervoName() {
+  return (
+    <span className={styles.name}>
+      <FormattedMessage id="app.name" />
+    </span>
+  );
+}
+
+/**
+ * What a closed line says. A Lervo command reads as Lervo's name and what Lervo did, and opens to the exact command
  * it ran. A line that also ran other commands reads the same, and opening it shows them with the
  * rest of the command; a failure is the line's, at its end, since either part may have failed.
  */
@@ -221,27 +234,34 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
         <ResultPlace result={resultOf(tool)} />
       </>
     );
-  const others = readLervoShellLine(detail.subject.text, LERVO_COMMANDS)?.others;
-  if (others !== undefined)
+  const line = readLervoShellLine(detail.subject.text, LERVO_COMMANDS);
+  if (line?.others !== undefined)
     return (
       <>
+        <LervoName />
         <LervoSentence lervo={lervo} failed={false} />
         <ResultPlace result={resultOf(tool)} />
       </>
     );
   return (
     <>
-      <LervoSentence lervo={lervo} failed={tool.status === "failed"} />
+      <LervoName />
+      <LervoSentence lervo={lervo} failed={tool.status === "failed"} typedFlag={line?.typedFlag} />
       <ResultPlace
         result={
-          lervo.found === undefined || tool.status === "failed"
-            ? null
-            : {
-                key: `found ${String(lervo.found)}`,
-                words: (
-                  <FormattedMessage id="conversation.lervo.found" values={{ count: lervo.found }} />
-                ),
-              }
+          tool.status === "failed"
+            ? resultOf(tool)
+            : lervo.found === undefined
+              ? null
+              : {
+                  key: `found ${String(lervo.found)}`,
+                  words: (
+                    <FormattedMessage
+                      id="conversation.lervo.found"
+                      values={{ count: lervo.found }}
+                    />
+                  ),
+                }
         }
       />
     </>

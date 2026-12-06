@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:b956c7209306666b58b24f33ec7510771160bca160d56eda7a9b39bdf6b9a34d",
+      "contentHash": "sha256:d8628d25fa4f89e2fefc12c47e97561a9ae4284a3d2d875827927b1034f2018b",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones and exposes the store view lookup that command-run effects use, and the provider transcript boundary that session checkpoints read through (ADR-0726).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its acknowledgement gate, the local base alignment (ADR-0708), the store view lookup, the provider transcript boundary (ADR-0726), and the rule scope placement that intake and `lervo knowledge rules derive` call (ADR-0729).",
       "disposition": "cohesive"
     },
     {
@@ -157,6 +157,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/index.ts",
+      "contentHash": "sha256:891d2871a1ccb62a2de42564c847d37c673eadbf3b496389fec93f6cbd7520be",
+      "responsibility": "Repository knowledge public surface",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
       "contentHash": "sha256:163084cff12301f3894a14fded8105822cce6c533a7188ff2ef496e693498eca",
       "responsibility": "Provider instruction bridge lifecycle",
@@ -186,9 +193,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:8ecadefeabf463578ae92b46eb3db89d205f12c4a238fa8cb4ceb76dbe9e9749",
+      "contentHash": "sha256:b3d6721bf734c6af5d2cf24c90111ac5b36ec8dbd725bcdc7068e48149eaa3cb",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map, set, or count (such as question records and the store order of changes) changes together with the fold. It decides nothing: turn ends, moves, answers, questions, calls, names, changes told elsewhere, and waits of both kinds are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "It declares the work record, the ledger events and state, and the fold that applies events to that state, with one small helper per event kind; each ledger map, set, or count (questions, waits, each session's named next steps, the store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {
@@ -235,7 +242,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:89469d7b8af482a07b0a1d70b609c282b67d3e20b453c0b960b7cc76f4842206",
+      "contentHash": "sha256:de3a547d0f0230cd333f542fbbbe7a677f616ea74a1201aec0cf4b68baaada99",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, plan-ledger, hosted-session, room, coordination, knowledge store, work record, and turn rule check ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"

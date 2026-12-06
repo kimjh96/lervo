@@ -81,10 +81,15 @@ const MERGE_TAKES_VALUE = new Set([
 
 /**
  * What a `gh pr merge` names (ADR-0712): the pull request number, given as `123`, `#123`, or a
- * pull request URL, and the repository `--repo` or `-R` names, as written. A branch name, or no
- * argument, names no number. Whether the repository is the checkout's is for the caller to judge.
+ * pull request URL, or else the branch as written (ADR-0725), and the repository `--repo` or `-R`
+ * names, as written. No argument names neither. Whether the repository is the checkout's is for
+ * the caller to judge.
  */
-function mergeTarget(words: readonly string[]): { pullRequest?: number; repository?: string } {
+function mergeTarget(words: readonly string[]): {
+  pullRequest?: number;
+  branch?: string;
+  repository?: string;
+} {
   let repository: string | undefined;
   let named: string | undefined;
   for (let at = 3; at < words.length; at += 1) {
@@ -98,7 +103,67 @@ function mergeTarget(words: readonly string[]): { pullRequest?: number; reposito
     /^#?(\d{1,9})$/u.exec(named ?? "") ?? /\/pull\/(\d{1,9})(?:[/?#]|$)/u.exec(named ?? "");
   return {
     ...(number === null ? {} : { pullRequest: Number(number[1]) }),
+    ...(number === null && named !== undefined ? { branch: named } : {}),
     ...(repository === undefined ? {} : { repository }),
+  };
+}
+
+/** `gh api`'s options whose value is the next word. */
+const API_TAKES_VALUE = new Set([
+  "-X",
+  "--method",
+  "-H",
+  "--header",
+  "-f",
+  "--raw-field",
+  "-F",
+  "--field",
+  "--input",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--hostname",
+  "--cache",
+  "-p",
+  "--preview",
+]);
+const API_FIELDS = new Set(["-f", "--raw-field", "-F", "--field", "--input"]);
+const PULL_MERGE =
+  /^(?:https?:\/\/[^/]+(?:\/api\/v3)?)?\/?(?:repos\/([^/]+\/[^/]+)\/)?pulls\/(\d{1,9})\/merge\/?(?:[?#].*)?$/u;
+
+/**
+ * A `gh api` call that merges a pull request (ADR-0725): a request to `…/pulls/<number>/merge`
+ * whose method is not `GET`, or a GraphQL `mergePullRequest` mutation. `gh api` sends `GET`
+ * unless a method is named or a field is given. The repository is the one the path names, unless
+ * it is written with `{owner}/{repo}` placeholders, which name the checkout's own.
+ */
+function apiMerge(
+  words: readonly string[],
+): { pullRequest?: number; repository?: string; targetUnknown?: true } | null {
+  let method: string | undefined;
+  let fields = false;
+  let endpoint: string | undefined;
+  for (let at = 2; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (word === "-X" || word === "--method") method = words[at + 1];
+    else if (word.startsWith("--method=")) method = word.slice("--method=".length);
+    else if (/^-X[A-Za-z]+$/u.test(word)) method = word.slice(2);
+    if (API_FIELDS.has(word) || /^--(?:raw-)?field=/u.test(word)) fields = true;
+    if (API_TAKES_VALUE.has(word)) at += 1;
+    else if (!word.startsWith("-") && endpoint === undefined) endpoint = word;
+  }
+  // A GraphQL merge names its pull request by node ID, which Git cannot read, so its target is
+  // unknown and a hold that needs it refuses the merge.
+  if (endpoint === "graphql")
+    return words.some((word) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/u.test(word))
+      ? { targetUnknown: true }
+      : null;
+  const target = PULL_MERGE.exec(endpoint ?? "");
+  if (target === null || (method ?? (fields ? "POST" : "GET")).toUpperCase() === "GET") return null;
+  return {
+    pullRequest: Number(target[2]),
+    ...(target[1] === undefined || target[1].includes("{") ? {} : { repository: target[1] }),
   };
 }
 
@@ -227,6 +292,10 @@ export function shellConsequentialActions(words: readonly string[]): ShellConseq
   if (command === "gh") {
     if (first === "pr" && second === "merge")
       return [{ kind: "action", action: "merge", ...mergeTarget(words) }];
+    if (first === "api") {
+      const merged = apiMerge(words);
+      return merged === null ? [] : [{ kind: "action", action: "merge", ...merged }];
+    }
     if (first === "pr" && (second === "create" || second === "edit"))
       return addsReleaseLabel(words, second)
         ? [action("pull_request"), action("release")]

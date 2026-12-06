@@ -1,24 +1,4 @@
 {
-  "workspace.branch.action": [
-    {
-      "type": 0,
-      "value": "Copy branch "
-    },
-    {
-      "type": 1,
-      "value": "branch"
-    }
-  ],
-  "workspace.branch.copied": [
-    {
-      "type": 0,
-      "value": "Copied "
-    },
-    {
-      "type": 1,
-      "value": "branch"
-    }
-  ],
   "workspace.retire.action": [
     {
       "type": 0,

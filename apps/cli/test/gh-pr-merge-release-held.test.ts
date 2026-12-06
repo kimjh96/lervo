@@ -10,12 +10,12 @@ import { promisify } from "node:util";
 import { sha256 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { mergeRefusal } from "../src/checkout-merge-hold.js";
 import { ghPrMergeReleaseHeldAttentionItems } from "../src/gh-pr-merge-release-held-attention.js";
 import {
   checkoutMerges,
   GH_PR_MERGE_RELEASE_HELD,
   MAXIMUM_ATTEMPTS,
-  mergeRefusal,
   readGhPrMergeReleaseHeld,
   recordGhPrMergeReleaseHeld,
   repositorySlug,
@@ -56,6 +56,8 @@ async function releaseInFlight(): Promise<{ root: string; remote: string }> {
   });
   await git("remote", "add", "origin", remote);
   await git("push", "-q", "origin", "main");
+  // Pull requests 5 and 1098 exist, as GitHub keeps their heads; the hook reads them (ADR-0725).
+  await git("push", "-q", "origin", "HEAD~1:refs/pull/1098/head", "HEAD~1:refs/pull/5/head");
   await git("fetch", "-q", "origin");
   return { root, remote };
 }

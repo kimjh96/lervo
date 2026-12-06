@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { idleTrack, reachedPage, trackPointer } from "../src/platform/first-click";
+import { idleTrack, reachedPage, replayedClick, trackPointer } from "../src/platform/first-click";
 
 describe("the first click", () => {
   it("treats a click near the activation as the same click, so it never presses twice", () => {
@@ -26,5 +26,14 @@ describe("the first click", () => {
     const unpaired = trackPointer(idleTrack, "up", 10, 10, 0).track;
     expect(trackPointer(unpaired, "down", 10, 10, 400).reversed).toBe(false);
     expect(trackPointer(unpaired, "down", 60, 10, 20).reversed).toBe(false);
+  });
+
+  it("replays a press as the pointer's click, never as a key's, which has a detail of 0", () => {
+    expect(replayedClick(12, 34)).toMatchObject({
+      detail: 1,
+      clientX: 12,
+      clientY: 34,
+      bubbles: true,
+    });
   });
 });

@@ -17,7 +17,8 @@ The cost covers the fence observation and the full cycle. Publication and health
 Scope names are fixed labels in code, joined by `/` and nested at most four deep:
 
 - `fingerprint`: the change fence.
-- Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `owner_rules`, `practice`, `change_review`, `convergence` and `freshness`.
+- Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `practice`, `change_review`, `convergence` and `freshness`.
+- Within `owner_turns`: `owner_rules`, the apply of stored owner rules. It runs between capture and scope derivation, so a captured rule is due for derivation in the cycle that stores it ([ADR-0732](../../../../../decisions/knowledge/store/0732-place-an-owner-rules-scope-where-the-rule-is-written.md)), and its time counts in `owner_turns` too.
 - Within `convergence`: `discover`, `dependency`, and `<stage>.<phase>` for each host call, where the phase is `prepare`, `assert_current`, `run` or `settle`. Calls made before the owner claims a stage use `discovery` as the stage.
 - Nested work: `provider_poll` (the once-per-second check during a provider call), `capture` (one complete source capture), `scan` and `tool_ownership`.
 - Within `terminal_skills`: `catalog` (reading the installed skill catalog), `transcript` (one turn's verified transcript range), `practice_observation` and `usage_refresh` (the skill usage projection).

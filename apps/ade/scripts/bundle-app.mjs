@@ -60,6 +60,59 @@ export function withAppIcon(configuration, assetCatalog) {
   };
 }
 
+/**
+ * The identity the bundle is signed with on macOS. An ad-hoc signature (`-`) changes with every
+ * build, so macOS treats each update as a new app and drops its Screen Recording grant though
+ * Settings still shows it on. A certificate identity gives every build one designated requirement.
+ * `LERVO_ADE_SIGNING_IDENTITY` names one; otherwise the host's single valid code-signing identity is
+ * used. With none, or several and none named, the bundle stays ad-hoc and says so.
+ */
+export function signingIdentity(named, foundIdentities) {
+  if (named !== undefined && named !== "") return { identity: named, source: "named" };
+  const identities = [
+    ...new Set(
+      [...foundIdentities.matchAll(/^\s*\d+\)\s+([0-9A-F]{40})\s+"[^"]+"$/gmu)].map(
+        (match) => match[1],
+      ),
+    ),
+  ];
+  if (identities.length === 1) return { identity: identities[0], source: "keychain" };
+  return {
+    identity: "-",
+    source: identities.length === 0 ? "ad_hoc_no_identity" : "ad_hoc_several_identities",
+  };
+}
+
+/**
+ * A build meant for installing on this Mac must keep the Screen Recording grant, so with
+ * `LERVO_ADE_REQUIRE_SIGNING=1` it fails instead of falling back to an ad-hoc signature.
+ */
+export function requireSigned(signing, required) {
+  if (signing.identity === "-" && required === "1")
+    throw new Error(`ade_signing_identity_required: ${signing.source}`);
+}
+
+/** The bundle configuration signed with `identity`. */
+export function withSigningIdentity(configuration, identity) {
+  const bundle = configuration.bundle ?? {};
+  return {
+    ...configuration,
+    bundle: { ...bundle, macOS: { ...bundle.macOS, signingIdentity: identity } },
+  };
+}
+
+/** Reads the host's valid code-signing identities, or none off macOS or when they cannot be read. */
+function hostSigningIdentities() {
+  if (process.platform !== "darwin") return "";
+  try {
+    return execFileSync("security", ["find-identity", "-v", "-p", "codesigning"], {
+      encoding: "utf8",
+    });
+  } catch {
+    return "";
+  }
+}
+
 /** Xcode's developer directory when its asset compiler can run, or undefined. */
 function xcodeDeveloperDirectory() {
   for (const directory of [undefined, "/Applications/Xcode.app/Contents/Developer"]) {
@@ -142,13 +195,21 @@ else if (import.meta.url === `file://${process.argv[1]}`) {
   const staging = join(root, "src-tauri/binaries");
   mkdirSync(staging, { recursive: true });
   copyFileSync(builtExecutable(messages), join(staging, stagedName(target)));
-  let configuration = join(root, "src-tauri/tauri.bundle.conf.json");
   const catalog = compileAppIcon(staging);
-  if (catalog !== undefined) {
-    configuration = join(staging, "tauri.bundle.conf.json");
-    const base = JSON.parse(readFileSync(join(root, "src-tauri/tauri.bundle.conf.json"), "utf8"));
-    writeFileSync(configuration, `${JSON.stringify(withAppIcon(base, catalog), null, 2)}\n`);
-  }
+  const signing = signingIdentity(process.env.LERVO_ADE_SIGNING_IDENTITY, hostSigningIdentities());
+  requireSigned(signing, process.env.LERVO_ADE_REQUIRE_SIGNING);
+  process.stderr.write(
+    signing.identity === "-"
+      ? `The bundle is signed ad hoc (${signing.source}); macOS will ask for Screen Recording again after this update.\n`
+      : `The bundle is signed with ${signing.identity} (${signing.source}).\n`,
+  );
+  const base = JSON.parse(readFileSync(join(root, "src-tauri/tauri.bundle.conf.json"), "utf8"));
+  const signed = withSigningIdentity(base, signing.identity);
+  const configuration = join(staging, "tauri.bundle.conf.json");
+  writeFileSync(
+    configuration,
+    `${JSON.stringify(catalog === undefined ? signed : withAppIcon(signed, catalog), null, 2)}\n`,
+  );
   const options = process.argv.slice(2);
   execFileSync(
     "pnpm",

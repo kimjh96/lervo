@@ -99,16 +99,43 @@ function pauseBypassed(
   );
 }
 
+/** How a call is admitted: by the host's idle limit, the foreground share, or as a placement. */
+function admissionMode(
+  liveWorkPending: boolean,
+  purpose: string | undefined,
+): KnowledgeProviderAdmissionMode {
+  if (!liveWorkPending) return "idle";
+  return purpose === "owner_rule_placement" ? "owner_rule_placement" : "foreground_share";
+}
+
+/**
+ * A refused request leaves no waiting row behind, so it never holds the queue for a call it will
+ * not make. Commits the admission transaction and returns that it is no longer open.
+ */
+function withdrawWaitingRequest(db: DatabaseSync, repositoryHash: string): false {
+  db.prepare("DELETE FROM requests WHERE repository_hash = ? AND nonce IS NULL").run(
+    repositoryHash,
+  );
+  db.exec("COMMIT");
+  return false;
+}
+
 /**
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
  * While a foreground turn runs, it admits only the foreground share: one call at a time, at most
  * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
- * stays host capacity (ADR-0675).
+ * stays host capacity (ADR-0675). A placement call for a new owner rule text skips the interval
+ * and leaves the share untouched, but still runs one at a time and waits for a pause (ADR-0733).
  */
 export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
-  purpose?: "availability_probe" | "pause_reprobe";
+  /**
+   * `owner_rule_placement`: a scope call for an owner rule text an applied statement marked
+   * and no derivation has decided, which a running turn's share spacing does not hold
+   * (ADR-0733). Pauses and the one-call limit still apply, and it records no share grant.
+   */
+  purpose?: "availability_probe" | "pause_reprobe" | "owner_rule_placement";
   liveWorkPending: () => Promise<boolean>;
   directory?: string;
   now?: () => Date;
@@ -124,16 +151,12 @@ export async function acquireKnowledgeProviderAdmission(input: {
   try {
     db.exec("BEGIN IMMEDIATE");
     transactionOpen = true;
-    const mode: KnowledgeProviderAdmissionMode = liveWorkPending ? "foreground_share" : "idle";
+    const mode = admissionMode(liveWorkPending, input.purpose);
     if (
       mode === "foreground_share" &&
       foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null
     ) {
-      db.prepare("DELETE FROM requests WHERE repository_hash = ? AND nonce IS NULL").run(
-        repositoryHash,
-      );
-      db.exec("COMMIT");
-      transactionOpen = false;
+      transactionOpen = withdrawWaitingRequest(db, repositoryHash);
       throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
     }
     const maximum = mode === "idle" ? 2 : 1;
@@ -145,11 +168,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
       (pause.reset_at === null || typeof pause.reset_at !== "number" || pause.reset_at > now) &&
       !pauseBypassed(pause, input.purpose, now)
     ) {
-      db.prepare("DELETE FROM requests WHERE repository_hash = ? AND nonce IS NULL").run(
-        repositoryHash,
-      );
-      db.exec("COMMIT");
-      transactionOpen = false;
+      transactionOpen = withdrawWaitingRequest(db, repositoryHash);
       throw new KnowledgeConvergenceRuntimeError("knowledge_provider_paused");
     }
     if (pause !== undefined && typeof pause.reset_at === "number" && pause.reset_at <= now)
@@ -206,7 +225,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
       db.exec("COMMIT");
       transactionOpen = false;
       // The share runs one call at a time; a full host without a running turn is capacity.
-      if (mode === "foreground_share" && active.length >= 1)
+      if (mode !== "idle" && active.length >= 1)
         throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
       return null;
     }

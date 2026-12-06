@@ -6,7 +6,6 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 import {
   canonicalJson,
   KNOWLEDGE_RULE_SCOPE_GONE,
-  KNOWLEDGE_RULE_UNSURE_RETRY_MS,
   knowledgeAuthority,
   knowledgeRuleProfile,
   knowledgeRuleScopeDue,
@@ -21,23 +20,25 @@ import {
 } from "./instruction-capture-assessment.js";
 import {
   readKnowledgeRuleScopeState,
-  writeKnowledgeRuleScopeState,
+  writeKnowledgeRuleScopeChanges,
   type KnowledgeRuleScopeState,
 } from "./knowledge-rule-scope-attempts.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import {
   deriveKnowledgeRuleScope,
   type KnowledgeRuleScopeAsk,
-  type KnowledgeRuleScopeOutcome,
 } from "./knowledge-rule-scope-derive.js";
+import { currentOwnerRuleIds, knowledgeRuleScopeRunsNow } from "./knowledge-rule-scope-place.js";
 import {
   readKnowledgeRuleScopeRepository,
   type KnowledgeRuleScopeRepository,
 } from "./knowledge-rule-scope-map.js";
 import {
+  knowledgeRuleScopeWrite,
   recordKnowledgeRuleScopes,
   type KnowledgeRuleScopeWrite,
 } from "./knowledge-rule-scope-write.js";
+import { OWNER_RULE_PLACEMENT_CALLS } from "./foreground-share.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { knowledgeStoreWritable } from "./knowledge-store-writability.js";
 
@@ -54,6 +55,8 @@ export type KnowledgeRuleScopeCycleResult =
       unsure: number;
       /** Decisions that changed nothing the profile held, so no version carried them. */
       unchanged: number;
+      /** Decisions the store left out because their rule changed or left it; derived again. */
+      dropped: number;
       /** Rules left for a later cycle: a call was deferred or failed, or the cycle was full. */
       waiting: number;
       version: number | null;
@@ -65,7 +68,7 @@ function governedAsk(
   rule: KnowledgeRuleProfile,
   head: string,
 ): KnowledgeRuleScopeAsk {
-  return async ({ stage, systemPrompt, request }) => {
+  return async ({ stage, systemPrompt, request, placement }) => {
     const key = sha256(canonicalJson([rule.ruleId, rule.contentHash, stage]));
     const call = await runGovernedCaptureCall({
       context,
@@ -74,13 +77,19 @@ function governedAsk(
         runPrefix: stage === "derive" ? "rulescope" : "rulescopecheck",
         turnEventPrefix: "krsc",
         stage: KNOWLEDGE_RULE_SCOPE_STAGE,
+        ...(placement === true ? { placement: true } : {}),
       },
       systemPrompt,
       catalogEntries: [],
       sourceRevision: head,
       request: async () => request,
     });
-    return call.status === "assessed" ? { status: "answered", value: call.value } : call;
+    if (call.status === "assessed") return { status: "answered", value: call.value };
+    if (call.status === "deferred")
+      return call.attempted === true
+        ? { status: "deferred", attempted: true }
+        : { status: "deferred" };
+    return { status: "failed" };
   };
 }
 
@@ -88,6 +97,44 @@ interface DueRule {
   rule: KnowledgeRuleProfile;
   /** `held`: a proposal from an earlier call waits for its check, which this cycle runs first. */
   why: NonNullable<ReturnType<typeof knowledgeRuleScopeDue>> | "held";
+  /**
+   * The owner's statement of this text was applied without a scope and no derivation has decided
+   * it, so its calls are made outside the foreground share while it has placement calls left
+   * (ADR-0733).
+   */
+  placement: boolean;
+}
+
+const placementCallsSpent = (state: KnowledgeRuleScopeState, rule: KnowledgeRuleProfile) =>
+  state.placements[rule.ruleId]?.contentHash === rule.contentHash
+    ? state.placements[rule.ruleId]!.calls
+    : 0;
+
+/**
+ * Marks each call of a rule being placed while its text has placement calls left, and counts
+ * each call that was made, so one text never gets more than two calls outside the share.
+ */
+function placementAsk(
+  ask: KnowledgeRuleScopeAsk,
+  state: KnowledgeRuleScopeState,
+  rule: KnowledgeRuleProfile,
+): KnowledgeRuleScopeAsk {
+  return async (call) => {
+    const spent = placementCallsSpent(state, rule);
+    if (spent >= OWNER_RULE_PLACEMENT_CALLS) return ask(call);
+    const count = () =>
+      (state.placements[rule.ruleId] = { contentHash: rule.contentHash, calls: spent + 1 });
+    let answer: Awaited<ReturnType<KnowledgeRuleScopeAsk>>;
+    try {
+      answer = await ask({ ...call, placement: true });
+    } catch (error) {
+      // A call that threw may have run, so it counts.
+      count();
+      throw error;
+    }
+    if (answer.status !== "deferred" || answer.attempted === true) count();
+    return answer;
+  };
 }
 
 const ORDER = {
@@ -100,8 +147,9 @@ const ORDER = {
 } as const;
 
 /**
- * The rules a derivation is due for: a held proposal's check first, then stale scopes, then rules
- * never derived, then decisions made under the old `repository` reach (ADR-0729), then retries.
+ * The rules a derivation is due for: rule texts being placed first (ADR-0733), then a held
+ * proposal's check, then stale scopes, then rules never derived, then decisions made under the old
+ * `repository` reach (ADR-0729), then retries.
  * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
  * about language before it judges it.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
@@ -113,24 +161,28 @@ async function dueRules(
   repository: KnowledgeRuleScopeRepository,
   state: KnowledgeRuleScopeState,
   now: Date,
-): Promise<{ due: DueRule[]; ruleIds: Set<string>; dropped: boolean }> {
+): Promise<{ due: DueRule[]; dropped: boolean }> {
   const { attempts } = state;
   let dropped = false;
   const ledger = readKnowledgeStore(store);
-  const ruleIds = new Set<string>();
-  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store")
-    return { due: [], ruleIds, dropped };
+  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store") return { due: [], dropped };
   const due: DueRule[] = [];
   const items = [...ledger.items.values()]
     .filter((item) => item.kind === "owner_rule")
     .sort((left, right) => (left.itemId < right.itemId ? -1 : 1));
   for (const item of items) {
-    ruleIds.add(item.itemId);
     const text = new TextDecoder().decode(await readKnowledgeContent(store, item.contentHash));
     const rule = knowledgeRuleProfile(item.itemId, text, item.contentHash);
     if (rule === null) continue;
     const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
     const why = knowledgeRuleScopeDue(rule, profile, repository.trackedPaths);
+    // Only a text the owner's statement marked, never derived: not a stale scope or an old rule.
+    const marked = state.placements[rule.ruleId]?.contentHash === rule.contentHash;
+    const placement =
+      marked &&
+      why === "derive" &&
+      profile.scopeDerivation?.basedOn !== rule.contentHash &&
+      placementCallsSpent(state, rule) < OWNER_RULE_PLACEMENT_CALLS;
     const held = state.held[rule.ruleId];
     // A held proposal counts only for the text and inputs it was made on; otherwise it is dropped.
     if (held !== undefined) {
@@ -139,69 +191,32 @@ async function dueRules(
         map: repository.map,
       });
       if (why !== null && held.contentHash === rule.contentHash && held.inputsDigest === current) {
-        due.push({ rule, why: "held" });
+        due.push({ rule, why: "held", placement });
         continue;
       }
       delete state.held[rule.ruleId];
       dropped = true;
     }
-    if (why === null) continue;
-    const attempt =
-      attempts[rule.ruleId]?.contentHash === rule.contentHash ? attempts[rule.ruleId] : undefined;
-    const tried = [attempt?.at, profile.scopeDerivation?.decidedAt]
-      .map((at) => (at === undefined ? 0 : Date.parse(at)))
-      .reduce((latest, at) => Math.max(latest, at), 0);
-    // Any retry waits 7 days since the last attempt: the repository's documents change most days,
-    // and drawing a judgment again on each change would wear its independent check down.
-    const waited = now.getTime() - tried >= KNOWLEDGE_RULE_UNSURE_RETRY_MS;
-    if ((why === "retry_transient" || why === "retry_on_inputs") && !waited) continue;
-    if (why === "retry_on_inputs") {
-      const current = knowledgeRuleScopeInputsDigest({
-        ruleContentHash: rule.contentHash,
-        map: repository.map,
-      });
-      if ((attempt?.inputsDigest ?? profile.scopeDerivation?.inputsDigest) === current) continue;
-    }
-    due.push({ rule, why });
+    if (
+      why === null ||
+      !knowledgeRuleScopeRunsNow({
+        why,
+        rule,
+        profile,
+        repository,
+        attempt: attempts[rule.ruleId],
+        now,
+      })
+    )
+      continue;
+    due.push({ rule, why, placement });
   }
-  due.sort((left, right) => ORDER[left.why] - ORDER[right.why]);
-  return { due, ruleIds, dropped };
-}
-
-function scopeWrite(
-  rule: KnowledgeRuleProfile,
-  derived: KnowledgeRuleScopeOutcome,
-  now: Date,
-): KnowledgeRuleScopeWrite {
-  const { decision } = derived;
-  const record = {
-    basedOn: rule.contentHash,
-    reachScheme: 2 as const,
-    evidenceRefs: derived.evidenceRefs,
-    inputsDigest: derived.inputsDigest,
-    by: "lervo" as const,
-    decidedAt: now.toISOString(),
-  };
-  return decision.outcome === "derived"
-    ? {
-        ruleId: rule.ruleId,
-        scope: decision.scope,
-        documents: decision.documents,
-        derivation: {
-          ...record,
-          outcome: "derived",
-          reach: decision.reach,
-          reasonIds: [],
-          grounds: decision.grounds,
-        },
-      }
-    : {
-        // Unsure keeps what the rule's text names: no narrower scope, so every action.
-        ruleId: rule.ruleId,
-        scope: rule.scope,
-        documents: [],
-        derivation: { ...record, outcome: "unsure", reasonIds: decision.reasonIds, grounds: [] },
-      };
+  // A text being placed goes first because the owner just stated it, not because of what it says.
+  due.sort(
+    (left, right) =>
+      Number(right.placement) - Number(left.placement) || ORDER[left.why] - ORDER[right.why],
+  );
+  return { due, dropped };
 }
 
 /** A stale scope until it is derived again: the rule applies where its text says, with a notice. */
@@ -210,7 +225,7 @@ function staleFallback(
   repository: KnowledgeRuleScopeRepository,
   now: Date,
 ): KnowledgeRuleScopeWrite {
-  return scopeWrite(
+  return knowledgeRuleScopeWrite(
     rule,
     {
       decision: { outcome: "unsure", reasonIds: [KNOWLEDGE_RULE_SCOPE_GONE] },
@@ -246,54 +261,73 @@ export async function runKnowledgeRuleScopeCycle(
     const now = context.now();
     const repository = await (options.readRepository ?? readKnowledgeRuleScopeRepository)(root);
     const state = await readKnowledgeRuleScopeState(root);
-    const { due, ruleIds, dropped } = await dueRules(store, repository, state, now);
+    // What this cycle read; it writes back only what it changed (writeKnowledgeRuleScopeChanges).
+    const base = structuredClone(state);
+    const storeRules = async () => currentOwnerRuleIds(store);
+    const { due, dropped } = await dueRules(store, repository, state, now);
     if (due.length === 0) {
-      if (dropped) await writeKnowledgeRuleScopeState(root, state, ruleIds);
+      if (dropped) await writeKnowledgeRuleScopeChanges(root, base, state, storeRules);
       return { status: "idle" };
     }
+    let written: Awaited<ReturnType<typeof recordKnowledgeRuleScopes>> | null;
     const writes = new Map<string, KnowledgeRuleScopeWrite>();
-    for (const { rule, why } of due.slice(0, RULES_PER_CYCLE)) {
-      const step = await deriveKnowledgeRuleScope({
-        rule,
-        repository,
-        ask: (options.ask ?? ((each, head) => governedAsk(context, each, head)))(
+    try {
+      for (const { rule, why, placement } of due.slice(0, RULES_PER_CYCLE)) {
+        const ask = (options.ask ?? ((each, head) => governedAsk(context, each, head)))(
           rule,
           repository.head,
-        ),
-        ...(why === "held" ? { heldProposal: state.held[rule.ruleId]!.value } : {}),
-      });
-      if (step.status === "waiting") break;
-      if (step.status === "awaiting_check") {
-        // The proposal's call is spent; keep it, so the next call runs only its check.
-        state.held[rule.ruleId] = {
+        );
+        const step = await deriveKnowledgeRuleScope({
+          rule,
+          repository,
+          ask: placement ? placementAsk(ask, state, rule) : ask,
+          ...(why === "held" ? { heldProposal: state.held[rule.ruleId]!.value } : {}),
+        });
+        if (step.status === "waiting") break;
+        if (step.status === "awaiting_check") {
+          // The proposal's call is spent; keep it, so the next call runs only its check.
+          state.held[rule.ruleId] = {
+            contentHash: rule.contentHash,
+            inputsDigest: step.inputsDigest,
+            value: step.proposalValue,
+            at: now.toISOString(),
+          };
+          break;
+        }
+        delete state.held[rule.ruleId];
+        writes.set(rule.ruleId, knowledgeRuleScopeWrite(rule, step.outcome, now));
+        state.attempts[rule.ruleId] = {
           contentHash: rule.contentHash,
-          inputsDigest: step.inputsDigest,
-          value: step.proposalValue,
+          inputsDigest: step.outcome.inputsDigest,
           at: now.toISOString(),
         };
-        break;
       }
-      delete state.held[rule.ruleId];
-      writes.set(rule.ruleId, scopeWrite(rule, step.outcome, now));
-      state.attempts[rule.ruleId] = {
-        contentHash: rule.contentHash,
-        inputsDigest: step.outcome.inputsDigest,
-        at: now.toISOString(),
-      };
+      for (const { rule, why } of due)
+        if (why === "stale" && !writes.has(rule.ruleId))
+          writes.set(rule.ruleId, staleFallback(rule, repository, now));
+      written =
+        writes.size === 0
+          ? null
+          : await recordKnowledgeRuleScopes(store, [...writes.values()], now);
+    } catch (error) {
+      // Nothing was stored, but placement calls were spent: keep their count (ADR-0733).
+      await writeKnowledgeRuleScopeChanges(
+        root,
+        base,
+        { ...base, placements: state.placements },
+        storeRules,
+      );
+      throw error;
     }
-    for (const { rule, why } of due)
-      if (why === "stale" && !writes.has(rule.ruleId))
-        writes.set(rule.ruleId, staleFallback(rule, repository, now));
-    const written =
-      writes.size === 0 ? null : await recordKnowledgeRuleScopes(store, [...writes.values()], now);
-    await writeKnowledgeRuleScopeState(root, state, ruleIds);
+    await writeKnowledgeRuleScopeChanges(root, base, state, storeRules);
     const stored = [...writes.values()].filter((write) => written?.ruleIds.includes(write.ruleId));
     const derivedCount = stored.filter((write) => write.derivation.outcome === "derived").length;
     return {
       status: "completed",
       derived: derivedCount,
       unsure: stored.length - derivedCount,
-      unchanged: writes.size - stored.length,
+      unchanged: writes.size - stored.length - (written?.dropped.length ?? 0),
+      dropped: written?.dropped.length ?? 0,
       waiting: due.length - writes.size,
       version: written?.version ?? null,
     };

@@ -21,6 +21,14 @@ export const workRecordPayloadAllowlists = {
     "providerSessionDigest",
     "occurredAt",
   ],
+  "plan.work.next": [
+    "agentId",
+    "workspaceId",
+    "next",
+    "itemId",
+    "providerSessionDigest",
+    "occurredAt",
+  ],
   "plan.work.waiting": [
     "itemId",
     "agentId",
@@ -43,5 +51,6 @@ export const workRecordPayloadSchemas = {
   "plan.work.adopted": "planWorkAdoptedEventPayload",
   "plan.work.unbacked": "planWorkUnbackedEventPayload",
   "plan.work.backed": "planWorkBackedEventPayload",
+  "plan.work.next": "planWorkNextEventPayload",
   "plan.work.waiting": "planWorkWaitingEventPayload",
 } as const;

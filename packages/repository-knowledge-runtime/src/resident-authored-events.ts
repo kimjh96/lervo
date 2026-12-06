@@ -36,9 +36,9 @@ export const RESIDENT_AUTHORED_EVENT_TYPES: readonly string[] = Object.freeze([
  *   prompt input only;
  * - assignment records: read inside a claimed convergence stage, whose work is the knowledge outbox,
  *   and as retention roots, which the retention-only slice of ADR-0660 rechecks on its own due time;
- * - work-record facts other than a record's change: calls, deliveries, holds, waits, and backing
- *   never change a record's state, which is the only thing an owner's waiting messages (ADR-0702)
- *   wait for. `plan.work.changed` is handled below.
+ * - work-record facts other than a record's change: calls, deliveries, holds, waits, backing, and
+ *   next steps never change a record's state, which is the only thing an owner's waiting messages
+ *   (ADR-0702) wait for. `plan.work.changed` is handled below.
  *
  * A type not listed here still wakes the resident, so a new type can only wake it more often.
  */
@@ -80,6 +80,7 @@ export const UNWORKED_EVENT_TYPES: readonly string[] = Object.freeze([
   "plan.work.held",
   "plan.work.unbacked",
   "plan.work.backed",
+  "plan.work.next",
   "plan.work.waiting",
 ]);
 

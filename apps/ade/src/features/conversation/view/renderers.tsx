@@ -16,6 +16,8 @@ import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
 import { UnknownNotice } from "./UnknownNotice";
+import { Notice } from "./Notice";
+import { noticeSentenceOf } from "./notice-sentences";
 import { MentionText } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 import { goesWhenOver } from "../model/notices-over";
@@ -102,41 +104,6 @@ function Question({ item }: { item: Extract<ConversationItem, { kind: "question"
 }
 
 /**
- * The text of each Lervo notice code the interface knows. The core's codes are an open set, so
- * an unknown code shows the sentence it carries, or `UnknownNotice`'s own.
- */
-const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
-  conversation_item_invalid: { id: "notice.conversation_item_invalid" },
-  core_decoding_failed: { id: "notice.core_decoding_failed" },
-  core_decoding_slow: { id: "notice.core_decoding_slow" },
-  core_link_unavailable: { id: "notice.core_link_unavailable" },
-  message_not_given: { id: "notice.message_not_given" },
-  provider_turn_failed: { id: "notice.provider_turn_failed" },
-  stop_unkept: { id: "notice.stop_unkept" },
-  stop_unsaved: { id: "notice.stop_unsaved" },
-  stopped_with_work: { id: "notice.stopped_with_work" },
-  stopped_work_left: { id: "notice.stopped_work_left" },
-  turn_stopped: { id: "notice.turn_stopped" },
-  turns_waiting: { id: "notice.turns_waiting" },
-  work_call_unrecorded: { id: "notice.work_call_unrecorded" },
-  work_message_unrecorded: { id: "notice.work_message_unrecorded" },
-  work_turn_unrecorded: { id: "notice.work_turn_unrecorded" },
-  owner_words_unsaved: { id: "notice.owner_words_unsaved" },
-  work_stop_unsaved: { id: "notice.work_stop_unsaved" },
-};
-
-/** The sentence of a notice, or none for a code the interface does not know. */
-function noticeMessageOf(
-  item: Extract<ConversationItem, { kind: "lervo_notice" }>,
-): MessageDescriptor | undefined {
-  if (item.code === "work_inactive")
-    return item.parameters.reason === undefined
-      ? { id: "notice.work_inactive.upgrading" }
-      : { id: "notice.work_inactive.failed" };
-  return Object.hasOwn(noticeMessages, item.code) ? noticeMessages[item.code] : undefined;
-}
-
-/**
  * What a conversation's room did (Lervo ADE rooms, "The ADE"): a quiet line without a mark or a
  * source, like a tool line, because it records the agents' coordination rather than speaking.
  */
@@ -152,23 +119,17 @@ const roomMessages: Readonly<Record<string, MessageDescriptor>> = {
 
 /**
  * A room line that names another conversation, which it opens (Lervo ADE rooms, "How an agent
- * starts a conversation"): the one an agent started from here, or the one this was started in.
+ * starts a conversation"): the one an agent started from here, the one this was started in, and
+ * held work. A handoff between conversations has no line ("No handoff lines").
  */
 const startedMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_started: { id: "room.conversationStarted" },
   conversation_started_by: { id: "room.conversationStartedBy" },
-  work_sent: { id: "room.workSent" },
   work_held: { id: "room.workHeld" },
-  work_sent_from: { id: "room.workSentFrom" },
-  // A report up from a sub-conversation, and the answer back down (ADR-0666).
-  reported_to: { id: "room.reportedTo" },
-  reported_from: { id: "room.reportedFrom" },
-  answered_to: { id: "room.answeredTo" },
-  answered_from: { id: "room.answeredFrom" },
 };
 
 /** The lines that carry the other conversation's title; the rest name it from the list. */
-const TITLED = new Set(["conversation_started", "work_sent", "work_held"]);
+const TITLED = new Set(["conversation_started", "work_held"]);
 
 function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   const workspaceId = String(item.parameters.workspace ?? "");
@@ -199,7 +160,6 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
           values={{
             agent,
             ...held,
-            relation: String(item.parameters.relation ?? ""),
             title: <FormattedMessage id="room.closedConversation" />,
             link: (chunks: ReactNode) => chunks,
           }}
@@ -224,45 +184,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
   );
   return (
     <p className={styles.roomLine}>
-      <FormattedMessage
-        {...startedMessages[item.code]}
-        values={{ agent, title, link, ...held, relation: String(item.parameters.relation ?? "") }}
-      />
-    </p>
-  );
-}
-
-/**
- * What the lead answered in another conversation (Lervo ADE rooms, "Mentioning across
- * conversations"): "Ciel answered Iris in Log format", which opens that conversation.
- */
-function AnsweredLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
-  const workspaceId = String(item.parameters.workspace ?? "");
-  const known = useWorkspaceStore((store) =>
-    store.workspaces.find((workspace) => workspace.workspaceId === workspaceId),
-  );
-  const select = useWorkspaceStore((store) => store.select);
-  const values = {
-    agent: String(item.parameters.agent ?? ""),
-    from: String(item.parameters.from ?? ""),
-  };
-  if (known === undefined)
-    return (
-      <p className={styles.roomLine}>
-        <FormattedMessage id="room.answeredElsewhereUnlisted" values={values} />
-      </p>
-    );
-  const link = (chunks: ReactNode) => (
-    <button type="button" className={styles.roomLink} onClick={() => select(workspaceId)}>
-      {chunks}
-    </button>
-  );
-  return (
-    <p className={styles.roomLine}>
-      <FormattedMessage
-        id="room.answeredElsewhere"
-        values={{ ...values, title: known.title ?? known.branch, link }}
-      />
+      <FormattedMessage {...startedMessages[item.code]} values={{ agent, title, link, ...held }} />
     </p>
   );
 }
@@ -285,7 +207,6 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
 
 function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   if (Object.hasOwn(startedMessages, item.code)) return <StartedLine item={item} />;
-  if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;
   if (isStartFailedLine(item)) return <StartFailedLine item={item} />;
   if (isExchangeLine(item)) return <ExchangeLine item={item} />;
@@ -303,8 +224,8 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
         message={typeof item.parameters.message === "string" ? item.parameters.message : undefined}
       />
     );
-  const message = noticeMessageOf(item);
-  if (message === undefined)
+  const sentence = noticeSentenceOf(item);
+  if (sentence === undefined)
     return (
       <UnknownNotice
         line={item.itemId}
@@ -313,14 +234,9 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
       />
     );
   return (
-    <p className={styles.notice}>
-      <span className={styles.source}>
-        <FormattedMessage id="app.name" />
-      </span>
-      <span className={styles.sentence}>
-        <FormattedMessage {...message} values={{ ...item.parameters }} />
-      </span>
-    </p>
+    <Notice severity={sentence.severity}>
+      <FormattedMessage {...sentence.message} values={{ ...item.parameters }} />
+    </Notice>
   );
 }
 

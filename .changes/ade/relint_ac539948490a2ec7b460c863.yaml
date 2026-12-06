@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ac539948490a2ec7b460c863"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A scrolled menu's rows reach its rounded edge, with no empty band above them and no row cut along a line inside the menu."

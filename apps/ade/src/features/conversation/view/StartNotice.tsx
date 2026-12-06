@@ -1,28 +1,22 @@
 import type { ReactNode } from "react";
-import { FormattedMessage, type MessageDescriptor } from "react-intl";
+import { FormattedMessage } from "react-intl";
 
 import { BaseNotice } from "./BaseNotice";
-import styles from "./renderers.module.css";
+import { Notice } from "./Notice";
+import { startNoticeMessages } from "./notice-sentences";
 import { Presence } from "../../../ui/Presence";
-
-const messages = {
-  product_owner: { id: "notice.start.hire_failed" },
-  coordination: { id: "notice.start.coordination_unavailable" },
-} as const satisfies Record<string, MessageDescriptor>;
 
 /**
  * What new work started without, told after the fact as a Lervo notice beside the base notice:
  * the Product Owner the start card proposed, when Lervo could not hire it (ADR-0646), or claims,
  * when Lervo could not set up the work's coordination (Lervo ADE coordination).
  */
-export function StartNotice(props: { without: keyof typeof messages; code: string }) {
+export function StartNotice(props: { without: keyof typeof startNoticeMessages; code: string }) {
+  const sentence = startNoticeMessages[props.without];
   return (
-    <p className={styles.notice} role="status">
-      <span className={styles.source}>
-        <FormattedMessage id="app.name" />
-      </span>
-      <FormattedMessage {...messages[props.without]} values={{ code: props.code }} />
-    </p>
+    <Notice severity={sentence.severity} role="status">
+      <FormattedMessage {...sentence.message} values={{ code: props.code }} />
+    </Notice>
   );
 }
 
