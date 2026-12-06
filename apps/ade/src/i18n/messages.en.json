@@ -2235,14 +2235,6 @@
     "defaultMessage": "Start",
     "description": "Accessible name of the button that starts work."
   },
-  "workspace.branch.action": {
-    "defaultMessage": "Copy branch {branch}",
-    "description": "The accessible name and tooltip of the header's branch icon: names the workspace's branch, which pressing copies."
-  },
-  "workspace.branch.copied": {
-    "defaultMessage": "Copied {branch}",
-    "description": "The line beside the header's branch icon for a few seconds after pressing it copied the branch name."
-  },
   "workspace.retire.action": {
     "defaultMessage": "Remove workspace",
     "description": "The accessible name of the header's trash button, which removes the selected workspace."

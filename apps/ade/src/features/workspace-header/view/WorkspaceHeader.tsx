@@ -7,8 +7,8 @@ import { WorkspaceControls } from "./WorkspaceControls";
 import styles from "./WorkspaceHeader.module.css";
 
 /**
- * The workspace's title (approved mockup "2a"), which the owner renames in place, with its branch
- * behind an icon. The workspace list and the working line show the live status, so the header does
+ * The workspace's title (approved mockup "2a"), which the owner renames in place, and no branch,
+ * since each agent in the conversation works on its own. The workspace list and the working line show the live status, so the header does
  * not repeat it. Its other control removes the workspace, when the core answers `workspace.retire`.
  * While the core creates the workspace of work just sent, it is that work's header: the
  * instruction's first line and the repository, which gives way to the controls in the same place
@@ -51,7 +51,6 @@ export function WorkspaceHeader(props: {
             <WorkspaceControls
               key={workspace.workspaceId}
               workspaceId={workspace.workspaceId}
-              branch={workspace.branch}
               retirable={retirable}
             />
           </span>
