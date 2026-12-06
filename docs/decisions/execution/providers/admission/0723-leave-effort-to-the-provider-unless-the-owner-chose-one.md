@@ -16,7 +16,7 @@ On 2026-12-05 the owner asked for an `auto` effort, with Claude choosing (pli_60
 
 ## Decision
 
-- **An agent's effort is `auto` unless the owner chose one.** `auto` joins the agent efforts. A new hire runs on its role's tier at `auto`, with `source: role`. A record whose effort its role chose before this decision reads as `auto`. An effort recorded with `source: owner` stands.
+- **An agent's effort is `auto` unless the owner chose one.** `auto` joins the agent efforts. A new hire runs on its role's tier at `auto`, with `source: role`. A model recorded with `source: role` reads as the role's model now: the current role's tier at `auto`, also after a role change, so the launch, `agents.list`, and `agent.model` name the same tier. A model recorded with `source: owner` stands.
 - **`auto` is stored so that an older Lervo still reads it.** Before this decision, a reader accepted only the five named efforts, and one invalid agent made `agent-registry.ts` refuse the whole registry as `workforce_state_invalid`. That would break every agent and work command of a core that had not restarted after an upgrade, or of a host that rolled back. So this release reads a stored `auto` but never writes one:
   - A new hire stores no `model`. Every reader accepts that, and this release derives the role's tier at `auto`.
   - The owner's `auto` at the role's tier removes the stored `model`, with the same result.

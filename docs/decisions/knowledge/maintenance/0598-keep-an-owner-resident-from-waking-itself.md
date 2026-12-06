@@ -6,6 +6,7 @@ Amends: [ADR-0597](0597-keep-idle-and-non-owner-residents-off-the-repository.md)
 Amended by: [ADR-0601](0601-read-queues-health-inputs-and-retention-roots-once-per-change.md) (the wake key's outbox read), [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md) (the shared change-token wait)
 Amended by: [ADR-0606](0606-close-the-adr-0598-and-0599-follow-ups.md)
 Amended by: [ADR-0727](wakes/0727-wake-the-resident-only-for-changes-that-give-a-cycle-work.md) (events that give a cycle no work leave the fence too)
+Amended by: [ADR-0735](../documents/freshness/0735-retry-freshness-debt-only-for-a-finding-the-stage-still-observes.md) (a debt retry counts only for a finding the stage still observes)
 Related: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [ADR-0463](../documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
 ## Context
