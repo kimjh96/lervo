@@ -207,7 +207,20 @@ function PreviewLines(props: {
 }
 
 /**
- * What a closed line says. A Lervo command reads as what Lervo did, and opens to the exact command
+ * A Lervo command's name: "Lervo", in the column every tool's name takes, so its line reads as a
+ * tool line and its sentence starts where every subject does (ADE design patterns, "One tool-line
+ * shape").
+ */
+function LervoName() {
+  return (
+    <span className={styles.name}>
+      <FormattedMessage id="app.name" />
+    </span>
+  );
+}
+
+/**
+ * What a closed line says. A Lervo command reads as Lervo's name and what Lervo did, and opens to the exact command
  * it ran. A line that also ran other commands reads the same, and opening it shows them with the
  * rest of the command; a failure is the line's, at its end, since either part may have failed.
  */
@@ -225,12 +238,14 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
   if (others !== undefined)
     return (
       <>
+        <LervoName />
         <LervoSentence lervo={lervo} failed={false} />
         <ResultPlace result={resultOf(tool)} />
       </>
     );
   return (
     <>
+      <LervoName />
       <LervoSentence lervo={lervo} failed={tool.status === "failed"} />
       <ResultPlace
         result={

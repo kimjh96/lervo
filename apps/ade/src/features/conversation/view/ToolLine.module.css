@@ -77,8 +77,12 @@
   display: block;
 }
 
+/* One column for every tool's name, TaskStop's included, so each line's subject starts at one
+   place; a longer name takes its own width and pushes only its own line (owner, 2026-12-06;
+   mockup ade-tool-lines). */
 .name {
   flex: none;
+  min-width: calc(var(--type-meta-size) * 4.6);
   color: var(--color-text-secondary);
   font-weight: var(--font-weight-semibold);
 }
