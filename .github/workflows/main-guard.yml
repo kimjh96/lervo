@@ -1,0 +1,66 @@
+name: Main guard
+
+# ADR-0725, decision 2: after each Code quality push run on main, rerun a first failure once, mark a
+# second one red in refs/lervo/main-red with its failing test files, open a revert of the merge
+# whose parent passed, and clear the mark once a commit that contains the red one passes. Pull
+# request plans read the mark with Git and run the failing files too.
+on:
+  workflow_run:
+    workflows: [Code quality]
+    branches: [main]
+    types: [completed]
+  # A rerun started with the Actions token starts no workflow_run when it ends, so whoever reruns a
+  # main check dispatches the guard for it; the dispatched guard waits for the rerun to end.
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Code quality push run on main to guard once it finishes
+        type: string
+        required: true
+
+permissions:
+  # Pushes the marker ref and the revert branch.
+  contents: write
+  # Reruns failed jobs, reads the run's jobs and ledgers, and dispatches the revert's verification.
+  actions: write
+  # Opens, comments on, and closes the revert pull request.
+  pull-requests: write
+
+# No concurrency group: GitHub keeps one pending run per group and cancels the one before it, so a
+# guard run would be lost. Runs may overlap; each marker write leases the marker it read, and a run
+# that loses reads it again and decides again.
+
+jobs:
+  guard:
+    name: Guard main
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    # A dispatched guard waits up to 45 minutes for the rerun it guards.
+    timeout-minutes: 55
+    steps:
+      - name: Check out the finished commit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Rerun, mark, revert, or clear
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCHED_RUN_ID: ${{ inputs.run_id }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/quality/main-guard.mjs

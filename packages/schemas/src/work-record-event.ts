@@ -12,6 +12,7 @@ export const workRecordEventTypes = [
   "plan.work.adopted",
   "plan.work.unbacked",
   "plan.work.backed",
+  "plan.work.next",
   "plan.work.waiting",
 ] as const;
 
@@ -283,6 +284,26 @@ export const planWorkBackedEventPayloadSchema = {
 } as const;
 
 /**
+ * pli_a0cabb24: the records an agent named as its next steps, at a move or at a turn's end, each
+ * open and bringing it back; empty when it named none. Item IDs only, never the words.
+ */
+export const planWorkNextEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    agentId,
+    workspaceId,
+    next: { type: "array", maxItems: 16, uniqueItems: true, items: itemId },
+    /** The record the turn was for, when it is known. */
+    itemId: { anyOf: [itemId, { type: "null" }] },
+    /** sha256 of the provider session id, or null when the session is not known. */
+    providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: ["agentId", "workspaceId", "next", "itemId", "providerSessionDigest", "occurredAt"],
+} as const;
+
+/**
  * pli_cd30d7e1: a worker's turn ended while commands or subagents it started still run, so rule 2
  * does not read that end as stopped work until they end or the deadline passes. The core writes it;
  * no agent does. The same payload with `ended` set says why the wait ended. IDs and times only: no
@@ -298,13 +319,22 @@ export const planWorkWaitingEventPayloadSchema = {
     since: timestampSchema,
     /** The deadline; the writer keeps it within the longest wait after `since`. */
     until: timestampSchema,
-    /** Null when the wait began; otherwise what ended it. */
-    ended: { enum: ["watch", "timeout", "turn", null] },
+    /**
+     * Null when the wait began; otherwise what ended it. `met` and `lost` end only a wait the agent
+     * handed Lervo (ADR-0730).
+     */
+    ended: { enum: ["watch", "timeout", "turn", "met", "lost", null] },
     /**
      * When the wait began, the record's revision; when it ended, the revision its own change left,
      * or null when the end changed nothing.
      */
     revision: { anyOf: [revision, { type: "null" }] },
+    /** What a wait the agent handed Lervo waits for; absent for the core's own wait (ADR-0730). */
+    on: { enum: ["run", "time"] },
+    /** With a `met` or `timeout` end of a `run` wait: the program's exit code, or null. */
+    exitCode: { anyOf: [{ type: "integer", minimum: 0, maximum: 255 }, { type: "null" }] },
+    /** With a `met` or `timeout` end of a `run` wait: the signal that ended it, or null. */
+    signal: { anyOf: [{ type: "string", pattern: "^SIG[A-Z0-9]{1,12}$" }, { type: "null" }] },
     occurredAt: timestampSchema,
   },
   required: [

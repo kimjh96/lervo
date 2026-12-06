@@ -197,6 +197,21 @@ describe("affected test selection (ADR-0725)", () => {
     expect(names('const fixture = ["apps/ade/src/app.tsx", "@lervo/core is a name"];')).toEqual([]);
   });
 
+  it("adds a red main's failing files that the selection does not already run", () => {
+    expect(
+      selectCiTests({
+        eventName: "pull_request",
+        paths: ["apps/ade/src/app.tsx"],
+        workspace,
+        failingFiles: ["apps/cli/test/a.test.ts", "apps/ade/test/b.test.ts", "../x.test.ts"],
+      }).testUnits,
+    ).toEqual(["apps/ade", "apps/cli/test/a.test.ts", "scripts/quality"]);
+    expect(ciTestInclude('["apps/ade","apps/cli/test/a.test.ts"]', []).include).toEqual([
+      "apps/ade/**/*.test.ts",
+      "apps/cli/test/a.test.ts",
+    ]);
+  });
+
   it("reads package names by scope or path, never by a prefix of another name", () => {
     expect([...namedPackages('import "@lervo/core"; "apps/cli/dist"', workspace.packages)]).toEqual(
       ["packages/core", "apps/cli"],

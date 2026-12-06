@@ -33,6 +33,8 @@ export {
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
   knowledgeStoreWritable,
   KnowledgeStoreError,
+  LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
+  launchDeliveryWritable,
   readKnowledgeContent,
   readKnowledgeStore,
   recordKnowledgeDelivery,
@@ -43,6 +45,15 @@ export {
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
+export {
+  TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION,
+  turnRulesCheckedWritable,
+} from "./knowledge-store-writability.js";
+export {
+  recordKnowledgeTurnRulesChecked,
+  type KnowledgeTurnRuleMissing,
+  type KnowledgeTurnRulesChecked,
+} from "./knowledge-turn-rules-checked.js";
 export {
   knowledgeStoreEmptyHost,
   listKnowledgeRules,
@@ -152,6 +163,13 @@ export {
   readKnowledgeRuleScopeRepository,
   type KnowledgeRuleScopeRepository,
 } from "./knowledge-rule-scope-map.js";
+export {
+  deriveKnowledgeRuleScopeNow,
+  knowledgeRuleScopePlacementReport,
+  placeKnowledgeRuleScopeAtWrite,
+  type KnowledgeRuleScopePlacement,
+  type KnowledgeRuleScopePlacementReport,
+} from "./knowledge-rule-scope-place.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

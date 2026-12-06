@@ -23,7 +23,9 @@ import {
 } from "./terminal-knowledge-enforcement.js";
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import { sessionWorkPaths } from "./session-work-paths.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
+import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
 import {
   knowledgeDeliveryRecorder,
   selectionRecord,
@@ -35,6 +37,7 @@ import {
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { appendCallWrites } from "./terminal-turn-rules-record.js";
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
@@ -98,6 +101,11 @@ export interface TerminalKnowledgeDeliveryInput {
    * so nothing it would have carried is recorded as delivered or kept in the session's state.
    */
   answering?: () => boolean;
+  /**
+   * The hook's environment, which names the launch whose session block the system prompt carries
+   * (ADR-0728); the process's own by default.
+   */
+  environment?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -116,6 +124,8 @@ export async function deliverTerminalKnowledge(
   try {
     storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   } catch {
+    // pli_c15a8772: a write the pre-tool hook could not check still runs; its turn counts it.
+    if (input.enforcement !== undefined) await appendCallWrites(input, null);
     return NOTHING;
   }
   try {
@@ -137,6 +147,16 @@ export async function deliverTerminalKnowledge(
     const record = knowledgeDeliveryRecorder(storage, rules, input, answering);
     if (!input.calls.some((call) => call.kind === "session_start"))
       session = await recordCarriedRuleParts({ ...input, rules, session, record });
+    // ADR-0728: the rules the launch put in the system prompt, and those that no longer apply.
+    const launched = await applyLaunchCarriedRules({
+      ...input,
+      environment: input.environment ?? process.env,
+      rules,
+      session,
+      storage,
+      record,
+    });
+    session = launched.session;
     const texts: string[] = [];
     let denied = false;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
@@ -164,6 +184,9 @@ export async function deliverTerminalKnowledge(
           executionRoot: input.executionRoot,
           agentId: input.agentId,
           delivered: session.delivered,
+          ...(input.calls.some((call) => call.kind === "session_start")
+            ? { workPaths: sessionWorkPaths }
+            : {}),
           now: input.now,
         }).catch(() => null);
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
@@ -211,6 +234,9 @@ export async function deliverTerminalKnowledge(
       const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
       if (delivery !== null) session = await record({ session, ...delivery });
     }
+    // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead.
+    if (input.enforcement !== undefined && !denied && answering())
+      await appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered });
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
     if (JSON.stringify(kept) !== JSON.stringify(stored))
@@ -220,6 +246,11 @@ export async function deliverTerminalKnowledge(
         input.providerSessionId,
         kept,
       );
+    // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
+    if (launched.notice !== null && !denied && answering()) {
+      texts.push(launched.notice);
+      await launched.told();
+    }
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",

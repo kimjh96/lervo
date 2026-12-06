@@ -971,6 +971,10 @@
                 "reached": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "atLaunch": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }
@@ -2295,6 +2299,9 @@
           "type": "boolean"
         },
         "notices": {
+          "type": "boolean"
+        },
+        "nextSteps": {
           "type": "boolean"
         }
       }

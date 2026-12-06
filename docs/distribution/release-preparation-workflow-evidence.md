@@ -2,7 +2,7 @@
 
 ## Current configuration and authority
 
-[ADR-0496](../decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) amends [ADR-0221](../decisions/release/packaging/0221-reviewed-cli-release-preparation.md). `.github/workflows/release-preparation.yml` now follows completed successful Code quality **push** runs on main, or explicit main-only dispatch. The former every-push, 120-minute whole-repository check is replaced by a 30-minute generation/handoff job. This is a source configuration change, not an observed hosted duration.
+[ADR-0496](../decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) amends [ADR-0221](../decisions/release/packaging/0221-reviewed-cli-release-preparation.md). `.github/workflows/release-preparation.yml` now follows completed successful Code quality **push** runs on main, or explicit main-only dispatch. After a push run that did not pass, it runs only the tag step (`TAG_ONLY`, [ADR-0725](../decisions/operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), decision 4): admission and every candidate effect are skipped, and the tag still requires its preparation's own passing dispatched run. When that step creates the tag, the next step reruns the failed main check in full, so it plans `generated` metadata. The former every-push, 120-minute whole-repository check is replaced by a 30-minute generation/handoff job. This is a source configuration change, not an observed hosted duration.
 
 The `cli-release-preparation` group serializes effects without cancellation. The job retains actions, contents, and pull-request write permissions, full-history checkout, frozen installation, and Node 22.13.0. It contains no npm publication or staging command.
 
@@ -23,7 +23,7 @@ The fixed branch updates with an exact observed predecessor lease, including an 
 
 The generated PR preserves all template sections and reports generation evidence. Full candidate verification remains unchecked. Only its marked Lervo-managed body block is updated; user text outside the block remains byte-identical. An existing unmarked or ambiguous body stops reconciliation instead of being overwritten. Migrating an old PR body requires explicit review of its ownership.
 
-Code quality is explicitly dispatched with the expected candidate SHA and source base. Matching successful or active dispatches suppress duplicates; failed and cancelled attempts remain retryable. Same-repository automated PR events delegate to dispatch. Source-main success never substitutes for candidate success.
+Code quality is explicitly dispatched with the expected candidate SHA and source base. Matching successful or active dispatches suppress duplicates; failed and cancelled attempts remain retryable. Release preparation pushes the candidate with the Actions token, which starts no pull request run, so the dispatch verifies each candidate. A person's push to the candidate starts an ordinary pull request run, which is never skipped, since GitHub counts a skipped required check as passing (ADR-0725, decision 5). Source-main success never substitutes for candidate success.
 
 ## Exact tag and platform handoff
 

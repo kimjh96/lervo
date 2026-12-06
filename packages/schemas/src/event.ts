@@ -27,6 +27,7 @@ import {
   knowledgeStoreBeforeV20,
   knowledgeStoreFromV20,
   knowledgeStoreBeforeV21,
+  knowledgeStoreBeforeV23,
 } from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./terminal-unobserved-turn-event.js";
 import { planLedgerEventTypes } from "./plan-ledger-event.js";
 import { workRecordEventTypes } from "./work-record-event.js";
+import { knowledgeTurnEventTypes } from "./knowledge-turn-event.js";
 import { resourceUsageBeforeV11 } from "./resource-usage-event.js";
 import {
   terminalContextPreparedBeforeV15,
@@ -274,7 +276,12 @@ export const eventTypesV21 = [
 ] as const;
 /** ADR-0700: work records. Nothing below 22 may carry them. */
 export const eventTypesV22 = [...eventTypesV21, ...workRecordEventTypes] as const;
-export const eventTypes = eventTypesV22;
+/**
+ * pli_c15a8772: the owner rules a turn's writes were checked against. Readers ship first; a writer
+ * records it only once its repository selects 23.
+ */
+export const eventTypesV23 = [...eventTypesV22, ...knowledgeTurnEventTypes] as const;
+export const eventTypes = eventTypesV23;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -349,6 +356,7 @@ const eventEnvelopeInvariants = [
   knowledgeStoreBeforeV20,
   knowledgeStoreFromV20,
   knowledgeStoreBeforeV21,
+  knowledgeStoreBeforeV23,
   roomMentionFailedBeforeV21,
 ] as const;
 
@@ -442,6 +450,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV20 }, schemaVersion: { const: 20 } } },
     { properties: { type: { enum: eventTypesV21 }, schemaVersion: { const: 21 } } },
     { properties: { type: { enum: eventTypesV22 }, schemaVersion: { const: 22 } } },
+    { properties: { type: { enum: eventTypesV23 }, schemaVersion: { const: 23 } } },
   ],
 } as const;
 
@@ -527,7 +536,11 @@ export type EventEnvelopeV22 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 22;
   type: (typeof eventTypesV22)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV22, "schemaVersion"> & {
+export type EventEnvelopeV23 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 23;
+  type: (typeof eventTypesV23)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV23, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -550,7 +563,8 @@ export type EventEnvelope = Omit<EventEnvelopeV22, "schemaVersion"> & {
     | 19
     | 20
     | 21
-    | 22;
+    | 22
+    | 23;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -562,4 +576,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV22)[number];
+export type EventType = (typeof eventTypesV23)[number];

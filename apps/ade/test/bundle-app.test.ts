@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The bundle build is a plain build script without type declarations.
-import { builtExecutable, hostTarget, stagedName, withAppIcon } from "../scripts/bundle-app.mjs";
+import {
+  builtExecutable,
+  hostTarget,
+  requireSigned,
+  signingIdentity,
+  stagedName,
+  withAppIcon,
+  withSigningIdentity,
+} from "../scripts/bundle-app.mjs";
 
 describe("the application bundle build", () => {
   it("stages the session host under the name Tauri looks for on the build's target", () => {
@@ -43,5 +51,34 @@ describe("the application bundle build", () => {
       },
     });
     expect(base.bundle.macOS).toEqual({ signingIdentity: "-" });
+  });
+
+  it("signs with one stable identity so macOS keeps the app's Screen Recording grant", () => {
+    const one = `  1) ${"A".repeat(40)} "Apple Development: Owner (TEAM)"\n     1 valid identities found\n`;
+    const two = `${one}  2) ${"B".repeat(40)} "Developer ID Application: Owner (TEAM)"\n`;
+    expect(signingIdentity(undefined, one)).toEqual({
+      identity: "A".repeat(40),
+      source: "keychain",
+    });
+    expect(signingIdentity("Named", two)).toEqual({ identity: "Named", source: "named" });
+    expect(signingIdentity(undefined, two)).toEqual({
+      identity: "-",
+      source: "ad_hoc_several_identities",
+    });
+    expect(signingIdentity(undefined, "     0 valid identities found\n")).toEqual({
+      identity: "-",
+      source: "ad_hoc_no_identity",
+    });
+    const adHoc = { identity: "-", source: "ad_hoc_several_identities" };
+    expect(() => requireSigned(adHoc, "1")).toThrow(
+      "ade_signing_identity_required: ad_hoc_several_identities",
+    );
+    expect(() => requireSigned(adHoc, undefined)).not.toThrow();
+    expect(() =>
+      requireSigned({ identity: "A".repeat(40), source: "keychain" }, "1"),
+    ).not.toThrow();
+    expect(
+      withSigningIdentity({ bundle: { macOS: { signingIdentity: "-" } } }, "A".repeat(40)),
+    ).toEqual({ bundle: { macOS: { signingIdentity: "A".repeat(40) } } });
   });
 });

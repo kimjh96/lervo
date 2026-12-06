@@ -2,6 +2,7 @@
 // done instead, and an agent's own records.
 import type {
   WorkAgent,
+  WorkHold,
   WorkLedgerEvent,
   WorkParty,
   WorkRecord,
@@ -9,6 +10,7 @@ import type {
 } from "@lervo/repository-knowledge";
 
 import type { WorkAction } from "./work-command-arguments.js";
+import { heldTargetText } from "./work-held-target.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
 
 const SAID: Readonly<Record<WorkAction, string>> = {
@@ -17,6 +19,8 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   ask: "Asked about",
   return: "Gave back",
   drop: "Dropped",
+  next: "Named next steps for",
+  wait: "Handed a wait for",
 };
 
 /** One `--json` answer, with what a text caller reads on stderr as its `warnings`. */
@@ -66,13 +70,23 @@ export function changeAnswer(input: {
   memoryMiss: string | null;
   /** Whom rule 2 sent the record up to instead of its worker, from `movedUpTo`. */
   movedUpTo: WorkParty | null;
+  /** The hold of the agent the record is now with, from `heldTarget` (pli_c052de13). */
+  heldTarget: WorkHold | null;
   warnings: readonly string[];
 }): string {
+  const said = changeLine(input);
+  return input.json || input.heldTarget === null
+    ? said
+    : `${said}${heldTargetText(input.heldTarget)}`;
+}
+
+function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
   const { action, changed, record, memoryMiss } = input;
   if (input.json) {
     const memory = memoryMiss === null ? {} : { memory: { kept: false, reason: memoryMiss } };
     const up = input.movedUpTo === null ? {} : { movedUpTo: input.movedUpTo };
-    return answerJson({ action, changed, record, ...up, ...memory }, input.warnings);
+    const held = input.heldTarget === null ? {} : { heldTarget: input.heldTarget };
+    return answerJson({ action, changed, record, ...up, ...held, ...memory }, input.warnings);
   }
   if (input.movedUpTo !== null) return upText(action, record, input.movedUpTo);
   if (!changed)
@@ -111,6 +125,9 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_verdict_needed: "A review ends with its verdict: add --approve or --problem.",
   work_take_has_no_verdict:
     "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
+  work_next_too_many: "Name at most 16 next steps at once; nothing was changed.",
+  work_next_not_yours:
+    "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> [--after <item-id>]`; nothing was changed.",
 };
 
 export function refusalText(code: WorkRefusalCode, involves: readonly string[]): string {

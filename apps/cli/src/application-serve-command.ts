@@ -11,10 +11,10 @@ import { runCoreLinkProjectCommand } from "./core-link-project-commands.js";
 import { runCoreLinkWorkspaceCommand } from "./core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "./workspace-list-service.js";
 import {
-  openWorkspace,
   parseConversationMode,
   startWorkspaceFromInstruction,
 } from "./workspace-launch-service.js";
+import { openWorkspace } from "./workspace-open-service.js";
 import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";

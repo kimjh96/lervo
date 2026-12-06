@@ -64,6 +64,7 @@ export {
 export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
 export {
   EVERY_REPLY_HOOK_TOOLS,
+  everyReplyHandlerCovered,
   isEveryReplyCommand,
   mergeEveryReplyHandler,
 } from "./terminal-every-reply-handler.js";

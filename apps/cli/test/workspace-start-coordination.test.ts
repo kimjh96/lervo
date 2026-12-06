@@ -32,7 +32,8 @@ import {
   terminalWorkspaceMarker,
   terminalWriterSessionId,
 } from "../src/terminal-workspace-boundary.js";
-import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace } from "./provider-ran-fixture.js";
 
 /** A claim failure the next coordination stage meets, after its assignment was created. */

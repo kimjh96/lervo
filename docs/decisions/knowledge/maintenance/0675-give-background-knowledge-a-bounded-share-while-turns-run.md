@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: the foreground admission rule of [background convergence admission](../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), [ADR-0633](../../execution/providers/hooks/0633-record-a-linked-worktree-in-its-registered-repository.md) (convergence status and the Stop's declaration check in a linked worktree)
+Amended by: [ADR-0733](../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md)
 Related: [ADR-0669](../../execution/providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (open-turn markers), [ADR-0587](../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md), owner rule `rule_304aa2496fe08f7935fb1c8c` (replaced by `rule_93b79e19827b42f069c5eaee`)
 
 ## Context

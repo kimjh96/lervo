@@ -101,13 +101,13 @@ async function assessableCaptures(
   const listed = await listAssessableInstructionCaptures(root);
   // ADR-0702: one record's messages wait for each other; waiting never lets one expire. A batch's
   // earlier messages are renewed too: its last may wait for budget, and they settle with it.
-  const { queue, waiting, releaseAt } = groupOwnerRecordExchanges(
+  const { queue, waiting, releaseAt, waitingRecords } = groupOwnerRecordExchanges(
     readWorkLedger(storage),
     listed,
     now,
   );
   // ADR-0727: the fence wakes for work records only while a record holds messages.
-  await writeCaptureExchangeWait(root, releaseAt);
+  await writeCaptureExchangeWait(root, releaseAt, waitingRecords);
   const held = [...waiting, ...queue.flatMap((capture) => exchangeMembers(capture))];
   for (const capture of held) await renewQueuedInstructionCapture(root, capture, now);
   return queue;

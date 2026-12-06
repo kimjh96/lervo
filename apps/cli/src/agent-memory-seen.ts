@@ -1,0 +1,87 @@
+// What a session saw of its agent's memory, the base of its next write (ADR-0726 decision 5). A
+// hook delivers texts and a command may show them; either counts, and a write whose base is not
+// the item's current version keeps both texts instead of replacing one the session did not see.
+import type {
+  AgentMemoryUnmergedText,
+  TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
+
+import {
+  readTerminalKnowledgeSession,
+  writeTerminalKnowledgeSession,
+} from "./terminal-knowledge-session.js";
+
+/** Items a session keeps as shown; the oldest is forgotten first, and its next write keeps both. */
+const SHOWN_ITEMS = 64;
+
+export interface MemorySession {
+  readonly provider: TerminalIntegrationProvider;
+  readonly providerSessionId: string;
+}
+
+/** Per item, the content hashes the session saw: shown by a command, and delivered by a hook. */
+export interface SeenMemory {
+  readonly shown: Readonly<Record<string, string>>;
+  readonly delivered: Readonly<Record<string, string>>;
+}
+
+export const NOTHING_SEEN: SeenMemory = { shown: {}, delivered: {} };
+
+export async function readSeenMemory(root: string, session: MemorySession): Promise<SeenMemory> {
+  const state = await readTerminalKnowledgeSession(
+    root,
+    session.provider,
+    session.providerSessionId,
+  );
+  return { shown: state.memoryShown ?? {}, delivered: state.delivered };
+}
+
+/**
+ * The base of a write on `itemId`: its current version when the session saw that one, else a
+ * version it saw, else null, which reads as "the session saw none".
+ */
+export function writeBase(seen: SeenMemory, itemId: string, current: string | null): string | null {
+  const versions = [seen.shown[itemId], seen.delivered[itemId]].filter(
+    // A handed-over subject line is delivered as `subject:…`, never a version of the text.
+    (hash): hash is string => hash?.startsWith("sha256:") === true,
+  );
+  return current !== null && versions.includes(current) ? current : (versions[0] ?? null);
+}
+
+/** Records that the session was just shown the item's version in full. */
+export async function markMemoryShown(
+  root: string,
+  session: MemorySession,
+  itemId: string,
+  contentHash: string,
+): Promise<void> {
+  const state = await readTerminalKnowledgeSession(
+    root,
+    session.provider,
+    session.providerSessionId,
+  );
+  const { [itemId]: _earlier, ...others } = state.memoryShown ?? {};
+  const shown = Object.entries(others).slice(-(SHOWN_ITEMS - 1));
+  await writeTerminalKnowledgeSession(root, session.provider, session.providerSessionId, {
+    ...state,
+    memoryShown: Object.fromEntries([...shown, [itemId, contentHash]]),
+  });
+}
+
+/** The lines that show the agent every text of a subject written from the same base. */
+export function unmergedLines(input: {
+  readonly subject: string;
+  readonly kind: string;
+  readonly text: string;
+  readonly unmerged: readonly AgentMemoryUnmergedText[];
+}): string[] {
+  if (input.unmerged.length === 0) return [];
+  return [
+    `"${input.subject}" had text this session had not seen, so it now holds ${input.unmerged.length + 1} texts; all are kept and delivered until you write them as one:`,
+    `- yours: ${input.text}`,
+    ...input.unmerged.map(
+      (other) => `- written ${other.recordedAt} (${other.kind}): ${other.text}`,
+    ),
+    `Write them as one with \`lervo agent memory record --kind ${input.kind} --subject "${input.subject}" --stdin\`.`,
+  ];
+}

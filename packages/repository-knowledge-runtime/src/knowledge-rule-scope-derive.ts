@@ -24,13 +24,18 @@ import type { KnowledgeRuleScopeRepository } from "./knowledge-rule-scope-map.js
 
 /** A provider call's answer, or why there is none: `deferred` waits, `failed` ran and broke. */
 export type KnowledgeRuleScopeAnswer =
-  { status: "answered"; value: unknown } | { status: "deferred" | "failed" };
+  | { status: "answered"; value: unknown }
+  | { status: "failed" }
+  /** `attempted`: the call ran before it was deferred, as when the provider became unavailable. */
+  | { status: "deferred"; attempted?: true };
 
 /** Runs one no-capability call in a fresh session, so the check never sees the proposal's. */
 export type KnowledgeRuleScopeAsk = (call: {
   stage: "derive" | "check";
   systemPrompt: string;
   request: ProviderJsonRequest;
+  /** The resident's call places a new owner rule text outside the foreground share (ADR-0733). */
+  placement?: boolean;
 }) => Promise<KnowledgeRuleScopeAnswer>;
 
 export interface KnowledgeRuleScopeOutcome {

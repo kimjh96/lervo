@@ -30,6 +30,7 @@ import {
 } from "./instruction-candidate-apply-authority.js";
 import { collectLocalKnowledgeSources } from "./knowledge-supplemental-sources.js";
 import { applyCandidateByRoute } from "./durable-instruction-store-apply.js";
+import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
   resolveAppliedCandidate,
   type AppliedDurableInstruction,
@@ -222,6 +223,8 @@ export async function applyDurableInstructionCandidate(input: {
   repositoryRoot: string;
   candidateId: string;
   now: Date;
+  /** The scope intake derived for the rule's text, stored with it when the store holds the rules. */
+  scope?: KnowledgeRuleScopeWrite;
 }): Promise<AppliedDurableInstruction> {
   // #834: a withdrawal of this candidate waits for the apply, from load to settle, and vice versa.
   return withDurableInstructionCandidateLock(input.repositoryRoot, input.candidateId, () =>
@@ -233,6 +236,7 @@ async function applyLockedCandidate(input: {
   repositoryRoot: string;
   candidateId: string;
   now: Date;
+  scope?: KnowledgeRuleScopeWrite;
 }): Promise<AppliedDurableInstruction> {
   const candidate = await loadDurableInstructionCandidate(input);
   const authority = await instructionCandidateApplyAuthority(input.repositoryRoot);

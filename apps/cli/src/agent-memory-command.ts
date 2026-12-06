@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_KINDS,
+  agentMemoryEntryItemId,
   KNOWLEDGE_RULE_ACTIONS,
   parseAgentMemoryRef,
   sha256,
@@ -18,22 +19,29 @@ import {
   agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   createAgentMemoryEvidenceCheck,
+  findSupersededMemory,
+  readKnowledgeStore,
   readPlanLedger,
   recordAgentMemory,
+  supersedeAgentMemory,
   resolveAgentMemoryRefs,
   resolveAgentMemoryWait,
   type AgentMemoryEvidenceCheck,
+  type AgentMemoryRecordResult,
+  type AgentMemorySupersedeOutcome,
 } from "@lervo/repository-knowledge-runtime";
 
 import { callerAgent } from "./agent-memory-caller.js";
+import { markMemoryShown, readSeenMemory, unmergedLines, writeBase } from "./agent-memory-seen.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const agentMemoryUsage = [
-  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on room_answered:<agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim|pull_request|review|release|assign>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
+  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on room_answered:<agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim|pull_request|review|release|assign>...] [--supersedes <memory-id>] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
   "    <ref>: commit:<sha> | pr:[<owner>/<repo>#]<n>[@<sha>] | plan:<pli_…> | tag:<name> | file:<path>",
   "    --waits-on: the teammate whose answer the commitment waits on",
+  "    --supersedes: your entry on another subject that this one reverses; it stops being delivered",
 ].join("\n");
 
 const ACTIONS: readonly KnowledgeRuleAction[] = KNOWLEDGE_RULE_ACTIONS;
@@ -67,6 +75,7 @@ function parseRecordArguments(args: string[]) {
       agent: { type: "string" },
       conversation: { type: "string" },
       session: { type: "string" },
+      supersedes: { type: "string" },
       root: { type: "string" },
       json: { type: "boolean" },
     },
@@ -126,6 +135,28 @@ async function entryOf(
   };
 }
 
+function recordedLines(entry: AgentMemoryEntry, recorded: AgentMemoryRecordResult): string {
+  const line =
+    recorded.outcome === "unchanged"
+      ? `Memory on ${entry.subject} is already this entry (${recorded.itemId}).`
+      : `Recorded ${entry.kind} on ${entry.subject} as ${recorded.itemId} (store version ${recorded.version}).`;
+  return `${[line, ...unmergedLines({ subject: entry.subject, kind: entry.kind, text: entry.text, unmerged: recorded.unmerged })].join("\n")}\n`;
+}
+
+function supersededLine(supersedes: {
+  itemId: string;
+  outcome: AgentMemorySupersedeOutcome;
+}): string {
+  switch (supersedes.outcome) {
+    case "superseded":
+      return `${supersedes.itemId} now rests, superseded by this entry; it is no longer delivered.`;
+    case "already_resting":
+      return `${supersedes.itemId} was already put to rest meanwhile; it stays as it is.`;
+    case "not_superseded":
+      return `${supersedes.itemId} kept changing and was not put to rest; this entry is recorded. Run \`lervo agent memory record\` with --supersedes ${supersedes.itemId} again.`;
+  }
+}
+
 /**
  * `lervo agent memory record`: an agent records a result, a decision, a correction it received,
  * or a commitment (ADR-0693). Agent bookkeeping, never asked of the owner. The same agent and
@@ -154,6 +185,19 @@ export async function runAgentMemoryCommand(
       const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
       try {
         const readLedger = () => readPlanLedger(project);
+        const itemId = agentMemoryEntryItemId(entry);
+        // The base is the version this session saw; a text it did not see is kept beside (ADR-0726).
+        const seen = await readSeenMemory(roots.evidenceRoot, caller.session);
+        const current = readKnowledgeStore(storage).items.get(itemId)?.contentHash ?? null;
+        // The entry this one reverses, checked before anything is written (ADR-0726 decision 4).
+        const superseded =
+          values.supersedes === undefined
+            ? null
+            : await findSupersededMemory(storage, {
+                agentId: caller.agent.agentId,
+                itemId: values.supersedes,
+                subject: entry.subject,
+              });
         const recorded = await recordAgentMemory(storage, {
           entry,
           checkEvidence:
@@ -162,13 +206,37 @@ export async function runAgentMemoryCommand(
               repositoryRoot: roots.executionRoot,
               readPlanLedger: readLedger,
             }),
+          expectedContentHash: writeBase(seen, itemId, current),
+          ifBaseMoved: "keep_both",
         });
+        // Unmarked, the session's next write on the subject keeps both texts: nothing is lost.
+        await markMemoryShown(
+          roots.evidenceRoot,
+          caller.session,
+          recorded.itemId,
+          recorded.contentHash,
+        ).catch(() => undefined);
+        // The new entry is recorded whatever happens to the one it reverses, and says so.
+        const supersedes =
+          superseded === null
+            ? null
+            : {
+                itemId: superseded.itemId,
+                outcome: await supersedeAgentMemory(
+                  storage,
+                  superseded,
+                  recorded.itemId,
+                  new Date(),
+                ).catch((error: unknown) =>
+                  error instanceof AgentMemoryError
+                    ? ("not_superseded" as const)
+                    : Promise.reject(error),
+                ),
+              };
         io.stdout(
           json
-            ? `${JSON.stringify({ schemaVersion: 1, ...recorded, subject: entry.subject, kind: entry.kind }, null, 2)}\n`
-            : recorded.outcome === "unchanged"
-              ? `Memory on ${entry.subject} is already this entry (${recorded.itemId}).\n`
-              : `Recorded ${entry.kind} on ${entry.subject} as ${recorded.itemId} (store version ${recorded.version}).\n`,
+            ? `${JSON.stringify({ schemaVersion: 1, ...recorded, subject: entry.subject, kind: entry.kind, ...(supersedes === null ? {} : { supersedes }) }, null, 2)}\n`
+            : `${recordedLines(entry, recorded)}${supersedes === null ? "" : `${supersededLine(supersedes)}\n`}`,
         );
         return 0;
       } finally {

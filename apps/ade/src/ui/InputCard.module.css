@@ -13,7 +13,7 @@
    v6, owner, 2026-12-05). */
 .card[data-surface="input"] {
   border: 0;
-  background: var(--color-surface-input);
+  background: var(--color-surface-start-card);
   box-shadow: var(--shadow-raised);
 }
 
@@ -26,10 +26,12 @@
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
 }
 
+/* Its first line starts 12 px below its top and its end inset is space.10, as the reply card's
+   are (mockup ade-owner-feedback-0606, item 1). */
 .card[data-layout="stacked"] {
   flex-direction: column;
-  padding-block: var(--space-14) var(--space-10);
-  padding-inline: var(--space-16) var(--space-14);
+  padding-block: var(--space-12) var(--space-10);
+  padding-inline: var(--space-16) var(--space-10);
 }
 
 /* One line: the field, and its action at the end of the field's last line, so the card grows only
@@ -64,7 +66,7 @@
   background: color-mix(
     in srgb,
     var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
-    var(--color-surface-input)
+    var(--color-surface-start-card)
   );
 }
 
@@ -116,7 +118,7 @@
 
 /* Over the tray, the field's top meets the tray and not the card's edge. */
 .card[data-layout="stacked"]:not(:has(> .attachments)) > .box {
-  --field-bleed-start: var(--space-14);
+  --field-bleed-start: var(--space-12);
 }
 
 .card[data-layout="line"] > .box {

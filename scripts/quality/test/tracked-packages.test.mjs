@@ -1,17 +1,31 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { describe, it } from "vitest";
+import { afterEach, describe, it } from "vitest";
 
 import { trackedPackages } from "../lib/tracked-packages.mjs";
 import { workspaceCommitScopes } from "../lib/workspace-commit-scopes.mjs";
 
+/** The temporary folders a test made, removed after each test. */
+const made = [];
+
+afterEach(async () => {
+  await Promise.all(made.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+/** A temporary folder named from `prefix`, removed after the test. */
+async function temporary(prefix) {
+  const root = await mkdtemp(resolve(tmpdir(), prefix));
+  made.push(root);
+  return root;
+}
+
 /** A checkout with one tracked package and the folder a removed package left behind. */
 async function checkout() {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-tracked-packages-"));
+  const root = await temporary("lervo-tracked-packages-");
   await mkdir(resolve(root, "packages/kept"), { recursive: true });
   await mkdir(resolve(root, "packages/removed/node_modules"), { recursive: true });
   await mkdir(resolve(root, "packages/removed/dist"), { recursive: true });
@@ -31,7 +45,7 @@ describe("tracked workspace packages", () => {
   });
 
   it("counts every folder outside a Git checkout", async () => {
-    const root = await mkdtemp(resolve(tmpdir(), "lervo-untracked-packages-"));
+    const root = await temporary("lervo-untracked-packages-");
     assert.equal(trackedPackages(root, ["packages"]), null);
   });
 });

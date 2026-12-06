@@ -2,7 +2,11 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import {
+  agentMemoryDormancyText,
+  sha256,
+  type AgentMemoryEntry,
+} from "@lervo/repository-knowledge";
 import {
   agentMemoryCanonUnchecked,
   agentMemoryWritable,
@@ -49,9 +53,7 @@ function heldBy(entry: AgentMemoryEntry): string | null {
 function dormantNote(entry: AgentMemoryEntry): string {
   const dormant = entry.dormant ?? null;
   if (dormant === null) return "";
-  return dormant.reason === "reverted"
-    ? ` (dormant: revert ${dormant.revertCommit.slice(0, 12)} undid it)`
-    : ` (dormant: ${dormant.reason})`;
+  return ` (dormant: ${agentMemoryDormancyText(dormant)})`;
 }
 
 function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string {

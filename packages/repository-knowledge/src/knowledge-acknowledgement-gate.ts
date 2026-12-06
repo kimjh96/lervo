@@ -1,7 +1,7 @@
 // The acknowledgement gate (ADR-0687, delivery, "Acknowledgement" and "Enforcement points"): what
 // a session's rules are compared from, and whether a commit, push, merge, or claim is held.
 import {
-  applyKnowledgeItemChanges,
+  applyKnowledgeItemChangesTo,
   knowledgeDeliverySetDigest,
   knowledgeRuleSetDigest,
   type KnowledgeAcknowledgement,
@@ -37,10 +37,9 @@ function deliveredItemsAt(
   ledger: Pick<KnowledgeStoreLedger, "versions">,
   version: number,
 ): KnowledgeItem[] {
-  let items: ReadonlyMap<string, KnowledgeItem> = new Map();
+  const items = new Map<string, KnowledgeItem>();
   for (const published of ledger.versions)
-    if (published.version <= version)
-      items = applyKnowledgeItemChanges(items, published.itemChanges);
+    if (published.version <= version) applyKnowledgeItemChangesTo(items, published.itemChanges);
   return [...items.values()].filter(
     (item) => item.kind === "owner_rule" || item.kind === "rule_profile",
   );

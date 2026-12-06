@@ -119,3 +119,18 @@ export const knowledgeStoreBeforeV21 = {
     ],
   },
 } as const;
+
+/**
+ * Schema 22 stays as 0.86 shipped it, and the `launch` trigger of a delivery starts at schema 23
+ * (ADR-0728): the owner rules a hosted launch put in the session's system prompt, recorded as
+ * loaded there rather than at a session start.
+ */
+export const knowledgeStoreBeforeV23 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 22 } },
+    required: ["schemaVersion"],
+  },
+  then: whenType("knowledge.delivery.recorded", {
+    properties: { trigger: { not: { const: "launch" } } },
+  }),
+} as const;

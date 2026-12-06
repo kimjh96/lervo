@@ -42,6 +42,11 @@ export type TerminalDeliveryRecord = Pick<
   observedMemory?: NonNullable<PendingKnowledgeObservation["memory"]>;
   /** Where the transcript stood when the text was given, when an earlier hook gave it. */
   transcriptOffset?: number;
+  /**
+   * False for text no hook answer gave, such as the session block a launch put in the system
+   * prompt (ADR-0728): the transcript reader looks only at hook answers, so nothing is observed.
+   */
+  observe?: false;
 };
 
 /**
@@ -72,7 +77,7 @@ export function knowledgeDeliveryRecorder(
           (stats) => stats.size,
           () => 0,
         );
-  return async ({ session, observedMemory = [], transcriptOffset: at, ...delivery }) => {
+  return async ({ session, observedMemory = [], transcriptOffset: at, observe, ...delivery }) => {
     if (
       !answering() ||
       (delivery.selectedRuleIds.length === 0 &&
@@ -95,7 +100,7 @@ export function knowledgeDeliveryRecorder(
       );
     // Only a hook that knows the transcript queues an observation, whoever gave the text.
     const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
-    if (offset === null || delivery.decision !== "context") return session;
+    if (offset === null || delivery.decision !== "context" || observe === false) return session;
     return withPendingObservation(session, {
       provider: input.provider,
       providerSessionId: input.providerSessionId,

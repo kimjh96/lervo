@@ -16,13 +16,13 @@ import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";
-import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
+import { mentionJudgments } from "../model/mention-judgments";
 import { type RoomView, roomView } from "../model/room";
-import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
+import { PeerSenders } from "./peer-senders-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { followedKind, showsNothing } from "../model/shown-items";
@@ -53,15 +53,11 @@ function useShownItems(window: { items: readonly ConversationItem[]; hasEarlier:
   return { behind, shown };
 }
 
-/**
- * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). What the
- * lead answered in other conversations joins it at its times.
- */
+/** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
   const lead = useConversationStore((store) => store.window);
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const members = useRoomStore((store) => store.members);
-  const answers = useRoomStore((store) => store.answers);
   return useMemo(() => {
     const view = roomView(lead, leadAgentId, Object.values(members));
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
@@ -70,26 +66,40 @@ function useTimeline() {
       view.window.items,
       (itemId) => view.speakers.get(itemId) ?? leadAgentId,
     );
-    return { ...view, window: withAnswers(view.window, answers), judgments };
-  }, [lead, leadAgentId, members, answers]);
+    return { ...view, judgments };
+  }, [lead, leadAgentId, members]);
 }
 
-/** A row's item, with the notices it waits on and the core's judgment of its mentions. */
+/**
+ * A row's speaker line, when the speaker changes there, and its item, with the notices it waits
+ * on, the core's judgment of its mentions, and the sender the timeline gave it.
+ */
 function RowItem(props: {
   item: ConversationItem;
   over: ReadonlySet<string>;
-  judgment: MentionJudgment | undefined;
+  room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
+  history: string | undefined;
 }) {
+  const { item, room } = props;
   return (
-    <NoticesOver over={props.over}>
-      <MentionJudgmentProvider
-        judgment={props.judgment ?? null}
-        Unsent={UnsentMention}
-        Backed={BackedMention}
-      >
-        <ConversationItemView item={props.item} />
-      </MentionJudgmentProvider>
-    </NoticesOver>
+    <>
+      <SpeakerPlace
+        item={item}
+        history={props.history}
+        agentId={room.changes.has(item.itemId) ? (room.speakers.get(item.itemId) ?? "") : undefined}
+      />
+      <PeerSenders speakers={room.speakers}>
+        <NoticesOver over={props.over}>
+          <MentionJudgmentProvider
+            judgment={room.judgments.get(item.itemId) ?? null}
+            Unsent={UnsentMention}
+            Backed={BackedMention}
+          >
+            <ConversationItemView item={item} />
+          </MentionJudgmentProvider>
+        </NoticesOver>
+      </PeerSenders>
+    </>
   );
 }
 
@@ -104,10 +114,20 @@ function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
  * was already read, and so does a page of history that adds one: the place starts again with each
  * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28).
  */
-function SpeakerPlace(props: { history: string | undefined; agentId: string | undefined }) {
+function SpeakerPlace(props: {
+  history: string | undefined;
+  agentId: string | undefined;
+  item: ConversationItem;
+}) {
+  const { item } = props;
+  // A message from another conversation ends its sender's line with where it came from.
+  const origin =
+    item.kind === "peer_message" && item.origin !== undefined
+      ? { origin: item.origin, sentAtMs: item.createdAtMs }
+      : undefined;
   return (
     <Presence key={props.history} enterOnMount={false}>
-      {props.agentId === undefined ? null : <SpeakerLine agentId={props.agentId} />}
+      {props.agentId === undefined ? null : <SpeakerLine agentId={props.agentId} origin={origin} />}
     </Presence>
   );
 }
@@ -145,7 +165,6 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const window = room.window;
-  const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
   const over = useOver(window.items);
   const arrived = useConversationStore((store) => store.arrived);
@@ -236,15 +255,7 @@ export function Conversation(props: {
                   }
                   style={{ transform: `translateY(${row.start}px)` }}
                 >
-                  <SpeakerPlace
-                    history={window.items[0]?.itemId}
-                    agentId={
-                      room.changes.has(item.itemId)
-                        ? (room.speakers.get(item.itemId) ?? "")
-                        : undefined
-                    }
-                  />
-                  <RowItem item={item} over={over} judgment={judgments.get(item.itemId)} />
+                  <RowItem item={item} over={over} room={room} history={window.items[0]?.itemId} />
                   <Presence className={styles.queued} enterOnMount={false}>
                     {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
                   </Presence>

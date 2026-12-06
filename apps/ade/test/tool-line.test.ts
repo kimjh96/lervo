@@ -1,4 +1,8 @@
-import { type ConversationItem, lervoCommandIds } from "@lervo/session-host-contract";
+import {
+  type ConversationItem,
+  lervoCommandIds,
+  readLervoShellLine,
+} from "@lervo/session-host-contract";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
@@ -142,20 +146,52 @@ describe("tool lines", () => {
     expect(render(update)).toContain("Updated the workstream");
     expect(render(update)).toContain('aria-expanded="false"');
     expect(render(update, ["i1"])).toContain("lervo workstream update --apply-now");
-    expect(
-      render(call("lervo workstream update", { command: "workstream update" }, "failed")),
-    ).toMatch(/lervo workstream update<\/span> failed/u);
+    // The name column says Lervo, so the sentence never says it again (Mira, pli_4cd42f45): a
+    // failure names the command alone and says so at the line's end.
+    const failed = render(
+      call("lervo workstream update", { command: "workstream update" }, "failed"),
+    );
+    expect(failed).toMatch(/>workstream update<\/span>/u);
+    expect(failed).not.toMatch(/>lervo workstream update</u);
+    expect(failed).toMatch(/data-status="failed"[^>]*>failed</u);
     expect(
       render(
         call("lervo workstream update --help", { command: "workstream update", flag: "help" }),
       ),
-    ).toMatch(/Looked up the help for <span[^>]*>lervo workstream update/u);
+    ).toMatch(/Looked up the help for <span[^>]*>workstream update</u);
     expect(render(call("lervo --version", { command: "", flag: "version" }))).toContain(
-      "Checked Lervo&#x27;s version",
+      "Checked the version",
     );
-    expect(render(call("lervo garden prune", { command: "garden" }))).toMatch(
-      /Ran <span[^>]*>lervo garden/u,
+    expect(render(call("lervo --help", { command: "", flag: "help" }))).toContain(
+      "Looked up the commands",
     );
+    const unknown = render(call("lervo garden prune", { command: "garden" }));
+    expect(unknown).toMatch(/<span[^>]*>garden<\/span>/u);
+    expect(unknown).not.toContain("Ran ");
+    // A failed call names what was typed after lervo, its flag as the line spells it, never a help
+    // lookup the parser only implies; a bare lervo names nothing (Mira, pli_045b3140; Orin,
+    // pli_d38f64de). Each call comes from the real parser, as the core's does.
+    const failedLine = (text: string) => {
+      const parsed = readLervoShellLine(text, new Set(lervoCommandIds));
+      if (parsed === undefined) throw new Error(text);
+      return render(call(text, parsed.call, "failed"));
+    };
+    expect(failedLine("lervo --version")).toMatch(/>--version<\/span>/u);
+    expect(failedLine("lervo work assign --help")).toMatch(/>work assign --help<\/span>/u);
+    expect(failedLine("lervo -h")).toMatch(/>-h<\/span>/u);
+    expect(failedLine("lervo role")).toMatch(/>role<\/span>/u);
+    const bare = failedLine("lervo");
+    expect(bare).not.toMatch(/--help|<span[^>]*>lervo<\/span>/u);
+    expect(bare).toMatch(/data-status="failed"[^>]*>failed</u);
+    expect(render(call("lervo doctor", { command: "doctor" }))).toContain("Ran a health check");
+  });
+
+  it("never says Lervo again after the name column says it", () => {
+    const sentences = Object.entries(everyMessage)
+      .filter(([id]) => id.startsWith("lervo.command.") || id.startsWith("conversation.lervo."))
+      .filter(([, message]) => JSON.stringify(message).match(/lervo/iu) !== null)
+      .map(([id]) => id);
+    expect(sentences).toEqual([]);
   });
 
   it("reads a line that also ran other commands as what Lervo did, and opens to all of it", () => {

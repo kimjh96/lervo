@@ -20,12 +20,24 @@ import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
-import { endWaitsRunOut } from "./work-room-waits.js";
+import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
+import {
+  handedWaitDirectory,
+  outputPath,
+  type HandedRunFiles,
+  type HandedRunReading,
+} from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
 
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
   roots(): Promise<readonly string[]>;
+  /** What the runner of a run wait left (ADR-0730); its files by default. */
+  handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
+  /** The run waits whose files this host keeps; its files by default. */
+  handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
+  /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
+  stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
   ledger(root: string): Promise<WorkLedger>;
   /** The records of a repository could not be read; the owner's list says so. */
   unreadable(root: string, error: unknown): void;
@@ -60,6 +72,11 @@ export interface WorkRoomPorts {
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
+  /**
+   * The records a saved turn's end named as its next steps, empty for `none` (ADR-0731). Not told
+   * of a turn that named none, so the surface shows nothing for it.
+   */
+  nextNamed?(sessionId: string, next: readonly string[]): void;
   /**
    * A held turn end judged before a call went out could not be saved: its session shows that the
    * end was not recorded, as an end the link could not save does (pli_76a1a262).
@@ -162,6 +179,12 @@ export async function nextRecordTime(
   return times.toSorted()[0] ?? null;
 }
 
+/** Where the program of the record's run wait wrote, for the call its end makes (ADR-0730). */
+function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string | null {
+  const wait = ledger.waits.get(itemId);
+  return wait?.on === "run" ? outputPath(handedWaitDirectory(root, itemId, wait.since)) : null;
+}
+
 export class WorkDeliveries {
   constructor(
     private readonly ports: WorkRoomPorts,
@@ -178,7 +201,12 @@ export class WorkDeliveries {
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
     for await (const [root, read] of readable(this.ports, held)) {
-      const ledger = await endWaitsRunOut(this.ports, root, read);
+      const ledger = await endHandedRunWaits(
+        this.ports,
+        root,
+        await endWaitsRunOut(this.ports, root, read),
+      );
+      await stopUnwaitedRunners(this.ports, root, ledger);
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);
@@ -242,6 +270,7 @@ export class WorkDeliveries {
           causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
         ),
         nameOf: (party) => nameOf(context, party),
+        waitOutput: runWaitOutput(root, ledger, call.itemId),
       }),
     };
   }

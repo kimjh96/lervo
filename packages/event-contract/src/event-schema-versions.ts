@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -51,3 +51,8 @@ export const agentMemoryEventSchemaVersion = 21 as const;
 export const agentCommitmentEventSchemaVersion = 21 as const;
 /** The writer version that records work, and calls agents by it (ADR-0700). */
 export const workRecordEventSchemaVersion = 22 as const;
+/**
+ * The writer version that records which owner rules a turn's writes were checked against
+ * (pli_c15a8772, `knowledge.turn.rules_checked`).
+ */
+export const turnRulesCheckedEventSchemaVersion = 23 as const;

@@ -41,6 +41,7 @@ const started: WorkspaceStartResult = {
     initialInput: "Fix the build.",
     environmentRemove: ["CLAUDECODE"],
     settingsFile: { path: "/state/hosted-settings/session.json", content: "{}\n" },
+    systemPromptFile: null,
   },
   hostedEvents: "recorded",
 };

@@ -9,6 +9,7 @@ import {
   endWorkTurn,
   foldWorkLedger,
   MAXIMUM_BACKED_NAMES,
+  nextStepsOfTurn,
   ownerStopped,
   turnNames,
   withHeldEnd,
@@ -108,7 +109,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
 
 type TurnEndPorts = Pick<
   WorkRoomPorts,
-  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "sessionDigest"
+  "changedFiles" | "landed" | "ledger" | "mentioned" | "nextNamed" | "move" | "sessionDigest"
 >;
 
 /** Where a turn ended: its session, its agent, the team its words may name, and what it was for. */
@@ -150,6 +151,29 @@ function mention(
   );
   ports.mentioned(sessionId, all);
   return all;
+}
+
+/**
+ * Tells the conversation which records the ended turn named as its next steps (ADR-0731). A turn
+ * that named none, or whose start or session is not known, tells nothing; a read that fails tells
+ * nothing either, since the line only shows what was recorded.
+ */
+async function tellNextSteps(
+  ports: TurnEndPorts,
+  root: string,
+  sessionId: string,
+  at: {
+    readonly agent: WorkAgent;
+    readonly turn: TurnAt["turn"];
+    readonly providerSessionDigest: string | null;
+  },
+): Promise<void> {
+  const since = sinceOf(at.turn);
+  if (ports.nextNamed === undefined || since === null || at.providerSessionDigest === null) return;
+  const ledger = await ports.ledger(root).catch(() => null);
+  const next =
+    ledger === null ? null : nextStepsOfTurn(ledger, at.providerSessionDigest, since, at.agent);
+  if (next !== null) ports.nextNamed(sessionId, next);
 }
 
 /** The records the saved end changed itself. */
@@ -201,6 +225,8 @@ export async function saveTurnEnd(
     }),
   );
   const said = mention(ports, sessionId, saved, part, held.earlier);
+  if (part !== "held")
+    await tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest });
   const waited =
     saved.ok &&
     saved.events.some(

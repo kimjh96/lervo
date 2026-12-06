@@ -1,12 +1,13 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
-import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
 import { useResizeSpace } from "../../../ui/space";
+import { Notice } from "./Notice";
+import { unsureSentence } from "./notice-sentences";
 import { useToolLine } from "./ToolLinesProvider";
 import { type ReadMessage, useReadMessage } from "./whole-messages";
-import styles from "./UnknownNotice.module.css";
+import styles from "./NoticeDetails.module.css";
 
 /** The height of a folded text: two lines of `type.meta`, as `.folded[data-folded]` caps it. */
 export function foldedHeight(style: Pick<CSSStyleDeclaration, "getPropertyValue">): number {
@@ -16,9 +17,10 @@ export function foldedHeight(style: Pick<CSSStyleDeclaration, "getPropertyValue"
 }
 
 /**
- * Whether the element's text runs past two folded lines. It measures against the folded height,
- * not against what the element shows, so an opened text, which shows all of it, still overflows
- * and keeps its caret to fold it again. Returns the answer and the ref for the element.
+ * Whether the element's text runs past two folded lines. It measures its text against the folded
+ * height, not against what the element shows, so an opened text, which shows all of it, still
+ * overflows and keeps its caret to fold it again; the room the element keeps below its text is
+ * not text. Returns the answer and the ref for the element.
  */
 function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) => void] {
   const [overflows, setOverflows] = useState(false);
@@ -27,8 +29,12 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
     stop.current?.();
     stop.current = null;
     if (element === null) return;
-    const measure = () =>
-      setOverflows(element.scrollHeight > foldedHeight(getComputedStyle(element)) + 1);
+    // The field's padding is not text, so it does not count toward the folded lines.
+    const measure = () => {
+      const style = getComputedStyle(element);
+      const room = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+      setOverflows(element.scrollHeight - room > foldedHeight(style) + 1);
+    };
     // Measured as the element attaches, before the frame paints, so the caret is there in the
     // first paint instead of arriving a frame later (ADE motion, rule 5).
     measure();
@@ -67,36 +73,22 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
       {props.text}
     </p>
   );
-  const sentence = (
-    <>
-      <span className={styles.source}>
-        <FormattedMessage id="app.name" />
-      </span>
-      <span className={styles.sentence}>
-        <FormattedMessage id="notice.work_message_unsure" />
-      </span>
-    </>
-  );
   return (
-    <div ref={space} className={styles.unknown}>
-      {/* motion: Fixed parts */}
-      {opens ? (
-        <button type="button" className={styles.line} aria-expanded={opened} onClick={toggle}>
-          <span className={styles.caret} data-open={opened ? "true" : undefined} aria-hidden="true">
-            <ChevronDownIcon size="sm" />
-          </span>
-          {sentence}
-        </button>
-      ) : (
-        <p className={styles.still}>{sentence}</p>
-      )}
-      {/* motion: Fixed parts */}
-      {readable && props.message !== undefined ? (
-        <WholeMessage read={read} message={props.message} opened={opened} start={start} />
-      ) : (
-        start
-      )}
-    </div>
+    <Notice
+      ref={space}
+      severity={unsureSentence.severity}
+      opens={opens ? { opened, toggle } : undefined}
+      details={
+        // motion: Fixed parts
+        readable && props.message !== undefined ? (
+          <WholeMessage read={read} message={props.message} opened={opened} start={start} />
+        ) : (
+          start
+        )
+      }
+    >
+      <FormattedMessage {...unsureSentence.message} />
+    </Notice>
   );
 }
 

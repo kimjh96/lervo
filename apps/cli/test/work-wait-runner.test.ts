@@ -1,0 +1,287 @@
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+import { localProcessIdentity } from "@lervo/project-storage";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  exitPath,
+  handedWaitDirectory,
+  HANDED_WAIT_KEPT_DAYS,
+  listHandedRuns,
+  outputPath,
+  pruneHandedWaits,
+  stopHandedRunner,
+  readHandedRun,
+  readJson,
+  requestPath,
+  runnerPath,
+  writeJson,
+  type HandedRunExit,
+  type HandedRunRequest,
+} from "../src/work-wait-files.js";
+import { hostProcessStartedAt } from "../src/check-slot-host.js";
+import { runHandedProgram, type RunnerPorts } from "../src/work-wait-runner.js";
+import { startRunner } from "../src/work-wait.js";
+
+const execute = promisify(execFile);
+const directories: string[] = [];
+afterEach(async () => {
+  delete process.env.LERVO_CLI_ENTRY;
+  await Promise.all(
+    directories.splice(0).map((path) => rm(path, { recursive: true, force: true })),
+  );
+});
+
+async function directory(): Promise<string> {
+  const path = await mkdtemp(join(tmpdir(), "lervo-work-wait-"));
+  directories.push(path);
+  return path;
+}
+
+/** A request for `program`, whose wait ends `ms` from now. */
+async function requested(program: string[], ms = 60_000) {
+  const path = await directory();
+  const request: HandedRunRequest = {
+    itemId: `pli_${"a".repeat(24)}`,
+    since: new Date().toISOString(),
+    until: new Date(Date.now() + ms).toISOString(),
+    program,
+    cwd: path,
+    root: path,
+  };
+  await writeJson(requestPath(path), request);
+  return { path, request };
+}
+
+function ports(end: RunnerPorts["end"] = async () => undefined) {
+  const told: string[] = [];
+  const ended: HandedRunExit[] = [];
+  return {
+    told,
+    ended,
+    value: {
+      now: () => new Date(),
+      tell: (line: string) => void told.push(line),
+      end: async (request: HandedRunRequest, exit: HandedRunExit) => {
+        ended.push(exit);
+        await end(request, exit);
+      },
+      killGraceMs: 200,
+      endRetryMs: [0, 0],
+    } satisfies RunnerPorts,
+  };
+}
+
+const node = (script: string) => [process.execPath, "-e", script];
+
+describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
+  it("runs the program, keeps its output, writes how it ended, and then the wait's end", async () => {
+    const { path } = await requested(node("console.log('measured 2h'); process.exit(3)"));
+    const runner = ports();
+    expect(await runHandedProgram(path, runner.value)).toBe(0);
+    expect(runner.told).toEqual(["started"]);
+    const exit = await readJson<HandedRunExit>(exitPath(path));
+    expect(exit).toMatchObject({ exitCode: 3, signal: null, timedOut: false });
+    expect(runner.ended).toEqual([exit]);
+    expect(await readFile(outputPath(path), "utf8")).toContain("measured 2h");
+    const identity = await readJson<{ identity: { pid: number } }>(runnerPath(path));
+    expect(identity?.identity.pid).toBe(process.pid);
+  });
+
+  it("ends the program's whole group at the deadline, as a timeout", async () => {
+    // The program starts a child of its own; both end with the group.
+    const { path } = await requested(
+      node(
+        "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); console.log(c.pid); setTimeout(() => {}, 60000)",
+      ),
+      300,
+    );
+    const runner = ports();
+    const started = Date.now();
+    expect(await runHandedProgram(path, runner.value)).toBe(0);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
+      exitCode: null,
+      signal: "SIGTERM",
+      timedOut: true,
+    });
+    const child = Number((await readFile(outputPath(path), "utf8")).trim());
+    await new Promise((settle) => setTimeout(settle, 100));
+    expect(() => process.kill(child, 0)).toThrow();
+  });
+
+  it("ends a program nobody waits for, with its group, even one that ignores SIGTERM", async () => {
+    const { path } = await requested(
+      node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
+    );
+    let stop: (() => void) | null = null;
+    const runner = ports();
+    const running = runHandedProgram(path, {
+      ...runner.value,
+      onStop: (end) => {
+        stop = end;
+        return () => undefined;
+      },
+    });
+    // Once the program printed, it has its handler; then the core asks the runner to stop.
+    for (let tries = 0; tries < 100; tries += 1) {
+      if ((await readFile(outputPath(path), "utf8").catch(() => "")).includes("up")) break;
+      await new Promise((settle) => setTimeout(settle, 20));
+    }
+    expect(stop).not.toBeNull();
+    const asked = Date.now();
+    stop!();
+    expect(await running).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(2_000);
+    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
+      exitCode: null,
+      signal: "SIGKILL",
+      timedOut: false,
+    });
+  });
+
+  it("takes every SIGTERM it gets, so a second one never ends it before its program (Bora, #1225)", async () => {
+    const { path } = await requested(
+      node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
+    );
+    // No stop port: the runner listens for real signals, as its own process does.
+    const listening = process.listenerCount("SIGTERM");
+    const running = runHandedProgram(path, ports().value);
+    for (let tries = 0; tries < 100; tries += 1) {
+      if ((await readFile(outputPath(path), "utf8").catch(() => "")).includes("up")) break;
+      await new Promise((settle) => setTimeout(settle, 20));
+    }
+    // The core looks twice within the grace; with a once-only handler the second signal would end
+    // this process, which runs the runner.
+    process.kill(process.pid, "SIGTERM");
+    await new Promise((settle) => setTimeout(settle, 50));
+    process.kill(process.pid, "SIGTERM");
+    expect(await running).toBe(0);
+    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({ signal: "SIGKILL" });
+    expect(process.listenerCount("SIGTERM")).toBe(listening);
+  });
+
+  it("signals only a runner it knows alive by number and start time, and without an exit", async () => {
+    const root = await directory();
+    const files = { itemId: `pli_${"e".repeat(24)}`, sinceMs: Date.now() };
+    const at = handedWaitDirectory(root, files.itemId, new Date(files.sinceMs).toISOString());
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+      stdio: "ignore",
+    });
+    const gone = new Promise((settle) => child.once("exit", settle));
+    try {
+      await new Promise((settle) => child.once("spawn", settle));
+      const identity = { ...localProcessIdentity(), pid: child.pid! };
+      // Another process once had this number: its start time differs.
+      await writeJson(runnerPath(at), { identity, started: "Thu Jan  1 00:00:00 1970" });
+      expect(await stopHandedRunner(root, files)).toBe(false);
+      const started = hostProcessStartedAt(child.pid!);
+      await writeJson(runnerPath(at), { identity, started });
+      await writeJson(exitPath(at), { exitCode: 0, signal: null, endedAt: "x", timedOut: false });
+      expect(await stopHandedRunner(root, files)).toBe(false);
+      await rm(exitPath(at));
+      expect(await stopHandedRunner(root, files)).toBe(true);
+      await gone;
+      expect(child.signalCode).toBe("SIGTERM");
+      expect(await listHandedRuns(root)).toEqual([files]);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
+  it("says why when the program cannot start, and writes no end", async () => {
+    const { path } = await requested(["/nonexistent/lervo-program"]);
+    const runner = ports();
+    expect(await runHandedProgram(path, runner.value)).toBe(1);
+    expect(runner.told).toEqual(["failed ENOENT"]);
+    expect(await readJson(exitPath(path))).toBeNull();
+    expect(runner.ended).toEqual([]);
+  });
+
+  it("leaves the end to the core when the records cannot take it", async () => {
+    const { path } = await requested(node("process.exit(0)"));
+    const runner = ports(async () => {
+      throw new Error("the store is busy");
+    });
+    expect(await runHandedProgram(path, runner.value)).toBe(0);
+    expect(runner.ended).toHaveLength(2);
+    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({ exitCode: 0 });
+  });
+
+  it("is read by the core: an exit, a live runner, or a runner gone without one", async () => {
+    const root = await directory();
+    const itemId = `pli_${"b".repeat(24)}`;
+    const since = new Date().toISOString();
+    const at = handedWaitDirectory(root, itemId, since);
+    // No files: the wait began only after its runner wrote them, so they are gone.
+    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+    await writeJson(runnerPath(at), { identity: localProcessIdentity() });
+    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: true });
+    const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"]);
+    const dead = { ...localProcessIdentity(), pid: Number(gone.stdout.toString()) };
+    await writeJson(runnerPath(at), { identity: dead });
+    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+    const exit = { exitCode: 0, signal: null, endedAt: since, timedOut: false };
+    await writeJson(exitPath(at), exit);
+    expect(await readHandedRun(root, itemId, since)).toEqual({ exit, alive: false });
+    // An exit file that does not read never counts as an end.
+    await writeFile(exitPath(at), "{");
+    expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+  });
+
+  it("keeps a wait's files a week after they last changed, and no longer", async () => {
+    const root = await directory();
+    const now = new Date();
+    const since = now.toISOString();
+    const old = handedWaitDirectory(root, `pli_${"c".repeat(24)}`, since);
+    const recent = handedWaitDirectory(root, `pli_${"d".repeat(24)}`, since);
+    await writeJson(exitPath(old), { exitCode: 0 });
+    await writeJson(exitPath(recent), { exitCode: 0 });
+    const weekAgo = new Date(now.getTime() - (HANDED_WAIT_KEPT_DAYS * 86_400_000 + 60_000));
+    for (const path of [exitPath(old), old]) await utimes(path, weekAgo, weekAgo);
+    await pruneHandedWaits(root, now);
+    await expect(stat(old)).rejects.toThrow();
+    expect((await stat(recent)).isDirectory()).toBe(true);
+  });
+
+  it("starts apart from its starter, in a group of its own, with Lervo's background mark", async () => {
+    const path = await directory();
+    const entry = join(path, "runner.mjs");
+    const seen = join(path, "seen.json");
+    await writeFile(
+      entry,
+      [
+        "import { writeFileSync } from 'node:fs';",
+        `writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ mark: process.env.LERVO_BACKGROUND, args: process.argv.slice(2) }));`,
+        "process.stdout.write('started\\n');",
+        "setTimeout(() => {}, 30000);",
+      ].join("\n"),
+    );
+    process.env.LERVO_CLI_ENTRY = entry;
+    const started = await startRunner(join(path, "wait"), path);
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    try {
+      const { stdout } = await execute("ps", ["-o", "pgid=", "-p", String(started.pid)]);
+      expect(Number(stdout.trim())).toBe(started.pid);
+      expect(await readJson(seen)).toEqual({
+        mark: "1",
+        args: ["work", "wait-runner", join(path, "wait")],
+      });
+    } finally {
+      started.stop();
+    }
+  });
+
+  it("is refused when its runner says it could not start the program", async () => {
+    const path = await directory();
+    const entry = join(path, "runner.mjs");
+    await writeFile(entry, "process.stdout.write('failed ENOENT\\n'); process.exit(1);");
+    process.env.LERVO_CLI_ENTRY = entry;
+    expect(await startRunner(join(path, "wait"), path)).toEqual({ ok: false, code: "ENOENT" });
+  });
+});

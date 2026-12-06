@@ -3,6 +3,7 @@ import { readStructuralConceptsNearBound } from "./structural-concept-attention.
 import { readGhPrMergeReleaseHeld } from "./gh-pr-merge-release-held.js";
 import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
 import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
+import { readSessionBlockRecord } from "./session-block-size.js";
 import { readEveryReplyAttention } from "./every-reply-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
@@ -68,7 +69,7 @@ function readLifecycleAttention(
       ? readTerminalKnowledgeLifecycleCacheEntry({
           root: input.repositoryRoot,
           repositoryRevision,
-          supplementalSources: [],
+          supplementalSources: "as_recorded",
         }).then((cached) => {
           if (cached === null) throw new Error("Lifecycle cache unavailable.");
           return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
@@ -114,6 +115,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       gitPushVerifySkipped,
       ghPrMergeReleaseHeld,
       repositoryRuleSetMisses,
+      sessionBlock,
       everyReply,
       agentMemoryUnattributed,
       conversationCleanup,
@@ -149,6 +151,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
       readGhPrMergeReleaseHeld(input.repositoryRoot, observedAt).catch(() => null),
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
+      readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readEveryReplyAttention(input.repositoryRoot, observedAt).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
@@ -212,6 +215,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       gitPushVerifySkipped,
       ghPrMergeReleaseHeld,
       repositoryRuleSetMisses,
+      sessionBlock,
       everyReply,
       agentMemoryUnattributed,
       conversationCleanup,

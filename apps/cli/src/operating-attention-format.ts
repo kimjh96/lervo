@@ -5,6 +5,7 @@ import type {
 
 import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-context-budget.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
+import { sessionBlockSummary } from "./session-block-attention.js";
 
 type AttentionKind = OperatingAttentionItemV1["kind"];
 type AttentionOf<K extends AttentionKind> = Extract<OperatingAttentionItemV1, { kind: K }>;
@@ -60,6 +61,9 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.count} missed · ${Object.entries(item.reasons)
       .map(([reason, count]) => `${reason} ${count}`)
       .join(", ")} · since ${item.firstAt}`,
+  session_block_large: sessionBlockSummary,
+  session_block_unsupported: sessionBlockSummary,
+  session_block_unchecked: sessionBlockSummary,
   conversation_language_mismatch: (item) =>
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
   every_reply_rules_large: (item) =>

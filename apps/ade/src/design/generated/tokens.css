@@ -9,11 +9,12 @@
   --color-surface-opaque: #F4F5F8;
   --color-surface-sidebar: rgba(255,255,255,0.35);
   --color-surface-input: rgba(255,255,255,0.80);
+  --color-surface-start-card: rgba(255,255,255,0.56);
   --color-surface-selected: rgba(255,255,255,0.85);
   --color-surface-user-message: rgba(20,30,50,0.06);
   --color-surface-workspace: rgba(255,255,255,0.35);
   --color-surface-floating: rgba(255,255,255,0.62);
-  --color-surface-floating-card: rgba(255,255,255,0.86);
+  --color-surface-floating-card: rgba(255,255,255,0.56);
   --color-surface-hover: rgba(255,255,255,0.51);
   --color-surface-hover-filled: rgba(20,30,50,0.04);
   --color-surface-selected-filled: rgba(20,30,50,0.07);
@@ -31,6 +32,7 @@
   --color-status-working: #3A64D8;
   --color-status-needs-you: #975C06;
   --color-status-failed: #B42318;
+  --color-status-info: #3B6E8F;
   --color-diff-added: #1A7F5A;
   --color-diff-removed: #B42318;
   --color-mark-1: #576BD7;
@@ -97,6 +99,7 @@
   --radius-mark-lg: 14px;
   --border-width-strong: 2px;
   --size-target-min: 24px;
+  --size-target-marker: 20px;
   --size-control-sm: 24px;
   --size-control-md: 28px;
   --size-control-lg: 34px;
@@ -126,6 +129,9 @@
   --opacity-tint-dropping: 0.05;
   --opacity-tint-selection: 0.3;
   --opacity-tint-shimmer: 0.1;
+  --opacity-tint-notice: 0.09;
+  --opacity-tint-notice-failure: 0.08;
+  --opacity-tint-notice-active: 0.14;
   --filter-image-hover: 1.08;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
@@ -183,11 +189,12 @@
     --color-surface-opaque: #1A1C23;
     --color-surface-sidebar: rgba(255,255,255,0.03);
     --color-surface-input: rgba(255,255,255,0.05);
+    --color-surface-start-card: rgba(255,255,255,0.05);
     --color-surface-selected: rgba(255,255,255,0.08);
     --color-surface-user-message: rgba(255,255,255,0.08);
     --color-surface-workspace: rgba(255,255,255,0);
     --color-surface-floating: rgba(30,32,40,0.62);
-    --color-surface-floating-card: rgba(46,49,60,0.80);
+    --color-surface-floating-card: rgba(46,49,60,0.54);
     --color-surface-hover: rgba(255,255,255,0.048);
     --color-surface-hover-filled: rgba(255,255,255,0.048);
     --color-surface-selected-filled: rgba(255,255,255,0.08);
@@ -205,6 +212,7 @@
     --color-status-working: #7AA2F7;
     --color-status-needs-you: #F2B661;
     --color-status-failed: #F29A8E;
+    --color-status-info: #8DB8D6;
     --color-diff-added: #8FD3B6;
     --color-diff-removed: #F29A8E;
     --color-mark-1: #576BD7;
@@ -230,11 +238,12 @@
   --color-surface-opaque: #1A1C23;
   --color-surface-sidebar: rgba(255,255,255,0.03);
   --color-surface-input: rgba(255,255,255,0.05);
+  --color-surface-start-card: rgba(255,255,255,0.05);
   --color-surface-selected: rgba(255,255,255,0.08);
   --color-surface-user-message: rgba(255,255,255,0.08);
   --color-surface-workspace: rgba(255,255,255,0);
   --color-surface-floating: rgba(30,32,40,0.62);
-  --color-surface-floating-card: rgba(46,49,60,0.80);
+  --color-surface-floating-card: rgba(46,49,60,0.54);
   --color-surface-hover: rgba(255,255,255,0.048);
   --color-surface-hover-filled: rgba(255,255,255,0.048);
   --color-surface-selected-filled: rgba(255,255,255,0.08);
@@ -252,6 +261,7 @@
   --color-status-working: #7AA2F7;
   --color-status-needs-you: #F2B661;
   --color-status-failed: #F29A8E;
+  --color-status-info: #8DB8D6;
   --color-diff-added: #8FD3B6;
   --color-diff-removed: #F29A8E;
   --color-mark-1: #576BD7;

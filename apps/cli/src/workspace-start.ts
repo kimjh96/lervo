@@ -24,6 +24,7 @@ import {
   type HostedSessionEventOutcome,
 } from "./hosted-session-events.js";
 import { settingsFileDigest } from "./hosted-session-settings.js";
+import type { SessionPromptPlan } from "./hosted-session-prompt.js";
 import { type HostedTerminalHookPlan, writtenTerminalHooks } from "./hosted-terminal-hooks.js";
 import type { WorkspaceBase, WorkspaceBaseNotice } from "./workspace-base.js";
 import type {
@@ -78,6 +79,11 @@ export interface WorkspaceStartPorts {
   /** Starts the workstream in the new worktree and returns its ID. */
   startWorkstream(input: { root: string; title: string; objective: string }): Promise<string>;
   recordLaunch(record: HostedLaunchRecord): Promise<void>;
+  /**
+   * The session block for the launch in the new worktree (ADR-0728), built once the worktree
+   * exists; absent, the launch carries none.
+   */
+  sessionPrompt?(workspacePath: string): Promise<SessionPromptPlan>;
   /** Writes the launch's session-scoped settings file. */
   writeSettings(file: { readonly path: string; readonly content: string }): Promise<void>;
   /**
@@ -271,16 +277,23 @@ export async function startWorkspace(
     });
     await warming;
     stage = "launch";
+    const prompt = await ports.sessionPrompt?.(placement.workspacePath);
     const { terminal, launch } = await prepareHookedLaunch(
-      intent,
+      prompt?.systemPrompt === undefined
+        ? intent
+        : { ...intent, systemPrompt: prompt.systemPrompt },
       ports,
       placement.workspacePath,
-      sessionNames(request.participants?.agentId, request.room ?? placement.workspaceId, {
-        provider: ports.adapter.provider,
-        sessionId: request.sessionId,
-      }),
+      {
+        ...sessionNames(request.participants?.agentId, request.room ?? placement.workspaceId, {
+          provider: ports.adapter.provider,
+          sessionId: request.sessionId,
+        }),
+        ...(prompt?.launchId === undefined ? {} : { launchId: prompt.launchId }),
+      },
     );
     if (launch.settingsFile !== null) await ports.writeSettings(launch.settingsFile);
+    await prompt?.write(launch);
     const written =
       terminal === undefined ? undefined : writtenTerminalHooks(terminal, launch.settingsFile);
     const record: HostedLaunchRecord = {

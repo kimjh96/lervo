@@ -297,9 +297,20 @@ function show(name: string, state: number): void {
   scenes: Object.keys(SCENES),
   show,
   /** Moves the animations to `now`, then reads the frame and the elements that joined or left. */
-  frame(now: number, reading: Reading) {
-    tick(now);
-    if (place === null) throw new Error("nothing is shown");
-    return { ...read(place, reading), changes: changes() };
+  frame,
+  /**
+   * Shows a state and reads its first frame in one task, so no rendering update can run between
+   * them: a resize observation that lands in such an update would change the first frame, and the
+   * verdict on the first paint would then depend on the runner's load (pli_d701569d).
+   */
+  showFirst(name: string, state: number, now: number, reading: Reading) {
+    show(name, state);
+    return frame(now, reading);
   },
 };
+
+function frame(now: number, reading: Reading) {
+  tick(now);
+  if (place === null) throw new Error("nothing is shown");
+  return { ...read(place, reading), changes: changes() };
+}

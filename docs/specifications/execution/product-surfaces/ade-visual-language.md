@@ -51,6 +51,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.surface.sidebar`        | `rgba(255,255,255,0.03)`  | `rgba(255,255,255,0.35)` | The workspace list over the window surface                                         |
 | `color.surface.input`          | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.80)` | Instruction and reply inputs                                                       |
 | `color.surface.floating`       | `rgba(30,32,40,0.62)`     | `rgba(255,255,255,0.62)` | Menus, popovers, dialogs, and controls over the conversation                       |
+| `color.surface.startCard`      | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.56)` | The start screen's instruction card on the window, with no edge                    |
 | `color.surface.floatingCard`   | `rgba(46,49,60,0.54)`     | `rgba(255,255,255,0.56)` | The floating input card and the question card docked above it, with no edge        |
 | `color.surface.selected`       | `rgba(255,255,255,0.08)`  | `rgba(255,255,255,0.85)` | The selected workspace                                                             |
 | `color.surface.hover`          | `rgba(255,255,255,0.048)` | `rgba(255,255,255,0.51)` | A row under the pointer on the window or the sidebar                               |
@@ -72,10 +73,11 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.status.working`         | `#7AA2F7`                 | `#3A64D8`                | The agent is working                                                               |
 | `color.status.needsYou`        | `#F2B661`                 | `#975C06`                | The workspace needs the user                                                       |
 | `color.status.failed`          | `#F29A8E`                 | `#B42318`                | A stage or session failed                                                          |
+| `color.status.info`            | `#8DB8D6`                 | `#3B6E8F`                | A Lervo notice that informs, with nothing lost and nothing asked                   |
 | `color.diff.added`             | `#8FD3B6`                 | `#1A7F5A`                | Added lines                                                                        |
 | `color.diff.removed`           | `#F29A8E`                 | `#B42318`                | Removed lines                                                                      |
 
-The floating card's fill was 0.80 in dark mode and 0.86 in light mode from 2026-12-05. The owner found it dense, a white slab over the window, and chose 0.54 and 0.56, under which the 30 px blur leaves the conversation behind as a soft texture and typed text reads clearly (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 1). The first values were judged in a capture browser that draws no backdrop blur. Until Eren's change for the confirmed mockup ade-owner-feedback-0606, the token still holds 0.80 and 0.86.
+The floating card's fill was 0.80 in dark mode and 0.86 in light mode from 2026-12-05. The owner found it dense, a white slab over the window, and chose 0.54 and 0.56, under which the 30 px blur leaves the conversation behind as a soft texture and typed text reads clearly (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 1). The first values were judged in a capture browser that draws no backdrop blur.
 
 Finished work has no status color. Every status, whether a dot, a ring, or a working title, has a text equivalent for assistive technology.
 
@@ -92,6 +94,8 @@ Ratios use the WCAG 2 relative-luminance formula. On 2026-11-23 the shell ran on
 | `color.status.working`             | 4.37             | 3.11              | 3.0 (graphic) |
 | `color.status.needsYou`            | 6.10             | 3.22              | 3.0 (graphic) |
 | `color.onAccent` on `color.accent` | 7.52             | 5.26              | 4.5 (text)    |
+
+`color.status.info` is a calm blue a step toward cyan and less saturated than the accent (hue 204 against 224, saturation 0.42 against 0.67), so an information notice never reads as pressable as send and links do; its icon reads at 4.5:1 or more on its own 9% tint (owner, 2026-12-06; mockup ade-tool-lines). Measured on the opaque surface, the icons read on their tints at 4.50 (information), 4.45 (warning), and 5.30 (failure) in light mode and at 6.9 or more in dark mode, and at 4.15 or more under the pointer's 14% tint; the secondary sentence reads at 6.2 or more on every tint.
 
 The worst backgrounds are the black backdrop in light mode and the white backdrop in dark mode. Three light colors and the dark tertiary text are slightly darker or lighter than S1.5a's values so that they pass there; the dark tint is stronger than the light one for the same reason. S1.5a's tint of `0.88` had passed a blended estimate but hid the glass that the owner approved.
 
@@ -126,6 +130,7 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                                                                 |
 | `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                                                              |
 | `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                                                            |
+| `size.target.marker`                          | 20 px           | A quiet round target inside a line of text, such as a speaker line's origin marker; its hit area widens to `size.target.min`              |
 | `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale                                             |
 | `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                                                               |
 | `opacity.disabled`                            | 0.45            | A control that cannot act now                                                                                                             |
@@ -134,6 +139,8 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `opacity.tint.dropping`                       | 0.05            | The accent over an input card while files are dragged over it                                                                             |
 | `opacity.tint.selection`                      | 0.30            | The accent behind selected text in a field that draws its own text                                                                        |
 | `opacity.tint.shimmer`                        | 0.10            | The primary text color in the band that sweeps a preparing image                                                                          |
+| `opacity.tint.notice` / `noticeFailure`       | 0.09 / 0.08     | A notice's fill in its severity's color: information and warnings, and failures                                                           |
+| `opacity.tint.noticeActive`                   | 0.14            | A notice's fill under the pointer, when pressing it opens what it says more about                                                         |
 | `filter.imageHover`                           | 1.08            | How much brighter an image in a message shows under the pointer                                                                           |
 | `layout.overlayMaxHeight`                     | 50vh            | The most a list opened over the conversation takes of the window's height before it scrolls                                               |
 | `focus.ring.width` / `offset` / `inset`       | 2 / 2 / −2 px   | Focus rings outside a control, or inside a row or segment                                                                                 |

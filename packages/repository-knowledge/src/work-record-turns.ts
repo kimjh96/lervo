@@ -209,6 +209,23 @@ function accept(draft: WorkDraft, end: WorkTurnEnd): void {
   }
 }
 
+/**
+ * A turn of the agent answered normally, so the provider's usage limit no longer stops it: every
+ * limited hold of that agent ends now, in any conversation, before the reset time the limit named.
+ * The named time is the provider's guess, and on 2026-12-06 a weekly limit cleared within a minute
+ * while two sessions stayed held for 15 hours (pli_ec61d6cb). An answer that only looks normal
+ * because it was recorded late is harmless: the next call meets the limit and holds again.
+ */
+function limitCleared(draft: WorkDraft, agent: WorkAgent): void {
+  for (const hold of draft.ledger.holds.values()) {
+    if (hold.reason !== "limited" || hold.agentId !== agent.agentId) continue;
+    draft.add({
+      type: "plan.work.held",
+      payload: { agentId: hold.agentId, workspaceId: hold.workspaceId, reason: null, until: null },
+    });
+  }
+}
+
 function limited(draft: WorkDraft, agent: WorkAgent, itemId: string, until: string | null): void {
   // Only the owner's word ends the owner's stop.
   if (draft.ledger.holds.get(partyKey(agent))?.reason === "stopped") return;
@@ -231,6 +248,7 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
     limited(draft, end.agent, end.itemId, end.ending.until);
     return draft.move(end.itemId);
   }
+  if (end.ending.kind === "normal") limitCleared(draft, end.agent);
   // The owner's words may not have reached it: it is shown to the owner, and not called again.
   const missed = ledger.undelivered.get(end.itemId);
   if (

@@ -1,7 +1,7 @@
 # Knowledge delivery
 
 Status: `active`
-As of: 2026-12-04
+As of: 2026-12-06
 
 This page defines how [the knowledge store](../knowledge-store.md) reaches a working agent for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -50,7 +50,16 @@ The base block's handler answers, within 2,000 characters for its knowledge, in 
 
 No rule with a narrower scope is delivered at session start, and skill bodies never are. A resume keeps the transcript, so no part handler runs and nothing is recorded again.
 
-An agent session also receives its own memory's subject lines within what the rules leave, and its entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
+### Hosted sessions: the session block
+
+A hosted launch whose adapter declares `systemPromptFile` puts the same set, in full, and the agent's owner instructions in the provider's system prompt as the session block ([ADR-0728](../../../decisions/knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md); [Lervo ADE sessions](../../execution/product-surfaces/ade-sessions.md#the-session-block)). A start, a reopen, and a room participant's launch each build it again, and Claude Code then sends it from the session's first request, after each compaction, and after each reopen.
+
+- **The launch's evidence.** The launch names itself in `LERVO_LAUNCH_ID` and leaves `.lervo/state/terminal-integration/session-prompt/<session key>.<launch ID>.json`: each carried rule's ID and content hash, and the instructions' digest. A hook uses it only when its own environment names the same launch ID. A session reopened in a terminal has none, so its hooks deliver as above.
+- **What the hooks then leave out.** The part handlers print no rule the evidence holds at its current hash. Each delivery, at a session start, a prompt, or a tool call, counts those rules as delivered at that hash and records them as `loaded` with trigger `launch` (`session_start` below event schema 23) and no transcript observation; the turn summary counts them as `atLaunch`, apart from `prepared`; `injected` is not claimed for them. The room text leaves out the instructions while they keep the evidence's digest.
+- **Changes during the session.** A rule that changed is delivered in full at its new hash, as any changed rule is. A rule retired or superseded since the launch is told once in the next answer as no longer applying, with its successor when the store names one, and named in one line, `No longer applies: <rule-id>`, by each later answer until the next launch. A rule whose file or item could not be read, and every rule on a host that holds no knowledge yet, is never told as retired; the delivery names unread rules as ADR-0719 says.
+- **Size.** The block is never cut. Above 4,000 characters the attention report shows `session_block_large`, a Claude Code too old for `--system-prompt-snapshot` shows `session_block_unsupported`, and a launch whose probe of the CLI could not tell shows `session_block_unchecked`, which asks the owner nothing; all three read `.lervo/state/knowledge/session-block-size.json`.
+
+An agent session also receives its own memory's text at its start, nearest its work first, within what the rules leave, and its other entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
 
 ### Before an action
 
@@ -89,7 +98,7 @@ Candidates with a narrower scope are ordered by relevance: weight, how narrowly 
 The rules placed in `every_reply` end two answers, in full, after all other Lervo context ([ADR-0728](../../../decisions/knowledge/store/0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md)): the prompt hook's answer, and the pre-tool hook's answer to a tool call, a deny included. Claude Code shows the pre-tool answer's added context with the tool's result, so the rules sit just before the agent's next line. The ending is the heading `Owner rules for every reply, in full:` and each placed rule's delivered block, in rule ID order, read from the built set above.
 
 - **Every served path.** The prompt answer ends with them whether the hook ran in its own process or the context server answered it. The cached base the launcher prints for a prompt the server could not take carries none and says so, as ADR-0719 and ADR-0728 require of an answer that was not served: it can be up to 30 minutes old, so it could carry a rule retired or superseded since. That prompt's tool calls still end with the current rules.
-- **The other tools.** The knowledge handler runs only for `Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit`. A second Lervo `PreToolUse` group, `--every-reply`, covers `Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*` for Claude and prints only the rules, with no delivery selection, claim, or record. The repository's terminal integration merges it into project settings beside the knowledge group, as it merges the part handlers. A tool in neither list gets no ending.
+- **The other tools.** The knowledge handler runs only for `Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit`. A second Lervo `PreToolUse` group, `--every-reply`, covers `Agent|Task|WebFetch|WebSearch|Skill|ToolSearch|TodoWrite|mcp__.*` for Claude and prints only the rules, with no delivery selection, claim, or record. The repository's terminal integration merges it into project settings beside the knowledge group, as it merges the part handlers. A hosted Claude launch adds the same group to its session settings when no settings file the session merges runs it ([Lervo ADE sessions](../../execution/product-surfaces/ade-sessions.md)). A tool in neither list gets no ending.
 - **Every session.** Hosted or started in a terminal, Claude or Codex, and whether or not a session block reached it.
 - **A hook that fails** carries no owner rule, as ADR-0719 says, and says so. A set that cannot be read or built in 1.5 seconds ends the answer with nothing, never with part of the rules.
 - **Size.** Nothing is cut. Above 1,000 characters the attention report shows `every_reply_rules_large` ([report contract](../../execution/operating-attention/report-contract.md)).
@@ -113,6 +122,14 @@ The same state keeps three values for enforcement. They stay on the host and nev
 - `writtenPaths`: the repository-relative paths this turn's tool calls wrote, newest last, at most 64. Each prompt empties it.
 
 An unreadable state reads as a session that received nothing and has no baseline. An agent session is then held until it acknowledges, never let through on a guess.
+
+### Rules a turn's writes were checked against
+
+pli_c15a8772 measures whether a session held a rule when it wrote, not only whether the rule was delivered at some point. The checks are host-private files beside the delivered sets, under `turns/`, and never part of a session's state file. Several processes rewrite that file whole without a lock: the next turn's hooks, a hook whose delivery finishes after its deadline, and the observer. Kept there, one process could undo another's checks, so a write checked without a rule could read as held. Review of this record's first version, which kept them there, found both losses.
+
+- **The running turn.** Each write the pre-tool hook lets run appends one line, in one write, to the session's `running-<session>.jsonl`. The line has the written paths and each owner rule the path scope selects. A rule is `held` when the session's delivered set, before this answer, holds its current content hash and the rule is not one delivered by its title line (a dormant or `reference` rule). Otherwise it is `title_only` when the set holds only a title line or the rule's ID, whatever text it named then; `older_text` when the set holds an earlier text; or `not_received`. Text in that same answer reaches the model after the call was written, so it never counts. A denied write did not run and appends nothing. A write whose hook did not finish, or whose knowledge store did not open, appends an `unchecked` line within one more second. A running file stops growing at 1 MiB; later writes of that turn count nothing.
+- **The end of a turn.** Every `Stop` renames the running file to `ended-<time>-<session>-<nonce>-stop.jsonl` within half a second, including a `Stop` that re-enters after an earlier one sent the turn back. The next prompt renames a file still running with `next_prompt`. A session that sends neither, such as one closed in the middle of a turn, would keep its file forever. So when a write starts a new running file and more than 64 are running, the least recently written ones end as `abandoned` and are recorded like the others. A write after the rename starts the next turn's file. A hook that opened the file just before the rename keeps its line in the ended turn. At most 64 ended files wait; the oldest are removed first.
+- **The record.** After a `Stop`, the detached `observe-knowledge` process reads each ended file, records it as [`knowledge.turn.rules_checked`](events.md#knowledgeturnrules_checked), and removes the file. It never writes a running file or a session's state. A rule missing at any write stays missing for the turn, with the first reason found. Below writer schema 23 it removes ended files without a record. A `Stop` answered from the cached base launches no observer, so its turn waits for the next one.
 
 ### Next tool call after a change
 
@@ -198,7 +215,22 @@ Between a release merge and its tag, the Claude and Codex pre-tool hooks refuse 
 - **Unreadable.** A fetch or Git read that fails or does not finish in time refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again.
 - **The record.** `.lervo/state/knowledge/gh-pr-merge-release-held.json` under the main checkout keeps the newest 32 attempts of the last day: `at`, `provider`, `sessionDigest`, `agentId` or null, `pullRequest` (the named number or null), and `reason`. It holds no command text, title, or branch. A record that cannot be written within a second is named in the refusal; the merge is refused either way.
 - **Attention.** One `gh_pr_merge_release_held` item (`observed`) while the last day holds an attempt.
-- **What it cannot see.** A merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto`, a merge through `gh api`, a session without Lervo's hooks, or a merge inside a script.
+- **What it cannot see.** A merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto`, a session without Lervo's hooks, or a merge inside a script. Branch protection still requires the verification check on those paths.
+
+### A release pull request merges only up to date
+
+Where the fetched base carries the release workflows, the same hook also reads each merged pull request's head ([ADR-0725](../../../decisions/operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), decision 3). `apps/cli/src/checkout-merge-hold.ts` reads it, and `release-merge-window.ts` keeps the window.
+
+- **Which merges.** `gh pr merge` with a number or URL, with a branch, or with nothing (the current branch). Also a `gh api` call that sends a method other than `GET` to `…/pulls/<number>/merge`, as a path or a full URL with or without a query, and a GraphQL `mergePullRequest` or `enablePullRequestAutoMerge` mutation, whose pull request the command does not name. After the base and tags, a second fetch brings `refs/pull/<number>/head` or the branch into `refs/lervo/merge-check/<n>`. Only a base with the release workflows is fetched again, so other repositories keep the earlier behavior.
+- **A release pull request.** A head that adds, over the fetched base, a `lervo-release[bot]` `chore(cli): prepare release` commit, or a `chore(ade): prepare release` commit by anyone.
+- **Behind.** A release pull request whose head does not contain the base is refused with `release_pr_behind`. The refusal names how to bring it up to date: dispatch release preparation for `lervo/release-cli`, dispatch `release-pull-request.yml` for a release inside a feature pull request, or run `gh pr update-branch`. An up-to-date one merges.
+- **The window.** That refusal opens a release merge window for that release in `lervo/release-merge-window.json` under the clone's common Git directory, which every worktree on the host shares. A release is the CLI's or the ADE's, by its preparation's subject, so the same release merged by number or by branch, and a refreshed candidate, is the same release. The record holds `windows`, one per release, each with `schemaVersion`, `release` (`cli` or `ade`), `pullRequest` (or null, for messages), `preparation`, `openedAt`, `expiresAt`, `sessionDigest`, and `agentId` or null. Each refusal moves `expiresAt` to an hour later and records the newest preparation; an up-to-date merge of the release records its preparation too. One release holds merges for at most three hours in all; a release whose recorded preparation landed in the base, or whose window ended a day ago, starts afresh. While a window is open and the base does not contain its preparation, a merge is refused with `release_merge_window` unless one of these holds:
+  - its head adds a preparation of the same release, merged under the window's pull request number or named by branch, which Git alone cannot tell apart. A different number is held even when its head looks like a preparation, and it never moves the window.
+  - its pull request goes into another branch, as a stacked one does: the first parent of GitHub's `refs/pull/<number>/merge` is a commit the base does not contain. A merge named by branch, or one whose merge ref cannot be fetched, counts as into the base.
+
+  Only a merge the window would hold fetches its merge ref; the hook never asks GitHub (ADR-0700). While `refs/lervo/main-red` exists, the window holds nothing, because the release cannot be brought up to date and the guard's revert must merge. A main guard revert gets no other exception: it exists only while `main` is red, and a commit that looks like one proves nothing.
+
+- **Failure meaning.** A merge whose head cannot be fetched or named, a GraphQL merge, a Git read that fails, or a window record that exists but cannot be read or is not one Lervo wrote, is refused with `release_unreadable`; only a missing record means no window. A window that cannot be written is named in the refusal, and the release pull request is refused either way. The window and the refusal record hold no command text, title, or branch.
 
 ### Lervo Git hooks
 

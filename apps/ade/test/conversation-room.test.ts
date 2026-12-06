@@ -192,4 +192,54 @@ describe("a conversation of several agents' sessions", () => {
       "ses_arin:i2",
     ]);
   });
+
+  it("gives a message from another conversation its sender's speaker line, and continues an agent's own", () => {
+    // The sender as the core would record it; the test keys it by name only to build the items.
+    const senderOf = (peer: { from: string }) =>
+      ({ Noel: "agt_noel", Yuna: "agt_yuna" })[peer.from as "Noel" | "Yuna"];
+    const crossed = (id: string, at: number, from: string, text: string) =>
+      item(id, at, { kind: "peer_message", from, text, origin: { workspaceId: "wsp_parent" } });
+    const window = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
+    // Alone, the lead stays unnamed, and its message to itself from the parent continues its own
+    // (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 3).
+    const alone = roomView(
+      window([
+        owner("u1", 1000, "Status?"),
+        said("a1", 2000, "Moved the rules."),
+        crossed("p1", 3000, "Noel", "It ships in 0.87.0."),
+        said("a2", 4000, "Orin reviews next."),
+      ]),
+      "agt_noel",
+      [],
+      senderOf,
+    );
+    expect([...alone.changes]).toEqual([]);
+    expect(alone.speakers.get("p1")).toBe("agt_noel");
+    // Another agent's message names its sender, and the lead's next item names the lead again.
+    const other = roomView(
+      window([
+        said("a1", 1000, "Done."),
+        crossed("p1", 2000, "Yuna", "Ship it."),
+        said("a2", 3000, "Shipping."),
+      ]),
+      "agt_noel",
+      [],
+      senderOf,
+    );
+    expect([...other.changes]).toEqual(["p1", "a2"]);
+    expect(other.speakers.get("p1")).toBe("agt_yuna");
+    // A sender the team does not know names itself, and the lead is named after it.
+    const unknown = roomView(
+      window([
+        said("a1", 1000, "Done."),
+        crossed("p1", 2000, "Kai", "Hi."),
+        said("a2", 3000, "Hi."),
+      ]),
+      "agt_noel",
+      [],
+      senderOf,
+    );
+    expect([...unknown.changes]).toEqual(["a2"]);
+    expect(unknown.speakers.has("p1")).toBe(false);
+  });
 });

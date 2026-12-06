@@ -36,6 +36,8 @@ import { ghPrMergeReleaseHeldAttentionItems } from "./gh-pr-merge-release-held-a
 import type { GhPrMergeReleaseHeldAttempt } from "./gh-pr-merge-release-held.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
 import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
+import { sessionBlockAttentionItems } from "./session-block-attention.js";
+import type { SessionBlockRecord } from "./session-block-size.js";
 import type { RepositoryRuleSetMiss } from "./repository-rule-set-misses.js";
 import type { GitPushVerifySkippedAttempt } from "./push-verify-skipped.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
@@ -220,6 +222,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   ghPrMergeReleaseHeld?: readonly GhPrMergeReleaseHeldAttempt[] | null;
   /** ADR-0719: hooks that found the built set of the rules for every action unusable. */
   repositoryRuleSetMisses?: readonly RepositoryRuleSetMiss[] | null;
+  /** ADR-0728: the newest hosted launch's session block measure and provider support. */
+  sessionBlock?: SessionBlockRecord | null;
   /**
    * ADR-0728 and ADR-0729: the endings' size notice and the conversation language check; null
    * when they could not be read.
@@ -281,6 +285,7 @@ export function createOperatingAttentionReport(
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
         ...ghPrMergeReleaseHeldAttentionItems(input.ghPrMergeReleaseHeld),
         ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),
+        ...sessionBlockAttentionItems(input.sessionBlock),
         ...(input.everyReply ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(

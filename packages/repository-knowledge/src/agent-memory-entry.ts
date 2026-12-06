@@ -80,6 +80,39 @@ export interface AgentMemoryRise {
   at: string;
 }
 
+/** A text another session wrote on the subject from a base that had moved (ADR-0726 decision 5). */
+export interface AgentMemoryUnmergedText {
+  text: string;
+  kind: AgentMemoryKind;
+  /** sha256 of the provider session ID that wrote it, never the ID itself. */
+  sessionDigest: string | null;
+  recordedAt: string;
+}
+
+/** Why an entry went to rest; each is evidence, never age (ADR-0726 decision 4). */
+export type AgentMemoryDormancy =
+  | { reason: "reverted"; revertCommit: string; revertedCommits: string[]; at: string }
+  | { reason: "retired"; at: string }
+  | { reason: "superseded"; by: string; at: string }
+  | { reason: "paths_gone"; paths: string[]; at: string }
+  | { reason: "unused"; sessions: number; at: string };
+
+/** What a dormant entry's reason says, for its agent and the owner. */
+export function agentMemoryDormancyText(dormant: AgentMemoryDormancy): string {
+  switch (dormant.reason) {
+    case "reverted":
+      return `a revert (${dormant.revertCommit.slice(0, 9)}) undid the commit it rests on`;
+    case "retired":
+      return "it was retired";
+    case "superseded":
+      return `${dormant.by} reversed it`;
+    case "paths_gone":
+      return `the base branch no longer has ${dormant.paths.join(", ")}`;
+    case "unused":
+      return `its text reached ${dormant.sessions} sessions and none acknowledged it`;
+  }
+}
+
 export interface AgentMemoryEntry {
   schemaVersion: 1;
   agentId: string;
@@ -113,15 +146,14 @@ export interface AgentMemoryEntry {
    */
   heldAgainstCanon?: { ruleIds: string[]; ruleSetDigest: string; checkedAt: string } | null;
   /**
-   * Set when evidence shows the entry no longer holds (ADR-0693 decision 5), such as a result a
-   * revert undid. A dormant entry is not delivered; `lervo agent memory recall` still finds it,
-   * marked dormant. For a revert, `revertCommit` is the revert itself and `revertedCommits` the
-   * result's commits it undid; reverting that revert wakes the entry.
+   * Set when evidence shows the entry no longer holds (ADR-0693 decision 5, ADR-0726 decision 4).
+   * A dormant entry is not delivered; `lervo agent memory recall` still finds it, marked dormant.
+   * For a revert, `revertCommit` is the revert itself and `revertedCommits` the result's commits it
+   * undid; reverting that revert wakes the entry. `superseded` names the entry that reversed it,
+   * `paths_gone` the paths the base branch deleted (their return wakes it), and `unused` the
+   * sessions its text reached with no acknowledgement.
    */
-  dormant?:
-    | { reason: "reverted"; revertCommit: string; revertedCommits: string[]; at: string }
-    | { reason: "retired"; at: string }
-    | null;
+  dormant?: AgentMemoryDormancy | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: AgentMemoryLevel;
   /**
@@ -135,6 +167,12 @@ export interface AgentMemoryEntry {
    * recorded. Absent on an entry captured before it was kept.
    */
   turnEndedAt?: string;
+  /**
+   * Texts written on the subject from a base this version had already moved past, kept beside
+   * `text` and delivered with it until the agent writes them as one: a write based on this version
+   * clears them. Absent or empty when the entry has one text.
+   */
+  unmerged?: AgentMemoryUnmergedText[] | null;
   recordedAt: string;
 }
 
@@ -181,10 +219,10 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     return "A subject is a short lowercase key, such as knowledge-store/schema-21.";
   if (!AGENT_MEMORY_KINDS.includes(entry.kind))
     return `kind is one of ${AGENT_MEMORY_KINDS.join(", ")}.`;
-  const text = entry.text.trim();
-  if (text.length === 0 || text !== entry.text) return "text is non-empty and trimmed.";
-  if ([...text].length > AGENT_MEMORY_TEXT_LIMIT)
-    return `text is at most ${AGENT_MEMORY_TEXT_LIMIT} characters.`;
+  const textProblem = agentMemoryTextProblem(entry.text);
+  if (textProblem !== null) return textProblem;
+  const unmergedProblem = agentMemoryUnmergedProblem(entry.unmerged ?? []);
+  if (unmergedProblem !== null) return unmergedProblem;
   if (entry.scope.actions.some((action) => !ACTIONS.includes(action)))
     return `A scope action is one of ${ACTIONS.join(", ")}.`;
   if (entry.scope.paths.some((path) => path.length === 0 || path.startsWith("/")))
@@ -210,6 +248,28 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
   if (riseProblem !== null) return riseProblem;
   if (entry.kind === "result" && !entry.source.evidence.some(provesResult))
     return "A result names a commit, a pull request, a tag, or a done plan item as evidence.";
+  return null;
+}
+
+function agentMemoryTextProblem(text: string): string | null {
+  if (text.trim().length === 0 || text.trim() !== text) return "text is non-empty and trimmed.";
+  return [...text].length > AGENT_MEMORY_TEXT_LIMIT
+    ? `text is at most ${AGENT_MEMORY_TEXT_LIMIT} characters.`
+    : null;
+}
+
+function agentMemoryUnmergedProblem(unmerged: readonly AgentMemoryUnmergedText[]): string | null {
+  if (unmerged.length > AGENT_MEMORY_LIST_LIMIT)
+    return `An entry keeps at most ${AGENT_MEMORY_LIST_LIMIT} unmerged texts; write them as one.`;
+  for (const other of unmerged) {
+    const problem = agentMemoryTextProblem(other.text);
+    if (problem !== null) return `An unmerged ${problem}`;
+    if (!AGENT_MEMORY_KINDS.includes(other.kind))
+      return `An unmerged text's kind is one of ${AGENT_MEMORY_KINDS.join(", ")}.`;
+    if (other.sessionDigest !== null && !DIGEST.test(other.sessionDigest))
+      return "A source digest is a sha256 digest.";
+    if (!Number.isFinite(Date.parse(other.recordedAt))) return "An unmerged text names its time.";
+  }
   return null;
 }
 

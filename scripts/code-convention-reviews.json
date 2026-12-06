@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
-      "contentHash": "sha256:11829de82f8499f305eaa6ca6677937999eeadff15756ba3aa9883af2d1892b4",
+      "contentHash": "sha256:dcdc768290541677d6451340c10d4e787d4c2561b6b17220b3224520a5fd37dd",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
       "rationale": "Repositories commit this file alone as .lervo/generated/terminal-hooks/runtime-v2.mjs and run it before any runtime exists, so it cannot import sibling modules; its verification, delegation, socket client for each served hook event, launch relay, the offer outcome it leaves the runtime, the cached-base answer it prints when the server cannot take a prompt (ADR-0645), and the claim it decides in process when no server takes it (ADR-0652) share the store checks and must ship as one file.",
       "disposition": "cohesive"
@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:88011f831bc748df271b7c6a2809d8c6459264e68d9b3c8294178bd2744a5620",
+      "contentHash": "sha256:145ef1584e1f89764d03aa9f1a1d4bb33c942d688317b2191d40e726d1e9c069",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:2b9d8199a17f9f172ee41f16be9928806278a4e0d763ac2a10105dac5497958a",
+      "contentHash": "sha256:d8628d25fa4f89e2fefc12c47e97561a9ae4284a3d2d875827927b1034f2018b",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones and exposes the store view lookup that command-run effects use, and the provider transcript boundary that session checkpoints read through (ADR-0726).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its acknowledgement gate, the local base alignment (ADR-0708), the store view lookup, the provider transcript boundary (ADR-0726), and the rule scope placement that intake and `lervo knowledge rules derive` call (ADR-0729).",
       "disposition": "cohesive"
     },
     {
@@ -157,6 +157,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/index.ts",
+      "contentHash": "sha256:891d2871a1ccb62a2de42564c847d37c673eadbf3b496389fec93f6cbd7520be",
+      "responsibility": "Repository knowledge public surface",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
       "contentHash": "sha256:163084cff12301f3894a14fded8105822cce6c533a7188ff2ef496e693498eca",
       "responsibility": "Provider instruction bridge lifecycle",
@@ -186,9 +193,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:4f27d5df3fce83df385930a0d489ec2ec0aee306d4fdcaa63b7a096a68375dca",
+      "contentHash": "sha256:b3d6721bf734c6af5d2cf24c90111ac5b36ec8dbd725bcdc7068e48149eaa3cb",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map, set, or count (such as question records and the store order of changes) changes together with the fold. It decides nothing: turn ends, moves, answers, questions, calls, names, changes told elsewhere, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "It declares the work record, the ledger events and state, and the fold that applies events to that state, with one small helper per event kind; each ledger map, set, or count (questions, waits, each session's named next steps, the store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {
@@ -214,14 +221,14 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:eacb69f90ed375db52e65ec5d2538240d32a7428f36959ca7eef6242807e7044",
+      "contentHash": "sha256:337a85c9b01815c843cf0e59f641eb8c0b17afc6ddfd8190432ae9caeefee4cc",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:6e8701bf8a93b28617d996678f4781f6c3a462d975cf15901f83ad43f7fa5cc1",
+      "contentHash": "sha256:2485303b0d1aaa35ca13bb52077a501a92e8f2e639fe671be55bfa55bfc7fe7e",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event's payload schema (ADR-0687, ADR-0693), including the schema 21 `knowledge_path` item kind and `canonicalization` proposal kind,, the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"
@@ -235,9 +242,9 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:28580b48acd31a3702c1239e61462d78f671ee56a2b99a5328f837c614d7df61",
+      "contentHash": "sha256:de3a547d0f0230cd333f542fbbbe7a677f616ea74a1201aec0cf4b68baaada99",
       "responsibility": "Declarative schema registration catalog",
-      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, agent commitment, and work record ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
+      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, plan-ledger, hosted-session, room, coordination, knowledge store, work record, and turn rule check ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
     },
     {

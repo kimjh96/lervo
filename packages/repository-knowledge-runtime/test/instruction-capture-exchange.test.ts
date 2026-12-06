@@ -339,6 +339,8 @@ describe("grouping the queue by record", () => {
     expect(open.queue).toEqual([]);
     // The last message was said at 04:00:02; the record goes quiet ten minutes later (ADR-0727).
     expect(open.releaseAt).toBe(at("04:10:02").getTime());
+    // ADR-0736: the record they wait for is named, so only its change wakes the resident.
+    expect(open.waitingRecords).toHaveLength(1);
     expect(groupOwnerRecordExchanges(recordLedger("done", 3), rest, at("04:00:30")).releaseAt).toBe(
       null,
     );

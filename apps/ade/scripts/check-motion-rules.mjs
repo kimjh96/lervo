@@ -64,8 +64,12 @@ const settle = (page) =>
     await task();
   });
 
-/** Plays a scene and returns its frames, each at its time from the scene's first change. */
-async function play(page, scene, shoot = async () => {}) {
+/**
+ * Plays a scene and returns its frames, each at its time from the scene's first change. `shoot`
+ * saves a picture at each frame time; with `late`, a rendering update runs right after the mount
+ * is shown, as a loaded runner may run one, and the first paint's verdict must not change with it.
+ */
+async function play(page, scene, { shoot = async () => {}, late = false } = {}) {
   const show = (state) =>
     page.evaluate(([name, index]) => globalThis.__motion.show(name, index), [scene.name, state]);
   const frame = (now) =>
@@ -85,9 +89,19 @@ async function play(page, scene, shoot = async () => {}) {
   for (let t = -FRAME_MS; t <= until; t += FRAME_MS) {
     while (events.length > 0 && events[0][0] <= t) {
       const [at, state] = events.shift();
-      await show(state);
-      // What the mount paints first: rendered and laid out, before any later task or update.
-      if (at === scene.mount) frames.push({ t, first: true, ...(await frame(SETTLE_MS + t)) });
+      if (at !== scene.mount) {
+        await show(state);
+        continue;
+      }
+      // What the mount paints first: rendered and laid out, before any later task or update. It is
+      // read in the task that renders it; read in a later call, a rendering update the runner
+      // happened to run in between could already hold a resize observation's change.
+      const first = await page.evaluate(
+        ([name, index, at, reading]) => globalThis.__motion.showFirst(name, index, at, reading),
+        [scene.name, state, SETTLE_MS + t, scene.reading ?? {}],
+      );
+      frames.push({ t, first: true, ...first });
+      if (late) await settle(page);
     }
     await settle(page);
     frames.push({ t, ...(await frame(SETTLE_MS + t)) });
@@ -134,7 +148,7 @@ try {
         await page.waitForFunction(() => globalThis.__motion !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
-        const frames = await play(page, scene, async (t) => {
+        const shoot = async (t) => {
           if (shots === null || t % (2 * FRAME_MS) !== 0) return;
           const folder = join(shots, labelOf(scene));
           mkdirSync(folder, { recursive: true });
@@ -148,11 +162,35 @@ try {
             clip,
             path: join(folder, `${scheme}-${String(t).padStart(4, "0")}.png`),
           });
-        });
+        };
+        const frames = await play(page, scene, { shoot });
         if (errors.length > 0) throw new Error(errors.join("; "));
         if (shots !== null) {
           process.stdout.write(`shot    ${labelOf(scene)} ${scheme}\n`);
           continue;
+        }
+        // A first paint's verdict holds whatever the runner's load: the same scene with a rendering
+        // update right after its mount must break the same rules (pli_d701569d).
+        if (only === null && scene.mount !== undefined) {
+          const again = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+          try {
+            await again.clock.install({ time: 0 });
+            await again.goto(site.url);
+            await again.waitForFunction(() => globalThis.__motion !== undefined);
+            await again.clock.pauseAt(10 * 60 * 1000);
+            const late = await play(again, scene, { late: true });
+            const rulesOf = (each) =>
+              brokenRules(each, scene)
+                .map((result) => result.rule)
+                .filter((rule) => scene.rules.includes(rule))
+                .join(",");
+            if (rulesOf(late) !== rulesOf(frames))
+              throw new Error(
+                `the first paint's verdict depends on the runner: rules ${rulesOf(frames) || "none"} broken, ${rulesOf(late) || "none"} with a rendering update after the mount`,
+              );
+          } finally {
+            await again.close();
+          }
         }
         if (only !== null) {
           process.stdout.write(`${JSON.stringify(frames, null, 1)}\n`);

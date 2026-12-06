@@ -4,6 +4,8 @@
 // holds a proposal whose check has not run yet, so no provider call is spent twice.
 import { resolve } from "node:path";
 
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
+
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 const STATE_ROOT = ".lervo/state/knowledge";
@@ -29,9 +31,21 @@ export interface KnowledgeRuleScopeHeldProposal {
   at: string;
 }
 
+/**
+ * An owner rule text marked for placement when the owner's statement of it was applied, and the
+ * calls made outside the foreground share to place it (ADR-0733). Only a marked text gets them, at
+ * most two, so a provider that keeps failing cannot turn the exemption into a stream of calls, and
+ * a stale scope or a rule left from before is derived through the share like any other.
+ */
+export interface KnowledgeRuleScopePlacementCalls {
+  contentHash: string;
+  calls: number;
+}
+
 export interface KnowledgeRuleScopeState {
   attempts: Record<string, KnowledgeRuleScopeAttempt>;
   held: Record<string, KnowledgeRuleScopeHeldProposal>;
+  placements: Record<string, KnowledgeRuleScopePlacementCalls>;
 }
 
 /** Proposals held at once; one call per cycle leaves one waiting, so this bound is never reached. */
@@ -48,8 +62,9 @@ export async function readKnowledgeRuleScopeState(root: string): Promise<Knowled
     schemaVersion?: unknown;
     attempts?: Record<string, Partial<KnowledgeRuleScopeAttempt>>;
     held?: Record<string, Partial<KnowledgeRuleScopeHeldProposal>>;
+    placements?: Record<string, Partial<KnowledgeRuleScopePlacementCalls>>;
   } | null;
-  if (value?.schemaVersion !== 1) return { attempts: {}, held: {} };
+  if (value?.schemaVersion !== 1) return { attempts: {}, held: {}, placements: {} };
   const entries = <T>(
     record: Record<string, Partial<T>> | undefined,
     keep: (item: Partial<T>) => boolean,
@@ -65,11 +80,18 @@ export async function readKnowledgeRuleScopeState(root: string): Promise<Knowled
       value.held,
       (item) => identified(item) && item.value !== undefined,
     ),
+    placements: entries<KnowledgeRuleScopePlacementCalls>(
+      value.placements,
+      (item) =>
+        HASH.test(item?.contentHash ?? "") &&
+        Number.isInteger(item?.calls) &&
+        (item?.calls ?? -1) >= 0,
+    ),
   };
 }
 
 /** Keeps what the store's rules still need, so the record never outgrows the rules. */
-export async function writeKnowledgeRuleScopeState(
+async function writeKnowledgeRuleScopeState(
   root: string,
   state: KnowledgeRuleScopeState,
   ruleIds: ReadonlySet<string>,
@@ -84,5 +106,81 @@ export async function writeKnowledgeRuleScopeState(
         .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
         .slice(0, MAXIMUM_HELD),
     ),
+    placements: Object.fromEntries(current(state.placements)),
+  });
+}
+
+/** Every change to the record happens under this lock, on what the record holds at that moment. */
+const LOCK_PATH = `${STATE_ROOT}/${STATE_FILE}.lock`;
+
+const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+/** Applies one writer's changes to a section: what it set, and what it removed if still as read. */
+function applyChanges<T>(
+  latest: Record<string, T>,
+  base: Record<string, T>,
+  changed: Record<string, T>,
+): void {
+  for (const ruleId of new Set([...Object.keys(base), ...Object.keys(changed)])) {
+    const before = base[ruleId];
+    const after = changed[ruleId];
+    if (same(before, after)) continue;
+    if (after !== undefined) latest[ruleId] = after;
+    else if (same(latest[ruleId], before)) delete latest[ruleId];
+  }
+}
+
+/**
+ * Writes the changes one writer made to the record it read as `base`, under the record's lock and
+ * onto what the record holds now. Writers read the record before provider calls that take minutes,
+ * so writing their whole copy back would undo what another wrote meanwhile: a placement mark intake
+ * left, or a count. A placement count applies only to the text it was counted for, so a newer
+ * mark for the rule stays. `ruleIds` reads the store's owner rules inside the lock, and entries
+ * for rules it no longer holds are dropped; a mark is written only after its rule is published,
+ * so a marked rule is always among them.
+ */
+export async function writeKnowledgeRuleScopeChanges(
+  root: string,
+  base: KnowledgeRuleScopeState,
+  changed: KnowledgeRuleScopeState,
+  ruleIds: () => Promise<ReadonlySet<string>>,
+): Promise<void> {
+  await withSqliteFileLock(resolve(root, LOCK_PATH), async () => {
+    const latest = await readKnowledgeRuleScopeState(root);
+    applyChanges(latest.attempts, base.attempts, changed.attempts);
+    applyChanges(latest.held, base.held, changed.held);
+    for (const [ruleId, entry] of Object.entries(changed.placements)) {
+      if (same(base.placements[ruleId], entry)) continue;
+      const now = latest.placements[ruleId];
+      if (now === undefined || now.contentHash === entry.contentHash)
+        latest.placements[ruleId] = {
+          contentHash: entry.contentHash,
+          calls: Math.max(now?.calls ?? 0, entry.calls),
+        };
+    }
+    await writeKnowledgeRuleScopeState(root, latest, await ruleIds());
+  });
+}
+
+/**
+ * Marks a rule text the owner's statement just applied without a scope, so the resident places it
+ * outside the foreground share (ADR-0733). Called only after the rule is published. A text marked
+ * before keeps the calls it spent.
+ */
+export async function markKnowledgeRuleTextForPlacement(
+  root: string,
+  ruleId: string,
+  contentHash: string,
+): Promise<void> {
+  await withSqliteFileLock(resolve(root, LOCK_PATH), async () => {
+    const latest = await readKnowledgeRuleScopeState(root);
+    if (latest.placements[ruleId]?.contentHash === contentHash) return;
+    latest.placements[ruleId] = { contentHash, calls: 0 };
+    const every = new Set([
+      ...Object.keys(latest.attempts),
+      ...Object.keys(latest.held),
+      ...Object.keys(latest.placements),
+    ]);
+    await writeKnowledgeRuleScopeState(root, latest, every);
   });
 }

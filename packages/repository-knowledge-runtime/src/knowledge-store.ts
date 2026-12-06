@@ -1,4 +1,4 @@
-import type { EventDraftV20, EventDraftV21 } from "@lervo/event-contract";
+import type { EventDraftV20, EventDraftV21, EventDraftV23 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
@@ -28,6 +28,8 @@ export {
   KnowledgeStoreError,
   type KnowledgeStoreErrorCode,
   knowledgeStoreWritable,
+  LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
+  launchDeliveryWritable,
 } from "./knowledge-store-writability.js";
 
 import { rebuildRepositoryRuleSetAfterWrite } from "./repository-rule-set-file.js";
@@ -40,11 +42,30 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
   return readKnowledgeStoreAndSeq(storage).ledger;
 }
 
+/**
+ * The ledger each open store last folded, with the sequence of its last ledger event. A store
+ * folds again only once a later ledger event exists, so a tool hook's delivery replays the ledger
+ * once however many of its reads ask (pli_2936fbd1). A closed store drops its entry with itself.
+ * It holds only because no read follows an append in the same transaction: a fold taken then and
+ * rolled back would keep a sequence the next write reuses.
+ */
+const folded = new WeakMap<KnowledgeStoreStorage, { ledger: KnowledgeStoreLedger; seq: number }>();
+
+/** Whether a ledger event came after `seq`: one bounded query, read under the store's lock too. */
+function ledgerMovedSince(storage: KnowledgeStoreStorage, seq: number): boolean {
+  return (
+    storage.events.list({ afterSeq: seq, limit: 1, types: KNOWLEDGE_STORE_LEDGER_EVENT_TYPES })
+      .length > 0
+  );
+}
+
 /** The ledger with the sequence of the last event it folds. */
 function readKnowledgeStoreAndSeq(storage: KnowledgeStoreStorage): {
   ledger: KnowledgeStoreLedger;
   seq: number;
 } {
+  const known = folded.get(storage);
+  if (known !== undefined && !ledgerMovedSince(storage, known.seq)) return known;
   const events: KnowledgeStoreEvent[] = [];
   let afterSeq = 0;
   for (;;) {
@@ -58,35 +79,31 @@ function readKnowledgeStoreAndSeq(storage: KnowledgeStoreStorage): {
     afterSeq = page.at(-1)?.seq ?? afterSeq;
     if (page.length < PAGE) break;
   }
-  return { ledger: foldKnowledgeStore(events), seq: afterSeq };
+  const read = { ledger: foldKnowledgeStore(events), seq: afterSeq };
+  folded.set(storage, read);
+  return read;
 }
 
 /**
  * Runs `decide` on the newest ledger under the store's write lock, so no other process publishes
- * between what it decides on and what it records. The ledger read first is used as it is unless
- * the store moved since, which keeps the lock short.
+ * between what it decides on and what it records. The ledger is folded before the lock, and under
+ * it only a ledger event that came since folds again, which keeps the lock short.
  */
 function decideUnderLock<T>(
   storage: KnowledgeStoreStorage,
   decide: (ledger: KnowledgeStoreLedger, append: (event: StoreDraft) => void) => T,
 ): T {
-  const read = readKnowledgeStoreAndSeq(storage);
-  return storage.events.transact((transaction) => {
-    const moved =
-      storage.events.list({
-        afterSeq: read.seq,
-        limit: 1,
-        types: KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
-      }).length > 0;
-    return decide(moved ? readKnowledgeStore(storage) : read.ledger, (event) => {
+  readKnowledgeStoreAndSeq(storage);
+  return storage.events.transact((transaction) =>
+    decide(readKnowledgeStore(storage), (event) => {
       if (!storage.events.get(event.eventId)) transaction.append(event);
-    });
-  });
+    }),
+  );
 }
 
-export type KnowledgeStoreEventType = Extract<EventDraftV21["type"], `knowledge.${string}`>;
+export type KnowledgeStoreEventType = Extract<EventDraftV23["type"], `knowledge.${string}`>;
 
-type StoreDraft = EventDraftV20 | EventDraftV21;
+type StoreDraft = EventDraftV20 | EventDraftV21 | EventDraftV23;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {
@@ -97,13 +114,15 @@ export interface KnowledgeVersionEvent {
 
 /**
  * A store event draft, its ID derived from its type and `identity` (the payload by default) so a
- * repeat is the same event.
+ * repeat is the same event. An event type a later schema adds names that schema; any other is
+ * written at the store's own.
  */
 function draft(
   storage: KnowledgeStoreStorage,
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity: unknown = payload,
+  schemaVersion: StoreDraft["schemaVersion"] = storeEventSchemaVersion(storage),
 ): StoreDraft {
   const id = eventIdentity.knowledgeStoreEventDigest(type, identity);
   return {
@@ -112,7 +131,7 @@ function draft(
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
     type,
-    schemaVersion: storeEventSchemaVersion(storage),
+    schemaVersion,
     occurredAt: String(payload.occurredAt),
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
@@ -126,8 +145,9 @@ export function appendKnowledgeStoreEvent(
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity?: unknown,
+  schemaVersion?: StoreDraft["schemaVersion"],
 ): string {
-  const event = draft(storage, type, payload, identity);
+  const event = draft(storage, type, payload, identity, schemaVersion);
   if (!storage.events.get(event.eventId)) storage.events.append(event);
   return event.eventId;
 }

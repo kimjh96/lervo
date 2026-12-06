@@ -1,7 +1,7 @@
 # Work commands
 
 Status: `planned`
-As of: 2026-12-04
+As of: 2026-12-05
 
 An agent changes [work records](../work-records.md) with `lervo work` ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). It says the rest in its message. Until the repository's event writer selects schema 22, a change is refused with `work_inactive`.
 
@@ -13,9 +13,11 @@ lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --pr
 lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>]
 lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]
+lervo work wait [<item-id>] --run [--within <duration>] -- <program> [<argument>...]
+lervo work wait [<item-id>] --until <time>
 ```
 
-Each also takes `--root <path>` and `--json`.
+Each also takes `--root <path>` and `--json`, before the `--` of `wait --run`.
 
 **Refusals.** Every refused command exits with 1. With `--json`, stdout holds exactly one JSON object, `{"schemaVersion": 1, "status": "failed", "error": {"code": ..., "message": ...}}`, and stderr stays empty. Its `code` is stable, and a refusal from the records may add `itemId` and `involves`. A command line the action does not take is `work_usage`: an unknown option, an option without its value, a `--title` or `--done-when` that is not one line of 1 to 240 characters, or a malformed ID. Without `--json`, the message goes to stderr, followed by the usage for `work_usage`. Every refusal leaves through one writer, so a new one gets the same shape. Before this, `work_usage` printed plain text even with `--json`, and scripts that read stdout missed the refusal (pli_2c43deb9). `lervo workspace start` and `lervo workspace open` refuse their own command lines the same way, with `launch_intent_invalid`; as text, that message is followed by their usage.
 
@@ -33,6 +35,7 @@ Each field appears only when it has something to say.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
 - **`ask`** without `--to` asks the next one above the caller. `--to owner` by the record's worker makes a question record that the owner's answer closes, so work assigned `--after` it starts by itself ([reach](reach.md)); `--title` and `--done-when` name it and are taken only with `--to owner`.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
+- **`wait`** hands the record a wait that outlives the caller's session: a program Lervo runs apart from it, or a time ([waits](waits.md#a-wait-the-agent-hands-lervo), ADR-0730). Without `<item-id>` it means the turn's record. It refuses `work_not_yours` before anything runs, `work_wait_not_started` when the program cannot start, and `work_wait_unsaved` when the wait cannot be written, which stops the program. Its answer, with `--json`, is `{"action": "wait", "wait": {"itemId", "on", "since", "until", "output"}}`, where `output` is the program's output file, or null for a time.
 - **An owner question.** While a record waits for the owner's answer, the agent that asked runs `done`, `return`, and `drop` on it from any of its conversations, as the session that asked ([the asker takes its question back](reach.md#the-asker-takes-its-question-back)).
 
 ## Commits
@@ -40,7 +43,7 @@ Each field appears only when it has something to say.
 The rules trust the commit they are given, so the commands check it first.
 
 - **`done --commit` and `return --commit`** must name a commit of this repository (`work_commit_unknown`), and `--branch` a branch that holds it (`work_branch_without_commit`). An approval of a result that has a commit must name the commit.
-- **`return`** reads the commit of the result it sends back. When the worker fixed something and its result names no commit, the one sending it back names the fix with `--commit`; that commit is read instead, also when the result names another, so a named commit that is not new sends the record one step up. Without a new commit, a second send-back goes one step up. A result counts as new only when its commit holds a file's content that its worker committed itself, in its own worktree, since it took the work, and that no earlier result holds. A review's result is sent back for a fix of the reviewed work, so its commit is read in the worktree of that work's worker, the reviewee, since the review was given (pli_32684804). Two rounds of a problem and its fix then stay between reviewer and reviewee. The earlier results are the commits of results given before and the commits named when a result was sent back. A commit an earlier result's commit already holds is not new. Neither is another's commit, an empty one, a merge, a new message, a change taken back, or one made again. A rebase keeps what was the worker's own.
+- **`return`** reads the commit of the result it sends back. When the worker fixed something and its result names no commit, the one sending it back names the fix with `--commit`; that commit is read instead, also when the result names another. A named commit is the sender's fix, so it is read in the sender's worktree as well as in its author's below: a review made without `--reviews` has the reviewer as its worker, whose worktree holds none of the reviewee's fix, and that fix was dropped (pli_db455d08). A named commit that holds nothing new is refused with `work_commit_not_new` and the reason, never dropped (pli_5e9065ab); the sender commits the fix, or sends the result back without `--commit`. Without a new commit, a second send-back goes one step up. A result counts as new only when its commit holds a file's content that its worker committed itself, in its own worktree, since it took the work, and that no earlier result holds. A review's result is sent back for a fix of the reviewed work, so its commit is read in the worktree of that work's worker, the reviewee, since the review was given (pli_32684804). Two rounds of a problem and its fix then stay between reviewer and reviewee. The earlier results are the commits of results given before and the commits named when a result was sent back. A commit an earlier result's commit already holds is not new. Neither is another's commit, an empty one, a merge, a new message, a change taken back, or one made again. A rebase keeps what was the worker's own.
 - **`ask` and handing over** count as tried again with something new only when the worker's own worktree committed such a content since the last try. The `HEAD` reflog says who made a commit. It keeps whole seconds, so one in the same second does not count.
 - **Being new and being ground differ.** Work may end on a commit that was there before, such as one another agent made.
 - **What Git cannot read** is not new.

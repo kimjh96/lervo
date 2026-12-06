@@ -56,23 +56,22 @@ A session receives each of its open pieces of work as one current state, folded 
 
 ## The agent's own entries
 
-`--learned <text>` on `lervo work assign`, `ask`, `return`, and `done`, and on `lervo plan` changes, keeps what the agent learned, decided, or was corrected on. `lervo work done` and `lervo work return` with a fix require `--learned` or `--learned none`.
+`--learned <text>` on `lervo work done`, `return`, and `ask` keeps what the agent learned, decided, or was corrected on. With it go `--learned-kind <result|decision|feedback>` (a result when the command names a commit, else a decision), `--learned-path <path>`, and one of `--learned-subject` or `--learned-new-subject`. A result given with `--commit` (`done` without `--approve` or `--problem`) and a fix sent back with `--commit` (`return`) need `--learned` or `--learned none`, refused before anything changes otherwise. A verdict and a requester's take need neither. The lesson is checked before the work changes: filler, its kind, its subject, an unseen lesson on the subject, the entry's bounds, and its evidence. A lesson that fails any of them refuses the whole command with `work_learned_not_kept`, changes no record, and says what to fix, so the same command run again keeps both the change and the lesson (pli_dcb45a59). A refusal for a lesson on the subject that this session had not seen shows that lesson's text and records it as shown, so the same command run again replaces it; `--learned-subject` may name one of the agent's resting lessons. The change is then made and the lesson written; a lesson another write made unkeepable meanwhile is said with its text and the command that keeps it, never dropped in silence. A change with more than 16 files names their directories instead, so a large commit never refuses its lesson. The room block's instructions name `--learned`, so every agent session is told. `lervo work done` no longer writes the `result` and verdict `feedback` entries of ADR-0701, because the record holds both.
 
 **Lervo chooses the subject, so entries join instead of scattering.**
 
-- The entry's paths default to the files of the commit the command names, or `--path`.
-- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version; the others are named in the command's output.
+- The entry's paths default to the files of the commit the command names, or `--learned-path`.
+- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version.
 - With no overlapping entry, a new subject is named from the paths' longest common directory, such as `apps/cli/src/work`, so the next entry on those files finds it.
-- An entry with no paths, such as a fact about the host, must name an existing subject or give `--new-subject <name>`. The command lists the agent's subjects that share a word with it, so an agent sees a near match before it adds one.
+- An entry with no paths, such as a fact about the host, must name an existing subject with `--learned-subject` or give `--learned-new-subject <name>`. The command lists the agent's subjects that share a word with it, so an agent sees a near match before it adds one.
 
-**A new version replaces the subject's text, so it must start from what is there.** `--learned` gives the subject's whole new text. Its base is the version this session received: the delivered set already records each delivered entry's content hash. When the session never received the current version, the command keeps the work change, refuses only the entry, and prints the current text and the command that records it on that base. The agent rewrites it in the same turn. Paths that overlap an entry deliver its text before the files are read or changed, so this is rare.
+**A new version replaces the subject's text, so it starts from what the session saw.** `--learned` gives the subject's whole new text. Its base is the version this session saw: the delivered set records each delivered entry's content hash, and a command that shows the session an entry's whole text records that version as shown. A live entry the session did not see, or saw in an older version, is kept beside the new text, as [concurrent writers](#concurrent-writers) describe, and the reply shows every text. A dormant or held entry, or a commitment, on the subject is not delivered, so it cannot be kept beside: the command keeps the work change, refuses only the entry, and prints the current text and the command that records over it.
 
 **Filler is refused, and `none` is never penalized.** An entry is refused, with the reason, when:
 
 - it is shorter than 40 characters;
 - more than 60% of its words come from the work's title and finished-when condition, so it restates the record;
 - it is only a commit, pull request, or plan reference;
-- it equals the subject's current text.
 
 `--learned none` is always accepted. The checks are lexical and deterministic. What they cannot catch shows in effect: `lervo agent memory report` gives each agent's share of `none`, its entries, and how many were acknowledged, and an entry delivered in 10 sessions and never acknowledged retires.
 
@@ -81,10 +80,15 @@ A session receives each of its open pieces of work as one current state, folded 
 One agent may run several sessions at once, and several agents share a piece of work.
 
 - **Work state** is appended, never overwritten: each exchange is its own event with the record's revision, and message texts are content-addressed, so two exchanges at once are two events and the fold shows both.
-- **Entries** are versioned items in the knowledge store, which has one writer and keeps every version in history (ADR-0687). Today its conflict rule, `decideKnowledgeWrite`, checks a write's base only for owner rules and rule profiles. An `agent_memory` write replaces the item in the order the writer receives it, so a second session's text replaces the first in what sessions receive. `recordAgentMemory` checks `expectedContentHash`, but before the write and outside the writer, so the check is not atomic.
-- `agent_memory` writes therefore carry their base hash and are decided on it inside the writer, as rule profiles are.
-- A write whose base moved is merged, not dropped. The writer stores one version that holds the current text and the new one, each with its session, marked `unmerged`. It is delivered with both texts and a line asking the agent to write them as one. The next write on that subject must name the version it merges, and only then does the mark clear.
-- The same text written by two sessions is one version, as today.
+- **Entries** are versioned items in the knowledge store, which has one writer and keeps every version in history (ADR-0687). Its conflict rule, `decideKnowledgeWrite`, decides `agent_memory` writes on their base, as it does rule profiles: a write whose item changed after the version it names is rejected, and its author decides again on the current item. Nothing is checked outside the writer.
+- A write carries the content hash it was built on. For `--learned` and `lervo agent memory record`, that is the version the session saw, delivered or shown; a session that saw none has an empty base.
+- A text write whose base moved is kept, not dropped. `recordAgentMemory` rebuilds it on the current item as one version: the new text, and beside it, in `unmerged`, every current text that was not in the base, each with its kind, session digest, and time. Paths and evidence of both stay with it. The writer decides that version on the current item again, so a write that lands meanwhile is kept too. After 8 attempts the command fails visibly and records nothing.
+- The version is delivered with every text and a line asking the agent to write them as one. A write based on that version replaces it, and the mark clears. The command that kept the text prints every text and records the version as shown, so the agent's next write merges them.
+- A dormant or held entry, or a commitment, is not delivered, so a text written over it replaces it, and the earlier text stays in history.
+- A writer that rewrites a state it read, such as the check against canon or a revert, is refused with `agent_memory_superseded` when its item moved, and reads it again.
+- The same text written by two sessions is one version: a text already kept leaves the item as it is.
+
+Two states carry this. `unmerged` on an entry is a list of at most 16 `{text, kind, sessionDigest, recordedAt}`, each text bounded and trimmed like the entry's own. It lives in the entry's content-addressed bytes, names a session only by its sha256 digest, and is absent when the entry has one text. A malformed list makes the entry malformed, so it is refused before any write. `memoryShown` in a session's delivery state maps an item to the content hash a command showed it, at most 64 items, in the same owner-only file as the delivered set. A mark that fails to save is not an error: the session's next write keeps both texts again.
 
 ## Tests
 
