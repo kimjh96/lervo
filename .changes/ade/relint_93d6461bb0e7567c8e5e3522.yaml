@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_93d6461bb0e7567c8e5e3522"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The reply card stays one line while you type and grows only when the text wraps or you start a new line, as before 0.24.0"

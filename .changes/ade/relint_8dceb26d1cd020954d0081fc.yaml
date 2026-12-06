@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8dceb26d1cd020954d0081fc"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Sign the ADE app with one stable code-signing identity, so macOS keeps its Screen Recording grant across updates instead of dropping it."
