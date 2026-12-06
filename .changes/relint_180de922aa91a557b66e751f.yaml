@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_180de922aa91a557b66e751f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A lervo work return that names a fix keeps it when the review was made without --reviews, and a named commit that holds nothing new is refused with the reason instead of being dropped."

@@ -1,10 +1,13 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { listAgents, registerAgent } from "@lervo/agent-workforce";
+import { createClaudeHostedSessionAdapter } from "@lervo/adapter-claude";
+import { changeAgentRole, listAgents, registerAgent } from "@lervo/agent-workforce";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { readAgentRegistryState } from "../../../packages/agent-workforce/src/agent-registry.js";
+import { agentLaunchModel } from "../src/agent-launch-model.js";
 import { pendingAgentOrigins, recordPendingAgentOrigins } from "../src/agent-origin-stage.js";
 import { runCoreLinkAgentCommand } from "../src/core-link-agent-commands.js";
 import { runCoreLinkProjectCommand } from "../src/core-link-project-commands.js";
@@ -372,5 +375,72 @@ describe("the core link's agent commands", () => {
     await expect(
       runCoreLinkAgentCommand("role.add", { projectId, name: "No Template", description: "x" }),
     ).rejects.toMatchObject({ code: "role_argument_missing" });
+  });
+
+  it("reads a role's recorded model at the current role's tier after a role change (ADR-0723)", async () => {
+    const { projectId, root } = await project();
+    const writer = await registerAgent({
+      repositoryRoot: root,
+      roleId: "writer",
+      provider: "claude",
+    });
+    // A writer hired before ADR-0723 recorded its role's choice: the balanced tier at medium.
+    const { path } = await readAgentRegistryState(root, { readOnly: true });
+    const registry = JSON.parse(await readFile(path, "utf8")) as {
+      agents: { agentId: string; model?: unknown }[];
+    };
+    registry.agents.find((agent) => agent.agentId === writer.agentId)!.model = {
+      tier: "balanced",
+      effort: "medium",
+      source: "role",
+    };
+    await writeFile(path, `${JSON.stringify(registry, null, 2)}\n`);
+    // A role changes while the agent is paused.
+    const paused = (await runCoreLinkAgentCommand("agent.status", {
+      projectId,
+      agentId: writer.agentId,
+      revision: writer.revision,
+      status: "suspended",
+    })) as { agent: { revision: number } };
+    const changed = await changeAgentRole({
+      repositoryRoot: root,
+      agentId: writer.agentId,
+      roleId: "developer",
+      expectedRevision: paused.agent.revision,
+    });
+    const developer = (
+      (await runCoreLinkAgentCommand("agent.status", {
+        projectId,
+        agentId: changed.agentId,
+        revision: changed.revision,
+        status: "active",
+      })) as { agent: { agentId: string; revision: number } }
+    ).agent;
+
+    // The launch, the listing, and a change all read the developer's strong tier at auto.
+    const adapter = createClaudeHostedSessionAdapter();
+    expect(await agentLaunchModel(root, developer.agentId, adapter)).toEqual({
+      model: adapter.models!.strong.model,
+    });
+    const listed = (await runCoreLinkAgentCommand("agents.list", { projectId })) as {
+      agents: { agentId: string; model?: unknown }[];
+    };
+    // Matched, not equal: fields a later listing adds, such as roleTier (#1188), may join it.
+    expect(listed.agents.find((agent) => agent.agentId === developer.agentId)?.model).toMatchObject(
+      {
+        tier: "strong",
+        effort: "auto",
+        source: "role",
+        displayName: "Opus",
+      },
+    );
+    const auto = (await runCoreLinkAgentCommand("agent.model", {
+      projectId,
+      agentId: developer.agentId,
+      revision: developer.revision,
+      tier: "strong",
+      effort: "auto",
+    })) as { agent: { model: unknown } };
+    expect(auto.agent.model).toMatchObject({ tier: "strong", effort: "auto" });
   });
 });

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a05d5a624f126b035c42228b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Editing a conversation title shows a quiet fill around it, with the focus ring only when you opened it from the keyboard, and a click that brings the window forward counts as a click, not a key."

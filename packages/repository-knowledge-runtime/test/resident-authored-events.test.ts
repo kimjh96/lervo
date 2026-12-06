@@ -99,11 +99,12 @@ it("keeps team records, and work records while no message waits, out of the head
   expect(observeConvergenceQueue(events as never).eventsHead).toBe(head);
   // While an owner's messages wait for their open record, a record change can release them.
   expect(foreignEventsHead(events as never, { exchangeWaiting: true })).toBe(events.latestHash());
-  expect(observeConvergenceQueue(events as never, { exchangeWaiting: true }).eventsHead).toBe(
+  const unknownRecords = { recordChanges: true, records: [] };
+  expect(observeConvergenceQueue(events as never, { exchange: unknownRecords }).eventsHead).toBe(
     events.latestHash(),
   );
-  expect(residentWakeKey(events as never, true, false)).not.toBe(
-    residentWakeKey(events as never, true, true),
+  expect(residentWakeKey(events as never, true)).not.toBe(
+    residentWakeKey(events as never, true, unknownRecords),
   );
   events.append("repository.change.completed");
   expect(foreignEventsHead(events as never)).toBe(events.latestHash());
