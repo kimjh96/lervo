@@ -150,6 +150,24 @@ describe("the surface check", () => {
     ]);
   });
 
+  it("reads a shadow's color by its place, so a ring whose spread is any custom property is caught", () => {
+    const file = "src/ui/Card.module.css";
+    const ring = (selector: string) =>
+      `${file}: ${selector} draws a ring; part it from the window by fill and light (ADE craft rules, 2)`;
+    expect(
+      stylesheetViolations(
+        ".hairline { box-shadow: 0 0 0 var(--hairline) var(--color-border-default); }\n" +
+          ".layout { box-shadow: inset 0 0 0 var(--layout-x) var(--color-border-default); }\n" +
+          ".bare { box-shadow: 0 0 0 var(--hairline); }\n" +
+          ".both { box-shadow: var(--ring) 0 0 0 var(--hairline); }\n" +
+          ".accent { box-shadow: 0 0 0 var(--hairline) var(--color-accent); }\n" +
+          ".blurred { box-shadow: 0 0 var(--hairline) var(--color-border-default); }\n" +
+          ".edge { box-shadow: inset 0 0 0 var(--hairline) var(--color-border-subtle); }",
+        file,
+      ),
+    ).toEqual([ring(".hairline"), ring(".layout"), ring(".bare"), ring(".both")]);
+  });
+
   it("keeps a radio option's ring, a glyph it names with its reason", () => {
     const ring =
       ".mark { box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary); }";
