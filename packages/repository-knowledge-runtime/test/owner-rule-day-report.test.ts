@@ -81,6 +81,7 @@ const rules: ReportedRule[] = [
   },
   { ruleId: "rule_new", title: "A rule with no profile", state: "active" },
   { ruleId: "rule_gone", title: "Superseded", state: "superseded" },
+  { ruleId: "rule_retired", title: "Retired", state: "retired" },
 ];
 
 const result = (ruleId: string, value: TurnJudgmentEntry["rules"][number]["result"]) => ({
@@ -101,6 +102,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
       entry("t2", "2026-12-06T13:43:00.000Z", [
         result("rule_language", "violated"),
         result("rule_gone", "kept"),
+        result("rule_retired", "kept"),
       ]),
       entry("t3", "2026-12-06T23:59:59.999Z", [result("rule_language", "cleared")]),
       entry("t4", "2026-12-06T20:00:00.000Z", [result("rule_language", "unchecked")], "unchecked"),
@@ -143,6 +145,11 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
     // A rule no longer in force still shows what the day judged against it.
     expect(row("rule_gone")).toMatchObject({ inForce: false, title: null, turnJudge: { kept: 1 } });
+    expect(row("rule_retired")).toMatchObject({
+      inForce: false,
+      title: null,
+      turnJudge: { kept: 1 },
+    });
   });
 
   it("reads the previous UTC day by default and refuses a day that is not a date", () => {

@@ -546,6 +546,7 @@ export {
   readOwnerRuleDayReport,
   ownerRuleReportDay,
   readReportedRules,
+  reportedRuleInForce,
   runOwnerRuleDayReportCycle,
   OWNER_RULE_REPORTS_DIRECTORY,
   OWNER_RULE_REPORT_RETENTION_DAYS,

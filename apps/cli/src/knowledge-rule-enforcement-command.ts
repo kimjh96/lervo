@@ -23,6 +23,7 @@ import {
   readReportedRules,
   readTurnJudgments,
   recordKnowledgeRuleEnforcement,
+  reportedRuleInForce,
   TURN_JUDGMENT_RETENTION_MS,
   type KnowledgeRuleRestorer,
   type OwnerRuleDayReport,
@@ -84,8 +85,7 @@ async function enforcementDecider(
 
 export function formatRuleEnforcement(reported: ReportedRules): string {
   const lines: string[] = [];
-  for (const rule of reported.rules) {
-    if (rule.state === "superseded" || rule.state === "retired") continue;
+  for (const rule of reported.rules.filter(reportedRuleInForce)) {
     const enforcement = rule.enforcement ?? null;
     const unenforced = knowledgeRuleUnenforced(enforcement);
     lines.push(

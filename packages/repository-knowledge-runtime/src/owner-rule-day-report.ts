@@ -116,6 +116,14 @@ function pointsOf(enforcement: KnowledgeRuleEnforcement): OwnerRuleDayReportPoin
 
 export type ReportedRule = Pick<KnowledgeRuleProfile, "ruleId" | "title" | "state" | "enforcement">;
 
+/**
+ * Whether a reported rule is in force: neither superseded nor retired. A dormant rule still is.
+ * The report, the enforcement list, and `owner_rule_unenforced` all read rules through it.
+ */
+export function reportedRuleInForce(rule: Pick<ReportedRule, "state">): boolean {
+  return rule.state !== "superseded" && rule.state !== "retired";
+}
+
 /** The rules a report reads: those in force and dormant, and the ones that could not be read. */
 export interface ReportedRules {
   rules: readonly ReportedRule[];
@@ -158,9 +166,7 @@ export function ownerRuleDayReport(input: {
       counts.set(ruleId, count);
     }
   }
-  const inForce = input.rules.filter(
-    (rule) => rule.state !== "superseded" && rule.state !== "retired",
-  );
+  const inForce = input.rules.filter(reportedRuleInForce);
   const known = new Set(inForce.map((rule) => rule.ruleId));
   const rows: OwnerRuleDayReportRow[] = [
     ...inForce.map((rule) => {

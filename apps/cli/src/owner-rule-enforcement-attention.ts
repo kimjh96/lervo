@@ -3,7 +3,11 @@
 // enforcement profile in the store. The owner reads it; it never blocks and asks for no answer.
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "@lervo/application-contract";
 import { knowledgeRuleUnenforced } from "@lervo/repository-knowledge";
-import { readReportedRules, type ReportedRules } from "@lervo/repository-knowledge-runtime";
+import {
+  readReportedRules,
+  reportedRuleInForce,
+  type ReportedRules,
+} from "@lervo/repository-knowledge-runtime";
 
 type UnenforcedRule = OwnerRuleUnenforcedAttentionItemV1["rules"][number];
 
@@ -12,8 +16,7 @@ export function ownerRuleUnenforcedItems(
   reported: ReportedRules,
 ): OwnerRuleUnenforcedAttentionItemV1[] {
   const rules: UnenforcedRule[] = [
-    ...reported.rules.flatMap((rule): UnenforcedRule[] => {
-      if (rule.state === "superseded" || rule.state === "retired") return [];
+    ...reported.rules.filter(reportedRuleInForce).flatMap((rule): UnenforcedRule[] => {
       const reason = knowledgeRuleUnenforced(rule.enforcement);
       return reason === null
         ? []

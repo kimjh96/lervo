@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  formatRuleEnforcement,
   runKnowledgeRuleEnforcement,
   runKnowledgeRuleReport,
 } from "../src/knowledge-rule-enforcement-command.js";
@@ -164,7 +165,27 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       const result = await run(root, args);
       expect(result.status, args.join(" ")).toBe(1);
     }
+    // A person at a terminal who does not answer yes records nothing either.
+    const declined = await run(root, ["set", ruleId, "--point", "review"], async () => false);
+    expect(declined.status).toBe(1);
+    expect(declined.stderr).toContain("It was not confirmed. Nothing was changed.");
     expect((await delivered(root))?.enforcement ?? null).toBeNull();
+  });
+
+  it("lists the rules in force, dormant ones included, and never a superseded or retired one", () => {
+    const listed = formatRuleEnforcement({
+      rules: [
+        { ruleId: "rule_a", title: "In force", state: "active" },
+        { ruleId: "rule_b", title: "Dormant", state: "dormant" },
+        { ruleId: "rule_c", title: "Superseded", state: "superseded" },
+        { ruleId: "rule_d", title: "Retired", state: "retired" },
+      ],
+      unreadable: [],
+    });
+    expect(listed).toContain("rule_a  In force");
+    expect(listed).toContain("rule_b  Dormant");
+    expect(listed).not.toContain("rule_c");
+    expect(listed).not.toContain("rule_d");
   });
 
   it("drops the profile when the owner rewrites the rule, so the new text is decided again", async () => {

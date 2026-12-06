@@ -56,6 +56,7 @@ describe("owner_rule_unenforced (ADR-0743)", () => {
           enforcement: profile({ points: [{ point: "turn_words", check: "" }] }),
         },
         { ruleId: "rule_f", title: "Retired", state: "retired" },
+        { ruleId: "rule_h", title: "Superseded", state: "superseded" },
         { ruleId: "rule_g", title: "Undecided", state: "active" },
       ],
       unreadable: ["rule_a"],

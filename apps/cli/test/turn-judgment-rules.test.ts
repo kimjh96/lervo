@@ -110,13 +110,22 @@ describe("the rules the judge reads (ADR-0743)", () => {
   const ports = (delivered: string[]): TurnJudgmentRulePorts => ({
     // Every rule here has no narrower scope, so each is in the set for every action.
     repositoryWide: async () =>
-      ["rule_c57d", "rule_3b62", "rule_2996", "rule_0336", "rule_9e87", "rule_new"].map(subject),
+      [
+        "rule_c57d",
+        "rule_3b62",
+        "rule_4506",
+        "rule_2996",
+        "rule_0336",
+        "rule_9e87",
+        "rule_new",
+      ].map(subject),
     writesSelected: async () => delivered,
     named: async ({ ruleIds }) => ({ named: ruleIds.map(subject), scoped: [] }),
     enforcement: async () =>
       new Map<string, KnowledgeRuleEnforcement | null>([
         ["rule_c57d", enforced("turn_words")],
         ["rule_3b62", enforced("tool_call")],
+        ["rule_4506", enforced("tool_call", "turn_words")],
         ["rule_2996", enforced("review")],
         ["rule_0336", enforced()],
         ["rule_9e87", enforced("ci")],
@@ -131,9 +140,11 @@ describe("the rules the judge reads (ADR-0743)", () => {
   });
 
   it("sends a tool_call rule only in a turn whose calls or writes delivered it", async () => {
-    const chosen = await turnJudgmentRules(input, ports(["rule_3b62", "rule_2996"]));
+    // rule_4506 also has turn_words, and still goes only where its tool_call point delivered it.
+    const chosen = await turnJudgmentRules(input, ports(["rule_3b62", "rule_4506", "rule_2996"]));
     expect(chosen?.selected.map((rule) => rule.ruleId)).toEqual([
       "rule_3b62",
+      "rule_4506",
       "rule_c57d",
       "rule_new",
     ]);
@@ -146,6 +157,6 @@ describe("the rules the judge reads (ADR-0743)", () => {
         throw new Error("store locked");
       },
     });
-    expect(chosen?.selected).toHaveLength(6);
+    expect(chosen?.selected).toHaveLength(7);
   });
 });
