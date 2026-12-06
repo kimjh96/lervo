@@ -80,6 +80,17 @@ describe("hosted launch intents", () => {
         "launch_intent_invalid",
         { ...capabilities, hooks: true },
       ],
+      [{ ...base, systemPrompt: { text: "Owner rules", path: "/p.md" } }, "launch_intent_invalid"],
+      [
+        { ...base, systemPrompt: { text: "Owner rules", path: "p.md" } },
+        "launch_intent_invalid",
+        { ...capabilities, systemPromptFile: true },
+      ],
+      [
+        { ...base, systemPrompt: { text: " \n", path: "/p.md" } },
+        "launch_intent_invalid",
+        { ...capabilities, systemPromptFile: true },
+      ],
     ] as const;
     for (const [intent, code, declared] of cases)
       expect(codeOf(() => assertHostedLaunchIntent(intent, declared ?? capabilities))).toBe(code);
@@ -101,6 +112,7 @@ describe("the common hosted-session checks", () => {
         initialInput: null,
         environmentRemove: [],
         settingsFile: null,
+        systemPromptFile: null,
       }),
     };
     const violations = evaluateHostedSessionContract(broken, "/work/repo");
@@ -114,6 +126,7 @@ describe("the common hosted-session checks", () => {
       "an undeclared read-access launch did not fail",
       "the display name must be 1 to 64 characters",
       "undeclared hooks did not fail",
+      "an undeclared system prompt file did not fail",
     ])
       expect(
         violations.some((violation) => violation.includes(expected)),
@@ -135,6 +148,7 @@ describe("the common hosted-session checks", () => {
         initialInput: intent.start.kind === "new" ? (intent.start.instruction ?? null) : null,
         environmentRemove: [],
         settingsFile: null,
+        systemPromptFile: null,
       }),
     };
     expect(evaluateHostedSessionContract(same, "/work/repo")).toContain(
@@ -156,6 +170,7 @@ describe("the common hosted-session checks", () => {
         initialInput: intent.start.kind === "new" ? (intent.start.instruction ?? null) : null,
         environmentRemove: [],
         settingsFile: null,
+        systemPromptFile: null,
       }),
     };
     const violations = evaluateHostedSessionContract(silent, "/work/repo");
@@ -165,5 +180,71 @@ describe("the common hosted-session checks", () => {
     expect(
       violations.some((violation) => violation.includes("does not pass the settings file")),
     ).toBe(true);
+  });
+
+  it("report an adapter that declares a system prompt file but does not pass it", () => {
+    const forgetful: HostedSessionAdapter = {
+      provider: "forgetful",
+      displayName: "Forgetful",
+      capabilities: { ...capabilities, systemPromptFile: true, resume: true },
+      prepareLaunch: (intent) => ({
+        program: "forgetful",
+        arguments: ["--session-id", intent.sessionId],
+        environment: {},
+        workingDirectory: intent.workingDirectory,
+        mode: intent.mode,
+        initialInput: intent.start.kind === "new" ? (intent.start.instruction ?? null) : null,
+        environmentRemove: [],
+        settingsFile: null,
+        // Written only for a new session: a resume would keep the first launch's text.
+        systemPromptFile:
+          intent.systemPrompt === undefined || intent.start.kind === "resume"
+            ? null
+            : { path: intent.systemPrompt.path, content: intent.systemPrompt.text },
+      }),
+    };
+    const violations = evaluateHostedSessionContract(forgetful, "/work/repo");
+    expect(violations).toContain(
+      "forgetful native new: the launch does not pass the system prompt file",
+    );
+    expect(violations).toContain(
+      "forgetful native resume: the launch does not write the system prompt file as given",
+    );
+  });
+
+  it("accept a declared system prompt file a launch writes and passes in every mode", () => {
+    const keeping: HostedSessionAdapter = {
+      provider: "keeping",
+      displayName: "Keeping",
+      capabilities: { ...capabilities, systemPromptFile: true },
+      prepareLaunch: (intent) => {
+        assertHostedLaunchIntent(intent, { ...capabilities, systemPromptFile: true });
+        return {
+          program: "keeping",
+          arguments: [
+            "--session-id",
+            intent.sessionId,
+            ...(intent.systemPrompt === undefined
+              ? []
+              : ["--prompt-file", intent.systemPrompt.path]),
+          ],
+          environment: {},
+          workingDirectory: intent.workingDirectory,
+          mode: intent.mode,
+          initialInput: intent.start.kind === "new" ? (intent.start.instruction ?? null) : null,
+          environmentRemove: [],
+          settingsFile: null,
+          systemPromptFile:
+            intent.systemPrompt === undefined
+              ? null
+              : { path: intent.systemPrompt.path, content: intent.systemPrompt.text },
+        };
+      },
+    };
+    expect(
+      evaluateHostedSessionContract(keeping, "/work/repo").filter((violation) =>
+        violation.includes("system prompt"),
+      ),
+    ).toEqual([]);
   });
 });

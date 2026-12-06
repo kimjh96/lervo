@@ -201,6 +201,7 @@ async function knowledgeHookAnswer(
         versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
         answering: () => answering,
       },
+      environment,
     });
   }).catch(() => null);
   answering = false;

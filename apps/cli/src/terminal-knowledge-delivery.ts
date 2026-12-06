@@ -24,6 +24,7 @@ import {
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
+import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
 import {
   knowledgeDeliveryRecorder,
   selectionRecord,
@@ -100,6 +101,11 @@ export interface TerminalKnowledgeDeliveryInput {
    * so nothing it would have carried is recorded as delivered or kept in the session's state.
    */
   answering?: () => boolean;
+  /**
+   * The hook's environment, which names the launch whose session block the system prompt carries
+   * (ADR-0728); the process's own by default.
+   */
+  environment?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -147,6 +153,16 @@ export async function deliverTerminalKnowledge(
     const record = knowledgeDeliveryRecorder(storage, rules, input, answering);
     if (!input.calls.some((call) => call.kind === "session_start"))
       session = await recordCarriedRuleParts({ ...input, rules, session, record });
+    // ADR-0728: the rules the launch put in the system prompt, and those that no longer apply.
+    const launched = await applyLaunchCarriedRules({
+      ...input,
+      environment: input.environment ?? process.env,
+      rules,
+      session,
+      storage,
+      record,
+    });
+    session = launched.session;
     const texts: string[] = [];
     let denied = false;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
@@ -249,6 +265,11 @@ export async function deliverTerminalKnowledge(
         input.providerSessionId,
         kept,
       );
+    // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
+    if (launched.notice !== null && !denied && answering()) {
+      texts.push(launched.notice);
+      await launched.told();
+    }
     if (texts.length === 0) return NOTHING;
     return {
       decision: denied ? "deny" : "context",
