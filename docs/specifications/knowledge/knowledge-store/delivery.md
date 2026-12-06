@@ -1,7 +1,7 @@
 # Knowledge delivery
 
 Status: `active`
-As of: 2026-12-04
+As of: 2026-12-06
 
 This page defines how [the knowledge store](../knowledge-store.md) reaches a working agent for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -122,6 +122,14 @@ The same state keeps three values for enforcement. They stay on the host and nev
 - `writtenPaths`: the repository-relative paths this turn's tool calls wrote, newest last, at most 64. Each prompt empties it.
 
 An unreadable state reads as a session that received nothing and has no baseline. An agent session is then held until it acknowledges, never let through on a guess.
+
+### Rules a turn's writes were checked against
+
+pli_c15a8772 measures whether a session held a rule when it wrote, not only whether the rule was delivered at some point. The checks are host-private files beside the delivered sets, under `turns/`, and never part of a session's state file. Several processes rewrite that file whole without a lock: the next turn's hooks, a hook whose delivery finishes after its deadline, and the observer. Kept there, one process could undo another's checks, so a write checked without a rule could read as held. Review of this record's first version, which kept them there, found both losses.
+
+- **The running turn.** Each write the pre-tool hook lets run appends one line, in one write, to the session's `running-<session>.jsonl`. The line has the written paths and each owner rule the path scope selects. A rule is `held` when the session's delivered set, before this answer, holds its current content hash and the rule is not one delivered by its title line (a dormant or `reference` rule). Otherwise it is `title_only` when the set holds only a title line or the rule's ID, whatever text it named then; `older_text` when the set holds an earlier text; or `not_received`. Text in that same answer reaches the model after the call was written, so it never counts. A denied write did not run and appends nothing. A write whose hook did not finish, or whose knowledge store did not open, appends an `unchecked` line within one more second. A running file stops growing at 1 MiB; later writes of that turn count nothing.
+- **The end of a turn.** Every `Stop` renames the running file to `ended-<time>-<session>-<nonce>-stop.jsonl` within half a second, including a `Stop` that re-enters after an earlier one sent the turn back. The next prompt renames a file still running with `next_prompt`. A session that sends neither, such as one closed in the middle of a turn, would keep its file forever. So when a write starts a new running file and more than 64 are running, the least recently written ones end as `abandoned` and are recorded like the others. A write after the rename starts the next turn's file. A hook that opened the file just before the rename keeps its line in the ended turn. At most 64 ended files wait; the oldest are removed first.
+- **The record.** After a `Stop`, the detached `observe-knowledge` process reads each ended file, records it as [`knowledge.turn.rules_checked`](events.md#knowledgeturnrules_checked), and removes the file. It never writes a running file or a session's state. A rule missing at any write stays missing for the turn, with the first reason found. Below writer schema 23 it removes ended files without a record. A `Stop` answered from the cached base launches no observer, so its turn waits for the next one.
 
 ### Next tool call after a change
 

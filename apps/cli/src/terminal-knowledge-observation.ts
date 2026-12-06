@@ -25,6 +25,7 @@ import {
 } from "./terminal-knowledge-session.js";
 import { withoutUnobservedDeliveries } from "./terminal-knowledge-unobserved.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { listEndedTurns, recordEndedTurnRuleChecks } from "./terminal-turn-rules-record.js";
 
 /** The most transcript one session's observation reads; a longer stretch leaves the rest unknown. */
 const MAXIMUM_TRANSCRIPT_BYTES = 16 * 1024 * 1024;
@@ -183,13 +184,14 @@ function observedTurns(storage: Awaited<ReturnType<typeof openKnowledgeStoreStor
 
 /**
  * Records `knowledge.delivery.observed` for every delivery of this checkout's sessions that its
- * transcript can settle, and returns how many it recorded. Below writer schema 19 nothing can be
- * recorded, so the deliveries stay pending.
+ * transcript can settle, and each ended turn's `knowledge.turn.rules_checked` (pli_c15a8772), and
+ * returns how many deliveries it observed. Below writer schema 19 nothing can be recorded, so the
+ * deliveries and ended turns stay pending.
  */
 export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new Date()) {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
   const observations = await listPendingKnowledgeObservations(evidenceRoot);
-  if (observations.length === 0) return 0;
+  if (observations.length === 0 && (await listEndedTurns(evidenceRoot)).length === 0) return 0;
   // One observer per checkout; another one running settles the same deliveries.
   const release = await acquireKnowledgeObserver(evidenceRoot);
   if (release === null) return 0;
@@ -199,6 +201,7 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
   });
   try {
     if (!knowledgeStoreWritable(storage)) return 0;
+    await recordEndedTurnRuleChecks(storage, evidenceRoot, now).catch(() => 0);
     // A hook that rewrote a session's state may bring back a delivery already settled; it is
     // dropped without a second record.
     const observed = observedTurns(storage);
