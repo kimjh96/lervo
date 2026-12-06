@@ -1423,7 +1423,7 @@ export function sanitizeEventPayload(
     coordinatesMatch = invalidSchema || (payloadCoordinateValidators[type]?.(sanitized) ?? true);
   } catch (error) {
     // A check that throws, such as uniqueItems meeting a key named valueOf, refuses the payload as
-    // invalid instead of escaping as a raw error that leaves the event unrecorded (#1228).
+    // invalid with its cause instead of escaping as an untyped error (#1228). It stays refused.
     throw new RedactionError(
       "invalid_payload",
       "$",
