@@ -72,6 +72,18 @@ describe("the checks planned for a pushed branch", () => {
       assert.deepEqual(command(plan([path]), "eslint").slice(3, 4), ["."], path);
   });
 
+  it("lints without ESLint's cache, whose verdict ignores the types a file imports", () => {
+    // pli_17d60d2e: a cached result of the typed ADR-0608 rule outlived the change that altered it.
+    for (const paths of [["eslint.config.js"], ["apps/cli/src/a.ts"]]) {
+      const eslint = command(plan(paths), "eslint");
+      assert.equal(
+        eslint.some((argument) => argument.startsWith("--cache")),
+        false,
+        eslint.join(" "),
+      );
+    }
+  });
+
   it("binds commit lint, formatting, and release completion to the branch's base", () => {
     const checks = plan(["scripts/a.mjs"]);
     assert.deepEqual(command(checks, "commit-lint").slice(-4), ["--from", A, "--to", B]);
