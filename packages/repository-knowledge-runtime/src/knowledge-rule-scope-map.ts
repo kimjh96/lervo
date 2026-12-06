@@ -7,7 +7,12 @@ import { open, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import type { KnowledgeRuleScopeArea, KnowledgeRuleScopeMap } from "@lervo/repository-knowledge";
+import type { KnowledgeRuleScopeMap } from "@lervo/repository-knowledge";
+
+import {
+  knowledgeRuleScopeAreaFiles,
+  type KnowledgeRuleScopeAreaHeading,
+} from "./knowledge-rule-scope-area-files.js";
 
 const run = promisify(execFile);
 
@@ -52,9 +57,10 @@ async function title(root: string, path: string): Promise<string | null> {
   }
 }
 
-type AreaHeading = Omit<KnowledgeRuleScopeArea, "files" | "filesOmitted">;
-
-async function packageArea(root: string, manifest: string): Promise<AreaHeading | null> {
+async function packageArea(
+  root: string,
+  manifest: string,
+): Promise<KnowledgeRuleScopeAreaHeading | null> {
   try {
     const parsed = JSON.parse(await readFile(resolve(root, manifest), "utf8")) as {
       name?: unknown;
@@ -144,62 +150,4 @@ function testPath(path: string): boolean {
     segments.some((segment) => ["test", "tests", "__tests__", "fixtures"].includes(segment)) ||
     /\.(?:test|spec)\.[^./]+$/u.test(name)
   );
-}
-
-/**
- * Gives each area the files it holds itself, relative to its path, within `budget` characters in
- * all. When the lists do not fit, every area gets the same share and an area that needs less gives
- * the rest to the others, so one large area never hides the small ones. An area cut to its share
- * keeps files spread evenly over its path order, so each part of it stays named, and counts the
- * rest in `filesOmitted`.
- */
-export function knowledgeRuleScopeAreaFiles(
-  headings: readonly AreaHeading[],
-  paths: readonly string[],
-  budget: number,
-): KnowledgeRuleScopeArea[] {
-  const byLength = [...headings].sort((left, right) => right.path.length - left.path.length);
-  const held = new Map<string, string[]>(headings.map((area) => [area.path, []]));
-  for (const path of paths) {
-    const area = byLength.find((candidate) => path.startsWith(candidate.path));
-    if (area !== undefined) held.get(area.path)?.push(path.slice(area.path.length));
-  }
-  const lists = headings.map((area) => (held.get(area.path) ?? []).sort());
-  const share = fairShare(lists.map(cost), budget);
-  return headings.map((area, index) => {
-    const files = lists[index] ?? [];
-    const kept = spread(files, share);
-    return { ...area, files: kept, filesOmitted: files.length - kept.length };
-  });
-}
-
-/** A listed file costs its name, its JSON quotes, and a separator. */
-function cost(files: readonly string[]): number {
-  return files.reduce((sum, file) => sum + file.length + 3, 0);
-}
-
-/** The most files, evenly spaced over `files`, whose cost fits `share`. */
-function spread(files: readonly string[], share: number): string[] {
-  if (cost(files) <= share) return [...files];
-  let count = Math.min(files.length, Math.floor((share * files.length) / cost(files)));
-  for (; count > 0; count -= 1) {
-    const picked = Array.from(
-      { length: count },
-      (_, index) => files[Math.floor((index * files.length) / count)] ?? "",
-    );
-    if (cost(picked) <= share) return picked;
-  }
-  return [];
-}
-
-/** The largest per-area share whose sum, each area capped at its own need, fits `budget`. */
-function fairShare(needs: readonly number[], budget: number): number {
-  const sorted = [...needs].sort((left, right) => left - right);
-  let remaining = budget;
-  for (const [index, need] of sorted.entries()) {
-    const even = Math.floor(remaining / (sorted.length - index));
-    if (need > even) return even;
-    remaining -= need;
-  }
-  return Number.POSITIVE_INFINITY;
 }

@@ -6,10 +6,10 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  knowledgeRuleScopeAreaFiles,
-  readKnowledgeRuleScopeRepository,
-} from "../src/knowledge-rule-scope-map.js";
+import { knowledgeGlobMatch } from "@lervo/repository-knowledge";
+
+import { knowledgeRuleScopeAreaFiles } from "../src/knowledge-rule-scope-area-files.js";
+import { readKnowledgeRuleScopeRepository } from "../src/knowledge-rule-scope-map.js";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -66,7 +66,7 @@ describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)
       name: "@lervo/cli",
       description: null,
       files: ["package.json", "src/knowledge-git-hooks.ts", "src/terminal-context-session.ts"],
-      filesOmitted: 0,
+      filesGrouped: false,
     });
     // A file of a package is named under the package, never again under `apps/`.
     expect(area("apps/")?.files).toEqual([]);
@@ -75,24 +75,45 @@ describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)
     expect(map.documents).toEqual([{ path: "docs/specifications/hooks.md", title: "Hooks" }]);
   });
 
-  it("shares the budget so a large area never hides a small one, and spreads what it keeps", () => {
+  it("groups names when the lists do not fit, so every file still matches an entry (Orin's review of #1290)", () => {
+    // 100 files in 20 name groups of 5, as a large CLI directory holds them.
     const large = Array.from(
       { length: 100 },
-      (_, index) => `big/src/m${String(index).padStart(3, "0")}.ts`,
+      (_, index) => `big/src/topic${Math.floor(index / 5)}-part-${index % 5}.ts`,
     );
-    const areas = knowledgeRuleScopeAreaFiles(
+    const paths = [...large, "big/src/main.ts", "small/src/one.ts", "small/src/two.ts"];
+    const [big, small] = knowledgeRuleScopeAreaFiles(
       [heading("big/"), heading("small/")],
-      [...large, "small/src/one.ts", "small/src/two.ts"],
-      // A listed file costs its name relative to the area and 3: 14 for a large one, 13 for a small one.
-      26 + 14 * 10,
+      paths,
+      1_000,
     );
-    const [big, small] = areas;
-    expect(small?.files).toEqual(["src/one.ts", "src/two.ts"]);
-    expect(big?.files).toHaveLength(10);
-    expect(big?.filesOmitted).toBe(90);
-    // Kept files come from the whole path order, not only its start.
-    expect(big?.files[0]).toBe("src/m000.ts");
-    expect(big?.files.at(-1)).toBe("src/m090.ts");
+    // The small area keeps every name; the large one names its groups.
+    expect(small).toMatchObject({ files: ["src/one.ts", "src/two.ts"], filesGrouped: false });
+    expect(big?.filesGrouped).toBe(true);
+    expect(big?.files).toContain("src/main.ts");
+    expect(big?.files).toContain("src/topic7-part-*");
+    for (const path of large)
+      expect(big?.files.some((entry) => knowledgeGlobMatch(`big/${entry}`, path) !== null)).toBe(
+        true,
+      );
+  });
+
+  it("narrows to directories and then the area, never dropping a file, when groups do not fit", () => {
+    const paths = Array.from({ length: 40 }, (_, index) => `a/d${index % 4}/x${index}-y.ts`);
+    for (const budget of [60, 10]) {
+      const [area] = knowledgeRuleScopeAreaFiles([heading("a/")], paths, budget);
+      for (const path of paths)
+        expect(area?.files.some((entry) => knowledgeGlobMatch(`a/${entry}`, path) !== null)).toBe(
+          true,
+        );
+    }
+    expect(knowledgeRuleScopeAreaFiles([heading("a/")], paths, 60)[0]?.files).toEqual([
+      "d0/*",
+      "d1/*",
+      "d2/*",
+      "d3/*",
+    ]);
+    expect(knowledgeRuleScopeAreaFiles([heading("a/")], paths, 10)[0]?.files).toEqual(["**"]);
   });
 
   it("lists every file when they fit", () => {
@@ -104,7 +125,7 @@ describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)
     expect(area).toEqual({
       ...heading("packages/a/"),
       files: ["package.json", "src/x.ts"],
-      filesOmitted: 0,
+      filesGrouped: false,
     });
   });
 });

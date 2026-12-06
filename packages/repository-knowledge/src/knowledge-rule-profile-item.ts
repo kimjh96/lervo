@@ -42,8 +42,8 @@ export interface KnowledgeRuleScopeDerivation {
    */
   reachScheme?: 2;
   /**
-   * The map the decision read: `2` when each area listed its files (ADR-0729, "The derivation sees
-   * where work lives"). Absent in a decision made on a map of area names only.
+   * The map the decision read: `2` when each area listed its files (ADR-0739). Absent in a
+   * decision made on a map of area names only.
    */
   mapScheme?: 2;
   /** The reach a `derived` decision placed the rule in; absent otherwise. */
@@ -201,7 +201,7 @@ export function knowledgeRuleScopeStale(
  * - `reach_scheme`: a decision made under the old `repository` reach that left the rule with no
  *   narrower scope; it is a new judgment, so it is due at once (ADR-0729).
  * - `map_scheme`: unsure on a map that listed no area's files; the map now shows where work lives,
- *   so it is a new judgment, due at once (ADR-0729, "The derivation sees where work lives").
+ *   so it is a new judgment, due at once (ADR-0739).
  * - `stale`: a derived scope names files the repository no longer tracks; it is derived again,
  *   and falls back to the scope its text names until then.
  * - `retry_transient`: unsure because a call failed in passing; tried again after 7 days.

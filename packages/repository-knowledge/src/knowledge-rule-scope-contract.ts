@@ -45,13 +45,15 @@ export interface KnowledgeRuleScopeArea {
   name: string | null;
   description: string | null;
   /**
-   * The tracked files the area holds itself, relative to its path: no file of a narrower area,
-   * no test, and no document the map lists with its title. Without them, a rule about a mechanism
-   * could be placed only by guessing from directory names.
+   * What the area holds itself, relative to its path: no file of a narrower area, no test, and no
+   * document the map lists with its title. Each file by name when the lists fit the map's budget;
+   * otherwise also name groups, globs ending in `*` such as `src/terminal-rule-*`. Every file of the
+   * area matches one entry. Without them, a rule about a mechanism could be placed only by guessing
+   * from directory names.
    */
   files: string[];
-  /** How many of those files the map's budget left out; the listed ones are spread over the path order. */
-  filesOmitted: number;
+  /** Whether `files` holds a group, which stands for files the map does not name one by one. */
+  filesGrouped: boolean;
 }
 
 const quote = { type: "string", minLength: 1, maxLength: 300 } as const;
@@ -169,7 +171,7 @@ const MEANING =
  * the product, not files, and package manifests rarely describe their package.
  */
 const MAP =
-  "repositoryMap.areas are the workspace packages and top-level directories. Each lists in files the tracked files it holds itself, relative to its path, leaving out tests and the documents repositoryMap.documents lists with their titles, and counts in filesOmitted the files left out for space, spread evenly so every part of the area stays named. Find where the work a rule governs lives from those file names, the area names, and the document titles.";
+  "repositoryMap.areas are the workspace packages and top-level directories. Each lists in files what it holds itself, relative to its path, leaving out tests and the documents repositoryMap.documents lists with their titles. When an area's files do not fit, filesGrouped is true and files also holds name groups: an entry ending in `*`, such as `src/terminal-rule-*`, stands for every file whose path starts that way, and the map does not name those files one by one. Every file of an area matches one of its entries. Find where the work a rule governs lives from these entries, the area names, and the document titles. Since the files inside a group are not shown, a glob that names only part of a group can miss files the rule governs: cover a group whole, or the directory that holds it.";
 const COVER =
   "Paths are repository-relative globs: `*` matches within one path segment and `**` across segments. A scope a little wider than the rule needs costs one extra delivery; a scope that misses a file the rule governs means an agent changes it without the rule. So when the part a rule governs cannot be told apart from the rest of an area by path, the scope covers the whole area, and covering that area's neighboring files is right, not too wide.";
 const ACTIONS =
@@ -199,7 +201,7 @@ export const knowledgeRuleScopeCheckInstruction = [
   MAP,
   COVER,
   ACTIONS,
-  "Agree only when all of these hold: the reach is right, since only a rule about how the agent writes or proceeds in every reply, whatever it reads, changes, or runs, is every_reply, and a rule about particular files or particular actions, such as pull requests, reviews, releases, or handing work over, is narrower; the paths, or the actions, cover every part of the repository or every act the rule governs; they cover no part the rule plainly does not govern, such as another application, though neighbors within the area the rule names are fine; each document is one the rule names, refers to, or tells agents to follow; the language is the conversation language the rule fixes, or null when it fixes none; and each quote shows why its entry is there.",
+  "Agree only when all of these hold: the reach is right, since only a rule about how the agent writes or proceeds in every reply, whatever it reads, changes, or runs, is every_reply, and a rule about particular files or particular actions, such as pull requests, reviews, releases, or handing work over, is narrower; the paths, or the actions, cover every part of the repository or every act the rule governs, and no glob names only part of a group the rule's work may fall in; they cover no part the rule plainly does not govern, such as another application, though neighbors within the area the rule names are fine; each document is one the rule names, refers to, or tells agents to follow; the language is the conversation language the rule fixes, or null when it fixes none; and each quote shows why its entry is there.",
   "Otherwise disagree, and list each reason that applies in reasonIds: misses_governed_work, includes_ungoverned_work, should_be_every_reply, should_be_narrower, document_not_named, language_wrong, quote_does_not_ground. Agree has no reasonIds.",
   "You judge where the rule applies, not whether the rule is wise.",
   JSON_ONLY,

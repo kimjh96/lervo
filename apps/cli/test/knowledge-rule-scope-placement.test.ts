@@ -64,7 +64,7 @@ const korean = `${header}# Conversation language is Korean\n\nAll language in th
 const map: KnowledgeRuleScopeRepository = {
   map: {
     areas: [
-      { path: "apps/ade/", name: "@lervo/ade", description: null, files: [], filesOmitted: 0 },
+      { path: "apps/ade/", name: "@lervo/ade", description: null, files: [], filesGrouped: false },
     ],
     documents: [],
   },

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (an action or a write is denied while rules it selects are undelivered)
-Amended by: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a rule's scope is placed where the rule is written, not only by the resident)
+Amended by: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a rule's scope is placed where the rule is written, not only by the resident), [ADR-0739](0739-show-scope-derivation-where-each-areas-work-lives.md) (the map lists each area's files, and an unsure decision on the old map is derived again at once)
 Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
 
 ## Context
@@ -64,18 +64,6 @@ Amended 2026-12-06, in the implementation of this decision (#1234), from the own
 - **No rule is named for space at a write.** A rule a read named by ID, because it did not fit there, counts as not received at the write, which brings it whole. A read still never holds anything.
 - **Cost.** One retried write per 1,500 characters of rules not yet received, once per session per text.
 
-### The derivation sees where work lives
-
-Amended 2026-12-06, from pli_5e537fe5: on 0.88.0, nine owner rules stayed `unsure` for `low_confidence` after derivation.
-
-- **The cause.** The proposal named each rule's paths from a map with no information about what an area holds. The map gave each workspace package its manifest's `description`, and only 2 of 77 areas had one. A rule about a mechanism, such as the terminal hooks or where the knowledge store lives, could be placed only by guessing packages from directory names. Asked why it was not sure, the proposal said so for 7 of the 9 rules, for example: "The repository map does not show which package holds the hooks or the retrieval-mode fallback, so the CLI, context, adapter and hook-configuration entries are informed guesses." The instruction made it worse. It told the proposal to cover the rest of an area when the governed part cannot be told apart by path, and then to lower confidence when "an entry is a guess". The cover it asked for read as a guess.
-- **Two more gaps.** The instruction defined `edit` as any write but never said when a rule governs it. A rule with a clause that constrains a change anywhere, such as "nothing new may depend on a path under ~/orca", got paths it could not bound. A rule about an act with no action of its own, such as waiting on a pull request's checks, got actions the proposal called approximations. The check knew neither the actions' meanings nor the map's files.
-- **Files in the map.** Each area lists the tracked files it holds itself, relative to its path. Tests, a narrower area's files, and the documents the map lists with their titles are left out. File lists share 120,000 characters. When they do not fit, each area gets the same share, and an area that needs less gives the rest to the others. An area cut to its share keeps files spread evenly over its path order and counts the rest in `filesOmitted`. On `main` at `684a518b3`, the map is about 198,000 characters, and 6 of 77 areas are cut.
-- **Confidence.** Confidence stays a judgment of meaning, and the code still accepts only `high`. An entry follows from the rule when the map shows the work there, or when it is the rest of an area covered whole. A scope is not less certain for being wide. Whether it is too wide or too narrow is the check's judgment (`includes_ungoverned_work`, `misses_governed_work`).
-- **Actions.** A rule governs `edit` when a clause constrains a change wherever it is made. A rule narrowed to `edit` arrives at a prompt, a read, or a write, never at the session's start or at the other actions, so a rule that also governs those acts lists them too (Bora's review of #1290). A rule about an act with no action of its own governs the actions that start that act. The proposal and the check read the same map description and action meanings.
-- **Re-deriving the unsure rules.** A decision now records `mapScheme: 2`. An unsure decision without it is due at once (`map_scheme`), without the 7-day wait, for the reason given for the old reach above: the map changed what the derivation can see, so this is a new judgment. A derived decision stays.
-- **Rejected: lower the bar.** Accepting `medium`, or deriving without the confidence fault, would accept guesses. The proposal was unsure because it lacked information, and the map now gives it.
-
 ### Dormancy covers only scopes the owner stated
 
 A rule goes dormant after 60 days with no matching action only when the owner's text states its scope. A derived scope never makes a rule dormant. Those paths and actions are Lervo's reading, as with `scope_gone`. A rule narrowed to `release` therefore stays active however long the repository goes without a release.
@@ -99,7 +87,5 @@ A rule goes dormant after 60 days with no matching action only when the owner's 
   - `packages/repository-knowledge` derivation tests: `every_reply` and the language a rule fixes need an agreeing check.
   - A decision without `reachScheme: 2` and with no narrower scope is due at once, a narrower one is not, and a held scheme-1 proposal is dropped.
   - A rule narrowed by derivation is never made dormant, and one whose text states its scope is.
-  - `packages/repository-knowledge-runtime/test/knowledge-rule-scope-map.test.ts`: the map names each area's own files without tests or listed documents, and a large area never hides a small one when the lists exceed the budget. The derivation tests check that the check reads the same map description and action meanings as the proposal, and that an unsure decision without `mapScheme: 2` is due at once while a derived one stays.
-  - [Owner rule scope replay](../../../evidence/quality/owner-rule-scope-replay.md), "Rules unsure for low confidence": the nine rules derived before and after, with each rule's reason from the proposal and the check.
   - Five rules narrowed to one path, about 3,600 characters, hold a write until all five arrived whole, and a rule a read named comes whole with the write (`packages/repository-knowledge` delivery tests).
   - `conversation_language_mismatch` appears when a confirmed rule's language differs from `conversation.language`, when the policy names none, when the policy names one that no `every_reply` rule fixes, or when two rules differ. It clears when they agree, and nothing but the policy is ever read as the language.
