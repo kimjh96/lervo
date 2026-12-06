@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c4bbbac901d2940a22bfacf1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The knowledge resident makes at most three judgment calls for a turn whose checks keep being held back, and a second Stop never records onto an entry its own second Stop already recorded."
