@@ -1,6 +1,5 @@
-/* The header's controls: the trash button, or the remove question in its place. */
-/* One line: the header's place resizes as the group changes, and the words must not wrap while
-   it does. */
+/* The header's controls: the trash button, or the remove question in its place, on one line: the
+   header's place resizes as the group changes, and the words must not wrap while it does. */
 .group {
   display: inline-flex;
   flex: none;

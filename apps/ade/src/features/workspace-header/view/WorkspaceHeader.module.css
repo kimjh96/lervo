@@ -1,8 +1,9 @@
 /* The header's end: the repository of work starting, then the workspace's controls in its place.
-   It keeps the controls' width from the start, so the title never shortens when they arrive. */
+   It keeps the controls' width from the start, the trash button's, so the title never shortens
+   when they arrive; it held a second button's room until the branch icon went (Orin, 2026-12-06). */
 .end {
   flex: none;
-  min-width: calc(var(--size-control-lg) * 2 + var(--space-6));
+  min-width: var(--size-control-lg);
 }
 
 .repository {
