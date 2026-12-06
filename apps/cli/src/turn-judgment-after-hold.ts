@@ -111,16 +111,24 @@ async function judgeAfterHold(
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   // A first judgment that did not finish is the turn's own, done again over the whole turn.
   const whole = first.status !== "judged";
-  // Every entry the hold named records what the turn wrote after it (ADR-0744).
+  // Every entry the hold named records what the turn wrote after it (ADR-0744). Only `afterHold`
+  // is written, onto each entry as the record holds it then: the resident may have judged a named
+  // entry while this `Stop` ran its calls.
   const after = (
     own: TurnJudgmentAfterHold | null,
     each: (item: TurnJudgmentEntry) => TurnJudgmentAfterHold,
   ) => {
     const updatedAt = ports.now().toISOString();
-    return record(input, ports, [
-      ...(own === null ? [] : [{ ...first, updatedAt, afterHold: own }]),
-      ...named.map((item) => ({ ...item, updatedAt, afterHold: each(item) })),
-    ]);
+    return record(
+      input,
+      ports,
+      [
+        ...(own === null ? [] : [{ ...first, updatedAt, afterHold: own }]),
+        ...named.map((item) => ({ ...item, updatedAt, afterHold: each(item) })),
+      ],
+      undefined,
+      "afterHold",
+    );
   };
   const unchecked = (reason: NonNullable<TurnJudgmentAfterHold["reason"]>) => {
     const afterHold = { status: "unchecked" as const, reason, violations: [] };

@@ -579,6 +579,35 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     ]);
   });
 
+  it("adds the correction onto a named entry the resident wrote while the second Stop judged", async () => {
+    const { ports, input, transcript, root, later } = await heldForEarlierTurn();
+    transcript.lines.push(assistant("m2", "앞선 턴의 영어를 고쳤어요."));
+    const open = ports.openAsk;
+    ports.openAsk = async (...args) => {
+      const bound = await open(...args);
+      return {
+        ...bound,
+        ask: async (call) => {
+          const [named] = await readTurnJudgments(root, later);
+          // The resident records its judgment of the named entry while this call runs.
+          if (named!.residentJudgeCalls === undefined)
+            await writeTurnJudgments(
+              root,
+              [{ ...named!, updatedAt: later.toISOString(), residentJudgeCalls: 1 }],
+              { now: later, waitMs: 1_000 },
+            );
+          return bound.ask(call);
+        },
+      };
+    };
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [named] = await readTurnJudgments(root, later);
+    expect(named).toMatchObject({
+      residentJudgeCalls: 1,
+      afterHold: { status: "judged", violations: [] },
+    });
+  });
+
   it("counts a violation after the hold once, on the holding turn, as for Eren's at 14:22", async () => {
     const { ports, input, transcript, root, later } = await heldForEarlierTurn();
     transcript.lines.push(assistant("m2", "Still English."));

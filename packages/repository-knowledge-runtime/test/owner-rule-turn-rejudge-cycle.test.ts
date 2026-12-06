@@ -156,6 +156,49 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     ).toMatchObject({ status: "judged", violations: [{ quote: "Now the diffs." }, {}] });
   });
 
+  it("keeps the afterHold a second Stop wrote while it judged, and judges the turn in a later cycle", async () => {
+    const { idle, root } = await unchecked();
+    const [t1] = await readTurnJudgments(root, now);
+    // A hold named t1, whose check of a violation had not finished.
+    await writeTurnJudgments(
+      root,
+      [{ ...t1!, reason: "check_unfinished", held: true, heldBy: "t9" }],
+      { now, waitMs: 1_000 },
+    );
+    const afterHold = { status: "judged" as const, violations: [] };
+    const judging = oneAtATime();
+    let stopped = false;
+    const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+      if (!stopped) {
+        stopped = true;
+        // t9's second Stop records t1's correction while the resident's call runs.
+        await writeTurnJudgments(root, [{ ...entry, afterHold }], {
+          now,
+          waitMs: 1_000,
+          only: "afterHold",
+        });
+      }
+      return judging(entry, call);
+    };
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules })).toEqual({
+      status: "deferred",
+      turnKey: "t1",
+    });
+    const read = async () =>
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1");
+    expect(await read()).toMatchObject({ status: "unchecked", heldBy: "t9", afterHold });
+    expect(await read()).not.toHaveProperty("residentAttempts");
+    expect(
+      await runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime(), rules: async () => rules }),
+    ).toEqual({ status: "judged", turnKey: "t1" });
+    expect(await read()).toMatchObject({
+      status: "judged",
+      heldBy: "t9",
+      afterHold,
+      violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
+    });
+  });
+
   it("spends no attempt on a call the host held back, and moves on after two judgments that failed", async () => {
     const { idle, root } = await unchecked();
     const held = { ask: oneAtATime(() => "defer"), rules: async () => rules };

@@ -211,8 +211,11 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
 /**
  * Writes `own`, one writer's entries, under the record's lock onto what it holds now: each
  * replaces the entry with its turn key, and every other entry stays as another writer left it.
- * The lock wait is at most `waitMs`; past it this throws the lock's contention error, and nothing
- * was written.
+ * With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now,
+ * where that one has none, and nothing else of it is written: a second `Stop` read its named
+ * entries before its calls, and a judgment the resident recorded meanwhile stays. The lock wait
+ * is at most `waitMs`; past it this throws the lock's contention error, and nothing was written.
+ * Returns how many entries were written.
  */
 export async function writeTurnJudgments(
   root: string,
@@ -222,22 +225,31 @@ export async function writeTurnJudgments(
     waitMs: number;
     /** Whether an entry replaces the one the record holds now; absent replaces always. */
     replaces?: (latest: TurnJudgmentEntry | undefined) => boolean;
+    only?: "afterHold";
   },
-): Promise<void> {
-  if (own.length === 0) return;
-  await withSqliteFileLock(
+): Promise<number> {
+  if (own.length === 0) return 0;
+  return withSqliteFileLock(
     resolve(root, LOCK_PATH),
     async () => {
       const current = await readTurnJudgments(root, options.now);
       const held = new Map(current.map((entry) => [entry.turnKey, entry]));
-      const replaced = new Map(
-        own
-          .filter((entry) => options.replaces?.(held.get(entry.turnKey)) ?? true)
-          .map((entry) => [entry.turnKey, entry]),
-      );
-      if (replaced.size === 0) return;
+      const replaced = new Map<string, TurnJudgmentEntry>();
+      for (const entry of own) {
+        const latest = held.get(entry.turnKey);
+        if (!(options.replaces?.(latest) ?? true)) continue;
+        if (options.only !== "afterHold") replaced.set(entry.turnKey, entry);
+        else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
+          replaced.set(entry.turnKey, {
+            ...latest,
+            updatedAt: entry.updatedAt,
+            afterHold: entry.afterHold,
+          });
+      }
+      if (replaced.size === 0) return 0;
       const latest = current.filter((entry) => !replaced.has(entry.turnKey));
       await writeRecord(root, kept([...latest, ...replaced.values()], options.now));
+      return replaced.size;
     },
     { waitMs: Math.max(0, options.waitMs) },
   );

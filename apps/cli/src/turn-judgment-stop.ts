@@ -127,12 +127,14 @@ export async function record(
   ports: TurnJudgmentStopPorts,
   entries: readonly TurnJudgmentEntry[],
   waitMs?: number,
+  only?: "afterHold",
 ): Promise<boolean> {
   const left = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - 1_000 - ports.clock();
   try {
     await ports.writeRecord(input.evidenceRoot, entries, {
       now: ports.now(),
       waitMs: Math.max(0, Math.min(waitMs ?? SQLITE_FILE_LOCK_WAIT_MS, left)),
+      ...(only === undefined ? {} : { only }),
     });
     return true;
   } catch {

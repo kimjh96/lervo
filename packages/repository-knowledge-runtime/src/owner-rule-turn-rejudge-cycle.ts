@@ -2,8 +2,8 @@
 // a turn its `Stop` left `unchecked`, whether or not a turn runs. While one runs, its calls are
 // admitted one at a time outside the foreground share's spacing and never take the share; with
 // none running, under the idle two-call limit of ADR-0675. One turn per cycle, oldest first; a
-// call that is deferred leaves it unchecked for a later cycle or the session's next `Stop`, and a
-// turn a `Stop` judged meanwhile is never overwritten.
+// call that is deferred leaves it unchecked for a later cycle or the session's next `Stop`, and an
+// entry a `Stop` wrote meanwhile, judged or given `heldBy` or `afterHold`, is never overwritten.
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
@@ -157,7 +157,12 @@ export async function runOwnerRuleTurnRejudgeCycle(
     checks: "sequential",
   });
   const finished = context.now();
-  const unchanged = (latest: TurnJudgmentEntry | undefined) => latest?.status === "unchecked";
+  // The entry is written only as the cycle read it: a `Stop` may have judged the turn, or added a
+  // hold's `heldBy` or a second `Stop`'s `afterHold` to it, while the calls ran. Then the result
+  // is dropped and a later cycle reads the entry again, so nothing another writer recorded is lost.
+  const read = canonicalJson(entry);
+  const unchanged = (latest: TurnJudgmentEntry | undefined) =>
+    latest !== undefined && canonicalJson(latest) === read;
   // A call the host held back, because the host was full or the provider paused, is no attempt:
   // the turn waits as it was for a later cycle. A judgment that ran and did not finish spends one.
   const judgeCalls = (entry.residentJudgeCalls ?? 0) + (judged ? 1 : 0);
@@ -191,12 +196,12 @@ export async function runOwnerRuleTurnRejudgeCycle(
           residentAttempts: (entry.residentAttempts ?? 0) + 1,
           residentJudgeCalls: judgeCalls,
         };
-  await writeTurnJudgments(root, [attempted], {
+  const written = await writeTurnJudgments(root, [attempted], {
     now: finished,
     waitMs: 2_000,
     replaces: unchanged,
   });
-  return settled.status === "judged"
+  return written === 1 && settled.status === "judged"
     ? { status: "judged", turnKey: entry.turnKey }
     : { status: "deferred", turnKey: entry.turnKey };
 }
