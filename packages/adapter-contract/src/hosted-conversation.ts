@@ -48,6 +48,11 @@ export type HostedDecodedContent =
         readonly workspaceId: string;
         readonly relation?: "parent" | "sub" | "own";
       };
+      /**
+       * The agent that sent a turn Lervo delivered, as Lervo's own record of the delivery names it,
+       * never as a session names itself. Absent for a provider's peer message (pli_79b5ffe8).
+       */
+      readonly fromAgentId?: string;
     }
   | {
       readonly kind: "lervo_notice";

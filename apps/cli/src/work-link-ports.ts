@@ -2,7 +2,7 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
-import type { EndedWorkTurn, OwnerMessage } from "./work-room.js";
+import type { DeliverySender, EndedWorkTurn, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
@@ -36,6 +36,10 @@ export interface WorkLinkRoom {
     agentId: string,
     sessions: readonly string[],
   ): Promise<string | null>;
+  /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
+  senderOf(deliveryId: string): DeliverySender | null;
+  /** The agents delivered turns read back from a transcript came from, as their calls' records say. */
+  sentBy(texts: readonly (string | null)[]): Promise<(string | null)[]>;
 }
 
 export interface WorkLinkPorts {

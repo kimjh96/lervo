@@ -72,6 +72,12 @@ export const decoderOpenRequestSchema = request(
      */
     peerOrigin: { type: "boolean" },
     /**
+     * Whether the session host reads a peer message's `fromAgentId`, so the core names the agent
+     * that sent a turn it delivered, from its own record of the delivery (pli_79b5ffe8). It sends it
+     * only to a core that advertised `decoder.peer_sender`.
+     */
+    peerSender: { type: "boolean" },
+    /**
      * Whether the session host shows the provider's background work, so `decoder.output` answers
      * carry its snapshots. It sends it only to a core that advertised `session.background`.
      */
@@ -128,6 +134,8 @@ export const transcriptReadRequestSchema = request(
     limit: { type: "integer", minimum: 1, maximum: 500 },
     /** As `decoder.open`'s `peerOrigin`, for the items of the page. */
     peerOrigin: { type: "boolean" },
+    /** As `decoder.open`'s `peerSender`, for the items of the page. */
+    peerSender: { type: "boolean" },
   },
   ["workspaceId", "offset", "limit"],
 );
@@ -175,7 +183,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
  * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
- * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
+ * `decoder.open` and `transcript.read`, `decoder.peer_sender` names their `peerSender`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
  * `decoder.stop_input` names `decoder.open`'s `stopInput`.
@@ -208,6 +216,7 @@ export const advertisedCoreRequestNames = [
   "decoder.pressed_at",
   "core.notices",
   "message.read",
+  "decoder.peer_sender",
 ] as const;
 
 export const coreLinkRequestSchemas = [

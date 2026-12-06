@@ -2160,6 +2160,9 @@
         },
         "peerOrigin": {
           "type": "boolean"
+        },
+        "peerSender": {
+          "type": "boolean"
         }
       }
     },
@@ -2404,6 +2407,9 @@
           "type": "boolean"
         },
         "peerOrigin": {
+          "type": "boolean"
+        },
+        "peerSender": {
           "type": "boolean"
         },
         "background": {
@@ -3551,6 +3557,9 @@
               ]
             }
           }
+        },
+        "fromAgentId": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },
