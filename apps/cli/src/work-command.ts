@@ -31,6 +31,7 @@ import {
   lineOf,
   parseWorkArguments,
   questionOf,
+  splitProgram,
   verdictOf,
   WORKSPACE_ID,
   workUsage,
@@ -46,6 +47,9 @@ import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
 import { learnedLine } from "./work-learned-command.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { handOverWait, isWaitRefused, type StartRunner } from "./work-wait.js";
+import { waitAnswer } from "./work-wait-text.js";
+import { runWaitRunnerProcess } from "./work-wait-runner.js";
 import { teamAgents } from "./workspace-participants.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
@@ -251,7 +255,10 @@ const drop: Action = async (context) => {
     });
 };
 
-const ACTIONS: Readonly<Record<WorkAction, Action>> = {
+/** The actions that change a record with one move; `wait` may start a runner first. */
+type MoveAction = Exclude<WorkAction, "wait">;
+
+const ACTIONS: Readonly<Record<MoveAction, Action>> = {
   assign,
   done,
   ask,
@@ -259,7 +266,7 @@ const ACTIONS: Readonly<Record<WorkAction, Action>> = {
   drop,
 };
 
-async function change(context: Context, action: WorkAction): Promise<WorkMove> {
+async function change(context: Context, action: MoveAction): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
     const decide = await ACTIONS[action](context, readWorkLedger(context.storage));
     try {
@@ -283,10 +290,14 @@ export async function runWorkCommand(
   args: string[],
   io: CliIo,
   environment: NodeJS.ProcessEnv = process.env,
+  startRunner?: StartRunner,
 ): Promise<number> {
-  const json = args.includes("--json");
+  // The runner a wait starts (ADR-0730) is this CLI too, and no command an agent types.
+  if (args[0] === "wait-runner" && args.length === 2) return runWaitRunnerProcess(args[1]!);
+  const { head, program } = splitProgram(args);
+  const json = head.includes("--json");
   try {
-    const { values, positionals } = parseWorkArguments(args);
+    const { values, positionals } = parseWorkArguments(head);
     const [action, item] = positionals;
     checkWorkArguments(action, positionals, values);
     // With --json, stderr stays empty: what a text caller is told on stderr, such as that a
@@ -312,7 +323,27 @@ export async function runWorkCommand(
         io.stdout(json ? answerJson(own, warnings) : ownWorkText(own, caller.agent));
         return 0;
       }
-      const move = await change(context, action as WorkAction);
+      if (program.length > 0 && action !== "wait")
+        throw new WorkUsageError(`${action} takes no program after --.`);
+      if (action === "wait") {
+        const handed = await handOverWait({
+          storage,
+          root: roots.evidenceRoot,
+          agent: caller.agent,
+          itemId: itemOf(context, readWorkLedger(storage)),
+          values,
+          program,
+          cwd: io.cwd,
+          now: context.now,
+          executedBy: context.executedBy,
+          ...(startRunner === undefined ? {} : { startRunner }),
+        }).catch((error: unknown) => {
+          throw isWaitRefused(error) ? refusalFailure(error.move, context.misses) : error;
+        });
+        io.stdout(waitAnswer(handed, program, json, warnings));
+        return 0;
+      }
+      const move = await change(context, action as MoveAction);
       if (!move.ok) throw refusalFailure(move, context.misses);
       const ledger = readWorkLedger(storage);
       const record = ledger.records.get(move.itemId)!;

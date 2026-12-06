@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7f8c4f5a7e0fd6b8df1f7cea"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Let an agent hand Lervo a wait that outlives its session: lervo work wait --run runs its program apart from the session, --until waits for a time, and the core starts the agent's next turn when it ends."
