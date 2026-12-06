@@ -36,8 +36,14 @@ const FLOATING_SHADOW = /box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u;
 /** A floating layer's own shadow, which alone gives a floating surface its shape. */
 const LAYER_SHADOW = /^var\(--shadow-(?:menu|window|floating-card)\)$/u;
 
-/** A focus state, whose ring marks the focus, not the surface's edge. */
-const FOCUS = /:focus(?:-visible|-within)?\b/u;
+/**
+ * The surface's own focus, whose ring marks the focus, not the surface's edge. `:focus-within`
+ * is not one: a menu holds the focus of its items as long as it is open, so its ring would stay.
+ */
+const FOCUS = /:focus(?:-visible)?(?![\w-])/u;
+
+/** An outline that draws a line; `0` and `none` draw none, and its offset alone draws nothing. */
+const DRAWN_OUTLINE = /(?:^|;)\s*outline(?:-(?:style|width|color))?\s*:\s*(?!0\b|none\b)\S/u;
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
@@ -96,14 +102,17 @@ const shadows = (body) =>
   [...body.matchAll(/(?:^|;)\s*box-shadow\s*:\s*([^;]+)/gu)].map(([, value]) => value.trim());
 
 /**
- * A line drawn around a floating surface, in any rule that styles it: a border that draws, or a
- * box-shadow beyond its layer's own, such as an inset 1 px ring. A focus state's ring is the focus,
- * not an edge.
+ * A line drawn around a floating surface, in any rule that styles it: a border that draws, an
+ * outline, or a box-shadow beyond its layer's own, such as an inset 1 px ring. The surface's own
+ * focus ring, an outline or a ring, is the focus, not an edge.
  */
 function drawsEdge(part, body) {
   if (DRAWN_EDGE.test(body)) return true;
   if (FOCUS.test(part)) return false;
-  return shadows(body).some((value) => value !== "none" && !LAYER_SHADOW.test(value));
+  return (
+    DRAWN_OUTLINE.test(body) ||
+    shadows(body).some((value) => value !== "none" && !LAYER_SHADOW.test(value))
+  );
 }
 
 /** The violations in one stylesheet. */
