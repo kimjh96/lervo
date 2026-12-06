@@ -1587,8 +1587,8 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
   });
 
   it("judges a name in an earlier message of the turn, not only in its last words (pli_6e2c6336)", async () => {
-    // 2026-12-06 01:42Z: Juno named `@Bora` with the review it handed her, then a Stop hook held the
-    // turn and Juno said more. Only the last message was judged, so `@Bora` got no line at all.
+    // 2026-12-06 01:42Z: a turn named agents in one message, then a Stop hook held it and it said
+    // more. Only the last message was judged, so those names got no line at all.
     const host = new Host();
     await host.owner("juno");
     const root = [...host.ledger.records.keys()][0]!;
@@ -1597,6 +1597,16 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
       "@Noel, please review #1279. @Yuna, FYI.",
     ]);
     expect(host.mentions).toEqual([[session("juno"), [{ agentId: "agt_noel", itemId: review }]]]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
+  });
+
+  it("keeps a shown name unbacked when a later message of the turn says it without `@` (Orin, #1313)", async () => {
+    // The Stop block named `@Yuna`; the agent wrote the name again without `@`. The first message was
+    // already shown, so its name still called nobody.
+    const host = new Host();
+    await host.owner("juno");
+    await host.end("juno", "Yuna, FYI.", "normal", ["@Yuna, FYI."]);
+    expect(host.mentions).toEqual([[session("juno"), []]]);
     expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
   });
 
