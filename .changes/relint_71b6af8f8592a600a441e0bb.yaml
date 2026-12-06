@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_71b6af8f8592a600a441e0bb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let a context server process wait up to its run limit for work a hook left running, so a host-wide stall of a few seconds no longer replaces the server or a lane."
