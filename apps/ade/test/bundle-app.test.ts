@@ -1,3 +1,4 @@
+// probe: branch protection (ADR-0725 decision 5); closed unmerged into main
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The bundle build is a plain build script without type declarations.
