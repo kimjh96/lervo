@@ -1058,6 +1058,12 @@ describe("lervo work (ADR-0700)", () => {
       await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))),
     ).toEqual(before);
     expect(await at.run(at.orin, "next", "none")).toMatchObject({ code: 0, next: [] });
+    // Work Orin asked Juno about is Juno's move now, and the answer brings it back to Orin.
+    expect((await at.run(at.orin, "ask", record.itemId)).code).toBe(0);
+    expect(await at.run(at.orin, "next", record.itemId)).toMatchObject({
+      code: 0,
+      next: [record.itemId],
+    });
     expect((await at.run(at.orin, "next", "none", record.itemId)).code).toBe(1);
     // A move names them in the same write; a refused step refuses the move.
     expect(

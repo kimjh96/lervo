@@ -35,8 +35,8 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
       const room = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
       setOverflows(element.scrollHeight - room > foldedHeight(style) + 1);
     };
-    // Measured as the element attaches, before the frame paints, so the caret is there in the
-    // first paint instead of arriving a frame later (ADE motion, rule 5).
+    // Measured as the element joins, in the commit that adds it, so the caret arrives with the
+    // first paint (ADE motion, rule 5); the observer's first report comes only after that paint.
     measure();
     if (typeof ResizeObserver !== "function") return;
     // The observer reports again whenever the width changes the lines.

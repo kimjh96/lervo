@@ -83,7 +83,6 @@ function sources(): HealthProjectionSources {
       deferredDocumentCount: 0,
       coverage: { complete: true },
     } as unknown as RepositoryLayoutMigrationPlan,
-    cachedLifecycle: null,
     history: { events: [], complete: true },
   };
 }

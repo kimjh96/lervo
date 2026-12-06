@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dd3358b9c2fe7cabf5a87982"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "A turn Lervo delivers names its sending agent to a session host that asks for it: the core keeps the agent and a digest of the turn's text in the call's record, and gives fromAgentId only from that record, live and when a transcript is read back, never from a name in the text."

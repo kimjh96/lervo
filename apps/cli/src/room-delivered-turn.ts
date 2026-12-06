@@ -3,25 +3,15 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { readEnvelope } from "./room-envelope.js";
+import { peerMessageOf, type PeerShown } from "./room-transcript-content.js";
 
 /** The events a delivered turn's echo becomes: never the owner's words. */
 export function deliveredTurnEvents(
   event: { readonly createdAtMs: number },
   text: string,
+  shown: PeerShown = {},
 ): HostedDecodedEvent[] {
   const read = readEnvelope(text);
   if (read === null) return [];
-  const { from, message, origin } = read;
-  return [
-    {
-      kind: "item",
-      content: {
-        kind: "peer_message",
-        from,
-        text: message,
-        ...(origin === undefined ? {} : { origin }),
-      },
-      createdAtMs: event.createdAtMs,
-    },
-  ];
+  return [{ kind: "item", content: peerMessageOf(read, shown), createdAtMs: event.createdAtMs }];
 }
