@@ -37,8 +37,8 @@ export async function turnJudgmentAtReenteredStop(
  * The entry the turn's first `Stop` wrote. That `Stop` closed the turn's open-turn marker when it
  * recorded the turn, so a second `Stop` finds no marker. It takes the session's newest entry
  * instead, only when the judgment held that turn, its second `Stop` has not recorded yet, it reads
- * the same transcript, and no note says a later first `Stop` of the session could not record its
- * judgment. Any other entry may be an earlier turn's, so it is never taken. `named` are the earlier
+ * the same transcript (when it read one), and no note says a later first `Stop` of the session
+ * could not record its judgment. Any other entry may be an earlier turn's, so it is never taken. `named` are the earlier
  * turns' entries the same hold named, still waiting for what the turn did about them.
  */
 async function firstStopEntry(
@@ -55,14 +55,12 @@ async function firstStopEntry(
   const marked = entries.find((item) => item.turnKey === turn.turnKey);
   if (marked !== undefined) return withNamed(marked);
   const newest = entries.filter((item) => item.sessionDigest === turn.sessionDigest).at(-1);
+  if (newest === undefined || newest.held !== true || newest.afterHold !== undefined) return null;
   if (
-    newest === undefined ||
-    newest.held !== true ||
-    newest.afterHold !== undefined ||
-    newest.transcript === null
+    input.transcriptPath !== undefined &&
+    newest.transcript !== null &&
+    newest.transcript.path !== input.transcriptPath
   )
-    return null;
-  if (input.transcriptPath !== undefined && newest.transcript.path !== input.transcriptPath)
     return null;
   const notes = await ports
     .readUnrecorded(input.evidenceRoot, now, TURN_JUDGMENT_HANDLER_LIMIT_MS * 60)
@@ -97,7 +95,7 @@ async function judgeAfterHold(
   const now = ports.now();
   const turn = await identify(input, ports, now);
   const found = await firstStopEntry(input, ports, turn, now);
-  if (found === null || found.first.transcript === null) {
+  if (found === null) {
     // With the marker, the turn is known and was never recorded: judge it whole. Without it, the
     // first `Stop` judged the turn and something else held it, or it recorded nothing; judging the
     // last message again would count the turn twice.
@@ -105,8 +103,6 @@ async function judgeAfterHold(
     return;
   }
   const { first, named } = found;
-  const transcript = first.transcript!;
-  const end = await ports.transcriptEnd(transcript.path).catch(() => null);
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   // A first judgment that did not finish is the turn's own, done again over the whole turn.
   const whole = first.status !== "judged";
@@ -125,6 +121,14 @@ async function judgeAfterHold(
     const afterHold = { status: "unchecked" as const, reason, violations: [] };
     return after(whole ? null : afterHold, () => afterHold);
   };
+  // A first `Stop` that read no transcript, such as one that found no open-turn marker, left no
+  // point to judge the turn's later words from, so the correction is recorded unchecked.
+  const transcript = first.transcript;
+  if (transcript === null) {
+    await unchecked("transcript_unreadable");
+    return;
+  }
+  const end = await ports.transcriptEnd(transcript.path).catch(() => null);
   if (deadline - ports.clock() < TURN_JUDGMENT_MINIMUM_MS || end === null) {
     await unchecked(end === null ? "transcript_unreadable" : "budget");
     return;

@@ -459,8 +459,11 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     expect(await turnJudgmentAtStop(dropped.input, dropped.ports)).toBeNull();
   });
 
-  /** An earlier unchecked turn with English, then a clean turn whose first Stop holds for it. */
-  async function heldForEarlierTurn() {
+  /**
+   * An earlier unchecked turn with English, then a clean turn whose first Stop holds for it. An
+   * unmarked turn's first Stop finds no open-turn marker, so it reads no transcript.
+   */
+  async function heldForEarlierTurn(unmarked = false) {
     const earlier = await setUp({
       lines: [assistant("m0", "Earlier English.")],
       ask: async () => ({ status: "failed", reason: "timeout" }),
@@ -470,7 +473,12 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     const later = new Date(now.getTime() + 60_000);
     const held = await setUp({ lines: [assistant("m1", "확인했어요.")] });
     held.ports.now = () => later;
-    const input = { ...held.input, evidenceRoot: earlier.root };
+    if (unmarked) held.closeMarker();
+    const input = {
+      ...held.input,
+      evidenceRoot: earlier.root,
+      ...(unmarked ? { lastAssistantMessage: "확인했어요." } : {}),
+    };
     expect(await turnJudgmentAtStop(input, held.ports)).toContain("of an earlier turn");
     const [named, own] = await readTurnJudgments(earlier.root, later);
     expect(named).toMatchObject({ held: true, heldBy: own!.turnKey });
@@ -529,6 +537,23 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     expect((await readTurnJudgments(root, later)).map((item) => item.afterHold)).toEqual([
       { status: "unchecked", reason: "budget", violations: [] },
       { status: "unchecked", reason: "budget", violations: [] },
+    ]);
+  });
+
+  it("records the named entries unchecked when the held turn's first Stop read no transcript", async () => {
+    // Without an open-turn marker the first Stop judged the last message, so no later words can be read.
+    const { ports, input, root, later } = await heldForEarlierTurn(true);
+    const [named, own] = await readTurnJudgments(root, later);
+    expect(own).toMatchObject({ basis: "last_message", transcript: null });
+    expect(named).toMatchObject({ heldBy: own!.turnKey });
+    await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: "Still English." }, ports);
+    const entries = await readTurnJudgments(root, later);
+    expect(entries.map((item) => item.afterHold)).toEqual([
+      { status: "unchecked", reason: "transcript_unreadable", violations: [] },
+      { status: "unchecked", reason: "transcript_unreadable", violations: [] },
+    ]);
+    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
+      { count: 1, sentBack: 1, putRight: 0 },
     ]);
   });
 });
