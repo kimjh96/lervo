@@ -98,6 +98,7 @@ The DTCG token file is the one source. `packages/design-tokens/scripts/build-tok
 - Every color, size, radius, font size, weight, line height, shadow, opacity, duration, easing, and scale in a component comes from a token.
 - `scripts/check-literals.mjs` checks part of this, and the interface tests run it, as they run the motion check. In stylesheets it rejects literal lengths in `px`, `em`, `rem`, and viewport units other than 100, literal colors, a few unitless properties, a `color-mix` strength that is not a token (written `calc(var(--token) * 100%)`), a `scale()`, `brightness()`, `saturate()`, `contrast()`, or `blur()` with a literal other than its neutral value, a percentage `border-radius`, and a unitless line height used as a length; in components, only a number passed as `size`. It does not yet see durations or numbers in script, gradient stops, or which token a value takes, such as a text color used as a fill, so a review checks those by hand ([craft rules](ade-craft.md), 19).
 - `scripts/check-controls.mjs` rejects a disabled button or select that does not dim to `opacity.disabled` (or hide), or that still changes under the pointer; a few controls that show their state another way are listed in it with why. It does not judge a field a form disables while it submits.
+- `scripts/check-pressed.mjs` rejects an element in `packages/ui` that answers the pointer (a pointer or zoom cursor, a `:hover` rule, or a `[data-active]` highlight on the element itself) without an `:active` rule on that element that reads `opacity.tint.pressed` or `filter.imagePressed` ([States](#states)). The image viewer's backdrop, which closes the viewer on a press, is listed in it with why. It reads the design system's stylesheets, not a screen's, and does not judge how strong the step looks; the catalog's States foundation and a real-window check do.
 - `scripts/check-truncation.mjs` rejects a path rendered as plain text, which would truncate at its end; a path goes through `packages/ui/src/MiddleTruncate/`. It sees a value named for a path (`path`, `hit.path`, `filePath`), not a path carried under another name, such as a tool's subject text.
 - Allowed without a token: `0`, `1px` hairlines, `100%` and `0%`, `auto`, an opacity of `0` or `1` (hidden or shown, a state rather than a design value), `transparent`, `currentColor`, alpha-only mask colors, and the collapse breakpoint in a media query, which CSS cannot read from a custom property. Components pass sizes, such as an icon's, as token names, never as numbers.
 - A new token states its role in its `$description` and joins this specification's usage tables.
@@ -128,6 +129,17 @@ Each role has one purpose. The [visual language](ade-visual-language.md) lists t
 - Color never carries meaning alone. Every status has a word or an accessible name beside it.
 - Text tokens meet 4.5:1 and graphics meet 3:1 over every measured backdrop in both modes. A new color is measured before it lands.
 - The accent is the only saturated color at rest. Status colors appear only while their status holds.
+
+## States
+
+A control shows three states of its fill, at rest, under the pointer, and held down, and every step is taken toward `color.text.primary`, so it lightens in dark mode and darkens in light:
+
+- Under the pointer, a quiet control takes the hover surface of what it sits on: `color.surface.hover` on the window, `color.surface.hoverFilled` on a filled surface. A secondary control steps from `color.surface.hoverFilled` to `color.surface.selectedFilled`. A control with its own fill, the accent or the floating glass, mixes `opacity.tint.hover` of `color.text.primary` into that fill: `color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%), <fill>)`.
+- Held down, any control mixes `opacity.tint.pressed` of `color.text.primary` into its fill under the pointer, the same way; a control with its own fill nests the two mixes. An image that opens on a press darkens to `filter.imagePressed` instead, so the image stays the image.
+- A chosen segment or the current row presses from `color.surface.selected`, and a menu item presses from its highlight. A disabled control takes none of these ([Rules for values](#rules-for-values)).
+- The fill is the text color, which stays opaque, so reduced transparency keeps every step.
+
+The catalog's States foundation draws each kind of fill in the three states with the same tokens and mixes; the components themselves can be hovered and pressed in the catalog. `scripts/check-pressed.mjs` holds every control in `packages/ui` to the pressed step. Until 2026-12-07 no control in `packages/ui` had a pressed state, and the icon button, the floating button, and an unchosen segment had no hover either (mockup ade-component-catalog; pli_365575f7).
 
 ## Typography
 

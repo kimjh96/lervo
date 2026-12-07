@@ -132,7 +132,10 @@
   --opacity-tint-notice: 0.09;
   --opacity-tint-notice-failure: 0.08;
   --opacity-tint-notice-active: 0.14;
+  --opacity-tint-hover: 0.08;
+  --opacity-tint-pressed: 0.1;
   --filter-image-hover: 1.08;
+  --filter-image-pressed: 0.9;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --focus-ring-inset: -2px;
