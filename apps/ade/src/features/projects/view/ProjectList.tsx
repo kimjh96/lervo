@@ -146,11 +146,7 @@ const entryKey = (entry: { project: Repository }) => entry.project.projectId;
 function ProjectRow(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
   const space = useItemSpace<HTMLLIElement>(props.arrived, props.leaving);
   return (
-    <li
-      ref={space}
-      aria-hidden={props.leaving ? true : undefined}
-      inert={props.leaving}
-    >
+    <li ref={space} aria-hidden={props.leaving ? true : undefined} inert={props.leaving}>
       {props.children}
     </li>
   );

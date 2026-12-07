@@ -15,13 +15,13 @@ export function ArrivingRow({
   /** The virtual list's measuring ref. */
   measure: (node: HTMLDivElement | null) => void;
 }) {
-  const fade = useItemFade<HTMLDivElement>(arrived);
+  const fadeRef = useItemFade<HTMLDivElement>(arrived);
   const ref = useCallback(
     (node: HTMLDivElement | null) => {
-      fade.current = node;
+      fadeRef.current = node;
       measure(node);
     },
-    [fade, measure],
+    [fadeRef, measure],
   );
   return <div ref={ref} {...props} />;
 }
