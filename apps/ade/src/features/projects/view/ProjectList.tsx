@@ -148,7 +148,6 @@ function ProjectRow(props: { arrived: boolean; leaving: boolean; children: React
   return (
     <li
       ref={space}
-      data-arrived={props.arrived ? "true" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >

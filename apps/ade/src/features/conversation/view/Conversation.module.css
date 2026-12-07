@@ -147,11 +147,6 @@
   padding-block-start: var(--space-6);
 }
 
-/* Only items that arrive while the user watches move (ADE motion, "A message arrives live"). */
-.row[data-arrived="true"] > * {
-  animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
 /* The reply card and "Jump to latest" float over the conversation on glass (visual language,
    "Floating controls"). Only the controls take pointer input; the gaps scroll the conversation. */
 .dock {
@@ -200,7 +195,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .row[data-arrived="true"] > *,
   .list[data-placed="arrive"] {
     animation: none;
   }

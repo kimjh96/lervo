@@ -29,24 +29,3 @@
     currentcolor 100%
   );
 }
-
-/* A mark that joins the group fades in as its place opens; one that leaves fades out as its place
-   closes (ADE motion, "Coming and going" and "Space"). */
-.mark[data-arrived]:not([data-leaving]) {
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-.mark[data-leaving] {
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mark[data-arrived]:not([data-leaving]) {
-    animation: none;
-  }
-
-  .mark[data-leaving] {
-    visibility: hidden;
-    animation: none;
-  }
-}

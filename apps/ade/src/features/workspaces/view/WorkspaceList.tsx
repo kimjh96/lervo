@@ -59,14 +59,10 @@ function Row(props: {
   children: ReactNode;
 }) {
   const space = useItemSpace<HTMLLIElement>(props.arrived || props.revealed, props.leaving);
-  // Only the row's first render says whether an unfold showed it, so its fade runs to the end.
-  const [revealed] = useState(props.revealed && !props.arrived);
   return (
     <li
       ref={space}
       data-depth={props.depth === 1 ? "1" : undefined}
-      data-arrived={props.arrived ? "true" : undefined}
-      data-revealed={revealed ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >
@@ -79,7 +75,7 @@ function Row(props: {
 function Heading(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
   const space = useItemSpace<HTMLHeadingElement>(props.arrived, props.leaving);
   return (
-    <h3 ref={space} className={styles.repository} data-arrived={props.arrived ? "true" : undefined}>
+    <h3 ref={space} className={styles.repository}>
       {props.children}
     </h3>
   );

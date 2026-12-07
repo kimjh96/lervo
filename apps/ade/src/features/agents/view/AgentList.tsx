@@ -39,7 +39,6 @@ function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
   return (
     <div
       ref={space}
-      data-arrived={arrived ? "true" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
       className={styles.agent}

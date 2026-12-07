@@ -99,7 +99,6 @@ function ListEntry(props: { arrived: boolean; leaving: boolean; children: ReactN
     <div
       ref={space}
       className={styles.entryRow}
-      data-arrived={arrived ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
     >
       {props.children}

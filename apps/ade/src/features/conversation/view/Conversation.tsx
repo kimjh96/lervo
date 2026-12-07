@@ -33,6 +33,7 @@ import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 import { rowMarks } from "./row-marks";
+import { ArrivingRow } from "./ArrivingRow";
 import { showsNothing } from "../model/shown-items";
 
 /**
@@ -269,18 +270,16 @@ export function Conversation(props: {
               const item = shown[row.index];
               if (item === undefined) return null;
               return (
-                <div
+                <ArrivingRow
                   key={row.key}
-                  ref={virtualizer.measureElement}
+                  measure={virtualizer.measureElement}
                   data-index={row.index}
                   {...rowMarks(window.items, row.index + behind, over)}
                   className={styles.row}
                   // The conversation's last row leaves the room below it to the dock, so the
                   // working line sits as far under a reply as under a tool line (pli_ddb19275).
                   data-last={row.index === end ? "" : undefined}
-                  data-arrived={
-                    arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
-                  }
+                  arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
                   style={{ transform: `translateY(${row.start + fraction}px)` }}
                 >
                   <RowItem item={item} over={over} room={room} history={window.items[0]?.itemId} />
@@ -294,7 +293,7 @@ export function Conversation(props: {
                       {props.lead ?? null}
                     </Presence>
                   ) : null}
-                </div>
+                </ArrivingRow>
               );
             })}
           </div>
