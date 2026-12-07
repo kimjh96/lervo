@@ -105,7 +105,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
       "Memory characters per delivery: session_start none (0), tool_call none (0), prompt none (0); target every delivery within its budget; fewer than 30 deliveries with memory, so not judged.",
     );
     expect(lines).toContain(
-      "Memory selection per hook at p95: none wall, none CPU, over 0 timed hooks; a hook that recorded no delivery is not timed, and CPU leaves out Git child processes; target at most 20.0 ms each; fewer than 30 timed hooks, so not judged.",
+      "Memory selection per hook at p95: none wall, none CPU, over 0 timed hooks; only tool hooks are timed, and CPU leaves out Git child processes; target at most 20.0 ms each; fewer than 30 timed hooks, so not judged.",
     );
     expect(lines).toContain(
       "Live agent memory by week from --since: no full week yet; 0 growth notices; target week 4 growth at most a quarter of week 1's (none bytes), with no growth notice; fewer than 4 full weeks, so not judged.",

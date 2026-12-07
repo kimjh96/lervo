@@ -43,7 +43,7 @@ export interface AgentMemoryDeliveryMeasure {
   readonly occurredAt: string;
   /** Characters of its memory block; null for a delivery that carried no memory or no measure. */
   readonly memoryCharacters: number | null;
-  /** Memory selection time since the hook's previous recorded delivery; null when not timed. */
+  /** A tool hook's memory selection time, on its first recorded delivery; null when not timed. */
   readonly memorySelection: {
     readonly wallMicroseconds: number;
     readonly cpuMicroseconds: number;

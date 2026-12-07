@@ -41,7 +41,6 @@ import {
   withPendingObservation,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-import { memorySelectionMeter } from "./terminal-memory-meter.js";
 
 export interface SessionMemory {
   /** The entries that reach the agent, then those a handoff gave this session. */
@@ -233,22 +232,19 @@ export async function deliverPromptMemory(input: {
       input.provider,
       input.providerSessionId,
     );
-    // ADR-0726: the whole recall is the prompt's memory selection, timed for the delivery.
-    const meter = memorySelectionMeter();
-    const recalled = await meter.measure(async () => {
-      const memory = await readSessionMemory({ ...input, storage, delivered: session.delivered });
-      const others = (await readAgentMemory(storage, null)).entries.filter(
-        (stored) => stored.entry.level === "agent" && stored.entry.agentId !== input.agentId,
-      );
-      return memoryForPrompt(memory, others, {
-        prompt: input.prompt,
-        executionRoot: input.executionRoot,
-        delivered: session.delivered,
-        characterLimit: input.characterLimit,
-      });
+    // ADR-0726: the recall runs beside the prompt hook's other work, which the process's clocks
+    // would count too, so its delivery records its size and no selection time.
+    const memory = await readSessionMemory({ ...input, storage, delivered: session.delivered });
+    const others = (await readAgentMemory(storage, null)).entries.filter(
+      (stored) => stored.entry.level === "agent" && stored.entry.agentId !== input.agentId,
+    );
+    const recalled = await memoryForPrompt(memory, others, {
+      prompt: input.prompt,
+      executionRoot: input.executionRoot,
+      delivered: session.delivered,
+      characterLimit: input.characterLimit,
     });
     if (recalled.selectedMemoryIds.length === 0) return null;
-    const selection = meter.take();
     const turnDigest = sha256(
       `${input.providerSessionId}\0prompt-memory:${input.now.toISOString()}`,
     );
@@ -298,7 +294,6 @@ export async function deliverPromptMemory(input: {
           omittedMemory: recalled.omittedMemory,
         },
         memoryCharacters: recalled.text.length,
-        ...(selection === undefined ? {} : { memorySelection: selection }),
       },
       input.now,
     );

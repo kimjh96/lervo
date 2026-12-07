@@ -124,7 +124,7 @@ function deliveryLines(targets: AgentMemoryTargets): string[] {
       size.verdict,
       `fewer than ${minimum} deliveries with memory`,
     )}.`,
-    `Memory selection per hook at p95: ${milliseconds(cost.wallP95)} wall, ${milliseconds(cost.cpuP95)} CPU, over ${cost.hooks} timed hooks; a hook that recorded no delivery is not timed, and CPU leaves out Git child processes; ${judged(
+    `Memory selection per hook at p95: ${milliseconds(cost.wallP95)} wall, ${milliseconds(cost.cpuP95)} CPU, over ${cost.hooks} timed hooks; only tool hooks are timed, and CPU leaves out Git child processes; ${judged(
       `target at most ${milliseconds(AGENT_MEMORY_SELECTION_P95_MICROSECONDS)} each`,
       cost.verdict,
       `fewer than ${minimum} timed hooks`,

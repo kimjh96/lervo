@@ -1,6 +1,7 @@
-// How long a hook spends reading and choosing agent memory (ADR-0726, "Agent memory performance"):
-// the time is kept until the hook records its next delivery, which carries it, so a report sums a
-// hook's deliveries to get its whole selection time. A hook that records no delivery leaves none.
+// How long a tool hook spends reading and choosing agent memory (ADR-0726, "Agent memory
+// performance"): the time is kept until the hook records its next delivery, which carries it, so a
+// report sums a hook's deliveries to get its whole selection time. A hook that records no delivery
+// leaves none. The clocks are the process's, so only a hook that chooses alone is timed.
 import type { KnowledgeMemorySelectionTime } from "@lervo/repository-knowledge-runtime";
 
 export interface MemorySelectionMeter {

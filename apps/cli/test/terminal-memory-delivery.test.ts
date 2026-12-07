@@ -16,8 +16,10 @@ import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unatt
 import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
 import { roomBlock } from "../src/room-context.js";
 import { sessionWorkPaths } from "../src/session-work-paths.js";
+import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
+import type { MemorySelectionMeter } from "../src/terminal-memory-meter.js";
 import {
   deliveries,
   hook,
@@ -191,33 +193,19 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(recorded.some((delivery) => "memoryCharacters" in delivery)).toBe(false);
   });
 
-  it("records each delivery's memory characters and the hook's selection time at schema 24 (ADR-0726)", async () => {
+  it("records each delivery's memory characters, and selection time only from a tool hook, at schema 24 (ADR-0726)", async () => {
     const root = await agentRepository(24);
     await launchSession(hookSession);
     servedBy(null);
-    const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
+    // The read comes first, so its hook, not the start, gives the entry and the path rule.
     await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
-
-    const recorded = await deliveries(root);
-    const first = recorded.find((delivery) => delivery.trigger === "session_start")!;
-    const memory = start.slice(start.indexOf("Your memory (non-canonical"));
-    // The block's own characters, within the start share, and never its text.
-    expect(first.memoryCharacters).toBeGreaterThan(0);
-    expect(first.memoryCharacters).toBeLessThanOrEqual(Math.min(1_500, memory.length));
-    const timed = recorded.filter((delivery) => "memorySelection" in delivery);
-    // Every hook that read memory times it once, on a delivery it recorded.
-    expect(timed.length).toBeGreaterThanOrEqual(1);
-    for (const { memorySelection } of timed)
-      expect(memorySelection).toEqual({
-        wallMicroseconds: expect.any(Number),
-        cpuMicroseconds: expect.any(Number),
-      });
-    expect(
-      new Set(timed.map((delivery) => `${delivery.sessionDigest} ${delivery.turnDigest}`)).size,
-    ).toBe(timed.length);
-    expect(first.memorySelection).toBeDefined();
-
-    // A prompt that recalls an entry records its block's characters and its own selection time.
+    const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
+    await hook(root, [], {
+      hook_event_name: "UserPromptSubmit",
+      prompt: "How should apps/layout keep its commands?",
+      cwd: root,
+    });
+    // A prompt that recalls an entry records its block's characters.
     const recalled = await deliverPromptMemory({
       evidenceRoot: root,
       executionRoot: root,
@@ -228,15 +216,89 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       characterLimit: 1500,
       now: new Date(),
     });
-    const asked = (await deliveries(root)).find((delivery) => delivery.trigger === "prompt");
     expect(recalled).toContain("apps/layout");
-    expect(asked).toMatchObject({
-      memoryCharacters: recalled!.length,
-      memorySelection: {
-        wallMicroseconds: expect.any(Number),
-        cpuMicroseconds: expect.any(Number),
-      },
+
+    const recorded = await deliveries(root);
+    const first = recorded.find((delivery) => delivery.trigger === "session_start")!;
+    const memory = start.slice(start.indexOf("Your memory (non-canonical"));
+    // The block's own characters, within the start share, and never its text.
+    expect(first.memoryCharacters).toBeGreaterThan(0);
+    expect(first.memoryCharacters).toBeLessThanOrEqual(Math.min(1_500, memory.length));
+    expect(
+      recorded.find((delivery) => delivery.trigger === "prompt" && "memoryCharacters" in delivery),
+    ).toMatchObject({ memoryCharacters: recalled!.length });
+    // A session start and a prompt choose memory beside other work, which the process's clocks
+    // count too, so only the tool hook, which chooses alone, records a selection time.
+    const timed = recorded.filter((delivery) => "memorySelection" in delivery);
+    expect(timed.map((delivery) => delivery.trigger)).toEqual(["tool_call"]);
+    expect(timed[0]!.memorySelection).toEqual({
+      wallMicroseconds: expect.any(Number),
+      cpuMicroseconds: expect.any(Number),
     });
+    expect(recorded.filter((delivery) => delivery.trigger === "prompt").length).toBeGreaterThan(0);
+  });
+
+  it("gives a tool hook's first recorded delivery the selection time of every call, and times no read for a prompt (ADR-0726)", async () => {
+    const root = await agentRepository(24);
+    /** A meter that counts its steps; a taken step is one microsecond. */
+    const counting = () => {
+      let steps = 0;
+      let pending = 0;
+      const meter: MemorySelectionMeter = {
+        measure: (work) => {
+          steps += 1;
+          pending += 1;
+          return work();
+        },
+        take: () => {
+          if (pending === 0) return undefined;
+          const time = { wallMicroseconds: pending, cpuMicroseconds: pending };
+          pending = 0;
+          return time;
+        },
+      };
+      return { meter, steps: () => steps };
+    };
+    const deliver = (
+      calls: Parameters<typeof deliverTerminalKnowledge>[0]["calls"],
+      meter: MemorySelectionMeter,
+      occasion: string,
+    ) =>
+      deliverTerminalKnowledge({
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "session-meter",
+        calls,
+        characterLimit: 6000,
+        occasion,
+        agentId,
+        memoryMeter: meter,
+        now: new Date(),
+      });
+
+    // The first call brings the entry scoped to apps/; the second chooses nothing and records
+    // nothing, yet its selection is time the hook spent: the read and both calls' choices.
+    const calls = counting();
+    const answer = await deliver(
+      [
+        { kind: "read", paths: [resolve(root, "apps/a.ts")] },
+        { kind: "read", paths: [resolve(root, "notes/b.md")] },
+      ],
+      calls.meter,
+      "toolu_meter",
+    );
+    expect(answer.text).toContain("Keep one command per module under apps.");
+    const timed = (await deliveries(root)).filter((delivery) => "memorySelection" in delivery);
+    expect(calls.steps()).toBe(3);
+    expect(timed.map((delivery) => delivery.memorySelection)).toEqual([
+      { wallMicroseconds: 3, cpuMicroseconds: 3 },
+    ]);
+
+    // A prompt carries no memory here, so its hook reads none.
+    const prompt = counting();
+    await deliver([{ kind: "prompt" }], prompt.meter, "prompt:meter");
+    expect(prompt.steps()).toBe(0);
   });
 
   it("keeps memory that went to rest in the session until a rule change is told (delivery)", async () => {
