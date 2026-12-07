@@ -6,11 +6,11 @@
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
 // that blinks, two contents of one place at once, a separator alone, words that move at once
 // instead of easing, or words that still move after the time a scene says its places settle by
-// (`status-line-judge.mjs`). A scene that names the record closing its gap in `hollowUntil` must
-// still show its place empty between the old words and the new, so the check changes when that
-// record lands. It plays every scene once more in light with the end of
-// every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
-// the next record never rests on the host's speed. It fails too while working words show with a
+// (`status-line-judge.mjs`). It fails, too, on a frame in which the sentence or one clause stands
+// empty between its old words and its new; a scene that names the record closing that gap in
+// `hollowUntil` must still show it, so the check changes when that record lands. It plays every
+// scene once more in light with the end of every move heard three frames late, as a loaded CI host
+// hears it, so the order of a move's end and the next record never rests on the host's speed. It fails too while working words show with a
 // sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
 // change started has ended and still holds the line at the end of a scene.
 //
@@ -125,9 +125,15 @@ try {
           const frames = await play(page, name, scene, pass);
           const findings = findingsOf(judge(frames, scene.settlesBy));
           const known = [];
-          // A scene that names the record closing its gap still shows the gap until that lands.
-          if (scene.hollowUntil !== undefined) {
-            const hollow = hollows(frames);
+          // Old words never go before the new show; a scene that names the record closing that gap
+          // still shows it until the record lands.
+          const hollow = hollows(frames);
+          if (scene.hollowUntil === undefined) {
+            if (hollow.length > 0)
+              findings.push(
+                `hollow at ${hollow.join(", ")}: the sentence or a clause shows no words between old and new`,
+              );
+          } else {
             if (hollow.length === 0)
               findings.push(
                 `no hollow frame: the words cross, so drop hollowUntil (${scene.hollowUntil}) and its caveat in ADE motion, "Working status"`,

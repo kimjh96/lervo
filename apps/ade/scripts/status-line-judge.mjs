@@ -8,6 +8,8 @@
  */
 const JUMP_PX = 12;
 const CUT = 3;
+/** A separator between clauses, as the line draws it. */
+const SEPARATOR = /^[,·]$/u;
 /** The time between two frames the check reads. */
 const FRAME_MS = 16;
 
@@ -102,7 +104,7 @@ function orphans(frames) {
         .filter((each) => each.opacity > 0.3)
         .sort((a, b) => a.left - b.left);
       return texts.some(
-        (each, at) => /^[,·]$/u.test(each.text) && (at === 0 || at === texts.length - 1),
+        (each, at) => SEPARATOR.test(each.text) && (at === 0 || at === texts.length - 1),
       );
     })
     .map((frame) => frame.t);
@@ -165,26 +167,35 @@ function lateMoves(frames, settlesBy) {
 }
 
 /**
- * The times of frames in which both the words a scene starts with and the words it ends with show
- * less than 0.05: the place of a clause that changes stands empty between its old words and its new
- * ones. Words cross on one clock (ADE motion, "Working status"), so no such frame should come; until
- * pli_e4f8928f lands, `Clauses` still changes words in two halves, and a scene that shows the gap
- * names that record in `hollowUntil`. A text counts at its most visible copy.
+ * The times of frames in which no word shows at 0.05 or more, between a frame and a later one that
+ * both show words at 0.5 or more, in the sentence's clauses as a whole or in one clause's place:
+ * the words go before the words that come for them show, so the sentence or a clause stands empty.
+ * A separator kept whole beside a changing clause is not its words. Words cross on one clock (ADE
+ * motion, "Working status"), so no such frame should come; until pli_e4f8928f lands, `Clauses`
+ * still changes words in two halves, and a scene that shows the gap names that record in
+ * `hollowUntil`.
  */
 export function hollows(frames) {
-  const whole = (frame) =>
-    new Set(frame.texts.filter((each) => each.opacity > 0.9).map((each) => each.text));
-  const first = whole(frames[0]);
-  const last = whole(frames.at(-1));
-  const gone = [...first].filter((text) => !last.has(text));
-  const come = [...last].filter((text) => !first.has(text));
-  if (gone.length === 0 || come.length === 0) return [];
-  const texts = [...gone, ...come];
-  const most = (frame, text) =>
-    Math.max(0, ...frame.texts.filter((each) => each.text === text).map((each) => each.opacity));
-  return frames
-    .filter((frame) => texts.every((text) => most(frame, text) < 0.05))
-    .map((frame) => frame.t);
+  const keys = new Set(frames.flatMap((frame) => frame.texts.map((each) => each.clause)));
+  keys.delete(null);
+  const gaps = (inside) => {
+    const words = frames.map((frame) =>
+      Math.max(
+        0,
+        ...frame.texts
+          .filter((each) => inside(each.clause) && !SEPARATOR.test(each.text))
+          .map((each) => each.opacity),
+      ),
+    );
+    const first = words.findIndex((opacity) => opacity >= 0.5);
+    const last = words.findLastIndex((opacity) => opacity >= 0.5);
+    return frames.filter((frame, at) => at > first && at < last && words[at] < 0.05);
+  };
+  const hollow = new Set([
+    ...gaps((clause) => clause !== null),
+    ...[...keys].flatMap((key) => gaps((clause) => clause === key)),
+  ]);
+  return frames.filter((frame) => hollow.has(frame)).map((frame) => frame.t);
 }
 
 /** The findings of a verdict, one line each, or none when the frames show nothing wrong. */
