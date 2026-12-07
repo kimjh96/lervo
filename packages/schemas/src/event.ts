@@ -28,6 +28,7 @@ import {
   knowledgeStoreFromV20,
   knowledgeStoreBeforeV21,
   knowledgeStoreBeforeV23,
+  knowledgeStoreBeforeV24,
 } from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
@@ -281,7 +282,9 @@ export const eventTypesV22 = [...eventTypesV21, ...workRecordEventTypes] as cons
  * records it only once its repository selects 23.
  */
 export const eventTypesV23 = [...eventTypesV22, ...knowledgeTurnEventTypes] as const;
-export const eventTypes = eventTypesV23;
+/** ADR-0726: a delivery's memory measures (`knowledgeStoreBeforeV24`); no new event type. */
+export const eventTypesV24 = eventTypesV23;
+export const eventTypes = eventTypesV24;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -357,6 +360,7 @@ const eventEnvelopeInvariants = [
   knowledgeStoreFromV20,
   knowledgeStoreBeforeV21,
   knowledgeStoreBeforeV23,
+  knowledgeStoreBeforeV24,
   roomMentionFailedBeforeV21,
 ] as const;
 
@@ -451,6 +455,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV21 }, schemaVersion: { const: 21 } } },
     { properties: { type: { enum: eventTypesV22 }, schemaVersion: { const: 22 } } },
     { properties: { type: { enum: eventTypesV23 }, schemaVersion: { const: 23 } } },
+    { properties: { type: { enum: eventTypesV24 }, schemaVersion: { const: 24 } } },
   ],
 } as const;
 
@@ -540,7 +545,11 @@ export type EventEnvelopeV23 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 23;
   type: (typeof eventTypesV23)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV23, "schemaVersion"> & {
+export type EventEnvelopeV24 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 24;
+  type: (typeof eventTypesV24)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV24, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -564,7 +573,8 @@ export type EventEnvelope = Omit<EventEnvelopeV23, "schemaVersion"> & {
     | 20
     | 21
     | 22
-    | 23;
+    | 23
+    | 24;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -576,4 +586,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV23)[number];
+export type EventType = (typeof eventTypesV24)[number];

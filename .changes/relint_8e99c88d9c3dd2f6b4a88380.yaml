@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8e99c88d9c3dd2f6b4a88380"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Add lervo agent memory report, which measures how often committed work is corrected with and without a lesson on its paths, and how often lessons are used, over a window."

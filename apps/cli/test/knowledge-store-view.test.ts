@@ -45,10 +45,17 @@ import {
   planKnowledgeStoreViewHarvest,
   writeKnowledgeStoreViewHarvest,
 } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-harvest.js";
-import { writeFreshnessCandidate } from "../../../packages/repository-knowledge-runtime/src/freshness-state-store.js";
+import { documentFreshnessAttentionSources } from "../../../packages/repository-knowledge-runtime/src/freshness-review.js";
+import {
+  emptyFreshnessCycleState,
+  readFreshnessCandidate,
+  writeFreshnessCandidate,
+  writeFreshnessCycleState,
+} from "../../../packages/repository-knowledge-runtime/src/freshness-state-store.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/freshness-write-route.js";
 import { knowledgeStoreViewOf } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-location.js";
 import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
+import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
 import { readKnowledgeStoreViewAttention } from "../src/knowledge-store-view-attention.js";
 import { FakeForge, git, rulePath, storeRepository, write } from "./knowledge-store-fixture.js";
@@ -570,6 +577,133 @@ describe("convergence under store authority", () => {
       await viewStorage.close();
       await checkout.close();
     }
+  });
+
+  it("reads and acknowledges freshness state in the view the stage writes, not the checkout", async () => {
+    const root = await moved();
+    const { viewRoot } = await sync(root);
+    const at = now().toISOString();
+    // The view holds the document the stage read, so a diff is drawn from its bytes.
+    const viewGuide = "# View guide\n\nOld first line.\n";
+    await writeFile(join(viewRoot, "docs/guide.md"), viewGuide);
+    const candidate = (
+      candidateId: string,
+      state: DocumentFreshnessCandidateV1["state"],
+    ): DocumentFreshnessCandidateV1 => ({
+      schemaVersion: 1,
+      candidateId,
+      generationId: "kfg_aaaaaaaaaaaaaaaaaaaaaaaa",
+      findingDigest: `sha256:${"1".repeat(64)}`,
+      bundleHash: `sha256:${"2".repeat(64)}`,
+      documentPath: "docs/guide.md",
+      sourceHash: sha256(viewGuide),
+      priorityClass: "entrypoint",
+      operation: "edit",
+      hunks: [
+        {
+          hunkId: "kfh_aaaaaaaaaaaaaaaa",
+          range: { startByte: 0, endByte: 12 },
+          beforeHash: sha256("# View guide"),
+          replacement: "# Guide",
+          changeClass: "factual_reference",
+          ownership: "user_owned",
+          managedBlockId: null,
+          authorityRequired: "none",
+          crossCheckRequired: false,
+          claims: [],
+        },
+      ],
+      archive: null,
+      explanation: null,
+      reasonsAddressed: ["reference_target_missing"],
+      authorityRequired: "none",
+      state,
+      checks: [],
+      crossCheck: "unavailable",
+      evidenceCount: 1,
+      evidenceTruncated: false,
+      beforeBytesRef: null,
+      afterHash: `sha256:${"7".repeat(64)}`,
+      appliedHash: null,
+      appliedHunkIds: [],
+      pendingHunkIds: [],
+      tokensObserved: 1500,
+      rejection: null,
+      approval:
+        state === "applied"
+          ? {
+              approvalSource: "lervo_managed",
+              approvalRef: `sha256:${"7".repeat(64)}`,
+              reviewer: "cross_check run_freshness_eeeeeeeeeeeeeeeeeeeeeeee",
+              approvedAt: at,
+            }
+          : null,
+      commitHash: null,
+      acknowledgedAt: null,
+      detectedAt: at,
+      createdAt: at,
+      updatedAt: at,
+    });
+    const inView = `kfresh_${"a".repeat(24)}`;
+    const heldInView = `kfresh_${"c".repeat(24)}`;
+    await writeFreshnessCandidate(viewRoot, candidate(inView, "applied"));
+    await writeFreshnessCandidate(viewRoot, candidate(heldInView, "verified_pending_cross_check"));
+    // The checkout's own state froze when the stage moved to the view; nothing reads it now.
+    await writeFreshnessCandidate(root, candidate(`kfresh_${"b".repeat(24)}`, "applied"));
+    for (const frozen of ["d", "e"])
+      await writeFreshnessCandidate(
+        root,
+        candidate(`kfresh_${frozen.repeat(24)}`, "verified_pending_cross_check"),
+      );
+    const debt = (documentPath: string) => ({
+      findingDigest: `sha256:${"6".repeat(64)}`,
+      documentPath,
+      candidateId: inView,
+      reason: "budget_exceeded" as const,
+      since: at,
+      attempts: 1,
+      retryAt: at,
+    });
+    const summary = (staleCount: number) => ({ ...emptyFreshnessCycleState().summary, staleCount });
+    await writeFreshnessCycleState(viewRoot, {
+      ...emptyFreshnessCycleState(),
+      summary: summary(2),
+      debt: [debt("docs/guide.md")],
+    });
+    await writeFreshnessCycleState(root, {
+      ...emptyFreshnessCycleState(),
+      summary: summary(9),
+      debt: [debt("docs/frozen.md")],
+    });
+    const sources = await documentFreshnessAttentionSources(root, now());
+    expect(sources.applied.map(({ candidateId }) => candidateId)).toEqual([inView]);
+    expect(sources.debt.map(({ documentPath }) => documentPath)).toEqual(["docs/guide.md"]);
+    let output = "";
+    const io = {
+      cwd: root,
+      stdout: (text: string) => void (output += text),
+      stderr: (text: string) => void (output += text),
+    } as never;
+    expect(await runKnowledgeFreshness(["status", "--json"], io), output).toBe(0);
+    expect(JSON.parse(output)).toMatchObject({
+      counts: { byState: { applied: 1, verified_pending_cross_check: 1 } },
+      oldestOpen: { candidateId: heldInView },
+      summary: { staleCount: 2, awaitingReviewCount: 1 },
+    });
+    output = "";
+    expect(await runKnowledgeFreshness(["review", "--json"], io), output).toBe(0);
+    const listed = (JSON.parse(output) as { candidates: { candidateId: string }[] }).candidates;
+    expect(listed.map(({ candidateId }) => candidateId)).toEqual([heldInView]);
+    output = "";
+    expect(await runKnowledgeFreshness(["review", heldInView, "--json"], io), output).toBe(0);
+    expect((JSON.parse(output) as { diff: string }).diff).toContain("-# View guide\n+# Guide");
+    output = "";
+    expect(await runKnowledgeFreshness(["acknowledge", inView], io), output).toBe(0);
+    expect((await readFreshnessCandidate(viewRoot, inView))?.acknowledgedAt).not.toBeNull();
+    // An apply under store authority is a proposal; undoing it is declining that proposal.
+    output = "";
+    expect(await runKnowledgeFreshness(["revert", inView], io)).toBe(1);
+    expect(output).toContain("lervo knowledge proposal decline");
   });
 
   it("keeps freshness's change through the next turns: harvest, freshness, harvest", async () => {

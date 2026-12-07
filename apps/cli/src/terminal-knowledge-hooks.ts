@@ -32,6 +32,7 @@ import {
   skipsPushHooks,
 } from "./push-verify-skipped.js";
 import { memorySessionLookup } from "./memory-session-agent.js";
+import { memorySelectionMeter } from "./terminal-memory-meter.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
@@ -175,6 +176,8 @@ async function knowledgeHookAnswer(
       answerCharacterLimit: reading.contextCharacterLimit,
       occasion: input.toolUseId ?? now.toISOString(),
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
+      // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
+      memoryMeter: memorySelectionMeter(),
       now,
       ...(input.transcriptPath === undefined || reading.modelContexts === undefined
         ? {}

@@ -6,7 +6,7 @@ use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
 use crate::link::Route;
-use crate::names::{CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_WATCH};
+use crate::names::{CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_WATCH};
 use crate::queued::queue;
 use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
 
@@ -118,6 +118,41 @@ impl CoreLink {
             Ok(_) => StopHeard::Held,
             Err(_) => StopHeard::Nothing,
         }
+    }
+
+    /// Tells the process that sends turns, or is asked to, that the session's turn no longer runs,
+    /// when the process of `decoded_on` decoded its end. A turn stays on the process it started on
+    /// across a CLI upgrade, so the process that replaced it, which `turns.watch` told that the
+    /// turn runs, would otherwise wait for the session's process to end before it starts anything
+    /// for that agent (pli_18bc49f9). The session counts the turn as ended before this, and the
+    /// request is queued under the lock the lists are made under: a `turns.watch` made later does
+    /// not name the turn, and one made earlier reaches the process first.
+    pub(crate) fn tell_turn_ended(&self, session_id: &str, decoded_on: u64) {
+        let (core, session_id) = (self.clone(), session_id.to_owned());
+        tokio::spawn(async move {
+            let calls = core.link.calls();
+            let lists = calls.sending.read().await;
+            let Some(generation) = calls.watching().filter(|watching| *watching != decoded_on)
+            else {
+                return;
+            };
+            if !core.advertised_by(generation, TURNS_ENDED) {
+                return;
+            }
+            let request = json!({"kind": TURNS_ENDED, "sessionId": session_id});
+            let route = Route::Only(generation);
+            let asking = core.clone();
+            let asked = queue(async move {
+                asking
+                    .ask_along(request, DECODE_DEADLINE, route, false)
+                    .await
+            })
+            .await;
+            drop(lists);
+            // A process that does not answer counts the turn until the session's process ends, as
+            // one that did not advertise the request does; the next process's lists leave it out.
+            let _ = asked.answer().await;
+        });
     }
 
     /// Sends a report only to the process that sends turns. False when none does or it did not
