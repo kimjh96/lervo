@@ -153,6 +153,8 @@ interface Run {
   /** When each entry a later decision reversed stopped being delivered. */
   superseded: Map<string, number>;
   refusals: string[];
+  /** Lessons a paths-only refusal sent back to name their area's lesson (pli_c82764ba). */
+  namedArea: number;
   /** How each lesson was kept, by the first words of its reply. */
   kept: Map<string, number>;
   /** Lessons kept beside a text the session had not seen, which the agent then wrote as one. */
@@ -220,17 +222,26 @@ async function learned(
     const roots = { evidenceRoot: root, executionRoot: root };
     const itemId = `pli_${sha256(`${providerSessionId}${now.toISOString()}`).slice(7, 31)}`;
     const record = { itemId, title: "Simulated work", doneWhen: "It is finished" } as never;
-    const { values } = parseWorkArguments([
+    const command = [
       "done",
       "--learned",
       text,
       ...work.files.flatMap((file) => ["--learned-path", file]),
-    ]);
+    ];
+    let { values } = parseWorkArguments(command);
     for (let attempt = 0; ; attempt += 1)
       try {
         await checkLearnedFirst(context, roots, record, values);
         break;
       } catch (error) {
+        // In this world an area is one topic, so an agent told that its area's lesson is on other
+        // files names that lesson, as the refusal says (pli_c82764ba).
+        const area = /--learned-subject (\S+) to write that lesson/u.exec(String(error))?.[1];
+        if (error instanceof CommandFailure && attempt === 0 && area !== undefined) {
+          ({ values } = parseWorkArguments([...command, "--learned-subject", area]));
+          run.namedArea += 1;
+          continue;
+        }
         if (!(error instanceof CommandFailure) || attempt > 0) {
           run.refusals.push(String(error));
           return;
@@ -458,6 +469,7 @@ async function simulate(
     growthNotices: new Set(),
     superseded: new Map(),
     refusals: [],
+    namedArea: 0,
     kept: new Map(),
     merges: 0,
     coldOpens: [],
@@ -572,6 +584,7 @@ async function writeReport(run: Run, store: Store): Promise<void> {
     ),
     kept: Object.fromEntries(run.kept),
     merges: run.merges,
+    namedArea: run.namedArea,
     superseded: run.superseded.size,
     growthNotices: [...run.growthNotices],
   };
@@ -588,6 +601,8 @@ it(
     const entries = (await readAgentMemory(store, null)).entries;
 
     expect(run.refusals).toEqual([]);
+    // Lessons on another file of an area reached its lesson only by naming it.
+    expect(run.namedArea).toBeGreaterThan(0);
     // Live entries level off: the last two months add a small fraction of what the first two did.
     const total = (week: number) =>
       run.weeks.reduce((sum, weeks) => sum + weeks[week - 1]!.entries, 0);

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0cab11294de698aedfa5ee91"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Refuse a --learned lesson by paths alone whose directory's lesson is on other files, naming --learned-new-subject or --learned-subject, instead of replacing that lesson."
