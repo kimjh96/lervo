@@ -2,4 +2,4 @@
 "intentId": "relint_cd7b57fd76fee2f26ac7f1a7"
 "package": "@lervo/cli"
 "impact": "patch"
-"summary": "Freshness debt no longer outlives the finding it was held for: a cycle that stops reporting a finding drops its budget or cross-check debt, so attention stops naming a document that is no longer stale."
+"summary": "Freshness debt no longer outlives the finding it was held for, and an unrelated commit no longer makes a standing finding new: a complete cycle that stops reporting a finding drops its debt, an observation a bound cut short keeps it, and a finding keeps its attempts, debt, and revert hold across commits instead of being checked and paid for again."

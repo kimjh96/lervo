@@ -283,7 +283,12 @@ export async function runDocumentFreshnessCycle(input: {
   const findingsDigest = documentFreshnessFindingsDigest(observation.findings);
   const finalCandidates = await listFreshnessCandidates(root);
   const zeroSuccessHold = nextFreshnessZeroSuccessHold(state, now);
-  const debt = nextFreshnessDebt(state, finalCandidates, now, observation.findings);
+  const debt = nextFreshnessDebt(
+    state,
+    finalCandidates,
+    now,
+    observation.complete ? observation.findings : undefined,
+  );
   const blocked = zeroSuccessHold !== null;
   const cycleId = stableId("kfcy", { key, findingsDigest, at: now.toISOString() });
   const next: FreshnessCycleState = {

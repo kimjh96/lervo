@@ -363,6 +363,66 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   );
 
   it(
+    "keeps a standing finding's debt through an unrelated commit and an observation a bound cut short",
+    { timeout: 300_000 },
+    async () => {
+      const f = await setup();
+      ownership.managed.add("FINAL-DESIGN.md");
+      await f.write("IMPLEMENTATION-HANDOFF.md", "# Handoff\n\nThe v1 handoff.\n");
+      await f.write(
+        "FINAL-DESIGN.md",
+        "# Final design\n\nThis v1 design follows [the handoff](IMPLEMENTATION-HANDOFF.md).\n",
+      );
+      await f.commit("add the v1 design");
+      await f.remove("IMPLEMENTATION-HANDOFF.md");
+      await f.commit("remove v1");
+      await f.plan({
+        "FINAL-DESIGN.md": {
+          operation: "archive",
+          archiveName: "v1-final-design.md",
+          crossCheck: "disagree",
+        },
+      });
+      await f.cycle(new Date(testNow() + 60_000));
+      await f.cycle(new Date(testNow() + 120_000));
+      const debt = async () =>
+        ((await readFreshnessCycleState(f.root)).debt ?? []).map((item) => [
+          item.documentPath,
+          item.findingDigest,
+          item.attempts,
+        ]);
+      const calls = async () =>
+        (await f.providerCalls()).filter((call) => call.document === "FINAL-DESIGN.md").length;
+      const held = await debt();
+      const spent = await calls();
+      expect(held).toEqual([["FINAL-DESIGN.md", expect.any(String), 1]]);
+
+      // A commit that touches nothing the finding reads leaves its identity, so nothing is retried.
+      await f.write("src/unrelated.txt", "unrelated\n");
+      await f.commit("unrelated");
+      await f.cycle(new Date(testNow() + 180_000));
+      expect(await debt()).toEqual(held);
+      expect(await calls()).toBe(spent);
+
+      // 65 more broken links pass the reference lint's bound of 64, so the observation is cut
+      // short and the finding it left out still stands.
+      for (let index = 0; index < 65; index += 1)
+        await f.write(
+          `A-${String(index).padStart(3, "0")}.md`,
+          `# A\n\nSee [gone](GONE-${index}.md).\n`,
+        );
+      await f.cycle(new Date(testNow() + 240_000));
+      expect(await debt()).toEqual(expect.arrayContaining([held[0]]));
+
+      for (let index = 0; index < 65; index += 1)
+        await f.remove(`A-${String(index).padStart(3, "0")}.md`);
+      await f.cycle(new Date(testNow() + 300_000));
+      expect(await debt()).toEqual(expect.arrayContaining([held[0]]));
+      expect(await calls()).toBe(spent);
+    },
+  );
+
+  it(
     "settles a safety edit's second round before its call when the first left under 7,500 tokens (ADR-0756)",
     { timeout: 120_000 },
     async () => {

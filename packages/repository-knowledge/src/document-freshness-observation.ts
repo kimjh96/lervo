@@ -62,6 +62,12 @@ export interface DocumentFreshnessObservation {
   suspicionQueue: DocumentFreshnessQueueHealth | null;
   findings: DocumentFreshnessFindingV1[];
   truncated: number;
+  /**
+   * False when a bound left out a document a source reported: the documents past
+   * `MAXIMUM_FINDINGS`, or reference findings the lint report collapsed into one truncation issue.
+   * A finding missing from an incomplete observation may still stand.
+   */
+  complete: boolean;
 }
 
 async function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024): Promise<string> {
@@ -202,6 +208,7 @@ export async function observeDocumentFreshnessFindings(input: {
       suspicionQueue: null,
       findings: [],
       truncated: 0,
+      complete: false,
     };
   }
   let lint = input.lint;
@@ -221,9 +228,15 @@ export async function observeDocumentFreshnessFindings(input: {
   const reading = await queuedLivingSuspicions(root, head, input.now, recordRoots);
   const queued = reading.queued;
   for (const path of queued.keys()) add(path, "document_suspect");
+  let lintComplete = true;
   for (const issue of lint.issues) {
     const source = findingCodes.get(issue.code);
     if (source !== undefined) add(issue.path, source);
+    if (
+      issue.code === "document_reference_findings_truncated" &&
+      (issue.reasons ?? []).some((code) => findingCodes.has(code))
+    )
+      lintComplete = false;
   }
   const taxonomy: DecisionTaxonomy | null = await loadDecisionTaxonomy(root).catch(() => null);
   const scopes = archiveScopes(taxonomy);
@@ -330,5 +343,6 @@ export async function observeDocumentFreshnessFindings(input: {
     suspicionQueue: reading.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
+    complete: lintComplete && paths.length <= MAXIMUM_FINDINGS,
   };
 }
