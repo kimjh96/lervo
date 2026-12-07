@@ -118,6 +118,8 @@ describe("code-convention structural review", () => {
       `${facade("value-")}export { quoted } from "./x//*.js"; // */ ${"\u2028"}\n`,
       // A package by name, or a relative path that stays inside the repository.
       `${facade("value-")}export * from "@lervo/schemas";\nexport { a } from "../packages/a/src/a.js";\n`,
+      // Node reads `%2e%2e` as `..`, so this one stays in the repository too.
+      `${facade("value-")}export { b } from "./b/%2e%2e/b.js";\n`,
     ]) {
       await writeFile(join(root, "apps/large.ts"), content);
       const result = await inspectCodeConventionReviews({ repositoryRoot: root });
@@ -147,6 +149,10 @@ describe("code-convention structural review", () => {
       'export * from "https://example.com/x.mjs";',
       'export * from "/tmp/x.mjs";',
       'export * from "../../tmp/x.mjs";',
+      // Node resolves a specifier as a URL: `%2e` is `.` and `\` is `/` there.
+      'export { ran } from "./%2e%2e/%2e%2e/outside/x.mjs";',
+      'export { ran } from "./.%2E/%2e./outside/x.mjs";',
+      'export { ran } from "./..\\\\..\\\\outside/x.mjs";',
       'export * from "#internal";',
       'export * from "pkg/../../../tmp/x.mjs";',
       'export * from "./value-0.js" with { type: "javascript" };',

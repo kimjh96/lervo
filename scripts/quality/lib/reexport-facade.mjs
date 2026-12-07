@@ -1,6 +1,7 @@
-import { posix } from "node:path";
-
 import ts from "typescript";
+
+// Any file URL directory stands for the repository root; only what stays under it matters.
+const repositoryUrl = new URL("file:///repository/");
 
 // A package name as npm writes it, optionally scoped, with a subpath of plain names.
 const packageSpecifier =
@@ -15,8 +16,11 @@ const packageSpecifier =
  */
 function namesReviewedCode(path, specifier) {
   if (specifier.startsWith("./") || specifier.startsWith("../")) {
-    const target = posix.normalize(posix.join(posix.dirname(path), specifier));
-    return target !== ".." && !target.startsWith("../") && !posix.isAbsolute(target);
+    // Node resolves a relative specifier as a URL against the module's file URL, where `%2e%2e`
+    // is `..` and `\` is `/`; read it the same way, never as a plain path.
+    const module = new URL(path.split("/").map(encodeURIComponent).join("/"), repositoryUrl);
+    const target = new URL(specifier, module);
+    return target.href.startsWith(repositoryUrl.href);
   }
   return packageSpecifier.test(specifier);
 }
