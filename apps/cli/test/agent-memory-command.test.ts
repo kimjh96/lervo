@@ -690,28 +690,32 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
       expect(both[0]!.entry.unmerged).toEqual([
         expect.objectContaining({ text: first, sessionDigest: sha256("claude\0session") }),
       ]);
-      // A lesson written from the version that shows both replaces only its own text: the other
-      // session's stays beside, and the reply says how to write them as one (#1243's real run).
+      // The first session writes again from the version that shows both. Its lesson replaces only
+      // that session's own text, though the version's own is the other session's: that text stays
+      // beside, and the reply says how to write them as one (#1243's real run; Bora, #1370).
       const seen = { shown: { [both[0]!.itemId]: both[0]!.contentHash }, delivered: {} };
       const third = "Bound each state file by bytes before it is written, never after.";
       const lesson = await keepLearned({ ...base, text: third, seen });
       expect(lesson.line).toContain(`- yours: ${third}`);
-      expect(lesson.line).toContain(first);
-      expect(lesson.line).not.toContain(second);
+      expect(lesson.line).toContain(second);
+      expect(lesson.line).not.toContain(first);
       expect(lesson.line).toContain("lervo agent memory record --kind decision");
       const kept3 = (await readAgentMemory(storage, agentId)).entries;
-      expect(kept3[0]!.entry.unmerged?.map(({ text }) => text)).toEqual([first]);
+      expect(kept3[0]!.entry.text).toBe(third);
+      expect(kept3[0]!.entry.unmerged).toEqual([
+        expect.objectContaining({ text: second, sessionDigest: sha256("claude\0other") }),
+      ]);
       // The merge the line names, written from that version, replaces every text, and the mark clears.
       const { unmerged: _kept, ...entry } = kept3[0]!.entry;
       await recordAgentMemory(storage, {
-        entry: { ...entry, text: `${first} ${third}` },
+        entry: { ...entry, text: `${second} ${third}` },
         checkEvidence: async () => ({ verdict: "verified" }),
         expectedContentHash: kept3[0]!.contentHash,
         ifBaseMoved: "keep_both",
       });
       const after = (await readAgentMemory(storage, agentId)).entries;
       expect(after).toHaveLength(1);
-      expect(after[0]!.entry.text).toBe(`${first} ${third}`);
+      expect(after[0]!.entry.text).toBe(`${second} ${third}`);
       expect(after[0]!.entry.unmerged).toBeUndefined();
     } finally {
       await storage.close();

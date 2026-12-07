@@ -385,6 +385,34 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
     expect(after.unmerged.map(({ text }) => text)).toEqual(["Every text, written as one."]);
   });
 
+  // Either session of the version with both texts is shown it, so either may write the next lesson.
+  it("replaces only the writing session's text, whichever session wrote the version's own", async () => {
+    const storage = await project(22);
+    const base = await recordAgentMemory(storage, {
+      entry: lesson("The text both sessions started from.", "0"),
+      checkEvidence: verified,
+    });
+    const write = (text: string, session: string, on: string, replaces?: "own_text") =>
+      recordAgentMemory(storage, {
+        entry: lesson(text, session),
+        checkEvidence: verified,
+        expectedContentHash: on,
+        ifBaseMoved: "keep_both",
+        ...(replaces === undefined ? {} : { replaces }),
+      });
+    await write("Session one's text.", "1", base.contentHash);
+    const both = await write("Session two's text.", "2", base.contentHash);
+    expect(both.unmerged.map(({ text }) => text)).toEqual(["Session one's text."]);
+    // Session one writes a lesson: its own text goes, and session two's, the version's own, stays.
+    const fromOne = await write("Session one's lesson.", "1", both.contentHash, "own_text");
+    expect(fromOne.unmerged.map(({ text }) => text)).toEqual(["Session two's text."]);
+    // A session that wrote neither text replaces neither.
+    const fromThree = await write("Session three's lesson.", "3", fromOne.contentHash, "own_text");
+    expect(fromThree.unmerged.map(({ text }) => text).sort()).toEqual(
+      ["Session one's lesson.", "Session two's text."].sort(),
+    );
+  });
+
   it("replaces a dormant text instead of keeping it beside, and refuses a state rewrite that moved", async () => {
     const storage = await project(22);
     const retired = await recordAgentMemory(storage, {

@@ -3,7 +3,7 @@
  * 5). The store's writer decides each `agent_memory` write on its base; a text write whose base
  * moved is kept in one version with every current text beside it, marked unmerged, and the agent's
  * next `lervo agent memory record` based on that version merges them. A lesson written at the end
- * of other work replaces only its own text, so the texts kept beside stay. Nothing here calls an AI.
+ * of other work replaces only its own session's text, so the texts kept beside stay. Nothing here calls an AI.
  */
 import {
   AGENT_MEMORY_LIST_LIMIT,
@@ -48,17 +48,26 @@ function byText(texts: readonly AgentMemoryUnmergedText[], own: string): AgentMe
 
 /**
  * `written`, a write of its own text alone over `base`, such as a lesson at `lervo work done
- * --learned`: the texts `base` kept beside its text stay beside, since the write did not merge
- * them, except one the write repeats. A version is merged only by a write that asks for it, which
- * the unmerged lines name. Until #1243's real run (2026-12-06), a lesson replaced the whole version
- * and lost every text kept beside it.
+ * --learned`. A base with one text is replaced, as the lesson the agent was shown. A base that
+ * keeps texts beside its own holds texts of several sessions: the write replaces only the texts of
+ * its own session, by `source.sessionDigest`, and every other text stays beside it, the base's own
+ * text included when another session wrote it. A writer whose session wrote none of them, such as
+ * a third session or one recorded under the earlier digest form, replaces none. A version is merged
+ * only by a write that asks for it, which the unmerged lines name. Until #1243's real run
+ * (2026-12-06), a lesson replaced the whole version and lost every text kept beside it.
  */
 export function carryUnmerged(
   written: AgentMemoryEntry,
   base: AgentMemoryEntry | null,
 ): AgentMemoryEntry {
   const { unmerged: _unmerged, ...own } = written;
-  const carried = byText(base?.unmerged ?? [], written.text);
+  const beside = base?.unmerged ?? [];
+  if (base === null || beside.length === 0) return own;
+  const writer = written.source.sessionDigest;
+  const others = [asUnmerged(base), ...beside].filter(
+    ({ sessionDigest }) => writer === null || sessionDigest !== writer,
+  );
+  const carried = byText(others, written.text);
   return carried.length === 0 ? own : { ...own, unmerged: carried };
 }
 

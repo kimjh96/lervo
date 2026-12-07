@@ -1215,7 +1215,13 @@ describe("lervo work (ADR-0700)", () => {
           kind: "decision",
           text: "The lesson on notices this session replaces.",
           scope: { paths: [], actions: [] },
-          source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+          // This session wrote the version's own text; a text of unknown session stays beside.
+          source: {
+            origin: "agent_record",
+            sessionDigest: sha256(sessionOf(at.orin)),
+            workDigest: null,
+            evidence: [],
+          },
           anchors: [],
           closesOn: [],
           level: "agent",
