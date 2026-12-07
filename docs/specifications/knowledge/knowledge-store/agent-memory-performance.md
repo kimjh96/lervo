@@ -81,6 +81,7 @@ Before install, a simulated six-month run drives the real capture, delivery, ack
 - memory selection's CPU time stays within its 20 ms p95 target in the last simulated month;
 - every useful entry in a live area is live at the end. A useless one is dormant with reason `unused` once its text has reached the 10 sessions an unused entry is given; one recorded too late to reach them is still live. An entry whose area was deleted is dormant as `unused` or `paths_gone`;
 - no entry is delivered after a later decision reversed it;
+- a lesson on another file of an area reaches that area's lesson only by naming it with `--learned-subject`, as the refusal says, and the run counts at least one such lesson (pli_c82764ba);
 - the growth notice names no agent in the normal run, and names at least one in a variant where retirement is switched off.
 
 CI runs it at 1 session of 3 works a day per agent. `LERVO_MEMORY_SIMULATION=full` runs the specification's rate, 3 sessions of 5 works a day, and `LERVO_MEMORY_SIMULATION_REPORT=<file>` writes the numbers below. A seed repeats a run exactly.
