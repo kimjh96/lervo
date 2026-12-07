@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:cee5fc7fddff37ad5f5600af30d043150c0a400bc71ea16759137834573cd393",
+      "contentHash": "sha256:19e78edd52cefde72dc0eedaee0027041a07fd5256e0a3842253c03f0abeebb2",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, the ledger events and state, and the fold that applies events to that state, with one small helper per event kind; each ledger map, set, or count (questions, waits, named next steps, delivered turns' senders, what holders were last shown, the store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits (ADR-0737) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
