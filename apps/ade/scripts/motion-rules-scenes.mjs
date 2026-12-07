@@ -329,6 +329,48 @@ export const SCENES = [
     rules: [4],
   },
   {
+    // The agent comes back 112 ms into its leaving: its row turns around from where its fade was,
+    // on the clock its space reopens on (Orin, pli_81911251).
+    name: "agent-list",
+    label: "agent-list-return",
+    start: 1,
+    events: [
+      [0, 0],
+      [112, 1],
+    ],
+    until: 400,
+    reading: { values: ["Ben"], elements: { list: "[role=region]" } },
+    probes: ["list.h"],
+    returns: { value: "Ben", at: 112, probe: "list.h" },
+    rules: [3, 4],
+  },
+  {
+    // The agent leaves 64 ms into its arrival and comes back 64 ms later: the opacity its cut-off
+    // arrival had reached, which its leaving held, lets go as it turns around.
+    name: "agent-list",
+    label: "agent-list-return-arriving",
+    events: [
+      [0, 1],
+      [64, 0],
+      [128, 1],
+    ],
+    until: 480,
+    reading: { values: ["Ben"], elements: { list: "[role=region]" } },
+    probes: ["list.h"],
+    returns: { value: "Ben", at: 128, probe: "list.h" },
+    rules: [3, 4],
+  },
+  {
+    // A conversation row that mounts without arriving, as one the virtual list scrolls into view,
+    // shows whole at once; only a row that arrives while the person watches fades in.
+    name: "conversation-row",
+    events: [[0, 1]],
+    until: 240,
+    reading: { values: ["Earlier message"] },
+    atOnce: { value: "Earlier message", at: 0 },
+    rules: [3],
+  },
+  {
     // pli_7361879e: the project list's own `Presence` faded in again inside its arriving room, so
     // the list opened at the square of the room's opacity and closed at the room's. A place that
     // arrives with its holder shows the holder's opacity in every frame, opening and closing.

@@ -1,7 +1,7 @@
 // The motion harness's page (ADE motion, "The six motion rules"). It mounts real components in
 // one place each, the shared `Presence` and `ViewPresence`, the working line, a sidebar row's signs
 // with the real working marks, the reply card with its first attachment and its first letter, a
-// tool line, an agent's profile, an unsure message, a wait that replaces a control, and the working
+// tool line, an agent's profile, an unsure message, a conversation's row, a wait that replaces a control, and the working
 // line's opened list of agents, and changes what they show on a virtual clock, so a driver can read
 // every frame of the change. `scripts/check-motion-rules.mjs` drives it in WebKit through
 // `__motion`.
@@ -22,6 +22,7 @@ import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
+import { ArrivingRow } from "../../src/features/conversation/view/ArrivingRow";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { ReplyButton } from "../../src/features/conversation/view/ReplyButton";
@@ -42,6 +43,7 @@ const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
 const PROJECTS = "Projects";
 const PROJECT = "lervo";
+const EARLIER = "Earlier message";
 
 /** A scene: what its place shows in each state, how wide the place is, and what a state sets. */
 interface Scene {
@@ -279,6 +281,18 @@ const SCENES: Record<string, Scene> = {
   "agent-list": {
     width: 360,
     states: [1, 2].map((count) => () => <ListOfAgents agents={lineAgents(count)} />),
+  },
+  // A conversation row that the virtual list mounts without its arriving, as on a scroll.
+  "conversation-row": {
+    width: 480,
+    states: [
+      () => null,
+      () => (
+        <ArrivingRow arrived={false} measure={() => undefined}>
+          <p>{EARLIER}</p>
+        </ArrivingRow>
+      ),
+    ],
   },
   "wait-replaces": {
     width: 480,
