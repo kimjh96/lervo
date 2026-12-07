@@ -180,6 +180,24 @@ describe("the turn judgment record (ADR-0738)", () => {
     ]);
   });
 
+  it("keeps an entry the shape leaves out as the record holds it", async () => {
+    const root = await temporaryRoot();
+    const first = [entry("a", { status: "judged" }), entry("b", { status: "judged" })];
+    await writeTurnJudgments(root, first, { now, waitMs: 1_000 });
+    const written = await writeTurnJudgments(
+      root,
+      [entry("a", { status: "judged", held: true }), entry("b", { status: "judged", held: true })],
+      { now, waitMs: 1_000, shape: (entries) => entries.filter((item) => item.turnKey === "b") },
+    );
+    expect(written).toEqual(["b"]);
+    const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
+      left.turnKey.localeCompare(right.turnKey);
+    expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
+      entry("a", { status: "judged" }),
+      entry("b", { status: "judged", held: true }),
+    ]);
+  });
+
   it("writes an entry it read when only time has settled the record's copy since", async () => {
     const root = await temporaryRoot();
     const at = (ms: number) => new Date(now.getTime() + ms);

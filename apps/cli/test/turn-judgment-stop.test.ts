@@ -577,6 +577,33 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     ]);
   });
 
+  it("names and marks no clean earlier turn it judged with the turn it holds", async () => {
+    const earlier = await setUp({
+      lines: [assistant("m0", "앞선 턴이에요.")],
+      ask: async () => ({ status: "failed", reason: "timeout" }),
+      contextEventId: "evt_turn000000",
+    });
+    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    const later = new Date(now.getTime() + 60_000);
+    const held = await setUp({ lines: [assistant("m1", "Own English.")] });
+    held.ports.now = () => later;
+    const input = { ...held.input, evidenceRoot: earlier.root };
+    const reason = await turnJudgmentAtStop(input, held.ports);
+    expect(reason).toContain("Own English.");
+    expect(reason).not.toContain("of an earlier turn");
+    const [clean, own] = await readTurnJudgments(earlier.root, later);
+    expect(clean).toMatchObject({ status: "judged", violations: [] });
+    expect(clean!.held).toBeUndefined();
+    expect(clean!.heldBy).toBeUndefined();
+    expect(own).toMatchObject({ held: true });
+    held.closeMarker();
+    held.transcript.lines.push(assistant("m2", "고쳤어요."));
+    await turnJudgmentAtReenteredStop(input, held.ports);
+    const [after, ownAfter] = await readTurnJudgments(earlier.root, later);
+    expect(after).not.toHaveProperty("afterHold");
+    expect(ownAfter!.afterHold).toMatchObject({ status: "judged", violations: [] });
+  });
+
   it("adds the correction onto a named entry the resident wrote while the second Stop judged", async () => {
     const { ports, input, transcript, root, later } = await heldForEarlierTurn();
     transcript.lines.push(assistant("m2", "앞선 턴의 영어를 고쳤어요."));

@@ -239,7 +239,8 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
  * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
  * lock's contention error, and nothing was written. `shape`, under the lock, gets the entries the
  * record will take and returns them as they are written, so a writer marks only those, such as the
- * entries a hold names; an entry of another turn key it returns is not written.
+ * entries a hold names; an entry of another turn key it returns is not written, and an entry it
+ * leaves out stays as the record holds it.
  * Returns the turn keys of the entries written, so a writer acts only on what the record holds.
  */
 export async function writeTurnJudgments(
@@ -280,7 +281,8 @@ export async function writeTurnJudgments(
       const written = (options.shape?.([...replaced.values()]) ?? [...replaced.values()]).filter(
         (entry) => replaced.has(entry.turnKey),
       );
-      const latest = current.filter((entry) => !replaced.has(entry.turnKey));
+      const taken = new Set(written.map((entry) => entry.turnKey));
+      const latest = current.filter((entry) => !taken.has(entry.turnKey));
       await writeRecord(root, kept([...latest, ...written], options.now));
       return written.map((entry) => entry.turnKey);
     },
