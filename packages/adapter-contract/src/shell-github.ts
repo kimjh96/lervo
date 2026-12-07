@@ -1,6 +1,13 @@
 // What a `gh` command sends to GitHub, read from its words alone: the pull request a `gh api` call
 // merges (ADR-0725), whether it posts a review or a comment, and the title a `gh pr create`,
-// `gh pr edit`, or `gh api` call sets (ADR-0743). Nothing here runs `gh` or reads the network.
+// `gh pr edit`, or `gh api` call sets (ADR-0743), and whether its words can be read at all
+// (ADR-0761). Nothing here runs `gh` or reads the network.
+/** `gh`'s own commands; another first word is an alias or an extension, which Lervo cannot read. */
+const GH_COMMANDS = new Set(
+  "agent-task alias api attestation auth browse cache co codespace completion config copilot ext extension extensions gist gpg-key help issue label org pr preview project release repo ruleset run search secret ssh-key status variable version workflow".split(
+    " ",
+  ),
+);
 
 /** `gh api`'s options whose value is the next word. */
 const API_TAKES_VALUE = new Set([
@@ -196,4 +203,16 @@ export function pullRequestTitle(words: readonly string[]): string | null {
     else if (/^-t./u.test(word)) title = word.slice(2);
   }
   return title;
+}
+
+/**
+ * A `gh` command Lervo cannot read: one whose command or subcommand is an expansion, which could
+ * be `pr review`, or a `gh api` call whose target it cannot see, is hidden; an alias or an
+ * extension is unread. Null for a `gh` command the actions read.
+ */
+export function ghUnreadable(words: readonly string[]): "hidden" | "unread" | null {
+  if (EXPANSION.test(words[1] ?? "") || (words[1] !== "api" && EXPANSION.test(words[2] ?? "")))
+    return "hidden";
+  if (words[1] === "api") return apiTargetUnseen(words) ? "hidden" : null;
+  return /^[a-z]/u.test(words[1] ?? "") && !GH_COMMANDS.has(words[1]!) ? "unread" : null;
 }

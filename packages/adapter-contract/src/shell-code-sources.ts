@@ -5,12 +5,21 @@
 
 /** Shell options whose value is the next word. */
 const SHELL_TAKES_VALUE = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
-/** An interpreter option whose value, or whose next word, is code rather than a script file. */
-const INLINE_CODE = /^-(?:-eval|-print|-command|[A-Za-z]*[ceEpr])$/u;
+/**
+ * Each interpreter's options whose next word is code in place of a script file, by its program:
+ * a letter means one thing to one and another to the next, as `-r` is PHP's code and Node's or
+ * Ruby's load, and `-p` is Node's code and Perl's loop around its script.
+ */
+const INLINE_CODE: readonly (readonly [program: RegExp, option: RegExp])[] = [
+  [/^(?:python|pypy)/u, /^-[A-Za-z]*c$/u],
+  [/^(?:node|nodejs|bun|tsx|ts-node)$/u, /^(?:--eval|--print|-[A-Za-z]*[ep])$/u],
+  [/^perl/u, /^-[A-Za-z]*[eE]$/u],
+  [/^(?:ruby|osascript|lua|Rscript|swift)$/u, /^-[A-Za-z]*e$/u],
+  [/^php$/u, /^-[A-Za-z]*[rBRE]$/u],
+  [/^(?:pwsh|powershell)$/u, /^(?:-c|-{1,2}command)$/iu],
+];
 /** Perl's `-M` or `-m` with more than a module and its imports, which Perl runs as `use <text>;`. */
 const PERL_USE_CODE = /^-[Mm]-?(?![\w:]+(?:=.*)?$)/su;
-/** A `data:` URL, which Node loads as a module: its media type and its encoded text. */
-const DATA_URL = /(?:^|=)data:([^,]*),(.*)$/su;
 
 /** `watch`'s and `ssh`'s options whose value is the next word, and the operands before the command. */
 const TEXT_RUNNERS: Readonly<
@@ -80,29 +89,63 @@ export function optionValues(
   return values;
 }
 
-/** The text a `data:` URL encodes: base64 or percent-encoding hides `child_process` from a pattern. */
-function dataUrlText(word: string): string | null {
-  const url = DATA_URL.exec(word);
-  if (url === null) return null;
-  if (/;base64$/iu.test(url[1]!)) return Buffer.from(url[2]!, "base64").toString("utf8");
-  try {
-    return decodeURIComponent(url[2]!);
-  } catch {
-    return url[2]!;
+/**
+ * A word, or the value after its option's `=`, that Node's own URL parser reads as a `data:` URL:
+ * the scheme in any case, around spaces, with the tabs and line breaks in it dropped.
+ */
+function dataUrl(word: string): URL | null {
+  for (const text of [word, word.slice(word.indexOf("=") + 1)]) {
+    if (!URL.canParse(text)) continue;
+    const url = new URL(text);
+    if (url.protocol === "data:") return url;
   }
+  return null;
+}
+
+/** Bytes with each valid `%XX` decoded and anything else kept, as a `data:` URL's body is read. */
+function percentDecoded(text: string): Buffer {
+  const raw = Buffer.from(text, "utf8");
+  const bytes: number[] = [];
+  for (let at = 0; at < raw.length; at += 1) {
+    const hex = raw[at] === 0x25 ? raw.subarray(at + 1, at + 3).toString("latin1") : "";
+    if (/^[0-9a-f]{2}$/iu.test(hex)) {
+      bytes.push(Number.parseInt(hex, 16));
+      at += 2;
+    } else bytes.push(raw[at]!);
+  }
+  return Buffer.from(bytes);
+}
+
+/**
+ * The texts a `data:` URL encodes, as Node loads it: the body percent-decoded, and that decoded
+ * again from base64 when the media type says so in any case, since encoding hides `child_process`
+ * from a pattern.
+ */
+function dataUrlTexts(word: string): string[] {
+  const url = dataUrl(word);
+  if (url === null) return [];
+  const text = url.href.slice("data:".length);
+  const comma = text.indexOf(",");
+  const body = percentDecoded(text.slice(comma + 1));
+  const base64 = comma !== -1 && /;\s*base64\s*$/iu.test(text.slice(0, comma));
+  const plain = body.toString("utf8");
+  return base64
+    ? [plain, Buffer.from(body.toString("latin1"), "base64").toString("utf8")]
+    : [plain];
 }
 
 /**
  * The code an interpreter's words carry besides its operands, whether on its command line or in a
- * variable of its options such as `NODE_OPTIONS`: whether an option is code rather than a file,
- * as `-e`, a `data:` URL, or Perl's `-M5;system …`, and the text the `data:` URLs encode.
+ * variable of its options such as `NODE_OPTIONS`: whether an option is code in place of a script,
+ * as `-e` or Perl's `-M5;system …`, and the text its `data:` URLs encode, which Node runs before
+ * the script it is still given, as it does a file `--import` names.
  */
 export function interpreterCode(words: readonly string[]): { inline: boolean; decoded: string[] } {
   const options = words.slice(1);
-  const decoded = options.flatMap((word) => dataUrlText(word) ?? []);
+  const decoded = options.flatMap(dataUrlTexts);
+  const code = INLINE_CODE.find(([program]) => program.test(words[0]!))?.[1];
   const inline =
-    decoded.length > 0 ||
-    options.some((word) => INLINE_CODE.test(word)) ||
+    (code !== undefined && options.some((word) => code.test(word))) ||
     (/^perl/u.test(words[0]!) && options.some((word) => PERL_USE_CODE.test(word)));
   return { inline, decoded };
 }

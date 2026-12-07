@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { shellConsequentialActions, shellExecution, shellGitHubUnread } from "../src/shell.js";
+import { shellAssignmentCode } from "../src/shell-assignments.js";
+import { interpreterCode } from "../src/shell-code-sources.js";
 import { gitExtCommand } from "../src/shell-git-code.js";
 import { shellRunAssignments } from "../src/shell-wrappers.js";
 
@@ -202,6 +204,100 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       });
   });
 
+  it("reads a data: URL and NODE_OPTIONS as Node does, which ran each of these on node v26", () => {
+    const code = "import('child_process').then(c=>c.execSync('g'+'h pr review 1'))";
+    const base64 = Buffer.from(code).toString("base64");
+    // A base64 letter written as `%XX`, which Node decodes before it reads the base64.
+    const percent = `${base64.slice(0, 10)}%${base64.charCodeAt(10).toString(16)}${base64.slice(11)}`;
+    for (const command of [
+      // Node drops the double quotes of NODE_OPTIONS, and the backslash escape inside them.
+      `NODE_OPTIONS='--import="data:text/javascript;base64,${base64}"' pnpm -v`,
+      `NODE_OPTIONS='"--import=data:text/javascript;base64,${base64}"' pnpm -v`,
+      `NODE_OPTIONS='--import "data:text/javascript;base64,${base64}"' pnpm -v`,
+      `NODE_OPTIONS='--import="data:text/javascript;base\\64,${base64}"' pnpm -v`,
+      // The scheme in any case, and a space before the URL.
+      `node '--import=DATA:text/javascript;base64,${base64}' a.js`,
+      `node '--import=Data:text/javascript;BASE64,${base64}' a.js`,
+      `node '--import= data:text/javascript;base64,${base64}' a.js`,
+      `node '--import=data:text/javascript;base64,${percent}' a.js`,
+      // A tab or a line break in a URL is dropped, joining the words around it.
+      `NODE_OPTIONS="--import=data:text/javascript,import('child_\tprocess')" pnpm -v`,
+      `node "--import=data:text/javascript,import('child_\nprocess')" a.js`,
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+    // A file NODE_OPTIONS loads by a quoted name is the file the call wrote.
+    const quoted = "printf 'x' > /tmp/n.mjs && NODE_OPTIONS='--import=\"/tmp/n.mjs\"' node a.js";
+    expect(shellExecution(quoted).hidden.length).toBeGreaterThan(0);
+  });
+
+  it("runs the script a data: URL or a loaded file comes before, which Node still runs", () => {
+    const writes = "printf 'require(\"child_process\")' > a.js && ";
+    for (const command of [
+      `${writes}node '--import=data:text/javascript,console.log(1)' a.js`,
+      `${writes}node --import 'data:text/javascript,console.log(1)' a.js`,
+      `${writes}node -r ./setup a.js`,
+      `${writes}NODE_OPTIONS='--import=data:text/javascript,console.log(1)' node a.js`,
+      // A file the command line loads is one it runs, as the same option in NODE_OPTIONS is.
+      "printf 'require(\"child_process\")' > /tmp/n.js && nodejs -r /tmp/n a.js",
+      "printf 'system(\"gh\")' > x.rb && ruby -r ./x a.rb",
+      // Code a data: URL runs may write a file a later statement runs.
+      "node '--import=data:text/javascript,console.log(1)' a.js && sh x.sh",
+      "NODE_OPTIONS='--import=data:text/javascript,console.log(1)' pnpm -v && sh x.sh",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+  });
+
+  it("decodes only a data: URL, each valid %XX of it, and base64 when its media type says so", () => {
+    const decoded = (word: string) => interpreterCode(["node", word]).decoded;
+    expect(decoded("--import=file:///tmp/a.mjs")).toEqual([]);
+    expect(decoded("--import=./data:x")).toEqual([]);
+    expect(decoded("--import=data:,a%zzb%41%4")).toEqual(["a%zzbA%4"]);
+    expect(decoded("--import=data:;BASE64,YQ%3D%3D")).toEqual(["YQ==", "a"]);
+    expect(decoded("--import=data:text/plain;charset=base64,YQ==")).toEqual(["YQ=="]);
+    expect(interpreterCode(["node", "--import=data:,1", "a.js"]).inline).toBe(false);
+  });
+
+  it("takes an option as code in place of a script only for the interpreter that reads it so", () => {
+    const inline = (...words: string[]) => interpreterCode(words).inline;
+    for (const words of [
+      ["python3", "-Bc", "1"],
+      ["node", "-pe", "1"],
+      ["node", "--print", "1"],
+      ["perl", "-lnE", "1"],
+      ["ruby", "-ne", "1"],
+      ["php", "-r", "1"],
+      ["pwsh", "-Command", "1"],
+    ])
+      expect({ words, inline: inline(...words) }).toEqual({ words, inline: true });
+    for (const words of [
+      ["node", "-r", "./setup", "a.js"],
+      ["ruby", "-r", "json", "a.rb"],
+      ["ruby", "-c", "a.rb"],
+      ["perl", "-p", "a.pl"],
+      ["python3", "-E", "a.py"],
+      ["php", "-e", "a.php"],
+    ])
+      expect({ words, inline: inline(...words) }).toEqual({ words, inline: false });
+  });
+
+  it("splits NODE_OPTIONS at spaces outside double quotes only, and RUBYOPT at any whitespace", () => {
+    const interpreters = (assignment: string) =>
+      shellAssignmentCode([assignment, "pnpm"], ["pnpm"], ["pnpm"], []).interpreters;
+    expect(interpreters('NODE_OPTIONS=  -r "a b"  ""\t"c\\"d\\\\" e"f"')).toEqual([
+      ["node", "-r", "a b", '\tc"d\\', "ef"],
+    ]);
+    expect(interpreters('NODE_OPTIONS="x\\')).toEqual([["node", "x\\"]]);
+    // A backslash outside double quotes is the character itself.
+    expect(interpreters("NODE_OPTIONS=-r a\\ b")).toEqual([["node", "-r", "a\\", "b"]]);
+    expect(interpreters("RUBYOPT= -W0\t-rx ")).toEqual([["ruby", "-W0", "-rx"]]);
+  });
+
   it("leaves a value, a remote, a load option, or a git command alone where none is gh or the call's", () => {
     for (const command of [
       "GIT_EDITOR=vim git commit",
@@ -216,6 +312,8 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "NODE_OPTIONS='--require ./setup' pnpm test",
       "RUBYOPT=-W0 brew list",
       "NODE_OPTIONS='--import=data:text/javascript,console.log(1)' node a.js",
+      "NODE_OPTIONS='--max-old-space-size=4096 --require \"./setup\"' pnpm test",
+      "node '--import=DATA:text/javascript;base64,Y29uc29sZS5sb2coMSk=' a.js",
       "PERL5OPT=-MList::Util=sum perl a.pl",
       "perl -MList::Util=sum -e 'print sum(1, 2)'",
       "python3 -m http.server",

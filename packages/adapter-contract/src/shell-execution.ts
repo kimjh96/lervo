@@ -12,6 +12,7 @@
 import {
   ASSIGNMENT,
   EXPANSION,
+  interpreterLoads,
   NAMES_GH,
   shellAssignmentCode,
   type AssignmentCode,
@@ -24,7 +25,7 @@ import {
   shellCode,
   textRun,
 } from "./shell-code-sources.js";
-import { apiTargetUnseen } from "./shell-github.js";
+import { ghUnreadable } from "./shell-github.js";
 import { gitExtCommand } from "./shell-git-code.js";
 import { programCode, type ProgramCode } from "./shell-program-code.js";
 import {
@@ -47,12 +48,6 @@ const INTERPRETER =
 /** `curl` and `wget` options that send a body or a method other than `GET`. */
 const SENDS =
   /^(?:-X|--request|-d|--data(?:-\w+)?|-F|--form(?:-string)?|--json|-T|--upload-file|--post-data|--post-file|--method|--body-data|--body-file)(?:=.*)?$|^-(?:X|d|F|T).+$/u;
-/** `gh`'s own commands; another first word is an alias or an extension, which Lervo cannot read. */
-const GH_COMMANDS = new Set(
-  "agent-task alias api attestation auth browse cache co codespace completion config copilot ext extension extensions gist gpg-key help issue label org pr preview project release repo ruleset run search secret ssh-key status variable version workflow".split(
-    " ",
-  ),
-);
 /**
  * Words in another language's code that start a process, whose command Lervo cannot read from the
  * code: `node -e "execSync('g' + 'h pr review')"` runs `gh` without the word, and Perl's and
@@ -173,11 +168,16 @@ function readInterpreter(
   reading: Reading,
 ): void {
   const options = interpreterCode(words);
-  const operand = words.slice(1).findIndex((word) => !word.startsWith("-"));
+  const loads = interpreterLoads(words);
+  const operand = words.findIndex(
+    (word, at) => at > 0 && !word.startsWith("-") && !loads.values.includes(at),
+  );
   const inline =
     input.length > 0 || options.inline || (/awk$/u.test(words[0]!) && !words.includes("-f"));
-  if (inline) reading.inline = true;
-  else if (operand !== -1) addRun(reading, words[operand + 1], true, words);
+  // What it loads runs before its script; code it loads may write a file a later statement runs.
+  for (const file of loads.files) addRun(reading, file, true, words);
+  if (!inline && operand !== -1) addRun(reading, words[operand], true, words);
+  if (inline || options.decoded.length > 0) reading.inline = true;
   // Code on standard input from a pipe is nowhere Lervo can read it.
   if (input.length === 0 && inputFile(written) === undefined && operand === -1)
     reading.hidden.push(reading.command);
@@ -190,7 +190,7 @@ function readInterpreter(
  */
 function readInterpreterOptions(words: readonly string[], reading: Reading): void {
   const options = interpreterCode(words);
-  if (options.inline) reading.inline = true;
+  if (options.inline || options.decoded.length > 0) reading.inline = true;
   readCode([...words, ...options.decoded].join("\n"), reading);
 }
 
@@ -259,18 +259,6 @@ function readAssignments(
   reading.hidden.push(...code.hidden);
   for (const file of code.files) addRun(reading, file, true, written);
   return code;
-}
-
-/**
- * A `gh` command Lervo cannot read: one whose command or subcommand is an expansion, which could
- * be `pr review`, or a `gh api` call whose target it cannot see, is hidden; an alias or an
- * extension is unread. Null for a `gh` command the actions read.
- */
-function ghUnreadable(words: readonly string[]): "hidden" | "unread" | null {
-  if (EXPANSION.test(words[1] ?? "") || (words[1] !== "api" && EXPANSION.test(words[2] ?? "")))
-    return "hidden";
-  if (words[1] === "api") return apiTargetUnseen(words) ? "hidden" : null;
-  return /^[a-z]/u.test(words[1] ?? "") && !GH_COMMANDS.has(words[1]!) ? "unread" : null;
 }
 
 function readWords(

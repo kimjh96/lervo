@@ -34,16 +34,45 @@ const NAMES_CODE_FILE =
   /^(?:GIT_CONFIG|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|BASH_ENV|ENV|ZDOTDIR|LD_PRELOAD|DYLD_\w+|RIPGREP_CONFIG_PATH|HOMEBREW_BUNDLE_FILE)$/u;
 /** Variables of code Lervo does not read: git's quoted list of configured values. */
 const NAMES_UNREAD_CODE = /^GIT_CONFIG_PARAMETERS$/u;
+/** An interpreter's options split at whitespace, as Ruby and Perl split `RUBYOPT` and `PERL5OPT`. */
+const spaceWords = (value: string): string[] => value.trim().split(/\s+/u);
+
 /**
- * Variables of an interpreter's options, which every run of it takes, with the interpreter, and
- * the options among them that load a file of code, as the file they load: `RUBYOPT=-r/tmp/x`
- * loads `/tmp/x.rb`.
+ * `NODE_OPTIONS` split as Node splits it: only a space outside double quotes ends a word, the
+ * quotes are dropped, and a backslash inside them takes the next character as it is.
+ */
+function nodeOptionWords(value: string): string[] {
+  const words: string[] = [];
+  let word: string | null = null;
+  let quoted = false;
+  for (let at = 0; at < value.length; at += 1) {
+    let character = value[at]!;
+    if (character === "\\" && quoted && at + 1 < value.length) character = value[(at += 1)]!;
+    else if (character === '"') {
+      quoted = !quoted;
+      continue;
+    } else if (character === " " && !quoted) {
+      if (word !== null) words.push(word);
+      word = null;
+      continue;
+    }
+    word = (word ?? "") + character;
+  }
+  if (word !== null) words.push(word);
+  return words;
+}
+
+/**
+ * Variables of an interpreter's options, which every run of it takes, with the interpreter, how
+ * it splits them into words, and the options among them that load a file of code, as the file
+ * they load: `RUBYOPT=-r/tmp/x` loads `/tmp/x.rb`.
  */
 const LOADS: Readonly<
   Record<
     string,
     {
       readonly program: string;
+      readonly words: (value: string) => string[];
       readonly options: readonly string[];
       readonly file: (name: string) => string;
     }
@@ -51,20 +80,38 @@ const LOADS: Readonly<
 > = {
   RUBYOPT: {
     program: "ruby",
+    words: spaceWords,
     options: ["-r"],
     file: (name) => (/\.rb$/u.test(name) ? name : `${name}.rb`),
   },
   NODE_OPTIONS: {
     program: "node",
+    words: nodeOptionWords,
     options: ["-r", "--require", "--import", "--loader", "--experimental-loader"],
     file: (name) => (/\.[cm]?[jt]s$/u.test(name) ? name : `${name}.js`),
   },
   PERL5OPT: {
     program: "perl",
+    words: spaceWords,
     options: ["-M", "-m"],
     file: (name) => `${name.replace(/=.*$/su, "").replaceAll("::", "/")}.pm`,
   },
 };
+
+/**
+ * The files an interpreter's own command line loads with the options its variable takes, as
+ * `node -r /tmp/n a.js` loads `/tmp/n.js` as `NODE_OPTIONS='-r /tmp/n'` does, and the positions
+ * of the words those options take, which are not its script.
+ */
+export function interpreterLoads(words: readonly string[]): { files: string[]; values: number[] } {
+  const program = words[0]?.replace(/(?:js|[\d.]+)$/u, "");
+  const loads = Object.values(LOADS).find((variable) => variable.program === program);
+  if (loads === undefined) return { files: [], values: [] };
+  const values = words.flatMap((word, at) =>
+    at > 0 && loads.options.includes(word) && at + 1 < words.length ? [at + 1] : [],
+  );
+  return { files: optionValues(words.slice(1), loads.options).map(loads.file), values };
+}
 
 /** What the variables a statement sets run. */
 export interface AssignmentCode {
@@ -133,7 +180,7 @@ export function shellAssignmentCode(
     else if (kind === "file") files.push(...value.trim().split(/\s+/u).slice(0, 1));
     else {
       const loads = LOADS[name]!;
-      const options = value.trim().split(/\s+/u);
+      const options = loads.words(value);
       interpreters.push([loads.program, ...options]);
       files.push(...optionValues(options, loads.options).map(loads.file));
     }

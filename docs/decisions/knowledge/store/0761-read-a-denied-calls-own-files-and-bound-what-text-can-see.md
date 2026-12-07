@@ -20,6 +20,8 @@ Orin sent it back a second time with calls that pass a value git or another prog
 
 Orin sent it back a third time with code in an interpreter's options. `NODE_OPTIONS="--import=data:text/javascript,import('child_process')…" node -e 1`, the same on `pnpm -v`, and `PERL5OPT='-M5;system(q{g}.q{h},…)' perl -e 1` passed, though the same options on the command line were refused. The reading took those variables only for the file names their load options name, so the code a `data:` URL or a `-M` carries was never read.
 
+Orin sent it back a fourth time with `data:` URLs Node reads and the reading did not: `NODE_OPTIONS='--import="data:…"'`, whose double quotes Node drops, a `DATA:` scheme, and a base64 body with a letter written as `%XX`. The reading split `NODE_OPTIONS` at any whitespace without removing quotes, found a URL by a lower-case pattern, and decoded base64 before percent-encoding. Mutation testing the fix showed two more misses. A `data:` URL counted as code in place of a script, so `node --import=data:… a.js` never ran `a.js`, which Node runs after the module. And one pattern of inline options served every interpreter, so `node -r ./setup a.js` and `perl -p a.pl` counted as `-e`, though only PHP runs `-r` as code and Perl's `-p` loops around its script.
+
 ## Decision
 
 ### A substitution is one word
@@ -62,8 +64,10 @@ A program reads commands from its environment: git runs `GIT_EDITOR`, `GIT_SSH_C
 
 On the command line or in a variable, an interpreter's options are code when they carry it, not only a file to load:
 
-- `-e`, `-c`, `-p`, `-r`, `--eval`, and the like take code, as before.
-- A `data:` URL is a module Node loads. Its text is decoded, from base64 or percent-encoding, and read with the rest of the code, so `import(%22child%5Fprocess%22)` is `import("child_process")`.
+- Each interpreter has its own options that take code in place of a script: Python's `-c`, Node's `-e`, `-p`, `--eval`, and `--print`, Perl's `-e` and `-E`, Ruby's, `osascript`'s, Lua's, R's, and Swift's `-e`, PHP's `-r`, `-B`, `-R`, and `-E`, and PowerShell's `-c` and `-Command`, each also as the last of joined flags such as `-ne`. A program with none of these, as Deno, runs its operand.
+- The options that load a file on the command line, `node -r x`, `ruby -r x`, name the same file they name in the interpreter's variable, which the statement runs as a script. The word after one is its value, not the script.
+- A `data:` URL is a module Node loads before the script it is still given. It is found as Node's URL parser finds it: the scheme in any case, after the option's `=` and any space, with tabs and line breaks dropped. Its body is percent-decoded and then, when its media type ends in `;base64` in any case, decoded from base64, and both texts are read with the rest of the code, so `import(%22child%5Fprocess%22)` is `import("child_process")`. Node v22.13.0 and v26.5.1 ran each of these forms.
+- `NODE_OPTIONS` is split as Node splits it: only a space outside double quotes ends a word, the quotes are dropped, and a backslash inside them takes the next character. `RUBYOPT` and `PERL5OPT` split at any whitespace.
 - Perl's `-M` or `-m` with more than a module name and its imports runs as `use <text>;`, so `-M5;system …` is code.
 - The code is hidden when it starts a process. Perl's and Ruby's `system q{…}`, `exec "…"`, and `qx{…}` start one without parentheses. Any other code is text Lervo cannot read, refused when it names GitHub.
 - Code in the options marks what the call runs after it as possibly written by it, as `-e` does, so `PERL5OPT='-M5;open(F,q{>x.sh})' perl a.pl && sh x.sh` is refused.
@@ -91,7 +95,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - A call that changes `package.json` and runs a package manager, as `sed -i … package.json && pnpm i` does, is refused under a GitHub denial, and so is one that writes a Makefile and runs `make`. Split into two calls, each passes the text check, and the effect audit covers the second.
 - A `git config` value or a `-c` value set by an expansion, such as `git -c user.name="$NAME"`, is refused under a GitHub denial, since the reading cannot tell which keys run a program.
 - `git`'s operands are not files it writes: `git add package.json && pnpm i` runs repository code.
-- `GIT_EDITOR="vim $X"` and `RUBYOPT=-r$F` are refused under a GitHub denial, since the expansion could name any program or file. `NODE_OPTIONS='--require ./setup' pnpm test` passes unless the same call writes `setup.js`.
+- `GIT_EDITOR="vim $X"` and `RUBYOPT=-r$F` are refused under a GitHub denial, since the expansion could name any program or file. `NODE_OPTIONS='--require ./setup' pnpm test` and `node -r ./setup a.js` pass unless the same call writes `setup.js` or `a.js`.
 - `NODE_OPTIONS=--max-old-space-size=4096 pnpm test`, `PERL5OPT=-MList::Util=sum`, and a `data:` URL that starts no process pass. A `-e` script whose text says `system "…"` is refused under a GitHub denial, as one that calls `system(…)` already was.
 - `git <alias>` for an alias in the repository's configuration is read as the program `git-<alias>`, so its operands that name `gh` are refused under a GitHub denial.
 - Each new refusal branch has a test that fails when the branch is removed.
