@@ -762,6 +762,19 @@ describe("lervo work (ADR-0700)", () => {
     expect(second).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
   });
 
+  it("asks only whom --to names, and refuses one not above (Orin's #1389 J3)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Unnamed, the question would go to Juno; named, it goes nowhere else.
+    const self = await at.run(at.orin, "ask", "--to", at.orin);
+    expect(self).toMatchObject({ code: 1, error: { code: "work_not_above" } });
+    const unknown = await at.run(at.orin, "ask", "--to", `agt_${"0".repeat(24)}`);
+    expect(unknown).toMatchObject({ code: 1, error: { code: "work_not_above" } });
+    expect(
+      (await at.store((storage) => readWorkLedger(storage).records)).get(record.itemId),
+    ).toMatchObject({ with: party(at.orin), question: false });
+  });
+
   it("asks the same agent again after a commit in the agent's own worktree, wherever it runs", async () => {
     await inWorktree(async (at, { commit, others }) => {
       const record = await given(at);
