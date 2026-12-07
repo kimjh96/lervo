@@ -413,6 +413,29 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
     );
   });
 
+  // The most common lesson: a new session writes over the one text it was shown, which another
+  // session wrote. Kept beside, each new session's lesson would leave one more text behind.
+  it("replaces a version's one text whoever wrote it", async () => {
+    const storage = await project(22);
+    const shown = await recordAgentMemory(storage, {
+      entry: lesson("Session one's lesson.", "1"),
+      checkEvidence: verified,
+    });
+    const next = await recordAgentMemory(storage, {
+      entry: lesson("Session two's lesson.", "2"),
+      checkEvidence: verified,
+      expectedContentHash: shown.contentHash,
+      ifBaseMoved: "keep_both",
+      replaces: "own_text",
+    });
+    expect(next.unmerged).toEqual([]);
+    const [stored] = (await readAgentMemory(storage, agentId)).entries;
+    expect([stored?.entry.text, stored?.entry.unmerged ?? []]).toEqual([
+      "Session two's lesson.",
+      [],
+    ]);
+  });
+
   it("replaces a dormant text instead of keeping it beside, and refuses a state rewrite that moved", async () => {
     const storage = await project(22);
     const retired = await recordAgentMemory(storage, {
