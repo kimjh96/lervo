@@ -85,7 +85,7 @@ Before install, a simulated six-month run drives the real capture, delivery, ack
 
 CI runs it at 1 session of 3 works a day per agent. `LERVO_MEMORY_SIMULATION=full` runs the specification's rate, 3 sessions of 5 works a day, and `LERVO_MEMORY_SIMULATION_REPORT=<file>` writes the numbers below. A seed repeats a run exactly.
 
-Measured with seed 7 on the owner's Mac, 2026-12-07:
+Measured with seed 7 on the owner's Mac, 2026-12-07; the times at the CI rate again on 2026-12-08, after pli_95283bb6:
 
 | Measure                                             | CI rate       | Full rate      |
 | --------------------------------------------------- | ------------- | -------------- |
@@ -96,13 +96,32 @@ Measured with seed 7 on the owner's Mac, 2026-12-07:
 | Largest start and action delivery, in characters    | 1,500 and 695 | 1,500 and 695  |
 | Entries a later decision reversed                   | 108           | 108            |
 | Growth notices in the normal run                    | 0             | 0              |
-| Memory selection CPU time, p95 by month             | 5.6 to 7.4 ms | 5.3 to 7.1 ms  |
-| Memory selection wall time, p95 by month            | 28 to 45 ms   | 26 to 64 ms    |
-| A fresh process's first read of the store           | 38 to 180 ms  | 61 to 1,058 ms |
+| Memory selection CPU time, p95 by month             | 2.2 to 4.4 ms | 5.3 to 7.1 ms  |
+| Memory selection wall time, p95 by month            | 1.7 to 4.7 ms | 26 to 64 ms    |
+| Whole session-start hook wall time, p95 by month    | 11 to 18 ms   | not measured   |
+| A fresh process's first read of the store           | 27 to 99 ms   | 61 to 1,058 ms |
 
-The CI rate ran five times, the last two with the growth check below, with the same counts each time. Times are the range of those last two runs, which shared the host with the full-rate run. The full rate ran once with the growth check below. Its first reads of the store do not grow with it: 1,058 and 871 ms at 4,004 and 4,967 versions came while the host's load average was near 50, and 223 ms at 5,913 versions after it fell.
+The times at the CI rate are the range of three runs after pli_95283bb6. The counts at the CI rate are the same in every run, before and after it. The full rate ran once, before it, with the growth check below. Its first reads of the store do not grow with it: 1,058 and 871 ms at 4,004 and 4,967 versions came while the host's load average was near 50, and 223 ms at 5,913 versions after it fell.
 
-Wall time misses the 20 ms target. Most of it is `readSessionMemory`, which spawns `git` to list the agents on every call, about 30 ms each. The test reports wall time but does not assert it, because it moves with the host's load: the runs above had a load average between 13 and 50, and the same code measured 23 to 31 ms on a quieter host. pli_95283bb6 removes the spawn and the cold fold of the store in each hook process at their cause.
+**Hook cost (pli_95283bb6).** Before it, memory selection's wall time missed the 20 ms target: 28 to 45 ms at the CI rate and 26 to 64 ms at the full rate. The context server opens the store for every hook it serves, and the store's ledger fold and parsed entries were kept per open store, so each hook read and verified the store's whole history again. The simulation hid this, because it kept one store open for the whole run. Two smaller costs came with it. `readSessionMemory` listed and verified the whole team to read one agent's role. A session that sets `GIT_EDITOR`, as provider sessions do, disabled the reuse of the checkout's coordinates, so each call spawned `git`. The fixes:
+
+- The fold and the entries are kept per store directory across opens, at most 16 stores, and the fold is checked against the store's ledger before it is used (`knowledge-store-memo.ts`).
+- The role is read alone (`readAgentRoleId`).
+- Git variables that repository discovery never reads, such as editors, pagers, and identity, no longer disable reuse.
+
+The simulation now opens and closes the store in every hook, as the context server does, and reads a fresh process's first read in a child process. On the same host and seed, before the fix and in three runs after it, by month:
+
+| Measure, p95 by month at the CI rate   | Before      | After         |
+| -------------------------------------- | ----------- | ------------- |
+| Memory selection wall time             | 26 to 39 ms | 1.7 to 4.7 ms |
+| Memory selection CPU time              | 11 to 26 ms | 2.2 to 4.4 ms |
+| Session start's memory selection, wall | 26 to 44 ms | 2.0 to 4.6 ms |
+| Whole session-start hook, wall         | 42 to 96 ms | 11 to 18 ms   |
+| The test file's run (both tests)       | 606 s       | 147 s         |
+
+Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process still folds the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does.
+
+**Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
 The run found three defects, fixed with it:
 
