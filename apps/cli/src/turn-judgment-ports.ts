@@ -52,8 +52,13 @@ export interface TurnJudgmentStopPorts {
   writeRecord(
     root: string,
     entries: readonly TurnJudgmentEntry[],
-    options: { now: Date; waitMs: number },
-  ): Promise<void>;
+    options: {
+      now: Date;
+      waitMs: number;
+      only?: "afterHold";
+      readAs?: readonly TurnJudgmentEntry[];
+    },
+  ): Promise<unknown>;
   noteUnrecorded(
     root: string,
     note: { at: string; sessionDigest: string; agentId: string | null },

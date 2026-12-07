@@ -5,6 +5,7 @@
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
+  partyName,
   turnPromiseDoneWhen,
   type OwnerRuleTurnEvidence,
   type WorkRecord,
@@ -18,8 +19,8 @@ import { readWorkLedger } from "./work-record-store.js";
  */
 function holder(record: WorkRecord, agentId: string): string {
   if (record.worker.agentId !== agentId) return `given to ${record.worker.agentId}`;
-  if (record.with.kind === "owner") return "with the owner";
-  return record.with.agentId === agentId ? "yours" : `with ${record.with.agentId}`;
+  if (record.with.kind === "agent" && record.with.agentId === agentId) return "yours";
+  return `with ${partyName(record.with)}`;
 }
 
 /**

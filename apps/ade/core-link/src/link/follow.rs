@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use lervo_session_core::ports::CoreReport;
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Map, Value, json};
 
@@ -61,16 +62,29 @@ impl Link {
             return Followed::Outdated;
         };
         let generation = fresh.generation;
-        let mut residents = self.residents();
-        if residents.current.as_ref().map(|p| p.generation) != Some(outdated) {
-            // The outdated process ended meanwhile, and a request started the installed one.
-            return Followed::Current;
-        }
-        if let Some(old) = residents.current.replace(Arc::new(fresh)) {
-            residents.draining.push(old);
-        }
-        self.current.store(generation, Ordering::Release);
-        residents.retire_idle();
+        let (held, pinned, waiting) = {
+            let mut residents = self.residents();
+            if residents.current.as_ref().map(|p| p.generation) != Some(outdated) {
+                // The outdated process ended meanwhile, and a request started the installed one.
+                return Followed::Current;
+            }
+            let load = residents.current.replace(Arc::new(fresh)).map(|old| {
+                let load = old.load();
+                residents.draining.push(old);
+                load
+            });
+            self.current.store(generation, Ordering::Release);
+            residents.retire_idle();
+            load.unwrap_or_default()
+        };
+        // Without this entry, an old process that a long turn holds looks like one left behind.
+        self.sinks.report(CoreReport::CoreSwapped {
+            generation,
+            replaced: outdated,
+            held,
+            pinned,
+            waiting,
+        });
         Followed::Swapped(generation, result)
     }
 

@@ -15,6 +15,7 @@ import {
 } from "../src/features/conversation/model/line-content";
 import type { LineAgent } from "../src/features/conversation/model/working-line";
 import {
+  bringsBack,
   going,
   moveMsOf,
   outOf,
@@ -250,6 +251,31 @@ describe("how the sentence changes", () => {
     expect(work?.fate).toBe("changes");
     expect(work?.held).toEqual(old[1]);
     expect(work?.shown).toEqual(old[1]);
+  });
+
+  it("finishes a change it started when the latest words bring back the ones it faded out", () => {
+    // A slow host hears that the old words faded only after newer records came; when those bring
+    // back the words that just went, turning back to them would blink them, so the line finishes
+    // its change and shows the latest after it, as a fast host does (replay-solo, Waiting@7120).
+    const waiting = item("work", "Yuna · Waiting", false);
+    const bash = item("work", "Yuna · Bash is running", false);
+    const phase = outOf([waiting], [bash], new Set(), new Set());
+    if (phase.kind !== "out") throw new Error("a change runs in two halves");
+    expect(bringsBack(phase, [waiting])).toBe(true);
+    expect(bringsBack(phase, [item("work", "Yuna · Read", false)])).toBe(false);
+    expect(bringsBack(phase, [bash])).toBe(false);
+    // The same words in another place arrive there; nothing turns back.
+    expect(bringsBack(phase, [{ ...waiting, key: "retry" }])).toBe(false);
+    // Words that never showed did not fade, so bringing them back blinks nothing.
+    const unseen = outOf([waiting], [bash], new Set(["work"]), new Set());
+    if (unseen.kind !== "out") throw new Error("a change runs in two halves");
+    expect(bringsBack(unseen, [waiting])).toBe(false);
+    // A clause that stays never faded, and one that leaves and comes back did.
+    const needs = item("needs", "Orin · Needs you", false);
+    const both = outOf([needs, { ...waiting, comma: true }], [needs], new Set(), new Set());
+    if (both.kind !== "out") throw new Error("a change runs in two halves");
+    expect(bringsBack(both, [needs])).toBe(false);
+    expect(bringsBack(both, [needs, { ...waiting, comma: true }])).toBe(true);
   });
 
   it("sees a sentence as the same only with the same keys, words, and separators", () => {

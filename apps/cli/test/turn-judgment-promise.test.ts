@@ -5,11 +5,11 @@ import {
   TURN_PROMISE_REQUIREMENT_ID,
   type OwnerRuleTurnEvidence,
 } from "@lervo/repository-knowledge";
-import type { OwnerRuleTurnAsk } from "@lervo/repository-knowledge-runtime";
+import { readTurnJudgments, type OwnerRuleTurnAsk } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
-import { assistant, record, removeRoots, RULE, setUp } from "./turn-judgment-fixture.js";
+import { assistant, now, record, removeRoots, RULE, setUp } from "./turn-judgment-fixture.js";
 
 afterEach(removeRoots);
 
@@ -187,6 +187,48 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
     await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: corrected }, ports);
     const [entry] = await record(root);
     expect(entry).toMatchObject({ held: true, afterHold: { status: "judged", violations: [] } });
+  });
+
+  it("judges the promise of an earlier turn the hold named, and records it put right", async () => {
+    // Yuna's 16:41Z turn whose judgment did not finish, then a later turn of hers whose first
+    // Stop judges it with its own and holds for its promise.
+    const earlier = await yunaTurn({});
+    earlier.ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: async () => ({ status: "failed", reason: "timeout" }),
+    });
+    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    let openWork = [MEMORY_WORK];
+    const calls: { stage: string; request: unknown }[] = [];
+    const held = await setUp({
+      lines: [assistant("m4", "확인했어요.")],
+      ask: promiseJudge(calls),
+      openWork: async () => openWork,
+      contextEventId: "evt_turn000002",
+    });
+    const later = new Date(now.getTime() + 60_000);
+    held.ports.now = () => later;
+    const input = { ...held.input, evidenceRoot: earlier.root };
+    expect(await turnJudgmentAtStop(input, held.ports)).toContain("of an earlier turn");
+    held.closeMarker();
+    // The promise gets its record, and the turn says so after the hold.
+    openWork = [MEMORY_WORK, CONCURRENT_WRITE_WORK];
+    const corrected = "앞선 턴의 약속을 기록으로 걸었어요(pli_b93b6f56).";
+    held.transcript.lines.push(assistant("m5", corrected));
+    calls.length = 0;
+    await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: corrected }, held.ports);
+    // The second Stop is given the requirement the named entry broke, with the records as they are.
+    const judged = calls[0]!.request as JudgmentRequest;
+    expect(judged.untrustedRules.map((rule) => rule.text)).toContain(
+      TURN_PROMISE_REQUIREMENT.text,
+    );
+    expect(judged.untrustedTurn.openWork).toEqual([MEMORY_WORK, CONCURRENT_WRITE_WORK]);
+    const [named, own] = await readTurnJudgments(earlier.root, later);
+    expect(named).toMatchObject({
+      heldBy: own!.turnKey,
+      violations: [{ ruleId: TURN_PROMISE_REQUIREMENT_ID, quote: PROMISE }],
+      afterHold: { status: "judged", violations: [] },
+    });
   });
 
   it("lets a turn end whose promise a record covers", async () => {

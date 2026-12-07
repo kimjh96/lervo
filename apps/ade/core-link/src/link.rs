@@ -59,11 +59,27 @@ pub enum Route {
 pub(crate) struct Pin {
     link: Arc<Link>,
     pub(crate) generation: u64,
+    /// Whether the pin holds a decoder's turn rather than one request; `core.swapped` counts
+    /// these as `held` and the others as `pinned`.
+    turn: bool,
+}
+
+impl Pin {
+    /// The same pin, now holding the decoder's turn.
+    pub(crate) fn for_turn(mut self) -> Self {
+        if !self.turn {
+            if let Some(process) = self.link.residents().find(self.generation) {
+                process.hold_turn();
+            }
+            self.turn = true;
+        }
+        self
+    }
 }
 
 impl Drop for Pin {
     fn drop(&mut self) {
-        self.link.release(self.generation);
+        self.link.release(self.generation, self.turn);
     }
 }
 
@@ -167,15 +183,16 @@ impl Link {
         Some(Pin {
             link: Arc::clone(self),
             generation,
+            turn: false,
         })
     }
 
     /// A pin on the process of `generation` dropped. A draining process that nothing holds or
     /// waits on then ends.
-    fn release(&self, generation: u64) {
+    fn release(&self, generation: u64, turn: bool) {
         let mut residents = self.residents();
         if let Some(process) = residents.find(generation) {
-            process.release();
+            process.release(turn);
         }
         residents.retire_idle();
     }
@@ -286,74 +303,4 @@ impl Link {
 }
 
 #[cfg(test)]
-mod tests {
-    // A failing setup step should stop the test at once, so this test module may unwrap.
-    #![allow(clippy::unwrap_used)]
-
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use lervo_session_protocol::core_link::CoreLinkCodec;
-    use serde_json::{Map, Value, json};
-
-    use super::{Followed, Link, LinkError, Route};
-
-    fn list() -> Map<String, Value> {
-        let Value::Object(request) = json!({
-            "kind": "core.command",
-            "command": "workspace.list",
-            "arguments": {},
-        }) else {
-            unreachable!()
-        };
-        request
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() {
-        let directory =
-            std::env::temp_dir().join(format!("lervo-link-pinned-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let program = directory.join("lervo");
-        std::fs::copy(
-            format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-            &program,
-        )
-        .unwrap();
-        let link = Arc::new(Link::new(
-            program.display().to_string(),
-            vec!["current".to_owned()],
-            CoreLinkCodec::new().unwrap(),
-            Arc::default(),
-        ));
-        let deadline = Duration::from_secs(10);
-        let ask = |route| link.request(list(), deadline, route, false);
-        let (_, first) = ask(Route::Current).await.unwrap();
-        let pin = link.pin(first).unwrap();
-        let mut text = std::fs::read_to_string(&program).unwrap();
-        text.push_str("# upgraded\n");
-        std::fs::write(&program, text).unwrap();
-        assert!(matches!(
-            link.follow(deadline).await,
-            Followed::Swapped(generation, _) if generation == first + 1
-        ));
-        assert!(link.runs(first), "a held process drains");
-        // A request pinned to a generation keeps the documented meaning: only while current.
-        assert!(matches!(
-            ask(Route::Only(first)).await,
-            Err(LinkError::Replaced)
-        ));
-        assert!(ask(Route::Holder(first)).await.is_ok());
-        let (_, answered) = ask(Route::Current).await.unwrap();
-        assert_eq!(answered, first + 1);
-        drop(pin);
-        assert!(!link.runs(first), "a settled draining process ends");
-        assert!(matches!(
-            ask(Route::Holder(first)).await,
-            Err(LinkError::Replaced)
-        ));
-        assert!(link.pin(first).is_none(), "an ended process takes no pin");
-        assert_eq!(link.follow(deadline).await, Followed::Current);
-    }
-}
+mod tests;

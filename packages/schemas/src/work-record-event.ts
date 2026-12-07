@@ -40,6 +40,13 @@ const party = {
       properties: { kind: { const: "owner" } },
       required: ["kind"],
     },
+    // Lervo itself, for work one of its checks opens (ADR-0726 decision 4).
+    {
+      type: "object",
+      additionalProperties: false,
+      properties: { kind: { const: "lervo" } },
+      required: ["kind"],
+    },
   ],
 } as const;
 

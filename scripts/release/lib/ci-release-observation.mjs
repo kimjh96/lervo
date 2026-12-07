@@ -52,8 +52,10 @@ export function observeReleaseCi({
       `repos/${repository}/actions/workflows/${workflow.id}/runs?head_sha=${revision}&per_page=100`,
     ).workflow_runs;
   }
+  let reason = "release_exact_ci_not_found";
   for (const run of runs) {
-    if (run.status !== "completed" || run.conclusion !== "success") continue;
+    // A cancelled run is read only to name a superseded one (ADR-0741); it never admits.
+    if (run.status !== "completed" || !["success", "cancelled"].includes(run.conclusion)) continue;
     const response = api(
       `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
     );
@@ -68,6 +70,7 @@ export function observeReleaseCi({
       prepared,
     });
     if (result.status === "ready") return result;
+    if (result.reason === "release_tests_superseded") reason = result.reason;
   }
-  return { status: "blocked", reason: "release_exact_ci_not_found" };
+  return { status: "blocked", reason };
 }

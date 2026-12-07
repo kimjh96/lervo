@@ -135,7 +135,7 @@ describe("a result that went up to an agent above", () => {
       shown: [],
       landed: { landed: new Map(), misses: new Map() },
       message: { from: null, text: "Lervo gives you this work again." },
-      nameOf: (who) => (who.kind === "owner" ? "the owner" : `${who.agentId}@${who.workspaceId}`),
+      nameOf: (who) => (who.kind === "agent" ? `${who.agentId}@${who.workspaceId}` : who.kind),
     });
     expect(text).toContain("This result came up to you: agt_eren@wsp_below, who asked for it");
     expect(text).toContain("leaving it sends it one step up");

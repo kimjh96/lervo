@@ -59,6 +59,13 @@ case "$1 $2" in
       while [ "$1" != --jq ]; do shift; done
       printf '%s' "$FAKE_COMPARE_JSON" | jq -r "$2"
     else echo "$FAKE_COMPARE"; fi ;;
+  # The base branch's required checks: the ruleset read first, since its path also ends in branches/.
+  api\\ *rules/branches/*)
+    [ -n "\${FAKE_RULESET_STATUS:-}" ] && { echo 'HTTP 403: Forbidden' >&2; exit "$FAKE_RULESET_STATUS"; }
+    echo "\${FAKE_RULESET_REQUIRED:-}" ;;
+  api\\ *branches/*)
+    [ -n "\${FAKE_PROTECTION_STATUS:-}" ] && { echo 'HTTP 403: Forbidden' >&2; exit "$FAKE_PROTECTION_STATUS"; }
+    echo "\${FAKE_PROTECTION_REQUIRED:-}" ;;
   api\\ */jobs*)
     [ -n "\${FAKE_JOBS_STATUS:-}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit "$FAKE_JOBS_STATUS"; }
     echo "$FAKE_JOBS" ;;
@@ -107,7 +114,7 @@ async function wait(state, timeoutSeconds = "10", stage = ["pr", "7"]) {
       FAKE_DISPATCH: "none",
       FAKE_MATRIX: "21 completed success",
       FAKE_AGGREGATE: "1",
-      FAKE_CHECKS: "2 0 0 Conventional Commits=pass",
+      FAKE_CHECKS: "pass\tConventional Commits",
       ...state,
     },
   });
@@ -157,11 +164,60 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.equal((await wait(author)).status, 0);
     const failed = await wait({
       ...author,
-      FAKE_CHECKS: "2 0 1 Tests=fail",
+      FAKE_CHECKS: "pass\tConventional Commits\nfail\tTests",
       FAKE_CHECKS_STATUS: "1",
     });
     assert.equal(failed.status, 1);
-    assert.equal((await wait({ ...author, FAKE_CHECKS: "2 1 0 Tests=pending" }, "0")).status, 2);
+    // A cancelled check never passed, so it fails the head like a failed one, required or not.
+    const cancelled = await wait({
+      ...author,
+      FAKE_CHECKS: "pass\tConventional Commits\ncancel\tTests",
+      FAKE_CHECKS_STATUS: "1",
+    });
+    assert.equal(cancelled.status, 1, cancelled.stdout);
+    assert.match(cancelled.stdout, /Tests=cancel/u);
+    // A head whose checks have not started yet reports none; that is no verdict.
+    const none = await wait({ ...author, FAKE_CHECKS: "" }, "0");
+    assert.equal(none.status, 2, none.stdout);
+    const pending = await wait(
+      { ...author, FAKE_CHECKS: "pass\tConventional Commits\npending\tTests" },
+      "0",
+    );
+    assert.equal(pending.status, 2, pending.stdout);
+  });
+
+  // #1307 passed while Code quality had not started yet: a required check that has not reported
+  // holds the head, whether branch protection or a ruleset requires it.
+  it("waits until every check the base branch requires has reported and passed", async () => {
+    const author = { FAKE_AUTHOR: "Owner|feat: add capability" };
+    const unreported = await wait({ ...author, FAKE_PROTECTION_REQUIRED: "Code quality" }, "0");
+    assert.equal(unreported.status, 2, unreported.stdout);
+    assert.match(unreported.stdout, /waiting for required check\(s\) on main: Code quality/u);
+    assert.match(unreported.trace, /api repos\/\{owner\}\/\{repo\}\/branches\/main/u);
+    const ruleset = await wait({ ...author, FAKE_RULESET_REQUIRED: "GitGuardian" }, "0");
+    assert.equal(ruleset.status, 2, ruleset.stdout);
+    assert.match(ruleset.stdout, /waiting for required check\(s\) on main: GitGuardian/u);
+    assert.match(ruleset.trace, /api repos\/\{owner\}\/\{repo\}\/rules\/branches\/main/u);
+
+    // A required check that its workflow skipped counts as passed, as GitHub treats it.
+    for (const bucket of ["pass", "skipping"]) {
+      const reported = await wait({
+        ...author,
+        FAKE_PROTECTION_REQUIRED: "Code quality",
+        FAKE_RULESET_REQUIRED: "GitGuardian",
+        FAKE_CHECKS: `pass\tConventional Commits\n${bucket}\tCode quality\npass\tGitGuardian`,
+      });
+      assert.equal(reported.status, 0, `${bucket}: ${reported.stdout}`);
+    }
+  });
+
+  it("concludes nothing while the base branch's required checks cannot be read", async () => {
+    const author = { FAKE_AUTHOR: "Owner|feat: add capability" };
+    for (const state of [{ FAKE_PROTECTION_STATUS: "1" }, { FAKE_RULESET_STATUS: "1" }]) {
+      const result = await wait({ ...author, ...state }, "0");
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /last query failure: gh_unavailable: HTTP 403: Forbidden/u);
+    }
   });
 
   // ADR-0690: pull request checks run the tests even when the head adds release intent, so the

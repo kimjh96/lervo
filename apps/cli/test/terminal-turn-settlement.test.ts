@@ -259,6 +259,39 @@ describe("turns that end without a Stop hook", () => {
     expect(await listTerminalTurnSettlements(root)).toEqual([]);
   }, 60_000);
 
+  it("keeps the replaced turn's start for its judgment and settles from the marker's own", async () => {
+    const root = await repository(12);
+    const claude = resolve(dirname(root), "claude");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", claude);
+    const transcript = resolve(claude, "projects/p/session.jsonl");
+    await mkdir(dirname(transcript), { recursive: true });
+    await writeFile(transcript, '{"type":"user"}\n');
+    const session = { session_id: "queued-session", transcript_path: transcript };
+    await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "Raise it." });
+    const directory = resolve(root, ".lervo/state/terminal-integration/open-turns");
+    const marker = async () => {
+      const [name] = await readdir(directory);
+      return JSON.parse(await readFile(resolve(directory, name!), "utf8")) as {
+        transcript: { offset: number };
+        judgeFrom?: { offset: number };
+      };
+    };
+    const first = await marker();
+    expect(first).not.toHaveProperty("judgeFrom");
+    // The turn writes, and a prompt queued inside it opens the next marker before any Stop.
+    await writeFile(transcript, '{"type":"user"}\n{"type":"assistant"}\n');
+    await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "Also this." });
+    const second = await marker();
+    expect(second.judgeFrom).toEqual(first.transcript);
+    expect(second.transcript.offset).toBeGreaterThan(first.transcript.offset);
+    const [request] = await listTerminalTurnSettlements(root);
+    expect(request?.transcriptStart).toEqual(first.transcript);
+    // A third prompt keeps the first start.
+    await writeFile(transcript, '{"type":"user"}\n{"type":"assistant"}\n{"type":"user"}\n');
+    await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "And this." });
+    expect((await marker()).judgeFrom).toEqual(first.transcript);
+  }, 60_000);
+
   it("leaves an interrupted turn open past a cached-base prompt for the next prepared one", async () => {
     const root = await repository(12);
     // The launcher keeps its store under the home directory; keep this test's apart.

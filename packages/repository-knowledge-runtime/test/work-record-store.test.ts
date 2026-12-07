@@ -16,9 +16,12 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   assignWork,
   finishWork,
+  FRESH,
   handWork,
+  LERVO,
   ownerWrote,
   pendingWorkCalls,
+  WorkDraft,
   type WorkAgent,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
@@ -303,6 +306,43 @@ describe("the open records a turn's promises are judged against (ADR-0747)", () 
     ]);
     moveWork(storage, (ledger) => finishWork(ledger, done(work, yuna)), { now });
     expect(agentOpenWorkRecords(storage, juno.agentId)).toEqual([]);
+  });
+
+  it("says a record whose result waits for Lervo is with Lervo", async () => {
+    const storage = await open(await project());
+    const itemId = id(9);
+    moveWork(
+      storage,
+      (ledger) => {
+        const draft = new WorkDraft(ledger, LERVO);
+        draft.create({
+          ...FRESH,
+          itemId,
+          title: "Fix the way out that let memory grow",
+          doneWhen: "The next week does not grow",
+          requester: LERVO,
+          worker: juno,
+          with: juno,
+          parentId: null,
+          after: [],
+          state: "open",
+          result: null,
+          question: false,
+          urgent: false,
+          stopped: null,
+          reviews: null,
+          verdicts: [],
+          createdAt: now,
+        });
+        return draft.move(itemId);
+      },
+      { now },
+    );
+    expect(agentOpenWorkRecords(storage, juno.agentId)).toMatchObject([{ itemId, state: "yours" }]);
+    moveWork(storage, (ledger) => finishWork(ledger, done(itemId, juno)), { now });
+    expect(agentOpenWorkRecords(storage, juno.agentId)).toMatchObject([
+      { itemId, state: "with Lervo" },
+    ]);
   });
 
   it("reads none where the repository keeps no work records yet", async () => {
