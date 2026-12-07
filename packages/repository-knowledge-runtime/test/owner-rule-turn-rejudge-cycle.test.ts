@@ -14,6 +14,7 @@ import {
 import {
   readTurnJudgments,
   TURN_JUDGMENT_RECORD_PATH,
+  TurnJudgmentRecordUnreadableError,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "../src/owner-rule-turn-judgments.js";
@@ -587,6 +588,19 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       expect((await read("t9")).afterHold).toMatchObject({ status: "unchecked" });
       expect((await read("t9")).afterHold).not.toHaveProperty("residentAttempts");
       expect((await read("t1")).afterHold).toMatchObject({ status: "unchecked" });
+    });
+
+    it("writes over no record that stopped reading while it judged (ADR-0757)", async () => {
+      const { idle, root } = await heldCorrection();
+      const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+      const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+        await writeFile(file, "{torn");
+        return keptAll(entry, call);
+      };
+      await expect(
+        runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules }),
+      ).rejects.toBeInstanceOf(TurnJudgmentRecordUnreadableError);
+      expect(await readFile(file, "utf8")).toBe("{torn");
     });
   });
 
