@@ -111,10 +111,17 @@ describe("code-convention structural review", () => {
 
   it("needs no review for a long module of re-export statements only", async () => {
     const root = await fixture(() => []);
-    await writeFile(join(root, "apps/large.ts"), facade("value-"));
-    const result = await inspectCodeConventionReviews({ repositoryRoot: root });
-    expect(result.issues).toEqual([]);
-    expect(result.files).toEqual([]);
+    for (const content of [
+      facade("value-"),
+      // Statements end where JavaScript ends them, with or without the `;`.
+      `${facade("value-")}export { last } from "./last.js"\n`,
+      `${facade("value-")}export { quoted } from "./x//*.js"; // */ ${"\u2028"}\n`,
+    ]) {
+      await writeFile(join(root, "apps/large.ts"), content);
+      const result = await inspectCodeConventionReviews({ repositoryRoot: root });
+      expect(result.issues).toEqual([]);
+      expect(result.files).toEqual([]);
+    }
   });
 
   it("reviews a long facade again once it holds one statement that is not a re-export", async () => {
@@ -122,8 +129,16 @@ describe("code-convention structural review", () => {
     for (const extra of [
       'import { value0 } from "./value-0.js";',
       "export const total = 1;",
-      'export { value0 } from "./value-0.js"',
       "export { value0 };",
+      "export default value0;",
+      'export { value0 } from "./value-0.js"; ++',
+      // The parser still reads this as a re-export, but reports the missing `,`.
+      'export { value0 value1 } from "./value-0.js";',
+      // JavaScript ends a line comment at \r, U+2028, and U+2029 too.
+      ...["\r", "\u2028", "\u2029"].map((end) => `// x${end}globalThis.ran = 1;`),
+      // A comment opener inside a string is no comment.
+      'export { a } from "./x/*"; globalThis.ran = 1; export { b } from "*/";',
+      'export { a } from "./x//"; globalThis.ran = 1;',
     ]) {
       await writeFile(join(root, "apps/large.ts"), `${facade("value-")}${extra}\n`);
       const result = await inspectCodeConventionReviews({ repositoryRoot: root });
