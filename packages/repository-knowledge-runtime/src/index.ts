@@ -209,6 +209,12 @@ export {
   type KnowledgeRuleScopePlacement,
   type KnowledgeRuleScopePlacementReport,
 } from "./knowledge-rule-scope-place.js";
+export {
+  deriveKnowledgeRuleEnforcement,
+  placeKnowledgeRuleEnforcementAtWrite,
+  readKnowledgeRuleCiChecks,
+  type KnowledgeRuleEnforcementPlacement,
+} from "./knowledge-rule-enforcement-place.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

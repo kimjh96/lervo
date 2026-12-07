@@ -28,6 +28,7 @@ import {
   readDeliverableKnowledgeRules,
   readInstructionApplyFailures,
   readKnowledgeContent,
+  readKnowledgeRuleProfile,
   readKnowledgeStore,
   readStoreInstructionPlanning,
   recordOwnerTurn,
@@ -60,6 +61,7 @@ import {
   readInstructionCaptureAttention,
 } from "../src/instruction-capture-attention.js";
 import { runCli } from "../src/main.js";
+import { readOwnerRuleUnenforcedAttention } from "../src/owner-rule-enforcement-attention.js";
 import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
@@ -80,8 +82,34 @@ afterEach(async () => {
 const oldRuleId = `rule_${"a".repeat(24)}`;
 const oldRule = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${oldRuleId}\n---\n\n# Restrict work to one host\n\nRun Lervo on the Mac only.\n`;
 /** A scope derivation that places every rule in `every_reply`, agreed by its check. */
+/**
+ * Places the rule in every reply, and, for its enforcement (ADR-0743), proposes a `turn_words`
+ * point and a `ci` point on `.github/workflows/rules.yml#rules` that the check keeps.
+ */
 function everyReplyScope(calls: string[]): KnowledgeRuleScopeAsk {
-  return async ({ stage }) => {
+  return async ({ stage, request }) => {
+    if (request.task === "owner_rule_enforcement_derivation") {
+      calls.push(`enforcement:${stage}`);
+      return {
+        status: "answered",
+        value: {
+          schemaVersion: 1,
+          points: [
+            { point: "turn_words", check: "Each reply names the host it restricts work to." },
+            { point: "ci", check: ".github/workflows/rules.yml#rules" },
+          ],
+          none: null,
+          noMechanism: [],
+        },
+      };
+    }
+    if (request.task === "owner_rule_enforcement_check") {
+      calls.push(`enforcement:${stage}`);
+      return {
+        status: "answered",
+        value: { schemaVersion: 1, rejectedPoints: [], noneReason: "not_applicable" },
+      };
+    }
     calls.push(stage);
     return stage === "check"
       ? { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } }
@@ -616,6 +644,7 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
       ruleId: string;
       targetPath: string;
       scope: unknown;
+      enforcement: unknown;
     };
   }
 
@@ -629,7 +658,7 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
       status: "applied",
       scope: { status: "placed", outcome: "derived", reach: "every_reply" },
     });
-    expect(scopeCalls).toEqual(["derive", "check"]);
+    expect(scopeCalls).toEqual(["derive", "check", "enforcement:derive", "enforcement:check"]);
     await withStore(root, async (storage) => {
       const ledger = readKnowledgeStore(storage);
       expect(ledger.version).toBe(before + 1);
@@ -642,6 +671,89 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     scopeCalls.length = 0;
     expect(await intake(root)).toMatchObject({ status: "current" });
     expect(scopeCalls).toEqual([]);
+  });
+
+  it("stores the enforcement profile intake derived in the version that stores the rule, so it never starts as no_profile (ADR-0743)", async () => {
+    const root = await clone();
+    await mkdir(resolve(root, ".github/workflows"), { recursive: true });
+    await writeFile(
+      resolve(root, ".github/workflows/rules.yml"),
+      "name: Rules\non: pull_request\njobs:\n  rules:\n    name: Rule tests\n    runs-on: ubuntu-latest\n    steps: []\n",
+    );
+    const git = (...args: string[]) =>
+      execute("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@lervo.invalid",
+        ...args,
+      ]);
+    await git("add", "-A");
+    await git("commit", "-q", "-m", "workflow");
+    await migrate(root);
+    const before = await withStore(root, async (storage) => readKnowledgeStore(storage).version);
+    scopeCalls.length = 0;
+    const result = await intake(root);
+    expect(result).toMatchObject({
+      status: "applied",
+      enforcement: {
+        status: "placed",
+        lines: [
+          "ci: .github/workflows/rules.yml#rules",
+          "turn_words: Each reply names the host it restricts work to.",
+        ],
+      },
+    });
+    expect(scopeCalls).toEqual(["derive", "check", "enforcement:derive", "enforcement:check"]);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(ledger.version).toBe(before + 1);
+      const profile = await readKnowledgeRuleProfile(storage, ledger, result.ruleId);
+      expect(profile.enforcement).toMatchObject({
+        basedOn: ledger.items.get(result.ruleId)!.contentHash,
+        none: null,
+        noMechanism: [],
+        by: "lervo",
+      });
+      expect(profile.enforcement!.evidenceRefs).toHaveLength(2);
+    });
+    const unenforced = (await readOwnerRuleUnenforcedAttention(root)).flatMap((item) =>
+      item.rules.map((rule) => `${rule.ruleId}:${rule.reason}`),
+    );
+    expect(unenforced).not.toContain(`${result.ruleId}:no_profile`);
+    // The same text again keeps its profile and asks no provider.
+    scopeCalls.length = 0;
+    expect(await intake(root)).toMatchObject({ status: "current" });
+    expect(scopeCalls).toEqual([]);
+  });
+
+  it("shows a rule whose profile intake could not derive as no_profile, never as checked (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const result = await intake(
+      root,
+      () => async (call) =>
+        call.request.task === "owner_rule_enforcement_check"
+          ? { status: "failed" }
+          : everyReplyScope([])(call),
+    );
+    expect(result).toMatchObject({
+      status: "applied",
+      scope: { status: "placed" },
+      enforcement: { status: "not_placed", reasonIds: ["no_answer"] },
+    });
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(
+        (await readKnowledgeRuleProfile(storage, ledger, result.ruleId)).enforcement,
+      ).toBeUndefined();
+    });
+    const unenforced = (await readOwnerRuleUnenforcedAttention(root)).flatMap((item) =>
+      item.rules.map((rule) => `${rule.ruleId}:${rule.reason}`),
+    );
+    expect(unenforced).toContain(`${result.ruleId}:no_profile`);
   });
 
   it("marks a rule whose scope intake could not place, so the resident places it outside the share (ADR-0733)", async () => {

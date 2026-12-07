@@ -12,6 +12,7 @@ import {
   serializeKnowledgeRuleProfile,
   sha256,
   type KnowledgeItemKind,
+  type KnowledgeRuleEnforcement,
   type KnowledgeStoreLedger,
   type KnowledgeWriteDecision,
   type StoredKnowledgeRuleProfile,
@@ -42,6 +43,11 @@ export interface OwnerKnowledgeRuleWrite {
    * text that names its own scope, is left out, and the resident derives the rule.
    */
   scope?: KnowledgeRuleScopeWrite;
+  /**
+   * The enforcement profile intake derived for this text (ADR-0743), published in the same version.
+   * A profile for another text is left out, and the profile the same text already has is kept.
+   */
+  enforcement?: KnowledgeRuleEnforcement;
   now?: Date;
 }
 
@@ -147,7 +153,7 @@ const OWNER_WRITE_ATTEMPTS = 3;
 
 /**
  * Publishes an owner statement of one rule: its text, the profile the statement gives it, with
- * the scope intake derived for the text, and `knowledge.rule.state_changed` and `weight_changed`
+ * the scope and enforcement intake derived for the text, and `knowledge.rule.state_changed` and `weight_changed`
  * events (`by: owner`, `reason: stated`) in the same version. A rule the statement replaces becomes `superseded` in that version too. A
  * statement that changes nothing publishes nothing.
  */
@@ -189,7 +195,7 @@ async function attemptOwnerKnowledgeRule(
   const previous = await currentProfile(storage, ledger, input.ruleId);
   const stated = ownerStatedKnowledgeRuleProfile(rule, previous);
   const { scope } = input;
-  const profile: StoredKnowledgeRuleProfile =
+  const scoped: StoredKnowledgeRuleProfile =
     scope !== undefined &&
     scope.ruleId === input.ruleId &&
     scope.derivation.basedOn === contentHash &&
@@ -201,6 +207,10 @@ async function attemptOwnerKnowledgeRule(
           scopeDerivation: scope.derivation,
         }
       : stated.profile;
+  const profile: StoredKnowledgeRuleProfile =
+    input.enforcement?.basedOn === contentHash && scoped.enforcement === undefined
+      ? { ...scoped, enforcement: input.enforcement }
+      : scoped;
   const replaced = await supersededRules(storage, ledger, input);
   const changes: PendingChange[] = [
     { itemId: input.ruleId, kind: "owner_rule", bytes },

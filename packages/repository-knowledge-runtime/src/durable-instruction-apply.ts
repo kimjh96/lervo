@@ -16,6 +16,7 @@ import {
   withDurableInstructionCandidateLock,
   type DurableInstructionCandidateInspection,
   type DurableInstructionPlan,
+  type KnowledgeRuleEnforcement,
 } from "@lervo/repository-knowledge";
 
 import { instructionCandidateApplyDigest } from "./instruction-candidate-apply-digest.js";
@@ -225,6 +226,8 @@ export async function applyDurableInstructionCandidate(input: {
   now: Date;
   /** The scope intake derived for the rule's text, stored with it when the store holds the rules. */
   scope?: KnowledgeRuleScopeWrite;
+  /** The enforcement profile intake derived for the text, stored with it the same way (ADR-0743). */
+  enforcement?: KnowledgeRuleEnforcement;
 }): Promise<AppliedDurableInstruction> {
   // #834: a withdrawal of this candidate waits for the apply, from load to settle, and vice versa.
   return withDurableInstructionCandidateLock(input.repositoryRoot, input.candidateId, () =>
@@ -237,6 +240,7 @@ async function applyLockedCandidate(input: {
   candidateId: string;
   now: Date;
   scope?: KnowledgeRuleScopeWrite;
+  enforcement?: KnowledgeRuleEnforcement;
 }): Promise<AppliedDurableInstruction> {
   const candidate = await loadDurableInstructionCandidate(input);
   const authority = await instructionCandidateApplyAuthority(input.repositoryRoot);
