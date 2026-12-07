@@ -95,6 +95,27 @@ describe("delivery scope", () => {
     expect(knowledgeGlobMatch("apps/cli", "apps/cli-two/a.ts")).toBeNull();
   });
 
+  it("brings a rule narrowed to edit at prompts, reads, and writes, never at the start or other actions (review of #1290)", () => {
+    // The scope derivation's instructions say this of `edit`; a rule that also governs another act
+    // lists that act too.
+    const edit = rule("e1", "scope:\n  actions: [edit]");
+    expect(knowledgeScopeMatch(edit, { kind: "session_start" }, anyone)).toBeNull();
+    expect(knowledgeScopeMatch(edit, { kind: "prompt" }, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(edit, { kind: "read", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(edit, { kind: "write", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    for (const action of [
+      "commit",
+      "push",
+      "merge",
+      "claim",
+      "pull_request",
+      "review",
+      "release",
+      "assign",
+    ] as const)
+      expect(knowledgeScopeMatch(edit, { kind: "action", action }, anyone)).toBeNull();
+  });
+
   it("selects by trigger: session start takes every rule that applies to every action", () => {
     const required = rule("r1", "weight: required");
     const requiredScoped = rule("r2", "weight: required\nscope:\n  paths: [apps/**]");

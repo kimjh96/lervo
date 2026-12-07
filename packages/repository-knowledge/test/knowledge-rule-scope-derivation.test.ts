@@ -10,8 +10,10 @@ import {
   knowledgeRuleDeliveredText,
   knowledgeRuleEveryReply,
   knowledgeRuleProfile,
+  knowledgeRuleScopeCheckInstruction,
   knowledgeRuleScopeDue,
   knowledgeRuleScopeInputsDigest,
+  knowledgeRuleScopeInstruction,
   knowledgeRuleScopeStale,
   ownerStatedKnowledgeRuleProfile,
   parseKnowledgeRuleProfile,
@@ -223,6 +225,25 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     });
   });
 
+  it("has the check read the map and the actions as the proposal does", () => {
+    // A check without the actions' meanings disputed `edit` for a rule that constrains any change.
+    const lines = (instruction: string) => instruction.split("\n");
+    const shared = lines(knowledgeRuleScopeInstruction).filter((line) =>
+      lines(knowledgeRuleScopeCheckInstruction).includes(line),
+    );
+    expect(shared.some((line) => line.startsWith("repositoryMap.areas "))).toBe(true);
+    const actions = lines(knowledgeRuleScopeCheckInstruction).find((line) =>
+      line.startsWith("The actions are: "),
+    );
+    expect(actions).toBeDefined();
+    expect(knowledgeRuleScopeInstruction).toContain(actions);
+    // Both sessions read where a rule narrowed to edit arrives, as delivery brings it, so neither
+    // takes edit for the other acts (review of #1290).
+    expect(actions).toContain(
+      "edit reaches the agent at each prompt, read, and write, but never at the session's start or at commit, push, merge, claim, pull_request, review, release, or assign",
+    );
+  });
+
   it("reads only responses that keep the contract", () => {
     expect(
       parseKnowledgeRuleScopeResponse({ schemaVersion: 1, ...narrower, extra: undefined }),
@@ -280,6 +301,7 @@ describe("when a rule's scope is derived, and what it keeps", () => {
         basedOn: ade.contentHash,
         outcome,
         reasonIds,
+        mapScheme: 2,
         grounds: [],
         evidenceRefs: [],
         by: "lervo",
@@ -307,6 +329,25 @@ describe("when a rule's scope is derived, and what it keeps", () => {
       "sha256:stated",
     )!;
     expect(knowledgeRuleScopeDue(stated, initialKnowledgeRuleProfile(stated), tracked)).toBeNull();
+  });
+
+  it("derives an unsure decision made on a map of area names only at once (ADR-0729)", () => {
+    const due = (profile: StoredKnowledgeRuleProfile) =>
+      knowledgeRuleScopeDue(ade, profile, tracked);
+    const onNamesOnly = (profile: StoredKnowledgeRuleProfile): StoredKnowledgeRuleProfile => {
+      const { mapScheme: _namesOnly, ...derivation } = profile.scopeDerivation!;
+      return { ...profile, scopeDerivation: derivation };
+    };
+    // The map now shows where work lives, so the judgment is new and skips the retry wait.
+    expect(due(onNamesOnly(derived("unsure", ["low_confidence"])))).toBe("map_scheme");
+    expect(
+      due(onNamesOnly(derived("unsure", ["check_disagreed", "check_misses_governed_work"]))),
+    ).toBe("map_scheme");
+    expect(due(onNamesOnly(derived("unsure", ["scope_paths_gone"])))).toBe("derive");
+    // A derived scope stays; only its files going makes it due.
+    expect(due(onNamesOnly(derived("derived")))).toBeNull();
+    // Once decided on the new map, a judgment waits for new inputs again.
+    expect(due(derived("unsure", ["low_confidence"]))).toBe("retry_on_inputs");
   });
 
   it("derives a decision made under the old reach at once, unless it left a narrower scope (ADR-0729)", () => {
