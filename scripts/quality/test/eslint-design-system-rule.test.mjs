@@ -227,6 +227,7 @@ ruleTester.run("no-raw-control", noRawControlRule, {
     { code: "const a = <Chip role='tab' tabIndex={0} onClick={go} />;", filename: "a.tsx" },
     { code: "const a = <div role='log' tabIndex={0} />;", filename: "a.tsx" },
     { code: "const a = <div tabIndex={-1} onKeyDown={go} />;", filename: "a.tsx" },
+    { code: "const a = <ul onKeyDown={go} />;", filename: "a.tsx" },
     { code: "const a = <div contentEditable={false} />;", filename: "a.tsx" },
     { code: "const a = <div role={props.role} />;", filename: "a.tsx" },
   ],
@@ -275,6 +276,21 @@ ruleTester.run("no-raw-control", noRawControlRule, {
       code: "const a = <div tabIndex={0} onClick={go} />;",
       filename: "a.tsx",
       errors: [{ messageId: "rawControl", data: { element: "div tabIndex onClick" } }],
+    },
+    {
+      code: 'const a = <span aria-hidden="true" onClick={go} />;',
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "span onClick" } }],
+    },
+    {
+      code: "const a = <div tabIndex={0} onPointerUp={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "div tabIndex onPointerUp" } }],
+    },
+    {
+      code: "const a = <li onMouseUp={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "li onMouseUp" } }],
     },
     {
       code: 'const a = React.createElement("button", null);',

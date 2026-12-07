@@ -249,7 +249,17 @@ const CONTROL_ROLES = new Set([
   "textbox",
   "treeitem",
 ]);
-const PRESS_HANDLERS = new Set(["onClick", "onKeyDown", "onKeyUp", "onPointerDown", "onMouseDown"]);
+/** A pointer press makes an element a control on its own: a person can press it with no tab stop. */
+const POINTER_HANDLERS = new Set([
+  "onClick",
+  "onDoubleClick",
+  "onPointerDown",
+  "onPointerUp",
+  "onMouseDown",
+  "onMouseUp",
+]);
+/** A key handler makes one a control only where it takes focus, as a list that passes keys does not. */
+const KEY_HANDLERS = new Set(["onKeyDown", "onKeyUp"]);
 
 /** The value an attribute sets when it is a literal, `true` when it has none, else `undefined`. */
 function literalOf(attribute) {
@@ -265,9 +275,11 @@ function literalOf(attribute) {
 }
 
 /**
- * What makes an element of any tag a control: a widget role, editable content, or a place in the
- * tab order together with a press or key handler. A span with role="button" draws a control as
- * much as a <button> does; reading tags alone let three such spans and divs pass (Bora, 2026-12-07).
+ * What makes an element of any tag a control: a widget role, editable content, a pointer press
+ * handler, or a place in the tab order together with a key handler. A span with role="button" draws
+ * a control as much as a <button> does; reading tags alone let three such spans and divs pass, and
+ * counting a press only beside a tab stop let an aria-hidden span with onClick pass (Bora,
+ * 2026-12-07).
  */
 function controlOf(attributes) {
   const named = new Map();
@@ -276,19 +288,22 @@ function controlOf(attributes) {
       named.set(attribute.name.name, attribute);
   const tabIndex = named.get("tabIndex");
   const tabbed = tabIndex !== undefined && !(literalOf(tabIndex) < 0);
-  const pressed = [...named.keys()].find((name) => PRESS_HANDLERS.has(name));
+  const pressed = [...named.keys()].find((name) => POINTER_HANDLERS.has(name));
+  const keyed = [...named.keys()].find((name) => KEY_HANDLERS.has(name));
   const role = named.get("role");
   if (role !== undefined) {
     const value = literalOf(role);
     if (value !== undefined && CONTROL_ROLES.has(String(value).split(/\s+/u)[0]))
       return `role="${value}"`;
     // A role decided at run time is a control's when the element also takes focus or presses.
-    if (value === undefined && (tabbed || pressed !== undefined)) return 'role="…"';
+    if (value === undefined && (tabbed || pressed !== undefined || keyed !== undefined))
+      return 'role="…"';
   }
   const editable = named.get("contentEditable");
   if (editable !== undefined && literalOf(editable) !== false && literalOf(editable) !== "false")
     return "contentEditable";
-  return tabbed && pressed !== undefined ? `tabIndex ${pressed}` : undefined;
+  if (pressed !== undefined) return tabbed ? `tabIndex ${pressed}` : pressed;
+  return tabbed && keyed !== undefined ? `tabIndex ${keyed}` : undefined;
 }
 
 /**

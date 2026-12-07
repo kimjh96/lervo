@@ -445,6 +445,8 @@ export default defineConfig(
       "apps/ade/src/features/start/view/FirstRunWelcome.tsx",
       // A chip that opens something.
       "apps/ade/src/features/workspace-header/view/ConversationTitle.tsx",
+      // A fold mark inside a row's button, for the pointer only; the keys fold from the row.
+      "apps/ade/src/features/workspaces/view/Fold.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
   },
