@@ -51,6 +51,9 @@ pub(crate) const TURNS_WATCH: &str = "turns.watch";
 /// `session.stopped`, with which a resident process saves the owner's stop. No other process
 /// hears it; an older one takes `decoder.interrupt` for the stop.
 pub(crate) const SESSION_STOPPED: &str = "session.stopped";
+/// `turns.ended`, with which the process that sends turns hears that a turn it was told of in
+/// `turns.watch` ended on a process it replaced. No other process hears it.
+pub(crate) const TURNS_ENDED: &str = "turns.ended";
 /// `decoder.send`'s `messageId`, the number of a message of the owner's, and `turns.watch`'s
 /// `messageIds`. No other process hears either.
 pub(crate) const DECODER_MESSAGE_ID: &str = "decoder.message_id";

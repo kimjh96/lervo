@@ -14,7 +14,8 @@
 # sends one delivery; "uncalling" advertises it and refuses it. "unsaving" is "calling" that cannot
 # save a `session.stopped`, and "mutestops" one that never answers it. "numbering" is "calling" that
 # also advertises `decoder.message_id`, `decoder.pressed_at`, `core.notices`, and `message.read`, and
-# keeps one message; "numbers" advertises `decoder.message_id` alone.
+# keeps one message; "numbers" advertises `decoder.message_id` alone. "ending" is "calling" that
+# also advertises `turns.ended`, answers it, and adds "<pid> turns.ended <sessionId>" to the trace.
 # "fragile" is "watching" and "brittle" is "current", except that the first process of either
 # exits as it starts, as a resident core that is not ready yet does.
 # "joins" also advertises `room.join`, and "running" `room.join` and `room.running`; both record
@@ -96,6 +97,7 @@ while IFS= read -r line; do
             naming) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder"]}}\n' "$id" ;;
             closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder","room.interrupted"]}}\n' "$id" ;;
             watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
+            ending) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input","turns.ended"]}}\n' "$id" ;;
             calling|uncalling|unsaving|mutestops) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input"]}}\n' "$id" ;;
             numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions","message.read","decoder.pressed_at","core.notices"]}}\n' "$id" ;;
             numbers) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id"]}}\n' "$id" ;;
@@ -135,7 +137,7 @@ while IFS= read -r line; do
     turns.watch)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in
-        calling|unsaving|mutestops|numbering|numbers)
+        calling|ending|unsaving|mutestops|numbering|numbers)
           printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
           printf '{"kind":"core.turns","deliveries":[{"deliveryId":"call_pli_1_4","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}]}\n'
           [ "$release" = numbering ] && printf '{"kind":"core.notices","notices":[{"sessionId":"ses_said","code":"work_stop_unsaved","parameters":{"reason":"busy"},"createdAtMs":7}]}\n' ;;
@@ -144,11 +146,17 @@ while IFS= read -r line; do
     session.stopped)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in
-        calling|uncalling) printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
+        calling|ending|uncalling) printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
         mutestops) ;;
         unsaving) printf '{"kind":"core.failed","id":%s,"code":"work_stop_unsaved"}\n' "$id" ;;
         *) exit 1 ;;
       esac ;;
+    turns.ended)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
+      [ "$release" = ending ] || exit 1
+      session=$(printf '%s' "$line" | sed -n 's/.*"sessionId":"\([^"]*\)".*/\1/p')
+      [ -n "$trace" ] && printf '%s turns.ended %s\n' "$$" "$session" >> "$trace"
+      printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
     turns.report)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in calling|numbering) ;; *) exit 1 ;; esac
