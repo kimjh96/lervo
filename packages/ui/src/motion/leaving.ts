@@ -62,21 +62,6 @@ export function unmarkLeaving(element: HTMLElement): void {
 }
 
 /**
- * Turns an element that comes back while it leaves around where it is (ADE motion, principle 6):
- * it ends its leaving and fades in from the opacity on screen, over the part of `enter` that is
- * left, instead of showing whole in one frame.
- */
-export function turnBack(element: HTMLElement): void {
-  const opacity = Number(getComputedStyle(element).opacity);
-  unmarkLeaving(element);
-  if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return;
-  element.animate([{ opacity }, { opacity: 1 }], {
-    duration: motion.enterMs * (1 - opacity),
-    easing: motion.fadeEasing,
-  });
-}
-
-/**
  * Fades in from where it was each part of an element whose leaving ran backward to its start: an
  * arrival that was cut off reached only part of its opacity, which its leaving started from.
  */
