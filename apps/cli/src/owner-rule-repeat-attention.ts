@@ -21,19 +21,31 @@ const what = (ruleId: string) =>
     ? "ended a turn promising work no open work record covered"
     : `broke owner rule ${ruleId}`;
 
+/**
+ * Who holds the project's owner rules, as the report read it: only the store's rules are recorded
+ * and raised by the third step's cycle; `null` when it could not be read.
+ */
+export type OwnerRuleRepeatAuthority = "store" | "repository" | null;
+
+/** What the third step does with an owner rule's repeats, as `authority` lets it. */
+const raiseText = (authority: OwnerRuleRepeatAuthority) =>
+  authority === "store"
+    ? ` Lervo records each turn as a violation of the rule, which raises a normal rule to required until 30 days pass without one.`
+    : authority === "repository"
+      ? ` The project's owner rules are still in the repository, so Lervo records no violation of the rule and raises nothing.`
+      : ` Lervo could not read who holds the project's owner rules, so this report cannot say whether the rule is raised.`;
+
 /** `owner_rule_repeated` per agent and rule at the third step. */
 export function ownerRuleRepeatedItems(
   entries: readonly TurnJudgmentEntry[],
   now: Date,
+  authority: OwnerRuleRepeatAuthority,
 ): OwnerRuleRepeatedAttentionItemV1[] {
   return ownerRuleRepeats(entries, now)
     .filter((repeat) => repeat.step === 3)
     .map((repeat) => {
       const newest = repeat.turns.at(-1)!;
-      const raise =
-        repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID
-          ? ""
-          : ` Lervo records each turn as a violation of the rule, which raises a normal rule to required until 30 days pass without one.`;
+      const raise = repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID ? "" : raiseText(authority);
       return {
         schemaVersion: 1,
         kind: "owner_rule_repeated",

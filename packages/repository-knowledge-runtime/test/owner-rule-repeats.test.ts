@@ -142,6 +142,23 @@ describe("repeated owner-rule violations (ADR-0744)", () => {
     ).toEqual([]);
   });
 
+  it("puts a turn at a span's end in the next span only, as each day's report reads it", () => {
+    const midnight = "2026-12-07T00:00:00.000Z";
+    const turns = [
+      entry("2026-12-06T23:00:00.000Z", JUNO, [violation(LANGUAGE, 0, "one")]),
+      entry("2026-12-06T23:30:00.000Z", JUNO, [violation(LANGUAGE, 0, "two")]),
+      entry(midnight, JUNO, [violation(LANGUAGE, 0, "three")]),
+    ];
+    const day = (start: string) =>
+      ownerRuleEscalations(turns, Date.parse(start), Date.parse(start) + 24 * 3_600_000);
+    expect(day("2026-12-06T00:00:00.000Z")).toEqual([
+      { agentId: JUNO, ruleId: LANGUAGE, step: 2, reachedAt: "2026-12-06T23:30:00.000Z" },
+    ]);
+    expect(day(midnight)).toEqual([
+      { agentId: JUNO, ruleId: LANGUAGE, step: 3, reachedAt: midnight },
+    ]);
+  });
+
   it("counts a turn once per rule, quoting its newest violation", () => {
     const [mira] = ownerRuleRepeats(
       replay.filter((item) => item.agentId === MIRA && item.at <= "2026-12-06T14:16:22.505Z"),

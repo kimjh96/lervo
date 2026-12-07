@@ -75,7 +75,7 @@ const session = (agentId: string | null): TerminalWorkSession => ({
 
 describe("owner_rule_repeated (ADR-0744)", () => {
   it("names each agent and rule at the third step to the owner, asking for nothing", () => {
-    const items = ownerRuleRepeatedItems(entries, now);
+    const items = ownerRuleRepeatedItems(entries, now, "store");
     expect(items.map((item) => [item.agentId, item.ruleId, item.count])).toEqual([
       ["agt_juno", LANGUAGE, 4],
       ["agt_sena", TURN_PROMISE_REQUIREMENT_ID, 3],
@@ -109,7 +109,19 @@ describe("owner_rule_repeated (ADR-0744)", () => {
       inspectCommand: "lervo knowledge rules violations --agent agt_juno",
     });
     // It clears once the day holds fewer than three of the agent's turns.
-    expect(ownerRuleRepeatedItems(entries, new Date("2026-12-07T13:53:00.000Z"))).toEqual([]);
+    expect(ownerRuleRepeatedItems(entries, new Date("2026-12-07T13:53:00.000Z"), "store")).toEqual(
+      [],
+    );
+  });
+
+  it("says a rule is raised only when the store holds the project's owner rules", () => {
+    const [kept] = ownerRuleRepeatedItems(entries, now, "repository");
+    expect(kept!.instruction).toContain("still in the repository");
+    expect(kept!.instruction).toContain("raises nothing");
+    expect(kept!.instruction).not.toContain("raises a normal rule");
+    const [unread] = ownerRuleRepeatedItems(entries, now, null);
+    expect(unread!.instruction).toContain("could not read who holds the project's owner rules");
+    expect(unread!.instruction).not.toContain("raises a normal rule");
   });
 
   it("is read with the other turn items of the repository", async () => {

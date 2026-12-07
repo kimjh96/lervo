@@ -16,6 +16,7 @@ import {
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
+import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
 import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
 import { uncheckedCorrections } from "./turn-judgment-correction.js";
 
@@ -195,14 +196,18 @@ export async function readOwnerRuleTurnAttention(
   repositoryRoot: string,
   now: Date,
 ): Promise<OwnerRuleTurnAttentionItem[]> {
-  const [entries, unrecorded] = await Promise.all([
+  const [entries, unrecorded, authority] = await Promise.all([
     readTurnJudgments(repositoryRoot, now),
     readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
+    hostKnowledgeAuthority(repositoryRoot).then(
+      (read) => read.authority,
+      () => null,
+    ),
   ]);
   return [
     ...ownerRuleViolatedItems(entries, now),
     ...ruleComplianceUncheckedItems(entries, unrecorded, now),
-    ...ownerRuleRepeatedItems(entries, now),
+    ...ownerRuleRepeatedItems(entries, now, authority),
   ];
 }
 

@@ -13,9 +13,35 @@ import {
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readOwnerRuleTurnAttention } from "../src/turn-judgment-attention.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
+
+// A write that lands between the cycle's read of a rule's profile and its own change of that rule.
+const race = vi.hoisted(() => ({
+  before: null as null | { ruleId: string; write: (storage: unknown) => Promise<unknown> },
+}));
+vi.mock(
+  "../../../packages/repository-knowledge-runtime/src/knowledge-rule-changes.js",
+  async (original) => {
+    const actual =
+      await original<
+        typeof import("../../../packages/repository-knowledge-runtime/src/knowledge-rule-changes.js")
+      >();
+    return {
+      ...actual,
+      changeKnowledgeRule: async (...args: Parameters<typeof actual.changeKnowledgeRule>) => {
+        const before = race.before;
+        if (before !== null && before.ruleId === args[1].ruleId) {
+          race.before = null;
+          await before.write(args[0]);
+        }
+        return actual.changeKnowledgeRule(...args);
+      },
+    };
+  },
+);
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -33,6 +59,7 @@ afterEach(async () => {
 
 const RULE = `rule_${"a".repeat(24)}`;
 const OTHER = `rule_${"b".repeat(24)}`;
+const LATER = `rule_${"c".repeat(24)}`;
 const JUNO = `agt_${"j".repeat(24)}`;
 const MIRA = `agt_${"m".repeat(24)}`;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -75,6 +102,7 @@ async function repository(migrated = true): Promise<string> {
       new Map([
         [RULE, "# Rule a\n\nKeep rule a.\n"],
         [OTHER, "# Rule b\n\nKeep rule b.\n"],
+        [LATER, "# Rule c\n\nKeep rule c.\n"],
       ]),
       stateDirectory,
     );
@@ -103,6 +131,11 @@ const events = (root: string, type: string) =>
   );
 const judgments = (root: string, entries: TurnJudgmentEntry[]) =>
   writeTurnJudgments(root, entries, { now: NOW, waitMs: 1000 });
+// What the owner's report says the third step does with the rule.
+const reported = async (root: string, ruleId: string) =>
+  (await readOwnerRuleTurnAttention(root, NOW)).flatMap((item) =>
+    item.kind === "owner_rule_repeated" && item.ruleId === ruleId ? [item.instruction] : [],
+  );
 const owner = (root: string, ruleId: string, toWeight: "required" | "reference") =>
   withStore(root, (storage) =>
     changeKnowledgeRule(storage, {
@@ -155,6 +188,8 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
     );
     expect(await profile(root, RULE)).toMatchObject({ weight: "required", raisedByLervo: true });
     expect(await profile(root, OTHER)).toMatchObject({ weight: "normal" });
+    const [said] = await reported(root, RULE);
+    expect(said).toContain("raises a normal rule to required");
     const [raise] = await events(root, "knowledge.rule.weight_changed");
     expect(raise).toMatchObject({
       ruleId: RULE,
@@ -265,6 +300,53 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
     expect(await profile(root, RULE)).toMatchObject({ weight: "required", raisedByLervo: false });
   });
 
+  it("names a refused raise and still raises the next rule and returns a quiet one", async () => {
+    const root = await repository();
+    await judgments(root, [
+      turn(MIRA, "2026-12-06T13:50:53.902Z", [OTHER]),
+      turn(MIRA, "2026-12-06T13:52:04.569Z", [OTHER]),
+      turn(MIRA, "2026-12-06T14:16:15.385Z", [OTHER]),
+    ]);
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toMatchObject({ raised: [OTHER] });
+
+    // A month on, OTHER is quiet and Juno breaks two rules in three turns. The owner weights the
+    // first one after the cycle read its profile, so Lervo's raise of it is refused.
+    const later = new Date(Date.parse("2026-12-06T14:16:15.385Z") + 31 * DAY_MS);
+    const hours = (count: number) => new Date(later.getTime() - count * 3_600_000).toISOString();
+    await writeTurnJudgments(
+      root,
+      [3, 2, 1].map((count) => turn(JUNO, hours(count), [RULE, LATER])),
+      { now: later, waitMs: 1000 },
+    );
+    race.before = {
+      ruleId: RULE,
+      write: (storage) =>
+        changeKnowledgeRule(storage as KnowledgeStoreStorage, {
+          ruleId: RULE,
+          now: later,
+          request: {
+            kind: "weight",
+            toWeight: "reference",
+            reason: "stated",
+            by: "owner",
+            evidenceRefs: [],
+          },
+        }),
+    };
+    expect(await runOwnerRuleRepeatCycle({ root, now: later })).toEqual({
+      status: "settled",
+      observed: 6,
+      raised: [LATER],
+      returned: [OTHER],
+      notRaised: [{ ruleId: RULE, reason: "knowledge_rule_change_refused" }],
+      notReturned: [],
+    });
+    expect(race.before).toBeNull();
+    expect(await profile(root, RULE)).toMatchObject({ weight: "reference" });
+    expect(await profile(root, LATER)).toMatchObject({ weight: "required", raisedByLervo: true });
+    expect(await profile(root, OTHER)).toMatchObject({ weight: "normal", raisedByLervo: false });
+  });
+
   it("counts and writes nothing when the turn-judgment record cannot be read", async () => {
     const root = await repository();
     await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
@@ -286,5 +368,9 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
       status: "repository_authority",
     });
     expect(await events(root, "knowledge.rule.violation_observed")).toEqual([]);
+    // The owner's report says so instead of promising a raise the cycle did not make.
+    const [said] = await reported(root, RULE);
+    expect(said).toContain("still in the repository");
+    expect(said).not.toContain("raises a normal rule");
   });
 });
