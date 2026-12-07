@@ -20,6 +20,7 @@ import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js"
 import { turnJudgmentAtStop, TURN_JUDGMENT_HANDLER_LIMIT_MS } from "../src/turn-judgment-stop.js";
 import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
 import { ruleViolationsReport } from "../src/knowledge-rule-violations-command.js";
+import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -311,6 +312,50 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       violations: [{ ruleId: RULE.ruleId, quote: "Still English." }],
     });
     expect(entry!.afterHold!.violations).toHaveLength(1);
+  });
+
+  it("never names a correction unjudged once a second Stop judged a turn whose first check did not finish", async () => {
+    // The first Stop confirms RULE's violation and its check of OTHER's suspect does not finish:
+    // the turn is held and left `check_unfinished`, so its second Stop judges it again.
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs. TODO")],
+      rules: [RULE, OTHER],
+      ask: twoRuleJudge("failed"),
+    });
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    const [first] = await record(root);
+    expect(first).toMatchObject({ held: true, status: "unchecked", reason: "check_unfinished" });
+    closeMarker();
+    transcript.lines.push(assistant("m2", "고쳤어요."));
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: twoRuleJudge(),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    expect(entry).toMatchObject({ status: "judged" });
+    // The session's next turn ended more than a handler's life ago, so its second Stop is over.
+    const ended = Date.parse(entry!.at) + 1_000;
+    const { held: _held, afterHold: _afterHold, ...kept } = entry!;
+    const next = {
+      ...kept,
+      turnKey: "turn:next",
+      at: new Date(ended).toISOString(),
+      violations: [],
+    };
+    const at = new Date(ended + 61_000);
+    expect(uncheckedCorrections([entry!, next], at)).toEqual(new Map());
+    const report = ruleViolationsReport({
+      entries: [entry!, next],
+      unrecorded: 0,
+      since: now,
+      agentId: null,
+      now: at,
+    });
+    expect(report.violations.length).toBeGreaterThan(0);
+    expect(report.violations.map((item) => item.correctionUnchecked)).toEqual(
+      report.violations.map(() => null),
+    );
   });
 
   it("never takes an earlier turn's entry the judgment did not hold as the first Stop's", async () => {
@@ -680,6 +725,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       unrecorded: 0,
       since: now,
       agentId: null,
+      now: later,
     });
     expect(report.violations.map((item) => item.found)).toContain("after_hold");
   });
@@ -724,6 +770,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       unrecorded: 0,
       since: now,
       agentId: null,
+      now: later,
     });
     expect(report.violations.map((item) => [item.found, item.held, item.putRight])).toEqual([
       ["first_stop", true, false],
