@@ -91,6 +91,12 @@ async function serve(
     reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
       Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
     message: async (id: string) => (id.startsWith("msg_a") ? "The whole." : null),
+    // Every delivered turn asks who sent it and how its conversation relates (ADR-0763).
+    records: {
+      senderOf: () => null,
+      sentBy: async (texts: readonly (string | null)[]) => texts.map(() => null),
+      lastWorked: async () => null,
+    },
     watch: () => {
       // What cannot be saved while no session says anything.
       setTimeout(() => {
