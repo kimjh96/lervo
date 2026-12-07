@@ -461,3 +461,81 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
     ).rejects.toMatchObject({ code: "agent_memory_superseded" });
   });
 });
+
+describe("who named a subject (#1381)", () => {
+  const lesson = (text: string, subjectFrom?: "paths" | "agent") =>
+    entry({
+      subject: "apps/cli/src/work",
+      kind: "decision",
+      text,
+      closesOn: [],
+      scope: { paths: ["apps/cli/src/work/a.ts"], actions: [] },
+      ...(subjectFrom === undefined ? {} : { subjectFrom }),
+    });
+  const current = async (storage: ProjectStorage) =>
+    (await readAgentMemory(storage, agentId)).entries[0]!.entry;
+
+  it("keeps the origin the item was created with through every later version", async () => {
+    const storage = await project(22);
+    const created = await recordAgentMemory(storage, {
+      entry: lesson("Lervo named this subject from its paths.", "paths"),
+      checkEvidence: verified,
+    });
+    // `lervo agent memory record` says the agent named it, and still the item keeps Lervo's.
+    await recordAgentMemory(storage, {
+      entry: lesson("A later text, written by naming the subject.", "agent"),
+      checkEvidence: verified,
+    });
+    expect((await current(storage)).subjectFrom).toBe("paths");
+    // A text kept beside another, from a base that moved, keeps it too.
+    await recordAgentMemory(storage, {
+      entry: lesson("A third text, from the first version."),
+      checkEvidence: verified,
+      expectedContentHash: created.contentHash,
+      ifBaseMoved: "keep_both",
+    });
+    expect(await current(storage)).toMatchObject({
+      subjectFrom: "paths",
+      unmerged: [expect.objectContaining({ text: "A later text, written by naming the subject." })],
+    });
+  });
+
+  it("never turns a topic the agent named into one paths can join", async () => {
+    const storage = await project(22);
+    await recordAgentMemory(storage, {
+      entry: lesson("The agent named this topic itself.", "agent"),
+      checkEvidence: verified,
+    });
+    const rewritten = await recordAgentMemory(storage, {
+      entry: lesson("A later text that claims Lervo named the subject.", "paths"),
+      checkEvidence: verified,
+    });
+    expect(rewritten.outcome).toBe("recorded");
+    expect((await current(storage)).subjectFrom).toBe("agent");
+    // The same text with only another claim is no change at all.
+    expect(
+      (
+        await recordAgentMemory(storage, {
+          entry: lesson("A later text that claims Lervo named the subject."),
+          checkEvidence: verified,
+        })
+      ).outcome,
+    ).toBe("unchanged");
+  });
+
+  it("leaves an item written before the field without one, for the backfill to judge", async () => {
+    const storage = await project(22);
+    await recordAgentMemory(storage, {
+      entry: lesson("Written before subjectFrom; its first version decides who named it."),
+      checkEvidence: verified,
+    });
+    // A writer that records the field says `agent` or `paths` of a later text, not of the item.
+    for (const [text, claim] of [
+      ["A later text by a CLI that says the agent named it.", "agent"],
+      ["A later text by a CLI that says Lervo named it.", "paths"],
+    ] as const) {
+      await recordAgentMemory(storage, { entry: lesson(text, claim), checkEvidence: verified });
+      expect("subjectFrom" in (await current(storage))).toBe(false);
+    }
+  });
+});
