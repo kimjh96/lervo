@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a63baa705c07cc6de8c769a1"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Open one work record, requested by Lervo, for the maintainer of the ways out when an agent's memory grows four weeks running, and close it in the first week that does not grow."

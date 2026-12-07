@@ -14,9 +14,10 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * out (merge by subject, supersede, retire) keep it level. An agent whose live memory grew four
  * weeks in a row has a way out that is not working. This release measures that and says it in the
  * after-the-fact notice, with the largest subjects; `growth.json` keeps why none of the three took
- * them. The next opens work for it with Lervo as requester, once every reader knows that party.
- * Nothing is refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent
- * and week in `growth.json`.
+ * them. The work Lervo opens for it, and closes once a week does not grow, is moved by the `work`
+ * step the caller gives (`agent-memory-growth-work`), and its outcome is kept here too. Nothing is
+ * refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent and week
+ * in `growth.json`.
  */
 export const GROWING_WEEKS = 4;
 const STATE_FILE = "growth.json";
@@ -49,6 +50,16 @@ interface GrowthState {
   /** A week whose notice was not kept: why, so the next anchor step tries again (rule_71ba2fb3). */
   readonly unsent: Record<string, { readonly week: string; readonly code: string }>;
 }
+
+/** Who grew this week and who did not, for the step that opens and closes their work. */
+export interface GrowthJudged {
+  readonly week: string;
+  readonly growing: readonly string[];
+  readonly level: readonly string[];
+}
+
+/** Opens and closes the work of growth; each agent's outcome is kept in `growth.json`. */
+export type GrowthWorkStep = (judged: GrowthJudged) => Promise<Record<string, object>>;
 
 /** What kept a subject from each way out, read from its entry and the use counts. */
 export interface KeptFacts {
@@ -266,7 +277,8 @@ export async function checkMemoryGrowth(input: {
   readonly root: string;
   readonly store: KnowledgeStoreStorage;
   readonly now: Date;
-}): Promise<{ told: string[]; unsent: string[] }> {
+  readonly work?: GrowthWorkStep;
+}): Promise<{ told: string[]; unsent: string[]; work: Record<string, object> }> {
   const state = await readState(input.root);
   const week = weekOf(input.now);
   const all = (await readAgentMemory(input.store, null)).entries.filter(({ entry }) => live(entry));
@@ -284,7 +296,8 @@ export async function checkMemoryGrowth(input: {
   const reports: Record<string, GrowthState["reports"][string]> = {};
   const unsent: Record<string, GrowthState["unsent"][string]> = {};
   const use = await readUse(input.root);
-  const result = { told: [] as string[], unsent: [] as string[] };
+  const result = { told: [] as string[], unsent: [] as string[], work: {} };
+  const judged = { week, growing: [] as string[], level: [] as string[] };
   for (const [agentId, entries] of byAgent) {
     const bytes = entries.reduce(
       (sum, { entry }) => sum + serializeAgentMemoryEntry(entry).byteLength,
@@ -301,7 +314,9 @@ export async function checkMemoryGrowth(input: {
     if (history.peak > 0) peaks[agentId] = history.peak;
     if (entries.length > 0 && state.reports[agentId] !== undefined)
       reports[agentId] = state.reports[agentId];
-    if (!grewEveryWeek(history) || told[agentId] === week) continue;
+    const grew = grewEveryWeek(history);
+    (grew ? judged.growing : judged.level).push(agentId);
+    if (!grew || told[agentId] === week) continue;
     const top = [...entries]
       .map((stored) => ({ stored, bytes: serializeAgentMemoryEntry(stored.entry).byteLength }))
       .sort((left, right) => right.bytes - left.bytes)
@@ -329,6 +344,12 @@ export async function checkMemoryGrowth(input: {
       result.unsent.push(agentId);
     }
   }
+  // The notice comes first: work is opened only for growth the journal already holds.
+  if (input.work !== undefined)
+    result.work = await input.work({
+      ...judged,
+      growing: judged.growing.filter((agentId) => told[agentId] === week),
+    });
   await writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
     schemaVersion: 1,
     agents,
@@ -336,6 +357,7 @@ export async function checkMemoryGrowth(input: {
     told,
     reports,
     unsent,
+    work: result.work,
     at: input.now.toISOString(),
   });
   return result;

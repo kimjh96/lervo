@@ -1,39 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import { FRESH, WorkDraft } from "../src/work-record-draft.js";
 import { finishWork } from "../src/work-record-moves.js";
+import { lervoAsks, lervoCloses, lervoOpenRecord } from "../src/work-record-lervo.js";
 import { ownersWork } from "../src/work-record-owner.js";
-import { foldWorkLedger, LERVO, partyKey, partyName, type WorkLedger } from "../src/work-record.js";
-import { orin, Room } from "./work-record-fixture.js";
+import { LERVO, partyKey, partyName } from "../src/work-record.js";
+import { haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 // ADR-0726 decision 4 (pli_f14835b3): Lervo is a party that is read before it is written.
+// pli_3a8cf156: a check of Lervo's opens one record per finding, and closes it.
 
-/** A record Lervo asked Orin for, as the release that opens one will write it. */
-function lervoAsks(ledger: WorkLedger, itemId: string): WorkLedger {
-  const draft = new WorkDraft(ledger, LERVO);
-  draft.create({
-    ...FRESH,
-    itemId,
-    title: "Fix the way out that let memory grow",
-    doneWhen: "The next week does not grow",
-    requester: LERVO,
-    worker: orin,
-    with: orin,
-    parentId: null,
-    after: [],
-    state: "open",
-    result: null,
-    question: false,
-    urgent: false,
-    stopped: null,
-    reviews: null,
-    verdicts: [],
-    createdAt: "2026-12-06T10:00:00.000Z",
-  });
-  const move = draft.move(itemId);
-  if (!move.ok) throw new Error(move.code);
-  return foldWorkLedger(move.events, ledger);
-}
+const title = "Fix the way out that let memory grow";
+const ask = (room: Room, itemId: string, to = orin) =>
+  room.apply(
+    lervoAsks(room.ledger, {
+      itemId,
+      to,
+      title,
+      doneWhen: "The next week does not grow",
+      now: "2026-12-06T10:00:00.000Z",
+    }),
+  );
 
 describe("Lervo as a party of work records", () => {
   it("is keyed and named as itself, never as an agent", () => {
@@ -45,7 +31,7 @@ describe("Lervo as a party of work records", () => {
   it("takes the result of work it asked for, and nothing of it waits for the owner", () => {
     const room = new Room();
     const itemId = `pli_${"7".repeat(24)}`;
-    room.ledger = lervoAsks(room.ledger, itemId);
+    expect(ask(room, itemId).ok).toBe(true);
     const done = room.apply(
       finishWork(room.ledger, {
         itemId,
@@ -59,5 +45,76 @@ describe("Lervo as a party of work records", () => {
     // The result waits for Lervo's own check; it is not closed, and it is not the owner's.
     expect(room.record(itemId)).toMatchObject({ state: "open", with: LERVO });
     expect(ownersWork(room.ledger, "2026-12-06T12:00:00.000Z")).toEqual([]);
+  });
+
+  it("opens one record per finding, whoever and whenever the check names it again", () => {
+    const room = new Room();
+    const first = room.newId();
+    expect(ask(room, first)).toMatchObject({ ok: true, itemId: first });
+    expect(room.record(first)).toMatchObject({
+      state: "open",
+      requester: LERVO,
+      worker: orin,
+      with: orin,
+    });
+    // Another week's id and another maintainer: the record already open, unchanged.
+    expect(ask(room, room.newId(), haru)).toEqual({ ok: true, itemId: first, events: [] });
+    expect(room.record(first).worker).toEqual(orin);
+    expect(lervoOpenRecord(room.ledger, title)?.itemId).toBe(first);
+  });
+
+  it("gives an open record whose worker is gone to the agent named now, and asks none gone", () => {
+    const room = new Room();
+    const itemId = room.newId();
+    ask(room, itemId);
+    room.gone(orin, yuna);
+    // Retirement left it with Lervo, its requester; nobody would fix it.
+    expect(room.record(itemId)).toMatchObject({ state: "open", worker: orin, with: LERVO });
+    expect(ask(room, room.newId(), orin)).toMatchObject({ ok: false, code: "work_worker_gone" });
+    const handed = ask(room, room.newId(), juno);
+    expect(handed).toMatchObject({ ok: true, itemId });
+    expect(room.record(itemId)).toMatchObject({
+      state: "open",
+      requester: LERVO,
+      worker: juno,
+      with: juno,
+    });
+    // A fresh finding is not opened for a gone agent either.
+    const fresh = room.newId();
+    expect(
+      lervoAsks(room.ledger, {
+        itemId: fresh,
+        to: orin,
+        title: "Another finding",
+        doneWhen: "Gone",
+        now: "2026-12-06T10:00:00.000Z",
+      }),
+    ).toMatchObject({ ok: false, code: "work_worker_gone" });
+  });
+
+  it("closes the open record, held by its worker or given back, and reopens no ended id", () => {
+    const room = new Room();
+    expect(lervoCloses(room.ledger, title)).toEqual({ ok: true, itemId: "", events: [] });
+    const held = room.newId();
+    ask(room, held);
+    expect(room.apply(lervoCloses(room.ledger, title)).ok).toBe(true);
+    expect(room.record(held)).toMatchObject({ state: "done", with: orin });
+    // The same id is ended: asking for it again is refused, not reopened.
+    expect(ask(room, held)).toMatchObject({ ok: false, code: "work_ended", itemId: held });
+    const given = room.newId();
+    ask(room, given);
+    room.apply(
+      finishWork(room.ledger, {
+        itemId: given,
+        by: orin,
+        turnItemId: given,
+        result: { commit: null, branch: null, verdict: null, messageDigest: null },
+        now: "2026-12-06T11:00:00.000Z",
+      }),
+    );
+    expect(room.record(given).with).toEqual(LERVO);
+    room.apply(lervoCloses(room.ledger, title));
+    expect(room.record(given).state).toBe("done");
+    expect(lervoOpenRecord(room.ledger, title)).toBeUndefined();
   });
 });

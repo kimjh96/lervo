@@ -186,12 +186,13 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
       unsent: Record<string, { week: string; code: string }>;
     };
 
-  it("names an agent whose memory grew four weeks in a row in the stored notice, once a week, and opens no record", async () => {
+  it("names an agent whose memory grew four weeks in a row in the stored notice, once a week, and opens no record without the work step", async () => {
     const storage = await project();
     const root = await grow(storage);
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [agentId],
       unsent: [],
+      work: {},
     });
     // The same week checked again tells nothing more.
     expect(
@@ -230,7 +231,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
         }),
       ),
     );
-    // No work record is opened in this release: the readers of a Lervo-requested record ship first.
+    // The record is the work step's (agent-memory-growth-work.test.ts); the check alone opens none.
     expect(readWorkLedger(storage).records.size).toBe(0);
   });
 
@@ -261,6 +262,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
       unsent: [],
+      work: {},
     });
     const state = await growthState(root);
     expect(state.agents[agentId]!.map((week) => week.bytes).slice(0, 4)).toEqual([10, 20, 30, 40]);
@@ -271,6 +273,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
       unsent: [],
+      work: {},
     });
     expect((await growthState(root)).peaks).toEqual({});
     // After a dropped week below them they are growth, so the peak's size alone kept them untold.
@@ -278,6 +281,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [agentId],
       unsent: [],
+      work: {},
     });
   });
 
@@ -320,7 +324,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     // A week with no live entry is a week of 0 bytes, not the end of the agent's history.
     expect(
       await checkMemoryGrowth({ root, store: storage, now: new Date("2026-10-19T12:00:00Z") }),
-    ).toEqual({ told: [], unsent: [] });
+    ).toEqual({ told: [], unsent: [], work: {} });
     const emptied = await growthState(root);
     expect(emptied.agents[agentId]!.at(-1)).toEqual({ week: "2026-10-19", entries: 0, bytes: 0 });
     expect(emptied.peaks[agentId]).toBe(900_000);
@@ -334,7 +338,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
       });
       expect(
         await checkMemoryGrowth({ root, store: storage, now: new Date(`${day}T12:00:00Z`) }),
-      ).toEqual({ told: [], unsent: [] });
+      ).toEqual({ told: [], unsent: [], work: {} });
     }
     expect((await growthState(root)).peaks[agentId]).toBe(1_000_000);
     expect(await readEffectNotices(root)).toEqual([]);
@@ -399,6 +403,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
       unsent: [],
+      work: {},
     });
     const state = await growthState(root);
     expect(state.agents[agentId]).toEqual([
@@ -414,6 +419,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
       unsent: [agentId],
+      work: {},
     });
     const state = await growthState(root);
     expect(state.told).toEqual({});
@@ -425,19 +431,46 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     vi.mocked(recordEffectNotice).mockResolvedValueOnce(undefined);
     expect(
       await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:05:00Z") }),
-    ).toEqual({ told: [], unsent: [agentId] });
+    ).toEqual({ told: [], unsent: [agentId], work: {} });
     expect((await growthState(root)).unsent).toEqual({
       [agentId]: { week: "2026-11-30", code: "notice_not_kept" },
     });
     // The next anchor step, the same week: the notice is written and the week told once.
     expect(
       await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:10:00Z") }),
-    ).toEqual({ told: [agentId], unsent: [] });
+    ).toEqual({ told: [agentId], unsent: [], work: {} });
     expect((await growthState(root)).unsent).toEqual({});
     expect(
       (await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:20:00Z") }))
         .told,
     ).toEqual([]);
     expect(await readEffectNotices(root)).toHaveLength(1);
+  });
+
+  it("gives the work step only growth the journal holds, and keeps its outcome in growth.json", async () => {
+    const storage = await project();
+    const root = await grow(storage);
+    const work = vi.fn(async () => ({ [agentId]: { status: "opened", itemId: "pli_x" } }));
+    vi.mocked(recordEffectNotice).mockRejectedValueOnce(new Error("disk full"));
+    await checkMemoryGrowth({ root, store: storage, now: lastWeek, work });
+    // Untold growth opens no work: it waits for its notice.
+    expect(work).toHaveBeenLastCalledWith({ week: "2026-11-30", growing: [], level: [] });
+    const told = await checkMemoryGrowth({
+      root,
+      store: storage,
+      now: new Date("2026-11-30T12:10:00Z"),
+      work,
+    });
+    expect(work).toHaveBeenLastCalledWith({ week: "2026-11-30", growing: [agentId], level: [] });
+    expect(told.work).toEqual({ [agentId]: { status: "opened", itemId: "pli_x" } });
+    expect((await growthState(root)) as unknown).toMatchObject({
+      work: { [agentId]: { status: "opened", itemId: "pli_x" } },
+    });
+    // A told week checked again still reaches the step, which keeps its record open.
+    await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:20:00Z"), work });
+    expect(work).toHaveBeenLastCalledWith({ week: "2026-11-30", growing: [agentId], level: [] });
+    // The next week, level, goes to the step as level, so it closes the record.
+    await checkMemoryGrowth({ root, store: storage, now: new Date("2026-12-07T12:00:00Z"), work });
+    expect(work).toHaveBeenLastCalledWith({ week: "2026-12-07", growing: [], level: [agentId] });
   });
 });
