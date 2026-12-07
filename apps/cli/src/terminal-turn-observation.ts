@@ -26,7 +26,11 @@ import type {
 } from "./terminal-hook-contract.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
 import { writePreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
-import { openTerminalTurn } from "./terminal-open-turns.js";
+import {
+  carriedJudgeFrom,
+  openTerminalTurn,
+  sessionOpenTerminalTurn,
+} from "./terminal-open-turns.js";
 import {
   requestOpenTerminalTurnSettlement,
   settledTerminalTurnEventId,
@@ -208,6 +212,15 @@ export async function recordPreparedTerminalContext(input: {
     await expireAbandonedTerminalTurns(input.root, storage, new Date(input.occurredAt)).catch(
       () => 0,
     );
+    // Read before settlement removes it: a marker no Stop closed was never judged (ADR-0744).
+    const judgeFrom = carriedJudgeFrom(
+      await sessionOpenTerminalTurn(
+        input.root,
+        input.coordinates.providerSessionDigest,
+        new Date(input.occurredAt),
+      ).catch(() => null),
+      input.transcript,
+    );
     // Schema 12: the session's previous turn is still open when no Stop hook ran for it, as
     // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,
     // unless a cached-base prompt ended it first, which took no snapshot (ADR-0669).
@@ -232,6 +245,7 @@ export async function recordPreparedTerminalContext(input: {
       contextEventId: result.event.eventId,
       openedAt: input.occurredAt,
       transcript: input.transcript ?? null,
+      ...(judgeFrom === undefined ? {} : { judgeFrom }),
       ...(input.transcriptAbsent ? { transcriptAbsent: input.transcriptAbsent } : {}),
       executionRootDigest: terminalExecutionRootDigest(input.executionRoot ?? input.root),
     });

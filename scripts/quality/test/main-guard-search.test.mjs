@@ -873,7 +873,13 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
       .filter(([, job]) => job.permissions?.actions === "write")
       .map(([name]) => name)
       .sort();
-    expect(writers).toEqual(["native-runtime-quarantine", "release-matrix", "wake-guard"]);
+    // ADR-0741: the superseded gate's cancel job is the only other one.
+    expect(writers).toEqual([
+      "native-runtime-quarantine",
+      "release-matrix",
+      "supersede",
+      "wake-guard",
+    ]);
     // A probe is no release verification, so it never starts the release matrix.
     expect(quality.jobs["release-matrix"].if).toContain(
       "!startsWith(github.ref, 'refs/heads/lervo/main-guard/probe-')",

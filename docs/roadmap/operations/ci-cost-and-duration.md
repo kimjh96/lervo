@@ -192,7 +192,7 @@ A three-run or seven-run window, more than 128 entries, and normalizing each run
 
 The implementation defines versioned build-transfer and verification receipts. Required fields include schema version, verification contract version, source SHA, workflow/run identity, platform, Node version, build digest, required job dispositions, and coverage mode. Expose only identifiers, digests, counts, durations, and closed failure codes. Exclude credentials, user payload, and local host paths. Store bounded current artifacts in GitHub; do not add a tracked file per CI run or a Lervo runtime event.
 
-For verification, `passed` means all required jobs succeeded; `failed` blocks release effects; `cancelled` and `unknown` grant no effect authority. `documentation_only` explicitly means the full suite was not executed. Failure and scope labels must remain distinct in the aggregate result and PR text.
+For verification, `passed` means all required jobs succeeded; `failed` blocks release effects; `cancelled`, `superseded` (a `main` push run its gate cancelled, ADR-0741), and `unknown` grant no effect authority. `documentation_only` explicitly means the full suite was not executed. Failure and scope labels must remain distinct in the aggregate result and PR text.
 
 ## Expected effect and limits
 

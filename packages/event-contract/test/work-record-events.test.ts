@@ -71,6 +71,16 @@ describe("work record events (ADR-0700)", () => {
     );
   });
 
+  it("name Lervo as a requester or a party with the move, and as no worker (ADR-0726)", () => {
+    const lervo = { kind: "lervo" };
+    expect(valid("planWorkChangedEventPayload", changed({ requester: lervo }))).toBe(true);
+    expect(valid("planWorkChangedEventPayload", changed({ with: lervo }))).toBe(true);
+    expect(valid("planWorkChangedEventPayload", { ...changed(), by: lervo })).toBe(true);
+    expect(
+      valid("planWorkChangedEventPayload", changed({ requester: { kind: "lervo", x: 1 } })),
+    ).toBe(false);
+  });
+
   it("let only a usage limit have a time", () => {
     const hold = { agentId: "agt_a1", workspaceId: "wsp_b2", occurredAt: at };
     const held = (fields: object) => valid("planWorkHeldEventPayload", { ...hold, ...fields });

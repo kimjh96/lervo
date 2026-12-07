@@ -8,6 +8,7 @@ import { describe, it } from "vitest";
 import { parse } from "yaml";
 
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
+import { workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
@@ -184,7 +185,9 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   );
   // Every job that checks out after the plan rebuilds the same merge right after its checkout.
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    if (name === "plan" || name === "release-matrix") continue;
+    // The gate runs only on a main push, whose plan verifies the run's own commit; it checks out
+    // only to read main's head (ADR-0741).
+    if (name === "plan" || name === "release-matrix" || name === "gate") continue;
     const steps = job.steps ?? [];
     const checkout = steps.findIndex(({ uses }) => uses?.startsWith("actions/checkout@"));
     if (checkout < 0) continue;
@@ -432,6 +435,8 @@ it("keeps a full daily/manual fallback and rejects stale explicit candidates", a
     "plan",
     "quality",
     "release-artifacts",
+    "gate",
+    "supersede",
     "test",
     "distribution",
   ]);
@@ -591,8 +596,10 @@ it("starts the build and shards beside lint while distribution and the aggregate
   assert.equal(workflow.jobs["native-runtime-reuse"].needs, "plan");
   assert.ok(!workflow.jobs["release-artifacts"].needs.includes("quality"));
   assert.doesNotMatch(JSON.stringify(workflow.jobs["release-artifacts"]), /needs\.quality\./u);
-  // Lint takes longer than the build, so shards no longer wait for it (ADR-0725).
-  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts"]);
+  // Lint takes longer than the build, so shards no longer wait for it (ADR-0725), nor does the gate
+  // that may skip them (ADR-0741).
+  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts", "gate"]);
+  assert.deepEqual(workflow.jobs.gate.needs, ["plan", "release-artifacts"]);
   assert.doesNotMatch(workflow.jobs.test.if, /needs\.quality\./u);
   assert.ok(workflow.jobs.distribution.needs.includes("quality"));
   assert.match(workflow.jobs.distribution.if, /needs\.quality\.result == 'success'/u);
@@ -884,6 +891,192 @@ it("starts the CLI release matrix only after verifying a release-preparation com
     const moved = await run({ EXPECTED_SHA: "d".repeat(40) });
     assert.notEqual(moved.status, 0);
     assert.doesNotMatch(moved.calls, /workflow run/u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/** Whether a job's condition holds in a run that nobody cancelled. */
+const holds = (condition, context) =>
+  workflowConditionHolds(condition, {
+    functions: { cancelled: () => false, always: () => true },
+    ...context,
+  });
+
+it("skips the tests of a main push that is no longer main's head (ADR-0741)", async () => {
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const { gate, supersede, test, distribution, verification } = workflow.jobs;
+  const built = {
+    needs: { plan: { outputs: { coverage: "full" } }, "release-artifacts": { result: "success" } },
+  };
+  const push = { ...built, github: { event_name: "push", ref: "refs/heads/main" } };
+  assert.equal(holds(gate.if, push), true);
+  // A dispatched run, the daily audit, and a pull request never reach the gate.
+  for (const event_name of ["workflow_dispatch", "schedule", "pull_request"])
+    assert.equal(
+      holds(gate.if, { ...built, github: { event_name, ref: "refs/heads/main" } }),
+      false,
+    );
+  assert.equal(
+    holds(gate.if, {
+      ...push,
+      needs: { ...push.needs, "release-artifacts": { result: "failure" } },
+    }),
+    false,
+  );
+  // A documentation-only push runs no shards, so there is nothing to skip.
+  assert.equal(
+    holds(gate.if, {
+      ...push,
+      needs: { ...push.needs, plan: { outputs: { coverage: "documentation_only" } } },
+    }),
+    false,
+  );
+  // The gate reads the head with Git and writes nothing to Actions; its module decides, with the
+  // plan's distribution requirement (ci-supersede-gate.test.mjs).
+  assert.equal(gate.permissions, undefined);
+  assert.equal(gate.outputs.superseded, "${{ steps.head.outputs.superseded }}");
+  const decide = gate.steps.find(({ id }) => id === "head");
+  assert.equal(decide.run, "node scripts/quality/ci-supersede-gate.mjs");
+  assert.deepEqual(decide.env, {
+    REPOSITORY: "${{ github.repository }}",
+    DISTRIBUTION_REQUIRED: "${{ needs.plan.outputs.distribution }}",
+  });
+  assert.equal(gate.steps[0].with["persist-credentials"], false);
+
+  // The shards and the distribution checks skip only on the gate's word; a gate that was skipped
+  // or failed leaves no output, so they run.
+  const ready = {
+    needs: {
+      plan: { outputs: { coverage: "full", distribution: "true" } },
+      quality: { result: "success" },
+      "release-artifacts": { result: "success" },
+    },
+  };
+  for (const job of [test, distribution]) {
+    assert.ok(job.needs.includes("gate"));
+    assert.equal(holds(job.if, ready), true);
+    const superseded = structuredClone(ready);
+    superseded.needs.gate = { outputs: { superseded: "true" } };
+    assert.equal(holds(job.if, superseded), false);
+  }
+
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-gate-"));
+  try {
+    const bin = resolve(root, "bin");
+    await mkdir(bin);
+    // The cancel waits for lint, runs only on the gate's word after lint passed, and makes one
+    // request; a lint failure fails the run instead of hiding in a cancelled one.
+    assert.deepEqual(supersede.needs, ["gate", "quality"]);
+    assert.deepEqual(supersede.permissions, { actions: "write" });
+    const gated = (quality, superseded = "true") => ({
+      needs: { gate: { outputs: { superseded } }, quality: { result: quality } },
+    });
+    assert.equal(holds(supersede.if, gated("success")), true);
+    for (const quality of ["failure", "cancelled", "skipped"])
+      assert.equal(holds(supersede.if, gated(quality)), false);
+    assert.equal(
+      holds(supersede.if, { needs: { gate: { outputs: {} }, quality: { result: "success" } } }),
+      false,
+    );
+    await writeFile(resolve(bin, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${root}/gh.log"\n`, {
+      mode: 0o755,
+    });
+    const cancel = spawnSync("bash", ["-c", supersede.steps[0].run], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: "owner/lervo",
+        GITHUB_RUN_ID: "42",
+      },
+    });
+    assert.equal(cancel.status, 0);
+    assert.equal(
+      await readFile(resolve(root, "gh.log"), "utf8"),
+      "api --method POST repos/owner/lervo/actions/runs/42/cancel\n",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+
+  // The verification job waits for the cancel, so a superseded run never ends uncancelled, and
+  // names the run for release admission under the step name it reads (its own test holds the
+  // name to the admission's constant).
+  assert.ok(["gate", "supersede"].every((job) => verification.needs.includes(job)));
+  const named = verification.steps.find(
+    ({ name }) => name === "Superseded: a newer main commit runs the tests",
+  );
+  assert.equal(named.if, "always() && steps.disposition.outputs.status == 'superseded'");
+  assert.equal(verification.steps[verification.steps.indexOf(named) - 1].id, "disposition");
+  // The cancel can land while the job runs: every step up to the mark has a status function, so
+  // GitHub keeps it instead of cancelling it with the run.
+  for (const step of verification.steps.slice(0, verification.steps.indexOf(named) + 1))
+    assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
+  // The receipts after the mark keep the default condition: a run that failed or was cancelled
+  // publishes no receipt for later runs to reuse. The last step only writes the job's status to an
+  // output for the base-change caller, which must hear a failure too, so it alone runs always.
+  const after = verification.steps.slice(verification.steps.indexOf(named) + 1, -1);
+  assert.equal(verification.steps.at(-1).id, "outcome");
+  assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
+  for (const step of after) assert.doesNotMatch(step.if ?? "", /always\(\)/u, step.name);
+});
+
+it("records a superseded run's receipt as superseded, and a failed cancel as failed", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-result-"));
+  try {
+    const record = async (supersede, quality = "success") => {
+      const output = resolve(root, "output");
+      const summary = resolve(root, "summary");
+      await writeFile(output, "");
+      await writeFile(summary, "");
+      const jobs = {
+        plan: {
+          result: "success",
+          outputs: { coverage: "full", testSelection: "full", distribution: "true" },
+        },
+        quality: { result: quality },
+        "release-artifacts": { result: "success" },
+        gate: { result: "success", outputs: { superseded: "true" } },
+        supersede: { result: supersede },
+        test: { result: "skipped" },
+        distribution: { result: "skipped" },
+      };
+      const result = spawnSync("node", [resolve(repositoryRoot, "scripts/quality/ci-result.mjs")], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          CI_JOBS: JSON.stringify(jobs),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: summary,
+          GITHUB_RUN_ID: "42",
+        },
+      });
+      return {
+        status: result.status,
+        receipt: JSON.parse(result.stdout).status,
+        output: await readFile(output, "utf8"),
+      };
+    };
+    // The cancel job is cancelled with the run, or ends first.
+    for (const cancelled of ["cancelled", "success"])
+      assert.deepEqual(await record(cancelled), {
+        status: 0,
+        receipt: "superseded",
+        output: "status=superseded\n",
+      });
+    // A cancel request that failed leaves a run whose tests never ran: it fails, never passes.
+    assert.deepEqual(await record("failure"), {
+      status: 1,
+      receipt: "failed",
+      output: "status=failed\n",
+    });
+    // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
+    assert.deepEqual(await record("skipped", "failure"), {
+      status: 1,
+      receipt: "failed",
+      output: "status=failed\n",
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

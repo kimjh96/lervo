@@ -38,6 +38,8 @@ interface EffectNoticeJournal {
 /** The newest notices kept; older ones were already reported or are no longer worth reporting. */
 const MAXIMUM_NOTICES = 64;
 const MAXIMUM_TARGETS = 16;
+/** A reason longer than this is cut; a writer whose reason could grow fits it to this length. */
+export const EFFECT_NOTICE_REASON_LENGTH = 400;
 // Long enough for a restore command that names two quoted absolute paths.
 const MAXIMUM_UNDO_LENGTH = 2048;
 const EFFECT = /^[a-z][a-z0-9_]{0,63}$/u;
@@ -101,7 +103,7 @@ export async function recordEffectNotice(
     occurredAt: new Date(notice.occurredAt).toISOString(),
     effect: notice.effect,
     targets: notice.targets.slice(0, MAXIMUM_TARGETS).map((target) => line(target, 200)),
-    reason: line(notice.reason, 400),
+    reason: line(notice.reason, EFFECT_NOTICE_REASON_LENGTH),
     crossCheck: {
       reviewers: notice.crossCheck.reviewers.slice(0, 4).map((reviewer) => line(reviewer, 120)),
       verdict: line(notice.crossCheck.verdict, 40),

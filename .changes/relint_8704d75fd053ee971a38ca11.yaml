@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8704d75fd053ee971a38ca11"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn judgment reads a turn from its start when a queued prompt replaced its marker, a second Stop records the correction on the held turn and every turn its hold named, and neither it nor the resident undoes the other's judgment."

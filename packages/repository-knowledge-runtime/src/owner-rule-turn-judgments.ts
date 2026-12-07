@@ -9,7 +9,11 @@ import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { OwnerRuleTurnItemKind, OwnerRuleTurnResult } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  type OwnerRuleTurnItemKind,
+  type OwnerRuleTurnResult,
+} from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 const STATE_ROOT = ".lervo/state/knowledge";
@@ -86,8 +90,14 @@ export interface TurnJudgmentEntry {
   residentAttempts?: number;
   /** Judgment calls the knowledge resident made for this turn, including those whose checks were held back. */
   residentJudgeCalls?: number;
-  /** The first `Stop` kept the turn open once for its confirmed violations. */
+  /** The first `Stop` kept the turn open once, for its own or an earlier turn's confirmed violations. */
   held?: true;
+  /**
+   * An earlier turn's entry: the turn key of the later turn whose first `Stop` held for its
+   * violations. Its `afterHold` then says whether that turn put them right; what that turn wrote is
+   * counted on that turn's entry, never on this one (ADR-0744).
+   */
+  heldBy?: string;
   afterHold?: TurnJudgmentAfterHold;
 }
 
@@ -125,6 +135,19 @@ export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJu
   )
     return { ...entry, status: "unjudged" };
   return entry;
+}
+
+/**
+ * What `entry` is under every settlement time alone makes: `settledTurnJudgment` only turns an
+ * abandoned `pending` into `unchecked` (`hook_ended`) and an `unchecked` into `unjudged`, and no
+ * writer writes either result itself, so two reads of one entry at different times agree here.
+ */
+function unsettled(entry: TurnJudgmentEntry): string {
+  const open =
+    entry.status === "pending"
+      ? { ...entry, status: "unchecked" as const, reason: "hook_ended" as const }
+      : entry;
+  return canonicalJson(open.status === "unjudged" ? { ...open, status: "unchecked" } : open);
 }
 
 /** When an `unjudged` turn became so: when it ended if no transcript range names its words, else a day later. */
@@ -205,8 +228,15 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
 /**
  * Writes `own`, one writer's entries, under the record's lock onto what it holds now: each
  * replaces the entry with its turn key, and every other entry stays as another writer left it.
- * The lock wait is at most `waitMs`; past it this throws the lock's contention error, and nothing
- * was written.
+ * A writer reads an entry before its calls and writes after them, so `readAs` names the copies it
+ * read: an entry whose turn key one of them has is written only while the record still holds
+ * that copy, as time alone may have settled it since, and otherwise is dropped, so nothing
+ * another writer recorded meanwhile is undone. With `only: "afterHold"`, each entry adds its
+ * `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
+ * is written: a second `Stop` read its named entries before its calls, and a judgment the
+ * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
+ * lock's contention error, and nothing was written.
+ * Returns how many entries were written.
  */
 export async function writeTurnJudgments(
   root: string,
@@ -214,24 +244,37 @@ export async function writeTurnJudgments(
   options: {
     now: Date;
     waitMs: number;
-    /** Whether an entry replaces the one the record holds now; absent replaces always. */
-    replaces?: (latest: TurnJudgmentEntry | undefined) => boolean;
+    /** The copies the writer read before its calls; see above. */
+    readAs?: readonly TurnJudgmentEntry[];
+    only?: "afterHold";
   },
-): Promise<void> {
-  if (own.length === 0) return;
-  await withSqliteFileLock(
+): Promise<number> {
+  if (own.length === 0) return 0;
+  return withSqliteFileLock(
     resolve(root, LOCK_PATH),
     async () => {
       const current = await readTurnJudgments(root, options.now);
       const held = new Map(current.map((entry) => [entry.turnKey, entry]));
-      const replaced = new Map(
-        own
-          .filter((entry) => options.replaces?.(held.get(entry.turnKey)) ?? true)
-          .map((entry) => [entry.turnKey, entry]),
+      const read = new Map(
+        (options.readAs ?? []).map((entry) => [entry.turnKey, unsettled(entry)]),
       );
-      if (replaced.size === 0) return;
+      const replaced = new Map<string, TurnJudgmentEntry>();
+      for (const entry of own) {
+        const latest = held.get(entry.turnKey);
+        const copy = read.get(entry.turnKey);
+        if (copy !== undefined && (latest === undefined || unsettled(latest) !== copy)) continue;
+        if (options.only !== "afterHold") replaced.set(entry.turnKey, entry);
+        else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
+          replaced.set(entry.turnKey, {
+            ...latest,
+            updatedAt: entry.updatedAt,
+            afterHold: entry.afterHold,
+          });
+      }
+      if (replaced.size === 0) return 0;
       const latest = current.filter((entry) => !replaced.has(entry.turnKey));
       await writeRecord(root, kept([...latest, ...replaced.values()], options.now));
+      return replaced.size;
     },
     { waitMs: Math.max(0, options.waitMs) },
   );
