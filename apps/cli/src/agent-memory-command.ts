@@ -123,6 +123,8 @@ async function entryOf(
     },
     anchors: (await resolveAll(values.anchor)).map(agentMemoryAnchorOf),
     closesOn: (await resolveAll(values["closes-on"])).map(agentMemoryCloseOf),
+    // The agent names the subject here; kept only when this record creates the item (#1381).
+    subjectFrom: "agent",
     waitsOn:
       values["waits-on"] === undefined
         ? null

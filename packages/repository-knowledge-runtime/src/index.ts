@@ -96,7 +96,11 @@ export {
   readKnowledgeOwnerWriteRoute,
   withKnowledgeStoreAt,
 } from "./knowledge-write-route.js";
-export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
+export {
+  writeOwnerKnowledgeRule,
+  type OwnerKnowledgeRuleWrite,
+  type OwnerKnowledgeRuleWritten,
+} from "./knowledge-owner-writes.js";
 export {
   waitingLinkProposals,
   type WaitingLinkProposals,
@@ -111,6 +115,7 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export { knowledgeLocalCleanupPending } from "./knowledge-store-migration-cleanup-local.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,
@@ -165,9 +170,11 @@ export {
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
 export {
+  findTurnPrompt,
   readTurnTranscript,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
+  TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentTriggers,
@@ -182,19 +189,25 @@ export {
   type OwnerRuleTurnJudgment,
 } from "./owner-rule-turn-judge.js";
 export {
-  MAXIMUM_TURN_JUDGMENTS,
   noteUnrecordedTurnJudgment,
+  readUnrecordedTurnJudgments,
+} from "./owner-rule-turn-judgment-misses.js";
+export {
+  MAXIMUM_TURN_JUDGMENTS,
   readTurnJudgmentRecord,
   readTurnJudgments,
-  readUnrecordedTurnJudgments,
   settledTurnJudgment,
   TURN_JUDGMENT_PENDING_MS,
+  TURN_JUDGMENT_RECORD_PATH,
   TURN_JUDGMENT_RETENTION_MS,
   TURN_JUDGMENT_UNJUDGED_MS,
+  TurnJudgmentRecordUnreadableError,
   turnJudgmentUnjudgedAt,
   writeTurnJudgments,
   type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
+  type TurnJudgmentRecord,
+  type TurnJudgmentRecordUnreadableReason,
   type TurnJudgmentStatus,
   type TurnJudgmentUncheckedReason,
   type TurnJudgmentViolation,
@@ -214,6 +227,16 @@ export {
   type KnowledgeRuleScopePlacement,
   type KnowledgeRuleScopePlacementReport,
 } from "./knowledge-rule-scope-place.js";
+export {
+  deriveKnowledgeRuleEnforcement,
+  placeKnowledgeRuleEnforcementAtWrite,
+  readKnowledgeRuleCiChecks,
+  type KnowledgeRuleEnforcementPlacement,
+} from "./knowledge-rule-enforcement-place.js";
+export {
+  runKnowledgeRuleEnforcementCycle,
+  type KnowledgeRuleEnforcementCycleResult,
+} from "./knowledge-rule-enforcement-cycle.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

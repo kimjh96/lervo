@@ -14,6 +14,30 @@
   box-shadow: var(--shadow-menu);
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
   cursor: pointer;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+/* Under the pointer the glass takes a step of the primary text color, and another while held down
+   (ADE design system, "States"). The text color is opaque, so the mix turns opaque with the glass
+   under reduced transparency. */
+.pill:hover {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+    var(--color-surface-floating)
+  );
+}
+
+.pill:active {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    color-mix(
+      in srgb,
+      var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+      var(--color-surface-floating)
+    )
+  );
 }
 
 .pill:focus-visible {

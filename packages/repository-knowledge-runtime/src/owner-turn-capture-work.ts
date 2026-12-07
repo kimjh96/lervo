@@ -6,6 +6,10 @@ import {
 } from "./instruction-capture-stage.js";
 import type { AgentMemoryCycleResult } from "./agent-memory-cycle.js";
 import {
+  runKnowledgeRuleEnforcementCycle,
+  type KnowledgeRuleEnforcementCycleResult,
+} from "./knowledge-rule-enforcement-cycle.js";
+import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
@@ -27,6 +31,11 @@ export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
   agentMemory: AgentMemoryCycleResult;
   ruleScope: KnowledgeRuleScopeCycleResult;
+  /**
+   * ADR-0743: the profile of a rule in force with none for its text. Only the host that applies
+   * owner rules writes it; another host's cycle says so.
+   */
+  ruleEnforcement: KnowledgeRuleEnforcementCycleResult | { status: "not_rule_writer" };
   /** ADR-0738, ADR-0745: a turn its `Stop` left unchecked, judged while turns run too. */
   turnJudgment: OwnerRuleTurnRejudgeResult;
   /** ADR-0743: the previous UTC day's rule report, written once. */
@@ -82,6 +91,14 @@ export async function runOwnerTurnCaptureWork(input: {
   const ruleScope = await runKnowledgeRuleScopeCycle(context).catch(
     (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
   );
+  // ADR-0743: after scope, so a rule this cycle applied is placed through the same path as every
+  // rule intake could not place. It writes rule profiles, so only the host that applies the rules.
+  const ruleEnforcement: OwnerTurnCaptureWorkResult["ruleEnforcement"] =
+    input.applyOwnerStatedInstructions === undefined
+      ? { status: "not_rule_writer" }
+      : await runKnowledgeRuleEnforcementCycle(context).catch(
+          (): KnowledgeRuleEnforcementCycleResult => ({ status: "unavailable" }),
+        );
   // ADR-0745: admitted while a turn runs, one call at a time, never spending the share.
   const turnJudgment = await runOwnerRuleTurnRejudgeCycle(context).catch(
     (): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }),
@@ -109,5 +126,13 @@ export async function runOwnerTurnCaptureWork(input: {
   const agentMemory = await import("./agent-memory-cycle.js")
     .then(({ runAgentMemoryCycle }) => runAgentMemoryCycle(context))
     .catch((): AgentMemoryCycleResult => ({ status: "unavailable" }));
-  return { instructionCapture, agentMemory, ruleScope, turnJudgment, ruleReport, ruleRepeats };
+  return {
+    instructionCapture,
+    agentMemory,
+    ruleScope,
+    ruleEnforcement,
+    turnJudgment,
+    ruleReport,
+    ruleRepeats,
+  };
 }

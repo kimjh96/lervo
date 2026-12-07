@@ -137,6 +137,22 @@ function dotOf(place: Element) {
   };
 }
 
+/**
+ * The words on the line whose style names an endless animation that none runs, as a working
+ * clause's sweep that something cancelled: a cancelled CSS animation stays off while its element
+ * stays. A paused one is still there, so a breath held still is not counted.
+ */
+function stalledOf(place: Element): string[] {
+  return [...place.querySelectorAll("*")].flatMap((element) => {
+    const text = (element.textContent ?? "").trim();
+    const style = getComputedStyle(element);
+    if (text === "" || style.animationName === "none") return [];
+    if (!style.animationIterationCount.includes("infinite")) return [];
+    if (seen(element) < 0.05 || element.closest("[aria-hidden=true]") !== null) return [];
+    return element.getAnimations().length === 0 ? [text] : [];
+  });
+}
+
 /** What the line shows in this frame: each text and dot, how visible, and overlapping layers. */
 function read() {
   const place = document.querySelector("[data-place]")!;
@@ -174,7 +190,36 @@ function read() {
     );
     overlap = Math.max(overlap, shown.length);
   }
-  return { ink, texts, overlap, dot: dotOf(place) };
+  // Animations a script started that ended and still hold the line, past CSS ones such as the sweep.
+  const held = place
+    .getAnimations({ subtree: true })
+    .filter(
+      (animation) =>
+        animation.playState === "finished" &&
+        !("animationName" in animation) &&
+        !("transitionProperty" in animation),
+    )
+    .map((animation) => {
+      const effect = animation.effect as KeyframeEffect | null;
+      const target = effect?.target ?? null;
+      const name =
+        target === null
+          ? "none"
+          : `${target.tagName.toLowerCase()}${[...target.attributes].map((each) => `[${each.name}]`).join("")}`;
+      const moves = [
+        ...new Set(
+          effect
+            ?.getKeyframes()
+            .flatMap((frame) =>
+              Object.keys(frame).filter(
+                (key) => !["offset", "easing", "composite", "computedOffset"].includes(key),
+              ),
+            ) ?? [],
+        ),
+      ];
+      return `${name}:${moves.join("+")}`;
+    });
+  return { ink, texts, overlap, stalled: stalledOf(place), held, dot: dotOf(place) };
 }
 
 (globalThis as { __line?: unknown }).__line = {

@@ -28,6 +28,28 @@
   box-shadow: var(--shadow-selected);
 }
 
+/* A segment not chosen takes the filled hover tint, since it sits on the track's fill. Held down,
+   either takes a step of the primary text color over its fill (ADE design system, "States"). */
+.segment:hover:not(:disabled, [aria-pressed="true"]) {
+  background: var(--color-surface-hover-filled);
+}
+
+.segment:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover-filled)
+  );
+}
+
+.segment[aria-pressed="true"]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-selected)
+  );
+}
+
 .segment:disabled {
   cursor: default;
 }

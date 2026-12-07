@@ -205,6 +205,22 @@ function refuseOverOpenCommitment(stored: AgentMemoryEntry | null, entry: AgentM
 }
 
 /**
+ * Who named the subject is decided when the item is created, and every later version keeps it: a
+ * later writer's `paths` or `agent` is dropped, so no writer turns a topic the agent named into one
+ * paths can join (#1381). An item created without the field keeps none, even when a writer that
+ * records it writes it again: only the backfill, judging its first version, sets it on an existing
+ * item (`agent-memory-subject-origins`).
+ */
+function withSubjectOrigin(
+  entry: AgentMemoryEntry,
+  stored: AgentMemoryEntry | null,
+): AgentMemoryEntry {
+  if (stored === null) return entry;
+  const { subjectFrom: _written, ...rest } = entry;
+  return stored.subjectFrom === undefined ? rest : { ...rest, subjectFrom: stored.subjectFrom };
+}
+
+/**
  * Records `entry` as the current version of its agent's item on its subject. The same agent and
  * subject is one item, so a later entry merges into it, and the earlier one stays in history. A
  * repeat of the current entry changes nothing. The writer decides the write on its base: a write
@@ -264,6 +280,7 @@ async function writeOnBase(
       entry = stored === null ? entry : keepBesideCurrent(stored, entry, baseEntry);
     else if (input.expectedContentHash !== undefined) throw superseded(entry.subject);
   }
+  entry = withSubjectOrigin(entry, stored);
   if (stored !== null && sameEntry(stored, entry, input.expectedContentHash === undefined))
     return {
       outcome: "unchanged",
@@ -317,6 +334,23 @@ export interface StoredAgentMemory {
 }
 
 /**
+ * Each open store's parsed entries by content hash. Content never changes under its hash, so a
+ * long-lived reader, such as the context server that delivers memory on every tool call or the
+ * anchor cycle that reads it several times a pass, reads and verifies each entry once, not on every
+ * read; every entry used to be read from disk each time (pli_1592bd40). A read keeps only the hashes
+ * the store names now, so the memo never holds more than the store. Readers share the entries, so
+ * they are frozen.
+ */
+const parsed = new WeakMap<KnowledgeStoreStorage, Map<string, AgentMemoryEntry>>();
+
+function frozen<T>(value: T): T {
+  if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const field of Object.values(value)) frozen(field);
+  return value;
+}
+
+/**
  * An agent's current entries, or every agent's for `null`, newest first. An entry whose content
  * cannot be read or parsed is named in `unreadable`, never guessed at.
  */
@@ -325,22 +359,29 @@ export async function readAgentMemory(
   agentId: string | null,
 ): Promise<{ entries: StoredAgentMemory[]; unreadable: string[] }> {
   const ledger = readKnowledgeStore(storage);
+  const known = parsed.get(storage);
+  const kept = new Map<string, AgentMemoryEntry>();
   const entries: StoredAgentMemory[] = [];
   const unreadable: string[] = [];
   for (const item of ledger.items.values()) {
     if (item.kind !== "agent_memory") continue;
-    const entry = await readKnowledgeContent(storage, item.contentHash).then(
-      parseAgentMemoryEntry,
-      () => null,
-    );
+    const entry =
+      known?.get(item.contentHash) ??
+      kept.get(item.contentHash) ??
+      (await readKnowledgeContent(storage, item.contentHash).then(
+        (bytes) => frozen(parseAgentMemoryEntry(bytes)),
+        () => null,
+      ));
     if (entry === null) {
       unreadable.push(item.itemId);
       continue;
     }
+    kept.set(item.contentHash, entry);
     if (agentId !== null && entry.agentId !== agentId) continue;
     const version = ledger.history.get(item.itemId)?.at(-1)?.version ?? ledger.version;
     entries.push({ itemId: item.itemId, contentHash: item.contentHash, entry, version });
   }
+  parsed.set(storage, kept);
   entries.sort((left, right) => right.version - left.version);
   return { entries, unreadable };
 }

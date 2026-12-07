@@ -16,10 +16,34 @@
   cursor: pointer;
   /* Enabling and disabling is a control color change (ADE motion, `motion.duration.color`), so a send that
      clears the field and a turn that turns the button into Stop never blink. */
-  transition: opacity var(--motion-duration-color) var(--motion-easing-standard);
+  transition:
+    background-color var(--motion-duration-color) var(--motion-easing-standard),
+    opacity var(--motion-duration-color) var(--motion-easing-standard);
   /* Its own layer from the start: WebKit otherwise applies the change late and at once while
      the icon inside crossfades. */
   will-change: opacity;
+}
+
+/* Under the pointer the accent takes a step of the primary text color, and another while held
+   down: lighter in dark mode and darker in light (ADE design system, "States"). */
+.button:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+    var(--color-accent)
+  );
+}
+
+.button:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    color-mix(
+      in srgb,
+      var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+      var(--color-accent)
+    )
+  );
 }
 
 .button:disabled {

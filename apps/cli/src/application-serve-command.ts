@@ -31,6 +31,7 @@ import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
 import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
+import { readCrossedRelations } from "./room-crossed-relation.js";
 import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
 import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
@@ -77,6 +78,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   runAgentCommand: runCoreLinkAgentCommand,
   joinRoom: joinWorkspaceRoom,
   loadRoomContext,
+  crossedRelations: (workspaceId) => readCrossedRelations(workspaceId),
   routeRoom: routeRoomTurn,
   roomAnswers,
   readWork,

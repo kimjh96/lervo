@@ -1,10 +1,12 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import {
+  noteUnrecordedTurnJudgment,
   ownerRuleRepeats,
+  TURN_JUDGMENT_RECORD_PATH,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
@@ -16,7 +18,13 @@ import {
   ownerRuleRepeatPromptLine,
   ownerRuleRepeatPromptLines,
 } from "../src/owner-rule-repeat-attention.js";
-import { ownerRuleTurnStep, readOwnerRuleTurnAttention } from "../src/turn-judgment-attention.js";
+import { parseHostFollowArguments } from "../src/host-follow-arguments.js";
+import {
+  ownerRuleTurnStep,
+  readOwnerRuleTurnAttention,
+  TURN_JUDGMENTS_UPGRADE_COMMAND,
+  turnJudgmentsUnreadableItem,
+} from "../src/turn-judgment-attention.js";
 import type { TerminalWorkSession } from "../src/terminal-work-context.js";
 
 const roots: string[] = [];
@@ -104,6 +112,7 @@ describe("owner_rule_repeated (ADR-0744)", () => {
     expect(items[1]!.instruction).not.toContain("required");
     expect(ownerRuleTurnStep(items[0]!)).toEqual({
       actor: "owner",
+      consequence: null,
       waitingSince: null,
       recommendation: expect.stringMatching(/^None asked: agt_juno keeps breaking rule_c57d/u),
       inspectCommand: "lervo knowledge rules violations --agent agt_juno",
@@ -131,6 +140,78 @@ describe("owner_rule_repeated (ADR-0744)", () => {
     const kinds = (await readOwnerRuleTurnAttention(root, now)).map((item) => item.kind);
     expect(kinds.filter((kind) => kind === "owner_rule_repeated")).toHaveLength(2);
     expect(kinds).toContain("owner_rule_violated");
+  });
+});
+
+describe("a turn judgment record that cannot be read (ADR-0757)", () => {
+  it("is the owner's item with the unrecorded turns, never the items of an empty record", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-rule-repeat-"));
+    roots.push(root);
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, "{torn");
+    await noteUnrecordedTurnJudgment(root, {
+      at: "2026-12-06T14:00:00.000Z",
+      sessionDigest: "sha256:s",
+      agentId: "agt_juno",
+    });
+    const items = await readOwnerRuleTurnAttention(root, now);
+    expect(items.map((item) => item.kind)).toEqual([
+      "turn_judgments_unreadable",
+      "rule_compliance_unchecked",
+    ]);
+    expect(items[0]).toMatchObject({
+      state: "action_required",
+      actionOwner: "user",
+      requiresUserAction: true,
+      path: TURN_JUDGMENT_RECORD_PATH,
+      reason: "json",
+    });
+    expect(items[1]).toMatchObject({ unchecked: 0, unjudged: 0, unrecorded: 1 });
+    expect(ownerRuleTurnStep(items[0]!)).toMatchObject({
+      actor: "owner",
+      consequence: "owner_host_file",
+    });
+  });
+
+  it("asks the owner to upgrade before anything else when a newer CLI may have written it", () => {
+    for (const reason of ["shape", "entry"] as const) {
+      const item = turnJudgmentsUnreadableItem(reason);
+      const step = ownerRuleTurnStep(item);
+      for (const text of [item.instruction, step.recommendation]) {
+        // Moving the record aside would drop the newer CLI's judgments.
+        expect({ reason, text }).toMatchObject({
+          text: expect.stringContaining("lervo host upgrade"),
+        });
+        expect(text.indexOf("lervo host upgrade")).toBeLessThan(text.indexOf("repair"));
+        expect(text).toContain("do not move it aside");
+        expect(text).not.toMatch(/or move it aside/u);
+        // The command it names is the one the owner runs, so it must parse as it is written.
+        expect(text).toContain(`\`${TURN_JUDGMENTS_UPGRADE_COMMAND}\``);
+      }
+    }
+    // `lervo host` sends an `upgrade` with `--follow` to the follow parser; the command installs
+    // the newest release once, and needs no value the owner would have to fill in.
+    const [lervo, host, ...args] = TURN_JUDGMENTS_UPGRADE_COMMAND.split(" ");
+    expect([lervo, host, args[0], args.includes("--follow")]).toEqual([
+      "lervo",
+      "host",
+      "upgrade",
+      true,
+    ]);
+    expect(parseHostFollowArguments(args.slice(1))).toEqual({
+      mode: { kind: "run", once: true },
+      apply: true,
+      json: false,
+    });
+    for (const reason of ["file", "json"] as const) {
+      const item = turnJudgmentsUnreadableItem(reason);
+      expect(item.instruction).toContain("until you repair it or move it aside");
+      expect(ownerRuleTurnStep(item).recommendation).toBe(
+        `Repair ${TURN_JUDGMENT_RECORD_PATH} or move it aside; Lervo starts a new record when it is gone`,
+      );
+      expect(item.instruction).not.toContain("upgrade");
+    }
   });
 });
 

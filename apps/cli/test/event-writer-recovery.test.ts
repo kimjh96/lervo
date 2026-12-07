@@ -20,6 +20,7 @@ import {
   type EventWriterStagePorts,
 } from "../src/event-writer-activation-stage.js";
 import { withEventWriterLock } from "../src/event-writer-lock.js";
+import { TARGET_EVENT_SCHEMA_VERSION } from "../src/event-writer-target.js";
 import { collectEventReaderActivationEvidence } from "../src/event-reader-inventory.js";
 import { readWorkAttention } from "../src/work-attention.js";
 
@@ -36,13 +37,13 @@ const ports: EventWriterStagePorts = {
   now: () => new Date("2026-12-02T00:00:00.000Z"),
 };
 
-/** A repository whose activation of `to` was cut off at `checkpoint`. */
+/** A repository whose activation of the current target was cut off at `checkpoint`. */
 async function cutOff(checkpoint: EventWriterActivationCheckpoint, from?: 21) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-writer-recovery-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_writer_recovery" }));
   await (await openProjectStorage(root)).close();
-  const apply = async (target: 21 | 22, stop: boolean) => {
+  const apply = async (target: 21 | typeof TARGET_EVENT_SCHEMA_VERSION, stop: boolean) => {
     const evidence = await collectEventReaderActivationEvidence({ repositoryRoot: root });
     const plan = await planEventWriterActivation({
       repositoryRoot: root,
@@ -57,7 +58,9 @@ async function cutOff(checkpoint: EventWriterActivationCheckpoint, from?: 21) {
     });
   };
   if (from !== undefined) await apply(from, false);
-  await expect(apply(22, true)).rejects.toMatchObject({ code: "event_writer_recovery_required" });
+  await expect(apply(TARGET_EVENT_SCHEMA_VERSION, true)).rejects.toMatchObject({
+    code: "event_writer_recovery_required",
+  });
   return root;
 }
 const selected = async (root: string) =>
@@ -77,7 +80,7 @@ describe("an activation that was cut off (pli_8836f6e4)", () => {
     await expect(openProjectStorage(root)).rejects.toThrow();
     const result = await activateLocalEventWriter(root, ports);
     expect(result.status).toBe(checkpoint === "published" ? "current" : "activated");
-    expect(await selected(root)).toBe(22);
+    expect(await selected(root)).toBe(TARGET_EVENT_SCHEMA_VERSION);
     expect(await pending(root)).toBe(false);
     await (await openProjectStorage(root)).close();
   });
@@ -143,6 +146,6 @@ describe("an activation that was cut off (pli_8836f6e4)", () => {
       activateLocalEventWriter(root, ports),
     ]);
     expect(both.map(({ status }) => status).sort()).toEqual(["activated", "current"]);
-    expect(await selected(root)).toBe(22);
+    expect(await selected(root)).toBe(TARGET_EVENT_SCHEMA_VERSION);
   });
 });

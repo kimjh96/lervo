@@ -215,6 +215,8 @@ describe("lervo agent memory record (ADR-0693)", () => {
         workspaceId: environment.LERVO_CONVERSATION_ID,
         text: "Readers fold an unknown kind as an opaque item.",
         source: { origin: "agent_record" },
+        // The agent named the subject, so no checkout's backfill reads it as Lervo's (#1381).
+        subjectFrom: "agent",
       },
     });
   });
@@ -731,6 +733,8 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         agentId,
         workspaceId: `wsp_${"a".repeat(24)}`,
         subject: "apps/cli/src",
+        // Lervo named it from its paths, so a lesson on those files may reach it (#1381).
+        subjectFrom: "paths" as const,
         kind: "decision" as const,
         text: "An old lesson on these files that evidence put to rest, kept in its history.",
         scope: { paths: ["apps/cli/src/old.ts"], actions: [] },

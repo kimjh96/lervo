@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-31
 Amends: [ADR-0470](../../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (service tool directories)
-Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md)
+Amended by: [ADR-0612](0612-choose-models-by-role-from-one-selection.md), [ADR-0762](0762-ask-the-owners-interactive-login-shell-for-the-tool-path.md)
 
 ## Context
 
@@ -29,7 +29,7 @@ On 2026-10-31, the owner's Mac still held a Claude quota pause observed on 2026-
 
 Background no-capability work never uses a provider path fixed at service install time. Before a run, Lervo finds the provider CLIs installed on that machine. It uses the same CLIs, with the same login and credentials, that the owner uses. The same procedure runs on macOS and Linux, in this order:
 
-1. The executables the user's login shell resolves, run with a bounded timeout. A fixed script removes aliases and provider functions before lookup. Provider names are positional arguments. The lookup also captures the login `PATH` privately. Missing or empty `HOME` and `SHELL` use the system account entry, then the system fallback.
+1. The executables the user's login shell resolves, run with a bounded timeout: the interactive login shell first, then the login shell alone when it fails (ADR-0762). A fixed script removes aliases and provider functions before lookup. Provider names are positional arguments. The lookup also captures the login `PATH` privately. Missing or empty `HOME` and `SHELL` use the system account entry, then the system fallback.
 2. Well-known install locations:
    - the npm global prefix and Homebrew prefixes;
    - `~/.local/bin`;
