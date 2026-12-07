@@ -143,7 +143,7 @@ export async function record(
 }
 
 /** A turn the record could not hold: noted where the attention report reads it (rule_71ba2fb3). */
-async function noteUnrecorded(
+export async function noteUnrecorded(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   turn: TurnIdentity,
@@ -232,7 +232,13 @@ export async function judgeWholeTurn(
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }
-  const recorded = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
+  const held = await ports.readRecord(input.evidenceRoot, now);
+  // Unreadable since the write: no judgment of it could be recorded, so no call is made (ADR-0757).
+  if (held.status === "unreadable") {
+    await noteUnrecorded(input, ports, turn, now);
+    return null;
+  }
+  const recorded = held.entries;
   const earlier = recorded
     .filter(
       (item) =>

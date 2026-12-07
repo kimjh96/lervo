@@ -16,9 +16,9 @@ import {
 } from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
-const STATE_ROOT = ".lervo/state/knowledge";
+export const TURN_JUDGMENT_STATE_ROOT = ".lervo/state/knowledge";
 const STATE_FILE = "turn-judgments.json";
-const LOCK_PATH = `${STATE_ROOT}/${STATE_FILE}.lock`;
+const LOCK_PATH = `${TURN_JUDGMENT_STATE_ROOT}/${STATE_FILE}.lock`;
 const MAXIMUM_FILE_BYTES = 16 * 1024 * 1024;
 
 export const TURN_JUDGMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -168,7 +168,8 @@ export function turnJudgmentUnjudgedAt(entry: TurnJudgmentEntry): string {
 type BoundedFile =
   { status: "missing" } | { status: "unreadable" } | { status: "read"; text: string };
 
-async function readFileState(path: string): Promise<BoundedFile> {
+/** A state file of at most 16 MiB, opened without following a link, or why it was not read. */
+export async function readTurnJudgmentStateFile(path: string): Promise<BoundedFile> {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -184,47 +185,66 @@ async function readFileState(path: string): Promise<BoundedFile> {
   }
 }
 
-async function readFileBounded(path: string): Promise<string | null> {
-  const file = await readFileState(path);
-  return file.status === "read" ? file.text : null;
+/**
+ * Why a record that exists could not be read: `file`, it could not be opened, is not a regular
+ * file, or is over 16 MiB; `json`, it is not JSON; `shape`, it is not a schema 1 record; `entry`,
+ * one of its entries is not a judgment this reader knows, such as one a newer CLI wrote.
+ */
+export type TurnJudgmentRecordUnreadableReason = "file" | "json" | "shape" | "entry";
+
+export type TurnJudgmentRecord =
+  | { status: "read"; entries: TurnJudgmentEntry[] }
+  | { status: "unreadable"; reason: TurnJudgmentRecordUnreadableReason };
+
+/** The record's path under the evidence root, as the attention report names it. */
+export const TURN_JUDGMENT_RECORD_PATH = `${TURN_JUDGMENT_STATE_ROOT}/${STATE_FILE}`;
+
+/** The record exists and cannot be read, so nothing reads it as empty or writes over it. */
+export class TurnJudgmentRecordUnreadableError extends Error {
+  constructor(readonly reason: TurnJudgmentRecordUnreadableReason) {
+    super(
+      `The turn judgment record ${TURN_JUDGMENT_RECORD_PATH} exists but cannot be read (${reason}); nothing was read from it or written over it.`,
+    );
+    this.name = "TurnJudgmentRecordUnreadableError";
+  }
 }
 
 /**
  * Every kept judgment as it reads at `now`, oldest first, or `unreadable` when a record exists but
- * cannot be read or parsed; a missing record holds no judgments. A reader that must not pass over a
- * record it could not read (ADR-0744) uses this.
+ * cannot be read, or holds an entry that cannot; a missing record holds no judgments. An unread
+ * entry makes the whole record unread, since a writer that left it out would erase it.
  */
-export async function readTurnJudgmentRecord(
-  root: string,
-  now: Date,
-): Promise<{ status: "read"; entries: TurnJudgmentEntry[] } | { status: "unreadable" }> {
-  const file = await readFileState(resolve(root, STATE_ROOT, STATE_FILE));
+export async function readTurnJudgmentRecord(root: string, now: Date): Promise<TurnJudgmentRecord> {
+  const file = await readTurnJudgmentStateFile(resolve(root, TURN_JUDGMENT_RECORD_PATH));
   if (file.status === "missing") return { status: "read", entries: [] };
-  if (file.status === "unreadable") return { status: "unreadable" };
+  if (file.status === "unreadable") return { status: "unreadable", reason: "file" };
   let value: unknown;
   try {
     value = JSON.parse(file.text);
   } catch {
-    return { status: "unreadable" };
+    return { status: "unreadable", reason: "json" };
   }
   if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.entries))
-    return { status: "unreadable" };
+    return { status: "unreadable", reason: "shape" };
+  const entries = value.entries.map(entryOf);
+  if (entries.includes(null)) return { status: "unreadable", reason: "entry" };
   return {
     status: "read",
     entries: kept(
-      value.entries.flatMap((item) => {
-        const entry = entryOf(item);
-        return entry === null ? [] : [settledTurnJudgment(entry, now)];
-      }),
+      (entries as TurnJudgmentEntry[]).map((entry) => settledTurnJudgment(entry, now)),
       now,
     ),
   };
 }
 
-/** Every kept judgment as it reads at `now`, oldest first; a missing or unreadable record is empty. */
+/**
+ * Every kept judgment as it reads at `now`, oldest first; a missing record is empty. A record that
+ * exists and cannot be read throws `TurnJudgmentRecordUnreadableError`, never reads as empty.
+ */
 export async function readTurnJudgments(root: string, now: Date): Promise<TurnJudgmentEntry[]> {
   const record = await readTurnJudgmentRecord(root, now);
-  return record.status === "read" ? record.entries : [];
+  if (record.status === "unreadable") throw new TurnJudgmentRecordUnreadableError(record.reason);
+  return record.entries;
 }
 
 /** The newest 7 days, at most 4,000, oldest first. */
@@ -239,7 +259,7 @@ function kept(entries: readonly TurnJudgmentEntry[], now: Date): TurnJudgmentEnt
 
 async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]): Promise<void> {
   let directory = resolve(root);
-  for (const part of STATE_ROOT.split("/")) {
+  for (const part of TURN_JUDGMENT_STATE_ROOT.split("/")) {
     directory = resolve(directory, part);
     await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "EEXIST") throw error;
@@ -275,7 +295,8 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
  * lock's contention error, and nothing was written. `shape`, under the lock, gets the entries the
  * record will take and returns them as they are written, so a writer marks only those, such as the
  * entries a hold names; an entry of another turn key it returns is not written, and an entry it
- * leaves out stays as the record holds it.
+ * leaves out stays as the record holds it. A record that exists and cannot be read is never
+ * written over: this throws `TurnJudgmentRecordUnreadableError` and writes nothing.
  * Returns the turn keys of the entries written, so a writer acts only on what the record holds.
  */
 export async function writeTurnJudgments(
@@ -323,72 +344,4 @@ export async function writeTurnJudgments(
     },
     { waitMs: Math.max(0, options.waitMs) },
   );
-}
-
-const MISSES_FILE = "turn-judgment-misses.jsonl";
-const MISSES_KEPT = "turn-judgment-misses.1.jsonl";
-/** A misses file is set aside past this size; the one set aside before it is dropped. */
-const MAXIMUM_MISSES_BYTES = 64 * 1024;
-
-/**
- * Notes a turn whose judgment could not even be recorded, because the record's lock was not free
- * in time (owner rule `rule_71ba2fb394f82b0827829cd2`). It takes no lock: each note is one
- * appended line, so concurrent notes never undo each other, and the file is set aside once large.
- */
-export async function noteUnrecordedTurnJudgment(
-  root: string,
-  note: { at: string; sessionDigest: string; agentId: string | null },
-): Promise<void> {
-  const directory = resolve(root, STATE_ROOT);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const path = resolve(directory, MISSES_FILE);
-  const stats = await lstat(path).catch(() => null);
-  if (stats !== null && stats.size > MAXIMUM_MISSES_BYTES)
-    await rename(path, resolve(directory, MISSES_KEPT)).catch(() => undefined);
-  const handle = await open(
-    path,
-    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
-    0o600,
-  );
-  try {
-    await handle.write(`${JSON.stringify(note)}\n`);
-  } finally {
-    await handle.close();
-  }
-}
-
-/** The notes of unrecorded judgments within `sinceMs` of `now`, oldest first. */
-export async function readUnrecordedTurnJudgments(
-  root: string,
-  now: Date,
-  sinceMs: number,
-): Promise<{ at: string; sessionDigest: string; agentId: string | null }[]> {
-  const notes = [];
-  for (const name of [MISSES_KEPT, MISSES_FILE]) {
-    const text = await readFileBounded(resolve(root, STATE_ROOT, name));
-    for (const line of text?.split("\n") ?? []) {
-      try {
-        const note = JSON.parse(line) as {
-          at?: unknown;
-          sessionDigest?: unknown;
-          agentId?: unknown;
-        };
-        const at = typeof note.at === "string" ? Date.parse(note.at) : NaN;
-        if (
-          Number.isFinite(at) &&
-          now.getTime() - at <= sinceMs &&
-          typeof note.sessionDigest === "string" &&
-          (note.agentId === null || typeof note.agentId === "string")
-        )
-          notes.push({
-            at: note.at as string,
-            sessionDigest: note.sessionDigest,
-            agentId: note.agentId as string | null,
-          });
-      } catch {
-        // A line that does not read notes nothing.
-      }
-    }
-  }
-  return notes.sort((left, right) => left.at.localeCompare(right.at));
 }

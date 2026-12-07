@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:aa1983215fc3e59beec7025a760512a40b586bdc3a0a901bc29c2f61de5f1912",
+      "contentHash": "sha256:4a6816a324379e425c500a4150b11c5d1e8cccdb9e2d42419e4c0b8313ffc123",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738), and owner_rule_unenforced (ADR-0743), live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), and owner_rule_unenforced (ADR-0743), live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:566d624c1c3a3f7e8507374a127c03f87dd7c7d5674dc9448cd137d2f16468a1",
+      "contentHash": "sha256:a7ce7418f6faf70876425060cd790f3a4c1ca2f47ee108d31c666d3d78fe57b5",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738, ADR-0757).",
       "disposition": "cohesive"
     },
     {

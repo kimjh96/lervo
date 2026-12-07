@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TURN_PROMISE_REQUIREMENT, TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 
@@ -11,7 +11,11 @@ import {
   runOwnerRuleTurnRejudgeCycle,
   type OwnerRuleTurnResidentAsk,
 } from "../src/owner-rule-turn-rejudge-cycle.js";
-import { readTurnJudgments, writeTurnJudgments } from "../src/owner-rule-turn-judgments.js";
+import {
+  readTurnJudgments,
+  TURN_JUDGMENT_RECORD_PATH,
+  writeTurnJudgments,
+} from "../src/owner-rule-turn-judgments.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -33,6 +37,19 @@ async function context(live: boolean): Promise<InstructionCaptureContext> {
 
 it("rests when no turn waits for a judgment", async () => {
   expect(await runOwnerRuleTurnRejudgeCycle(await context(false))).toEqual({ status: "idle" });
+});
+
+it("judges nothing over a record it cannot read, and leaves its bytes (ADR-0757)", async () => {
+  const idle = await context(false);
+  const file = resolve(idle.storage.paths.repositoryRoot, TURN_JUDGMENT_RECORD_PATH);
+  await mkdir(resolve(file, ".."), { recursive: true });
+  await writeFile(file, "{torn");
+  const ask = vi.fn<OwnerRuleTurnResidentAsk>();
+  expect(await runOwnerRuleTurnRejudgeCycle(idle, { ask })).toEqual({
+    status: "judgments_unreadable",
+  });
+  expect(ask).not.toHaveBeenCalled();
+  expect(await readFile(file, "utf8")).toBe("{torn");
 });
 
 describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {

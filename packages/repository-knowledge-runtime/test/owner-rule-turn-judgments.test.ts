@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -15,13 +15,17 @@ import {
 } from "../src/owner-rule-turn-evidence.js";
 import {
   MAXIMUM_TURN_JUDGMENTS,
-  noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
   readTurnJudgments,
-  readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_RECORD_PATH,
+  TurnJudgmentRecordUnreadableError,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "../src/owner-rule-turn-judgments.js";
+import {
+  noteUnrecordedTurnJudgment,
+  readUnrecordedTurnJudgments,
+} from "../src/owner-rule-turn-judgment-misses.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -102,25 +106,62 @@ describe("the turn judgment record (ADR-0738)", () => {
     expect(kept[0]!.turnKey).toBe("t00005");
   });
 
-  it("tells a record it could not read from a missing one, where the plain read sees both empty", async () => {
+  it("tells a record it could not read from a missing one, and never reads it as empty (ADR-0757)", async () => {
     const root = await temporaryRoot();
     expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "read", entries: [] });
-    const file = resolve(root, ".lervo/state/knowledge/turn-judgments.json");
+    expect(await readTurnJudgments(root, now)).toEqual([]);
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
     await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
-    for (const text of ["{not json", JSON.stringify({ schemaVersion: 2, entries: [] }), "[]"]) {
+    const cases = [
+      ["{not json", "json"],
+      [JSON.stringify({ schemaVersion: 2, entries: [] }), "shape"],
+      ["[]", "shape"],
+      // One entry a newer CLI wrote beside one this CLI reads: dropping it would erase it.
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [entry("t0"), { ...entry("t1"), status: "reviewed" }],
+        }),
+        "entry",
+      ],
+    ] as const;
+    for (const [text, reason] of cases) {
       await writeFile(file, text);
-      expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "unreadable" });
-      expect(await readTurnJudgments(root, now)).toEqual([]);
+      expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "unreadable", reason });
+      await expect(readTurnJudgments(root, now)).rejects.toThrow(TurnJudgmentRecordUnreadableError);
     }
     await rm(file);
     await mkdir(file);
-    expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "unreadable" });
+    expect(await readTurnJudgmentRecord(root, now)).toEqual({
+      status: "unreadable",
+      reason: "file",
+    });
     await rm(file, { recursive: true });
     await writeTurnJudgments(root, [entry("t1")], { now, waitMs: 1_000 });
     expect(await readTurnJudgmentRecord(root, now)).toMatchObject({
       status: "read",
       entries: [{ turnKey: "t1" }],
     });
+  });
+
+  it("writes nothing over a record it cannot read, and writes again once it is moved aside (ADR-0757)", async () => {
+    const root = await temporaryRoot();
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    for (const text of [
+      "{torn",
+      JSON.stringify({ schemaVersion: 1, entries: [entry("t0"), { turnKey: "t1" }] }),
+    ]) {
+      await writeFile(file, text);
+      await expect(
+        writeTurnJudgments(root, [entry("t2", { status: "pending" })], { now, waitMs: 1_000 }),
+      ).rejects.toThrow(TurnJudgmentRecordUnreadableError);
+      expect(await readFile(file, "utf8")).toBe(text);
+    }
+    await rename(file, `${file}.aside`);
+    expect(
+      await writeTurnJudgments(root, [entry("t2", { status: "pending" })], { now, waitMs: 1_000 }),
+    ).toEqual(["t2"]);
   });
 
   it("merges only each writer's entries, so eight Stops writing pending at once keep all eight", async () => {

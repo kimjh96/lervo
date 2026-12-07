@@ -13,12 +13,13 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
-  readTurnJudgments,
+  readTurnJudgmentRecord,
   readTurnTranscript,
   readUnrecordedTurnJudgments,
   readWorkLedger,
   writeTurnJudgments,
   type TurnJudgmentEntry,
+  type TurnJudgmentRecord,
   type TurnPromiseWorkItem,
   workClosedSince,
   type TurnTranscript,
@@ -53,7 +54,8 @@ export interface TurnJudgmentStopPorts {
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
   transcriptEnd(path: string): Promise<number | null>;
   reading(provider: string): KnowledgeDeliveryReading | null;
-  readRecord(root: string, now: Date): Promise<TurnJudgmentEntry[]>;
+  /** The record, or `unreadable` when it exists and cannot be read; never an empty stand-in. */
+  readRecord(root: string, now: Date): Promise<TurnJudgmentRecord>;
   writeRecord(
     root: string,
     entries: readonly TurnJudgmentEntry[],
@@ -140,7 +142,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
     return stats?.isFile() ? stats.size : null;
   },
   reading: knowledgeReading,
-  readRecord: readTurnJudgments,
+  readRecord: readTurnJudgmentRecord,
   writeRecord: writeTurnJudgments,
   noteUnrecorded: noteUnrecordedTurnJudgment,
   readUnrecorded: readUnrecordedTurnJudgments,

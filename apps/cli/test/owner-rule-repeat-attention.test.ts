@@ -1,10 +1,12 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import {
+  noteUnrecordedTurnJudgment,
   ownerRuleRepeats,
+  TURN_JUDGMENT_RECORD_PATH,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
@@ -104,6 +106,7 @@ describe("owner_rule_repeated (ADR-0744)", () => {
     expect(items[1]!.instruction).not.toContain("required");
     expect(ownerRuleTurnStep(items[0]!)).toEqual({
       actor: "owner",
+      consequence: null,
       waitingSince: null,
       recommendation: expect.stringMatching(/^None asked: agt_juno keeps breaking rule_c57d/u),
       inspectCommand: "lervo knowledge rules violations --agent agt_juno",
@@ -131,6 +134,38 @@ describe("owner_rule_repeated (ADR-0744)", () => {
     const kinds = (await readOwnerRuleTurnAttention(root, now)).map((item) => item.kind);
     expect(kinds.filter((kind) => kind === "owner_rule_repeated")).toHaveLength(2);
     expect(kinds).toContain("owner_rule_violated");
+  });
+});
+
+describe("a turn judgment record that cannot be read (ADR-0757)", () => {
+  it("is the owner's item with the unrecorded turns, never the items of an empty record", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-rule-repeat-"));
+    roots.push(root);
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, "{torn");
+    await noteUnrecordedTurnJudgment(root, {
+      at: "2026-12-06T14:00:00.000Z",
+      sessionDigest: "sha256:s",
+      agentId: "agt_juno",
+    });
+    const items = await readOwnerRuleTurnAttention(root, now);
+    expect(items.map((item) => item.kind)).toEqual([
+      "turn_judgments_unreadable",
+      "rule_compliance_unchecked",
+    ]);
+    expect(items[0]).toMatchObject({
+      state: "action_required",
+      actionOwner: "user",
+      requiresUserAction: true,
+      path: TURN_JUDGMENT_RECORD_PATH,
+      reason: "json",
+    });
+    expect(items[1]).toMatchObject({ unchecked: 0, unjudged: 0, unrecorded: 1 });
+    expect(ownerRuleTurnStep(items[0]!)).toMatchObject({
+      actor: "owner",
+      consequence: "owner_host_file",
+    });
   });
 });
 
