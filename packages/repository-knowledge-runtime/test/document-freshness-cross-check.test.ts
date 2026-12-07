@@ -346,6 +346,30 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
   );
 
   it(
+    "settles a round its estimate cannot afford before the call, which bytes / 4 would have sent (ADR-0756)",
+    { timeout: 120_000 },
+    async () => {
+      // Generation is charged 22,300 of 30,000, so 7,700 remain: under the 7,500 every call is
+      // estimated to cost plus 0.375 a request byte, and far over the input's bytes / 4.
+      const f = await setup({ inputTokens: 22_000 });
+      await f.cycle();
+      expect((await f.providerCalls()).map((call) => call.task)).toEqual([
+        "document_freshness_candidate",
+      ]);
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate).toMatchObject({
+        state: "rejected",
+        crossCheck: "unavailable",
+        rejection: { reasonCode: "freshness_budget_exhausted", rejectorKind: "budget" },
+        crossCheckReview: { unavailableReason: "freshness_budget_exhausted" },
+        tokensObserved: 22_300,
+      });
+      expect(usageRecords(f)).toHaveLength(1);
+      expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
+    },
+  );
+
+  it(
     "charges a cross-check that reached the provider before its usage limit",
     { timeout: 120_000 },
     async () => {
