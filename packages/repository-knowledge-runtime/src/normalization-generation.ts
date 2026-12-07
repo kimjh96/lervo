@@ -7,6 +7,7 @@ import {
   compileConfiguredDocumentNormalizationCandidateObserved,
   convergenceInputArtifactHash,
   inspectConfiguredDocumentNormalization,
+  markDocumentNormalizationCallRefused,
   storeDocumentNormalizationCandidate,
   type DocumentNormalizationReviewFeedback,
   type KnowledgeConvergenceInput,
@@ -293,6 +294,7 @@ async function generate(
   const normalize: NonNullable<
     RepositoryDocumentNormalizationCompiler["normalizeObserved"]
   > = async (envelope, signal, options) => {
+    let reachedProvider = false;
     try {
       // Reserve one of the total eight calls for the independent reviewer, including fallback calls.
       return await withKnowledgeProviderAdmission({
@@ -302,11 +304,16 @@ async function generate(
         context,
         state,
         authority,
-        run: (_observationHash, currentSignal) =>
-          compiler.normalizeObserved!(envelope, AbortSignal.any([signal, currentSignal])),
+        run: (_observationHash, currentSignal) => {
+          reachedProvider = true;
+          return compiler.normalizeObserved!(envelope, AbortSignal.any([signal, currentSignal]));
+        },
       });
     } catch (error) {
       if (isUpgradePreemption(error)) preemption.abort(error);
+      // ADR-0752: a call refused before the provider, such as one past the turn's quantum, is not
+      // a rejected answer, so the compiler does not split its shard into calls outside the quantum.
+      if (!reachedProvider) markDocumentNormalizationCallRefused(error);
       throw error;
     }
   };

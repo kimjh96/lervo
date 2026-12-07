@@ -234,3 +234,26 @@ it(
     );
   },
 );
+
+it(
+  "leaves a second shard for the next turn instead of splitting it past the turn's call (ADR-0752)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    // Four documents fill two shards; the turn's one call answers the first.
+    for (const name of ["a", "b", "c"])
+      await writeFile(resolve(f.root, `docs/specs/${name}.md`), `# ${name}\n\nKeep this.\n`);
+    const { turns, failures } = await turnsToCurrency(f, "refused");
+    expect(turns.every((turn) => turn.calls <= 1)).toBe(true);
+    expect(
+      turns.flatMap((turn) => (turn.normalizations.length > 0 ? [turn.normalizations] : [])),
+    ).toEqual([[2], [2]]);
+    expect(failures).toContainEqual(
+      expect.objectContaining({
+        stage: "normalization_generation",
+        failureCode: "knowledge_turn_quantum_spent",
+      }),
+    );
+  },
+);

@@ -25,6 +25,7 @@ import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enfo
 import { bytePreservedDocumentCollection } from "./document-layout.js";
 import { toolGeneratedDocumentPaths } from "./document-tool-ownership-observation.js";
 import { createDocumentNormalizationShardCache } from "./document-normalization-cache.js";
+import { splitsFailedNormalizationShard } from "./document-normalization-split-retry.js";
 import {
   createDocumentNormalizationObservationTracker,
   unavailableDocumentNormalizationTokenUsage,
@@ -1454,7 +1455,7 @@ export async function compileDocumentNormalizationCandidateObserved(
                 elapsedMilliseconds: Math.ceil(performance.now() - startedAt),
                 tokenUsage: unavailableDocumentNormalizationTokenUsage(),
               });
-            if (input.signal.aborted || documents.length === 1) throw error;
+            if (!splitsFailedNormalizationShard(error, documents.length, input.signal)) throw error;
             input.onShardProgress?.({
               index: index + 1,
               total: envelopes.length,
