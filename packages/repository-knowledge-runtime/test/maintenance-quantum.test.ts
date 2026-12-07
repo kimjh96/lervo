@@ -213,6 +213,31 @@ it(
 );
 
 it(
+  "splits a shard whose provider call failed through the generation wrapper (ADR-0752)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    // The provider fails a two-document call; the failure passes the wrapper after admission.
+    await writeFile(resolve(f.root, "docs/specs/a.md"), "# A\n\nKeep this local contract.\n");
+    const reply = "console.log(JSON.stringify({is_error:false,result:";
+    const source = await readFile(f.executable, "utf8");
+    await writeFile(
+      f.executable,
+      source.replace(
+        reply,
+        `if(request.envelope&&request.envelope.documents.length===2){console.log(JSON.stringify({is_error:true,result:'fixture provider failure'}));process.exit(1);}\n${reply}`,
+      ),
+    );
+    const { turns } = await turnsToCurrency(f, "failed");
+    // The failed call reached the provider, so its one-document retries share its turn.
+    expect(turns.filter((turn) => turn.normalizations.length > 0)).toEqual([
+      { normalizations: [2, 1, 1], calls: 3 },
+    ]);
+  },
+);
+
+it(
   "keeps a shard that starts with one document inside the turn's call (ADR-0752)",
   { timeout: 180_000 },
   async () => {
