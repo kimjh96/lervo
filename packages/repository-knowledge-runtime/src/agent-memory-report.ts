@@ -1,8 +1,11 @@
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import {
+  AGENT_MEMORY_BASELINE_WINDOW,
   agentMemorySaidAt,
+  judgeAgentMemoryTargets,
   measureAgentMemoryCorrections,
   type AgentMemoryCorrections,
+  type AgentMemoryTargets,
   type CorrectedWorkInput,
   type LessonInput,
   type WorkChange,
@@ -20,7 +23,14 @@ export interface AgentMemoryReport {
   readonly since: string;
   readonly until: string;
   readonly corrections: AgentMemoryCorrections;
+  /** The baseline window's repeated corrections, which the repeated target halves. */
+  readonly baseline: {
+    readonly since: string;
+    readonly until: string;
+    readonly repeated: AgentMemoryCorrections["repeated"];
+  };
   readonly use: AgentMemoryUse;
+  readonly targets: AgentMemoryTargets;
 }
 
 interface WorkSeen {
@@ -70,7 +80,12 @@ function readWorks(storage: Pick<ProjectStorage, "events">, until: string): Map<
   }
 }
 
-/** When each memory entry's text first reached a session, from the delivery events. */
+const textKey = (agentId: string, itemId: string) => `${agentId}\0${itemId}`;
+
+/**
+ * When each memory entry's text first reached a session of each agent, keyed by `textKey`, from
+ * the delivery events: an entry delivered to another agent first is not yet held by its own.
+ */
 function firstTexts(storage: KnowledgeStoreStorage, until: string): Map<string, string> {
   const first = new Map<string, string>();
   for (let afterSeq = 0; ;) {
@@ -80,15 +95,18 @@ function firstTexts(storage: KnowledgeStoreStorage, until: string): Map<string, 
       types: ["knowledge.delivery.recorded"],
     });
     for (const { payload } of page) {
-      const { occurredAt, loadedMemory } = payload as {
+      const { occurredAt, agentId, loadedMemory } = payload as {
         occurredAt?: unknown;
+        agentId?: unknown;
         loadedMemory?: unknown;
       };
       if (typeof occurredAt !== "string" || occurredAt >= until) continue;
-      if (!Array.isArray(loadedMemory)) continue;
-      for (const load of loadedMemory as ({ itemId?: unknown; form?: unknown } | null)[])
-        if (typeof load?.itemId === "string" && load.form === "text" && !first.has(load.itemId))
-          first.set(load.itemId, occurredAt);
+      if (typeof agentId !== "string" || !Array.isArray(loadedMemory)) continue;
+      for (const load of loadedMemory as ({ itemId?: unknown; form?: unknown } | null)[]) {
+        if (typeof load?.itemId !== "string" || load.form !== "text") continue;
+        const key = textKey(agentId, load.itemId);
+        if (!first.has(key)) first.set(key, occurredAt);
+      }
     }
     if (page.length < PAGE) return first;
     afterSeq = page.at(-1)!.seq;
@@ -108,26 +126,17 @@ export async function reportAgentMemory(input: {
   readonly until: string;
 }): Promise<AgentMemoryReport> {
   const { since, until } = input;
-  const seen = [...readWorks(input.project, until)].filter(
-    ([, work]) => !work.review && work.resultAt !== null,
-  );
+  const baselineWindow = AGENT_MEMORY_BASELINE_WINDOW;
+  const seen = committedWorks(input.project, until);
+  const baselineSeen = committedWorks(input.project, baselineWindow.until);
   const paths = await input.changedPaths([
-    ...new Set(seen.flatMap(([, work]) => [...work.commits])),
+    ...new Set([...seen, ...baselineSeen].flatMap(([, work]) => [...work.commits])),
   ]);
-  const works: CorrectedWorkInput[] = seen.map(([itemId, work]) => {
-    const read = [...work.commits].filter((commit) => paths.has(commit));
-    return {
-      itemId,
-      agentId: work.agentId,
-      resultAt: work.resultAt!,
-      paths: read.length === 0 ? null : [...new Set(read.flatMap((commit) => paths.get(commit)!))],
-      correctedAt: work.correctedAt,
-    };
-  });
+  const works = correctedWorks(seen, paths);
   const texts = firstTexts(input.knowledge, until);
   const lessons: LessonInput[] = (await readAgentMemory(input.knowledge, null)).entries.flatMap(
     ({ itemId, entry }) => {
-      const firstTextAt = texts.get(itemId);
+      const firstTextAt = texts.get(textKey(entry.agentId, itemId));
       if (firstTextAt === undefined) return [];
       return [
         {
@@ -140,10 +149,53 @@ export async function reportAgentMemory(input: {
       ];
     },
   );
+  const corrections = measureAgentMemoryCorrections({ works, lessons, since, until });
+  // Repeated corrections need no lesson, so the baseline is measured without any.
+  const baselineRepeated = measureAgentMemoryCorrections({
+    works: correctedWorks(baselineSeen, paths),
+    lessons: [],
+    ...baselineWindow,
+  }).repeated;
+  const use = await measureAgentMemoryUse(input.knowledge, { since, until });
   return {
     since,
     until,
-    corrections: measureAgentMemoryCorrections({ works, lessons, since, until }),
-    use: await measureAgentMemoryUse(input.knowledge, { since, until }),
+    corrections,
+    baseline: { ...baselineWindow, repeated: baselineRepeated },
+    use,
+    targets: judgeAgentMemoryTargets({
+      corrections,
+      baselineRepeated,
+      byReceiver: use.byReceiver,
+    }),
   };
+}
+
+/** The committed works, not reviews, up to `until`. */
+function committedWorks(
+  storage: Pick<ProjectStorage, "events">,
+  until: string,
+): [string, WorkSeen][] {
+  return [...readWorks(storage, until)].filter(
+    ([, work]) => !work.review && work.resultAt !== null,
+  );
+}
+
+/** Each work with its paths: null when Git could not read one of its commits (unread). */
+function correctedWorks(
+  seen: readonly [string, WorkSeen][],
+  paths: ReadonlyMap<string, string[]>,
+): CorrectedWorkInput[] {
+  return seen.map(([itemId, work]) => {
+    const commits = [...work.commits];
+    return {
+      itemId,
+      agentId: work.agentId,
+      resultAt: work.resultAt!,
+      paths: commits.every((commit) => paths.has(commit))
+        ? [...new Set(commits.flatMap((commit) => paths.get(commit)!))]
+        : null,
+      correctedAt: work.correctedAt,
+    };
+  });
 }

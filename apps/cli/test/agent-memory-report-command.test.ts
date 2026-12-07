@@ -80,6 +80,12 @@ describe("lervo agent memory report (ADR-0726)", () => {
       since: "2026-12-01T00:00:00.000Z",
       until: "2026-12-02T00:00:00.000Z",
       corrections: { all: { works: 0, corrected: 0, share: null } },
+      targets: {
+        withLesson: { verdict: "too_few" },
+        repeated: { verdict: "too_few" },
+        used: { delivered: 0, verdict: "too_few" },
+        unusedAgents: { received: 0, verdict: "too_few" },
+      },
       notMeasured: ["delivery size", "delivery cost", "store size over time", "flatness"],
     });
 
@@ -89,15 +95,20 @@ describe("lervo agent memory report (ADR-0726)", () => {
     expect(lines).toContain(
       "Not measured yet, as delivery events do not record what they need: delivery size, delivery cost, store size over time, flatness.",
     );
-    // Every measure it computes ends with its target, judged only when there is enough to judge.
+    // Every measure it computes ends with its target; with no data, none is judged (Bora, #1372).
     expect(lines).toContain(
-      "target at most half the rate before (none) over 30 or more works; too few works to judge.",
+      "target at most half the rate before (none); fewer than 30 works with a lesson, so not judged.",
     );
     expect(lines).toContain(
-      "target at most half the share of the baseline window, --since 2026-12-03 --until 2026-12-05T10:15Z.",
+      "target at most half the baseline's none (none), from 0 of 0 in 2026-12-03T00:00:00.000Z to 2026-12-05T10:15:00.000Z; fewer than 30 corrected works, so not judged.",
     );
-    expect(lines).toContain("target at least 25.0%; none loaded to judge.");
-    expect(lines).toContain("used none: none; target none: met.");
+    expect(lines).toContain(
+      "Lessons used: 0 of 0 texts delivered (none); a text in a session that never acknowledged counts as not used; target at least 25.0%; fewer than 30 texts delivered, so not judged.",
+    );
+    expect(lines).toContain(
+      "used none: none, of 0; target none; no agent was given 5 texts, so not judged.",
+    );
+    expect(lines).not.toMatch(/: met\./);
   });
 
   it("refuses a window without a start, an unreadable time, or one that ends before it starts", async () => {

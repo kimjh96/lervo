@@ -14,7 +14,7 @@ export interface CorrectedWorkInput {
   readonly agentId: string;
   /** When its first committed result was given. */
   readonly resultAt: string;
-  /** The paths its result's commit changed; null when Git could not read the commit. */
+  /** The paths its result commits changed; null when Git could not read one of them. */
   readonly paths: readonly string[] | null;
   /** When it got a `problem` verdict or was sent back, oldest first; empty when never. */
   readonly correctedAt: readonly string[];
@@ -53,9 +53,6 @@ export interface AgentMemoryCorrections {
   /** Corrected works in the window whose worker was corrected before on one of the same paths. */
   readonly repeated: { readonly corrected: number; readonly repeated: number };
 }
-
-/** Works with a lesson a correction rate needs before it says anything (the performance page). */
-export const AGENT_MEMORY_REPORT_LESSON_WORKS = 30;
 
 function rate(works: readonly CorrectedWorkInput[], until: string): CorrectionRate {
   const corrected = works.filter((work) => correctedBefore(work, until)).length;

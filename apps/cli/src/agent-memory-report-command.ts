@@ -3,7 +3,13 @@ import { resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
-import { AGENT_MEMORY_REPORT_LESSON_WORKS, type CorrectionRate } from "@lervo/repository-knowledge";
+import {
+  AGENT_MEMORY_REPORT_MINIMUM,
+  AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED,
+  AGENT_MEMORY_USED_TARGET,
+  type AgentMemoryVerdict,
+  type CorrectionRate,
+} from "@lervo/repository-knowledge";
 import {
   reportAgentMemory,
   type AgentMemoryReport,
@@ -18,9 +24,6 @@ const execute = promisify(execFile);
 
 export const agentMemoryReportUsage =
   "  lervo agent memory report --since <time> [--until <time>] [--root <path>] [--json]";
-
-/** An agent given this many lesson texts should have used one (the performance page). */
-const TEXTS_THAT_SHOULD_BE_USED = 5;
 
 class AgentMemoryReportUsageError extends Error {}
 
@@ -76,57 +79,57 @@ function instant(value: string, option: string): string {
 // that passed (pli_e0986999).
 const NOT_MEASURED = ["delivery size", "delivery cost", "store size over time", "flatness"];
 
-/** The window whose shares are the baseline before install (the performance page). */
-const BASELINE_WINDOW = "--since 2026-12-03 --until 2026-12-05T10:15Z";
-
-/** The share of lesson texts used that the performance page asks for. */
-const USED_TARGET = 0.25;
-
 const percent = (share: number | null) =>
   share === null ? "none" : `${(share * 100).toFixed(1)}%`;
 
 const corrected = (rate: CorrectionRate) =>
   `${rate.corrected} of ${rate.works} (${percent(rate.share)})`;
 
-const verdict = (met: boolean) => (met ? "met" : "missed");
-
-/** Each line ends with its target from the performance page, judged only when there is enough. */
-function withLessonTarget({ withLesson, beforeLesson }: AgentMemoryReport["corrections"]): string {
-  const target = beforeLesson.share === null ? null : beforeLesson.share / 2;
-  const goal = `target at most half the rate before (${percent(target)}) over ${AGENT_MEMORY_REPORT_LESSON_WORKS} or more works`;
-  if (withLesson.works < AGENT_MEMORY_REPORT_LESSON_WORKS || withLesson.share === null)
-    return `${goal}; too few works to judge`;
-  if (target === null) return `${goal}; no work before the lessons to judge against`;
-  return `${goal}: ${verdict(withLesson.share <= target)}`;
+/** Each line ends with its target and its verdict; one not judged says why (the performance page). */
+function judged(
+  goal: string,
+  verdict: AgentMemoryVerdict,
+  tooFew: string,
+  noBaseline = "",
+): string {
+  if (verdict === "too_few") return `${goal}; ${tooFew}, so not judged`;
+  if (verdict === "no_baseline") return `${goal}; ${noBaseline}, so not judged`;
+  return `${goal}: ${verdict}`;
 }
 
 function text(report: AgentMemoryReport): string {
-  const { corrections, use } = report;
+  const { corrections, targets, baseline } = report;
+  const minimum = AGENT_MEMORY_REPORT_MINIMUM;
+  const { repeated, used, unusedAgents } = targets;
   const lines = [
     `Agent memory report, ${report.since} to ${report.until} (ADR-0726).`,
     `Committed work corrected: ${corrected(corrections.all)}${corrections.pathsUnread === 0 ? "" : `; ${corrections.pathsUnread} with a commit Git could not read`}.`,
-    `- With a lesson on its paths: ${corrected(corrections.withLesson)}; ${withLessonTarget(corrections)}.`,
+    `- With a lesson on its paths: ${corrected(corrections.withLesson)}; ${judged(
+      `target at most half the rate before (${percent(targets.withLesson.target)})`,
+      targets.withLesson.verdict,
+      `fewer than ${minimum} works with a lesson`,
+      "no work on the same paths before the lessons",
+    )}.`,
     `- The same paths before their lessons: ${corrected(corrections.beforeLesson)}.`,
     `- Without a lesson: ${corrected(corrections.withoutLesson)}; reported beside the rate with a lesson, so a fall that is not memory's shows in both.`,
-    `- Repeated on a path where the same worker was corrected before: ${corrections.repeated.repeated} of ${corrections.repeated.corrected} corrected works; target at most half the share of the baseline window, ${BASELINE_WINDOW}.`,
-  ];
-  const agents = Object.entries(use.byAgent);
-  const loaded = agents.reduce((sum, [, count]) => sum + count.loaded, 0);
-  const used = agents.reduce((sum, [, count]) => sum + count.used, 0);
-  const unknown = agents.reduce((sum, [, count]) => sum + count.loadedUnacknowledged, 0);
-  const share = loaded === 0 ? null : used / loaded;
-  lines.push(
-    `Lessons used: ${used} of ${loaded} texts loaded in acknowledged sessions (${percent(share)}); ${unknown} more in sessions that never acknowledged; target at least ${percent(USED_TARGET)}${share === null ? "; none loaded to judge" : `: ${verdict(share >= USED_TARGET)}`}.`,
-  );
-  const unused = agents.filter(
-    ([, count]) => count.loaded >= TEXTS_THAT_SHOULD_BE_USED && count.used === 0,
-  );
-  lines.push(
-    `- Agents given ${TEXTS_THAT_SHOULD_BE_USED} or more texts that used none: ${unused.length === 0 ? "none" : unused.map(([agent, count]) => `${agent} (${count.loaded})`).join(", ")}; target none: ${verdict(unused.length === 0)}.`,
-  );
-  lines.push(
+    `- Repeated on a path where the same worker was corrected before: ${corrections.repeated.repeated} of ${corrections.repeated.corrected} corrected works (${percent(repeated.share)}); ${judged(
+      `target at most half the baseline's ${percent(repeated.baselineShare)} (${percent(repeated.target)}), from ${baseline.repeated.repeated} of ${baseline.repeated.corrected} in ${baseline.since} to ${baseline.until}`,
+      repeated.verdict,
+      `fewer than ${minimum} corrected works`,
+      `fewer than ${minimum} corrected works in the baseline window`,
+    )}.`,
+    `Lessons used: ${used.used} of ${used.delivered} texts delivered (${percent(used.share)}); a text in a session that never acknowledged counts as not used; ${judged(
+      `target at least ${percent(AGENT_MEMORY_USED_TARGET)}`,
+      used.verdict,
+      `fewer than ${minimum} texts delivered`,
+    )}.`,
+    `- Agents given ${AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED} or more texts that used none: ${unusedAgents.agents.length === 0 ? "none" : unusedAgents.agents.map(({ agentId, delivered }) => `${agentId} (${delivered})`).join(", ")}, of ${unusedAgents.received}; ${judged(
+      "target none",
+      unusedAgents.verdict,
+      `no agent was given ${AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED} texts`,
+    )}.`,
     `Not measured yet, as delivery events do not record what they need: ${NOT_MEASURED.join(", ")}. Their targets are on the performance page.`,
-  );
+  ];
   return `${lines.join("\n")}\n`;
 }
 

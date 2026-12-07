@@ -25,6 +25,7 @@ export * from "./agent-memory-unmerged.js";
 export * from "./agent-memory-ref.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-corrections.js";
+export * from "./agent-memory-targets.js";
 export * from "./agent-memory-canon-contract.js";
 export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";

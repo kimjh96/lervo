@@ -14,9 +14,15 @@ import { readAgentMemory } from "./agent-memory-store.js";
  * alone carry no entry, so they are counted apart as `shown`. Reported per agent and per subject.
  */
 export interface AgentMemoryUse {
+  /** By the agent whose entries they are. */
   byAgent: Record<string, KnowledgeUseCount & { shown: number }>;
   /** Keyed `<agent>/<subject>`. */
   bySubject: Record<string, KnowledgeUseCount & { shown: number }>;
+  /**
+   * Entry texts by the agent whose session received them, which differs from `byAgent` for an
+   * entry handed over or promoted to another agent; a delivery without an agent is left out.
+   */
+  byReceiver: Record<string, KnowledgeUseCount>;
 }
 
 const PAGE = 500;
@@ -48,7 +54,7 @@ export async function measureAgentMemoryUse(
   storage: KnowledgeStoreStorage,
   window: { readonly since: string; readonly until: string } | null = null,
 ): Promise<AgentMemoryUse> {
-  const deliveries: KnowledgeUseDelivery[] = [];
+  const deliveries: (KnowledgeUseDelivery & { agentId: string | null })[] = [];
   const acknowledgements: KnowledgeUseAcknowledgement[] = [];
   const shown = new Map<string, Set<string>>();
   for (let afterSeq = 0; ;) {
@@ -65,6 +71,7 @@ export async function measureAgentMemoryUse(
         deliveries.push({
           sessionDigest: payload.sessionDigest,
           adapter: typeof payload.adapter === "string" ? payload.adapter : "unknown",
+          agentId: typeof payload.agentId === "string" ? payload.agentId : null,
           loadedRuleIds: loads(payload, "text"),
         });
         for (const itemId of loads(payload, "subject")) {
@@ -86,6 +93,23 @@ export async function measureAgentMemoryUse(
   const measured = measureKnowledgeUse({ deliveries, acknowledgements });
   const entries = new Map(
     (await readAgentMemory(storage, null)).entries.map((stored) => [stored.itemId, stored.entry]),
+  );
+  const received = new Map<string, KnowledgeUseDelivery[]>();
+  for (const { agentId, ...delivery } of deliveries) {
+    if (agentId === null) continue;
+    const own = received.get(agentId) ?? [];
+    own.push({
+      ...delivery,
+      loadedRuleIds: delivery.loadedRuleIds.filter((id) => entries.has(id)),
+    });
+    received.set(agentId, own);
+  }
+  // A session belongs to one agent, so each agent's own measurement counts only its sessions.
+  const byReceiver = Object.fromEntries(
+    [...received].map(([agentId, own]) => [
+      agentId,
+      measureKnowledgeUse({ deliveries: own, acknowledgements }).repository,
+    ]),
   );
   const byAgent: AgentMemoryUse["byAgent"] = {};
   const bySubject: AgentMemoryUse["bySubject"] = {};
@@ -117,5 +141,5 @@ export async function measureAgentMemoryUse(
     add(byAgent, entry.agentId, count, sessions);
     add(bySubject, `${entry.agentId}/${entry.subject}`, count, sessions);
   }
-  return { byAgent, bySubject };
+  return { byAgent, bySubject, byReceiver };
 }
