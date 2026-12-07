@@ -189,6 +189,14 @@ export {
   type OwnerRuleTurnJudgment,
 } from "./owner-rule-turn-judge.js";
 export {
+  afterHoldOf,
+  correctionToJudge,
+  heldRuleIds,
+  namedCorrections,
+  rejudgedAfterHold,
+  violatedRuleIds,
+} from "./owner-rule-turn-correction.js";
+export {
   noteUnrecordedTurnJudgment,
   readUnrecordedTurnJudgments,
 } from "./owner-rule-turn-judgment-misses.js";
