@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:af6ec1d75dae0c91f1a50a42c91bfc5042fbcc559607f561fa9bfdd41bd75dfe",
+      "contentHash": "sha256:696866ebf063820fd4ff1c16323a7ec8397116ab1ccb1a0dcc91a56d964ce630",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its held local cleanup, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its held local cleanup, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), the resident's enforcement placement (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738).",
       "disposition": "cohesive"
     },
     {
