@@ -2,6 +2,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
   foldKnowledgeStore,
+  foldKnowledgeStoreOnto,
   knowledgeAuthority,
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   type KnowledgeStoreEvent,
@@ -44,51 +45,66 @@ import { rebuildRepositoryRuleSetAfterWrite } from "./repository-rule-set-file.j
 const PAGE = 500;
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
 
-/** Reads every store event in sequence order and folds it; bounded pages, no whole-log read. */
+/** The store's ledger: its ledger events folded in sequence order, read in bounded pages. */
 export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeStoreLedger {
-  return readKnowledgeStoreAndSeq(storage).ledger;
+  return readLedgerFold(storage).ledger;
+}
+
+/** A fold of a store's ledger events up to the one at `seq`, whose ID it names. */
+interface LedgerFold {
+  ledger: KnowledgeStoreLedger;
+  seq: number;
+  eventId: string | null;
 }
 
 /**
- * The ledger each open store last folded, with the sequence of its last ledger event. A store
- * folds again only once a later ledger event exists, so a tool hook's delivery replays the ledger
- * once however many of its reads ask (pli_2936fbd1). A closed store drops its entry with itself.
- * It holds only because no read follows an append in the same transaction: a fold taken then and
- * rolled back would keep a sequence the next write reuses.
+ * The ledger each open store last folded. A read folds only the ledger events after it onto it, so
+ * a tool hook's delivery folds nothing while the store does not move (pli_2936fbd1), and a read
+ * after a write folds that write, not the store's whole history again (pli_1592bd40). A closed
+ * store drops its entry with itself.
  */
-const folded = new WeakMap<KnowledgeStoreStorage, { ledger: KnowledgeStoreLedger; seq: number }>();
+const folded = new WeakMap<KnowledgeStoreStorage, LedgerFold>();
 
-/** Whether a ledger event came after `seq`: one bounded query, read under the store's lock too. */
-function ledgerMovedSince(storage: KnowledgeStoreStorage, seq: number): boolean {
-  return (
-    storage.events.list({ afterSeq: seq, limit: 1, types: KNOWLEDGE_STORE_LEDGER_EVENT_TYPES })
-      .length > 0
-  );
-}
-
-/** The ledger with the sequence of the last event it folds. */
-function readKnowledgeStoreAndSeq(storage: KnowledgeStoreStorage): {
-  ledger: KnowledgeStoreLedger;
-  seq: number;
-} {
+/** The ledger up to the store's newest ledger event, folded on from the store's last fold. */
+function readLedgerFold(storage: KnowledgeStoreStorage): LedgerFold {
   const known = folded.get(storage);
-  if (known !== undefined && !ledgerMovedSince(storage, known.seq)) return known;
-  const events: KnowledgeStoreEvent[] = [];
-  let afterSeq = 0;
-  for (;;) {
-    const page = storage.events.list({
-      afterSeq,
-      limit: PAGE,
-      types: KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
-    });
-    for (const event of page)
-      events.push({ type: event.type, payload: event.payload } as KnowledgeStoreEvent);
-    afterSeq = page.at(-1)?.seq ?? afterSeq;
-    if (page.length < PAGE) break;
-  }
-  const read = { ledger: foldKnowledgeStore(events), seq: afterSeq };
+  const read =
+    (known === undefined ? null : foldOn(storage, known)) ??
+    foldOn(storage, { ledger: foldKnowledgeStore([]), seq: 0, eventId: null })!;
   folded.set(storage, read);
   return read;
+}
+
+/**
+ * `from` with the ledger events after it folded on, `from` itself when there are none, or `null`
+ * when the store no longer holds the event `from` ends at. A transaction rolled back after a read
+ * loses an event a fold may already hold, and the next write takes its sequence; a fold that read
+ * on past it would keep the lost event, so it reads from the start again. The first page starts at
+ * that event, so the check costs no query of its own.
+ */
+function foldOn(storage: KnowledgeStoreStorage, from: LedgerFold): LedgerFold | null {
+  const list = (afterSeq: number) =>
+    storage.events.list({ afterSeq, limit: PAGE, types: KNOWLEDGE_STORE_LEDGER_EVENT_TYPES });
+  let page = list(Math.max(from.seq - 1, 0));
+  let full = page.length === PAGE;
+  if (from.seq > 0) {
+    const last = page.shift();
+    if (last?.seq !== from.seq || last.eventId !== from.eventId) return null;
+  }
+  const events: KnowledgeStoreEvent[] = [];
+  let { seq, eventId } = from;
+  for (;;) {
+    for (const event of page) {
+      events.push({ type: event.type, payload: event.payload } as KnowledgeStoreEvent);
+      seq = event.seq;
+      eventId = event.eventId;
+    }
+    if (!full) break;
+    page = list(seq);
+    full = page.length === PAGE;
+  }
+  if (events.length === 0) return from;
+  return { ledger: foldKnowledgeStoreOnto(from.ledger, events), seq, eventId };
 }
 
 /**
@@ -100,7 +116,7 @@ function decideUnderLock<T>(
   storage: KnowledgeStoreStorage,
   decide: (ledger: KnowledgeStoreLedger, append: (event: StoreDraft) => void) => T,
 ): T {
-  readKnowledgeStoreAndSeq(storage);
+  readLedgerFold(storage);
   return storage.events.transact((transaction) =>
     decide(readKnowledgeStore(storage), (event) => {
       if (!storage.events.get(event.eventId)) transaction.append(event);

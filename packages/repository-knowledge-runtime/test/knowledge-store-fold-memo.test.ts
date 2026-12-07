@@ -15,7 +15,9 @@ import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
 import { recordAgentMemory } from "../src/agent-memory-store.js";
+import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
 import { readKnowledgeStore } from "../src/knowledge-store.js";
+import { draft } from "../src/knowledge-store-events.js";
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
@@ -88,4 +90,81 @@ it("folds again once another handle publishes, and reuses the fold until then", 
   });
   expect(readKnowledgeStore(reader).version).toBe(2);
   expect(readKnowledgeStore(reader)).toBe(readKnowledgeStore(reader));
+});
+
+/** `storage` with a count of the ledger rows its reads list. */
+function counted(storage: ProjectStorage): { storage: ProjectStorage; rows: () => number } {
+  let rows = 0;
+  const events = new Proxy(storage.events, {
+    get(target, property) {
+      if (property === "list")
+        return (query: Parameters<typeof target.list>[0]) => {
+          const page = target.list(query);
+          rows += page.length;
+          return page;
+        };
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+    },
+  });
+  return { storage: { ...storage, events }, rows: () => rows };
+}
+
+const acknowledge = (storage: ProjectStorage, session: number) =>
+  acknowledgeKnowledge(storage, {
+    sessionDigest: `sha256:${session.toString(16).padStart(64, "0")}`,
+    agentId: `agt_${"a".repeat(24)}`,
+    version: 0,
+    appliedRuleIds: [],
+    checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
+    now: new Date("2026-12-07T10:00:00.000Z"),
+  });
+
+// A read used to fold the whole ledger again after every write, so each write cost the store's
+// history and a six-month store spent seconds per lesson (pli_1592bd40). It now folds on from its
+// last fold: a read after one write lists that write and the one it ends at, however long the store.
+it("folds a read after a write on from its last fold, to the ledger a fresh read folds", async () => {
+  const [handle, other] = await twoHandles();
+  const { storage, rows } = counted(handle);
+  for (let session = 1; session <= 300; session += 1) acknowledge(storage, session);
+  readKnowledgeStore(storage);
+  const before = rows();
+  acknowledge(storage, 301);
+  const ledger = readKnowledgeStore(storage);
+  // acknowledge reads once before it writes, and the read after it lists the new event too.
+  expect(rows() - before).toBeLessThanOrEqual(3);
+  expect(ledger.acknowledgements.size).toBe(301);
+  expect(ledger).toEqual(readKnowledgeStore(other));
+});
+
+// A transaction rolled back after a read in it loses an event the fold already holds, and the next
+// write takes the lost event's sequence. A read that only looked past that sequence would keep the
+// lost event and miss the new one.
+it("folds from the start again when the event its last fold ends at was rolled back", async () => {
+  const [storage, other] = await twoHandles();
+  acknowledge(storage, 1);
+  const lost = draft(storage, "knowledge.delivery.acknowledged", {
+    sessionDigest: `sha256:${"e".repeat(64)}`,
+    agentId: `agt_${"a".repeat(24)}`,
+    version: 0,
+    ruleSetDigest: `sha256:${"c".repeat(64)}`,
+    appliedRuleIds: [],
+    occurredAt: "2026-12-07T10:00:00.000Z",
+  });
+  expect(() =>
+    storage.events.transact((transaction) => {
+      transaction.append(lost);
+      expect(readKnowledgeStore(storage).acknowledgements.has(`sha256:${"e".repeat(64)}`)).toBe(
+        true,
+      );
+      throw new Error("rolled back");
+    }),
+  ).toThrow("rolled back");
+  acknowledge(other, 2);
+  const ledger = readKnowledgeStore(storage);
+  expect([...ledger.acknowledgements.keys()].sort()).toEqual([
+    `sha256:${"1".padStart(64, "0")}`,
+    `sha256:${"2".padStart(64, "0")}`,
+  ]);
+  expect(ledger).toEqual(readKnowledgeStore(other));
 });
