@@ -26,6 +26,8 @@ export interface Frame {
   readonly boxes: Readonly<Record<string, readonly [number, number, number, number]>>;
   /** The item `Reading.leaving` names, while it leaves: its painted opacity and its width. */
   readonly leaving?: { readonly opacity: number; readonly width: number } | null;
+  /** The marks with a match that plays an endless animation, such as a breath that runs. */
+  readonly loops: readonly string[];
 }
 
 /** What a driver asks a frame for: the texts to follow and the separator between names. */
@@ -131,6 +133,30 @@ function marked(place: Element, selector: string): number[] {
   );
 }
 
+/**
+ * Whether a match of a mark's selector plays an endless animation. The harness clock runs every
+ * animation slowly but keeps its play state, so a paused breath reads as paused.
+ */
+function loops(place: Element, selector: string): boolean {
+  const pseudo = selector.endsWith(AFTER) ? AFTER : null;
+  const elements = place.querySelectorAll(
+    pseudo === null ? selector : selector.slice(0, -AFTER.length),
+  );
+  return [...elements].some((each) =>
+    each
+      .getAnimations({ subtree: pseudo !== null })
+      .some(
+        (animation) =>
+          animation instanceof CSSAnimation &&
+          animation.effect instanceof KeyframeEffect &&
+          animation.effect.target === each &&
+          animation.effect.pseudoElement === pseudo &&
+          animation.playState === "running" &&
+          animation.effect.getComputedTiming().endTime === Number.POSITIVE_INFINITY,
+      ),
+  );
+}
+
 /** Reads the frame the scene's place shows now. */
 export function read(place: Element, reading: Reading): Frame {
   const texts = textsOf(place).map((node) => ({
@@ -201,7 +227,10 @@ export function read(place: Element, reading: Reading): Frame {
   const gone = reading.leaving === undefined ? null : place.querySelector(reading.leaving);
   const leaving =
     gone === null ? null : { opacity: seen(gone), width: gone.getBoundingClientRect().width };
-  return { values, separators, boxes, whole, leaving };
+  const looping = Object.entries(reading.marks ?? {})
+    .filter(([, selector]) => loops(place, selector))
+    .map(([name]) => name);
+  return { values, separators, boxes, whole, leaving, loops: looping };
 }
 
 /** Counts the elements that join or leave the place, so a driver knows the frames they did. */

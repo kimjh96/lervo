@@ -321,6 +321,7 @@ export const SCENES = [
     until: 1000,
     reading: { marks: { ring: "[data-tone]::after" } },
     continuous: ["ring"],
+    rests: [{ value: "ring", from: 600 }],
     rules: [3],
   })),
   {
@@ -336,6 +337,30 @@ export const SCENES = [
     until: 1800,
     reading: { marks: { ring: "[data-tone]::after" } },
     continuous: ["ring"],
+    rests: [{ value: "ring", from: 600, until: 1400 }],
+    rules: [3],
+  },
+  {
+    // A working ring goes in the middle of its breath at the strength it had, as a ring at full
+    // strength beside it does: one that moved its depth as it went would hold near its strength and
+    // fall late (Orin, 2026-12-07).
+    name: "rings",
+    label: "ring-leaves-as-it-was",
+    events: [[600, 1]],
+    until: 1000,
+    reading: {
+      marks: {
+        ring: '[data-mark="breathing"] [data-tone]::after',
+        whole: '[data-mark="whole"] [data-tone]::after',
+      },
+    },
+    beside: ["whole"],
+    continuous: ["ring"],
+    rests: [
+      { value: "ring", from: 600 },
+      { value: "whole", from: 600 },
+    ],
+    leavesAs: { value: "ring", as: "whole", from: 600 },
     rules: [3],
   },
 ];

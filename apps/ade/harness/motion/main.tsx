@@ -9,20 +9,12 @@
 // It lives outside `src`, as the catalog does, and reaches the features' internals on purpose: the
 // app's own bundle never includes it.
 import type { AgentSummary } from "@lervo/session-host-contract";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import {
-  InputCard,
-  InputField,
-  PinIcon,
-  Presence,
-  StatusRing,
-  ViewPresence,
-  Waiting,
-} from "@lervo/ui";
+import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
@@ -42,6 +34,7 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { tick } from "./clock";
 import { read, type Reading, watch } from "./frames";
+import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
 const PINNED = "Pinned";
@@ -199,11 +192,7 @@ const SCENES: Record<string, Scene> = {
       </div>
     )),
   },
-  // An agent's status ring as it works, needs the person, leaves work in the background, and goes.
-  ring: {
-    width: 120,
-    states: (["working", "attention", "background", null] as const).map((tone) => () => ring(tone)),
-  },
+  ...RING_SCENES,
   "sidebar-marks": {
     width: 240,
     states: [signs, signs],
@@ -302,22 +291,6 @@ const SCENES: Record<string, Scene> = {
     )),
   },
 };
-
-function ring(tone: ComponentProps<typeof StatusRing>["tone"]): ReactNode {
-  return (
-    <StatusRing tone={tone} label={tone}>
-      <span
-        style={{
-          display: "block",
-          width: "var(--size-mark-sm)",
-          height: "var(--size-mark-sm)",
-          borderRadius: "var(--radius-full)",
-          background: "var(--color-text-tertiary)",
-        }}
-      />
-    </StatusRing>
-  );
-}
 
 function profile(): ReactNode {
   return (

@@ -34,6 +34,11 @@ describe("the frame cut", () => {
     // Each frame before it moves more than a third of the cut (Orin, 2026-12-07).
     expect(cutsOf([1, 0.995, 0.975, 0.935, 0.86, 0.75, 0.45, 0.45])).toEqual([6]);
   });
+
+  it("catches a cut more than three times the frame before, below the large cut", () => {
+    // 0.12 is under the large cut of 0.2, but six times the 0.02 before it (Orin, 2026-12-07).
+    expect(cutsOf([1, 0.99, 0.97, 0.85])).toEqual([3]);
+  });
 });
 
 describe("the motion check", () => {

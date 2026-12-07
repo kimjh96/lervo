@@ -81,6 +81,55 @@ function changesOverTime(frames, scene) {
   return null;
 }
 
+/** How far a value at rest may move against its way, below what a person sees. */
+const REST_STEP = 0.005;
+
+/** How far a fade's share of what it showed may differ from another's, below what a person sees. */
+const SHARE_STEP = 0.01;
+
+/**
+ * Part of rule 3: what a scene names in `rests`, such as a ring whose state stops, moves one way
+ * only from `from` to `until`, straight to its new strength, and plays no endless animation, such
+ * as a breath that runs where nothing shows it.
+ */
+function restsStraight(frames, scene) {
+  for (const rest of scene.rests ?? []) {
+    const until = rest.until ?? Number.POSITIVE_INFINITY;
+    const read = frames.filter((frame) => frame.t >= rest.from && frame.t < until);
+    const loop = read.find((frame) => frame.loops.includes(rest.value));
+    if (loop !== undefined)
+      return `${rest.value} plays an endless animation at ${loop.t} ms, after it stopped at ${rest.from} ms`;
+    const at = (frame) => frame.values[rest.value] ?? 0;
+    const way = Math.sign(at(read.at(-1)) - at(read[0]));
+    for (let index = 1; index < read.length; index += 1)
+      if ((at(read[index - 1]) - at(read[index])) * way > REST_STEP)
+        return `${rest.value} goes from ${fixed(at(read[index - 1]))} to ${fixed(at(read[index]))} at ${read[index].t} ms, back against its way to ${fixed(at(read.at(-1)))}`;
+  }
+  return null;
+}
+
+/**
+ * Part of rule 3: what a scene names in `leavesAs` leaves at the strength it had, as a ring does:
+ * from `from` on, it keeps the same share of what it showed as `as`, which only fades, keeps of
+ * its own. A ring that moved its strength while it went would hold or sink apart from it.
+ */
+function leavesAsItWas(frames, scene) {
+  const leave = scene.leavesAs;
+  if (leave === undefined) return null;
+  const before = frames.filter((frame) => frame.t < leave.from).at(-1);
+  const share = (frame, value) => (frame.values[value] ?? 0) / (before?.values[value] ?? 0);
+  if (!(share(before, leave.value) > 0 && share(before, leave.as) > 0))
+    return `${leave.value} or ${leave.as} shows nothing before ${leave.from} ms, so no leaving was tested`;
+  const apart = frames.find(
+    (frame) =>
+      frame.t >= leave.from &&
+      Math.abs(share(frame, leave.value) - share(frame, leave.as)) > SHARE_STEP,
+  );
+  return apart === undefined
+    ? null
+    : `${leave.value} keeps ${fixed(share(apart, leave.value))} of what it showed at ${apart.t} ms, and ${leave.as}, which only fades, ${fixed(share(apart, leave.as))}`;
+}
+
 /**
  * Rule 3: one place never shows two values at once, a fade that a change cuts off continues from
  * the opacity it had reached instead of jumping, and content a change replaces starts leaving at
@@ -89,10 +138,11 @@ function changesOverTime(frames, scene) {
 function leavesFirst(frames, scene) {
   // The frame where the fainter of the two strongest values shows most.
   // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
-  const steady = new Set(scene.steady ?? []);
+  // What it names `beside` stands in its own place beside this one, such as a second ring.
+  const apart = new Set([...(scene.steady ?? []), ...(scene.beside ?? [])]);
   const second = (frame) =>
     Object.entries(frame.values)
-      .filter(([value]) => !steady.has(value))
+      .filter(([value]) => !apart.has(value))
       .map(([, opacity]) => opacity)
       .sort((a, b) => b - a)[1] ?? 0;
   const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
@@ -123,7 +173,8 @@ function leavesFirst(frames, scene) {
     if (late !== undefined)
       return `"${answer.value}" still shows whole at ${late.t} ms, after the change at ${answer.at} ms`;
   }
-  const step = changesOverTime(frames, scene);
+  const step =
+    changesOverTime(frames, scene) ?? restsStraight(frames, scene) ?? leavesAsItWas(frames, scene);
   if (step !== null) return step;
   const cut = scene.interrupted;
   if (cut === undefined) return null;
