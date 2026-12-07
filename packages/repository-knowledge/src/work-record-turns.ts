@@ -3,6 +3,7 @@ import {
   partyKey,
   sameParty,
   type WorkAgent,
+  type WorkHold,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
@@ -43,6 +44,11 @@ export interface WorkTurnEnd {
    * holds; absent when the CLI read none (ADR-0737).
    */
   readonly onMain?: OnMain;
+  /**
+   * The provider whose account answered the turn, when the caller knows it. On one host each
+   * provider runs under one account, so its usage limit is that account's (ADR-0694).
+   */
+  readonly provider?: string;
 }
 
 /**
@@ -217,15 +223,22 @@ function accept(draft: WorkDraft, end: WorkTurnEnd): void {
 }
 
 /**
- * A turn of the agent answered normally, so the provider's usage limit no longer stops it: every
- * limited hold of that agent ends now, in any conversation, before the reset time the limit named.
- * The named time is the provider's guess, and on 2026-12-06 a weekly limit cleared within a minute
- * while two sessions stayed held for 15 hours (pli_ec61d6cb). An answer that only looks normal
- * because it was recorded late is harmless: the next call meets the limit and holds again.
+ * A turn answered normally on a provider account, so that account's usage limit no longer stops
+ * anyone: every limited hold on it ends now, in any conversation and of any agent, before the reset
+ * time the limit named. The named time is the provider's guess: on 2026-12-06 a weekly limit cleared
+ * within a minute while two sessions stayed held for 15 hours (pli_ec61d6cb), and a held agent is
+ * never called, so ending only the answering agent's holds left the others held to the named reset
+ * (pli_21d535cb). A hold recorded before holds named their provider ends on any provider's answer.
+ * Without a provider, only the answering agent's holds end. An answer that only looks normal
+ * because it was recorded late, or one of another account, is harmless: the next call meets the
+ * limit and holds again.
  */
-function limitCleared(draft: WorkDraft, agent: WorkAgent): void {
+function limitCleared(draft: WorkDraft, end: WorkTurnEnd): void {
+  const sameAccount = (hold: WorkHold): boolean =>
+    hold.agentId === end.agent.agentId ||
+    (end.provider !== undefined && (hold.provider ?? end.provider) === end.provider);
   for (const hold of draft.ledger.holds.values()) {
-    if (hold.reason !== "limited" || hold.agentId !== agent.agentId) continue;
+    if (hold.reason !== "limited" || !sameAccount(hold)) continue;
     draft.add({
       type: "plan.work.held",
       payload: { agentId: hold.agentId, workspaceId: hold.workspaceId, reason: null, until: null },
@@ -233,13 +246,20 @@ function limitCleared(draft: WorkDraft, agent: WorkAgent): void {
   }
 }
 
-function limited(draft: WorkDraft, agent: WorkAgent, itemId: string, until: string | null): void {
+function limited(draft: WorkDraft, end: WorkTurnEnd, until: string | null): void {
+  const { agent, itemId, provider } = end;
   // Only the owner's word ends the owner's stop.
   if (draft.ledger.holds.get(partyKey(agent))?.reason === "stopped") return;
   const { agentId, workspaceId } = agent;
   draft.add({
     type: "plan.work.held",
-    payload: { agentId, workspaceId, reason: "limited", until },
+    payload: {
+      agentId,
+      workspaceId,
+      reason: "limited",
+      until,
+      ...(provider === undefined ? {} : { provider }),
+    },
   });
   const record = draft.ledger.records.get(itemId);
   if (record?.state === "open" && sameParty(record.with, agent))
@@ -252,10 +272,10 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
   const draft = new WorkDraft(ledger, end.agent);
   if (partyGone(ledger, end.agent)) return draft.move(end.itemId);
   if (end.ending.kind === "limited") {
-    limited(draft, end.agent, end.itemId, end.ending.until);
+    limited(draft, end, end.ending.until);
     return draft.move(end.itemId);
   }
-  if (end.ending.kind === "normal") limitCleared(draft, end.agent);
+  if (end.ending.kind === "normal") limitCleared(draft, end);
   // The owner's words may not have reached it: it is shown to the owner, and not called again.
   const missed = ledger.undelivered.get(end.itemId);
   if (
