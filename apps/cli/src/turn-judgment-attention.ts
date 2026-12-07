@@ -200,6 +200,17 @@ const UNREADABLE_BECAUSE: Record<TurnJudgmentRecordUnreadableReason, string> = {
   entry: "an entry in it is not a judgment this CLI reads, such as one a newer CLI wrote",
 };
 
+/**
+ * A record whose shape or entries this CLI does not read is also what a newer CLI writes, so the
+ * owner upgrades first: moving it aside would drop the newer judgments (ADR-0757).
+ */
+const UPGRADE_FIRST =
+  "upgrade Lervo on this host (`lervo host upgrade`) and restart each resident the attention report names as `cli_resident_stale`; repair it only if the current CLI still cannot read it, and do not move it aside, which drops the newer judgments";
+
+function upgradeFirst(reason: TurnJudgmentRecordUnreadableReason): boolean {
+  return reason === "shape" || reason === "entry";
+}
+
 /** ADR-0757: the owner's item for a record that exists and cannot be read. */
 export function turnJudgmentsUnreadableItem(
   reason: TurnJudgmentRecordUnreadableReason,
@@ -214,7 +225,9 @@ export function turnJudgmentsUnreadableItem(
     actionOwner: "user",
     requiresUserAction: true,
     blocking: false,
-    instruction: `The turn judgment record ${TURN_JUDGMENT_RECORD_PATH} exists but cannot be read: ${UNREADABLE_BECAUSE[reason]}. Lervo writes nothing over it, so no turn is judged or recorded until you repair it or move it aside; each Stop meanwhile counts as unrecorded.`,
+    instruction: upgradeFirst(reason)
+      ? `The turn judgment record ${TURN_JUDGMENT_RECORD_PATH} exists but cannot be read: ${UNREADABLE_BECAUSE[reason]}. A newer CLI writes such a record, so ${UPGRADE_FIRST}. Lervo writes nothing over it, so no turn is judged or recorded until it reads; each Stop meanwhile counts as unrecorded.`
+      : `The turn judgment record ${TURN_JUDGMENT_RECORD_PATH} exists but cannot be read: ${UNREADABLE_BECAUSE[reason]}. Lervo writes nothing over it, so no turn is judged or recorded until you repair it or move it aside; each Stop meanwhile counts as unrecorded.`,
   };
 }
 
@@ -257,7 +270,9 @@ export function ownerRuleTurnStep(item: OwnerRuleTurnAttentionItem) {
       actor: "owner",
       consequence: "owner_host_file",
       waitingSince: null,
-      recommendation: `Repair ${item.path} or move it aside; Lervo starts a new record when it is gone`,
+      recommendation: upgradeFirst(item.reason)
+        ? `For ${item.path}, ${UPGRADE_FIRST}`
+        : `Repair ${item.path} or move it aside; Lervo starts a new record when it is gone`,
       inspectCommand: "lervo application attention --json",
     };
   return item.kind === "owner_rule_violated"

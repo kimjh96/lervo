@@ -18,7 +18,11 @@ import {
   ownerRuleRepeatPromptLine,
   ownerRuleRepeatPromptLines,
 } from "../src/owner-rule-repeat-attention.js";
-import { ownerRuleTurnStep, readOwnerRuleTurnAttention } from "../src/turn-judgment-attention.js";
+import {
+  ownerRuleTurnStep,
+  readOwnerRuleTurnAttention,
+  turnJudgmentsUnreadableItem,
+} from "../src/turn-judgment-attention.js";
 import type { TerminalWorkSession } from "../src/terminal-work-context.js";
 
 const roots: string[] = [];
@@ -166,6 +170,30 @@ describe("a turn judgment record that cannot be read (ADR-0757)", () => {
       actor: "owner",
       consequence: "owner_host_file",
     });
+  });
+
+  it("asks the owner to upgrade before anything else when a newer CLI may have written it", () => {
+    for (const reason of ["shape", "entry"] as const) {
+      const item = turnJudgmentsUnreadableItem(reason);
+      const step = ownerRuleTurnStep(item);
+      for (const text of [item.instruction, step.recommendation]) {
+        // Moving the record aside would drop the newer CLI's judgments.
+        expect({ reason, text }).toMatchObject({
+          text: expect.stringContaining("lervo host upgrade"),
+        });
+        expect(text.indexOf("lervo host upgrade")).toBeLessThan(text.indexOf("repair"));
+        expect(text).toContain("do not move it aside");
+        expect(text).not.toMatch(/or move it aside/u);
+      }
+    }
+    for (const reason of ["file", "json"] as const) {
+      const item = turnJudgmentsUnreadableItem(reason);
+      expect(item.instruction).toContain("until you repair it or move it aside");
+      expect(ownerRuleTurnStep(item).recommendation).toBe(
+        `Repair ${TURN_JUDGMENT_RECORD_PATH} or move it aside; Lervo starts a new record when it is gone`,
+      );
+      expect(item.instruction).not.toContain("upgrade");
+    }
   });
 });
 

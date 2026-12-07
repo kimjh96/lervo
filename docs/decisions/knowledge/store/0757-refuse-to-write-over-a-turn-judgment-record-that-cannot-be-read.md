@@ -42,11 +42,11 @@ A write that finds the record unreadable under its lock throws `TurnJudgmentReco
 
 ### The owner repairs it; Lervo does not move it aside
 
-Lervo cannot tell a damaged record from one a newer CLI wrote: both read as `shape` or `entry`. A Lervo that moved the file aside on its own would let an older resident discard a newer CLI's judgments. So Lervo leaves the file untouched and asks the owner. Once the owner repairs the file, or moves it aside so the path is missing, the next write starts a new record.
+Lervo cannot tell a damaged record from one a newer CLI wrote: both read as `shape` or `entry`. A Lervo that moved the file aside on its own would let an older resident discard a newer CLI's judgments. So Lervo leaves the file untouched and asks the owner. For `shape` or `entry`, the owner first upgrades Lervo on the host (`lervo host upgrade`) and restarts each resident the attention report names as `cli_resident_stale`; the owner repairs the file only if the current CLI still cannot read it, and never moves it aside, which would drop the newer judgments. For `file` or `json`, which no CLI writes, the owner repairs the file or moves it aside. Once the path reads or is missing, the next write starts a new record.
 
 ### Visible
 
-The attention report shows `turn_judgments_unreadable` (`action_required`, `actionOwner: user`, `requiresUserAction: true`, non-blocking) with the path and the reason. Its instruction says that no turn is judged or recorded until the record is repaired or moved aside, and that each `Stop` meanwhile counts as unrecorded. `rule_compliance_unchecked` counts those `Stop`s. No `owner_rule_violated` or `owner_rule_repeated` item is derived from an empty record.
+The attention report shows `turn_judgments_unreadable` (`action_required`, `actionOwner: user`, `requiresUserAction: true`, non-blocking) with the path and the reason. Its instruction says that no turn is judged or recorded until the record reads, and that each `Stop` meanwhile counts as unrecorded. For `shape` or `entry` it says a newer CLI writes such a record, asks for the upgrade first, and says not to move the file aside; for `file` or `json` it asks to repair the file or move it aside. The owner's next step says the same. `rule_compliance_unchecked` counts those `Stop`s. No `owner_rule_violated` or `owner_rule_repeated` item is derived from an empty record.
 
 ## Consequences
 
