@@ -116,6 +116,14 @@ export interface KnowledgeDeliveryReading {
    * read: its turns are judged on their last message alone.
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
+  /**
+   * The provider's ID of the prompt that `transcriptLine` records as starting a turn, or null for
+   * any other line: the agent's words, a tool result, a hook's feedback, a compaction summary, or
+   * a subagent's line. A `Stop` that finds no open-turn marker names its turn by the last such
+   * line and judges it from there (ADR-0738). Absent for a provider whose transcript does not show
+   * where a turn's prompt is: such a turn is judged on its last message alone.
+   */
+  turnPrompt?(transcriptLine: string): string | null;
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */

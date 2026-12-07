@@ -16,7 +16,7 @@ import {
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
-import { claudeTurnMessages } from "./transcript-turn-messages.js";
+import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
 
 /**
  * Claude Code takes up to 10,000 characters of hook `additionalContext` into the model's context;
@@ -189,6 +189,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   },
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
+  turnPrompt: claudeTurnPrompt,
   contextAnswer: (context) =>
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context },
