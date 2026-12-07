@@ -1,5 +1,5 @@
-import type { StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { readAgentMemory, type StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it, vi } from "vitest";
 
 import { NOTHING_SEEN, writeBase } from "../src/agent-memory-seen.js";
 import { checkWorkArguments, parseWorkArguments } from "../src/work-command-arguments.js";
@@ -11,8 +11,14 @@ import {
   learnedFillerReason,
   lessonPaths,
   notKeptAfterChangeText,
+  prepareLearned,
   refusedFirstText,
 } from "../src/work-learned.js";
+
+vi.mock("@lervo/repository-knowledge-runtime", async (actual) => {
+  const runtime = await actual<typeof import("@lervo/repository-knowledge-runtime")>();
+  return { ...runtime, readAgentMemory: vi.fn(runtime.readAgentMemory) };
+});
 
 const record = {
   title: "Bound memory by flow",
@@ -211,6 +217,62 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       request.paths,
     );
     expect("subjectFrom" in named).toBe(false);
+  });
+
+  it("names a subject a key spells, or refuses up front, for .changes and root files (pli_cb221ec2)", async () => {
+    // The agent has no lesson yet; nothing is read but its own entries.
+    vi.mocked(readAgentMemory).mockResolvedValue({ entries: [], unreadable: [] });
+    const request = (paths: string[]) => ({
+      text: "A release intent beside two packages names the lesson from the packages.",
+      paths,
+      commit: null,
+      record: { itemId: "pli_0123456789abcdef01234567", ...record },
+      agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
+      sessionDigest: `sha256:${"c".repeat(64)}`,
+      seen: NOTHING_SEEN,
+      repositoryRoot: "/repo",
+      storage: null as never,
+      readPlanLedger: null as never,
+      now: new Date("2026-12-07T10:00:00.000Z"),
+    });
+    // Git lists `.changes/` first; before, that named ".changes", which the validator refused.
+    const kept = await prepareLearned(
+      request([
+        ".changes/relint_c7797300f1ecb1f33969ac66.yaml",
+        "apps/cli/src/work-learned.ts",
+        "packages/repository-knowledge/src/agent-memory-subject.ts",
+      ]),
+    );
+    expect(kept).toMatchObject({
+      entry: { subject: "apps/cli/src", subjectFrom: "paths" },
+      base: null,
+      existing: null,
+    });
+    const sameTree = await prepareLearned(
+      request([
+        ".changes/relint_c7797300f1ecb1f33969ac66.yaml",
+        "packages/repository-knowledge/src/agent-memory-subject.ts",
+        "packages/repository-knowledge/test/agent-memory-subject.test.ts",
+      ]),
+    );
+    expect(sameTree).toMatchObject({ entry: { subject: "packages/repository-knowledge" } });
+    // Root files alone name nothing: refused before the work changes, naming the way out.
+    for (const paths of [
+      ["README.md", "AGENTS.md"],
+      ["./"],
+      [".changes/a.yaml", "pnpm-lock.yaml"],
+    ]) {
+      const refused = await prepareLearned(request(paths));
+      expect(refused, paths.join(" ")).toMatchObject({
+        refusal: expect.stringContaining("its paths name no subject"),
+      });
+      expect(refused).toMatchObject({ refusal: expect.stringContaining("--learned-new-subject") });
+    }
+    // Named, a root lesson is kept.
+    expect(
+      await prepareLearned({ ...request(["README.md"]), newSubject: "repository/readme" }),
+    ).toMatchObject({ entry: { subject: "repository/readme" } });
+    vi.mocked(readAgentMemory).mockReset();
   });
 
   it("keeps nothing for `none`, and says why filler or an unknown kind is not kept", async () => {

@@ -120,6 +120,11 @@ export function chooseLearnedSubject(input: {
   if (scored[0] !== undefined)
     return { subject: scored[0].stored.entry.subject, joins: scored[0].stored };
   const subject = agentMemoryPathsSubject(input.paths);
+  if (subject === null)
+    return {
+      refusal:
+        "its paths name no subject: a file at the repository root or under a directory such as .changes names none. Give --learned-new-subject <name>, or --learned-subject for one of your lessons.",
+    };
   const named = [...(input.named ?? []), ...input.entries].find(
     (stored) => stored.entry.subject === subject,
   );

@@ -3,6 +3,7 @@
  * One item per agent and subject, so a later entry on a subject is a new version of the same item:
  * it merges, never adds. Text is bounded and lives in CAS; events carry only the item ID.
  */
+import { agentMemorySubjectIsKey } from "./agent-memory-subject.js";
 import type { Anchor } from "./anchor-check.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { KNOWLEDGE_RULE_ACTIONS, type KnowledgeRuleAction } from "./knowledge-rule-profile.js";
@@ -197,7 +198,6 @@ export function agentMemorySaidAt(entry: AgentMemoryEntry): number {
 
 export const AGENT_MEMORY_TEXT_LIMIT = 600;
 export const AGENT_MEMORY_LIST_LIMIT = 16;
-const SUBJECT = /^[a-z0-9][a-z0-9._/-]{0,79}$/u;
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 const DIGEST = /^sha256:[a-f0-9]{64}$/u;
@@ -221,7 +221,7 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
   if (!AGENT_ID.test(entry.agentId)) return "agentId is a Lervo agent ID.";
   if (entry.workspaceId !== null && !WORKSPACE_ID.test(entry.workspaceId))
     return "workspaceId is a Lervo conversation ID.";
-  if (!SUBJECT.test(entry.subject))
+  if (!agentMemorySubjectIsKey(entry.subject))
     return "A subject is a short lowercase key, such as knowledge-store/schema-21.";
   if (!AGENT_MEMORY_KINDS.includes(entry.kind))
     return `kind is one of ${AGENT_MEMORY_KINDS.join(", ")}.`;

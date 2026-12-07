@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentMemoryEntryProblem,
   agentMemoryPathsSubject,
+  agentMemorySubjectIsKey,
   agentMemorySubjectWasFromPaths,
   parseAgentMemoryEntry,
   serializeAgentMemoryEntry,
@@ -38,7 +39,42 @@ describe("who named an agent memory subject (#1381)", () => {
     expect(agentMemoryPathsSubject(["apps/cli/src/work/", "apps/cli/src/work/a.ts"])).toBe(
       "apps/cli/src/work",
     );
-    expect(agentMemoryPathsSubject(["README.md"])).toBe(".");
+  });
+
+  it("names a subject only from directories a key spells, never .changes or the root (pli_cb221ec2)", () => {
+    // A release intent sorts first in a commit's files; it names nothing.
+    expect(
+      agentMemoryPathsSubject([
+        ".changes/relint_c7797300f1ecb1f33969ac66.yaml",
+        "apps/cli/src/work-learned.ts",
+        "packages/repository-knowledge/src/agent-memory-subject.ts",
+      ]),
+    ).toBe("apps/cli/src");
+    expect(
+      agentMemoryPathsSubject([
+        ".changes/relint_c7797300f1ecb1f33969ac66.yaml",
+        "packages/repository-knowledge/src/a.ts",
+        "packages/repository-knowledge/test/a.test.ts",
+      ]),
+    ).toBe("packages/repository-knowledge");
+    // A root file is no directory the others leave.
+    expect(agentMemoryPathsSubject(["README.md", "apps/x/src/a.ts", "apps/x/test/a.ts"])).toBe(
+      "apps/x",
+    );
+    // A directory no key spells is cut to the part one does.
+    expect(agentMemoryPathsSubject(["apps/ade/src/ui/Popover/a.tsx"])).toBe("apps/ade/src/ui");
+    expect(agentMemoryPathsSubject([`apps/${"d".repeat(90)}/a.ts`])).toBe("apps");
+    for (const paths of [
+      ["README.md"],
+      ["README.md", "AGENTS.md"],
+      ["./"],
+      [".changes/a.yaml"],
+      [],
+    ])
+      expect(agentMemoryPathsSubject(paths), paths.join(" ")).toBeNull();
+    expect(agentMemorySubjectIsKey("apps/cli/src")).toBe(true);
+    for (const subject of [".", ".changes", "", "Apps", "a".repeat(81)])
+      expect(agentMemorySubjectIsKey(subject), subject).toBe(false);
   });
 
   it("judges from a first version that only the agent's own record on its paths' subject was Lervo's", () => {
@@ -58,6 +94,11 @@ describe("who named an agent memory subject (#1381)", () => {
         origin,
       ).toBe(false);
     expect(agentMemorySubjectWasFromPaths(first({ level: "repository" }))).toBe(false);
+    // Judged by the name given before pli_cb221ec2: the first path's directory when they share
+    // none, a root file included, not the common directory a key spells today.
+    const before = { paths: ["apps/x/a.ts", "apps/y/b.ts", "README.md"], actions: [] };
+    expect(agentMemorySubjectWasFromPaths(first({ subject: "apps/x", scope: before }))).toBe(true);
+    expect(agentMemorySubjectWasFromPaths(first({ subject: "apps", scope: before }))).toBe(false);
   });
 
   it("keeps subjectFrom only as paths, and round-trips it", () => {
