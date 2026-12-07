@@ -52,3 +52,27 @@ it(
     );
   },
 );
+
+it(
+  "leaves convergence queued instead of waiting on capacity when earlier work spent the turn's call (ADR-0752)",
+  { timeout: 60_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    const result = await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "spent",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      maximumProviderCallsPerTurn: 0,
+    });
+    expect(result).toMatchObject({ status: "processed", convergence: { state: "queued" } });
+    const stages = (await f.storage.events.list({ limit: 1_000 })).filter(
+      (event) => event.type === "repository.knowledge.stage.recorded",
+    );
+    expect(stages.map((event) => event.payload)).not.toContainEqual(
+      expect.objectContaining({ failureCode: "knowledge_capacity_unavailable" }),
+    );
+  },
+);

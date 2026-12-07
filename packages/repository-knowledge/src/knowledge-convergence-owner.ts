@@ -132,6 +132,13 @@ interface OwnerInput {
    */
   shouldYield?: () => boolean | Promise<boolean>;
   /**
+   * ADR-0752: asked before every stage, the first included. When it returns false, the cycle
+   * ends without claiming the next stage, which stays queued for a later cycle. The resident
+   * passes whether its turn still has a provider call, so a stage never settles as waiting on
+   * capacity that earlier work of the same turn spent.
+   */
+  stageAdmitted?: () => boolean | Promise<boolean>;
+  /**
    * ADR-0667: whether an obligation opened in this cycle uses the digest-referenced form.
    * Absent means the reviewed `CONVERGENCE_DIGEST_REFERENCES_WRITABLE`.
    */
@@ -172,7 +179,7 @@ export async function processKnowledgeConvergence(
   await resumeDependencies(input, now(), replay, baseline.sourceSnapshotHash);
   reconcileKnowledgeConvergenceOutbox(input.events, replay(), now().toISOString());
   for (let index = 0; index < (input.maximumStages ?? 8); index++) {
-    if (index > 0 && (await input.shouldYield?.()) === true) break;
+    if (await stopsBeforeStage(input, index)) break;
     const [delivery] = input.events.claim({
       workerId: input.workerId,
       destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -328,6 +335,12 @@ export async function processKnowledgeConvergence(
     "ready",
     replay(),
   );
+}
+
+/** ADR-0485 yields only between stages; ADR-0752 admits every stage, the first included. */
+async function stopsBeforeStage(input: OwnerInput, index: number): Promise<boolean> {
+  if (index > 0 && (await input.shouldYield?.()) === true) return true;
+  return (await input.stageAdmitted?.()) === false;
 }
 
 function carriedAttempts(event: { type: string; payload: unknown }): number {
