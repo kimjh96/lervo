@@ -1,11 +1,8 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
+import { Mark, StatusDot, StatusRing, Waiting, WorkingLine } from "@lervo/ui";
+
 import type { Entry } from "./entries";
 import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos-presence";
-import { StatusDot } from "../src/ui/StatusDot";
-import { StatusRing } from "../src/ui/StatusRing";
-import { Waiting } from "../src/ui/Waiting";
-import { WorkingLine } from "../src/ui/WorkingLine";
-import { Mark } from "../src/ui/Mark";
 
 export const feedbackEntries: readonly Entry[] = [
   {

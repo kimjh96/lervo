@@ -1,11 +1,16 @@
 import { FormattedMessage, useIntl } from "react-intl";
+import {
+  ChevronRightIcon,
+  CloneIcon,
+  FolderIcon,
+  InlineAlert,
+  LervoMark,
+  PlusIcon,
+  Presence,
+  Waiting,
+} from "@lervo/ui";
 
 import { useFiles } from "../../../ports";
-import { ChevronRightIcon, CloneIcon, FolderIcon, PlusIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { LervoMark } from "../../../ui/LervoMark";
-import { Presence } from "../../../ui/Presence";
-import { Waiting } from "../../../ui/Waiting";
 import { useFileDrop } from "../../conversation";
 import { useAddProject, useAddStore } from "../../projects";
 import styles from "./FirstRunWelcome.module.css";

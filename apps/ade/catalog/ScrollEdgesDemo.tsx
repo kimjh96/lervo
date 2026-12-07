@@ -1,7 +1,6 @@
 // The demo of a list's scroll edges (ADE motion, "Scroll edges"): scrolled to its top, only the
 // bottom edge fades; in the middle both do; at its end only the top does.
-import { ListRow } from "../src/ui/ListRow";
-import { scrollEdgesClass, useScrollEdges } from "../src/ui/scroll-edges";
+import { ListRow, scrollEdgesClass, useScrollEdges } from "@lervo/ui";
 
 const TITLES = [
   "Fix the flaky test",

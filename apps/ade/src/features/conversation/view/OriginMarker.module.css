@@ -42,7 +42,7 @@
   display: block;
 }
 
-/* The popover (`ui/Popover`), its words readable over the blurred messages behind it. */
+/* The popover (`Popover` in `@lervo/ui`), its words readable over the blurred messages behind it. */
 .popover {
   max-width: var(--layout-popover-width);
   padding: var(--space-10) var(--space-14);

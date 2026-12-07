@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type MouseEvent, useState } from "react";
 import { useIntl } from "react-intl";
+import { PopoverMenu } from "@lervo/ui";
 
 import {
   useApplicationCommands,
@@ -9,7 +10,6 @@ import {
   useImages,
   useProjectMemory,
 } from "../../../ports";
-import { PopoverMenu } from "../../../ui/PopoverMenu";
 import { chooseAgentMark, clearAgentMark } from "../model/marks";
 import { AgentMark } from "./AgentMark";
 import styles from "./AgentProfile.module.css";

@@ -1,15 +1,18 @@
 import { useEffect, useRef } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import {
+  ArrowUpIcon,
+  AttachmentTray,
+  IconButton,
+  InlineAlert,
+  InputCard,
+  InputField,
+  Presence,
+  Select,
+  ViewPresence,
+} from "@lervo/ui";
 
 import { useApplicationCommands, useFiles } from "../../../ports";
-import { IconButton } from "../../../ui/IconButton";
-import { AttachmentTray } from "../../../ui/AttachmentTray";
-import { ArrowUpIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { InputCard, InputField } from "../../../ui/InputCard";
-import { Select } from "../../../ui/Select";
-import { Presence } from "../../../ui/Presence";
-import { ViewPresence } from "../../../ui/ViewPresence";
 import {
   chosenParticipants,
   ParticipantsChip,

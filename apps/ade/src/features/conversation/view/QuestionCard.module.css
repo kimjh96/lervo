@@ -9,7 +9,7 @@
   padding-block-end: var(--space-8);
 }
 
-/* How the card lays out what it holds; its glass is the shared floating card's (`ui/FloatingCard`),
+/* How the card lays out what it holds; its glass is the shared floating card's (`FloatingCard` in `@lervo/ui`),
    as the reply card's under it is. */
 .card {
   display: flex;

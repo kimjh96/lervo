@@ -10,17 +10,19 @@ import {
   scriptViolations,
   stylesheetViolations,
 } from "../scripts/check-surfaces.mjs";
+// @ts-expect-error The interface source list is a plain build script without type declarations.
+import { missingSource } from "../scripts/interface-sources.mjs";
 
 const glass =
   "background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); box-shadow: var(--shadow-menu);";
 
 describe("the surface check", () => {
   it("finds every floating surface in the shared components and no drawn box", async () => {
-    expect(await checkSurfaces(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkSurfaces(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("rejects a floating surface a feature builds itself", () => {
-    const file = "src/features/conversation/view/Popover.module.css";
+    const file = "apps/ade/src/features/conversation/view/Popover.module.css";
     expect(
       stylesheetViolations(
         `.place { position: fixed; z-index: var(--stack-overlay); }\n.popover { ${glass} }\n` +
@@ -28,25 +30,28 @@ describe("the surface check", () => {
         file,
       ),
     ).toEqual([
-      `${file}: .place stands over the window outside src/ui/; compose a shared component`,
-      `${file}: .popover builds a floating surface outside src/ui/; compose a shared component`,
-      `${file}: .list builds a floating surface outside src/ui/; compose a shared component`,
+      `${file}: .place stands over the window outside packages/ui/src/; compose a shared component`,
+      `${file}: .popover builds a floating surface outside packages/ui/src/; compose a shared component`,
+      `${file}: .list builds a floating surface outside packages/ui/src/; compose a shared component`,
     ]);
     expect(
-      stylesheetViolations(`.menu { ${glass} position: fixed; }`, "src/ui/Menu.module.css"),
+      stylesheetViolations(
+        `.menu { ${glass} position: fixed; }`,
+        "packages/ui/src/Menu/Menu.module.css",
+      ),
     ).toEqual([]);
   });
 
   it("rejects a portal into the body outside the shared components", () => {
     const source = "return createPortal(<div />, document.body);";
-    expect(scriptViolations(source, "src/features/a/view/A.tsx")).toEqual([
-      "src/features/a/view/A.tsx: lifts an element into the body outside src/ui/; compose a shared component",
+    expect(scriptViolations(source, "apps/ade/src/features/a/view/A.tsx")).toEqual([
+      "apps/ade/src/features/a/view/A.tsx: lifts an element into the body outside packages/ui/src/; compose a shared component",
     ]);
-    expect(scriptViolations(source, "src/ui/Sheet.tsx")).toEqual([]);
+    expect(scriptViolations(source, "packages/ui/src/Sheet/Sheet.tsx")).toEqual([]);
   });
 
   it("rejects a box drawn around a surface, and lets a transparent border or a divider pass", () => {
-    const file = "src/ui/Card.module.css";
+    const file = "packages/ui/src/Card/Card.module.css";
     expect(
       stylesheetViolations(
         ".peer { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); }\n" +
@@ -63,7 +68,7 @@ describe("the surface check", () => {
   });
 
   it("rejects a box however its sides and longhands are written", () => {
-    const file = "src/ui/Card.module.css";
+    const file = "packages/ui/src/Card/Card.module.css";
     const box = (selector: string) =>
       `${file}: ${selector} draws a box; part it from the window by fill and light (ADE craft rules, 2)`;
     expect(
@@ -90,7 +95,7 @@ describe("the surface check", () => {
   });
 
   it("rejects an outline in a neutral color and keeps the focus ring", () => {
-    const file = "src/ui/Card.module.css";
+    const file = "packages/ui/src/Card/Card.module.css";
     expect(
       stylesheetViolations(
         ".card { outline: 1px solid var(--color-border-default); }\n" +
@@ -107,7 +112,7 @@ describe("the surface check", () => {
   });
 
   it("rejects a ring a shadow spreads, and keeps the faint inset edge and a mark's ring", () => {
-    const file = "src/ui/Card.module.css";
+    const file = "packages/ui/src/Card/Card.module.css";
     const ring = (selector: string) =>
       `${file}: ${selector} draws a ring; part it from the window by fill and light (ADE craft rules, 2)`;
     expect(
@@ -127,7 +132,7 @@ describe("the surface check", () => {
   });
 
   it("rejects a ring or box marked important, or colored through a custom property of its own", () => {
-    const file = "src/ui/Card.module.css";
+    const file = "packages/ui/src/Card/Card.module.css";
     const breach = (selector: string, what: string) =>
       `${file}: ${selector} draws ${what}; part it from the window by fill and light (ADE craft rules, 2)`;
     expect(
@@ -151,7 +156,7 @@ describe("the surface check", () => {
   });
 
   it("reads a shadow's color by its place, so a ring whose spread is any custom property is caught", () => {
-    const file = "src/ui/Card.module.css";
+    const file = "packages/ui/src/Card/Card.module.css";
     const ring = (selector: string) =>
       `${file}: ${selector} draws a ring; part it from the window by fill and light (ADE craft rules, 2)`;
     expect(
@@ -169,7 +174,7 @@ describe("the surface check", () => {
   });
 
   it("keeps a function call whole however deeply it nests", () => {
-    const file = "src/ui/Card.module.css";
+    const file = "packages/ui/src/Card/Card.module.css";
     expect(
       stylesheetViolations(
         ".deep { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-border-default) calc(var(--x) * 100%), transparent); }\n" +
@@ -187,18 +192,19 @@ describe("the surface check", () => {
     const ring =
       ".mark { box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary); }";
     expect(
-      stylesheetViolations(ring, "src/features/conversation/view/QuestionCard.module.css"),
+      stylesheetViolations(ring, "apps/ade/src/features/conversation/view/QuestionCard.module.css"),
     ).toEqual([]);
-    expect(stylesheetViolations(ring, "src/features/a/view/A.module.css")).toHaveLength(1);
+    expect(stylesheetViolations(ring, "apps/ade/src/features/a/view/A.module.css")).toHaveLength(1);
   });
 
-  it("fails when the shared directory it names is gone, as when the design system moves", async () => {
+  it("fails when the shared directory or a file it names is gone, as when the design system moves", async () => {
     const root = await mkdtemp(join(tmpdir(), "surfaces-"));
-    await mkdir(join(root, "src"));
+    await mkdir(join(root, "apps/ade/src"), { recursive: true });
+    await expect(checkSurfaces(root)).rejects.toThrow(missingSource("packages/ui/src/"));
+    await mkdir(join(root, "packages/ui/src"), { recursive: true });
     expect(await checkSurfaces(root)).toEqual([
-      "src/ui/: named by the surface check but missing; move the check with it",
-      "src/app/launch.css: named by the surface check but missing; move the check with it",
-      "src/features/conversation/view/QuestionCard.module.css: named by the surface check but missing; move the check with it",
+      "apps/ade/src/app/launch.css: named by the surface check but missing; move the check with it",
+      "apps/ade/src/features/conversation/view/QuestionCard.module.css: named by the surface check but missing; move the check with it",
     ]);
   });
 });

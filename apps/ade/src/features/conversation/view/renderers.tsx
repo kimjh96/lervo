@@ -1,6 +1,7 @@
 import { type ConversationItem, noticeSentence } from "@lervo/session-host-contract";
 import { type ComponentType, type ReactNode } from "react";
 import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
+import { Presence } from "@lervo/ui";
 
 import { attachedFiles } from "../model/files";
 import { useConversationStore } from "../model/store";
@@ -23,7 +24,6 @@ import { useWorkspaceStore } from "../../workspaces";
 import { goesWhenOver } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";
 import { useNoticeOver } from "./notices-over-context";
-import { Presence } from "../../../ui/Presence";
 import { UnsureMessage } from "./UnsureMessage";
 import { QuestionLine } from "./QuestionLine";
 import { useAnswerQuestion, useQuestions } from "./questions-context";

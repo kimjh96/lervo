@@ -64,6 +64,39 @@ it("requires a specific subpath alias before its root alias", () => {
   expect(check(subpath[0], [subpath, rootAlias])).toEqual([]);
 });
 
+it("needs no alias where the exports map already points into src", () => {
+  const exports = {
+    ".": "./src/index.ts",
+    "./base.css": "./src/base.css",
+    "./data": "./dist/data.js",
+  };
+  const source = [{ name: "@lervo/example", directory: "packages/example", exports }];
+  const checkSource = (specifier) =>
+    checkTestSourceAliases({
+      packages: source,
+      aliases: [],
+      imports: [{ path, specifiers: [specifier] }],
+    });
+  expect(checkSource("@lervo/example")).toEqual([]);
+  expect(checkSource("@lervo/example/base.css")).toEqual([]);
+  // A subpath the map sends to built files, or does not list, still needs its alias.
+  expect(checkSource("@lervo/example/data")).toEqual([
+    expect.stringContaining("missing source alias"),
+  ]);
+  expect(checkSource("@lervo/example/other")).toEqual([
+    expect.stringContaining("missing source alias"),
+  ]);
+  // A conditional export names no single file to trust.
+  const conditional = [{ ...source[0], exports: { ".": { import: "./src/index.ts" } } }];
+  expect(
+    checkTestSourceAliases({
+      packages: conditional,
+      aliases: [],
+      imports: [{ path, specifiers: ["@lervo/example"] }],
+    }),
+  ).toEqual([expect.stringContaining("missing source alias")]);
+});
+
 it("rejects dist targets and aliases into another package", () => {
   for (const target of ["./packages/example/dist/index.js", "./packages/other/src/index.ts"]) {
     expect(check("@lervo/example", [["@lervo/example", target]])).toHaveLength(1);

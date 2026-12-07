@@ -1,6 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
+import { sizes } from "@lervo/design-tokens";
 
-import { sizes } from "../../../design/generated/sizes";
 import { showsNothing } from "../model/shown-items";
 
 /**

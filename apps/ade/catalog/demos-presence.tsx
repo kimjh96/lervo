@@ -1,11 +1,7 @@
 // The catalog's demos of what comes and goes: a presence that fades, glass that rises, and whole
 // views that cross (ADE motion, "Coming and going" and "Changing views").
 import { useState } from "react";
-
-import { Button } from "../src/ui/Button";
-import { FloatingButton } from "../src/ui/FloatingButton";
-import { Presence } from "../src/ui/Presence";
-import { ViewPresence } from "../src/ui/ViewPresence";
+import { Button, FloatingButton, Presence, ViewPresence } from "@lervo/ui";
 
 export function PresenceDemo() {
   const [shown, setShown] = useState(true);

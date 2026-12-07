@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { AttachmentTray, InlineAlert, InputCard, InputField, Presence } from "@lervo/ui";
 
 import {
   type Drafts,
@@ -9,10 +10,6 @@ import {
   useDrafts,
   useFiles,
 } from "../../../ports";
-import { AttachmentTray } from "../../../ui/AttachmentTray";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { InputCard, InputField } from "../../../ui/InputCard";
-import { Presence } from "../../../ui/Presence";
 import { MentionText } from "../../agents";
 import styles from "./Composer.module.css";
 import { withAttachedFiles } from "../model/files";

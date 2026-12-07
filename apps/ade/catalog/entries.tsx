@@ -2,6 +2,23 @@
 // is the owner's review surface and the source of the site's live examples (ADE design system,
 // "Components"). A new component or variant joins here before it ships.
 import type { ReactNode } from "react";
+import {
+  ArrowUpIcon,
+  Button,
+  ChevronDownIcon,
+  FloatingButton,
+  IconButton,
+  Kbd,
+  LervoMark,
+  ListRow,
+  Mark,
+  PaneHeader,
+  PlusIcon,
+  SectionHeading,
+  StatusDot,
+  StopIcon,
+  TrashIcon,
+} from "@lervo/ui";
 
 import { feedbackEntries } from "./entries-feedback";
 import { menuEntries } from "./entries-menus";
@@ -10,17 +27,6 @@ import { textEntries } from "./entries-text";
 import { MovingRowsDemo } from "./MovingRowsDemo";
 import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
 
-import { Button } from "../src/ui/Button";
-import { FloatingButton } from "../src/ui/FloatingButton";
-import { IconButton } from "../src/ui/IconButton";
-import { ArrowUpIcon, ChevronDownIcon, PlusIcon, StopIcon, TrashIcon } from "../src/ui/icons";
-import { LervoMark } from "../src/ui/LervoMark";
-import { Kbd } from "../src/ui/Kbd";
-import { Mark } from "../src/ui/Mark";
-import { ListRow } from "../src/ui/ListRow";
-import { PaneHeader } from "../src/ui/PaneHeader";
-import { SectionHeading } from "../src/ui/SectionHeading";
-import { StatusDot } from "../src/ui/StatusDot";
 import {
   AttachmentTrayDemo,
   CardDemo,
@@ -36,7 +42,7 @@ export interface Variant {
 }
 
 export interface Entry {
-  /** The component's module in `src/ui/`. */
+  /** The component's module in `@lervo/ui`, by its file's name: `Button` for `Button/Button.tsx`. */
   readonly module: string;
   readonly name: string;
   readonly purpose: string;

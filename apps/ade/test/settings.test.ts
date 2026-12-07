@@ -14,7 +14,7 @@ const instant = new Set(["change", "enter", "leave"]);
 
 describe("the OS settings check", () => {
   it("finds no violation in the interface's stylesheets", async () => {
-    expect(await checkSettings(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkSettings(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("rejects glass that would stay translucent under reduced transparency", () => {

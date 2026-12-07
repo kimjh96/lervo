@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from "react";
+import { ChevronDownIcon, FailureIcon, InfoIcon, WarningIcon } from "@lervo/ui";
 
-import { ChevronDownIcon, FailureIcon, InfoIcon, WarningIcon } from "../../../ui/icons";
 import type { NoticeSeverity } from "./notice-sentences";
 import styles from "./Notice.module.css";
 

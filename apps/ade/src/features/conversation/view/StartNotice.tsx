@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
+import { Presence } from "@lervo/ui";
 
 import { BaseNotice } from "./BaseNotice";
 import { Notice } from "./Notice";
 import { startNoticeMessages } from "./notice-sentences";
-import { Presence } from "../../../ui/Presence";
 
 /**
  * What new work started without, told after the fact as a Lervo notice beside the base notice:

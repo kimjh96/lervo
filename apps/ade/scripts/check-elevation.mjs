@@ -8,16 +8,23 @@
 // surface the window's body holds (`position: fixed`) also takes its layer from the stacking tokens:
 // a window over the app stacks as a dialog, the launch view in front of all, and any other as an
 // overlay, so the order never rests on which surface mounted last (ADE design system, "Layers").
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
+import { interfaceFiles } from "./interface-sources.mjs";
 import { missingFiles } from "./named-files.mjs";
 
 /** The stylesheets of the surfaces that are windows over the app; every other one is a menu's kind. */
-const WINDOWS = new Set(["src/ui/Sheet.module.css", "src/ui/ImageViewer.module.css"]);
+const WINDOWS = new Set([
+  "packages/ui/src/Sheet/Sheet.module.css",
+  "packages/ui/src/ImageViewer/ImageViewer.module.css",
+]);
 
 /** The stylesheets of the floating cards, each of which puts its card on the floating-card surface. */
-const FLOATING_CARDS = new Set(["src/ui/InputCard.module.css", "src/ui/FloatingCard.module.css"]);
+const FLOATING_CARDS = new Set([
+  "packages/ui/src/InputCard/InputCard.module.css",
+  "packages/ui/src/FloatingCard/FloatingCard.module.css",
+]);
 
 const FLOATING_CARD = /background(?:-color)?\s*:\s*var\(--color-surface-floating-card\)/u;
 
@@ -45,19 +52,22 @@ const FOCUS = /:focus(?:-visible)?(?![\w-])/u;
 
 /**
  * The input card's own focus: `data-keyboard-focus`, which it sets while its field holds a focus
- * that came from the keyboard, since the card draws its field's ring (`ui/InputCard.tsx`). It
+ * that came from the keyboard, since the card draws its field's ring (`InputCard` in `@lervo/ui`). It
  * marks a focus only in the input card's stylesheet.
  */
-const KEYBOARD_FOCUS = { file: "src/ui/InputCard.module.css", pattern: /\[data-keyboard-focus\]/u };
+const KEYBOARD_FOCUS = {
+  file: "packages/ui/src/InputCard/InputCard.module.css",
+  pattern: /\[data-keyboard-focus\]/u,
+};
 
 /** An outline that draws a line; `0` and `none` draw none, and its offset alone draws nothing. */
 const DRAWN_OUTLINE = /(?:^|;)\s*outline(?:-(?:style|width|color))?\s*:\s*(?!0\b|none\b)\S/u;
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
-  ["src/ui/Sheet.module.css", "dialog"],
-  ["src/ui/ImageViewer.module.css", "dialog"],
-  ["src/app/launch.css", "launch"],
+  ["packages/ui/src/Sheet/Sheet.module.css", "dialog"],
+  ["packages/ui/src/ImageViewer/ImageViewer.module.css", "dialog"],
+  ["apps/ade/src/app/launch.css", "launch"],
 ]);
 
 const rules = (css) =>
@@ -212,22 +222,13 @@ export function elevationViolations(css, file) {
   return violations;
 }
 
-async function* stylesheets(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "generated") yield* stylesheets(path);
-    } else if (entry.name.endsWith(".css")) yield path;
-  }
-}
-
 /** Every violation in the interface's stylesheets. */
 export async function checkElevation(root) {
   // A named stylesheet that is gone would let its surface pass unseen, as when the design system
   // moves (ADR-0742), so each one the check names must be found.
   const named = [...WINDOWS, ...FLOATING_CARDS, ...LAYERS.keys(), KEYBOARD_FOCUS.file];
   const violations = await missingFiles(root, named, "elevation");
-  for await (const path of stylesheets(join(root, "src")))
+  for await (const path of interfaceFiles(root, /\.css$/u))
     violations.push(...elevationViolations(await readFile(path, "utf8"), relative(root, path)));
   return violations;
 }

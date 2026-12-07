@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
+import { Presence } from "@lervo/ui";
 
-import { Presence } from "../../../ui/Presence";
 import { useAgentStore } from "../../agents";
 import type { ChoiceQuestion, QuestionFate } from "../model/question-fates";
 import { SpanText } from "./question-time";

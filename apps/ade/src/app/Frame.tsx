@@ -1,5 +1,7 @@
 import { workspaceTitle } from "@lervo/session-host-contract";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { motion } from "@lervo/design-tokens";
+import { moveSpace, Presence, useScrollFocus, ViewPresence } from "@lervo/ui";
 
 import { FooterNotices } from "../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../features/conversation";
@@ -29,11 +31,6 @@ import {
   WorkspaceList,
 } from "../features/workspaces";
 import { useApplicationCommands, useListCache, useSessionHost } from "../ports";
-import { motion } from "../design/generated/motion";
-import { Presence } from "../ui/Presence";
-import { useScrollFocus } from "../ui/scroll-focus";
-import { moveSpace } from "../ui/space";
-import { ViewPresence } from "../ui/ViewPresence";
 import styles from "./Frame.module.css";
 import { MainView } from "./MainView";
 

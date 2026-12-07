@@ -1,8 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
+import { Presence, useResizeSpace } from "@lervo/ui";
 
-import { Presence } from "../../../ui/Presence";
-import { useResizeSpace } from "../../../ui/space";
 import { Notice } from "./Notice";
 import { unsureSentence } from "./notice-sentences";
 import { useToolLine } from "./ToolLinesProvider";

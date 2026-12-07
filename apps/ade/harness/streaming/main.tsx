@@ -10,9 +10,8 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import "../../src/ui/base.css";
 import "../../src/app/global.css";
-import "../../src/ui/motion.css";
+import "@lervo/ui/motion.css";
 import { DeltaBuffer } from "../../src/features/conversation/model/deltas";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { applyAppended, applyDelta } from "../../src/features/conversation/model/window";

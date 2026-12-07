@@ -2,9 +2,10 @@
 // motion, principle 9). The tokens own both fallbacks: reduced transparency turns every glass token
 // opaque and reduced motion makes every moving duration instant, so a surface honors them by
 // building its glass and its motion from those tokens alone.
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
+import { interfaceFiles } from "./interface-sources.mjs";
 import { readTokens } from "./token-file.mjs";
 
 /** The one glass a floating surface draws. */
@@ -194,21 +195,12 @@ export function scriptViolations(source, file, instant) {
   return violations;
 }
 
-async function* files(directory, extension) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "generated") yield* files(path, extension);
-    } else if (extension.test(entry.name)) yield path;
-  }
-}
-
 /** Every violation in the interface's stylesheets and scripts. */
 export async function checkSettings(root) {
   const tokens = await readTokens(root, "settings");
   const instant = instantDurations(tokens);
   const violations = [];
-  for await (const path of files(join(root, "src"), /\.css$/u)) {
+  for await (const path of interfaceFiles(root, /\.css$/u)) {
     const css = await readFile(path, "utf8");
     const file = relative(root, path);
     violations.push(
@@ -216,7 +208,7 @@ export async function checkSettings(root) {
       ...motionSettingViolations(css, file, instant),
     );
   }
-  for await (const path of files(join(root, "src"), /\.tsx?$/u))
+  for await (const path of interfaceFiles(root, /\.tsx?$/u))
     violations.push(
       ...scriptViolations(await readFile(path, "utf8"), relative(root, path), instant),
     );

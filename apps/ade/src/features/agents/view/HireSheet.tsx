@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import {
+  InlineAlert,
+  Presence,
+  Sheet,
+  SheetField,
+  SheetHeading,
+  sheetStyles,
+  Waiting,
+} from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { Presence } from "../../../ui/Presence";
-import { Sheet, SheetField, SheetHeading, sheetStyles } from "../../../ui/Sheet";
-import { Waiting } from "../../../ui/Waiting";
 import { useWorkspaceStore } from "../../workspaces";
 import {
   changeFailureCode,

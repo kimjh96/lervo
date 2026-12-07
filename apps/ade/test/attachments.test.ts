@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createIntl, IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
+import { AttachmentTray } from "@lervo/ui";
 
 import { hostKnows } from "../src/features/connection/model/update";
 import {
@@ -13,7 +14,6 @@ import {
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
 import { trayOf } from "../src/features/conversation/view/attachments";
 import { type AttachedFile, ImageFailure, type PreparedImage } from "../src/ports";
-import { AttachmentTray } from "../src/ui/AttachmentTray";
 import { everyMessage } from "./every-message";
 
 const prepared: PreparedImage = { mediaType: "image/png", data: "AAAA", width: 2, height: 1 };

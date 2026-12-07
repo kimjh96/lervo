@@ -1,7 +1,7 @@
 import type { Token, Tokens } from "marked";
 import { cloneElement, isValidElement, memo, type ReactNode, useState } from "react";
+import { useScrollFocus } from "@lervo/ui";
 
-import { useScrollFocus } from "../../../../ui/scroll-focus";
 import { BlockSplitter } from "./blocks";
 import { inline } from "./inline";
 import styles from "./Markdown.module.css";

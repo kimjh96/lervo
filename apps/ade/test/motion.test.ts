@@ -8,7 +8,7 @@ import { checkMotion, glassMarkViolations, motionViolations } from "../scripts/c
 
 describe("the motion check", () => {
   it("finds no violation in the interface's stylesheets", async () => {
-    expect(await checkMotion(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkMotion(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("rejects an arrival or a leaving that could pop in or drop out", () => {
@@ -49,16 +49,16 @@ describe("the motion check", () => {
   });
 
   it("names only patterns of the motion catalog in motion comments", async () => {
-    const root = join(import.meta.dirname, "..");
+    const root = join(import.meta.dirname, "../../..");
     const catalog = await readFile(
-      join(root, "../../docs/specifications/execution/product-surfaces/ade-motion.md"),
+      join(root, "docs/specifications/execution/product-surfaces/ade-motion.md"),
       "utf8",
     );
     const patterns = new Set(
       [...catalog.matchAll(/^\| ([A-Z][^|]*?) +\|/gmu)].map((match) => match[1]),
     );
     const named: string[] = [];
-    for (const directory of ["src/features", "src/app", "src/ui"])
+    for (const directory of ["apps/ade/src/features", "apps/ade/src/app", "packages/ui/src"])
       for (const entry of await readdir(join(root, directory), { recursive: true }))
         if (String(entry).endsWith(".tsx")) {
           const text = await readFile(join(root, directory, String(entry)), "utf8");

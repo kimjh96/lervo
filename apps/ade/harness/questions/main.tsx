@@ -12,9 +12,9 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import "../../src/ui/base.css";
+import { ListRow, PaneHeader, StatusDot } from "@lervo/ui";
 import "../../src/app/global.css";
-import "../../src/ui/motion.css";
+import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
 import { MainView } from "../../src/app/MainView";
 import { useAgentStore } from "../../src/features/agents";
@@ -25,9 +25,6 @@ import type { LineAgent } from "../../src/features/conversation/model/working-li
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import { ListRow } from "../../src/ui/ListRow";
-import { PaneHeader } from "../../src/ui/PaneHeader";
-import { StatusDot } from "../../src/ui/StatusDot";
 import { FILES, IMAGES, replyCard } from "./reply-card";
 
 /** The words the harness shows outside the conversation; a harness has no catalog of its own. */

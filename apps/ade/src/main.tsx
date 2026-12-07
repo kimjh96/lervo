@@ -15,9 +15,9 @@ import { tauriNotifier } from "./platform/notifications";
 import { SessionHostClient, SessionHostCommands, tauriTransport } from "./platform/session-host";
 import { localDrafts, localLists, localProjects } from "./platform/storage";
 import { bindVisibility } from "./platform/visibility";
-// `index.html` links the document's styles (`ui/base.css`, `app/global.css`, `app/launch.css`),
-// so they apply before this script runs.
-import "./ui/motion.css";
+// `index.html` links the document's styles (`app/global.css`, which imports `@lervo/ui/base.css`
+// first, and `app/launch.css`), so they apply before this script runs.
+import "@lervo/ui/motion.css";
 
 // The composition root: it builds each adapter once and hands them to the application. Nothing
 // here waits, so the session host connection starts as soon as the script runs (ADE performance,

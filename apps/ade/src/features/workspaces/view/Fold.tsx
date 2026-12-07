@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
+import { ChevronDownIcon } from "@lervo/ui";
 
-import { ChevronDownIcon } from "../../../ui/icons";
 import { useWorkspaceStore } from "../model/store";
 import styles from "./WorkspaceList.module.css";
 

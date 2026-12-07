@@ -15,7 +15,9 @@ apps/ade/target/
 apps/ade/src-tauri/gen/
 apps/ade/src-tauri/icons/
 packages/session-host-contract/generated/
-apps/ade/src/design/generated/
+packages/design-tokens/src/motion/motion.ts
+packages/design-tokens/src/sizes/sizes.ts
+packages/design-tokens/src/tokens.css
 apps/ade/src/i18n/generated/
 
 # lervo:begin knowledge-format-frozen schema=2
@@ -1402,8 +1404,6 @@ apps/ade/src/i18n/generated/
 /docs/evidence/quality/background-knowledge-convergence-implementation/verification-v9-r160/r159.md
 # sha256:a15dc747b017020432cd7e1e435bef6bfb9e0849e48fe44ab225cbe5ec234a29
 /docs/evidence/quality/background-knowledge-convergence-implementation/wsl-2026-10-01-recovery.md
-# sha256:56dc5df23f03d9dd241cb3b3d978e65e6d52164e99f30c879400740c90689f26
-/docs/evidence/quality/ignore-configuration-baseline.md
 # sha256:a9bca00ca8d4223adc34cff748070f9663e583da22b00957f744314f185d0350
 /docs/evidence/quality/repository-code-convention-audit.md
 # sha256:c316531f97dc445362121cd90bb6e6acad12c7deb8e2ecbbbfb986de3ca2c576

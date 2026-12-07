@@ -1,12 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { motion, sizes } from "@lervo/design-tokens";
+import { Popover, Presence, StatusRing, usePopover, useScrollFocus } from "@lervo/ui";
 
-import { motion } from "../../../design/generated/motion";
-import { sizes } from "../../../design/generated/sizes";
-import { Popover, usePopover } from "../../../ui/Popover";
-import { Presence } from "../../../ui/Presence";
-import { useScrollFocus } from "../../../ui/scroll-focus";
-import { StatusRing } from "../../../ui/StatusRing";
 import { MarkStack, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
 import {

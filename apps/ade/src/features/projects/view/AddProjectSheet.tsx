@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import {
+  ChevronDownIcon,
+  FolderIcon,
+  InlineAlert,
+  Presence,
+  Sheet,
+  SheetField,
+  SheetHeading,
+  sheetStyles,
+  Waiting,
+} from "@lervo/ui";
 
-import { ChevronDownIcon, FolderIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { Presence } from "../../../ui/Presence";
-import { Sheet, SheetField, SheetHeading, sheetStyles } from "../../../ui/Sheet";
-import { Waiting } from "../../../ui/Waiting";
 import {
   addFromSource,
   chooseLocation,

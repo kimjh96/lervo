@@ -1,11 +1,8 @@
 // The demo of a row that changes its place (ADE motion, "Moving a row"): pinning a row leaves its
 // place and arrives at the top with its space, so the rows between slide and none jumps.
 import { type ReactNode, useMemo, useState } from "react";
+import { ListRow, useDepartingInPlace, useItemSpace, useMoved } from "@lervo/ui";
 
-import { useDepartingInPlace } from "../src/ui/departing";
-import { ListRow } from "../src/ui/ListRow";
-import { useMoved } from "../src/ui/moving";
-import { useItemSpace } from "../src/ui/space";
 import styles from "./Catalog.module.css";
 
 interface DemoRow {

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
+import { FileChip } from "@lervo/ui";
 
 import { type AttachedFile, type Files, useFiles } from "../../../ports";
-import { FileChip } from "../../../ui/FileChip";
 import { baseName, extension, folderName } from "../model/files";
 import styles from "./MessageFiles.module.css";
 

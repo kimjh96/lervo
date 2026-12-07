@@ -1,8 +1,8 @@
 // The catalog's entries for text a place shows in a set way: a failure where it happened, and a
 // path that truncates in the middle.
+import { InlineAlert, MiddleTruncate } from "@lervo/ui";
+
 import type { Entry } from "./entries";
-import { InlineAlert } from "../src/ui/InlineAlert";
-import { MiddleTruncate } from "../src/ui/MiddleTruncate";
 
 export const textEntries: readonly Entry[] = [
   {

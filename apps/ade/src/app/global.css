@@ -1,5 +1,7 @@
-/* The app window: full height and the native material. `ui/base.css` holds the tokens and the
-   default text. */
+/* The app window: full height and the native material. `@lervo/ui/base.css` holds the tokens and
+   the default text; it comes first, so the window's rules below take its place where both apply. */
+@import "@lervo/ui/base.css";
+
 html,
 body,
 #root {

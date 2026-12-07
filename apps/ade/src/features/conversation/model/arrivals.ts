@@ -1,4 +1,4 @@
-import { motion } from "../../../design/generated/motion";
+import { motion } from "@lervo/design-tokens";
 
 /**
  * How long an item counts as arriving: its entrance and a frame's margin. A row that mounts later,

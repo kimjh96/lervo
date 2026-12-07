@@ -1,11 +1,9 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useEffect } from "react";
 import { FormattedMessage, FormattedNumber, type MessageDescriptor } from "react-intl";
+import { ChevronDownIcon, MiddleTruncate, Presence } from "@lervo/ui";
 
-import { ChevronDownIcon } from "../../../ui/icons";
 import { elapsedOf } from "../model/elapsed";
-import { MiddleTruncate } from "../../../ui/MiddleTruncate";
-import { Presence } from "../../../ui/Presence";
 import styles from "./TurnSummaryLine.module.css";
 import { type TurnWindow, useTurnSummary } from "./TurnSummariesProvider";
 

@@ -5,8 +5,8 @@ import { join } from "node:path";
 
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
+import { motion } from "@lervo/design-tokens";
 
-import { motion } from "../src/design/generated/motion";
 import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import {
   type LineContent,

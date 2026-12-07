@@ -7,12 +7,9 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import "../../src/ui/base.css";
+import { FloatingButton, InputCard, ViewPresence } from "@lervo/ui";
 import "../../src/app/global.css";
-import "../../src/ui/motion.css";
-import { FloatingButton } from "../../src/ui/FloatingButton";
-import { InputCard } from "../../src/ui/InputCard";
-import { ViewPresence } from "../../src/ui/ViewPresence";
+import "@lervo/ui/motion.css";
 
 /** The words the harness shows; a harness has no message catalog. */
 const JUMP = "Jump to latest";

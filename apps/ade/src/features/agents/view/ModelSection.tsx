@@ -1,10 +1,8 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { Presence, SectionHeading, Select } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
-import { Presence } from "../../../ui/Presence";
-import { SectionHeading } from "../../../ui/SectionHeading";
-import { Select } from "../../../ui/Select";
 import { setAgentModel } from "../model/controller";
 import { autoModelName, effortChange, tierChoices } from "../model/model-choices";
 import { useAgentStore } from "../model/store";

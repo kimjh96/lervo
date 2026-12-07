@@ -1,4 +1,5 @@
-import { Mark } from "../../../ui/Mark";
+import { Mark } from "@lervo/ui";
+
 import type { Repository } from "../../workspaces";
 import { projectName } from "../model/decisions";
 import { useProjectStore } from "../model/store";

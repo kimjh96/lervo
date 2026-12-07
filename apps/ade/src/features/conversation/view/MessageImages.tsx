@@ -1,11 +1,11 @@
 import type { ImageMark } from "@lervo/session-host-contract";
 import { type CSSProperties, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { sizes } from "@lervo/design-tokens";
 
 import { imageCache } from "../model/images";
 import { useImageUrl, useOpenImages } from "./ConversationImages";
 import styles from "./MessageImages.module.css";
-import { sizes } from "../../../design/generated/sizes";
 
 /** The longest a lone image shows in a bubble; several show as square tiles. */
 const ONE_WIDTH = sizes.image.single;

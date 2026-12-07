@@ -1,14 +1,16 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import {
+  InlineAlert,
+  ListRow,
+  Presence,
+  SectionHeading,
+  useDepartingInPlace,
+  useItemSpace,
+} from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
-import { useDepartingInPlace } from "../../../ui/departing";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { ListRow } from "../../../ui/ListRow";
-import { Presence } from "../../../ui/Presence";
-import { SectionHeading } from "../../../ui/SectionHeading";
-import { useItemSpace } from "../../../ui/space";
 import { useWorkspaceStore } from "../../workspaces";
 import { renameAgent, setAgentStatus } from "../model/controller";
 import { tierChangeable } from "../model/model-choices";

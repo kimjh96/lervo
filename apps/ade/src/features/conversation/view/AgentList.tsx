@@ -1,10 +1,7 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { FormattedMessage } from "react-intl";
+import { Presence, StatusRing, useDepartingInPlace, useItemSpace } from "@lervo/ui";
 
-import { useDepartingInPlace } from "../../../ui/departing";
-import { Presence } from "../../../ui/Presence";
-import { useItemSpace } from "../../../ui/space";
-import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
 import { type LineAgent, orderedAgents, pinned } from "../model/working-line";

@@ -90,13 +90,33 @@ for (const [name, dependencies] of forbidden) {
 }
 
 // ADE convention (ADR-0613): the desktop interface reaches Lervo only through the session-host
-// protocol, so it depends on no other workspace package.
-const adeAllowedWorkspaceDependencies = new Set(["@lervo/session-host-contract"]);
+// protocol, so it depends on no other workspace package except its own design system (ADR-0742).
+const adeAllowedWorkspaceDependencies = new Set([
+  "@lervo/design-tokens",
+  "@lervo/session-host-contract",
+  "@lervo/ui",
+]);
 for (const dependency of manifests.get("@lervo/ade")?.dependencies ?? []) {
   if (manifests.has(dependency) && !adeAllowedWorkspaceDependencies.has(dependency)) {
     failures.push(
       `@lervo/ade must not depend on ${dependency}; it reaches Lervo through the session-host protocol`,
     );
+  }
+}
+
+// ADR-0742: the design system knows nothing of Lervo. `@lervo/ui` depends only on the tokens, and
+// the tokens depend on no workspace package.
+const designSystemWorkspaceDependencies = new Map([
+  ["@lervo/design-tokens", new Set()],
+  ["@lervo/ui", new Set(["@lervo/design-tokens"])],
+]);
+for (const [name, allowed] of designSystemWorkspaceDependencies) {
+  for (const dependency of manifests.get(name)?.dependencies ?? []) {
+    if (manifests.has(dependency) && !allowed.has(dependency)) {
+      failures.push(
+        `${name} must not depend on ${dependency}; the design system knows nothing of Lervo`,
+      );
+    }
   }
 }
 

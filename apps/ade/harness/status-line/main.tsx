@@ -10,9 +10,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import "../../src/ui/base.css";
 import "../../src/app/global.css";
-import "../../src/ui/motion.css";
+import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
 import { linePause } from "../../src/features/conversation/view/messages";

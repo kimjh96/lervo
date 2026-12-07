@@ -1,10 +1,7 @@
 // The catalog's demos of the shared floating surfaces that hang from what opened them or dock over
 // the conversation.
 import { useRef, useState } from "react";
-
-import { Button } from "../src/ui/Button";
-import { FloatingCard } from "../src/ui/FloatingCard";
-import { Popover, usePopover } from "../src/ui/Popover";
+import { Button, FloatingCard, Popover, usePopover } from "@lervo/ui";
 
 /** A popover under the control that opens it, as a mention's popover hangs under its name. */
 export function PopoverDemo(props: { side?: "below" | "above" }) {
