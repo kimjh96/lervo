@@ -1,6 +1,6 @@
 /**
- * ADR-0687 (schema 19, written at 20), ADR-0693 (agent memory, schema 21), and a turn's rule check
- * (schema 23): every knowledge store payload field. Identifiers, digests, counts, and enumerated
+ * ADR-0687 (schema 19, written at 20), ADR-0693 (agent memory, schema 21), a turn's rule check
+ * (schema 23), and a delivery's memory measures (schema 24): every knowledge store payload field. Identifiers, digests, counts, and enumerated
  * reasons only; no rule text, memory text, path, command text, or provider session id.
  */
 export const knowledgeStorePayloadAllowlists = {
@@ -64,6 +64,8 @@ export const knowledgeStorePayloadAllowlists = {
     "selectedMemoryIds",
     "loadedMemory",
     "omittedMemory",
+    "memoryCharacters",
+    "memorySelection",
     "occurredAt",
   ],
   "knowledge.delivery.observed": [

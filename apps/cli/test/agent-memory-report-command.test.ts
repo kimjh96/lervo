@@ -87,15 +87,28 @@ describe("lervo agent memory report (ADR-0726)", () => {
         repeated: { verdict: "too_few" },
         used: { delivered: 0, verdict: "too_few" },
         unusedAgents: { received: 0, verdict: "too_few" },
+        size: { deliveries: 0, over: 0, verdict: "too_few" },
+        cost: { hooks: 0, wallP95: null, cpuP95: null, verdict: "too_few" },
+        store: { weeks: [], target: null, notices: 0, verdict: "too_few" },
+        flatness: { verdict: "too_few" },
       },
-      notMeasured: ["delivery size", "delivery cost", "store size over time", "flatness"],
+      notMeasured: ["whole hook p95 against its baseline"],
     });
 
     const text = io(root);
     expect(await runAgentCommand(["memory", "report", ...range], text.value)).toBe(0);
     const lines = text.stdout.join("");
     expect(lines).toContain(
-      "Not measured yet, as delivery events do not record what they need: delivery size, delivery cost, store size over time, flatness.",
+      "Not measured, as no event records how long a whole hook ran: whole hook p95 against its baseline.",
+    );
+    expect(lines).toContain(
+      "Memory characters per delivery: session_start none (0), tool_call none (0), prompt none (0); target every delivery within its budget; fewer than 30 deliveries with memory, so not judged.",
+    );
+    expect(lines).toContain(
+      "Memory selection per hook at p95: none wall, none CPU, over 0 timed hooks; a hook that recorded no delivery is not timed, and CPU leaves out Git child processes; target at most 20.0 ms each; fewer than 30 timed hooks, so not judged.",
+    );
+    expect(lines).toContain(
+      "Live agent memory by week from --since: no full week yet; 0 growth notices; target week 4 growth at most a quarter of week 1's (none bytes), with no growth notice; fewer than 4 full weeks, so not judged.",
     );
     // Every measure it computes ends with its target; with no data, none is judged (Bora, #1372).
     expect(lines).toContain(
@@ -143,6 +156,11 @@ describe("lervo agent memory report (ADR-0726)", () => {
           corrections,
           baselineRepeated: baseline,
           byReceiver: {},
+          since: "2026-12-06T00:00:00.000Z",
+          until: "2026-12-07T00:00:00.000Z",
+          deliveries: [],
+          sizes: [],
+          notices: 0,
         }),
       };
       return formatAgentMemoryReport(report)

@@ -22,6 +22,7 @@ import {
   withSessionEnforcementState,
 } from "./terminal-knowledge-enforcement.js";
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
+import { measured, memorySelectionMeter } from "./terminal-memory-meter.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
@@ -144,7 +145,9 @@ export async function deliverTerminalKnowledge(
     );
     const adjusted = input.session?.(stored) ?? stored;
     let session = withSessionEnforcementState(adjusted, rules, triggers);
-    const record = knowledgeDeliveryRecorder(storage, rules, input, answering);
+    // ADR-0726: an agent session's memory selection is timed; a session without one selects none.
+    const meter = input.agentId === null ? undefined : memorySelectionMeter();
+    const record = knowledgeDeliveryRecorder(storage, rules, input, answering, meter);
     if (!input.calls.some((call) => call.kind === "session_start"))
       session = await recordCarriedRuleParts({ ...input, rules, session, record });
     // ADR-0728: the rules the launch put in the system prompt, and those that no longer apply.
@@ -178,17 +181,19 @@ export async function deliverTerminalKnowledge(
     // ADR-0693: an agent session also receives its own memory; a failed read delivers rules alone.
     const memory = denied
       ? null
-      : await readSessionMemory({
-          storage,
-          evidenceRoot: input.evidenceRoot,
-          executionRoot: input.executionRoot,
-          agentId: input.agentId,
-          delivered: session.delivered,
-          ...(input.calls.some((call) => call.kind === "session_start")
-            ? { workPaths: sessionWorkPaths }
-            : {}),
-          now: input.now,
-        }).catch(() => null);
+      : await measured(meter, () =>
+          readSessionMemory({
+            storage,
+            evidenceRoot: input.evidenceRoot,
+            executionRoot: input.executionRoot,
+            agentId: input.agentId,
+            delivered: session.delivered,
+            ...(input.calls.some((call) => call.kind === "session_start")
+              ? { workPaths: sessionWorkPaths }
+              : {}),
+            now: input.now,
+          }).catch(() => null),
+        );
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     for (const [index, call] of (denied ? [] : input.calls).entries()) {
@@ -213,11 +218,13 @@ export async function deliverTerminalKnowledge(
       const remembered =
         memory === null || selection.decision === "deny"
           ? null
-          : memoryForTrigger(memory, callTrigger, {
-              delivered: session.delivered,
-              conversationId: input.conversationId ?? null,
-              characterLimit: input.characterLimit - selection.text.length - 2,
-            });
+          : measured(meter, () =>
+              memoryForTrigger(memory, callTrigger, {
+                delivered: session.delivered,
+                conversationId: input.conversationId ?? null,
+                characterLimit: input.characterLimit - selection.text.length - 2,
+              }),
+            );
       if (remembered !== null)
         session = { ...session, delivered: { ...session.delivered, ...remembered.deliveredText } };
       const memoryText = remembered?.text ?? "";

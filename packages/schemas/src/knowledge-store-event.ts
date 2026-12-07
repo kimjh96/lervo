@@ -243,12 +243,39 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
         required: ["itemId", "reason"],
       },
     },
+    /**
+     * From schema 24 (ADR-0726, agent memory performance): the characters of memory text this
+     * delivery gave, on a delivery that carries memory. A count only, never the text.
+     */
+    memoryCharacters: { type: "integer", minimum: 0 },
+    /**
+     * From schema 24: the wall and CPU time, in microseconds, the hook spent reading and selecting
+     * memory since its previous recorded delivery, so a hook's deliveries sum to its whole memory
+     * cost. CPU is the hook process's own (`process.cpuUsage`); a Git child's is in wall time only.
+     */
+    memorySelection: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        wallMicroseconds: { type: "integer", minimum: 0 },
+        cpuMicroseconds: { type: "integer", minimum: 0 },
+      },
+      required: ["wallMicroseconds", "cpuMicroseconds"],
+    },
     occurredAt,
   },
   // Schema 20 requires both and schema 19, as 0.76.0 shipped it, has neither
   // (`knowledgeStoreBeforeV20`, `knowledgeStoreFromV20`). The memory fields are schema 21's
-  // (`knowledgeStoreBeforeV21`).
-  ["adapter", "decision", "selectedMemoryIds", "loadedMemory", "omittedMemory"],
+  // (`knowledgeStoreBeforeV21`), and the memory measures 24's (`knowledgeStoreBeforeV24`).
+  [
+    "adapter",
+    "decision",
+    "selectedMemoryIds",
+    "loadedMemory",
+    "omittedMemory",
+    "memoryCharacters",
+    "memorySelection",
+  ],
 );
 
 export const knowledgeDeliveryObservedEventPayloadSchema = payload(

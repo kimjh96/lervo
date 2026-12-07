@@ -109,8 +109,8 @@ async function remember(root: string, args: string[]) {
   ).toBe(0);
 }
 
-async function agentRepository() {
-  const root = await repository(21);
+async function agentRepository(schema: 21 | 24 = 21) {
+  const root = await repository(schema);
   const hired = io(root);
   expect(
     await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value),
@@ -128,6 +128,8 @@ async function agentRepository() {
     "--path",
     "apps/",
   ]);
+  // A writer at schema 22 or later keeps commitments as work records, not memory.
+  if (schema === 24) return root;
   await remember(root, [
     "--kind",
     "commitment",
@@ -184,6 +186,57 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       recorded.find((delivery) => delivery.trigger === "tool_call" && "loadedMemory" in delivery),
     ).toBeUndefined();
     expect(recorded.every((delivery) => delivery.agentId === agentId)).toBe(true);
+    // Below writer schema 24 no delivery carries the memory measures (ADR-0726).
+    expect(recorded.some((delivery) => "memorySelection" in delivery)).toBe(false);
+    expect(recorded.some((delivery) => "memoryCharacters" in delivery)).toBe(false);
+  });
+
+  it("records each delivery's memory characters and the hook's selection time at schema 24 (ADR-0726)", async () => {
+    const root = await agentRepository(24);
+    await launchSession(hookSession);
+    servedBy(null);
+    const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
+    await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+
+    const recorded = await deliveries(root);
+    const first = recorded.find((delivery) => delivery.trigger === "session_start")!;
+    const memory = start.slice(start.indexOf("Your memory (non-canonical"));
+    // The block's own characters, within the start share, and never its text.
+    expect(first.memoryCharacters).toBeGreaterThan(0);
+    expect(first.memoryCharacters).toBeLessThanOrEqual(Math.min(1_500, memory.length));
+    const timed = recorded.filter((delivery) => "memorySelection" in delivery);
+    // Every hook that read memory times it once, on a delivery it recorded.
+    expect(timed.length).toBeGreaterThanOrEqual(1);
+    for (const { memorySelection } of timed)
+      expect(memorySelection).toEqual({
+        wallMicroseconds: expect.any(Number),
+        cpuMicroseconds: expect.any(Number),
+      });
+    expect(
+      new Set(timed.map((delivery) => `${delivery.sessionDigest} ${delivery.turnDigest}`)).size,
+    ).toBe(timed.length);
+    expect(first.memorySelection).toBeDefined();
+
+    // A prompt that recalls an entry records its block's characters and its own selection time.
+    const recalled = await deliverPromptMemory({
+      evidenceRoot: root,
+      executionRoot: root,
+      provider: "claude",
+      providerSessionId: "session-recall",
+      agentId,
+      prompt: "How should apps/layout keep its commands?",
+      characterLimit: 1500,
+      now: new Date(),
+    });
+    const asked = (await deliveries(root)).find((delivery) => delivery.trigger === "prompt");
+    expect(recalled).toContain("apps/layout");
+    expect(asked).toMatchObject({
+      memoryCharacters: recalled!.length,
+      memorySelection: {
+        wallMicroseconds: expect.any(Number),
+        cpuMicroseconds: expect.any(Number),
+      },
+    });
   });
 
   it("keeps memory that went to rest in the session until a rule change is told (delivery)", async () => {
