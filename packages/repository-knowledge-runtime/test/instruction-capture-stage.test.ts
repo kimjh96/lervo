@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { registerAgent } from "@lervo/agent-workforce";
-import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
+import { listDurableInstructionCandidates, measureProcessCost } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
@@ -29,6 +29,12 @@ import { readRuleSource } from "../src/instruction-capture-rule-source.js";
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
+  FOREGROUND_SHARE_SPACING_MS,
+  KNOWLEDGE_FOREGROUND_YIELD,
+} from "../src/foreground-share.js";
+import type { ForegroundShareClass } from "../src/foreground-share-fairness.js";
+import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
+import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
   readInstructionCaptureState,
   writeInstructionCaptureState,
@@ -42,6 +48,7 @@ import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
 const execute = promisify(execFile);
+const KEPT_ROOT = ".lervo/state/knowledge/instruction-capture/assessed";
 const fixtureProvider = resolve(
   import.meta.dirname,
   "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
@@ -1265,6 +1272,154 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect((await readInstructionCaptureState(f.root)).authorityBlocked).toMatchObject({
       queuedCount: 1,
     });
+  });
+
+  it("reads no catalog for a turn the foreground share defers (pli_97862789)", async () => {
+    const f = await captureFixture();
+    await f.plan([]);
+    const cycle = (turnRuns: boolean) =>
+      measureProcessCost(() =>
+        runInstructionCaptureCycle({
+          storage: f.storage,
+          provider: "claude",
+          executable: f.executable,
+          admissionDirectory: f.admissionDirectory,
+          signal: new AbortController().signal,
+          liveWorkPending: async () => turnRuns,
+          now: () => new Date(),
+        }),
+      );
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    // While a turn runs, the provider probe takes the share's one call, so the assessment yields
+    // and reads nothing for the turn it defers.
+    const yielded = await cycle(true);
+    expect(yielded.value).toMatchObject({
+      status: "completed",
+      assessedCount: 0,
+      deferred: "knowledge_foreground_yield",
+    });
+    expect(yielded.cost.scopes.scan).toBeUndefined();
+    expect(await f.calls()).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    // Once no turn runs, the call is admitted and the same turn reads the catalog to be assessed.
+    const admitted = await cycle(false);
+    expect(admitted.value).toMatchObject({ status: "completed", assessedCount: 1, deferred: null });
+    expect(admitted.cost.scopes.scan?.calls).toBeGreaterThan(0);
+    expect(await f.calls()).toHaveLength(1);
+  });
+
+  it("settles a turn whose cross-check waited from its kept assessment (ADR-0755)", async () => {
+    const f = await captureFixture();
+    await f.plan([
+      {
+        ownerTurn: ENGLISH_RULE,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ENGLISH_RULE),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    // The resident's worker turn holds one provider call (ADR-0752).
+    const turn = () =>
+      runInstructionCaptureCycle({
+        storage: f.storage,
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        providerQuantum: { remaining: 1 },
+        now: () => new Date(),
+      });
+    const tasks = async () => (await f.calls()).map((call) => call.task);
+    // The assessment spends the turn's call, so its cross-check waits and the turn stays queued.
+    expect(await turn()).toMatchObject({ instructionCandidateCount: 0 });
+    expect(await tasks()).toEqual(["instruction_capture_assessment"]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    expect(await readdir(resolve(f.root, KEPT_ROOT))).toHaveLength(1);
+    // The next turn spends its call on the cross-check, not on assessing the same turn again.
+    expect(await turn()).toMatchObject({ instructionCandidateCount: 1 });
+    expect(await tasks()).toEqual([
+      "instruction_capture_assessment",
+      "durable_instruction_cross_check",
+    ]);
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await readdir(resolve(f.root, KEPT_ROOT))).toEqual([]);
+    // The kept assessment was counted once, when it was made.
+    const { budget } = await readInstructionCaptureState(f.root);
+    expect(budget.assessmentsToday).toBe(1);
+  });
+
+  /** A queued turn whose assessment the turn's one call made, so its cross-check waits. */
+  async function keptCapture() {
+    const f = await captureFixture();
+    await f.plan([
+      {
+        ownerTurn: ENGLISH_RULE,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ENGLISH_RULE),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const turn = (live: boolean) =>
+      runInstructionCaptureCycle({
+        storage: f.storage,
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        signal: new AbortController().signal,
+        liveWorkPending: async () => live,
+        providerQuantum: { remaining: 1 },
+        now: () => new Date(),
+      });
+    await turn(false);
+    expect(await readdir(resolve(f.root, KEPT_ROOT))).toHaveLength(1);
+    return { f, turn };
+  }
+
+  it("drops a kept assessment once its turn left the queue (ADR-0755)", async () => {
+    const { f, turn } = await keptCapture();
+    await rm(resolve(f.root, INSTRUCTION_CAPTURE_QUEUE_ROOT), { recursive: true, force: true });
+    await turn(false);
+    expect(await readdir(resolve(f.root, KEPT_ROOT))).toEqual([]);
+  });
+
+  it("counts a cross-check the running share held as owner-turn work waiting (ADR-0755)", async () => {
+    const { f, turn } = await keptCapture();
+    const ask = async (shareClass: ForegroundShareClass, time: number) => {
+      try {
+        const admission = await acquireKnowledgeProviderAdmission({
+          repositoryRoot: "/repo/convergence",
+          provider: "claude",
+          shareClass,
+          liveWorkPending: async () => true,
+          directory: f.admissionDirectory,
+          now: () => new Date(time),
+        });
+        await admission?.release();
+        return admission === null ? "none" : "granted";
+      } catch (error) {
+        return (error as { code?: string }).code;
+      }
+    };
+    const now = Date.now();
+    expect(await ask("convergence", now)).toBe("granted");
+    expect(await turn(true)).toMatchObject({ deferred: KNOWLEDGE_FOREGROUND_YIELD });
+    expect((await f.calls()).map((call) => call.task)).toEqual(["instruction_capture_assessment"]);
+    const open = now + FOREGROUND_SHARE_SPACING_MS;
+    expect(await ask("convergence", open)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+    expect(await ask("owner_turns", open + 1)).toBe("granted");
   });
 
   it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {

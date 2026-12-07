@@ -6,10 +6,12 @@
   min-height: 0;
 }
 
-/* The conversation runs under the dock and fades out at the bottom edge of the window. */
+/* The conversation runs under the dock and fades out at the bottom edge of the window. The working
+   line stands where the agent's next item would, so the room above it is the room between a
+   message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation"). */
 .scroller {
   height: 100%;
-  padding-block: var(--space-24) calc(var(--dock-height) + var(--space-12));
+  padding-block: var(--space-24) calc(var(--dock-height) + var(--space-20));
   overflow-y: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;
@@ -119,6 +121,17 @@
 /* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
 .row[data-silent="true"][data-kind] {
   padding-block: 0;
+}
+
+/* The conversation's last row keeps no room below it: the room above the working line is the
+   dock's alone, so it is one gap whatever ends the conversation. A message's row kept its 14 px
+   below where a tool line's keeps none, so the line sat 15 px under a tool line but 30 px under
+   a reply (pli_ddb19275). A notice that goes once it is over keeps that room inside its line, so
+   the row hands its wrapper `--row-room-end` to drop it there too: it stood 34 px over the line
+   (Bora on #1394). */
+.row[data-last][data-kind] {
+  --row-room-end: 0px;
+  padding-block-end: 0;
 }
 
 /* Another session's message is its sender's message, so it keeps an agent's room, not the room
