@@ -116,7 +116,8 @@ const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
 
 /**
  * Every absolute path a Claude Code tool call reaches (ADR-0743): the directory it runs in, and
- * the paths its fields or its shell words name, with `~` read as `home`.
+ * the paths its fields or its shell words name, with `~` read as `home`; for Glob, its pattern
+ * from its directory, which a `path` denial matches as a glob.
  */
 export function claudeNamedPaths(
   toolName: string,
@@ -133,6 +134,13 @@ export function claudeNamedPaths(
     const value = stringField(input, field);
     if (value === null) continue;
     paths.add(namedPath(value, home) ?? resolve(workingDirectory, value));
+  }
+  // Glob matches its pattern from its directory, so `old/**` from the checkout reaches `old`.
+  const pattern = toolName === "Glob" ? stringField(input, "pattern") : null;
+  if (pattern !== null) {
+    const from = stringField(input, "path") ?? ".";
+    const directory = namedPath(from, home) ?? resolve(workingDirectory, from);
+    paths.add(namedPath(pattern, home) ?? resolve(directory, pattern));
   }
   return [...paths];
 }

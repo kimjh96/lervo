@@ -52,6 +52,31 @@ describe("where a shell command reaches (ADR-0743)", () => {
     reaches("echo $(cat ~/orca/x)", "/Users/noel/orca/x");
     reaches("python3 -c \"open('../orca/x')\"", "/work/a/orca/x");
     reaches("python3 -c \"open('~/orca/x')\"", "/Users/noel/orca/x");
+    // The working directory written as an expansion, and a variable the command set, are put in.
+    for (const command of [
+      'cat "$(pwd)/old/x"',
+      "cat $PWD/old/x",
+      "cat ${PWD}/old/x",
+      "cat ~+/old/x",
+      "cat `pwd`/old/x",
+      "X=ol; cat ${X}d/x",
+      "export X=old; cat $X/x",
+      "cd .. && cat b/old/x",
+    ])
+      reaches(command, "/work/a/b/old/x");
+    // Braces are each choice; a wildcard, or an expansion set outside the command, is a pattern.
+    reaches("cat {o,}ld/x", "/work/a/b/old/x");
+    reaches("cat {o,}ld/x", "/work/a/b/ld/x");
+    reaches("cat {ol,}d/x", "/work/a/b/old/x");
+    reaches("cat o*/x", "/work/a/b/o*/x");
+    reaches("cat ol?/x", "/work/a/b/ol?/x");
+    reaches("cat $UNSET/x", "/work/a/b/*/x");
+    // Quotes are gone from the words, so `$X'd'` reads as `$Xd`, set nowhere: any one name.
+    reaches("X=ol; cat $X'd'/x", "/work/a/b/*/x");
+    reaches("cat ${UNSET:-old}/x", "/work/a/b/*/x");
+    reaches('cat "$(printf %s old)/x"', "/work/a/b/*/x");
+    reaches("cat {a..c}/x", "/work/a/b/*/x");
+    reaches("cat $HOME/orca/x", "/Users/noel/orca/x");
     // A cd's target is the directory it runs in, not read again from there.
     expect(shellNamedPaths("cd sub && ls", "/work", home)).toEqual(["/work/sub"]);
   });

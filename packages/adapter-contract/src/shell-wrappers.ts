@@ -31,6 +31,9 @@ const WRAPPERS: Readonly<Record<string, Wrapper>> = {
     assignments: true,
   },
   doas: { takesValue: new Set(["-u", "-C"]) },
+  // A multi-call binary runs the applet its first operand names.
+  busybox: { takesValue: new Set() },
+  toybox: { takesValue: new Set() },
   xargs: {
     takesValue: new Set([
       "-I",
@@ -85,6 +88,23 @@ function afterWrapper(program: string, words: readonly string[]): string[] {
   return [...split, ...words.slice(at + (wrapper.operands ?? 0))];
 }
 
+/** `gh`'s options that take the next word, as `gh -R owner/repo pr view` writes one. */
+const GH_TAKES_VALUE = new Set(["-R", "--repo", "--hostname"]);
+
+/**
+ * `gh`'s words with the options written before its command moved after it, where `gh` reads them
+ * too: `gh -R o/r pr review 1` runs `gh pr review 1 -R o/r`.
+ */
+function ghOptionsLast(words: readonly string[]): string[] {
+  const options: string[] = [];
+  let at = 1;
+  for (; at < words.length && words[at]!.startsWith("-") && words[at] !== "--"; at += 1) {
+    options.push(words[at]!);
+    if (GH_TAKES_VALUE.has(words[at]!) && at + 1 < words.length) options.push(words[(at += 1)]!);
+  }
+  return [words[0]!, ...words.slice(at), ...options];
+}
+
 /**
  * The words of the command a statement runs, its program by file name; empty when it runs none,
  * such as `command -v gh`, which only says where `gh` is. Leading assignments and redirections
@@ -111,7 +131,10 @@ export function shellRunWords(statement: readonly string[]): string[] {
       words = words.slice(at);
       continue;
     }
-    if (WRAPPERS[program] === undefined) return [program, ...words.slice(1)];
+    if (WRAPPERS[program] === undefined)
+      return program === "gh"
+        ? ghOptionsLast([program, ...words.slice(1)])
+        : [program, ...words.slice(1)];
     words = afterWrapper(program, words);
   }
   return words;

@@ -152,6 +152,16 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
     expect(claudeNamedPaths("Grep", { pattern: "x", path: "/Users/noel/orca" }, cwd, home)).toEqual(
       ["/repo", "/Users/noel/orca"],
     );
+    // Glob reaches its pattern from its directory.
+    expect(claudeNamedPaths("Glob", { pattern: "old/**", path: "/srv" }, cwd, home)).toEqual([
+      "/repo",
+      "/srv",
+      "/srv/old/**",
+    ]);
+    expect(claudeNamedPaths("Glob", { pattern: "~/orca/*.md" }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/orca/*.md",
+    ]);
     expect(claudeNamedPaths("NotebookEdit", { notebook_path: "~/n.ipynb" }, cwd, home)).toEqual([
       "/repo",
       "/Users/noel/n.ipynb",

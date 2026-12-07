@@ -103,6 +103,38 @@ describe("owner rule tool_call denials (ADR-0743)", () => {
         facts({ namedPaths: ["/srv/old/a"] }),
       ),
     ).toContain("under /srv/old");
+    // A glob pattern reaches the directory when some path it matches is under it.
+    const old = { name: "path", under: "/w/old" } as const;
+    for (const path of [
+      "/w/o*/x",
+      "/w/ol?/x",
+      "/w/[o]ld/x",
+      "/w/[!a]ld",
+      "/w/*",
+      "/w/**/x",
+      "/W/O*",
+    ])
+      expect({ path, breach: knowledgeRuleCallBreach(old, facts({ namedPaths: [path] })) }).toEqual(
+        {
+          path,
+          breach: `it reaches ${path}, under /w/old`,
+        },
+      );
+    for (const path of ["/w/a*/x", "/w/x/*", "/w/ol?d", "/w/[!o]ld", "/v/*/x"])
+      expect({ path, breach: knowledgeRuleCallBreach(old, facts({ namedPaths: [path] })) }).toEqual(
+        {
+          path,
+          breach: null,
+        },
+      );
+    // A link into the directory, or the directory's own link, reaches it once followed.
+    const links: Record<string, string> = { "/w/link/x": "/w/old/x", "/w/old": "/real/old" };
+    const realPath = (path: string) => links[path] ?? path;
+    for (const path of ["/w/link/x", "/real/old/y"])
+      expect(knowledgeRuleCallBreach(old, facts({ namedPaths: [path], realPath }))).toBe(
+        `it reaches ${path}, under /w/old`,
+      );
+    expect(knowledgeRuleCallBreach(old, facts({ namedPaths: ["/w/link/x"] }))).toBeNull();
     // The Mac Lervo runs on takes `~/ORCA` as `~/orca`.
     expect(knowledgeRuleCallBreach(orca, facts({ namedPaths: ["/Users/Noel/ORCA/x"] }))).toBe(
       "it reaches /Users/Noel/ORCA/x, under ~/orca",
@@ -113,7 +145,7 @@ describe("owner rule tool_call denials (ADR-0743)", () => {
     const unread = facts({ githubUnread: "python3 -c\nimport os; os.system('gh pr review 1')" });
     for (const name of ["github_review", "pull_request_title"] as const)
       expect(knowledgeRuleCallBreach({ name }, unread)).toBe(
-        "it runs code Lervo cannot read that names GitHub (`python3 -c import os; os.system('gh pr review 1')`), so Lervo cannot tell what it sends there; run the `gh` command itself",
+        "it runs code Lervo cannot read that could reach GitHub (`python3 -c import os; os.system('gh pr review 1')`), so Lervo cannot tell what it sends there; run the `gh` command itself",
       );
     expect(
       knowledgeRuleCallBreach({ name: "github_review" }, facts({ githubUnread: "x".repeat(200) })),

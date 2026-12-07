@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
 import type { SessionAgentLookup } from "../src/session-agent.js";
-import { refuseRuleDeniedCall } from "../src/terminal-rule-call-refusal.js";
+import { followedPath, refuseRuleDeniedCall } from "../src/terminal-rule-call-refusal.js";
 import { io, tool } from "./knowledge-delivery-fixture.js";
 import {
   migrateRulesToStore,
@@ -118,7 +118,7 @@ describe("refusing a call an owner rule's profile denies (ADR-0743)", () => {
       /^Refused by owner rule rule_orca: Lervo could not read which paths it reaches/u,
     );
     expect((await refuse({ calls: [], githubUnread: "node -e gh" })).text).toMatch(
-      /^Refused by owner rule rule_reviews .*: it runs code Lervo cannot read that names GitHub \(`node -e gh`\)/u,
+      /^Refused by owner rule rule_reviews .*: it runs code Lervo cannot read that could reach GitHub \(`node -e gh`\)/u,
     );
   });
 
@@ -224,6 +224,62 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
     ).toContain("could not read which paths it reaches");
   });
 
+  it("refuses code it cannot see, gh options first, and a path reached by expansion, glob, or link", async () => {
+    const reviews = await denying(true, () => "deny github_review");
+    const reason = async (name: string, input: Record<string, unknown>, cwd?: string) =>
+      (await tool(reviews, name, input, cwd === undefined ? undefined : { cwd })).hookSpecificOutput
+        ?.permissionDecisionReason;
+    expect(await reason("Bash", { command: "gh -R o/r pr review 1 -a" })).toContain(
+      "posts a review or comment to GitHub",
+    );
+    expect(await reason("Bash", { command: "G=g; ${G}h pr review 1" })).toContain(
+      "it runs code Lervo cannot read that could reach GitHub (`G=g; ${G}h pr review 1`)",
+    );
+    expect(await reason("Bash", { command: "sh scripts/release.sh" })).toBeUndefined();
+    const old = await denying(true, (root) => `deny path ${resolve(root, "old")}`);
+    await mkdir(resolve(old, "old"));
+    await symlink(resolve(old, "old"), resolve(old, "link"));
+    const refused = async (name: string, input: Record<string, unknown>) =>
+      (await tool(old, name, input, { cwd: old })).hookSpecificOutput?.permissionDecisionReason;
+    for (const [name, input] of [
+      ["Bash", { command: "cat o*/x" }],
+      ["Bash", { command: "cat {o,}ld/x" }],
+      ["Bash", { command: 'cat "$(pwd)/old/x"' }],
+      ["Bash", { command: "X=ol; cat ${X}d/x" }],
+      ["Bash", { command: "cat link/x" }],
+      ["Read", { file_path: resolve(old, "link/x") }],
+      ["Glob", { pattern: "old/**", path: old }],
+      ["Glob", { pattern: "**/*.md" }],
+    ] as const)
+      expect({ name, input, refused: await refused(name, input) }).toEqual({
+        name,
+        input,
+        refused: expect.stringContaining(`under ${resolve(old, "old")}`),
+      });
+    for (const [name, input] of [
+      ["Bash", { command: "cat README.md" }],
+      ["Glob", { pattern: "docs/**" }],
+      ["Read", { file_path: resolve(old, "README.md") }],
+    ] as const)
+      expect({ name, input, refused: await refused(name, input) }).toEqual({
+        name,
+        input,
+        refused: undefined,
+      });
+  });
+
+  it("follows a path's links as far as it exists, and keeps the rest as written", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-followed-"));
+    roots.push(root);
+    await mkdir(resolve(root, "old"));
+    await symlink(resolve(root, "old"), resolve(root, "link"));
+    const real = followedPath(root);
+    expect(followedPath(resolve(root, "link/missing/x"))).toBe(resolve(real, "old/missing/x"));
+    expect(followedPath(resolve(root, "link/*/x"))).toBe(resolve(real, "old/*/x"));
+    expect(followedPath(resolve(root, "link"))).toBe(resolve(real, "old"));
+    expect(followedPath("/no-such-root/x")).toBe("/no-such-root/x");
+  });
+
   it("refuses code it cannot read that names GitHub, and a call run from a denied directory", async () => {
     const reviews = await denying(true, () => "deny github_review");
     expect(
@@ -236,7 +292,7 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
           command: "python3 -c \"import os; os.system('gh pr review 1')\"",
         })
       ).hookSpecificOutput?.permissionDecisionReason,
-    ).toContain("it runs code Lervo cannot read that names GitHub");
+    ).toContain("it runs code Lervo cannot read that could reach GitHub");
     const old = await denying(true, (root) => `deny path ${resolve(root, "old")}`);
     await mkdir(resolve(old, "old"));
     const inside = await tool(old, "Bash", { command: "ls" }, { cwd: resolve(old, "old") });

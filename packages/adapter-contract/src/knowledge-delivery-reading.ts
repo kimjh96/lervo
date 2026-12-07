@@ -96,9 +96,10 @@ export interface KnowledgeDeliveryReading {
    */
   namedPaths(toolName: string, input: unknown, workingDirectory: string, home: string): string[];
   /**
-   * The first text one tool call runs that Lervo cannot read as statements and that names GitHub,
-   * such as Python code that runs `gh`, or null (ADR-0743). A rule that denies a GitHub effect
-   * refuses such a call, since it cannot tell the call stays clear of it.
+   * The first code one tool call runs that Lervo cannot see, such as code fed to a shell on a
+   * pipe, else the first text it cannot read as statements that names GitHub, such as Python code
+   * that runs `gh`, or null (ADR-0743). A rule that denies a GitHub effect refuses such a call,
+   * since it cannot tell the call stays clear of it.
    */
   githubUnread(toolName: string, input: unknown): string | null;
   /**

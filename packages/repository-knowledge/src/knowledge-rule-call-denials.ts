@@ -2,7 +2,7 @@
 // that refuses it before it runs. A rule's profile names one by its exact check text, as a `ci`
 // point names a workflow job; any other `tool_call` check only delivers the rule, and the turn
 // judge reads that turn. Nothing here reads files, the store, or the clock.
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 
 /** The denials Lervo implements, each named in a profile as `deny <name>[ <argument>]`. */
 export const KNOWLEDGE_RULE_CALL_DENIALS = ["github_review", "pull_request_title", "path"] as const;
@@ -38,9 +38,9 @@ export interface KnowledgeRuleCallFacts {
   actions:
     readonly { action: string; githubPost?: true; title?: string; titleUnknown?: true }[] | null;
   /**
-   * Text the call runs that the provider's reading cannot read as statements and that names
-   * GitHub (`githubUnread`), or null: a GitHub denial refuses it, since it cannot tell what the
-   * text sends there.
+   * Code the call runs that the provider's reading cannot see, or text it cannot read as
+   * statements that names GitHub (`githubUnread`), or null: a GitHub denial refuses it, since it
+   * cannot tell what the code sends there.
    */
   githubUnread: string | null;
   /**
@@ -50,6 +50,12 @@ export interface KnowledgeRuleCallFacts {
   namedPaths: readonly string[] | null;
   /** The home directory a `~` in a `path` denial means. */
   home: string;
+  /**
+   * Where a path really is once its symbolic links are followed, or absent where Lervo cannot
+   * look: a `path` denial compares both ends as written and as followed, so a link into the
+   * directory, or one the directory is, reaches it either way.
+   */
+  realPath?: (path: string) => string;
 }
 
 /** `@commitlint/config-conventional`'s types, which the commit convention extends. */
@@ -87,13 +93,46 @@ export function conventionalTitleProblem(title: string): string | null {
   return null;
 }
 
+/** A glob segment as a whole-name pattern: `*` any name part, `?` one character, `[...]` a class. */
+function segmentPattern(segment: string): RegExp {
+  let source = "";
+  for (let at = 0; at < segment.length; at += 1) {
+    const character = segment[at]!;
+    const close = character === "[" ? segment.indexOf("]", at + 2) : -1;
+    if (character === "*") source += ".*";
+    else if (character === "?") source += ".";
+    else if (close !== -1) {
+      const inner = segment.slice(at + 1, close).replace(/^!/u, "^");
+      source += `[${inner.replace(/[\\\]]/gu, "\\$&")}]`;
+      at = close;
+    } else source += character.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");
+  }
+  return new RegExp(`^${source}$`, "u");
+}
+
+/** Whether some path `pattern`'s segments match is `directory`'s segments or below them. */
+function reachesUnder(pattern: readonly string[], directory: readonly string[]): boolean {
+  if (directory.length === 0) return true;
+  const [segment, ...rest] = pattern;
+  if (segment === undefined) return false;
+  // `**` matches any depth, so it can stand for the rest of the directory.
+  if (segment === "**") return true;
+  return segmentPattern(segment).test(directory[0]!) && reachesUnder(rest, directory.slice(1));
+}
+
 /**
- * Whether `path` is `directory` or inside it, with names compared without regard to case: Lervo
- * runs on one Mac (owner rule `rule_d7e1`), whose file system takes `~/ORCA` as `~/orca`.
+ * Whether `path` is `directory` or inside it, or, for a glob pattern such as `o*\/x`, whether some
+ * path it matches is. Names are compared without regard to case: Lervo runs on one Mac (owner
+ * rule `rule_d7e1`), whose file system takes `~/ORCA` as `~/orca`.
  */
 function under(path: string, directory: string): boolean {
-  const within = relative(directory.toLowerCase(), path.toLowerCase());
-  return within === "" || (!within.startsWith("..") && !isAbsolute(within));
+  const [written, inside] = [path.toLowerCase(), directory.toLowerCase()];
+  if (!/[*?[]/u.test(written)) {
+    const within = relative(inside, written);
+    return within === "" || (!within.startsWith("..") && !isAbsolute(within));
+  }
+  const segments = (text: string) => text.split(sep).filter((segment) => segment !== "");
+  return reachesUnder(segments(written), segments(inside));
 }
 
 /** The unread text a refusal quotes: on one line, cut to 120 characters. */
@@ -139,13 +178,16 @@ export function knowledgeRuleCallBreach(
         ? githubReviewBreach(facts.actions)
         : pullRequestTitleBreach(facts.actions);
     if (breach !== null || facts.githubUnread === null) return breach;
-    return `it runs code Lervo cannot read that names GitHub (\`${excerpt(facts.githubUnread)}\`), so Lervo cannot tell what it sends there; run the \`gh\` command itself`;
+    return `it runs code Lervo cannot read that could reach GitHub (\`${excerpt(facts.githubUnread)}\`), so Lervo cannot tell what it sends there; run the \`gh\` command itself`;
   }
   if (facts.namedPaths === null)
     return `Lervo could not read which paths it reaches, so it cannot tell it stays out of ${denial.under}`;
-  const directory =
-    denial.under === "~" ? facts.home : denial.under.replace(/^~(?=\/)/u, facts.home);
-  const reached = facts.namedPaths.find((path) => under(path, directory));
+  const written = denial.under === "~" ? facts.home : denial.under.replace(/^~(?=\/)/u, facts.home);
+  const follow = (path: string) => [path, ...(facts.realPath ? [facts.realPath(path)] : [])];
+  const directories = follow(written);
+  const reached = facts.namedPaths.find((path) =>
+    follow(path).some((each) => directories.some((directory) => under(each, directory))),
+  );
   return reached === undefined ? null : `it reaches ${reached}, under ${denial.under}`;
 }
 
