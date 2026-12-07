@@ -11,6 +11,7 @@ const waitScript = resolve(
   "../../../.agents/skills/deploy-lervo-release/scripts/wait-release.sh",
 );
 const head = "b".repeat(40);
+const mainHead = "a".repeat(40);
 const roots = [];
 
 afterEach(async () =>
@@ -32,6 +33,11 @@ case "$1 $2" in
   'run list')
     case "$*" in
       *release-pull-request.yml*) echo "$FAKE_PREPARATION" ;;
+      # The release-pr refresh reads main's head check and the dispatched preparation runs.
+      *code-quality.yml*"--event push"*) echo "\${FAKE_MAIN_CHECK:-none}" ;;
+      *release-preparation.yml*"--limit 1 "*) echo "\${FAKE_PREPARATION_NEWEST:-5}" ;;
+      *release-preparation.yml*)
+        if [ -e "$FAKE_TRACE.dispatched" ]; then echo "\${FAKE_REFRESH_RUN:-none}"; else echo none; fi ;;
       *code-quality.yml*) echo "$FAKE_DISPATCH" ;;
       *cli-release-matrix.yml*) echo "$FAKE_MATRIX" ;;
       # A rerun replaces the matrix state the next poll reads.
@@ -46,6 +52,12 @@ case "$1 $2" in
     case "$*" in
       *baseRefName*) echo main ;;
       *)
+        # The refreshed head shows after FAKE_REFRESHED_AFTER head reads that follow the dispatch.
+        if [ -e "$FAKE_TRACE.dispatched" ] && [ -n "\${FAKE_REFRESHED_HEAD:-}" ]; then
+          later=$(( $(cat "$FAKE_TRACE.later" 2>/dev/null || echo 0) + 1 ))
+          echo "$later" >"$FAKE_TRACE.later"
+          if [ "$later" -gt "\${FAKE_REFRESHED_AFTER:-0}" ]; then echo "$FAKE_REFRESHED_HEAD"; exit 0; fi
+        fi
         # FAKE_MOVED_HEAD replaces the head after the first read, as a concurrent push would.
         reads=$(( $(cat "$FAKE_TRACE.reads" 2>/dev/null || echo 0) + 1 ))
         echo "$reads" >"$FAKE_TRACE.reads"
@@ -53,9 +65,13 @@ case "$1 $2" in
     esac ;;
   'pr checks') echo "$FAKE_CHECKS"; exit "\${FAKE_CHECKS_STATUS:-0}" ;;
   'run rerun') echo "$FAKE_TAG_MATRIX_AFTER_RERUN" >"$FAKE_TRACE.rerun" ;;
+  # A dispatch makes the next reads see the candidate its preparation pushed, if any.
+  'workflow run') : >"$FAKE_TRACE.dispatched" ;;
   api\\ *compare*)
     # FAKE_COMPARE_JSON is a compare response; jq then evaluates the script's own filter on it.
-    if [ -n "\${FAKE_COMPARE_JSON:-}" ]; then
+    if [ -n "\${FAKE_COMPARE_REFRESHED:-}" ] && [[ "$*" == *"...$FAKE_REFRESHED_HEAD "* ]]; then
+      echo "$FAKE_COMPARE_REFRESHED"
+    elif [ -n "\${FAKE_COMPARE_JSON:-}" ]; then
       while [ "$1" != --jq ]; do shift; done
       printf '%s' "$FAKE_COMPARE_JSON" | jq -r "$2"
     else echo "$FAKE_COMPARE"; fi ;;
@@ -78,11 +94,14 @@ esac
 
 // A concluding wait exits at once, so the default deadline only bounds a broken run. Cases that
 // expect a timeout pass "0", which judges the head exactly once and never depends on the clock.
-// The tag stage asks git whether the tag exists on origin; this fake finds it unless
-// FAKE_GIT_STATUS names another ls-remote exit status.
+// The tag stage asks git whether the tag exists on origin, and the release-pr refresh asks for
+// main's head; this fake answers both unless FAKE_GIT_STATUS names another ls-remote exit status.
 const fakeGit = `#!/bin/bash
 if [ "$1" = ls-remote ]; then
-  [ -n "\${FAKE_GIT_STATUS:-}" ] || exit 0
+  if [ -z "\${FAKE_GIT_STATUS:-}" ]; then
+    case "$*" in *refs/heads/main*) printf '%s\\trefs/heads/main\\n' "$FAKE_MAIN_HEAD" ;; esac
+    exit 0
+  fi
   echo 'fatal: unable to access origin' >&2
   exit "$FAKE_GIT_STATUS"
 fi
@@ -108,6 +127,7 @@ async function wait(state, timeoutSeconds = "10", stage = ["pr", "7"]) {
       WAIT_RELEASE_POLL_SECONDS: "0.2",
       FAKE_TRACE: trace,
       FAKE_HEAD: head,
+      FAKE_MAIN_HEAD: mainHead,
       FAKE_PREPARATION: "completed/success",
       FAKE_COMPARE: "ahead",
       FAKE_AUTHOR: "lervo-release[bot]|chore(cli): prepare release",
@@ -476,7 +496,8 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     };
     const stale = await wait({ ...candidate, FAKE_COMPARE: "behind" }, "0", ["release-pr"]);
     assert.equal(stale.status, 2, stale.stdout);
-    assert.match(stale.stdout, /lacks current main; waiting for refresh/u);
+    assert.match(stale.stdout, /lacks current main; refresh waits for main a{40} Code quality/u);
+    assert.doesNotMatch(stale.trace, /workflow run/u);
     const fresh = await wait(candidate, "0", ["release-pr"]);
     assert.equal(fresh.status, 0, fresh.stdout);
     assert.match(fresh.stdout, /candidate passed/u);
@@ -507,5 +528,92 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     assert.match(result.stdout, /cancelled; its jobs could not be read/u);
     assert.match(result.stdout, /gh_unavailable: HTTP 502: Bad Gateway/u);
     assert.doesNotMatch(result.trace, /run rerun/u);
+  });
+});
+
+// pli_8460d222: preparation keeps an open candidate while main moves and refreshes it only when
+// dispatched (ADR-0712), so a wait that only waited for a refresh timed out on every busy main.
+describe("deploy-lervo-release candidate refresh", () => {
+  const refreshed = "c".repeat(40);
+  const stale = {
+    FAKE_RELEASE_PR: "41",
+    FAKE_COMPARE: "behind",
+    FAKE_CANDIDATE: "2 0 0 Code quality=completed/success, CLI release matrix=completed/success",
+  };
+  const dispatches = (trace) =>
+    trace.match(/^workflow run release-preparation\.yml --ref main$/gmu)?.length ?? 0;
+
+  it("dispatches preparation only after main's head check passed", async () => {
+    for (const check of ["none", "12 in_progress ", "12 completed failure"]) {
+      const held = await wait({ ...stale, FAKE_MAIN_CHECK: check }, "0", ["release-pr"]);
+      assert.equal(held.status, 2, `${check}: ${held.stdout}`);
+      assert.match(held.stdout, /refresh waits for main a{40} Code quality to pass/u);
+      assert.match(held.trace, /code-quality\.yml --commit a{40} --event push/u);
+      assert.equal(dispatches(held.trace), 0, check);
+    }
+  });
+
+  it("dispatches once and then judges the candidate preparation made", async () => {
+    const result = await wait(
+      {
+        ...stale,
+        FAKE_MAIN_CHECK: "12 completed success",
+        FAKE_REFRESHED_HEAD: refreshed,
+        FAKE_COMPARE_REFRESHED: "ahead",
+      },
+      "10",
+      ["release-pr"],
+    );
+    assert.equal(result.status, 0, result.stdout);
+    assert.match(result.stdout, /candidate passed: PR #41 c{40}/u);
+    assert.equal(dispatches(result.trace), 1);
+    assert.match(result.trace, /run list --commit c{40} --event workflow_dispatch/u);
+  });
+
+  it("keeps waiting on a dispatched preparation without dispatching again", async () => {
+    for (const run of ["none", "6 in_progress "]) {
+      const result = await wait(
+        { ...stale, FAKE_MAIN_CHECK: "12 completed success", FAKE_REFRESH_RUN: run },
+        "2",
+        ["release-pr"],
+      );
+      assert.equal(result.status, 2, `${run}: ${result.stdout}`);
+      // Rounds after the dispatch read the runs that followed the newest one before it.
+      assert.match(result.trace, /release-preparation\.yml --event workflow_dispatch --limit 20/u);
+      assert.match(result.stdout, /release preparation dispatched from main a{40}/u);
+      assert.equal(dispatches(result.trace), 1, run);
+    }
+  });
+
+  it("ends with the reason when the refresh did not bring current main", async () => {
+    const success = { ...stale, FAKE_MAIN_CHECK: "12 completed success" };
+    const refused = await wait({ ...success, FAKE_REFRESH_RUN: "6 completed success" }, "10", [
+      "release-pr",
+    ]);
+    assert.equal(refused.status, 3, refused.stdout);
+    assert.match(refused.stdout, /run 6 finished without refreshing it/u);
+    const failed = await wait({ ...success, FAKE_REFRESH_RUN: "6 completed failure" }, "10", [
+      "release-pr",
+    ]);
+    assert.equal(failed.status, 1, failed.stdout);
+    assert.match(failed.stdout, /release preparation run 6, dispatched to refresh PR #41, failed/u);
+    // The run finished and pushed between this round's head read and its check of the run.
+    const late = await wait(
+      {
+        ...success,
+        FAKE_REFRESH_RUN: "6 completed success",
+        FAKE_REFRESHED_HEAD: refreshed,
+        FAKE_REFRESHED_AFTER: "1",
+        FAKE_COMPARE_REFRESHED: "ahead",
+      },
+      "10",
+      ["release-pr"],
+    );
+    assert.equal(late.status, 0, late.stdout);
+    assert.match(late.stdout, /candidate passed: PR #41 c{40}/u);
+    const moved = await wait({ ...success, FAKE_REFRESHED_HEAD: refreshed }, "10", ["release-pr"]);
+    assert.equal(moved.status, 3, moved.stdout);
+    assert.match(moved.stdout, /refreshed to c{40}, but main moved past a{40} again/u);
+    for (const result of [refused, failed, late, moved]) assert.equal(dispatches(result.trace), 1);
   });
 });
