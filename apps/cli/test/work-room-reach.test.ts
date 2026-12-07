@@ -123,6 +123,7 @@ class Host {
       end: { kind: "normal" },
       text,
       said: text.includes("@") ? [text] : [],
+      shown: [],
       background: this.background.has(session(name)),
     });
   }

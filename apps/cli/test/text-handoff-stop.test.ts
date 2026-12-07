@@ -10,7 +10,11 @@ import {
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
-import { textHandoffAtStop, type TextHandoffPorts } from "../src/text-handoff-stop.js";
+import {
+  textHandoffAtStop,
+  type TextHandoffPorts,
+  uncheckedTextHandoffMessage,
+} from "../src/text-handoff-stop.js";
 
 const ROOM = "wsp_91cfa555ef81b6fc173e190f";
 const team = ["Yuna", "Mira", "Sena", "Haru", "Juno"].map((displayName) => ({
@@ -103,6 +107,9 @@ describe("a hand-over in text alone, at the turn's Stop (pli_e3e1ed02)", () => {
     // A shown message cannot be taken back, and the turn end judges every message (pli_6e2c6336).
     expect(reason).not.toContain("remove the `@`");
     expect(reason).toContain("does not take it back");
+    // pli_f04ac257: the message is shown already; a repeat showed it twice.
+    expect(reason).not.toMatch(/same message|end again/u);
+    expect(uncheckedTextHandoffMessage("text_handoff_deadline")).not.toMatch(/end again/u);
   });
 
   it("keeps Sena's 17:52Z turn open for the name her work did not reach, not the one it did", async () => {

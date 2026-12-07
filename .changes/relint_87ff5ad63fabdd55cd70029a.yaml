@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_87ff5ad63fabdd55cd70029a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop asking a turn held at Stop to end with the same message again, so the conversation shows it once, and carry the answer the hold followed, named with @ or not, with the work handed over after the hold."

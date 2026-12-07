@@ -254,7 +254,7 @@ describe("Claude Code transcripts", () => {
     }
   });
 
-  it("marks the message a turn ended with once its Stop hooks let it end", async () => {
+  it("marks each message that ended an answer, and the one a turn ended with once its Stop hooks let it end", async () => {
     const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
     try {
       const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
@@ -310,10 +310,11 @@ describe("Claude Code transcripts", () => {
           createdAtMs: Date.parse(at(1)),
         },
         agent(2, "Running them now."),
-        agent(4, "All 12 tests pass."),
-        { ...agent(6, "Recorded. All 12 tests pass."), endsTurn: true },
+        // Each message the model stopped with ended an answer, held by a hook or not (pli_f04ac257).
+        { ...agent(4, "All 12 tests pass."), endsAnswer: true },
+        { ...agent(6, "Recorded. All 12 tests pass."), endsAnswer: true, endsTurn: true },
         { content: { kind: "user_message", text: "Thanks." }, createdAtMs: Date.parse(at(8)) },
-        agent(9, "You are welcome."),
+        { ...agent(9, "You are welcome."), endsAnswer: true },
       ]);
     } finally {
       await rm(configuration, { recursive: true, force: true });

@@ -1,6 +1,7 @@
 // The core link's decoders and the work records (ADR-0700): what a decoder says of a session's turn
 // goes to the work link, and the turns the records ask for ride the answer.
 import {
+  reportsAnswerEnds,
   reportsBackground,
   reportsTurnEnds,
   type HostedBackgroundTask,
@@ -181,7 +182,8 @@ export class CoreLinkWork {
     const said = background ?? (reportsBackground(decoder) ? decoder.takeBackground() : null);
     // A watch may run for ever, so it never keeps a turn from having ended.
     const tasks = said?.filter(({ kind }) => kind !== "monitor").length ?? null;
-    const due = this.link.output(sessionId, events, ends, tasks);
+    const answers = reportsAnswerEnds(decoder) ? decoder.takeAnswerEnds() : [];
+    const due = this.link.output(sessionId, events, ends, tasks, answers);
     if (ends.length > 0 || tasks === 0) return due;
     this.track(
       due.then(

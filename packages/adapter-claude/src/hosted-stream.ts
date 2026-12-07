@@ -11,6 +11,7 @@ import {
   type HostedTurnActivity,
   type HostedTurnEnd,
   type HostedTurnEndReporting,
+  type HostedAnswerEndReporting,
   type HostedTurnUsage,
   type HostedUsageReporting,
   imageMark,
@@ -66,9 +67,10 @@ function interruptLine(requestId: string): Uint8Array {
  * - Replayed user messages (`--replay-user-messages`) repeat the person's own, which `send`
  *   already showed; one another session sent becomes that session's message.
  * - A `compact_boundary` line, where Claude Code compacted the conversation, adds the
- *   `context_compacted` notice. Background work (`takeBackground`) and what the turn does between
- *   items (`takeActivity`) are reported outside the conversation. Subagent messages, thinking, hooks, and
- *   other system lines are not part of the conversation.
+ *   `context_compacted` notice. Background work (`takeBackground`), what the turn does between
+ *   items (`takeActivity`), and the messages that ended an answer (`takeAnswerEnds`) are reported
+ *   outside the conversation. Subagent messages, thinking, hooks, and other system lines are not
+ *   part of the conversation.
  */
 
 export class ClaudeHostedStreamDecoder
@@ -81,6 +83,7 @@ export class ClaudeHostedStreamDecoder
     HostedBackgroundReporting,
     HostedActivityReporting,
     HostedTurnEndReporting,
+    HostedAnswerEndReporting,
     HostedReceiptReporting
 {
   private readonly decoder = new TextDecoder();
@@ -414,6 +417,10 @@ export class ClaudeHostedStreamDecoder
 
   takeTurnEnds(): readonly HostedTurnEnd[] {
     return this.signals.turnEnds.take();
+  }
+
+  takeAnswerEnds(): readonly string[] {
+    return this.signals.answerEnds.take();
   }
 
   takeUsage(): HostedTurnUsage[] {
