@@ -140,6 +140,8 @@ export interface WorkHold {
   readonly reason: "stopped" | "limited" | "gone";
   /** The reset time the provider named, for `limited` only; null when it named none. */
   readonly until: string | null;
+  /** The provider whose account met the limit, for `limited` only; absent when it was not known. */
+  readonly provider?: string;
   /** Which of the owner's messages came before this stop could not be kept. */
   readonly unordered?: true;
 }
@@ -240,6 +242,7 @@ export type WorkLedgerEvent =
         readonly reason: WorkHold["reason"] | null;
         readonly until: string | null;
         readonly unordered?: true;
+        readonly provider?: string;
       };
     }
   | {
@@ -502,12 +505,13 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.held") {
-      const { agentId, workspaceId, reason, until, unordered } = event.payload;
+      const { agentId, workspaceId, reason, until, unordered, provider } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });
       if (reason === null) holds.delete(key);
       else {
         const order = unordered === true ? { unordered } : {};
-        holds.set(key, { agentId, workspaceId, reason, until, ...order });
+        const account = provider === undefined ? {} : { provider };
+        holds.set(key, { agentId, workspaceId, reason, until, ...order, ...account });
       }
       continue;
     }

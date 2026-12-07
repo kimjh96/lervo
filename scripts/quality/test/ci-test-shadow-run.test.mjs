@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CI_TEST_HISTORY_REQUESTS_PER_RUN,
   classifyCiTestHistoryRun,
+  countCiTestShadowRuns,
   downloadCiTestHistoryArtifacts,
   loadCiTestShadowHistory,
   mapBounded,
@@ -124,6 +125,7 @@ describe("history loading", () => {
       request,
       download: () => {},
       budget: fullBudget,
+      running: () => 1,
       ...options,
     });
 
@@ -164,25 +166,246 @@ describe("history loading", () => {
     });
   });
 
-  it("cannot load a day like 2026-12-04 even with the token's whole hour", async () => {
-    // 249 Code quality runs in the window need 1,992 requests; 750 are above the reserve.
-    const request = (path) =>
-      path.includes("/workflows/")
-        ? { workflow_runs: Array.from({ length: 249 }, (_, index) => runOf(1000 + index)) }
-        : { artifacts: [], jobs: shardJobs() };
-    const pages = [];
-    const listed = (path) => {
-      pages.push(path);
-      const { workflow_runs: runs } = request(path);
-      const page = Number(new URL(`https://x/${path}`).searchParams.get("page"));
-      return { workflow_runs: runs.slice((page - 1) * 100, page * 100) };
+  // pli_f8c11f90: on 2026-12-06 two shadows passed the gate with one reading from 16:33Z, and
+  // together spent the token to its limit by 16:39Z.
+  it("stops shadows that started together before they spend the release reserve", async () => {
+    // One token; inspecting a run here costs its whole worst case, half of it per request.
+    const runs = 80;
+    const gate = runs * CI_TEST_HISTORY_REQUESTS_PER_RUN;
+    let remaining = GITHUB_API_RELEASE_RESERVE + gate + 2;
+    const request = (path) => {
+      if (path.includes("/workflows/")) {
+        remaining -= 1;
+        return { workflow_runs: Array.from({ length: runs }, (_, index) => runOf(100 + index)) };
+      }
+      remaining -= CI_TEST_HISTORY_REQUESTS_PER_RUN / 2;
+      return path.includes("/artifacts") ? { artifacts: [] } : { jobs: shardJobs() };
     };
-    expect(await load(listed)).toMatchObject({
+    const budget = () => ({ remaining, limit: 1000, reset: 0 });
+    const results = await Promise.all([load(request, { budget }), load(request, { budget })]);
+    for (const result of results)
+      expect(result).toEqual({
+        complete: false,
+        entries: [],
+        problems: [{ run: null, code: "ci_test_history_api_budget" }],
+      });
+    // The gate alone let each spend 640. Each now stops while what is left still pays for three
+    // batches at what the token lost per run it finished, which counts both shadows, so the reserve
+    // stays whole and no more than that margin goes unused.
+    const batch = 8 * CI_TEST_HISTORY_REQUESTS_PER_RUN;
+    expect(remaining).toBeGreaterThanOrEqual(GITHUB_API_RELEASE_RESERVE);
+    expect(remaining).toBeLessThan(GITHUB_API_RELEASE_RESERVE + 3 * 2 * batch);
+  });
+
+  it("loads shadows that count each other only when the token pays for every one of them", async () => {
+    const runs = 80;
+    const shadows = 4;
+    const gate = runs * CI_TEST_HISTORY_REQUESTS_PER_RUN;
+    // Loading also keeps back what the recheck needs: this shadow's next batch twice, and twice
+    // what all four spend in one batch each.
+    const batch = 8 * CI_TEST_HISTORY_REQUESTS_PER_RUN;
+    const recheck = 2 * batch + 2 * shadows * batch;
+    for (const [funded, complete] of [
+      [(shadows - 1) * gate + recheck, false],
+      [shadows * gate + recheck, true],
+    ]) {
+      let remaining = GITHUB_API_RELEASE_RESERVE + funded + shadows;
+      const request = async (path) => {
+        await null;
+        if (path.includes("/workflows/")) {
+          remaining -= 1;
+          return { workflow_runs: Array.from({ length: runs }, (_, index) => runOf(100 + index)) };
+        }
+        remaining -= CI_TEST_HISTORY_REQUESTS_PER_RUN / 2;
+        return path.includes("/artifacts") ? { artifacts: [] } : { jobs: shardJobs() };
+      };
+      // Every shadow reads the count from before any of them started.
+      const start = remaining;
+      const budget = () => ({
+        remaining: Math.min(remaining + 3 * shadows, start),
+        limit: 5000,
+        reset: 0,
+      });
+      const results = await Promise.all(
+        Array.from({ length: shadows }, () => load(request, { budget, running: () => shadows })),
+      );
+      expect(results.map((result) => result.complete)).toEqual(Array(shadows).fill(complete));
+      expect(remaining).toBeGreaterThanOrEqual(GITHUB_API_RELEASE_RESERVE);
+    }
+  });
+
+  it("counts the runs in progress that can load a history, or says the count is unknown", async () => {
+    const count = (runs) =>
+      countCiTestShadowRuns({ repository, request: () => ({ workflow_runs: runs }) });
+    expect(
+      await count([
+        runOf(1),
+        runOf(2, { path: ".github/workflows/code-quality-base-change.yml" }),
+        runOf(3, { path: ".github/workflows/ade.yml" }),
+      ]),
+    ).toBe(2);
+    expect(await count(Array.from({ length: 100 }, (_, index) => runOf(index)))).toBeNull();
+    await expect(count(undefined)).rejects.toThrow("ci_test_history_unavailable");
+    expect(await load(() => ({ workflow_runs: [] }), { running: async () => null })).toMatchObject({
       complete: false,
       problems: [{ code: "ci_test_history_api_budget" }],
     });
-    expect(pages).toHaveLength(3);
   });
+
+  // Bora on #1342: `gh api rate_limit` takes hundreds of milliseconds while other jobs keep
+  // spending, so a shadow acts on a count that is already old. Here four shadows share one token,
+  // none counted the others, and each reading is as old as one batch of every shadow. A reading
+  // that paid for one batch instead of three would spend into the reserve at every spare below.
+  it.each([2, 50, 120, 200, 300])(
+    "keeps the reserve when four shadows act on a count one batch old, %i to spare",
+    async (spare) => {
+      const runs = 80;
+      const shadows = 4;
+      const lag = shadows * 8 * CI_TEST_HISTORY_REQUESTS_PER_RUN;
+      let remaining = GITHUB_API_RELEASE_RESERVE + runs * CI_TEST_HISTORY_REQUESTS_PER_RUN + spare;
+      const counts = [remaining];
+      const request = async (path) => {
+        await null;
+        const listing = path.includes("/workflows/");
+        remaining -= listing ? 1 : CI_TEST_HISTORY_REQUESTS_PER_RUN / 2;
+        counts.push(remaining);
+        if (listing)
+          return { workflow_runs: Array.from({ length: runs }, (_, index) => runOf(100 + index)) };
+        return path.includes("/artifacts") ? { artifacts: [] } : { jobs: shardJobs() };
+      };
+      const budget = () => ({
+        remaining: counts.find((count) => count - remaining <= lag),
+        limit: 5000,
+        reset: 0,
+      });
+      const results = await Promise.all(
+        Array.from({ length: shadows }, () => load(request, { budget })),
+      );
+      for (const result of results)
+        expect(result.problems).toEqual([{ run: null, code: "ci_test_history_api_budget" }]);
+      expect(remaining).toBeGreaterThanOrEqual(GITHUB_API_RELEASE_RESERVE);
+    },
+  );
+
+  // A batch whose first run answers at once is read again before the others spend. Estimating what
+  // other work spends from that short interval let the last batch of 16 runs spend up to 80
+  // below the reserve while other work spent at half the shadow's pace.
+  it.each([
+    [1, 32],
+    [2, 39],
+    [2, 66],
+    [4, 53],
+    [4, 132],
+  ])(
+    "keeps the reserve when a batch's first run answers first and other work spends %i per request, %i to spare",
+    async (other, spare) => {
+      const runs = 16;
+      let remaining = GITHUB_API_RELEASE_RESERVE + runs * CI_TEST_HISTORY_REQUESTS_PER_RUN + spare;
+      let first;
+      const request = async (path) => {
+        const run = /runs\/(\d+)\//u.exec(path)?.[1];
+        first ??= run;
+        for (let tick = run && run !== first ? 20 : 1; tick > 0; tick -= 1) await null;
+        remaining -= (run ? CI_TEST_HISTORY_REQUESTS_PER_RUN / 2 : 1) + other;
+        if (!run)
+          return { workflow_runs: Array.from({ length: runs }, (_, index) => runOf(100 + index)) };
+        return path.includes("/artifacts") ? { artifacts: [] } : { jobs: shardJobs() };
+      };
+      const budget = () => ({ remaining, limit: 5000, reset: 0 });
+      const result = await load(request, { budget });
+      if (!result.complete)
+        expect(result.problems).toEqual([{ run: null, code: "ci_test_history_api_budget" }]);
+      expect(remaining).toBeGreaterThanOrEqual(GITHUB_API_RELEASE_RESERVE);
+    },
+  );
+
+  // Two shadows that miss each other in the count, and other work besides, spend one and a half
+  // times one shadow's pace. A reading then pays for three batches at what the token lost per
+  // finished run: with two, or with nothing paid before any run finished, up to 64 below the reserve.
+  it.each([
+    [1, 4],
+    [1, 35],
+    [2, 6],
+    [2, 40],
+    [2, 69],
+  ])(
+    "keeps the reserve when a shadow the count missed and other work spending %i per request share the token, %i to spare",
+    async (other, spare) => {
+      const runs = 16;
+      let remaining = GITHUB_API_RELEASE_RESERVE + runs * CI_TEST_HISTORY_REQUESTS_PER_RUN + spare;
+      const request = async (path) => {
+        await null;
+        const run = /runs\/\d+\//u.test(path);
+        remaining -= (run ? CI_TEST_HISTORY_REQUESTS_PER_RUN / 2 : 1) + other;
+        if (!run)
+          return { workflow_runs: Array.from({ length: runs }, (_, index) => runOf(100 + index)) };
+        return path.includes("/artifacts") ? { artifacts: [] } : { jobs: shardJobs() };
+      };
+      const budget = () => ({ remaining, limit: 5000, reset: 0 });
+      await Promise.all([load(request, { budget }), load(request, { budget })]);
+      expect(remaining).toBeGreaterThanOrEqual(GITHUB_API_RELEASE_RESERVE);
+    },
+  );
+
+  it("stops downloading when other work spends the token meanwhile", async () => {
+    let remaining = GITHUB_API_RELEASE_RESERVE + 1000;
+    const request = (path) => {
+      remaining -= 1;
+      if (path.includes("/workflows/"))
+        return { workflow_runs: Array.from({ length: 40 }, (_, index) => runOf(100 + index)) };
+      return path.includes("/artifacts")
+        ? { artifacts: [{ name: "lervo-ci-test-ledger-1", expired: false }] }
+        : { jobs: shardJobs() };
+    };
+    let downloads = 0;
+    // Each download comes with 100 requests of other workflows on the same token.
+    const download = () => {
+      downloads += 1;
+      remaining -= 100;
+    };
+    // The hour resets right after the refusal. The runs skipped meanwhile stay missing, so loading
+    // must not resume and call the history complete.
+    const budget = () => {
+      const reading = { remaining, limit: 1000, reset: 0 };
+      if (remaining < GITHUB_API_RELEASE_RESERVE + 128)
+        remaining = GITHUB_API_RELEASE_RESERVE + 1000;
+      return reading;
+    };
+    expect(await load(request, { budget, download })).toEqual({
+      complete: false,
+      entries: [],
+      problems: [{ run: null, code: "ci_test_history_api_budget" }],
+    });
+    // The first batch of 8 leaves 119 above the reserve, less than 16 runs in flight could cost.
+    expect(downloads).toBe(8);
+  });
+
+  // The reading decides, not a limit assumed for the token: the 249 Code quality runs of
+  // 2026-12-04's window need 1,992 requests, which a reading of 1,000 cannot pay and a reading of
+  // 4,010, like the one on 2026-12-06 at 16:33Z, can. A second run in progress doubles the need.
+  it.each([
+    [1000, 1, false],
+    [4010, 1, true],
+    [4010, 2, false],
+  ])(
+    "with %i left and %i run in progress, loads 2026-12-04's window: %s",
+    async (left, running, loads) => {
+      const pages = [];
+      const request = (path) => {
+        if (!path.includes("/workflows/")) return { artifacts: [], jobs: shardJobs() };
+        pages.push(path);
+        const page = Number(new URL(`https://x/${path}`).searchParams.get("page"));
+        const runs = Array.from({ length: 249 }, (_, index) => runOf(1000 + index));
+        return { workflow_runs: runs.slice((page - 1) * 100, page * 100) };
+      };
+      const budget = () => ({ remaining: left, limit: 5000, reset: 0 });
+      const result = await load(request, { budget, running: () => running });
+      expect(pages).toHaveLength(3);
+      expect(result.complete).toBe(loads);
+      if (!loads)
+        expect(result.problems).toEqual([{ run: null, code: "ci_test_history_api_budget" }]);
+    },
+  );
 
   it("fails closed when the run list cannot be read or has more pages than allowed", async () => {
     expect(
@@ -357,6 +580,10 @@ describe("shadow comparison", () => {
     const ledgerOnly = { artifacts: [{ name: "lervo-ci-test-ledger-1" }] };
     const responses = new Map([
       [`repos/${repository}/actions/runs/9`, { run_started_at: "2026-11-15T11:00:00Z" }],
+      [
+        `repos/${repository}/actions/runs?status=in_progress&per_page=100`,
+        { workflow_runs: [runOf(9), runOf(5, { path: ".github/workflows/ade.yml" })] },
+      ],
       [`repos/${repository}/actions/runs/9/jobs?filter=latest&per_page=100`, { jobs: shardJobs() }],
       [
         `repos/${repository}/actions/runs/8/artifacts?per_page=100`,

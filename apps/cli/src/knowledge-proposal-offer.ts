@@ -108,13 +108,14 @@ async function settleApplied(input: {
     if (!applied) continue;
     const commitSha = await lastCommitOf(input.executionRoot, proposal.path, input.baseRef);
     if (commitSha === null) continue;
-    await settleAppliedDocumentProposal(input.storage, {
+    const settlement = await settleAppliedDocumentProposal(input.storage, {
       proposal,
       sessionDigest: input.sessionDigest,
       commitSha,
       now: input.now,
     });
-    settled.push(proposal.itemId);
+    // Newer content for the same base is a proposal this commit did not apply.
+    if (settlement !== "replaced") settled.push(proposal.itemId);
   }
   if (settled.length > 0)
     await updateProposalGateState(input.evidenceRoot, (current) => ({

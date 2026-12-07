@@ -7,6 +7,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type KnowledgeItemKind } from "@lervo/repository-knowledge";
 
 import {
+  documentProposalDeclined,
   documentProposalEventId,
   documentProposalItemId,
   encodeDocumentProposal,
@@ -107,8 +108,10 @@ export async function planHarvestGroup(input: {
       : contentHash !== null && input.freshnessApplied.get(path) === contentHash
         ? "freshness"
         : "canonicalization";
-    if (contentHash === baseHash) {
-      // Convergence returned the document to its committed bytes: nothing is proposed any more.
+    // Convergence returned the document to its committed bytes, or a session declined these
+    // bytes for this base: nothing is proposed any more. The view keeps what was declined, so
+    // without the second check each harvest stored the proposal again (pli_e5069900).
+    if (contentHash === baseHash || documentProposalDeclined(input.storage, itemId, contentHash)) {
       if (previous !== undefined)
         plan.changes.push({ itemId, kind: "document_proposal", contentHash: null });
       continue;

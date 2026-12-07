@@ -1,9 +1,12 @@
 /* A file attached by path: a type badge, then its name over a quiet line (file mockup, "A").
-   In a card it stands as tall as an image thumbnail, so both share one row. */
+   In a card it stands as tall as an image thumbnail, so both share one row. Its width is a
+   most: where its place is narrower, as at 200% zoom, it narrows with it and the name and the
+   line under it end in an ellipsis instead of running past the window. */
 .chip {
   position: relative;
   display: inline-flex;
   flex: none;
+  max-width: 100%;
 }
 
 .open {
@@ -12,6 +15,7 @@
   gap: var(--space-10);
   box-sizing: border-box;
   width: calc(var(--size-thumbnail) * 4);
+  max-width: 100%;
   height: var(--size-thumbnail);
   padding: 0 var(--space-12) 0 var(--space-8);
   border: 0;

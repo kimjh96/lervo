@@ -925,6 +925,28 @@ describe("a usage limit (ADR-0700)", () => {
     expect(await host.room.nextReset()).toBeNull();
     expect(of(await host.room.due())).toEqual(["yuna"]);
   });
+
+  it("ends on another agent's normal answer on the same provider (pli_21d535cb)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    host.running.delete(session("yuna"));
+    const until = "2026-12-13T01:00:00.000Z";
+    const due = await host.room.ended(context("yuna"), session("yuna"), {
+      end: { kind: "limited", until },
+      text: null,
+      said: [],
+      background: false,
+    });
+    expect([...host.ledger.holds.values()]).toMatchObject([
+      { agentId: "agt_yuna", reason: "limited", until, provider: "claude" },
+    ]);
+    await host.deliver(due);
+    await host.end("juno");
+    expect(host.ledger.holds.size).toBe(0);
+    expect(await host.room.nextReset()).toBeNull();
+  });
 });
 
 describe("calls that do not arrive (ADR-0700)", () => {

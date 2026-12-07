@@ -17,6 +17,7 @@ import { readBlobs, treeEntries } from "./knowledge-store-migration-git.js";
 import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
 import {
   checkoutDigest,
+  documentProposalDeclined,
   documentProposalEventId,
   documentProposalItemId,
   encodeDocumentProposal,
@@ -66,6 +67,7 @@ export async function proposeLinkRewrites(
     };
     const encoded = encodeDocumentProposal(proposal);
     if (stored.items.get(itemId)?.contentHash === sha256(encoded)) continue;
+    if (documentProposalDeclined(storage, itemId, proposal.contentHash)) continue;
     await storage.artifacts.put(before);
     await storage.artifacts.put(after);
     contents.set(sha256(encoded), encoded);

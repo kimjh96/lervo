@@ -17,6 +17,7 @@ import {
 import { runRepositoryReplicaCli } from "../src/repository-replica-cli.js";
 import { LocalRepositoryReplicaPeer } from "../src/repository-replica-local-peer.js";
 import { SshRepositoryReplicaPeer } from "../src/repository-replica-ssh-peer.js";
+import { initFixtureRepository, cloneFixtureRepository } from "./replica-git.fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -89,9 +90,9 @@ async function hosts() {
   const directory = await mkdtemp(join(tmpdir(), "lervo-replica-supersession-"));
   roots.push(directory);
   const remote = join(directory, "remote.git");
-  await execute("git", ["init", "--quiet", "--bare", "-b", "main", remote]);
+  await initFixtureRepository(remote, { bare: true });
   const seed = join(directory, "seed");
-  await execute("git", ["clone", "--quiet", remote, seed]);
+  await cloneFixtureRepository(remote, seed);
   await run(seed, ["checkout", "--quiet", "-b", "main"]);
   await writeFile(join(seed, ".gitignore"), ".lervo/state/\n");
   await writeFile(join(seed, "source.ts"), "export const value = 1;\n");
@@ -100,8 +101,8 @@ async function hosts() {
   await run(seed, ["push", "--quiet", "origin", "main"]);
   const mac = join(directory, "mac");
   const wsl = join(directory, "wsl");
-  await execute("git", ["clone", "--quiet", remote, mac]);
-  await execute("git", ["clone", "--quiet", remote, wsl]);
+  await cloneFixtureRepository(remote, mac);
+  await cloneFixtureRepository(remote, wsl);
   await configureOwner(wsl);
   const coordinator = new RepositoryReplicaCoordinator({
     stateFile: join(directory, "replicas.json"),

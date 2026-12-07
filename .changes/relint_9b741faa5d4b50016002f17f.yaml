@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9b741faa5d4b50016002f17f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Make a declined document proposal stay declined, and fail a decline that removed nothing instead of printing Declined"

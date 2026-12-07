@@ -90,8 +90,8 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 - **What counts as unfinished.** A call that fails, times out, or answers outside its contract. So does a transcript that cannot be read.
 - **What Lervo does.** It records the judgment as `unchecked` with its reason, and lets the turn end, since a turn is never held for Lervo's own failure.
 - **Later, as foreground work of the same agent.** An `unchecked` turn is judged again by the next `Stop` of the same session, within that `Stop`'s time left, oldest first, before the new turn's own judgment is held to its budget. That call is the session's own turn work, so it is outside the foreground share as the first one was. A violation it confirms is recorded the same way, and that `Stop` holds its turn once with it, naming the earlier turn.
-- **A session with no next turn.** The knowledge resident judges its `unchecked` turns only while no turn runs, under the idle two-call limit of ADR-0675, never through the share. So a provider outage during busy hours leaves a backlog that the sessions' own next turns and the quiet hours drain.
-- **The backlog's bound.** An entry still `unchecked` after 24 hours becomes `unjudged` and is never judged; `rule_compliance_unchecked` names how many turns went unjudged.
+- **A session with no next turn.** The knowledge resident judges its `unchecked` turns while turns run too, one call at a time, never through the share ([ADR-0745](0745-judge-unchecked-turns-while-turns-run.md)).
+- **The backlog's bound.** An entry still `unchecked` after 24 hours, or at once without a transcript range (ADR-0745), becomes `unjudged` and is never judged; `rule_compliance_unchecked` names how many turns went unjudged.
 - **Visible.** `rule_compliance_unchecked` (`observed`, non-blocking) counts the turns still unchecked. A judgment is never passed as kept (`rule_71ba2fb394f82b0827829cd2`).
 
 ## Rejected alternatives
@@ -111,7 +111,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   - A turn with a violation is held once and ends about 10 seconds later.
   - Input per judgment: about 4,500 tokens of fixed instruction and provider overhead, as the trial showed, plus the turn's evidence. On 2026-12-06 that evidence was about 1,000 characters of words, 900 of actions, and 5,500 of rules with no narrower scope at the median, about 8,000 tokens a judgment in all, and about 10,000 at the 90th percentile. At 105 turns an hour that is about 850,000 to 1,000,000 fast-tier input tokens an hour, plus one check per suspected violation. As derivation narrows the unplaced rules, the rules' share falls.
 - **Rules that cannot be judged from a turn.** Eleven of the 23, in the coverage table. They stay with reviews and checks. Their `not_judgeable` answers are counted per rule, so a rule that is never judgeable is visible.
-- **Unchecked turns.** A provider outage leaves turns unchecked, said and judged later by the same session or in quiet hours, never passed. After 24 hours they are counted as unjudged.
+- **Unchecked turns.** A provider outage leaves turns unchecked, said and judged later by the same session or the resident, never passed. After 24 hours they are counted as unjudged.
 - **No change to rule weights.** Confirmed turn violations do not raise rules to `required` under this decision.
 
 ## Verification

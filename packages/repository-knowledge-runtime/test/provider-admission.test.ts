@@ -338,22 +338,51 @@ it("admits a new owner rule's placement calls outside the share's spacing, one a
   ).rejects.toMatchObject({ code: "knowledge_provider_paused" });
 });
 
-it("admits an idle-only call only while no turn runs, and never through the share (ADR-0738)", async () => {
+it("admits a turn rejudgment while a turn runs, outside the share, one at a time, never while paused (ADR-0745)", async () => {
   const input = await host();
+  const start = new Date("2026-12-06T09:00:00.000Z").getTime();
+  const at = (minutes: number) => () => new Date(start + minutes * 60_000);
   const live = { ...input, liveWorkPending: async () => true };
-  // The share is unspent, yet an idle-only call yields to the running turn and records no grant.
-  await expect(
-    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", purpose: "idle_only" }),
-  ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
-  expect(await knowledgeProviderAdmissionState(input)).toMatchObject({
-    activeCalls: 0,
-    foregroundShareNextAt: null,
-  });
-  const idle = await acquireKnowledgeProviderAdmission({
-    ...input,
+  const yielded = { code: "knowledge_foreground_yield" };
+  const rejudge = (repositoryRoot: string, minute: number) =>
+    acquireKnowledgeProviderAdmission({
+      ...live,
+      repositoryRoot,
+      purpose: "owner_rule_turn_rejudge",
+      now: at(minute),
+    });
+  // With the share unspent, a judgment and its two checks run while the turn runs, and none of
+  // them takes the share.
+  for (const minute of [0, 1, 2]) {
+    const call = await rejudge("/repo/a", minute);
+    expect(call).not.toBeNull();
+    await call!.release();
+  }
+  expect(
+    await knowledgeProviderAdmissionState({ ...input, now: new Date(start + 120_000) }),
+  ).toMatchObject({ activeCalls: 0, foregroundShareNextAt: null });
+  // The running turn's own knowledge work still finds the share unspent.
+  const capture = await acquireKnowledgeProviderAdmission({
+    ...live,
     repositoryRoot: "/repo/a",
-    purpose: "idle_only",
+    now: at(3),
   });
-  expect(idle).not.toBeNull();
-  await idle!.release();
+  expect(capture).not.toBeNull();
+  // One call at a time: the capture in flight holds the rejudgment, which leaves no waiting row.
+  await expect(rejudge("/repo/b", 3)).rejects.toMatchObject(yielded);
+  await capture!.release();
+  // A spent share does not hold it.
+  const spent = await rejudge("/repo/b", 4);
+  expect(spent).not.toBeNull();
+  await spent!.release();
+  // A paused provider does.
+  await pauseKnowledgeProvider({
+    ...input,
+    reason: "quota",
+    observationHash: `sha256:${"f".repeat(64)}`,
+    resetAt: null,
+  });
+  await expect(rejudge("/repo/a", 5)).rejects.toMatchObject({
+    code: "knowledge_provider_paused",
+  });
 });

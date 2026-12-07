@@ -181,6 +181,7 @@ export {
   TURN_JUDGMENT_PENDING_MS,
   TURN_JUDGMENT_RETENTION_MS,
   TURN_JUDGMENT_UNJUDGED_MS,
+  turnJudgmentUnjudgedAt,
   writeTurnJudgments,
   type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,

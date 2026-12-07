@@ -8,6 +8,7 @@ import type {
 import {
   readTurnJudgments,
   readUnrecordedTurnJudgments,
+  turnJudgmentUnjudgedAt,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -106,7 +107,7 @@ export function ruleComplianceUncheckedItems(
 ): RuleComplianceUncheckedAttentionItemV1[] {
   const unchecked = entries.filter((entry) => entry.status === "unchecked");
   const unjudged = entries.filter(
-    (entry) => entry.status === "unjudged" && withinDay(entry.at, now),
+    (entry) => entry.status === "unjudged" && withinDay(turnJudgmentUnjudgedAt(entry), now),
   );
   const recent = unrecorded.filter((note) => withinDay(note.at, now));
   if (unchecked.length + unjudged.length + recent.length === 0) return [];
@@ -126,7 +127,7 @@ export function ruleComplianceUncheckedItems(
       unrecorded: recent.length,
       reasons,
       oldestAt,
-      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded. None counts as kept: each session's next Stop and the knowledge resident's quiet hours judge the unchecked ones. See \`lervo knowledge rules violations\`.`,
+      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded. None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too. See \`lervo knowledge rules violations\`.`,
     },
   ];
 }
@@ -159,7 +160,7 @@ export function ownerRuleTurnStep(item: OwnerRuleTurnAttentionItem) {
         actor: "working agent",
         waitingSince: null,
         recommendation:
-          "None: the next Stop of each session and the resident's quiet hours judge them",
+          "None: the next Stop of each session and the resident's next cycles judge them",
         inspectCommand: "lervo knowledge rules violations",
       };
 }

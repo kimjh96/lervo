@@ -19,9 +19,12 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  * How the host admitted a background provider call: `idle` when no foreground turn ran, under the
  * two-call limit; `foreground_share` when one ran, as the single call its share allows; and
  * `owner_rule_placement` when one ran and the call places the scope of an owner rule text an
- * applied statement marked, outside the share's spacing but one call at a time (ADR-0733).
+ * applied statement marked, outside the share's spacing but one call at a time (ADR-0733); and
+ * `owner_rule_turn_rejudge` when one ran and the call judges a turn its `Stop` left unchecked,
+ * on the same terms (ADR-0745).
  */
-export type KnowledgeProviderAdmissionMode = "idle" | "foreground_share" | "owner_rule_placement";
+export type KnowledgeProviderAdmissionMode =
+  "idle" | "foreground_share" | "owner_rule_placement" | "owner_rule_turn_rejudge";
 
 /** The calls that may place one owner rule text outside the share: a proposal and its check. */
 export const OWNER_RULE_PLACEMENT_CALLS = 2;

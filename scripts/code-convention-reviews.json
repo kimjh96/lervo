@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:cc867ca71ab25bc9bc7a6fceeafbb991ac6fe619993e909dba1c74a5bd3752cb",
+      "contentHash": "sha256:c1b81fc8b17c2bb63826a8ae3e050e74f848eca464b95e4904390a4da9c3b3b6",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738).",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:cb9803ca22f06aa5f0912e5e1950e1ecde41a307ae61c8ba7a364029a3a34698",
+      "contentHash": "sha256:c6b49c326b2fa392ab1458f187624d8d8a82170d3557ea78fffb374bc4ef16b9",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record and its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events to that state; each ledger map, set, or count (questions, waits, named next steps, delivered turns' senders, what holders were last shown, the store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits (ADR-0737) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
