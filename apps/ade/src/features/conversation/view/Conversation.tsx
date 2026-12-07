@@ -218,6 +218,10 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
   });
   const totalSize = virtualizer.getTotalSize();
+  // The browser rounds the scroll height to a whole pixel, so a list and dock whose heights add up
+  // to a fraction leave the conversation's end that fraction off the working line's room (19.52
+  // and 19.88 px for a room of 20, pli_ddb19275). The fraction goes above the first row instead.
+  const fraction = Math.ceil(totalSize + dockHeight - 0.001) - totalSize - dockHeight;
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -240,7 +244,7 @@ export function Conversation(props: {
           <div
             className={styles.list}
             data-placed={placed ?? undefined}
-            style={{ height: totalSize }}
+            style={{ height: totalSize + fraction }}
           >
             {virtualizer.getVirtualItems().map((row) => {
               const item = shown[row.index];
@@ -258,7 +262,7 @@ export function Conversation(props: {
                   data-arrived={
                     arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
                   }
-                  style={{ transform: `translateY(${row.start}px)` }}
+                  style={{ transform: `translateY(${row.start + fraction}px)` }}
                 >
                   <RowItem item={item} over={over} room={room} history={window.items[0]?.itemId} />
                   <Presence className={styles.queued} enterOnMount={false}>

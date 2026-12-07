@@ -8,12 +8,14 @@
 // longer scrolled. Short conversations fit the window, so no short fixture showed it.
 //
 // It also ends the conversation with tool lines and with a reply while an agent works, and the
-// working line must stand as far under each: on 2026-12-07 a reply's row kept its own room below
-// it, so the line stood 15 px under tool lines but 30 px under a reply (pli_ddb19275).
+// working line must stand where the agent's next item would, the room between a message and a run
+// of tool lines (space.20), under each: on 2026-12-07 a reply's row kept its own room below it, so
+// the line stood 15 px under tool lines but 30 px under a reply, and the dock's own space.12 then
+// left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
-/* global document, innerHeight, NodeFilter -- handed to the page */
+/* global document, getComputedStyle, innerHeight -- handed to the page */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,26 +44,25 @@ const show = async (page, view, theme, ending) => {
 
 /** A conversation short enough to show its end at once, and long enough to reach the dock. */
 const ENDED = 40;
-/** The most two rooms above the working line may differ: the leading of their lines' type. */
-const ROOM_TOLERANCE = 2;
+/** Half a device pixel at 2x, the step the compositor places a layer on. */
+const ROOM_TOLERANCE = 0.25;
 
 /**
- * The room from the last line of words the conversation's last row shows to the working line's
- * top, in px.
+ * The room from the conversation's last row to the working line's top, and the room a message and
+ * a run of tool lines keep between them (`--space-20`), in px. Both are measured between row
+ * content boxes, the way the conversation spaces its rows.
  */
 const roomAboveLine = (page) =>
   page.evaluate(() => {
     const rows = [...document.querySelectorAll("[data-index]")];
     const last = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
-    const words = document.createTreeWalker(last, NodeFilter.SHOW_TEXT);
-    let bottom = -Infinity;
-    for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
-      if (node.textContent.trim() === "") continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      bottom = Math.max(bottom, range.getBoundingClientRect().bottom);
-    }
-    return document.querySelector("[data-working-line]").getBoundingClientRect().top - bottom;
+    const end =
+      last.getBoundingClientRect().bottom - parseFloat(getComputedStyle(last).paddingBottom);
+    const room = parseFloat(getComputedStyle(last).getPropertyValue("--space-20"));
+    return {
+      room,
+      above: document.querySelector("[data-working-line]").getBoundingClientRect().top - end,
+    };
   });
 
 /**
@@ -169,17 +170,17 @@ const checks = Object.fromEntries(
       },
     ],
     [
-      `the working line stands as far under a reply as under tool lines, in ${theme}`,
+      `the working line stands where the next item would, under a reply and under tool lines, in ${theme}`,
       async (page) => {
-        await show(page, ENDED, theme, "tools");
-        const underTools = await roomAboveLine(page);
-        await show(page, ENDED, theme, "reply");
-        const underReply = await roomAboveLine(page);
-        assert.ok(underTools > 0, `${theme}: the tool lines run under the working line`);
-        assert.ok(
-          Math.abs(underReply - underTools) <= ROOM_TOLERANCE,
-          `${theme}: the line stands ${underReply.toFixed(1)} px under a reply but ${underTools.toFixed(1)} px under tool lines`,
-        );
+        for (const ending of ["tools", "reply"]) {
+          await show(page, ENDED, theme, ending);
+          const { room, above } = await roomAboveLine(page);
+          assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
+          assert.ok(
+            Math.abs(above - room) <= ROOM_TOLERANCE,
+            `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
+          );
+        }
       },
     ],
   ]),

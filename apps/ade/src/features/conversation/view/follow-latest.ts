@@ -65,6 +65,19 @@ export function useFollowLatest(input: {
     getItemKey: (index) =>
       index === 0 && !input.hasEarlier ? FIRST_ROW : (input.items[index]?.itemId ?? index),
     overscan: 8,
+    // Each row keeps its exact height. The virtualizer's own measure rounds it, so a row stood up
+    // to half a pixel off its neighbour and the conversation's end off the working line's room:
+    // a 44.64 px reply counted as 45 left the line 20.36 px under it (pli_ddb19275).
+    measureElement: (element, entry, instance) => {
+      const box = entry?.borderBoxSize[0];
+      if (box !== undefined) return box.blockSize;
+      const cached = instance.itemSizeCache.get(
+        instance.options.getItemKey(instance.indexFromElement(element)),
+      );
+      return entry === undefined && cached !== undefined
+        ? cached
+        : element.getBoundingClientRect().height;
+    },
     // A conversation grows at its end and loads earlier pages at its start, so the virtualizer
     // keeps the item the reader is on in place whenever items are added or dropped around it, in
     // the same step that tracks its own scroll offset. The view's own correction of an earlier
