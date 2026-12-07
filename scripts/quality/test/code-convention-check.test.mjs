@@ -116,6 +116,8 @@ describe("code-convention structural review", () => {
       // Statements end where JavaScript ends them, with or without the `;`.
       `${facade("value-")}export { last } from "./last.js"\n`,
       `${facade("value-")}export { quoted } from "./x//*.js"; // */ ${"\u2028"}\n`,
+      // A package by name, or a relative path that stays inside the repository.
+      `${facade("value-")}export * from "@lervo/schemas";\nexport { a } from "../packages/a/src/a.js";\n`,
     ]) {
       await writeFile(join(root, "apps/large.ts"), content);
       const result = await inspectCodeConventionReviews({ repositoryRoot: root });
@@ -139,6 +141,15 @@ describe("code-convention structural review", () => {
       // A comment opener inside a string is no comment.
       'export { a } from "./x/*"; globalThis.ran = 1; export { b } from "*/";',
       'export { a } from "./x//"; globalThis.ran = 1;',
+      // A specifier that carries code, or names code no review of the repository reads.
+      'export { ran } from "data:text/javascript,globalThis.ran=1;export const ran=1;";',
+      'export * from "file:///tmp/x.mjs";',
+      'export * from "https://example.com/x.mjs";',
+      'export * from "/tmp/x.mjs";',
+      'export * from "../../tmp/x.mjs";',
+      'export * from "#internal";',
+      'export * from "pkg/../../../tmp/x.mjs";',
+      'export * from "./value-0.js" with { type: "javascript" };',
     ]) {
       await writeFile(join(root, "apps/large.ts"), `${facade("value-")}${extra}\n`);
       const result = await inspectCodeConventionReviews({ repositoryRoot: root });
