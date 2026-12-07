@@ -1,16 +1,21 @@
 // Store events and their drafts: an event's ID derives from its type and identity, so recording
 // the same occurrence again is the same event. Writes that publish a version live in
 // knowledge-store.ts; this module records what names no version.
-import type { EventDraftV20, EventDraftV21, EventDraftV23 } from "@lervo/event-contract";
+import type {
+  EventDraftV20,
+  EventDraftV21,
+  EventDraftV23,
+  EventDraftV24,
+} from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import * as eventIdentity from "./knowledge-store-event-identity.js";
 import { requireWritable, storeEventSchemaVersion } from "./knowledge-store-writability.js";
 
-export type KnowledgeStoreEventType = Extract<EventDraftV23["type"], `knowledge.${string}`>;
+export type KnowledgeStoreEventType = Extract<EventDraftV24["type"], `knowledge.${string}`>;
 
-export type StoreDraft = EventDraftV20 | EventDraftV21 | EventDraftV23;
+export type StoreDraft = EventDraftV20 | EventDraftV21 | EventDraftV23 | EventDraftV24;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {

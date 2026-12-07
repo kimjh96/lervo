@@ -6,6 +6,8 @@ import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
 import {
   LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
   launchDeliveryWritable,
+  MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION,
+  memoryDeliveryMeasureWritable,
   requireMemoryWritable,
   requireWritable,
 } from "./knowledge-store-writability.js";
@@ -43,12 +45,26 @@ export interface KnowledgeDeliveryRecord {
       reason: "character_limit" | "not_applicable" | "against_canon";
     }[];
   };
+  /** Characters of the memory block the delivery gave (ADR-0726); schema 24 only. */
+  memoryCharacters?: number;
+  /**
+   * Time spent reading and choosing agent memory in the hook since its previous recorded delivery
+   * (ADR-0726), in whole microseconds; schema 24 only.
+   */
+  memorySelection?: KnowledgeMemorySelectionTime;
+}
+
+/** Wall and CPU time of one memory selection; CPU counts this process only, not Git children. */
+export interface KnowledgeMemorySelectionTime {
+  wallMicroseconds: number;
+  cpuMicroseconds: number;
 }
 
 /**
  * Records what one delivery selected, loaded, and omitted. A delivery that chose nothing is not
  * recorded; a turn without a record has an unknown delivery, never a delivered one. Memory fields
- * are schema 21's, so a delivery that carries memory needs a writer at 21.
+ * are schema 21's, so a delivery that carries memory needs a writer at 21. Memory measures are
+ * schema 24's: below it they are left out, and the rest of the delivery is still recorded.
  */
 export function recordKnowledgeDelivery(
   storage: KnowledgeStoreStorage,
@@ -56,12 +72,16 @@ export function recordKnowledgeDelivery(
   now: Date = new Date(),
 ): string {
   requireWritable(storage);
-  const { memory, ...rules } = delivery;
+  const { memory, memoryCharacters, memorySelection, ...rules } = delivery;
   if (memory !== undefined || delivery.trigger === "recall") requireMemoryWritable(storage);
   // ADR-0728: a launch delivery is schema 23's; below it the record keeps `session_start`, and
   // every other delivery keeps the store's own version.
   const launched = rules.trigger === "launch" && launchDeliveryWritable(storage);
   const trigger = rules.trigger === "launch" && !launched ? "session_start" : rules.trigger;
+  // ADR-0726: a delivery's memory measures are schema 24's; below it the delivery goes without.
+  const measured =
+    (memoryCharacters !== undefined || memorySelection !== undefined) &&
+    memoryDeliveryMeasureWritable(storage);
   const payload = {
     ...rules,
     trigger,
@@ -75,17 +95,31 @@ export function recordKnowledgeDelivery(
           loadedMemory: memory.loadedMemory.map((item) => ({ ...item })),
           omittedMemory: memory.omittedMemory.map((item) => ({ ...item })),
         }),
+    ...(measured && memoryCharacters !== undefined ? { memoryCharacters } : {}),
+    ...(measured && memorySelection !== undefined
+      ? {
+          memorySelection: {
+            wallMicroseconds: memorySelection.wallMicroseconds,
+            cpuMicroseconds: memorySelection.cpuMicroseconds,
+          },
+        }
+      : {}),
     occurredAt: now.toISOString(),
   };
-  return launched
-    ? appendKnowledgeStoreEvent(
+  const version = measured
+    ? MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION
+    : launched
+      ? LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION
+      : undefined;
+  return version === undefined
+    ? appendKnowledgeStoreEvent(storage, "knowledge.delivery.recorded", payload)
+    : appendKnowledgeStoreEvent(
         storage,
         "knowledge.delivery.recorded",
         payload,
         undefined,
-        LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
-      )
-    : appendKnowledgeStoreEvent(storage, "knowledge.delivery.recorded", payload);
+        version,
+      );
 }
 
 /** What the provider's transcript showed of one delivery (delivery, "Observing injection and use"). */

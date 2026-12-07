@@ -26,6 +26,12 @@ export const TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION = 23;
  * below it keeps `session_start` at the store's own version.
  */
 export const LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION = 23;
+/**
+ * How many characters of agent memory a delivery carried and how long choosing them took
+ * (ADR-0726, pli_e0986999) are schema 24's only addition. A delivery that carries them is written
+ * at 24 once a repository's writer selects 24; below it the delivery is written without them.
+ */
+export const MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION = 24;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -66,6 +72,11 @@ export function turnRulesCheckedWritable(storage: KnowledgeStoreStorage): boolea
 /** Whether this repository's writer records the `launch` delivery trigger (schema 23) yet. */
 export function launchDeliveryWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION;
+}
+
+/** Whether this repository's writer records a delivery's memory measures (schema 24) yet. */
+export function memoryDeliveryMeasureWritable(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION;
 }
 
 /** The schema the store's events are written at: 21 once the writer selects it, else 20. */
