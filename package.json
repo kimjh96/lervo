@@ -17,7 +17,7 @@
     "commit:lint": "commitlint",
     "code-convention:check": "node scripts/quality/check-code-convention.mjs && node scripts/quality/check-function-length.mjs",
     "repository-scripts:check": "node scripts/quality/check-script-architecture.mjs && node scripts/quality/check-test-source-aliases.mjs",
-    "docs:check": "node scripts/quality/check-docs.mjs && node scripts/quality/check-generated-instructions.mjs",
+    "docs:check": "node scripts/quality/check-docs.mjs && node scripts/quality/check-generated-instructions.mjs && node scripts/quality/check-instruction-bridges.mjs",
     "evaluation:grounding:run": "node scripts/evaluation/run-grounding-evaluation.mjs",
     "evaluation:retrieval-delegation:run": "node scripts/evaluation/run-delegated-retrieval-benchmark.mjs",
     "evaluation:natural-language:check": "node scripts/evaluation/check-natural-language-evaluation.mjs",
