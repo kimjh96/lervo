@@ -44,7 +44,7 @@ describe("a Stop (ADR-0700)", () => {
   });
 });
 
-// pli_e3e1ed02: a turn whose last message names an agent that none of its work reached is sent back
+// pli_e3e1ed02: a turn whose messages name an agent that none of its work reached is sent back
 // once; the second Stop of the turn lets it end, and a hand-over on a record lets the next one end.
 describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
   it("keeps the turn open once, and not after the work is given on a record", async () => {
@@ -66,7 +66,7 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
     await hook({ hook_event_name: "UserPromptSubmit", prompt: "Tell Orin." });
     const first = await stop(false);
     expect(first.decision).toBe("block");
-    expect(first.reason).toContain(`names \`@${name}\` (${orin})`);
+    expect(first.reason).toContain(`name \`@${name}\` (${orin})`);
     // pli_f04ac257: the name and the missing next step hold the turn together. The message is shown
     // already, so the hold says that once and asks for no repeat.
     expect(first.reason).toContain("named no next step");
