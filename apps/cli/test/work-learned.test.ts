@@ -1,5 +1,9 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { readAgentMemory, type StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NOTHING_SEEN, writeBase } from "../src/agent-memory-seen.js";
 import { checkWorkArguments, parseWorkArguments } from "../src/work-command-arguments.js";
@@ -9,11 +13,11 @@ import {
   keepLearned,
   learnedEntry,
   learnedFillerReason,
-  lessonPaths,
   notKeptAfterChangeText,
   prepareLearned,
   refusedFirstText,
 } from "../src/work-learned.js";
+import { lessonPaths } from "../src/work-learned-paths.js";
 
 vi.mock("@lervo/repository-knowledge-runtime", async (actual) => {
   const runtime = await actual<typeof import("@lervo/repository-knowledge-runtime")>();
@@ -273,6 +277,45 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       await prepareLearned({ ...request(["README.md"]), newSubject: "repository/readme" }),
     ).toMatchObject({ entry: { subject: "repository/readme" } });
     vi.mocked(readAgentMemory).mockReset();
+  });
+
+  it("reads a --learned-path the checkout has as a directory as that directory, slash or not (pli_9d9575ab)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-learned-path-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, "apps/cli/src/work"), { recursive: true });
+    await writeFile(join(root, "apps/cli/src/work-learned.ts"), "");
+    vi.mocked(readAgentMemory).mockResolvedValue({ entries: [], unreadable: [] });
+    onTestFinished(() => {
+      vi.mocked(readAgentMemory).mockReset();
+    });
+    const prepared = (paths: string[]) =>
+      prepareLearned({
+        text: "A directory given without its slash names that directory, not its parent.",
+        paths,
+        commit: null,
+        record: { itemId: "pli_0123456789abcdef01234567", ...record },
+        agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
+        sessionDigest: `sha256:${"c".repeat(64)}`,
+        seen: NOTHING_SEEN,
+        repositoryRoot: root,
+        storage: null as never,
+        readPlanLedger: null as never,
+        now: new Date("2026-12-07T11:00:00.000Z"),
+      });
+    // Before, `apps/cli/src/work` was read as a file and named its parent, `apps/cli/src`.
+    for (const given of ["apps/cli/src/work", "apps/cli/src/work/"])
+      expect(await prepared([given]), given).toMatchObject({
+        entry: { subject: "apps/cli/src/work", scope: { paths: ["apps/cli/src/work/"] } },
+      });
+    // A file, a path the checkout lacks, and a glob stay as given.
+    for (const [given, subject] of [
+      ["apps/cli/src/work-learned.ts", "apps/cli/src"],
+      ["apps/cli/src/gone", "apps/cli/src"],
+      ["apps/cli/src/work/**", "apps/cli/src/work"],
+    ] as const)
+      expect(await prepared([given]), given).toMatchObject({
+        entry: { subject, scope: { paths: [given] } },
+      });
   });
 
   it("keeps nothing for `none`, and says why filler or an unknown kind is not kept", async () => {

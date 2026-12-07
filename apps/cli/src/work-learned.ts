@@ -4,11 +4,7 @@
 // new version starts from the text the session saw, or keeps the text it did not see beside its own
 // (decision 5). Nothing here calls an AI, and a lesson that is refused never undoes the work change
 // it came with.
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
 import {
-  AGENT_MEMORY_LIST_LIMIT,
   agentMemoryEntryProblem,
   agentMemoryKeptBeside,
   agentMemoryPathsSubject,
@@ -25,8 +21,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { unmergedLines, writeBase, type SeenMemory } from "./agent-memory-seen.js";
-
-const run = promisify(execFile);
+import { learnedPaths } from "./work-learned-paths.js";
 
 /** `--learned none`: the agent says it learned nothing worth keeping. Always accepted. */
 export const LEARNED_NONE = "none";
@@ -147,17 +142,6 @@ export function existingLesson(
   return own.find(({ entry }) => entry.level === "agent" && entry.subject === subject) ?? null;
 }
 
-/** The files a commit changed, from Git; none when it cannot be read. */
-export async function commitFiles(repositoryRoot: string, commit: string): Promise<string[]> {
-  return run("git", ["show", "--name-only", "--pretty=format:", commit], {
-    cwd: repositoryRoot,
-    timeout: 5_000,
-  }).then(
-    ({ stdout }) => stdout.split("\n").filter((line) => line.trim() !== ""),
-    () => [],
-  );
-}
-
 export interface LearnedRequest {
   readonly text: string;
   readonly kind?: string;
@@ -199,24 +183,6 @@ export type LearnedPlan =
       readonly existing: StoredAgentMemory | null;
     };
 
-/** Paths a lesson is about, at most the entry's bound: a larger change names its directories. */
-export function lessonPaths(paths: readonly string[]): string[] {
-  let named = [...new Set(paths)];
-  while (named.length > AGENT_MEMORY_LIST_LIMIT) {
-    const up = [
-      ...new Set(
-        named.map((path) => {
-          const parts = path.replace(/\/+$/u, "").split("/");
-          return parts.length <= 1 ? "./" : `${parts.slice(0, -1).join("/")}/`;
-        }),
-      ),
-    ];
-    if (up.length === named.length && up.every((path, at) => path === named[at])) break;
-    named = up;
-  }
-  return named.slice(0, AGENT_MEMORY_LIST_LIMIT);
-}
-
 /** Checks everything that could keep the lesson from being written, before anything changes. */
 export async function prepareLearned(request: LearnedRequest): Promise<LearnedPlan> {
   if (request.text.trim().toLowerCase() === LEARNED_NONE) return { none: true };
@@ -226,11 +192,7 @@ export async function prepareLearned(request: LearnedRequest): Promise<LearnedPl
     (request.commit === null ? "decision" : "result")) as AgentMemoryKind;
   if (!(LEARNED_KINDS as readonly string[]).includes(kind))
     return { refusal: `--learned-kind is one of ${LEARNED_KINDS.join(", ")}.` };
-  const paths = lessonPaths(
-    request.paths.length > 0 || request.commit === null
-      ? request.paths
-      : await commitFiles(request.repositoryRoot, request.commit),
-  );
+  const paths = await learnedPaths(request);
   const own = (await readAgentMemory(request.storage, request.agent.agentId)).entries;
   const live = own.filter(
     ({ entry }) =>
