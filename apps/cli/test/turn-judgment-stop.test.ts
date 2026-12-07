@@ -298,6 +298,49 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect(judged.every((entry) => entry.status === "judged")).toBe(true);
   });
 
+  it("keeps the resident's judgment of an earlier turn written while the first Stop judged it", async () => {
+    const earlier = await setUp({
+      lines: [assistant("m0", "Earlier English.")],
+      ask: async () => ({ status: "failed", reason: "timeout" }),
+      contextEventId: "evt_turn000000",
+    });
+    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    const [unchecked] = await record(earlier.root);
+    expect(unchecked).toMatchObject({ status: "unchecked" });
+    const { ports, input } = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
+    const open = ports.openAsk;
+    ports.openAsk = async (...args) => {
+      const bound = await open(...args);
+      return {
+        ...bound,
+        ask: async (call) => {
+          const held = (await record(earlier.root)).find(
+            (entry) => entry.turnKey === unchecked!.turnKey,
+          );
+          // The resident records its judgment of the earlier turn while this call runs.
+          if (held!.residentJudgeCalls === undefined)
+            await writeTurnJudgments(
+              earlier.root,
+              [{ ...held!, status: "judged", violations: [], residentJudgeCalls: 1 }],
+              { now, waitMs: 1_000 },
+            );
+          return bound.ask(call);
+        },
+      };
+    };
+    await turnJudgmentAtStop({ ...input, evidenceRoot: earlier.root }, ports);
+    const judged = await record(earlier.root);
+    expect(judged).toHaveLength(2);
+    expect(judged.find((entry) => entry.turnKey === unchecked!.turnKey)).toMatchObject({
+      status: "judged",
+      violations: [],
+      residentJudgeCalls: 1,
+    });
+    expect(judged.find((entry) => entry.turnKey !== unchecked!.turnKey)).toMatchObject({
+      status: "judged",
+    });
+  });
+
   it("judges an earlier turn that recorded no rules against the rules its own actions select", async () => {
     const ASSIGN = {
       ruleId: "rule_assign",

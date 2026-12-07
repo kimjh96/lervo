@@ -350,7 +350,9 @@ export async function judgeWholeTurn(
       )
     : null;
   // The held turn's own entry is marked even when only earlier turns broke a rule, so its second
-  // `Stop` finds it, and each earlier entry the hold named records the turn that held for it.
+  // `Stop` finds it, and each earlier entry the hold named records the turn that held for it. An
+  // earlier entry is written only while the record still holds the copy read before the calls:
+  // the resident may have judged it meanwhile, and its judgment stays.
   await record(
     input,
     ports,
@@ -363,6 +365,7 @@ export async function judgeWholeTurn(
             ? { ...item, held: true as const, heldBy: entry.turnKey }
             : item,
     ),
+    { readAs: earlier },
   );
   return reason;
 }
