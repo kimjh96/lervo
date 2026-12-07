@@ -69,13 +69,17 @@ function opacityMovers(source, parts) {
   return movers;
 }
 
-/** The offsets of a keyframe selector list, in percent: `from` is 0 and `to` is 100. */
+/**
+ * The offsets of a keyframe selector list, in percent: `from` is 0 and `to` is 100, in any case, as
+ * CSS reads its keywords, and a percentage is any CSS number, such as `1e2%`. What this cannot read
+ * is NaN, which each caller counts against the keyframes.
+ */
 function stopOffsets(stops) {
   return stops.split(",").map((stop) => {
-    const text = stop.trim();
+    const text = stop.trim().toLowerCase();
     if (text === "from") return 0;
     if (text === "to") return 100;
-    const percent = /^(\d*\.?\d+)%$/u.exec(text);
+    const percent = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)%$/u.exec(text);
     return percent === null ? Number.NaN : Number(percent[1]);
   });
 }
@@ -125,11 +129,14 @@ function blurFadeViolations(source, file, movers) {
   return violations;
 }
 
-/** Keyframes that end faded out: the shared leaving, and keyframes that set an opacity at their end. */
+/**
+ * Keyframes that end faded out: the shared leaving, and keyframes that set an opacity at their end.
+ * A stop this cannot read counts as their end, so it fails rather than passes, as a fade-in's does.
+ */
 function fadeOutKeyframes(source, movers) {
   const names = new Set(["lervo-leave"]);
   for (const [, name, body] of source.matchAll(KEYFRAMES))
-    if (moverOffsets(body, movers).includes(100)) names.add(name);
+    if (moverOffsets(body, movers).some((offset) => !(offset < 100))) names.add(name);
   return names;
 }
 
