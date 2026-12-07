@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
-import { motion } from "@lervo/design-tokens";
 
 import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import {
@@ -17,7 +16,6 @@ import type { LineAgent } from "../src/features/conversation/model/working-line"
 import {
   bringsBack,
   going,
-  moveMsOf,
   outOf,
   same,
   separatorsOf,
@@ -310,13 +308,18 @@ describe("how the sentence changes", () => {
       expect(afterOf([ben, ada])).toEqual({ ben: "whole", cleo: "fades" });
     });
 
-    it("fades one whose words on a side change, so no separator stands alone", () => {
-      expect(afterOf([ben, { ...cleo, text: "Dan" }])).toEqual({ ben: "fades", cleo: "fades" });
-      // The words before it changing fade it too, while the one between two that stay is whole
-      // (Orin, C6).
+    it("keeps one whole between clauses in both sentences, whose words stay or change", () => {
+      // A clause whose words change keeps its place, and the separator rides at the end of it, so
+      // it never blinks (Mira, pli_da3097db).
+      expect(afterOf([ben, { ...cleo, text: "Dan" }])).toEqual({ ben: "whole", cleo: "fades" });
       expect(afterOf([{ ...ben, text: "Dan" }, cleo, ada])).toEqual({
-        ben: "fades",
+        ben: "whole",
         cleo: "whole",
+      });
+      // Words that change but have not shown yet hold nothing to stand against.
+      expect(afterOf([{ ...ben, text: "Dan" }, cleo, ada], new Set(["cleo", "ada"]))).toEqual({
+        ben: "fades",
+        cleo: "fades",
       });
     });
 
@@ -348,13 +351,6 @@ describe("how the sentence changes", () => {
     const next = [item("ben", "Ben", false), item("cleo", "Cleo", true)];
     expect(unseenAfterOf(next, new Map([["ben", "whole"]]))).toEqual(new Set());
     expect(unseenAfterOf(next, new Map([["ben", "fades"]]))).toEqual(new Set(["ben"]));
-  });
-
-  it("moves its places as long as the old words take to go, and longer only for a long way", () => {
-    expect(moveMsOf(0)).toBe(motion.changeMs);
-    expect(moveMsOf(36)).toBe(motion.changeMs);
-    expect(moveMsOf(90)).toBeCloseTo(200);
-    expect(moveMsOf(10_000)).toBe(motion.changeMs + motion.enterMs);
   });
 });
 

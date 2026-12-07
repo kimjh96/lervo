@@ -92,6 +92,23 @@
   overflow: visible;
 }
 
+/* A clause whose words change rides its separator at the end of its place while the place moves,
+   so the separator neither waits where the old words ended nor is cut as the place narrows; the old
+   words, fading out, are clipped instead. */
+.clause[data-moving][data-changes] {
+  display: inline-flex;
+}
+
+.clause[data-moving][data-changes] > [data-words] {
+  min-width: 0;
+  overflow: clip;
+}
+
+.clause[data-moving][data-changes] > [data-after] {
+  flex: none;
+  margin-inline-start: auto;
+}
+
 .comma {
   white-space: pre;
 }

@@ -1,9 +1,7 @@
 // How the status line's sentence changes, as pure evaluation (ADE motion, "Working status"): which
 // clauses stay, change, leave, or arrive, where a clause that leaves keeps its place, what the
-// separator after each place does in the first half, and how long the places take to move.
-// `Clauses.tsx` plays the result on the line's one clock.
-import { motion } from "@lervo/design-tokens";
-
+// separator after each place does in the first half. `Clauses.tsx` plays the result on the line's
+// one clock, where every place moves over `enter`.
 import type { SentencePart } from "../model/line-content";
 
 export interface Item {
@@ -86,9 +84,9 @@ export function going(old: readonly Item[], next: readonly Item[]): Going[] {
 
 /**
  * The separator after each place in the first half, which stands where the separator before the
- * next clause on screen stood. It stays whole only between words that show before the change and
- * after it, on both sides, and while its place has a clause after it in the new sentence; otherwise
- * it fades with what goes. One that was not on screen as the half starts stays unseen.
+ * next clause on screen stood. It stays whole only between clauses in both sentences, whose words
+ * stay or change, on both sides, and while its place has a clause after it in the new sentence;
+ * otherwise it fades with what goes. One that was not on screen as the half starts stays unseen.
  */
 export function separatorsOf(
   clauses: readonly Going[],
@@ -97,7 +95,9 @@ export function separatorsOf(
   unseenAfter: ReadonlySet<string>,
 ): Map<string, After> {
   const result = new Map<string, After>();
-  const steady = (clause: Going) => clause.fate === "stays" && !unseen.has(clause.key);
+  // A clause in both sentences keeps its place, whether its words stay or change.
+  const steady = (clause: Going) =>
+    (clause.fate === "stays" || clause.fate === "changes") && !unseen.has(clause.key);
   clauses.forEach((clause, at) => {
     const later = clauses.slice(at + 1);
     if (clause.fate === "arrives" || later.every((each) => each.fate === "arrives")) return;
@@ -152,14 +152,3 @@ export const bringsBack = (phase: Extract<Phase, { kind: "out" }>, latest: reado
       !phase.unseen.has(clause.key) &&
       latest.some((item) => item.key === clause.key && item.text === clause.shown?.text),
   );
-
-/** The fastest a place moves, in px per ms: at the easing's steepest, under 12 px a frame. */
-const MOVE_SPEED = 0.45;
-
-/**
- * How long the places take to move `distance`: as long as the old words take to go, so the new
- * ones follow at once, and longer only where that would move faster than a person can follow, up
- * to `change` and `enter` together, the time a change of words takes.
- */
-export const moveMsOf = (distance: number): number =>
-  Math.min(motion.changeMs + motion.enterMs, Math.max(motion.changeMs, distance / MOVE_SPEED));

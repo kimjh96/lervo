@@ -2,17 +2,24 @@
 // owner confirmed on 2026-12-06. `check-status-line.mjs` reads a scene's 16 ms frames and fails on
 // anything it finds.
 
-/** A text's place may move at most this far in one 16 ms frame: no move of the motion policy does. */
+/**
+ * A text whose place moves more than this in one 16 ms frame, and more than `CUT` times as far as in
+ * the frame before, jumped: an eased move speeds up over frames, while a cut moves at once.
+ */
 const JUMP_PX = 12;
+const CUT = 3;
+/** The time between two frames the check reads. */
+const FRAME_MS = 16;
 
 /**
  * What a person would see go wrong on the line: a frame with nothing on it between two that both
  * say something (`empty`), a text that dims and comes back while it stays the same (`blink`), two
  * contents of one place at once (`overlap`), a separator with no words beside it (`orphan`), and
- * words whose place moves more than 12 px in 16 ms (`jump`). Each lists the times it happens, the
- * texts as `text@ms`.
+ * words whose place moves at once instead of easing (`jump`). Where the scene says when its places
+ * settle, it also finds words that still move a frame after that (`late`). Each lists the times it
+ * happens, the texts as `text@ms`.
  */
-export function judge(frames) {
+export function judge(frames, settlesBy) {
   const inks = frames.map((frame) => frame.ink);
   // Nothing on the line between two frames that both say something: the line folded and opened.
   const first = inks.findIndex((ink) => ink > 0.5);
@@ -21,7 +28,14 @@ export function judge(frames) {
     .filter((frame, at) => at > first && at < last && frame.ink < 0.05)
     .map((frame) => frame.t);
   const overlap = frames.filter((frame) => frame.overlap > 1).map((frame) => frame.t);
-  return { empty, blink: blinks(frames), overlap, orphan: orphans(frames), jump: jumps(frames) };
+  return {
+    empty,
+    blink: blinks(frames),
+    overlap,
+    orphan: orphans(frames),
+    jump: jumps(frames),
+    late: settlesBy === undefined ? [] : lateMoves(frames, settlesBy),
+  };
 }
 
 /**
@@ -78,23 +92,56 @@ function orphans(frames) {
 }
 
 /**
- * Words whose place moves more than `JUMP_PX` between two frames. A text that shows more than once,
- * such as a separator, is matched to its nearest copy, and only while as many copies show in both
- * frames: a copy that just came into view did not move.
+ * Words whose place moves more than `JUMP_PX` between two frames and more than `CUT` times as far
+ * as between the two frames before. Every place moves over `enter`, so a long move covers many
+ * pixels a frame; what no eased move does is start at full speed. A text that shows more than once,
+ * such as a separator, is matched to its nearest copy, and only while as many copies show in all
+ * three frames: a copy that just came into view did not move.
  */
 function jumps(frames) {
+  const shown = frames.map((frame) => frame.texts.filter((each) => each.opacity > 0.5));
+  const copies = (list, text) => list.filter((each) => each.text === text).length;
+  // How far a text at `left` moved from the frame `at`, or null where its copies differ.
+  const movedFrom = (at, text, left, count) =>
+    at < 0 || copies(shown[at], text) !== count
+      ? null
+      : Math.min(
+          ...shown[at]
+            .filter((each) => each.text === text)
+            .map((each) => Math.abs(each.left - left)),
+        );
+  const found = [];
+  for (let at = 1; at < frames.length; at += 1)
+    for (const text of shown[at]) {
+      const count = copies(shown[at], text.text);
+      const moved = movedFrom(at - 1, text.text, text.left, count);
+      if (moved === null || moved <= JUMP_PX) continue;
+      // The same copy one frame earlier: where it stood before the move into this frame.
+      const before = shown[at - 1]
+        .filter((each) => each.text === text.text)
+        .reduce((near, each) =>
+          Math.abs(each.left - text.left) < Math.abs(near.left - text.left) ? each : near,
+        );
+      const earlier = movedFrom(at - 2, text.text, before.left, count) ?? 0;
+      if (moved > CUT * earlier) found.push(`${text.text}@${frames[at].t}`);
+    }
+  return found;
+}
+
+/**
+ * Words that show and still move more than half a pixel between two frames that both come a frame
+ * after `settlesBy`: every place ends its move at `enter` (ADE motion, "Working status").
+ */
+function lateMoves(frames, settlesBy) {
   const found = [];
   for (let at = 1; at < frames.length; at += 1) {
-    const before = frames[at - 1].texts.filter((each) => each.opacity > 0.5);
-    const now = frames[at].texts.filter((each) => each.opacity > 0.5);
-    const copies = (list, text) => list.filter((each) => each.text === text).length;
-    for (const text of now) {
-      if (copies(before, text.text) !== copies(now, text.text)) continue;
+    if (frames[at - 1].t <= settlesBy + FRAME_MS) continue;
+    const before = frames[at - 1].texts.filter((each) => each.opacity > 0.05);
+    for (const text of frames[at].texts.filter((each) => each.opacity > 0.05)) {
       const moved = before
         .filter((each) => each.text === text.text)
         .map((each) => Math.abs(each.left - text.left));
-      if (moved.length > 0 && Math.min(...moved) > JUMP_PX)
-        found.push(`${text.text}@${frames[at].t}`);
+      if (moved.length > 0 && Math.min(...moved) > 0.5) found.push(`${text.text}@${frames[at].t}`);
     }
   }
   return found;

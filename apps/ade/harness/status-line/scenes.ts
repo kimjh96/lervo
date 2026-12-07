@@ -2,6 +2,8 @@
 // at each time, from the mockup the owner confirmed (`~/.lervo/mockups/ade-status-line`). They are
 // its everyday changes, the rapid changes it holds the line to, and three stretches of real agent
 // work replayed with their own timing. `main.tsx` shows them on the virtual clock.
+import { motion } from "@lervo/design-tokens";
+
 import type { BackgroundLine } from "../../src/features/conversation/model/background-line";
 import type { LinePause } from "../../src/features/conversation/model/line-content";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
@@ -59,6 +61,8 @@ export interface Scene {
   readonly before: Records;
   readonly steps: readonly (readonly [atMs: number, records: Records])[];
   readonly watchMs: number;
+  /** When every place must have stopped moving, in milliseconds after the first step. */
+  readonly settlesBy?: number;
 }
 
 /**
@@ -203,6 +207,23 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
         [1200, r([at("Yuna", "Writing a reply")])],
       ],
       watchMs: 1760,
+    },
+    // A clause's words change to longer ones and to shorter ones, with a clause after it that
+    // stays: however far the places move, they stop at `enter`, and the separator between the two
+    // rides at the end of the first place (Mira, pli_23951450 and pli_da3097db).
+    "cross-long": {
+      width: 640,
+      before: r([at("Yuna", "Thinking")], left("Haru")),
+      steps: [[0, r([at("Yuna", "Waiting for the release workflow to finish")], left("Haru"))]],
+      watchMs: 760,
+      settlesBy: motion.enterMs,
+    },
+    "cross-short": {
+      width: 640,
+      before: r([at("Yuna", "Thinking")], left("Haru")),
+      steps: [[0, r([at("Yuna", "Waiting")], left("Haru"))]],
+      watchMs: 760,
+      settlesBy: motion.enterMs,
     },
     stop: {
       width: 640,

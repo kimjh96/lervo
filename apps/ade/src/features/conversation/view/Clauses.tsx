@@ -22,7 +22,6 @@ import {
   type Phase,
   bringsBack,
   itemsOf,
-  moveMsOf,
   outOf,
   same,
   unseenAfterOf,
@@ -89,9 +88,9 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
           : (measured.get(clause.key)?.getBoundingClientRect().width ?? 0);
       return [{ clause, element, from, to }];
     });
-    const duration = moveMsOf(
-      moves.reduce((most, move) => Math.max(most, Math.abs(move.to - move.from)), 0),
-    );
+    // Every place ends its move at `enter`, however far it goes, so the words and their places
+    // arrive together (ADE motion, rule 3).
+    const duration = motion.enterMs;
     for (const { clause, element, from, to } of moves) {
       if (Math.abs(from - to) >= 0.5)
         runs.push(
@@ -213,6 +212,9 @@ function Moving({
               ? ""
               : undefined
           }
+          // A clause whose words change keeps its separator at the end of its place as the place
+          // moves to the new words' width, where the new words end (ADE motion, "Separators").
+          data-changes={clause.fate === "changes" ? "" : undefined}
           aria-hidden={clause.fate === "leaves" ? true : undefined}
         >
           <Words

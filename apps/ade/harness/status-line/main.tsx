@@ -151,7 +151,11 @@ function read() {
   scenes: Object.fromEntries(
     Object.entries(SCENES).map(([name, scene]) => [
       name,
-      { steps: scene.steps.map(([ms]) => ms), watchMs: scene.watchMs },
+      {
+        steps: scene.steps.map(([ms]) => ms),
+        watchMs: scene.watchMs,
+        settlesBy: scene.settlesBy,
+      },
     ]),
   ),
   /** Shows a scene's records before its changes with `step` -1, or after its change `step`. */

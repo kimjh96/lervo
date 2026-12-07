@@ -4,8 +4,9 @@
 // light and in dark: its everyday changes, the rapid changes it holds the line to, and three
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
-// that blinks, two contents of one place at once, a separator alone, or words that jump more than
-// 12 px in 16 ms (`status-line-judge.mjs`). It plays every scene once more in light with the end of
+// that blinks, two contents of one place at once, a separator alone, words that move at once
+// instead of easing, or words that still move after the time a scene says its places settle by
+// (`status-line-judge.mjs`). It plays every scene once more in light with the end of
 // every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
 // the next record never rests on the host's speed.
 //
@@ -75,7 +76,8 @@ async function play(page, name, scene, pass) {
     if (shots !== null) {
       const folder = join(shots, name);
       mkdirSync(folder, { recursive: true });
-      const box = await page.locator("[data-place]").boundingBox();
+      // The line's own place, which has no key; each clause's place inside it names its clause.
+      const box = await page.locator('[data-place=""]').boundingBox();
       await page.screenshot({
         clip: { x: box.x - 8, y: box.y - 6, width: box.width + 16, height: 34 },
         path: join(folder, `${pass}-${String(t).padStart(4, "0")}.png`),
@@ -116,7 +118,7 @@ try {
           throw new Error(`no scene ${options.scene}`);
         for (const [name, scene] of Object.entries(scenes)) {
           if (options.scene !== undefined && name !== options.scene) continue;
-          const findings = findingsOf(judge(await play(page, name, scene, pass)));
+          const findings = findingsOf(judge(await play(page, name, scene, pass), scene.settlesBy));
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(
