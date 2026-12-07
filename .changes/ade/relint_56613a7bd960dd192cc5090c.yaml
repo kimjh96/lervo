@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_56613a7bd960dd192cc5090c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The status line ring turns amber only when Needs you comes in, not beside the words it replaces"
