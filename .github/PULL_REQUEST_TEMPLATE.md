@@ -23,8 +23,8 @@
 ## ADE review
 
 <!--
-Required when the pull request changes a file under apps/ade/src or apps/ade/catalog other than a
-test. Otherwise, replace the items with "N/A: <reason>". Answer each item as
+Required when the pull request changes a file under apps/ade/src, packages/ui, packages/design-tokens,
+or packages/catalog other than a test. Otherwise, replace the items with "N/A: <reason>". Answer each item as
 docs/specifications/execution/product-surfaces/ade-review-checklist.md says: check it and write what
 you observed after "Evidence:", or leave it unchecked and write "N/A: <reason>" instead, or
 "Blocked: <reason>, <what you checked instead>, <the plan item that holds the check>". The ADE

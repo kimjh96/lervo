@@ -162,25 +162,13 @@ function adeLayerRules() {
         ],
       ],
     ),
-    layer(
-      "catalog",
-      ["apps/ade/catalog/**/*.{ts,tsx}"],
-      [
-        [
-          [
-            "**/src/features",
-            "**/src/features/**",
-            "**/src/app",
-            "**/src/app/**",
-            "**/src/platform",
-            "**/src/platform/**",
-            "**/src/ports",
-            "**/src/ports/**",
-          ],
-          "The catalog shows shared components and tokens only.",
-        ],
-      ],
-    ),
+    // The catalog is its own package (ADR-0760): it shows the shared components and tokens, and
+    // nothing of the ADE.
+    layer("catalog", ["packages/catalog/src/**/*.{ts,tsx}"], [outsideSource], [], {
+      group: ["@lervo/*", "!@lervo/ui", "!@lervo/design-tokens"],
+      message:
+        "The catalog shows the design system only; it imports @lervo/ui and @lervo/design-tokens among the Lervo packages.",
+    }),
     layer("ui", ["packages/ui/src/**/*.{ts,tsx}"], [outsideSource], [], {
       group: ["@lervo/*", "!@lervo/design-tokens"],
       message:
@@ -375,7 +363,11 @@ export default defineConfig(
     // ADE convention: the React interface runs in a webview, keeps interface text in message
     // catalogs, uses accessible native controls, and never imports Lervo packages directly.
     name: "lervo/ade-interface",
-    files: ["apps/ade/**/*.{ts,tsx}", "packages/ui/**/*.{ts,tsx}"],
+    files: [
+      "apps/ade/**/*.{ts,tsx}",
+      "packages/ui/**/*.{ts,tsx}",
+      "packages/catalog/**/*.{ts,tsx}",
+    ],
     extends: [
       js.configs.recommended,
       ...tseslint.configs.recommended,
@@ -409,7 +401,7 @@ export default defineConfig(
   {
     // The catalog documents components with example text; it is not shipped interface copy.
     name: "lervo/ade-catalog",
-    files: ["apps/ade/catalog/**/*.tsx"],
+    files: ["packages/catalog/src/**/*.tsx"],
     rules: { "lervo-jsx/no-jsx-literals": "off" },
   },
   {
@@ -425,7 +417,7 @@ export default defineConfig(
   },
   {
     name: "lervo/ade-build-config",
-    files: ["apps/ade/vite.config.ts", "apps/ade/vite.catalog.config.ts"],
+    files: ["apps/ade/vite.config.ts", "packages/catalog/vite.config.ts"],
     languageOptions: {
       globals: globals.node,
     },

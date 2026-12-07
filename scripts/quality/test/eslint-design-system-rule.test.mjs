@@ -13,7 +13,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
 
-// A repository with both packages' manifests, so the rules read their exports maps, a component
+// A repository with the three packages' manifests, so the rules read their exports maps, a component
 // folder that holds a stylesheet of another name, and one that holds a subfolder.
 const root = mkdtempSync(join(tmpdir(), "design-system-rule-"));
 const manifest = (folder, exports) => {
@@ -30,6 +30,7 @@ manifest("design-tokens", {
   "./tokens.css": "./src/tokens.css",
   "./tokens.json": "./tokens.json",
 });
+manifest("catalog", { ".": "./src/index.ts" });
 for (const [folder, files] of [
   ["Button", ["Button.module.css"]],
   ["Card", ["Card.module.css", "CardEdge.module.css"]],
@@ -57,9 +58,11 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
     { code: 'import "@lervo/ui/motion.css";', filename: at("apps/ade/src/main.tsx") },
     {
       code: 'import tokens from "@lervo/design-tokens/tokens.json";',
-      filename: at("apps/ade/catalog/foundations.tsx"),
+      filename: at("packages/catalog/src/foundations.tsx"),
     },
     { code: 'import { motion } from "@lervo/design-tokens";', filename: at("apps/site/src/a.ts") },
+    // The site takes the catalog's entries by its root (ADR-0760).
+    { code: 'import { entries } from "@lervo/catalog";', filename: at("apps/site/src/a.ts") },
     // A package's own tests and modules reach its files by relative paths.
     {
       code: 'import { moving } from "../src/motion/moving";',
@@ -88,6 +91,11 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
     {
       code: 'export * from "@lervo/design-tokens/src/motion";',
       filename: at("apps/site/src/index.ts"),
+      errors: [{ messageId: "deepName" }],
+    },
+    {
+      code: 'import { entries } from "@lervo/catalog/src/entries";',
+      filename: at("apps/site/src/a.ts"),
       errors: [{ messageId: "deepName" }],
     },
     {

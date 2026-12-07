@@ -131,7 +131,8 @@ describe("ADE review checklist", () => {
 
   it("covers interface files and leaves tests out", () => {
     assert.equal(isInterfacePath("apps/ade/src/features/a/view/A.module.css"), true);
-    assert.equal(isInterfacePath("apps/ade/catalog/entries.tsx"), true);
+    assert.equal(isInterfacePath("packages/catalog/src/entries.tsx"), true);
+    assert.equal(isInterfacePath("packages/catalog/test/catalog-components.test.ts"), false);
     assert.equal(isInterfacePath("apps/ade/src/features/a/model/a.test.ts"), false);
     // The design system packages (ADR-0742): a source file and a stylesheet in each, and a test.
     assert.equal(isInterfacePath("packages/ui/src/Sheet/Sheet.tsx"), true);

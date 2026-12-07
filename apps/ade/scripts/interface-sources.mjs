@@ -16,8 +16,8 @@ export const UI_SOURCE = "packages/ui/src/";
 /** The directories of the interface's source, each of which an ADE check reads. */
 export const INTERFACE_SOURCES = [APP_SOURCE, UI_SOURCE];
 
-/** The ADE's catalog, which the design value check also reads. */
-export const CATALOG = "apps/ade/catalog/";
+/** The design system catalog, `@lervo/catalog`, which the design value check also reads. */
+export const CATALOG = "packages/catalog/src/";
 
 /**
  * The files under `directory` whose name `extension` matches, depth first. Generated message

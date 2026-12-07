@@ -2,11 +2,10 @@
 // the component catalog, opens it in a headless WebKit on the opaque material, and runs four checks
 // in light and dark: axe-core's WCAG 2.2 A and AA rules, the contrast of every text as rendered, a
 // keyboard walk through every control, and the catalog in the smallest window at 200% zoom. It
-// compares builds, so a pull request runs it on its branch and on `main`; it never replaces the
-// real-window check (ADE craft rules, 17).
+// never replaces the real-window check (ADE craft rules, 17).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
-//   node scripts/check-accessibility.mjs
+//   pnpm --filter @lervo/catalog test:accessibility
 /* global document, getComputedStyle, innerWidth, NodeFilter -- handed to the page */
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -14,11 +13,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { contrastFailures, contrastSelfCheck, measured } from "./accessibility-contrast.mjs";
-import { buildCatalog, serve, webkit } from "./harness-page.mjs";
+import { buildCatalog, openCatalog, serve, webkit } from "./catalog-page.mjs";
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
-/** The smallest window (`tauri.conf.json`), in CSS pixels at 200% zoom. */
+/** The ADE's smallest window (`apps/ade/src-tauri/tauri.conf.json`), in CSS pixels at 200% zoom. */
 const ZOOMED = { width: 960 / 2, height: 600 / 2 };
 /** How many Tab presses the keyboard walk takes at most before it calls the order a trap. */
 const MAX_STEPS = 600;
@@ -182,25 +181,6 @@ async function zoomFailures(page) {
   });
 }
 
-async function open(browser, site, mode, viewport) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
-  // A busy machine draws slowly; a slow page is not a failure of the interface.
-  page.setDefaultTimeout(120_000);
-  await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
-  await page.goto(site.url);
-  await page.waitForSelector("section");
-  await page.evaluate((theme) => {
-    document.documentElement.dataset.theme = theme;
-  }, mode);
-  // A theme change runs the control color transitions; the checks read the colors they end on.
-  await page.waitForTimeout(300);
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations())
-      if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
-  });
-  return page;
-}
-
 const directory = mkdtempSync(join(tmpdir(), "lervo-accessibility-"));
 const failures = [];
 try {
@@ -209,13 +189,13 @@ try {
   const browser = await (await webkit()).launch();
   try {
     for (const mode of ["light", "dark"]) {
-      const page = await open(browser, site, mode, { width: 1200, height: 900 });
+      const page = await openCatalog(browser, site, mode, { width: 1200, height: 900 });
       for (const line of await axeViolations(page)) failures.push(`${mode} ${line}`);
       if (mode === "light") await contrastSelfCheck(page);
       for (const line of await contrastFailures(page)) failures.push(`${mode} ${line}`);
       if (mode === "light") failures.push(...(await keyboardFailures(page)));
       await page.close();
-      const zoomed = await open(browser, site, mode, ZOOMED);
+      const zoomed = await openCatalog(browser, site, mode, ZOOMED);
       for (const line of await zoomFailures(zoomed)) failures.push(`${mode} ${line}`);
       await zoomed.close();
     }

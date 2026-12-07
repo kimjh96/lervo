@@ -25,7 +25,7 @@ async function buildFolder(folder, directory) {
           find: /^@formatjs\/icu-messageformat-parser$/u,
           replacement: "@formatjs/icu-messageformat-parser/no-parser.js",
         },
-        // The catalog reaches the session host's contract, whose package exports only built
+        // A harness page reaches the session host's contract, whose package exports only built
         // files; the source builds without the package being built first.
         {
           find: /^@lervo\/session-host-contract$/u,
@@ -39,9 +39,6 @@ async function buildFolder(folder, directory) {
 
 /** Builds the working tree's page of `harness/<name>` into a directory. */
 export const buildPage = (name, directory) => buildFolder(join("harness", name), directory);
-
-/** Builds the working tree's component catalog into a directory. */
-export const buildCatalog = (directory) => buildFolder("catalog", directory);
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
