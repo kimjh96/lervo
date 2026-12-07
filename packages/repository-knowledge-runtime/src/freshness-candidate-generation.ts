@@ -274,7 +274,6 @@ export async function generateFreshnessCandidate(input: {
       evidence,
       evidenceTruncated: bundle.evidenceTruncated,
       tokensObserved,
-      estimatedTokens,
     });
     const predecessorCandidateId =
       input.predecessorCandidateId ?? input.regeneration?.predecessorCandidateId;

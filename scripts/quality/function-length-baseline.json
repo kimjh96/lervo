@@ -91,7 +91,7 @@
     "packages/repository-knowledge-runtime/src/canonical-integration-stage.ts:integrateCanonicalBaseline": 151,
     "packages/repository-knowledge-runtime/src/delegation-continuity.ts:continueConvergenceDelegation": 155,
     "packages/repository-knowledge-runtime/src/freshness-assessment.ts:reviewPendingFreshnessAssessment": 213,
-    "packages/repository-knowledge-runtime/src/freshness-candidate-generation.ts:generateFreshnessCandidate": 154,
+    "packages/repository-knowledge-runtime/src/freshness-candidate-generation.ts:generateFreshnessCandidate": 153,
     "packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle": 186,
     "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 318,
     "packages/repository-knowledge-runtime/src/full-cycle-admission.ts:acquireFullCycleAdmission": 162,

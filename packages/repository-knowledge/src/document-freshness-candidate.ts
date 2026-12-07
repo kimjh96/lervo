@@ -53,8 +53,6 @@ export interface DocumentFreshnessCandidateInput {
   evidence: readonly DocumentFreshnessEvidenceItem[];
   evidenceTruncated: boolean;
   tokensObserved: number;
-  /** The request's estimate when it was judged before the call; over the bound, no call was made. */
-  estimatedTokens?: number;
   policy: DocumentFreshnessPolicy;
   oracle: DocumentFreshnessTreeOracle;
   /** Other current Markdown documents, read only when the proposal is an archive. */
@@ -319,10 +317,7 @@ export function buildDocumentFreshnessCandidate(
   input: DocumentFreshnessCandidateInput,
 ): DocumentFreshnessCandidateV1 {
   const base = baseCandidate(input);
-  if (
-    input.tokensObserved > input.policy.maximumTokensPerCandidate ||
-    (input.estimatedTokens ?? 0) > input.policy.maximumTokensPerCandidate
-  )
+  if (input.tokensObserved > input.policy.maximumTokensPerCandidate)
     return rejected(base, {
       reasonCode: "freshness_budget_exhausted",
       rejectorKind: "budget",
