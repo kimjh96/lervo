@@ -2,10 +2,12 @@
 // a headless WebKit, changes views, and reads each glass surface and both views' words at set
 // times of the change. WebKit draws no backdrop blur on glass inside a fading layer, so no glass
 // surface may sit under a layer whose opacity is below 1; glass both views show in one place
-// stands as one surface; glass only the new view shows waits unseen until its view arrives; the
-// old view fades out over `change` instead of vanishing, and only then does the new view arrive;
-// and a view replaced before it showed never shows (ADE motion, rules 1 and 3). On 2026-12-04 the whole view faded, the reply card with
-// it (Mira H17). Headless WebKit draws no blur itself, so the check reads computed values.
+// stands as one surface; glass only the new view shows opens from nothing with its view; the old
+// view fades out as the new one fades in, on one clock, so their opacities add up to 1; and a view
+// replaced before it showed never shows (ADE motion, rules 1 and 3). On 2026-12-04 the whole view
+// faded, the reply card with it (Mira H17); until 2026-12-08 the new view waited for the old one to
+// leave, and the place showed 0.82 of a view at 32 ms. Headless WebKit draws no blur itself, so the
+// check reads computed values.
 //
 // It seeks the page's animations to each time instead of waiting for frames, so a slow runner reads
 // the same values as a fast one; it reads the copy as it first stands before seeking, so a leaving
@@ -114,24 +116,31 @@ function assertNoFadingGlass({ samples }, scene) {
 }
 
 const checks = {
-  "the old view fades out over change, and the new one arrives only then": async (page) => {
+  "the old view fades out as the new one fades in, on one clock": async (page) => {
     const { first, samples } = await change(page, "first", "start");
     assert.ok(first.words !== null && first.words > 0.9, `the old words start at ${first.words}`);
-    const at = (time) => samples.find((sample) => sample.at === time);
-    const middle = at(50)?.words;
-    assert.ok(
-      middle > 0.1 && middle < 0.9,
-      `halfway through change the old words are at ${middle}`,
-    );
-    const gone = at(125)?.words;
-    assert.ok(gone === null || gone < 0.05, `after change the old words are still at ${gone}`);
-    // Two views never show at once (ADE motion, rule 3): the new words wait for the old to leave.
-    for (const sample of samples.filter((each) => each.at <= 100))
+    assert.ok(first.arriving < 0.1, `the new view starts at ${first.arriving}`);
+    // The place is never empty and never doubled (ADE motion, rule 3): the two add up to 1.
+    for (const sample of samples) {
+      const sum = (sample.words ?? 0) + sample.arriving;
       assert.ok(
-        sample.arriving < 0.05,
-        `at ${sample.at} ms the new view shows ${sample.arriving} while the old one leaves`,
+        sum > 0.9 && sum < 1.1,
+        `at ${sample.at} ms the place shows ${sum.toFixed(2)} of a view: old ${sample.words}, new ${sample.arriving}`,
       );
-    assert.ok(samples.at(-1).arriving > 0.95, `the new view ends at ${samples.at(-1).arriving}`);
+    }
+    const at = (time) => samples.find((sample) => sample.at === time);
+    const middle = at(100);
+    assert.ok(
+      middle.words > 0.1 && middle.words < 0.9 && middle.arriving > 0.1 && middle.arriving < 0.9,
+      `halfway the old words are at ${middle.words} and the new at ${middle.arriving}`,
+    );
+    for (const sample of samples.filter((each) => each.at >= 200)) {
+      assert.ok(
+        sample.words === null || sample.words < 0.05,
+        `at ${sample.at} ms the old words are still at ${sample.words}`,
+      );
+      assert.ok(sample.arriving > 0.95, `at ${sample.at} ms the new view is at ${sample.arriving}`);
+    }
   },
 
   "a view replaced before it showed never shows, and a cut-off one leaves from where it was":
@@ -139,8 +148,15 @@ const checks = {
       const ask = "What should Lervo do?";
       await page.evaluate(() => globalThis.__views.show("first"));
       await settle(page);
-      // The start screen waits for the old view to leave, and is replaced before it shows.
-      await page.evaluate(() => globalThis.__views.show("start"));
+      // The start screen is held where it starts, unseen, and replaced there: it leaves from the
+      // nothing it showed.
+      await page.evaluate(() => {
+        globalThis.__views.show("start");
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 0;
+        }
+      });
       const unseen = await cross(page, "second");
       for (const sample of [unseen.first, ...unseen.samples])
         assert.ok(
@@ -154,7 +170,7 @@ const checks = {
         // the cut, and a slow runner cut a whole view (CI run 47647369429, pli_6d1cb68b).
         for (const animation of document.getAnimations()) {
           animation.pause();
-          animation.currentTime = 200;
+          animation.currentTime = 100;
         }
         const shown = [...document.querySelectorAll("[data-views] > :not([data-leaving]) p")];
         const chain = (element) => {
@@ -177,16 +193,14 @@ const checks = {
     async (page) => {
       await page.evaluate(() => globalThis.__views.show("first"));
       await settle(page);
-      // The start screen is replaced while it still waits, so the second view inherits its wait.
+      // The start screen is replaced in the moment it is shown, so it never renders.
       await page.evaluate(() => {
         globalThis.__views.show("start");
         globalThis.__views.show("second");
       });
       await settle(page);
       const marked = await page.evaluate(
-        () =>
-          document.querySelectorAll("[data-views] > [data-enter], [data-views] > [data-after]")
-            .length,
+        () => document.querySelectorAll("[data-views] > [data-enter]").length,
       );
       assert.equal(marked, 0, `the second view still carries ${marked} arrival marks`);
       // Shown whole, it leaves as a copy from whole, not unseen in one frame (Orin, pli_c222a814).
@@ -204,13 +218,20 @@ const checks = {
       assertNoFadingGlass(await change(page, from, to), `${from} to ${to}`);
   },
 
-  "glass only the new view shows waits unseen, then opens with its view": async (page) => {
-    const { samples } = await change(page, "start", "first");
-    for (const sample of samples.filter((each) => each.at < 120))
+  "glass only the new view shows opens from nothing with its view": async (page) => {
+    const { first, samples } = await change(page, "start", "first");
+    for (const glass of first.glass.filter((each) => each.layer === "arriving"))
+      assert.ok(
+        glass.blur < 0.5 && glass.alpha < 0.01,
+        `the new view's glass starts with blur ${glass.blur} and tint ${glass.alpha}`,
+      );
+    // Glass and what it holds open together (ADE motion, "One smoothness"): the blur's share of
+    // its open radius stays within 0.1 of the view's opacity.
+    for (const sample of samples)
       for (const glass of sample.glass.filter((each) => each.layer === "arriving"))
         assert.ok(
-          glass.blur < 0.5 && glass.alpha < 0.01,
-          `at ${sample.at} ms the new view's glass already shows blur ${glass.blur} and tint ${glass.alpha}`,
+          Math.abs(glass.blur / OPEN_BLUR - sample.arriving) <= 0.1,
+          `at ${sample.at} ms the glass is ${(glass.blur / OPEN_BLUR).toFixed(2)} open while its view shows ${sample.arriving.toFixed(2)}`,
         );
     const opened = samples.at(-1).glass.filter((each) => each.layer === "arriving");
     assert.ok(opened.length > 0, "the new view shows no glass");
