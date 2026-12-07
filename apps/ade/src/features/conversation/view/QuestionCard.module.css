@@ -34,41 +34,8 @@
   min-width: 0;
 }
 
-.asker {
-  display: inline-flex;
-  gap: var(--space-6);
-  align-items: center;
-  height: var(--size-control-md);
-  padding-inline: var(--space-6) var(--space-10);
-  border: 0;
-  border-radius: var(--radius-full);
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--type-meta-size);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color var(--motion-duration-color) var(--motion-easing-standard),
-    background-color var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.asker:hover {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-/* The shown asker and step sit on the quiet fill; only a chosen option takes the selection fill. */
-.asker[aria-selected="true"] {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.asker:focus-visible,
-.stepName:focus-visible,
 .option:focus-visible,
-.otherChoice:focus-visible,
-.quiet:focus-visible,
-.action:focus-visible {
+.otherChoice:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
 }
@@ -123,46 +90,6 @@
   display: flex;
   flex: none;
   gap: var(--space-4);
-}
-
-.stepName {
-  display: inline-flex;
-  gap: var(--space-4);
-  align-items: center;
-  height: var(--size-control-sm);
-  padding-inline: var(--space-8);
-  border: 0;
-  border-radius: var(--radius-full);
-  color: var(--color-text-tertiary);
-  font: inherit;
-  font-size: var(--type-caption-size);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color var(--motion-duration-color) var(--motion-easing-standard),
-    background-color var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.stepName:hover:not(:disabled) {
-  color: var(--color-text-primary);
-}
-
-.stepName[data-done] {
-  color: var(--color-text-secondary);
-}
-
-.stepName[data-done] svg {
-  color: var(--color-accent);
-}
-
-.stepName[aria-current="step"] {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.stepName:disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
 }
 
 /* Options are lines, not boxes: their marks line up with the question's text. */
@@ -313,58 +240,6 @@
   gap: var(--space-6);
   align-items: center;
   margin-block-start: var(--space-8);
-}
-
-.quiet,
-.action {
-  flex: none;
-  /* One row of buttons shares one least width (ADE craft rules, 5). */
-  min-width: var(--layout-button-min-width);
-  height: var(--size-control-md);
-  padding-inline: var(--space-12);
-  border: 0;
-  border-radius: var(--radius-md);
-  font: inherit;
-  font-size: var(--type-meta-size);
-  cursor: pointer;
-  transition:
-    color var(--motion-duration-color) var(--motion-easing-standard),
-    background-color var(--motion-duration-color) var(--motion-easing-standard),
-    opacity var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.quiet {
-  color: var(--color-text-secondary);
-  background: transparent;
-}
-
-.quiet:hover:not(:disabled) {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.action {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.action:hover:not(:disabled) {
-  background: var(--color-surface-selected-filled);
-}
-
-.action[data-sends] {
-  color: var(--color-on-accent);
-  background: var(--color-accent);
-}
-
-.action[data-sends]:hover:not(:disabled) {
-  background: var(--color-accent);
-}
-
-.quiet:disabled,
-.action:disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
 }
 
 .failure {

@@ -5,7 +5,9 @@ import type { ReactNode } from "react";
 import {
   ArrowUpIcon,
   Button,
+  CheckIcon,
   ChevronDownIcon,
+  Chip,
   FloatingButton,
   IconButton,
   Kbd,
@@ -185,6 +187,71 @@ export const entries: readonly Entry[] = [
           <Button variant="secondary" size="sm" onClick={() => undefined}>
             Restart
           </Button>
+        ),
+      },
+      {
+        name: "A card's row, where the last one sends",
+        render: () => (
+          <div style={{ display: "flex", gap: "var(--space-6)" }}>
+            <Button variant="quiet" row onClick={() => undefined}>
+              Back
+            </Button>
+            <Button variant="primary" row onClick={() => undefined}>
+              Send
+            </Button>
+          </div>
+        ),
+      },
+    ],
+  },
+  {
+    module: "Chip",
+    name: "Chip",
+    purpose:
+      "A round-ended control for one of a few things: an asker's tab, a question's step, or the participants a menu chooses.",
+    use: [
+      "Tabs or steps that show one of several things in place",
+      "A chooser whose menu hangs under it",
+    ],
+    avoid: ["An action that does something, which is a button", "Words inside a line"],
+    variants: [
+      {
+        name: "Tabs, one shown",
+        render: () => (
+          <div style={{ display: "flex", gap: "var(--space-4)" }} role="tablist">
+            <Chip size="md" role="tab" selected tabIndex={0} onClick={() => undefined}>
+              Yuna
+            </Chip>
+            <Chip size="md" role="tab" selected={false} tabIndex={-1} onClick={() => undefined}>
+              Orin
+            </Chip>
+          </div>
+        ),
+      },
+      {
+        name: "Steps, one answered and one shown",
+        render: () => (
+          <div style={{ display: "flex", gap: "var(--space-4)" }}>
+            <Chip size="sm" done onClick={() => undefined}>
+              <CheckIcon size="sm" />
+              Scope
+            </Chip>
+            <Chip size="sm" current onClick={() => undefined}>
+              Timing
+            </Chip>
+            <Chip size="sm" onClick={() => undefined}>
+              Owner
+            </Chip>
+          </div>
+        ),
+      },
+      {
+        name: "A chooser whose menu is open",
+        render: () => (
+          <Chip size="md" trailingIcon expanded onClick={() => undefined}>
+            Yuna, Orin
+            <ChevronDownIcon size="sm" />
+          </Chip>
         ),
       },
     ],

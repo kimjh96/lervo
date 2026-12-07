@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { useState } from "react";
 import { useIntl } from "react-intl";
-import { ChevronDownIcon, PopoverMenu, Presence } from "@lervo/ui";
+import { ChevronDownIcon, Chip, PopoverMenu, Presence } from "@lervo/ui";
 
 import { AgentMark } from "./AgentMark";
 import { MarkStack } from "./MarkStack";
@@ -62,11 +62,12 @@ export function ParticipantsChip(props: {
           controls beside it slide instead of jumping (owner, 2026-11-29). */}
       <Presence dwell={false} as="span">
         {chosen.length === 0 ? null : (
-          <button
-            type="button"
-            className={styles.chip}
-            aria-label={intl.formatMessage({ id: "agents.participants.label" }, { names })}
-            aria-expanded={menuAt !== null}
+          <Chip
+            size="md"
+            leadingMark
+            trailingIcon
+            label={intl.formatMessage({ id: "agents.participants.label" }, { names })}
+            expanded={menuAt !== null}
             onClick={(event) =>
               setMenuAt({
                 rect: event.currentTarget.getBoundingClientRect(),
@@ -84,7 +85,7 @@ export function ParticipantsChip(props: {
               </span>
             </Presence>
             <ChevronDownIcon size="sm" />
-          </button>
+          </Chip>
         )}
       </Presence>
       {/* motion: Overlays: command palette, menus, popovers */}
