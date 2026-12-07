@@ -601,6 +601,39 @@ it("waits for provider admission without attempts and resumes the same stage whe
   }
 });
 
+it("leaves a stage queued, unclaimed and without an attempt, while the turn admits no stage (ADR-0752)", async () => {
+  const f = await fixture();
+  let admitted = 0;
+  const cycle = (maximumStages: number) =>
+    processKnowledgeConvergence({
+      events: f.events,
+      artifacts: f.artifacts,
+      host: f.host,
+      workerId: "worker",
+      writableEventSchemaVersion: 4,
+      maximumStages,
+      stageAdmitted: () => admitted-- > 0,
+    });
+  try {
+    // The first stage too: earlier work of the turn may have spent its provider call.
+    expect(await cycle(8)).toMatchObject({ state: "queued", outstanding: 1 });
+    expect(f.calls).toEqual([]);
+    expect(stageRecords(f)).toEqual([]);
+    admitted = 1;
+    expect(await cycle(8)).toMatchObject({ outstanding: 1 });
+    expect(f.calls).toEqual(["assessment"]);
+    expect(stageRecords(f).map((record) => [record.stage, record.state])).toEqual([
+      ["assessment", "current"],
+      ["canonical_review", "queued"],
+    ]);
+    admitted = 8;
+    expect(await cycle(8)).toMatchObject({ state: "idle", outstanding: 0 });
+    expect(stageRecords(f).every((record) => record.failureCode === null)).toBe(true);
+  } finally {
+    f.events.close();
+  }
+});
+
 /** The real host: a stall's dependency is current only while the repository is at its bytes. */
 function snapshotDependencies(f: Awaited<ReturnType<typeof fixture>>) {
   f.host.dependencyCurrent = async (hash) => {

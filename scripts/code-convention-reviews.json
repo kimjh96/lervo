@@ -123,9 +123,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:fd8c5c9970c43a76e5f79050b19dddc489457fd0acfb8379e92034e87ac13cb2",
+      "contentHash": "sha256:7ef5b8f196a92691d71874713887ba5734e387df4b87c24dab7afe3308e49630",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, and protected Markdown fragments are separate modules. The compiler uses the shared coverage guard before provider calls; preparation and apply use the complete scanner. ADR-0604 reclassifies a same-snapshot lifecycle mismatch as a stale candidate; ADR-0653 asks the split layout whether an oversized document is splittable.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, and protected Markdown fragments are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot lifecycle mismatch as stale, ADR-0653 asks the split layout about oversized documents, and ADR-0752 marks a failed shard's one-document split as a retry; its split rule is a module.",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +158,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:b43f452110de87854da77437ef00ead8880208af1459fa24d4a41ac51b297105",
+      "contentHash": "sha256:6e8bba3831b2da0f8ae404ae0f501edf32ca0d86e83ef6faace9700bc388869b",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else. The turn judgment of ADR-0738, the promise requirement of ADR-0747, the merge hold of ADR-0748, the correction measures and report targets of ADR-0726, and the tool call denials of ADR-0743 each add one line per module.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, and ADR-0743 one line for its tool call denials.",
       "disposition": "cohesive"
     },
     {

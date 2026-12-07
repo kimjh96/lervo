@@ -1,7 +1,7 @@
 # Agent memory performance
 
 Status: `proposed`
-As of: 2026-12-05
+As of: 2026-12-07
 
 This page holds the measures, baselines, and targets that decide whether [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) worked. The baselines come from the owner's Mac on 2026-12-05.
 
@@ -74,3 +74,27 @@ Before install, a simulated six-month run drives the real capture, delivery, ack
 - every useful entry is still live at the end, and every useless one is dormant with its reason;
 - no superseded entry is still delivered;
 - the growth notice names an agent in a variant where retirement is switched off, and none in the normal run.
+
+## Two live sessions of one agent
+
+ADR-0726 decision 5 says two live sessions of one agent that write the same subject at once both keep their text, and the next write merges them with nothing lost (#1243). This was measured on real data, not a simulation: the knowledge store's `knowledge.version.published` events on the owner's Mac from 2026-12-06 to 07, with each version's content read from the store. Sessions are named by their digests, as entries name them.
+
+**The run.** Noel's lesson `memory_49af8e376e902ef19ec42223`, on subject `packages/repository-knowledge-runtime`:
+
+- v657, 08:30:29Z, hash `68f2d7716961`: Noel's session `76425dc55a39` wrote that an exchange-wait writer must say unknown (`null`), not none (`[]`), when it cannot name the waiting records.
+- v886, 17:54:32Z, hash `d0a905d0ce8b`: Noel's other session `323b1b7bbd8d`, live at the same time, wrote at `lervo work done --learned` from an earlier base that a confirmed violation is identified by rule, kind, and position. Its base had moved, so the store kept v657's text beside it in `unmerged`. This is the unmerged version.
+- v889, 17:54:59Z, hash `18f3379c6845`: 27 seconds later, the second session read the two texts in its command's reply and wrote them as one with `lervo agent memory record`. Both texts are in v889 word for word, and `unmerged` is empty. This is the merge.
+
+Orin's `memory_387ece8c292a9eb42a69c02d` (`apps/ade/scripts`) went the same way: v598 at 05:45Z kept beside v742 at 13:39:09Z, merged by v743 38 seconds later.
+
+**What was lost.** Across the two days, 22 unmerged versions arose on 16 items of 6 agents (Eren, Orin, Mira, Noel, Bora, Haru). Of the 16 writes that followed them:
+
+- 7 merged every text. All were `lervo agent memory record` by the session that had just read the texts, within about a minute.
+- 1 (v800) had its base move again, kept both again, and was merged at v801.
+- 8 lost the text kept beside. Each was a lesson at `lervo work done --learned` on other work, written from a version its session had been shown: v683, v713, v738, v773, v799, v914, v958, and v966. At v914 on 19:10:44Z, Orin's lesson on #1341 replaced `review/adr-0738-turn-judge` (v908, two texts). Orin restored it by hand at v915.
+
+So both texts were kept every time, but "nothing lost" failed in 8 of 16 cases. The cause was that a `--learned` write replaced the whole version, including texts it had been asked to merge with a different command. Since this fix, a lesson replaces only its own text and carries the other texts it was shown, and only `lervo agent memory record` merges ([concurrent writers](agent-memory-capture.md#concurrent-writers)). The fix is pinned by a test of the same shape as the run: a `lervo work done --learned` on a version its session was shown keeps the other session's text.
+
+The run also showed that one session was named by two digests. In the run above, v886 names `323b1b7bbd8d` and v889 names `ebd8c5ce07ff`, but both came from one session: `--learned` hashed the provider with the session ID, while `lervo agent memory record` and the store's delivery events hash the session ID alone. Entries now use the store's form ([entry shape](agent-memory-entries.md)). A report that counts sessions by digest must join older entries by both forms.
+
+The six versions still unmerged when this was measured on 2026-12-07 are delivered with both texts until their agents merge them.

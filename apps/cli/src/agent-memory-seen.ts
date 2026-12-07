@@ -77,7 +77,7 @@ export function unmergedLines(input: {
 }): string[] {
   if (input.unmerged.length === 0) return [];
   return [
-    `"${input.subject}" had text this session had not seen, so it now holds ${input.unmerged.length + 1} texts; all are kept and delivered until you write them as one:`,
+    `"${input.subject}" holds ${input.unmerged.length + 1} texts that different sessions wrote from the same base; all are kept and delivered until you write them as one:`,
     `- yours: ${input.text}`,
     ...input.unmerged.map(
       (other) => `- written ${other.recordedAt} (${other.kind}): ${other.text}`,
