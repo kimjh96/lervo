@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { type ReactNode, useEffect, useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
 import { Presence, StatusRing, useDepartingInPlace, useItemSpace } from "@lervo/ui";
 
 import { AgentMark, useAgentStore } from "../../agents";
@@ -27,7 +27,7 @@ const entryKey = (entry: Entry) => entry.key;
 export function AgentList(props: { agents: readonly LineAgent[] }) {
   const now = useNow();
   const known = useAgentStore((store) => store.agents);
-  const heading = useId();
+  const intl = useIntl();
   const rows = orderedAgents(props.agents);
   const forward = rows.filter(pinned);
   const rest = rows.filter((agent) => !pinned(agent));
@@ -71,16 +71,13 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
     );
   };
   return (
-    <div className={styles.list} role="region" aria-labelledby={heading}>
-      <p id={heading} className={styles.heading}>
-        <FormattedMessage
-          id="conversation.working.listHeading"
-          values={{
-            working: rows.filter((agent) => !agent.needsYou).length,
-            needs: rows.filter((agent) => agent.needsYou).length,
-          }}
-        />
-      </p>
+    // No visible heading: the line it opens from already names who works, and a count of the rows
+    // not needing you also counted a waiting agent and missed a background one (pli_303c6d24).
+    <div
+      className={styles.list}
+      role="region"
+      aria-label={intl.formatMessage({ id: "conversation.working.listLabel" })}
+    >
       {shown.map(({ item, leaving }) => (
         <ListEntry key={item.key} arrived={!initial.has(item.key)} leaving={leaving}>
           {item.agent === undefined ? <hr className={styles.divider} /> : row(item.agent)}
