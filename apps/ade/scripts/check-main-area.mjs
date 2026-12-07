@@ -163,19 +163,20 @@ async function assertWorks(page, scene) {
 const PLACING_FRAMES = 40;
 
 /**
- * Longer than the window's arrival (`motion.duration.enter`): how long the window's first frame is
- * late, its fade not yet moved, before the conversation's items arrive (pli_31daa156).
+ * Longer than the window's arrival (`motion.duration.enter`) and a view's, which waits for the old
+ * view to leave (`change` + `enter`): how long the first frame is late, its fade not yet moved,
+ * before the conversation's items arrive (pli_31daa156, pli_ab3a5e38).
  */
-const LATE_MS = 250;
+const LATE_MS = 400;
 
 /**
  * Shows `view` and follows each frame until the list is placed and whole: the list's own opacity,
  * the opacity of the view and the window that hold it, and its opacity as painted through them.
  *
- * With `late`, the window opens on a conversation with no items yet, and the fades the opening
- * starts hold still, as on a machine whose first frame comes late. The items arrive after `LATE_MS`
+ * With `late`, the window opens, or the view changes, to a conversation with no items yet, and the
+ * fades the change starts hold still, as on a machine whose first frame comes late. The items arrive after `LATE_MS`
  * of the page's own time, longer than any clock of the arrival, and the fades stay still until
- * the list is placed, then run. So the window has not moved when the list is placed, however fast
+ * the list is placed, then run. So the holder has not moved when the list is placed, however fast
  * or slow the machine renders it: the check reads why the window still arrives, never how quickly
  * the list was measured, which let a slow CI machine place it after a fade that had run (Bora on
  * #1430).
@@ -193,7 +194,15 @@ const followPlacing = (page, view, theme, { late = false } = {}) =>
           for (let box = list?.parentElement ?? null; box !== null; box = box.parentElement)
             through *= opacity(box);
           const own = list === null ? 1 : opacity(list);
-          frames.push({ placed: list !== null, own, held: through, painted: own * through });
+          // The old view's copy, which leaves on its own fade, never on a clock of its own.
+          const leaving = document.querySelector("[data-leaving]") !== null;
+          frames.push({
+            placed: list !== null,
+            own,
+            held: through,
+            painted: own * through,
+            leaving,
+          });
           if (list !== null) for (const animation of held.splice(0)) animation.play();
           if (frames.length >= count) done(frames);
           else requestAnimationFrame(tick);
@@ -244,10 +253,16 @@ const checks = Object.fromEntries(
       },
     ],
     [
-      `a conversation placed as its view arrives fades with the view alone, in ${theme}`,
+      `a conversation placed as its view arrives fades with the view alone, however late, in ${theme}`,
       async (page) => {
         await show(page, "start", theme);
-        assertPlacedOnItsHoldersClock(await followPlacing(page, ENDED, theme), `view, ${theme}`);
+        const frames = await followPlacing(page, ENDED, theme, { late: true });
+        assertPlacedOnItsHoldersClock(frames, `view, ${theme}`);
+        // The old view leaves on its own fade, which the late frame held still too.
+        assert.ok(
+          frames[0].leaving,
+          `view, ${theme}: the old view left on a clock while its fade was held still`,
+        );
       },
     ],
     [
