@@ -256,6 +256,57 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads a stylesheet's rules as CSS resolves them, nested, escaped, or named by a string", () => {
+    // Each of these closed a glass by its opacity unseen while the check matched text (Orin, pli_cb33fefb).
+    const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";
+    const close = (name: string) =>
+      `animation: ${name} var(--motion-duration-leave) var(--motion-easing-fade) forwards;`;
+    const css = `
+      .nested { ${glass} &[data-closing] { ${close("n1")} } }
+      @keyframes n1 { to { opacity: 0; } }
+      .after { & .label { color: var(--color-text-primary); } ${glass} }
+      .after[data-closing] { ${close("n2")} }
+      @keyframes n2 { to { opacity: 0; } }
+      .valued { ${glass} }
+      .valued[data-closing="true"] { ${close("n3")} }
+      .spaced[ data-leaving ] { ${close("n3")} }
+      .spaced { ${glass} }
+      @keyframes n3 { to { opacity: 0; } }
+      .named { ${glass} }
+      .named[data-closing] { ${close("n4")} }
+      @keyframes "n4" { to { opacity: 0; } }
+      .\\65 scaped { ${glass} }
+      .escaped[data-closing] { animation: \\6e 5 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes n5 { to { o\\70 acity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: .nested[data-closing] closes a glass surface by its opacity",
+      "x.css: .after[data-closing] closes a glass surface by its opacity",
+      'x.css: .valued[data-closing="true"] closes a glass surface by its opacity',
+      "x.css: .spaced[data-leaving] closes a glass surface by its opacity",
+      "x.css: .named[data-closing] closes a glass surface by its opacity",
+      "x.css: .escaped[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
+  it("takes no backdrop-filter of none for glass, however it is spaced", () => {
+    const css = `
+      .plain { backdrop-filter: none; animation: in var(--motion-duration-enter) var(--motion-easing-fade); }
+      .tight { backdrop-filter:none; animation: in var(--motion-duration-enter) var(--motion-easing-fade); }
+      .wide { backdrop-filter :  NONE ; animation: in var(--motion-duration-enter) var(--motion-easing-fade); }
+      .plain[data-closing], .tight[data-closing], .wide[data-closing] { animation: out var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes in { from { opacity: 0; } }
+      @keyframes out { to { opacity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([]);
+  });
+
+  it("names a stylesheet it cannot read rather than passing what it skipped", () => {
+    expect(motionViolations(".a { color: red; } .b { color: ", "x.css")).toEqual([
+      expect.stringMatching(/^x\.css: cannot read the stylesheet: /u),
+    ]);
+  });
+
   it("rejects glass drawn in a view without the mark its crossing keeps whole", () => {
     const css = `
       .card { border-radius: var(--radius-xl); }

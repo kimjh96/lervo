@@ -8,6 +8,7 @@ import { relative } from "node:path";
 
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { readSheet } from "./stylesheet-read.mjs";
 
 const MOVING = new Set([
   "opacity",
@@ -33,26 +34,12 @@ const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/iu;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/iu;
 
 /**
- * A stylesheet as every check reads it: without comments, and with the names CSS reads in any case
- * written in one. At-rule, property, and function names are lowercase and lose a vendor prefix, so
- * `@-webkit-keyframes`, `OPACITY`, and `BLUR(` are what they draw; custom properties, classes, and
- * keyframe names keep their case, which CSS reads. Each check once matched only the lowercase form
- * and let `@KEYFRAMES` or `ANIMATION:` close a glass by its opacity (Orin, 2026-12-07).
+ * A rule that sets a backdrop blur: any `backdrop-filter` but `none`. The space before `none` is
+ * read whole, so `backdrop-filter: none` is no glass (Orin, pli_cb33fefb).
  */
-function canonical(css) {
-  const vendor = String.raw`(?:-(?:webkit|moz|ms|o)-)?`;
-  return css
-    .replace(/\/\*[\s\S]*?\*\//gu, "")
-    .replaceAll(
-      new RegExp(`@${vendor}([a-z][\\w-]*)`, "giu"),
-      (_, name) => `@${name.toLowerCase()}`,
-    )
-    .replaceAll(
-      new RegExp(`([{;]\\s*)${vendor}([a-z][\\w-]*)(?=\\s*:)`, "giu"),
-      (_, before, name) => `${before}${name.toLowerCase()}`,
-    )
-    .replaceAll(/(?<![\w-])([a-z][\w-]*)\(/giu, (_, name) => `${name.toLowerCase()}(`);
-}
+const BLURS = /backdrop-filter\s*:(?!\s*none\b)/iu;
+/** A selector that styles a closing or leaving surface, with or without a value. */
+const CLOSING = /\[data-(?:closing|leaving)(?:[~|^$*]?=[^\]]*)?\]/iu;
 
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
@@ -147,7 +134,7 @@ function blurFadeViolations(source, file, movers) {
   const fadeIns = fadeInKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
-    if (!/backdrop-filter\s*:\s*(?!none\b)/iu.test(body)) continue;
+    if (!BLURS.test(body)) continue;
     const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body);
     const names = animation?.[1].match(/[\w-]+/gu) ?? [];
     if (names.some((name) => fadeIns.has(name)))
@@ -177,13 +164,12 @@ function fadeOutKeyframes(source, movers) {
 function glassClosingViolations(source, file, movers) {
   const glass = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
-    if (/backdrop-filter\s*:\s*(?!none\b)/iu.test(body))
-      for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
+    if (BLURS.test(body)) for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
   const fadeOuts = fadeOutKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     for (const part of selector.split(",")) {
-      if (!/\[data-(?:closing|leaving)\]/iu.test(part)) continue;
+      if (!CLOSING.test(part)) continue;
       // The surface the rule styles: the last compound of the selector.
       const subject = part.trim().split(/\s+/u).at(-1) ?? "";
       const classes = [...subject.matchAll(/\.([\w-]+)/gu)].map((match) => match[1]);
@@ -204,7 +190,7 @@ function glassClosingViolations(source, file, movers) {
  * they make, so a transition or a keyframe may move them.
  */
 export function opacityParts(sheets) {
-  const sources = sheets.map(canonical);
+  const sources = sheets.map((sheet) => readSheet(sheet).source);
   const parts = new Set();
   for (const source of sources)
     for (const [, name] of source.matchAll(
@@ -225,8 +211,8 @@ export function opacityParts(sheets) {
 
 /** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
 export function motionViolations(css, file, parts = new Set()) {
-  const violations = [];
-  const source = canonical(css);
+  const { source, unread } = readSheet(css);
+  const violations = unread.map((reason) => `${file}: cannot read the stylesheet: ${reason}`);
   for (const match of source.matchAll(
     /(?:^|[;{\s])(transition(?:-[a-z]+)?|animation(?:-[a-z]+)?)\s*:\s*([^;}]+)/gmu,
   )) {
@@ -266,7 +252,7 @@ export function motionViolations(css, file, parts = new Set()) {
 /** The classes a stylesheet draws glass on: a rule whose subject is the class blurs the backdrop. */
 export function glassClasses(css) {
   const classes = new Set();
-  for (const { selector, body } of rulesOf(canonical(css))) {
+  for (const { selector, body } of rulesOf(readSheet(css).source)) {
     if (!/backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
     for (const part of selector.split(",")) {
       const subject = /\.([\w-]+)[^\s>+~.]*$/u.exec(

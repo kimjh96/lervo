@@ -134,7 +134,7 @@ On 2026-11-30 the owner said a streaming reply clattered. Text arrived by charac
 
 ## Verification
 
-- `apps/ade/scripts/check-motion.mjs` checks every interface stylesheet, and the interface tests run it. It reads `.css` files, and components only for the last item. It rejects:
+- `apps/ade/scripts/check-motion.mjs` checks every interface stylesheet, and the interface tests run it. It reads `.css` files, and components only for the last item. It reads each stylesheet as CSS resolves it (`apps/ade/scripts/stylesheet-read.mjs`): a nested rule under its full selector, a property after a nested rule with its own rule, escapes as the names they stand for, and a keyframe name written as a string as a name, so `&[data-closing]`, `[data-closing="x"]`, and `@keyframes "d"` count as written plainly; a stylesheet it cannot parse fails the check with its reason (Orin, 2026-12-08). It rejects:
   - durations and easings that do not come from the motion tokens, in every `transition` and `animation`;
   - an arrival on a shared keyframe (`lervo-*`) that does not take `enter`, or a leaving that does not take `leave`, on the fade easing; until the 2026-12-07 rule 3 lands in the components, it still accepts `change` for content that new content replaces in one place;
   - transitions of anything but opacity, transform, control colors, the scroll edges' fade lengths (`--scroll-edge-top`, `--scroll-edge-bottom`), and the numbers an opacity is made of: a custom property registered with `<number>` syntax that every stylesheet reads only inside an opacity or inside another such number, such as a status ring's strength;
