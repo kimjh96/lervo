@@ -5,7 +5,7 @@ import {
   waitsForOwnerAnswer,
 } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
-import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
+import { notApproved, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { parentOfNewWork } from "./work-record-parent.js";
 import {
   callWaiting,
@@ -222,8 +222,8 @@ function acceptResult(
   // than read as acceptance; `lervo work return` sends a result back.
   if (input.result.verdict !== null || input.result.commit !== null)
     return refuseWork("work_take_has_no_verdict", record.itemId);
-  const reviews = unapprovedBy(ledger, record, record.result!.commit, input.landed);
-  if (reviews.length > 0) return refuseWork("work_not_approved", record.itemId, reviews);
+  const holding = unapprovedWords(ledger, record, record.result!.commit, input.landed);
+  if (holding.length > 0) return notApproved(record, holding);
   const draft = new WorkDraft(ledger, input.by);
   const closed = draft.change(record.itemId, "closed", { state: "done" });
   callWaiting(draft, closed, { itemId: input.turnItemId, agent: input.by });
@@ -265,23 +265,27 @@ export function finishWork(
   const results = childrenOf(ledger, record.itemId).filter(
     (item) => item.state === "open" && sameParty(item.with, as),
   );
-  const unapproved = results.filter(
-    (item) => unapprovedBy(ledger, item, item.result?.commit ?? null, input.landed).length > 0,
-  );
+  const unapproved = results
+    .map((item) => ({
+      item,
+      holding: unapprovedWords(ledger, item, item.result?.commit ?? null, input.landed),
+    }))
+    .filter(({ holding }) => holding.length > 0);
   // Each waits for its own reviews; none of them is a review of this record.
   if (unapproved.length > 0)
     return refuseWork(
       "work_result_unapproved",
       record.itemId,
-      unapproved.map(({ itemId }) => itemId),
+      unapproved.map(({ item }) => item.itemId),
+      unapproved.flatMap(({ holding }) => holding),
     );
   const closes = record.requester.kind === "owner" || sameParty(record.requester, record.worker);
   // The result is judged before it is recorded, so it is the next one.
   const next = (ledger.resultsGiven.get(record.itemId) ?? 0) + 1;
-  const reviews = closes
-    ? unapprovedBy(ledger, record, input.result.commit, input.landed, next)
+  const holding = closes
+    ? unapprovedWords(ledger, record, input.result.commit, input.landed, next)
     : [];
-  if (reviews.length > 0) return refuseWork("work_not_approved", record.itemId, reviews);
+  if (holding.length > 0) return notApproved(record, holding);
   const draft = new WorkDraft(ledger, input.by);
   for (const { itemId } of results) draft.change(itemId, "closed", { state: "done" });
   const turn = { itemId: input.turnItemId, agent: input.by };

@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:aa1983215fc3e59beec7025a760512a40b586bdc3a0a901bc29c2f61de5f1912",
+      "contentHash": "sha256:4a6816a324379e425c500a4150b11c5d1e8cccdb9e2d42419e4c0b8313ffc123",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738), and owner_rule_unenforced (ADR-0743), live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), and owner_rule_unenforced (ADR-0743), live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:47ded42dc02fdaf750e40749a15a0adb6c930976428db6c4e6a84dafa9926d5d",
+      "contentHash": "sha256:c4659eaa1cf4669c4aebb9d4ef2121ee06a8448787f0b19e4c23f5b175a73959",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its held local cleanup, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), the turn judgment the CLI's Stop and reports call (ADR-0738), and the rule point results the pre-tool hook records (ADR-0743).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its local cleanup, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), the resident's enforcement placement and the pre-tool hook's rule point results (ADR-0743), and the turn judgment Stop and reports call (ADR-0738, ADR-0757).",
       "disposition": "cohesive"
     },
     {
@@ -165,9 +165,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:6ab57fa6322f51429e48d775e147d9edd632948377a2f8b71819121e581458e5",
+      "contentHash": "sha256:29b31ae22572fdcb039392d2860e29e6fff55365c829b2fc068d32d79cebbfcf",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, ADR-0726, and #1381 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract and one for its tool call denials, and the ledger fold one line.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, ADR-0726, and #1381 did. ADR-0752 adds one name in a line and one line for its refused-call mark, ADR-0743 a line each for its intake enforcement contract and tool call denials, and the ledger fold and the work Lervo requests (pli_3a8cf156) a line each.",
       "disposition": "cohesive"
     },
     {
@@ -235,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:f41dee9a9cc8009b35030c7beb1870188b99183fa1e5dcdb9a37544012fd01e6",
+      "contentHash": "sha256:a294071931ad8df1481508c04133589217a5c271c1291d108525e49b6751ba6c",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event's payload schema (ADR-0687, ADR-0693), including the schema 21 `knowledge_path` item kind and `canonicalization` proposal kind,, the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { OWNER } from "../src/work-record.js";
+import { unapprovedWords } from "../src/work-record-approval.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const [X, Y, Z] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
@@ -257,17 +258,84 @@ describe("a problem stays until its reviewer approves (ADR-0700)", () => {
     expect(other.closes(Y)).toBe("open");
   });
 
+  // pli_b62c4560: #1386's take was refused naming only review pli_f44bb05a, whose holder (Bora)
+  // had approved, never Orin's problem that the review carried when Orin handed it on.
+  it("names the reviewer whose problem holds a handed review, when the take is refused", () => {
+    const { room, root, work, review } = found();
+    room.send(haru, review, Y);
+    room.hand(orin, review, juno);
+    room.done(juno, review, Y, "approve");
+    expect(room.done(haru, work, Y).ok).toBe(true);
+    expect(room.done(yuna, work, null, null, root)).toEqual({
+      ok: false,
+      code: "work_not_approved",
+      itemId: work,
+      involves: [review],
+      holding: [{ itemId: review, by: orin, holds: "problem", commit: X, with: juno }],
+    });
+  });
+
+  // Bora on db75358d5: while the agent the review was handed to has not judged it, the problem
+  // before the handover is named beside the open review, so the requester never asks only that one.
+  it("names the problem a handed review carries while it is still open", () => {
+    const { room, root, work } = found();
+    expect(room.done(haru, work, Y).ok).toBe(true);
+    // A review asked after the result: Orin finds a problem, Yuna sends it back, Orin hands it on.
+    const again = room.review(yuna, orin, root, work);
+    expect(room.done(orin, again, Y, "problem").ok).toBe(true);
+    expect(room.send(yuna, again, Y).ok).toBe(true);
+    expect(room.hand(orin, again, juno).ok).toBe(true);
+    expect(room.done(yuna, work, null, null, root)).toEqual({
+      ok: false,
+      code: "work_not_approved",
+      itemId: work,
+      involves: [again],
+      holding: [
+        { itemId: again, by: juno, holds: "open", commit: null, with: null },
+        { itemId: again, by: orin, holds: "problem", commit: Y, with: juno },
+      ],
+    });
+  });
+
+  it("refuses naming only the open review, while its words name the problem of another", () => {
+    const { room, root, work, review } = found();
+    expect(room.done(haru, work, Y).ok).toBe(true);
+    const second = room.review(yuna, juno, root, work);
+    expect(room.done(yuna, work, null, null, root)).toMatchObject({
+      code: "work_not_approved",
+      involves: [second],
+      holding: [
+        { itemId: second, by: juno, holds: "open" },
+        { itemId: review, by: orin, holds: "problem", commit: X, with: null },
+      ],
+    });
+  });
+
   it("until a reviewer that is gone is followed by another's approval of that commit", () => {
     const { room, work, closes } = found();
     room.gone(orin, yuna);
     const second = room.review(haru, juno, work, work);
     room.done(juno, second, Z, "approve");
     expect(closes(Y)).toBe("open");
+    // pli_b62c4560: the gone reviewer's word waits for another's approval of this very commit.
+    expect(unapprovedWords(room.ledger, room.record(work), Y)).toMatchObject([
+      { by: orin, holds: "gone", commit: X },
+      { by: juno, holds: "other", commit: Z },
+    ]);
     const next = found();
     next.room.gone(orin, yuna);
     const good = next.room.review(haru, juno, next.work, next.work);
     next.room.done(juno, good, Y, "approve");
     expect(next.closes(Y)).toBe("done");
+  });
+
+  it("names a word on the agent's own work, which only another reviewer's approval answers", () => {
+    const { room, work, review } = found();
+    room.hand(haru, work, orin);
+    expect(room.record(work).worker).toEqual(orin);
+    expect(unapprovedWords(room.ledger, room.record(work), X)).toEqual([
+      { itemId: review, by: orin, holds: "own", commit: X, with: null },
+    ]);
   });
 
   it("and only an open record is reviewed, never by the agent that did it", () => {

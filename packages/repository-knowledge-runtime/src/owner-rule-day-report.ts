@@ -23,7 +23,7 @@ import {
   type OwnerRulePointResult,
 } from "./owner-rule-point-results.js";
 import { ownerRuleEscalations, type OwnerRuleEscalation } from "./owner-rule-repeats.js";
-import { readTurnJudgments, type TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
+import { readTurnJudgmentRecord, type TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -293,7 +293,8 @@ async function writeReport(root: string, report: OwnerRuleDayReport): Promise<vo
 }
 
 export type OwnerRuleDayReportCycleResult =
-  { status: "written"; day: string; pruned: number } | { status: "present"; day: string };
+  | { status: "written"; day: string; pruned: number }
+  | { status: "present" | "judgments_unreadable"; day: string };
 
 /** Removes the reports of days before the retention window; other files are left as they are. */
 async function pruneReports(root: string, day: string): Promise<number> {
@@ -313,8 +314,9 @@ async function pruneReports(root: string, day: string): Promise<number> {
 
 /**
  * Writes the previous UTC day's report once (ADR-0743). A report already written for that day is
- * left as it is. A store that cannot be read writes nothing, and the next cycle tries again; a
- * rule that cannot be read is named in the report, never left out unseen.
+ * left as it is. A store or a judgment record that cannot be read writes nothing, and the next
+ * cycle tries again, since a report written without the judgments would stand for the day; a rule
+ * that cannot be read is named in the report, never left out unseen.
  */
 export async function runOwnerRuleDayReportCycle(input: {
   root: string;
@@ -324,14 +326,15 @@ export async function runOwnerRuleDayReportCycle(input: {
   const day = ownerRuleReportDay(undefined, input.now);
   if ((await lstat(ownerRuleDayReportPath(input.root, day)).catch(() => null)) !== null)
     return { status: "present", day };
-  const [entries, rules, pointResults] = await Promise.all([
-    readTurnJudgments(input.root, input.now),
+  const [record, rules, pointResults] = await Promise.all([
+    readTurnJudgmentRecord(input.root, input.now),
     input.rules(),
     readOwnerRulePointResults(input.root, day),
   ]);
+  if (record.status === "unreadable") return { status: "judgments_unreadable", day };
   await writeReport(
     input.root,
-    ownerRuleDayReport({ day, entries, ...rules, pointResults, now: input.now }),
+    ownerRuleDayReport({ day, entries: record.entries, ...rules, pointResults, now: input.now }),
   );
   return { status: "written", day, pruned: await pruneReports(input.root, day) };
 }
