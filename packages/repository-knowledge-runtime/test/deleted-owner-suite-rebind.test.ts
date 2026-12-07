@@ -56,6 +56,39 @@ async function commitThenDelete(f: Fixture): Promise<string> {
   return git(f.root, "rev-parse", "HEAD");
 }
 
+/**
+ * Both branches change the bound suite, and the merge resolves the conflict by removing it, so
+ * only the merge commit deletes the file: no commit on either parent does.
+ */
+async function deleteInMerge(f: Fixture): Promise<string> {
+  const suite = `${SUITES}/${BOUND}.yaml`;
+  await git(f.root, "add", "--", SUITES);
+  await git(f.root, "commit", "-q", "-m", "add the suite");
+  const base = await git(f.root, "rev-parse", "--abbrev-ref", "HEAD");
+  await git(f.root, "switch", "-q", "-c", "side");
+  await writeFile(
+    resolve(f.root, suite),
+    `${await readFile(resolve(f.root, suite), "utf8")}# side\n`,
+  );
+  await git(f.root, "commit", "-q", "-am", "side changes the suite");
+  await git(f.root, "switch", "-q", base);
+  await writeFile(
+    resolve(f.root, suite),
+    `${await readFile(resolve(f.root, suite), "utf8")}# main\n`,
+  );
+  await git(f.root, "commit", "-q", "-am", "main changes the suite");
+  await expect(git(f.root, "merge", "-q", "side")).rejects.toThrow();
+  await git(f.root, "rm", "-q", "--", suite);
+  await git(f.root, "commit", "-q", "--no-edit");
+  const merge = await git(f.root, "rev-parse", "HEAD");
+  expect(await git(f.root, "rev-list", "--parents", "-n", "1", merge)).toMatch(/^\S+ \S+ \S+$/u);
+  // Plain `git log` shows no diff for a merge, so it finds no deletion here.
+  expect(
+    await git(f.root, "log", "-1", "--format=%H", "--diff-filter=D", "HEAD", "--", suite),
+  ).toBe("");
+  return merge;
+}
+
 /** An owner suite added after the deletion. */
 async function ownerSuite(f: Fixture, id: string): Promise<void> {
   await mkdir(resolve(f.root, SUITES), { recursive: true });
@@ -104,6 +137,17 @@ describe("a delegation bound to an owner suite a commit deleted (ADR-0758)", () 
     expect(after.review.reviewerAgentId).toBe(before.review.reviewerAgentId);
     // Nothing drifts any more, so the next cycle is quiet.
     expect(await reconcile(f)).toMatchObject({ continuationFailure: null });
+    expect(await boundSuites(f)).toEqual([DEFAULT_KNOWLEDGE_SUITE_ID]);
+  });
+
+  it("counts a merge that resolved a conflict by removing the suite as its deletion", async () => {
+    const f = await owned();
+    const merge = await deleteInMerge(f);
+    expect(await suiteDeletionCommit(f.root, BOUND)).toBe(merge);
+    expect(await reconcile(f)).toMatchObject({
+      lastContinuation: { action: "rebound", source: "binding_refresh" },
+      continuationFailure: null,
+    });
     expect(await boundSuites(f)).toEqual([DEFAULT_KNOWLEDGE_SUITE_ID]);
   });
 
