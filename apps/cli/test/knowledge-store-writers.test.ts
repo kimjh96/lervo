@@ -31,6 +31,7 @@ import {
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   readStoreInstructionPlanning,
+  recordKnowledgeRuleEnforcement,
   recordOwnerTurn,
   writeKnowledge,
   type KnowledgeRuleScopeAsk,
@@ -791,6 +792,78 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
       item.rules.map((rule) => `${rule.ruleId}:${rule.reason}`),
     );
     expect(unenforced).toContain(`${result.ruleId}:no_profile`);
+  });
+
+  it("keeps the owner's profile, and reports intake's as not placed, when the owner sets one while a dormant rule is restated (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    // Stated once with no profile: the enforcement check gives no answer.
+    const first = await intake(
+      root,
+      () => async (call) =>
+        call.request.task === "owner_rule_enforcement_check"
+          ? { status: "failed" }
+          : everyReplyScope([])(call),
+    );
+    const { ruleId } = first;
+    await withStore(root, async (storage) => {
+      await changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      });
+      // The old rule file in the checkout makes the same words a new statement, not a retry.
+      await mkdir(resolve(root, "docs/instructions/generated"), { recursive: true });
+      await writeFile(
+        resolve(root, first.targetPath),
+        await readKnowledgeContent(
+          storage,
+          readKnowledgeStore(storage).items.get(ruleId)!.contentHash,
+        ),
+      );
+    });
+    // The owner sets a profile on the same store while intake's provider checks its own: the
+    // race between placing a profile and applying the statement.
+    let ownerSet = false;
+    const second = await intake(root, () => async (call) => {
+      if (call.request.task === "owner_rule_enforcement_check") {
+        await withStore(root, async (storage) => {
+          await recordKnowledgeRuleEnforcement(storage, {
+            ruleId,
+            points: [{ point: "turn_words", check: "The owner's own check." }],
+            none: null,
+            noMechanism: [],
+            decider: { by: "owner" },
+          });
+        });
+        ownerSet = true;
+      }
+      return everyReplyScope([])(call);
+    });
+    expect(ownerSet).toBe(true);
+    // The version publishes the rule's return to active, with the owner's profile, not intake's.
+    expect(second).toMatchObject({
+      status: "applied",
+      ruleId,
+      enforcement: { status: "not_placed", reasonIds: ["rule_changed"] },
+    });
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect((await readKnowledgeRuleProfile(storage, ledger, ruleId)).enforcement).toMatchObject({
+        by: "owner",
+        points: [{ point: "turn_words", check: "The owner's own check." }],
+      });
+      expect(
+        (await readDeliverableKnowledgeRules(storage, root)).rules.find(
+          (rule) => rule.ruleId === ruleId,
+        ),
+      ).toMatchObject({ state: "active" });
+    });
   });
 
   it("marks a rule whose scope intake could not place, so the resident places it outside the share (ADR-0733)", async () => {

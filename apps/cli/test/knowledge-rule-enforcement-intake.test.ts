@@ -209,7 +209,11 @@ describe("the version an owner statement publishes (ADR-0743)", () => {
   it("says no profile was stored when the statement was already applied without one", async () => {
     const root = await migrated();
     const next = text.replace("without a reason", "without a stated reason");
-    expect(await written(root, next)).toMatchObject({ outcome: "publish" });
+    // A statement that brought no profile carried none, though the version stores none either.
+    expect(await written(root, next)).toMatchObject({
+      outcome: "publish",
+      enforcementCarried: false,
+    });
     // The request names the statement and its text, not the profile, so the retry publishes nothing.
     expect(await written(root, next, enforcement(contentHash(next)))).toMatchObject({
       outcome: "already_applied",
