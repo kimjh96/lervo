@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:e2f38cca426aa0c1e9a9423eebdf42f00e59f5935959eccfd3c80e4bd677b91b",
+      "contentHash": "sha256:5de8effde7b53a267d48ac1077faaf272c2fa4f8d354aa5604987fd0447ffb84",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738).",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +158,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:ab93acf0c93dce174769ce2fb88638178732d288d0f650e013042a4f21221a83",
+      "contentHash": "sha256:0c3f0f5ae0d16c80b4837ee5aaf1d3107c1289f6e4ae23fc6cf85aaa9ff694e7",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark. The ledger fold that continues from a store's last read is its own module with one line.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract, and the ledger fold one line.",
       "disposition": "cohesive"
     },
     {
