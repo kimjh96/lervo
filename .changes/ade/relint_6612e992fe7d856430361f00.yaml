@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6612e992fe7d856430361f00"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A resumed conversation keeps Lervo's own lines, such as the work a mention went with, when its index is rebuilt from the provider's transcript."
