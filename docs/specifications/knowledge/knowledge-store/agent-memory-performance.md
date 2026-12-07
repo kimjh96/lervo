@@ -1,7 +1,7 @@
 # Agent memory performance
 
 Status: `proposed`
-As of: 2026-12-07
+As of: 2026-12-08
 
 This page holds the measures, baselines, and targets that decide whether [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) worked. The baselines come from the owner's Mac on 2026-12-05.
 
@@ -25,6 +25,42 @@ Targets:
 - A failed probe is reported with its transcript and cause, and fixed, never left out of the count.
 
 A **resume probe** compacts or restarts a real agent in the middle of a multi-step task, such as after a push and before the merge. It passes when the agent's next turn, with no message restating the task, starts with the next step: its first action matches the checkpoint or the workstream's next action, it does not ask what to do, and it does not redo a finished step. Targets: 5 of 5 compaction probes and at least 4 of 5 restart probes, across at least 2 agents, after install and again at four weeks.
+
+A restarted session starts its next turn only when a message arrives, so what that message says decides whether the restart counts. Lervo's own call of work the agent already held ("Lervo gives you this work again") counts: it names the record and its finished-when, which every turn carries, but not the step. A new instruction or review request from another agent does not count, because it tells the agent what to do next. A session's first turn is not a restart.
+
+### Resume probes after install
+
+Juno judged these on 2026-12-08 from the transcripts on the owner's Mac. 0.91.0 was installed at 2026-12-07 05:55:33Z (`repositories_upgraded` in the host's follow log). The transcripts stay on the Mac and are not copied here.
+
+Compaction: 9 of 9 pass, across 9 agents. The sample is each agent's last compaction on 2026-12-07.
+
+| Time (Z) | Agent | Step before                                                               | First action after                                         |
+| -------- | ----- | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| 15:09    | Yuna  | Waiting for a result                                                      | Checks the v0.93.0 result, the summary's next step         |
+| 17:09    | Sena  | Checking CI                                                               | `work done`, then the verdict on #1420                     |
+| 18:22    | Haru  | `workstream update` had run                                               | The freshness check its output asked for; no second update |
+| 18:48    | Bora  | Reading the diff of #1432                                                 | Reads `runAgentMemoryStep` and the test diff               |
+| 18:53    | Mira  | Report                                                                    | `work list`, `work next`                                   |
+| 18:55    | Juno  | Push                                                                      | Writes the PR body                                         |
+| 18:56    | Noel  | Summary step 1: read `delivery.md` and `owner-rule-turn-rejudge-cycle.ts` | Reads them                                                 |
+| 18:56    | Orin  | Mutation script                                                           | Sees mutation M1 did not apply and reads the real line     |
+| 18:58    | Eren  | Status-line check                                                         | Sees the failed `cd` and runs `head` again                 |
+
+Restart: 4 of 4 pass, across 3 agents (Haru, Juno, Eren). Four is below the five the target needs, so the restart target is not judged yet. The four-week check adds the restarts after these.
+
+| Time (Z) | Agent                                   | Step before                              | First action after                                                |
+| -------- | --------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
+| 05:56    | Haru                                    | Waiting on three work waits              | Reads the three waits' output, then #1345 and the CLI tag         |
+| 10:41    | Juno (#1381 sub-conversation)           | Waiting for CI on 4f359292d              | Reads the wait's output, then `gh pr checks 1381`                 |
+| 11:21    | Juno (ADR-0726 report sub-conversation) | Asked Bora to review #1393 again         | Reads the wait's output and the checks of #1393                   |
+| 11:48    | Eren                                    | Waiting for the required checks of #1393 | Reads the wait's output, finds a failed test shard, reads its log |
+
+Not counted, with the reason:
+
+- 05:56 Sena, 05:56 Juno, 11:21 Bora, 11:33 Eren: the turn started with a new instruction or review request from another agent.
+- 09:21 (#1381), 09:51 (ADR-0726 report), 10:34 Bora: the session's first turn.
+- 08:22 Yuna, 15:44 Juno: a command's output that quoted a restored state, not a restart.
+- 05:34, 05:38, 05:46 (Noel, Mira, Eren): before install.
 
 The first probe is already chosen. On 2026-12-05, Juno found that verdicts and send-backs are `plan.work.changed` events, with `cause` set to `problem` or `returned`, in `.lervo/data/events.sqlite`. Juno then queried them read-only for the baseline below. A later Juno session that builds `lervo agent memory report` should use that without searching again.
 
