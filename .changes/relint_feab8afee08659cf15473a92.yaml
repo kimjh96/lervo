@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_feab8afee08659cf15473a92"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge store reads fold only the ledger events after their last fold, and agent memory entries are parsed once per open store, so a long-lived store no longer slows every write."
