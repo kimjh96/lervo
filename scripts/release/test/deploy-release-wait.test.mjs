@@ -72,7 +72,10 @@ case "$1 $2" in
     [ -n "\${FAKE_JOBS_STATUS:-}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit "$FAKE_JOBS_STATUS"; }
     echo "$FAKE_JOBS" ;;
   api\\ *commits*)
-    [ -n "\${FAKE_COMMITS_STATUS:-}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit "$FAKE_COMMITS_STATUS"; }
+    # The first FAKE_COMMITS_FAILURES commit reads fail as a flaky API would.
+    reads=$(( $(cat "$FAKE_TRACE.commits" 2>/dev/null || echo 0) + 1 ))
+    echo "$reads" >"$FAKE_TRACE.commits"
+    [ "$reads" -le "\${FAKE_COMMITS_FAILURES:-0}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; }
     echo "$FAKE_AUTHOR" ;;
   api\\ *contents/apps/cli/package.json*) echo "\${FAKE_MAIN_VERSION:-1.2.3}" ;;
   api\\ *contents/.changes*) echo "\${FAKE_INTENTS:-0}" ;;
@@ -227,11 +230,22 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.equal(reviewFix.status, 3);
     assert.match(reviewFix.stdout, /gh pr update-branch 7/u);
     assert.doesNotMatch(reviewFix.stdout, /gh workflow run/u);
-    // Only a tip that could not be read names both ways.
-    const unread = await wait({ FAKE_COMMITS_STATUS: "1", FAKE_COMPARE: "behind 1" });
-    assert.equal(unread.status, 3);
-    assert.match(unread.stdout, /gh workflow run release-pull-request\.yml -f pull_request=7/u);
-    assert.match(unread.stdout, /gh pr update-branch 7/u);
+    // A tip that could not be read is read again, so a bot ADE tip behind one failed read still
+    // gets its own workflow, never update-branch, which would bury the preparation.
+    const readAgain = await wait({
+      ...ade,
+      FAKE_COMPARE: "behind 1",
+      FAKE_ADE_PREPARATION: "completed/success",
+      FAKE_COMMITS_FAILURES: "1",
+    });
+    assert.equal(readAgain.status, 3);
+    assert.match(readAgain.stdout, /ade-release-pull-request\.yml -f pull_request=7/u);
+    assert.doesNotMatch(readAgain.stdout, /update-branch/u);
+    // A tip that stays unreadable keeps the wait going and names no way back it did not read.
+    const unread = await wait({ FAKE_COMMITS_FAILURES: "99", FAKE_COMPARE: "behind 1" }, "0");
+    assert.equal(unread.status, 2);
+    assert.match(unread.stdout, /stale head b{40}: tip author unknown/u);
+    assert.doesNotMatch(unread.stdout, /gh workflow run|update-branch/u);
   });
 
   it("judges the head once before reporting a deadline that already passed", async () => {
