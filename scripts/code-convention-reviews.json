@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:3a9522bf5a276625af775bdff1505fac8f7983c841b4c0f5044ffdf8ec667420",
+      "contentHash": "sha256:2f112f8019c748e91916ee27d8d4a1969bf6e426f269f11c01f3de7222dcbd4a",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738).",
       "disposition": "cohesive"
