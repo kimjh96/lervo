@@ -268,8 +268,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md
 # sha256:db0df0666edae9cf32d2f744a9daa7ed718d86b769211fcb7ae7876eae7e6ce3
 /docs/decisions/coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md
-# sha256:aa526fd76f7abb01fa24d8c750860bdfbff16e0830445b3ebcf8fed51221747f
-/docs/decisions/coordination/sync/0471-keep-cross-host-knowledge-ownership-safe-when-hub-coordination-fails.md
 # sha256:837be91ca016d9a74559ec0d304451f6df7f7dee6d4bbfa380860563ea4f7b9e
 /docs/decisions/coordination/sync/0477-carry-delegation-bound-definitions-across-hosts.md
 # sha256:46e1c858643478296beade6d7907f92aaf8c227b995b7003b51849d6fff5983d
