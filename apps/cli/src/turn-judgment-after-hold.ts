@@ -11,6 +11,7 @@ import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
 import {
   identify,
   judgeWholeTurn,
+  noteUnrecorded,
   record,
   TURN_JUDGMENT_HANDLER_LIMIT_MS,
   TURN_JUDGMENT_MARGIN_MS,
@@ -43,15 +44,21 @@ export async function turnJudgmentAtReenteredStop(
  * the same transcript (when it read one), and no note says a later first `Stop` of the session
  * could not record its judgment. Any other entry may be an earlier turn's, so it is never taken.
  * `named` are the earlier turns' entries the same hold named, still waiting for what the turn did
- * about them.
+ * about them. `unreadable` when the record exists and cannot be read (ADR-0757).
  */
 async function firstStopEntry(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   turn: TurnIdentity,
   now: Date,
-): Promise<{ first: TurnJudgmentEntry; named: TurnJudgmentEntry[]; heldRules: string[] } | null> {
-  const entries = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
+): Promise<
+  | { first: TurnJudgmentEntry; named: TurnJudgmentEntry[]; heldRules: string[] }
+  | null
+  | "unreadable"
+> {
+  const record = await ports.readRecord(input.evidenceRoot, now);
+  if (record.status === "unreadable") return "unreadable";
+  const entries = record.entries;
   const withNamed = (first: TurnJudgmentEntry) => ({
     first,
     named: entries.filter((item) => item.heldBy === first.turnKey && item.afterHold === undefined),
@@ -117,6 +124,8 @@ async function judgeAfterHold(
   const now = ports.now();
   const turn = await identify(input, ports, now);
   const found = await firstStopEntry(input, ports, turn, now);
+  // ADR-0757: nothing can be recorded over a record that cannot be read, so no call is made.
+  if (found === "unreadable") return noteUnrecorded(input, ports, turn, now);
   if (found === null) {
     // With the marker, the turn is known and was never recorded: judge it whole. Without it, the
     // first `Stop` judged the turn and something else held it, or it recorded nothing; judging the

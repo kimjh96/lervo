@@ -170,6 +170,38 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
         entries: [memory],
       }),
     ).toEqual({ subject: "apps/cli/src", joins: null, fromPaths: true });
+    // A path kept without its directory's `/` (before pli_9d9575ab) holds only what is under it.
+    const sibling = lesson(
+      "packages/repository-knowledge",
+      ["packages/repository-knowledge"],
+      "paths",
+    );
+    for (const path of [
+      "packages/repository-knowledge-runtime/src/a.ts",
+      "packages/repository-knowledge.ts",
+    ])
+      expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).not.toMatchObject({
+        joins: sibling,
+      });
+    for (const path of ["packages/repository-knowledge", "packages/repository-knowledge/src/a.ts"])
+      expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).toMatchObject({
+        subject: "packages/repository-knowledge",
+        joins: sibling,
+      });
+    // A directory kept with its `/` holds the files under it.
+    const kept = lesson("x-lesson", ["packages/x/"], "paths");
+    expect(chooseLearnedSubject({ paths: ["packages/x/a.ts"], entries: [kept] })).toMatchObject({
+      joins: kept,
+    });
+    // A glob still matches any text from its first `*`; a lone `*` names no prefix.
+    const glob = lesson("apps/cli/src/work-*", ["apps/cli/src/work-*.ts"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-learned.ts"], entries: [glob] }),
+    ).toMatchObject({ joins: glob });
+    const lone = lesson("anything", ["**"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-learned.ts"], entries: [lone] }),
+    ).not.toMatchObject({ joins: lone });
     // The repository root's lesson takes a lesson one of whose paths it holds.
     const root = lesson(".", ["README.md"], "paths");
     expect(

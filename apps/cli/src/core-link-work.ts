@@ -206,7 +206,7 @@ export class CoreLinkWork {
 
   /** The agent whose words a delivered turn carries, from Lervo's own records only (pli_79b5ffe8). */
   readonly senders: DeliverySenders = {
-    live: (deliveryId) => this.link?.records.senderOf(deliveryId)?.fromAgentId ?? null,
+    live: (deliveryId) => this.link?.records.senderOf(deliveryId) ?? null,
     readBack: async (texts) => (await this.link?.records.sentBy(texts)) ?? texts.map(() => null),
   };
 }

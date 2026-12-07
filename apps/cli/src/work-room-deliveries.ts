@@ -18,6 +18,7 @@ import {
 import type { JoinFailure } from "./room-join-failures.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 
+import { crossedRelation, type CrossedRelation } from "./room-crossed-relation.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { Addressed } from "./room-turn.js";
 import { deliveredTextDigest } from "./room-envelope.js";
@@ -110,6 +111,11 @@ export interface WorkRoomPorts {
 export interface DeliverySender {
   readonly fromAgentId: string;
   readonly textDigest: string;
+  /**
+   * For words from another conversation, how that conversation relates to the receiving one, from
+   * their sub-conversation links when this core made the turn (ADR-0763). Not recorded with the call.
+   */
+  readonly relation?: CrossedRelation;
 }
 
 /** Turns whose sender this process keeps; the oldest drop past it. */
@@ -294,6 +300,11 @@ export class WorkDeliveries {
     const shown = shownResults(ledger, record);
     const since = ledger.changedAt.get(call.itemId) ?? null;
     const deliveryId = deliveryIdOf(call);
+    const message = await callMessage(
+      (id) => this.ports.contextOf(id),
+      { by, call, opening, kept: kept?.text ?? null },
+      (addressed) => (causing === null ? null : this.ports.lastMessage(causing, since, addressed)),
+    );
     const text = workCallText({
       ledger,
       record,
@@ -306,18 +317,20 @@ export class WorkDeliveries {
           [record, ...shown].map(({ itemId }) => itemId),
         ),
       ),
-      message: await callMessage(
-        (id) => this.ports.contextOf(id),
-        { by, call, opening, kept: kept?.text ?? null },
-        (addressed) =>
-          causing === null ? null : this.ports.lastMessage(causing, since, addressed),
-      ),
+      message,
       nameOf: (party) => nameOf(context, party),
       waitOutput: runWaitOutput(root, ledger, call.itemId),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.
     const sender = by?.kind === "agent" && !sameParty(by, call.agent) ? by.agentId : null;
-    this.keepSender(deliveryId, sender, text);
+    const relation =
+      message.source === undefined
+        ? undefined
+        : crossedRelation(
+            context,
+            (await this.ports.contextOf(message.source)) ?? { workspaceId: message.source },
+          );
+    this.keepSender(deliveryId, sender, text, relation);
     return { deliveryId, workspaceId, agentId, sessionId, text };
   }
 
@@ -330,7 +343,9 @@ export class WorkDeliveries {
     call: Pick<WorkCall, "itemId" | "revision">,
     digest: string | null,
   ): Promise<void> {
-    const sender = this.senderOf(deliveryIdOf(call)) ?? {};
+    const kept = this.senderOf(deliveryIdOf(call));
+    const sender =
+      kept === null ? {} : { fromAgentId: kept.fromAgentId, textDigest: kept.textDigest };
     await this.ports.move(
       root,
       (ledger) => ({
@@ -355,10 +370,19 @@ export class WorkDeliveries {
     return this.senders.get(deliveryId) ?? null;
   }
 
-  private keepSender(deliveryId: string, fromAgentId: string | null, text: string): void {
+  private keepSender(
+    deliveryId: string,
+    fromAgentId: string | null,
+    text: string,
+    relation: CrossedRelation | undefined,
+  ): void {
     this.senders.delete(deliveryId);
     if (fromAgentId === null) return;
-    this.senders.set(deliveryId, { fromAgentId, textDigest: deliveredTextDigest(text) });
+    const textDigest = deliveredTextDigest(text);
+    this.senders.set(
+      deliveryId,
+      relation === undefined ? { fromAgentId, textDigest } : { fromAgentId, textDigest, relation },
+    );
     if (this.senders.size > SENDERS_KEPT) this.senders.delete(this.senders.keys().next().value!);
   }
 

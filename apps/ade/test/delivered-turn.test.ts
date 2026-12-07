@@ -63,9 +63,9 @@ describe("a delivered turn that arrives as a user message", () => {
       "This work comes from your parent conversation Rebuild plan.",
       "Sent from conversation wsp_parent.",
     ]);
-    expect(shownItem(said("i2", parent))).toMatchObject({
-      origin: { workspaceId: "wsp_parent", relation: "parent" },
-    });
+    // A guide line names no relation: only the core reads it from the conversations' links (ADR-0763).
+    expect(shownItem(said("i2", parent))).toMatchObject({ origin: { workspaceId: "wsp_parent" } });
+    expect(shownItem(said("i2", parent))).not.toHaveProperty("origin.relation");
     // A source line that is not the last closing line names nothing.
     const inside = shownItem(said("i3", work(["Continue your work with this answer."])));
     expect(inside).toMatchObject({ kind: "peer_message" });

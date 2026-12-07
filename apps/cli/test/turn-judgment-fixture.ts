@@ -7,6 +7,7 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
+  readTurnJudgmentRecord,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   writeTurnJudgments,
@@ -195,7 +196,7 @@ export async function setUp(options: {
       return null;
     },
     reading: () => options.reading ?? claudeKnowledge,
-    readRecord: readTurnJudgments,
+    readRecord: readTurnJudgmentRecord,
     writeRecord: options.writeRecord ?? writeTurnJudgments,
     noteUnrecorded: noteUnrecordedTurnJudgment,
     readUnrecorded: readUnrecordedTurnJudgments,
