@@ -32,21 +32,15 @@ import {
   workEnded,
   childrenOf,
   waitingFor,
-  withAncestors,
   partyGone,
   inParties,
   partiesAbove,
+  partiesWaitingAbove,
+  oneStepUp,
+  receiverAbove,
 } from "./work-record-links.js";
 
 /** ADR-0700: what an agent does to a record with `lervo work`, decided from one copy of the ledger. */
-/** The agents no new work under `record` may be given to: everyone who asked for what is above. */
-function above(ledger: WorkLedger, record: WorkRecord | undefined): WorkParty[] {
-  if (record === undefined) return [];
-  return withAncestors(ledger, record).flatMap((item, depth) =>
-    depth === 0 ? [item.requester] : [item.requester, item.worker],
-  );
-}
-
 export function assignWork(
   ledger: WorkLedger,
   input: {
@@ -92,12 +86,7 @@ export function assignWork(
     (parent.result === null || !sameParty(parent.worker, input.by))
   )
     return refuseWork("work_ended", parent.itemId);
-  const toSelf = sameParty(input.by, input.to);
-  if (
-    parent !== null &&
-    !toSelf &&
-    above(ledger, parent).some((party) => sameAgent(party, input.to))
-  )
+  if (parent !== null && !sameParty(input.by, input.to) && receiverAbove(ledger, parent, input))
     return refuseWork("work_upward", parent.itemId);
   const reviewed = input.reviews == null ? null : openWork(ledger, input.reviews);
   if (reviewed !== null) {
@@ -166,8 +155,7 @@ export function handWork(
   const byAbove = partiesAbove(ledger, record).some((party) => sameParty(party, input.by));
   if (!byAbove && !(byWorker && sameParty(record.with, input.by)))
     return refuseWork("work_not_yours", record.itemId);
-  if (above(ledger, record).some((party) => sameAgent(party, input.to)))
-    return refuseWork("work_upward", record.itemId);
+  if (receiverAbove(ledger, record, input)) return refuseWork("work_upward", record.itemId);
   const draft = new WorkDraft(ledger, input.by);
   const before = input.changedFiles === true ? [] : record.handedBy;
   if (byWorker ? before.length > 0 : inParties(before, input.by)) {
@@ -325,13 +313,16 @@ function notAskedFrom(
   return parties.find((party, at) => at >= from && !inParties(before, party));
 }
 
-/** Asks an agent above, or the owner, on the same record. */
+/**
+ * Asks an agent above, or the owner, on the same record. With nobody named, it asks one step up:
+ * the next above who still waits for the record, never past a closed one (pli_3ca9b3ba).
+ */
 export function askWork(
   ledger: WorkLedger,
   input: {
     readonly itemId: string;
     readonly by: WorkAgent;
-    readonly to: WorkParty;
+    readonly to?: WorkParty;
     readonly changedFiles?: boolean;
   },
 ): WorkMove {
@@ -340,8 +331,10 @@ export function askWork(
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   if (!sameParty(record.with, input.by) || record.result !== null)
     return refuseWork("work_not_yours", record.itemId);
-  const parties = partiesAbove(ledger, record);
-  const asked = parties.find((party) => sameParty(party, input.to) || sameAgent(party, input.to));
+  // Only who still waits for the record is asked: above a closed record nobody does.
+  const parties = partiesWaitingAbove(ledger, record);
+  const named = input.to ?? oneStepUp(ledger, record, input.by);
+  const asked = parties.find((party) => sameParty(party, named) || sameAgent(party, named));
   const from = parties.findIndex((party) => sameParty(party, input.by));
   if (asked === undefined || parties.indexOf(asked) <= from)
     return refuseWork("work_not_above", record.itemId);

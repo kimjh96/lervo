@@ -19,6 +19,8 @@ export interface AppliedDurableInstruction {
   commitHash: string | null;
   /** Whether the store version carried the scope intake derived for the rule's text. */
   scopePlaced?: boolean;
+  /** Whether the store version carried the enforcement profile intake derived for the text. */
+  enforcementPlaced?: boolean;
 }
 
 /** Removes an applied candidate from the queue; `now` is kept for callers that record the time. */

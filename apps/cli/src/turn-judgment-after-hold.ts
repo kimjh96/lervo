@@ -49,11 +49,12 @@ async function firstStopEntry(
   ports: TurnJudgmentStopPorts,
   turn: TurnIdentity,
   now: Date,
-): Promise<{ first: TurnJudgmentEntry; named: TurnJudgmentEntry[] } | null> {
+): Promise<{ first: TurnJudgmentEntry; named: TurnJudgmentEntry[]; heldRules: string[] } | null> {
   const entries = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
   const withNamed = (first: TurnJudgmentEntry) => ({
     first,
     named: entries.filter((item) => item.heldBy === first.turnKey && item.afterHold === undefined),
+    heldRules: entries.flatMap((item) => heldRulesOf(item, first.turnKey)),
   });
   const marked = entries.find((item) => item.turnKey === turn.turnKey);
   if (marked !== undefined) return withNamed(marked);
@@ -78,6 +79,18 @@ async function firstStopEntry(
 
 const violatedRules = (entry: TurnJudgmentEntry) =>
   new Set(entry.violations.map((violation) => violation.ruleId));
+
+/**
+ * The rules of what the hold of `holder` named in `entry`: its violations when the hold marked
+ * it, and those of its `afterHold` when the hold marked that (ADR-0753). The holding turn's own
+ * `afterHold` speaks for an entry that already had one, so these are judged with its rules.
+ */
+const heldRulesOf = (entry: TurnJudgmentEntry, holder: string): string[] => [
+  ...(entry.heldBy === holder ? violatedRules(entry) : []),
+  ...(entry.afterHold?.heldBy === holder
+    ? entry.afterHold.violations.map((violation) => violation.ruleId)
+    : []),
+];
 
 /**
  * What a judgment of the stretch after the first `Stop` says about the rules `of` names, or every
@@ -110,7 +123,7 @@ async function judgeAfterHold(
     if (turn.transcript !== null) await judgeWholeTurn(input, ports, false);
     return;
   }
-  const { first, named } = found;
+  const { first, named, heldRules } = found;
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   // A first judgment that did not finish is the turn's own, done again over what the first read.
   const whole = first.status !== "judged";
@@ -148,7 +161,7 @@ async function judgeAfterHold(
     await unchecked(end === null ? "transcript_unreadable" : "budget");
     return;
   }
-  const namedRules = [...new Set(named.flatMap((item) => [...violatedRules(item)]))];
+  const namedRules = [...new Set(heldRules)];
   const [rules, work] = await Promise.all([
     ports.rules({
       evidenceRoot: input.evidenceRoot,
