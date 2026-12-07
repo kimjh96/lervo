@@ -322,3 +322,19 @@ it("folds from the start again when a directory's store holds another history", 
     readKnowledgeStore(second),
   );
 });
+
+// The store a directory holds later can also be shorter than the kept fold, as one restored from an
+// older backup or made again: it holds no event at the fold's sequence at all, and the read starts
+// over instead of comparing the hash of an event that does not exist (Orin, #1425).
+it("folds from the start again when a directory's store is shorter than its kept fold", async () => {
+  const [longer] = await twoHandles();
+  const [shorter] = await twoHandles();
+  const directory = resolve(roots.at(-1)!, "store");
+  for (const session of [1, 2, 3]) acknowledge(longer, session);
+  acknowledge(shorter, 7);
+  expect(sessions({ ...longer, directory } as ProjectStorage)).toEqual([1, 2, 3]);
+  expect(sessions({ ...shorter, directory } as ProjectStorage)).toEqual([7]);
+  expect(readKnowledgeStore({ ...shorter, directory } as ProjectStorage)).toEqual(
+    readKnowledgeStore(shorter),
+  );
+});
