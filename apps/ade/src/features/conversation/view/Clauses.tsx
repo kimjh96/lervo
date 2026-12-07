@@ -48,6 +48,61 @@ const fadeOf = (part: HTMLElement, from: string, to: number, duration: number) =
 type Tone = LineContent["tone"];
 
 /**
+ * Tells `onTone` the tone of the words that show: a still line that shows what the records say
+ * takes their tone, so one whose tone changes while its words stay takes it at once, and a change
+ * takes the tone `coming` its words came with as they fade in.
+ */
+function useShownTone(
+  phase: Phase,
+  target: readonly Item[],
+  tones: { coming: Tone; now: Tone },
+  onTone: (tone: Tone) => void,
+) {
+  const { coming, now } = tones;
+  const showsTarget = phase.kind === "still" && same(phase.items, target);
+  useLayoutEffect(() => {
+    if (phase.kind === "in") onTone(coming);
+    else if (showsTarget) onTone(now);
+  }, [phase, coming, now, showsTarget, onTone]);
+}
+
+/** Starts the first half of a change: the words that go fade out while every place moves. */
+function firstHalf(root: HTMLElement | null, phase: Extract<Phase, { kind: "out" }>) {
+  const runs: Animation[] = [];
+  const places = elementsOf(root, "data-place");
+  const measured = elementsOf(root, "data-candidate");
+  const moves = phase.going.flatMap((clause) => {
+    const element = places.get(clause.key);
+    if (element === undefined) return [];
+    // A clause that arrives opens from nothing; its new words wait in it unseen.
+    const from = clause.fate === "arrives" ? 0 : element.getBoundingClientRect().width;
+    const to =
+      clause.fate === "leaves" ? 0 : (measured.get(clause.key)?.getBoundingClientRect().width ?? 0);
+    return [{ clause, element, from, to }];
+  });
+  // Every place ends its move at `enter`, however far it goes, so the new words fade in at
+  // `enter` in places that no longer move (ADE motion, "Working status").
+  const duration = motion.enterMs;
+  for (const { clause, element, from, to } of moves) {
+    if (Math.abs(from - to) >= 0.5)
+      runs.push(
+        element.animate([{ width: `${from}px` }, { width: `${to}px` }], {
+          duration,
+          easing: motion.fadeEasing,
+          fill: "forwards",
+        }),
+      );
+    const words = element.querySelector<HTMLElement>("[data-words]");
+    const after = element.querySelector<HTMLElement>("[data-after]");
+    if ((clause.fate === "changes" || clause.fate === "leaves") && words !== null)
+      runs.push(fadeOf(words, getComputedStyle(words).opacity, 0, motion.changeMs));
+    if (phase.after.get(clause.key) === "fades" && after !== null)
+      runs.push(fadeOf(after, getComputedStyle(after).opacity, 0, motion.changeMs));
+  }
+  return runs;
+}
+
+/**
  * The sentence's clauses, changing to `form` on the line's one clock, and telling `onTone` the
  * `tone` of the words that show each time it changes.
  */
@@ -56,9 +111,11 @@ export function Clauses(props: {
   tone: Tone;
   onTone: (tone: Tone) => void;
 }) {
-  const { onTone } = props;
   const target = itemsOf(props.form);
   const [phase, setPhase] = useState<Phase>({ kind: "still", items: target });
+  // The tone of the words a change on its way shows as they come in.
+  const [coming, comeWith] = useState(props.tone);
+  useShownTone(phase, target, { coming, now: props.tone }, props.onTone);
   const [dwelling, setDwelling] = useState(true);
   const sentence = useRef<HTMLSpanElement>(null);
   // The animations this sentence started, the only ones a change cancels.
@@ -66,19 +123,10 @@ export function Clauses(props: {
   // The latest form, which the first half reads as it ends.
   const latest = useRef(target);
   const latestTone = useRef(props.tone);
-  // The tone of the words the change on its way shows when they come in.
-  const coming = useRef(props.tone);
   useEffect(() => {
     latest.current = target;
     latestTone.current = props.tone;
   });
-
-  // A still line shows its words, so its tone is theirs once the records say those words; a tone
-  // that changes while the words stay comes at once.
-  const showsTarget = phase.kind === "still" && same(phase.items, target);
-  useEffect(() => {
-    if (showsTarget) onTone(props.tone);
-  }, [showsTarget, props.tone, onTone]);
 
   // What a person has seen whole stays for `dwell` before a change replaces it (rule 2).
   useEffect(() => {
@@ -90,7 +138,7 @@ export function Clauses(props: {
   // A change starts only from a still line; changes that come meanwhile wait, and only the latest
   // shows (rule 1). Under reduced motion it shows at once (principle 9).
   if (phase.kind === "still" && !dwelling && !same(phase.items, target)) {
-    coming.current = props.tone;
+    comeWith(props.tone);
     if (reducedMotion()) {
       setDwelling(true);
       setPhase({ kind: "still", items: target });
@@ -100,39 +148,7 @@ export function Clauses(props: {
   // First half: the words that go fade out while every place moves to its new width.
   useLayoutEffect(() => {
     if (phase.kind !== "out") return;
-    const runs: Animation[] = [];
-    const places = elementsOf(sentence.current, "data-place");
-    const measured = elementsOf(sentence.current, "data-candidate");
-    const moves = phase.going.flatMap((clause) => {
-      const element = places.get(clause.key);
-      if (element === undefined) return [];
-      // A clause that arrives opens from nothing; its new words wait in it unseen.
-      const from = clause.fate === "arrives" ? 0 : element.getBoundingClientRect().width;
-      const to =
-        clause.fate === "leaves"
-          ? 0
-          : (measured.get(clause.key)?.getBoundingClientRect().width ?? 0);
-      return [{ clause, element, from, to }];
-    });
-    // Every place ends its move at `enter`, however far it goes, so the new words fade in at
-    // `enter` in places that no longer move (ADE motion, "Working status").
-    const duration = motion.enterMs;
-    for (const { clause, element, from, to } of moves) {
-      if (Math.abs(from - to) >= 0.5)
-        runs.push(
-          element.animate([{ width: `${from}px` }, { width: `${to}px` }], {
-            duration,
-            easing: motion.fadeEasing,
-            fill: "forwards",
-          }),
-        );
-      const words = element.querySelector<HTMLElement>("[data-words]");
-      const after = element.querySelector<HTMLElement>("[data-after]");
-      if ((clause.fate === "changes" || clause.fate === "leaves") && words !== null)
-        runs.push(fadeOf(words, getComputedStyle(words).opacity, 0, motion.changeMs));
-      if (phase.after.get(clause.key) === "fades" && after !== null)
-        runs.push(fadeOf(after, getComputedStyle(after).opacity, 0, motion.changeMs));
-    }
+    const runs = firstHalf(sentence.current, phase);
     const next = phase.next;
     const words = new Set(
       phase.going
@@ -158,12 +174,12 @@ export function Clauses(props: {
     const go = () => {
       const now = latest.current;
       if (same(next, now)) {
-        coming.current = latestTone.current;
+        comeWith(latestTone.current);
         setPhase({ kind: "in", items: next, words, commas });
       } else if (reducedMotion() || bringsBack(phase, now))
         setPhase({ kind: "in", items: next, words, commas });
       else {
-        coming.current = latestTone.current;
+        comeWith(latestTone.current);
         setPhase(outOf(next, now, words, unseenAfter));
       }
     };
@@ -172,10 +188,9 @@ export function Clauses(props: {
     else void Promise.all(runs.map((run) => run.finished)).then(go, () => {});
   }, [phase]);
 
-  // Second half: the new words fade in, in places that no longer move, and the ring takes their tone.
+  // Second half: the new words fade in, in places that no longer move.
   useLayoutEffect(() => {
     if (phase.kind !== "in") return;
-    onTone(coming.current);
     const runs: Animation[] = [];
     const places = elementsOf(sentence.current, "data-place");
     for (const item of phase.items) {
@@ -196,7 +211,7 @@ export function Clauses(props: {
     for (const run of runs) started.current.add(run);
     if (runs.length === 0) end();
     else void Promise.all(runs.map((run) => run.finished)).then(end, () => {});
-  }, [phase, onTone]);
+  }, [phase]);
 
   // Once still, nothing the transition set stays behind.
   useLayoutEffect(() => {

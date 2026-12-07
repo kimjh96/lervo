@@ -205,6 +205,42 @@ const STRESS: Record<string, Scene> = {
   "replay-team": replayed(replayTeam),
 };
 
+/**
+ * The ring's tone beside the words: someone needs the owner while the words of their work still
+ * dwell, and goes back to work. The ring turns amber only with "Needs you", and back only with the
+ * work's words (Mira, pli_00931cd7).
+ */
+const TONES: Record<string, Scene> = {
+  "needs-after-work": {
+    width: 640,
+    before: r([at("Yuna", "Writing a reply")]),
+    steps: [
+      [0, r([at("Yuna", "Thinking")])],
+      [400, r([at("Yuna", "", { needs: true })])],
+    ],
+    watchMs: 1600,
+    tones: {
+      "Writing a reply": "working",
+      Thinking: "working",
+      "Yuna · Needs you": "attention",
+    },
+  },
+  "work-after-needs": {
+    width: 640,
+    before: r([at("Yuna", "", { needs: true })]),
+    steps: [
+      [0, r([at("Yuna", "Thinking")])],
+      [400, r([at("Yuna", "Read is running")])],
+    ],
+    watchMs: 1600,
+    tones: {
+      "Yuna · Needs you": "attention",
+      Thinking: "working",
+      "Read is running": "working",
+    },
+  },
+};
+
 /** Every scene, with the pause the line shows when agents stopped in a loop. */
 export function scenesOf(paused: LinePause): Record<string, Scene> {
   const SCENES: Record<string, Scene> = {
@@ -237,37 +273,6 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       watchMs: 760,
       settlesBy: motion.enterMs,
       hollowUntil: "pli_e4f8928f",
-    },
-    // Someone needs the owner while the words of their work still dwell, and goes back to work:
-    // the ring turns amber only with "Needs you", and back only with the work's words (Mira,
-    // pli_00931cd7).
-    "needs-after-work": {
-      width: 640,
-      before: r([at("Yuna", "Writing a reply")]),
-      steps: [
-        [0, r([at("Yuna", "Thinking")])],
-        [400, r([at("Yuna", "", { needs: true })])],
-      ],
-      watchMs: 1600,
-      tones: {
-        "Writing a reply": "working",
-        Thinking: "working",
-        "Yuna · Needs you": "attention",
-      },
-    },
-    "work-after-needs": {
-      width: 640,
-      before: r([at("Yuna", "", { needs: true })]),
-      steps: [
-        [0, r([at("Yuna", "Thinking")])],
-        [400, r([at("Yuna", "Read is running")])],
-      ],
-      watchMs: 1600,
-      tones: {
-        "Yuna · Needs you": "attention",
-        Thinking: "working",
-        "Read is running": "working",
-      },
     },
     stop: {
       width: 640,
@@ -372,5 +377,5 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
     },
   };
 
-  return { ...SCENES, ...STRESS };
+  return { ...SCENES, ...STRESS, ...TONES };
 }
