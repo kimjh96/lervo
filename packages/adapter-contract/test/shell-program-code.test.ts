@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { shellConsequentialActions, shellExecution, shellGitHubUnread } from "../src/shell.js";
+import { gitExtCommand } from "../src/shell-git-code.js";
 import { shellRunAssignments } from "../src/shell-wrappers.js";
 
 const reviews = (command: string) =>
@@ -118,6 +119,82 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "cat Makefile && make",
       "printf '[core]' > config && git log",
       "MSG=done; echo $MSG",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+  });
+
+  it("reads a command a variable or a git value names as the shell git hands it to reads it", () => {
+    for (const command of [
+      "GIT_EDITOR='g\"\"h pr review 1; true' git commit",
+      "GIT_EDITOR=\"g''h pr review 1; true\" git commit",
+      "GIT_SEQUENCE_EDITOR='g\"\"h pr review 1' git rebase -i HEAD~1",
+      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.editor GIT_CONFIG_VALUE_0='g\"\"h pr review 1' git commit",
+      "git -c core.editor='g\"\"h pr review 1; true' commit",
+      "git config core.editor 'g\"\"h pr review 1' && git commit",
+      "git -c protocol.ext.allow=always ls-remote 'ext::gh pr review 1'",
+      "git fetch 'ext::gh pr review 1'",
+      "git remote add o 'ext::gh pr review 1' && git fetch o",
+      "git config remote.o.url 'ext::gh pr review 1'",
+      // `sh -c` unquotes what git's `ext::` words pass it, so the value's text hides `gh`.
+      "git fetch 'ext::sh -c g\"\"h% pr% review% 1'",
+      "git -c remote.o.url='ext::sh -c g\"\"h% pr% review% 1' fetch o",
+      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.o.url GIT_CONFIG_VALUE_0='ext::sh -c g\"\"h% pr% review% 1' git fetch o",
+    ])
+      expect({ command, review: reviews(command) }).toEqual({ command, review: true });
+    expect(gitExtCommand("ext::gh pr% x review%% 1")).toEqual(["gh", "pr x", "review%", "1"]);
+    expect(gitExtCommand("https://github.com/x/y")).toBeNull();
+  });
+
+  it("reads a git command git does not ship as the program it runs, filter-repo's Python too", () => {
+    for (const command of [
+      'git filter-repo --commit-callback \'import subprocess; subprocess.run(["gh", "pr"])\'',
+      'git-filter-repo --commit-callback \'import subprocess; subprocess.run(["g" + "h"])\'',
+      "git x --run 'gh pr review 1'",
+    ])
+      expect({ command, refused: refused(command) }).toEqual({ command, refused: true });
+  });
+
+  it("refuses a file of code a variable or an option names that the call wrote, and code it hides", () => {
+    for (const command of [
+      "printf 'gh pr review 1' > /tmp/e.sh && GIT_EDITOR='sh /tmp/e.sh' git commit",
+      "printf 'gh pr review 1' > /tmp/e.sh && git -c core.editor='sh /tmp/e.sh' commit",
+      "printf 'system \"gh\"' > /tmp/b.rb && brew bundle --file=/tmp/b.rb",
+      "printf 'system \"gh\"' > /tmp/b.rb && brew bundle --file /tmp/b.rb",
+      "printf 'system \"gh\"' > /tmp/B && HOMEBREW_BUNDLE_FILE=/tmp/B brew bundle",
+      "printf -- '--pre=sh' > /tmp/rgrc && RIPGREP_CONFIG_PATH=/tmp/rgrc rg -l . d",
+      "printf 'system(\"gh\")' > /tmp/x.rb && RUBYOPT=-r/tmp/x.rb brew config",
+      "printf 'system(\"gh\")' > x.rb && RUBYOPT='-W0 -rx' brew config",
+      "printf 'require(\"child_process\")' > /tmp/n.js && NODE_OPTIONS='--require /tmp/n' pnpm test",
+      "printf 'x' > /tmp/n.mjs && NODE_OPTIONS=--import=/tmp/n.mjs node a.js",
+      "printf 'system q(gh)' > X.pm && PERL5OPT=-MX make",
+      "P='g\"\"h pr review 1' git --config-env=core.editor=P commit",
+      "GIT_CONFIG_PARAMETERS=\"'core.editor'='x'\" git commit",
+      "brew bundle --file=- <<< 'x'",
+      'GIT_EDITOR="vim $X" git commit',
+      "RUBYOPT=-r$F brew config",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+  });
+
+  it("leaves a value, a remote, a load option, or a git command alone where none is gh or the call's", () => {
+    for (const command of [
+      "GIT_EDITOR=vim git commit",
+      "GIT_EDITOR='code --wait' git commit",
+      "git -c core.editor='code --wait' commit",
+      "git config core.editor 'code --wait'",
+      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=me git commit -m x",
+      "git ls-remote https://github.com/x/y",
+      "git lfs pull",
+      "git co main",
+      "NODE_OPTIONS=--max-old-space-size=4096 pnpm test",
+      "NODE_OPTIONS='--require ./setup' pnpm test",
+      "RUBYOPT=-W0 brew list",
+      "RIPGREP_CONFIG_PATH=~/.ripgreprc rg -n x src",
+      "brew bundle --file=Brewfile",
+      "sh scripts/check.sh",
     ])
       expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
   });

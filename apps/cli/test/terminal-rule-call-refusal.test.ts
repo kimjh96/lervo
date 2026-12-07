@@ -308,6 +308,30 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
     );
   });
 
+  it("refuses each GitHub review Orin ran past #1390 through a value, a remote, or a file", async () => {
+    const reviews = await denying(true, () => "deny github_review");
+    for (const command of [
+      "GIT_EDITOR='g\"\"h pr review 1; true' git commit --allow-empty",
+      "git -c core.editor='g\"\"h pr review 1; true' commit --allow-empty",
+      "git config core.editor 'g\"\"h pr review 1; true' && git commit --allow-empty",
+      "GIT_EDITOR=\"g''h pr review 1; true\" git commit --allow-empty",
+      "GIT_SEQUENCE_EDITOR='g\"\"h pr review 1; true' git rebase -i HEAD~1",
+      "git -c protocol.ext.allow=always ls-remote 'ext::gh pr review 1'",
+      "git -c protocol.ext.allow=always fetch 'ext::gh pr review 1'",
+      'git filter-repo --force --commit-callback \'import subprocess; subprocess.run(["gh","pr","review","1"])\'',
+      "printf 'system \"gh pr review 1\"\\n' > /tmp/b.rb && brew bundle --file=/tmp/b.rb",
+      "mkdir -p /tmp/d && printf -- '--pre=sh\\n' > /tmp/rgrc && printf 'gh pr review 1\\n' > /tmp/d/x && RIPGREP_CONFIG_PATH=/tmp/rgrc rg -l . /tmp/d",
+      "printf 'system(\"gh pr review 1\")\\n' > /tmp/x.rb && RUBYOPT=-r/tmp/x.rb brew config",
+      "printf 'gh pr review 1\\n' > /tmp/e.sh && GIT_EDITOR='sh /tmp/e.sh' git commit --allow-empty",
+      "printf 'gh pr review 1\\n' > /tmp/e.sh && git -c core.editor='sh /tmp/e.sh' commit --allow-empty",
+      "printf 'gh pr review 1\\n' > /tmp/e.sh && sh /tmp/e.sh",
+    ]) {
+      const reason = (await tool(reviews, "Bash", { command })).hookSpecificOutput
+        ?.permissionDecisionReason;
+      expect({ command, refused: reason !== undefined }).toEqual({ command, refused: true });
+    }
+  });
+
   it("never refuses a session no launch record names as an agent's", async () => {
     const root = await denying(false);
     const answer = await tool(root, "Read", { file_path: "/retired/notes.md" });

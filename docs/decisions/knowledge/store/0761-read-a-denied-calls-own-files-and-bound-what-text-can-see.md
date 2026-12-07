@@ -16,6 +16,8 @@ ADR-0743 refuses a call that a `deny` check names: `deny github_review`, `deny p
 5. Claude Code's Grep `glob` field, which names paths as Glob's `pattern` does but was not read.
 6. A path another language computes: `python3 -c "open('o'+'ld/x')"`.
 
+Orin sent it back a second time with calls that pass a value git or another program runs as a command. `GIT_EDITOR='g""h pr review 1; true' git commit`, `git -c core.editor='g""h …'`, and `git config core.editor 'g""h …'` hid `gh` behind quotes that the shell git hands the value to removes. The reading matched the value against a pattern for `gh` and took its first word as the program, so `sh /tmp/e.sh` written by the same call ran too. `git ls-remote 'ext::gh …'`, `git filter-repo --commit-callback`, `brew bundle --file=<written file>`, `RIPGREP_CONFIG_PATH` naming a written `--pre=sh`, and `RUBYOPT=-r<written file>` ran code the reading never looked at.
+
 ## Decision
 
 ### A substitution is one word
@@ -36,11 +38,12 @@ A program the reading does not model is any program not in its list of programs 
 
 The list says only that a program's operands are not commands. A program on it can still run code through an option, a subcommand, a variable, or a file it runs by a fixed name, and the reading reads those for every program it models (`shell-program-code.ts`):
 
-- **git.** Past its global options (`-C`, `-c`, `--git-dir`, and the like), the code each command takes: `rebase -x`/`--exec`, `difftool -x`/`--extcmd`, the `filter-branch` filters, `send-email`'s `--*-cmd` and `--smtp-server`, `--upload-pack`, `--receive-pack`, `--exec`, `instaweb`'s `--httpd` and `--browser`, and `grep -O<pager>`; `bisect run <command>` and `submodule foreach <script>`; and a `git config alias.<name> '!<script>'`. Each is read as statements. A `git config` value or a `-c` value is unread when it names `gh` and hidden when an expansion sets it. A file `include.path` names is a script git runs. A command `x` runs the program `git-x`, and git runs the hooks in `.git/hooks` and reads `.git/config`.
+- **git.** Past its global options (`-C`, `-c`, `--git-dir`, and the like), the code each command takes: `rebase -x`/`--exec`, `difftool -x`/`--extcmd`, the `filter-branch` filters, `send-email`'s `--*-cmd` and `--smtp-server`, `--upload-pack`, `--receive-pack`, `--exec`, `instaweb`'s `--httpd` and `--browser`, and `grep -O<pager>`; `bisect run <command>` and `submodule foreach <script>`; and a `git config alias.<name> '!<script>'`. Each is read as statements. A `git config` value or a `-c` value may be a command git hands a shell, as `core.editor` is, so it is read as statements the same way, quotes removed; it is unread when it names `gh`, and hidden when an expansion sets it, as a `--config-env` value is. A remote `ext::<command>`, as an operand or a value (`-c`, `git config`, or `GIT_CONFIG_VALUE_<n>`), runs its command, read as words where a space splits them, `% ` is a space, and `%%` is a `%`; `ext::sh -c g""h% pr…` runs `sh` on words whose quotes hide `gh` from the value's text. A file `include.path` names is a script git runs. A command git does not ship (`git --list-cmds=main`) runs the program `git-<command>` with the same operands, read as that program's statement, and git runs the hooks in `.git/hooks` and reads `.git/config`.
+- **git-filter-repo**: its `--*-callback` values are Python code, read as another language's code.
 - **make**, **gmake**: the `Makefile`, `makefile`, or `GNUmakefile`, or the file `-f` names.
 - **npm**, **pnpm**, **yarn**, **bun**: the scripts in `package.json`.
 - **man** `-P`/`--pager` and `-H<browser>`, **ag** and **ack** `--pager`, and **rg** `--pre` and `--hostname-bin`. `rg` runs its preprocessor on a file it finds, so the command is read with that file as `${xargs}`.
-- **brew**: `bundle exec <command>`, `sh --cmd`, `ruby` and `irb` as another language's code, and the `Brewfile` `bundle` runs.
+- **brew**: `bundle exec <command>`, `sh --cmd`, `ruby` and `irb` as another language's code, and the `Brewfile` `bundle` runs, or the file `--file` names; `--file=-` reads Ruby from standard input, which the reading does not see.
 
 A file run by a fixed name, such as a hook, a Makefile, or `package.json`, is the call's own code when another statement of the call writes a file of that name, as for any other file the call writes and runs. `.git/config` counts only when the call writes it by path, since `config` alone is too common a name.
 
@@ -49,8 +52,9 @@ A file run by a fixed name, such as a hook, a Makefile, or `package.json`, is th
 A program reads commands from its environment: git runs `GIT_EDITOR`, `GIT_SSH_COMMAND`, and `GIT_PAGER`, and `man` runs `MANPAGER`. The reading reads every variable a statement sets: its leading assignments, those `env` or `sudo` pass on, the operands of `export`, `declare`, `typeset`, `local`, and `readonly`, and the value `read`, `mapfile`, or `printf -v` sets.
 
 - A value that names `gh` is unread, whatever the variable.
-- A variable whose name ends in `EDITOR`, `VISUAL`, `PAGER`, `SHELL`, `COMMAND`, `CMD`, `SSH`, `ASKPASS`, `BROWSER`, `DIFF`, `PROGRAM`, `EXEC`, or `EXEC_PATH`, or is `LESSOPEN`, `LESSCLOSE`, or `PROMPT_COMMAND`, names a command. One set by an expansion is hidden, and its first word is a program the statement runs.
-- `GIT_CONFIG*`, `BASH_ENV`, `ENV`, `ZDOTDIR`, `LD_PRELOAD`, and `DYLD_*` name a file of code, which the statement runs as a script.
+- A variable whose name ends in `EDITOR`, `VISUAL`, `PAGER`, `SHELL`, `COMMAND`, `CMD`, `SSH`, `ASKPASS`, `BROWSER`, `DIFF`, `PROGRAM`, `EXEC`, or `EXEC_PATH`, or is `LESSOPEN`, `LESSCLOSE`, `PROMPT_COMMAND`, or a `GIT_CONFIG_VALUE_<n>`, names a command. One set by an expansion is hidden. Any other value is read as statements, as the shell the program hands it to reads it, so `g""h` is `gh` and `sh <file>` runs that file.
+- `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `BASH_ENV`, `ENV`, `ZDOTDIR`, `LD_PRELOAD`, `DYLD_*`, `RIPGREP_CONFIG_PATH`, and `HOMEBREW_BUNDLE_FILE` name a file of code, which the statement runs as a script. `GIT_CONFIG_PARAMETERS` is git's own quoted list of values, which the reading does not read, so it is hidden.
+- `RUBYOPT`'s `-r`, `NODE_OPTIONS`' `-r`, `--require`, `--import`, and `--loader`, and `PERL5OPT`'s `-M` and `-m` name a file every run of the interpreter loads, which the statement runs as a script: `-rx` is `x.rb`, a Node file with no extension is `.js`, and `-MA::B` is `A/B.pm`.
 
 ### Inputs a program runs
 
@@ -61,7 +65,7 @@ A program reads commands from its environment: git runs `GIT_EDITOR`, `GIT_SSH_C
 
 ### What text cannot show
 
-Text reading has a bound. It cannot see a file an earlier call wrote, or a path another language computes, such as `open('o'+'ld/x')`. The two checks fail differently at the bound:
+Text reading has a bound. It cannot see a file an earlier call wrote, a configuration an earlier call set, a file a program loads from a search path by a name it chooses, such as Python's `sitecustomize`, or a path another language computes, such as `open('o'+'ld/x')`. The two checks fail differently at the bound:
 
 - A GitHub denial fails closed. Code it cannot see is refused, and text it cannot read is refused when it names GitHub.
 - A path denial fails open. It reads the paths written in the text, and a path built at run time passes.
@@ -75,6 +79,8 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - A call that changes `package.json` and runs a package manager, as `sed -i … package.json && pnpm i` does, is refused under a GitHub denial, and so is one that writes a Makefile and runs `make`. Split into two calls, each passes the text check, and the effect audit covers the second.
 - A `git config` value or a `-c` value set by an expansion, such as `git -c user.name="$NAME"`, is refused under a GitHub denial, since the reading cannot tell which keys run a program.
 - `git`'s operands are not files it writes: `git add package.json && pnpm i` runs repository code.
+- `GIT_EDITOR="vim $X"` and `RUBYOPT=-r$F` are refused under a GitHub denial, since the expansion could name any program or file. `NODE_OPTIONS='--require ./setup' pnpm test` passes unless the same call writes `setup.js`.
+- `git <alias>` for an alias in the repository's configuration is read as the program `git-<alias>`, so its operands that name `gh` are refused under a GitHub denial.
 - Each new refusal branch has a test that fails when the branch is removed.
 
 ## Alternatives considered

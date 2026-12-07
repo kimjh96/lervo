@@ -12,6 +12,7 @@
 import { ASSIGNMENT, EXPANSION, NAMES_GH, shellAssignmentCode } from "./shell-assignments.js";
 import { findCommands, hereStrings, queuedCode, shellCode, textRun } from "./shell-code-sources.js";
 import { apiTargetUnseen } from "./shell-github.js";
+import { gitExtCommand } from "./shell-git-code.js";
 import { programCode, type ProgramCode } from "./shell-program-code.js";
 import {
   inputFile,
@@ -187,48 +188,52 @@ function readProgramCode(
 ): void {
   const statement = reading.statements.length - 1;
   const text = words.join(" ");
-  for (const program of code.programs) addRun(reading, program, false, words);
   for (const file of code.files) addRun(reading, file, true, words);
   for (const { name, path } of code.fixed)
     // A name written as a path only runs a file another statement wrote as a path.
     reading.runs.push({ name, file: !path, text, statement, afterInline: false });
-  for (const value of code.values)
-    if (NAMES_GH.test(value)) reading.unread.push(text);
-    // A configured value set by an expansion could name any program, `gh` included.
-    else if (EXPANSION.test(value)) reading.hidden.push(text);
-  for (const script of code.scripts) readText(script, depth + 1, reading);
-  // A command a program fills with its own operand runs on words Lervo cannot see.
-  for (const command of code.commands)
-    readWords(
-      command.length === 1 ? [...command, XARGS_INPUT] : command,
-      command,
-      [],
-      depth + 1,
-      reading,
-    );
   if (code.interpreter !== null) readInterpreter(code.interpreter, [], [], reading);
+  for (const value of code.values) readValue(value, text, depth, reading);
+  for (const script of code.scripts) readText(script, depth + 1, reading);
+  for (const command of code.commands) readWords(command, command, [], depth + 1, reading);
+  // A command a program fills with its own operand runs on words Lervo cannot see.
+  for (const command of code.fills)
+    readWords([...command, XARGS_INPUT], command, [], depth + 1, reading);
 }
 
-/** What the variables a statement sets run: a value that names `gh`, a command, a file of code. */
+/**
+ * A configured value a program may run, as git runs `core.editor` or a remote's `ext::` command;
+ * `text` is the statement that sets it.
+ */
+function readValue(value: string, text: string, depth: number, reading: Reading): void {
+  const ext = gitExtCommand(value);
+  if (NAMES_GH.test(value)) reading.unread.push(text);
+  // A value set by an expansion could name any program, `gh` included.
+  else if (EXPANSION.test(value)) reading.hidden.push(text);
+  // `ext::sh -c g""h% pr% review% 1` runs `sh` with its own words, which hide `gh` from the text.
+  else if (ext !== null) {
+    if (ext.length > 0) readWords(ext, ext, [], depth + 1, reading);
+  }
+  // Any other value may be a command the program hands a shell.
+  else readText(value, depth + 1, reading);
+}
+
+/**
+ * What the variables a statement sets run: a value that names `gh`, a file of code, or a command,
+ * whose text it returns to be read once the statement's own runs are noted.
+ */
 function readAssignments(
   written: readonly string[],
   command: readonly string[],
   words: readonly string[],
   input: readonly string[],
   reading: Reading,
-): void {
+): readonly string[] {
   const code = shellAssignmentCode(written, command, words, input);
   reading.unread.push(...code.unread);
   reading.hidden.push(...code.hidden);
-  for (const run of code.runs) {
-    const file = runFile(run.word, run.script, written.join(" "));
-    if (file !== null)
-      reading.runs.push({
-        ...file,
-        statement: reading.statements.length - 1,
-        afterInline: false,
-      });
-  }
+  for (const file of code.files) addRun(reading, file, true, written);
+  return code.commands;
 }
 
 /**
@@ -251,13 +256,25 @@ function readWords(
   reading: Reading,
 ): void {
   const words = shellRunWords(command);
-  const program = words[0];
   // A statement of assignments alone runs nothing but is kept: `D=~/orca` names a path.
   reading.statements.push({ words, written });
   const statement = reading.statements.length - 1;
   for (const file of shellWrittenFiles(words, written)) reading.writes.push({ ...file, statement });
-  readAssignments(written, command, words, input, reading);
-  if (program === undefined) return;
+  const commands = readAssignments(written, command, words, input, reading);
+  if (words.length > 0) readProgram(words, written, input, depth, reading);
+  // A command a variable names runs as the program it is set for runs a value.
+  for (const value of commands) readValue(value, words.join(" "), depth, reading);
+}
+
+/** What a statement's program runs, read through each way it runs another. */
+function readProgram(
+  words: readonly string[],
+  written: readonly string[],
+  input: readonly string[],
+  depth: number,
+  reading: Reading,
+): void {
+  const program = words[0]!;
   const runAs = written.find((word) => runFile(word, false, "")?.name === program);
   addRun(reading, runAs ?? program, false, words);
   const code = programCode(words);

@@ -45,6 +45,33 @@ export function gitConfigValues(words: readonly string[]): { code: string[]; val
   return { code, values };
 }
 
+/**
+ * The values of `options` in `words`: `-x value`, `--exec value`, `--exec=value`, or `-xvalue`;
+ * with `optional`, only the forms that join the value to the option.
+ */
+export function optionValues(
+  words: readonly string[],
+  options: readonly string[],
+  optional = false,
+): string[] {
+  const values: string[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at]!;
+    for (const option of options) {
+      if (word === option && !optional && words[at + 1] !== undefined) {
+        values.push(words[at + 1]!);
+        at += 1;
+      } else if (option.startsWith("--") && word.startsWith(`${option}=`))
+        values.push(word.slice(option.length + 1));
+      else if (!option.startsWith("--") && word.startsWith(option) && word.length > option.length)
+        values.push(word.slice(option.length));
+      else continue;
+      break;
+    }
+  }
+  return values;
+}
+
 /** The commands a `find` runs with `-exec`, `-execdir`, `-ok`, or `-okdir`, each to its `;` or `+`. */
 export function findCommands(words: readonly string[]): string[][] {
   const commands: string[][] = [];
