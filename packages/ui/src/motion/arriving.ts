@@ -1,6 +1,4 @@
-import { createContext, useEffect, useState } from "react";
-
-import { enteringMs } from "./reduced-motion";
+import { createContext, type SyntheticEvent, useCallback, useState } from "react";
 
 /**
  * Whether the content around a place is arriving: a `Presence` layer or a `ViewPresence` view that
@@ -12,15 +10,21 @@ import { enteringMs } from "./reduced-motion";
 export const Arriving = createContext(false);
 
 /**
- * Whether a holder that fades in once as it mounts, over `motion.duration.enter`, still arrives:
- * from its mount until that fade ends. A holder gives it through `Arriving`, so what it shows then,
- * such as the window's first conversation placed while the window fades in, fades with it alone.
+ * Whether a holder that fades in once as it mounts still arrives: from its mount until its own fade
+ * ends, which `ended` hears. A holder gives it through `Arriving`, so what it shows then, such as the
+ * window's first conversation placed while the window fades in, fades with it alone. The fade's own
+ * end decides, not a timer: a timer started as the holder mounted ran out while a slow first frame
+ * still held the fade back, and a conversation placed then faded again inside the window
+ * (pli_31daa156). Under reduced motion the fade lasts no time, so it ends at once.
  */
-export function useArrivesOnMount(): boolean {
+export function useArrivesOnMount(): {
+  arriving: boolean;
+  ended: (event: SyntheticEvent<HTMLElement>) => void;
+} {
   const [arriving, setArriving] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setArriving(false), enteringMs());
-    return () => clearTimeout(timer);
+  // A fade within the holder, such as a row's, ends there too and bubbles up; only its own counts.
+  const ended = useCallback((event: SyntheticEvent<HTMLElement>) => {
+    if (event.target === event.currentTarget) setArriving(false);
   }, []);
-  return arriving;
+  return { arriving, ended };
 }

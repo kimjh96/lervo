@@ -163,34 +163,46 @@ async function assertWorks(page, scene) {
 const PLACING_FRAMES = 40;
 
 /**
- * Shows `view` and follows each frame until the list is placed and whole: the list's own opacity,
- * and its opacity as painted, through the view and the window that hold it.
+ * Longer than the window's arrival (`motion.duration.enter`): how long a slow first frame keeps the
+ * page busy while the window's fade has not moved (pli_31daa156).
  */
-const followPlacing = (page, view, theme) =>
+const LATE_MS = 250;
+
+/**
+ * Shows `view` and follows each frame until the list is placed and whole: the list's own opacity,
+ * the opacity of the view and the window that hold it, and its opacity as painted through them.
+ * With `late`, the fades the opening starts hold still while the page stays busy past the arrival,
+ * then run, as on a machine whose first frame comes late: the window still arrives when the list is
+ * placed, however long that took.
+ */
+const followPlacing = (page, view, theme, { late = false } = {}) =>
   page.evaluate(
-    ([shown, mode, count]) =>
+    ([shown, mode, count, lateMs]) =>
       new Promise((done) => {
         const frames = [];
+        const opacity = (element) => Number(getComputedStyle(element).opacity);
         const tick = () => {
           const list = document.querySelector("[data-placed]");
-          let painted = 0;
-          if (list !== null) {
-            painted = 1;
-            for (let box = list; box !== null; box = box.parentElement)
-              painted *= Number(getComputedStyle(box).opacity);
-          }
-          frames.push({
-            placed: list !== null,
-            own: list === null ? 1 : Number(getComputedStyle(list).opacity),
-            painted,
-          });
+          let held = 1;
+          for (let box = list?.parentElement ?? null; box !== null; box = box.parentElement)
+            held *= opacity(box);
+          const own = list === null ? 1 : opacity(list);
+          frames.push({ placed: list !== null, own, held, painted: own * held });
           if (frames.length >= count) done(frames);
           else requestAnimationFrame(tick);
         };
         globalThis.__mainArea.show(shown, mode);
-        requestAnimationFrame(tick);
+        // The page's clock reads one time through a task, so a fade played again before the frame
+        // would jump the busy stretch; it plays again with the first frame, as a late one starts.
+        const opening = lateMs > 0 ? document.getAnimations() : [];
+        for (const animation of opening) animation.pause();
+        for (const start = performance.now(); performance.now() - start < lateMs;);
+        requestAnimationFrame(() => {
+          for (const animation of opening) animation.play();
+          tick();
+        });
       }),
-    [view, theme, PLACING_FRAMES],
+    [view, theme, PLACING_FRAMES, late ? LATE_MS : 0],
   );
 
 /**
@@ -202,9 +214,10 @@ const followPlacing = (page, view, theme) =>
 function assertPlacedOnItsHoldersClock(frames, scene) {
   const first = frames.findIndex((frame) => frame.placed);
   assert.ok(first !== -1, `${scene}: the conversation was never placed`);
+  // The holder's opacity alone: a list that fades on its own reads low through its own opacity too.
   assert.ok(
-    frames[first].painted < 0.9,
-    `${scene}: the conversation was placed at ${frames[first].painted.toFixed(2)}, after its holder arrived`,
+    frames[first].held < 0.9,
+    `${scene}: the conversation was placed with its holder at ${frames[first].held.toFixed(2)}, after it arrived`,
   );
   const faded = frames.find((frame) => frame.placed && frame.own < 0.999);
   assert.ok(
@@ -216,9 +229,10 @@ function assertPlacedOnItsHoldersClock(frames, scene) {
 const checks = Object.fromEntries(
   ["light", "dark"].flatMap((theme) => [
     [
-      `a conversation placed as the window opens fades with the window alone, in ${theme}`,
+      `a conversation placed as the window opens fades with the window alone, however late, in ${theme}`,
       async (page) => {
-        assertPlacedOnItsHoldersClock(await followPlacing(page, ENDED, theme), `window, ${theme}`);
+        const frames = await followPlacing(page, ENDED, theme, { late: true });
+        assertPlacedOnItsHoldersClock(frames, `window, ${theme}`);
       },
     ],
     [

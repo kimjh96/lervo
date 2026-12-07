@@ -9,9 +9,13 @@ import styles from "./Frame.module.css";
  * its clock alone, never again inside it.
  */
 export function FrameBox(props: { folded: boolean; children: ReactNode }) {
-  const arriving = useArrivesOnMount();
+  const { arriving, ended } = useArrivesOnMount();
   return (
-    <div className={styles.frame} data-sidebar={props.folded ? "folded" : undefined}>
+    <div
+      className={styles.frame}
+      data-sidebar={props.folded ? "folded" : undefined}
+      onAnimationEnd={ended}
+    >
       <Arriving.Provider value={arriving}>{props.children}</Arriving.Provider>
     </div>
   );
