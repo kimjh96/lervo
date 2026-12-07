@@ -101,9 +101,10 @@ export function attributeOperatingAttention(
     case "every_reply_rules_large":
       ({ actor, waitingSince, recommendation, inspectCommand } = everyReplyStep(item));
       break;
-    // ADR-0738: the agent keeps the rule; unfinished judgments finish on their own.
+    // ADR-0738, ADR-0744: the agent keeps the rule; the owner reads a third repeat.
     case "owner_rule_violated":
     case "rule_compliance_unchecked":
+    case "owner_rule_repeated":
       ({ actor, waitingSince, recommendation, inspectCommand } = ownerRuleTurnStep(item));
       break;
     // ADR-0743: the owner reads which rules no point checks; nothing waits on an answer.

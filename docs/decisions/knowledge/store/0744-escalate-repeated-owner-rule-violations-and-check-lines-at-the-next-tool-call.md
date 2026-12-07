@@ -49,7 +49,7 @@ Lervo counts confirmed violations per agent and rule over a rolling 24 hours, at
 
 1. **First.** The point's own action: a hold, a denied call, a refused move, a failed check, or a `problem` verdict.
 2. **Second.** The agent's next prompt answers, in every session, carry its violations of that rule in the last day with their quotes. For a `turn_words` rule, the line check below turns on for that agent and rule.
-3. **Third and later.** At the third, Lervo records each of the three as `knowledge.rule.violation_observed`, naming its evidence digest, and each later one as it comes. Three such events in 30 days raise the rule to `required`, as the [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) defines. The acknowledgement gate then holds a commit, push, merge, or claim until the session acknowledges the rule. An `owner_rule_repeated` attention item names the agent, the rule, the count, and the newest quote. It is non-blocking, `actionOwner: owner`, and `requiresUserAction: false`.
+3. **Third and later.** At the third, Lervo records each of the three as `knowledge.rule.violation_observed`, naming its evidence digest, and each later one as it comes. Three such events in 30 days raise the rule to `required`, as the [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) defines. The acknowledgement gate then holds a commit, push, merge, or claim until the session acknowledges the rule. An `owner_rule_repeated` attention item names the agent, the rule, the count, and the newest quote. It is non-blocking, `actionOwner: user` (the attention contract's name for the owner), and `requiresUserAction: false`.
 
 This amends ADR-0738, which recorded no turn violation as weight evidence. A turn violation counts only when its independent check confirmed it. The replay measured that pair at 36 of 36 named language lines correct ([replay](../../../evidence/quality/owner-rule-turn-judge-replay.md)), and all 12 language lines confirmed from 13:43 to 14:31 are English.
 
@@ -85,6 +85,13 @@ When a new prompt's marker replaces a marker that no `Stop` closed, the new mark
 
 The first `Stop` that holds marks its own turn's entry as `held` whenever it holds, also when every quoted violation came from an earlier turn. Each earlier entry it quoted gets `held` and the held turn's key. The second `Stop` judges the words written after the hold against the union of the rules those entries broke. It writes the same `afterHold` to its own entry and to every entry that names its turn key. This is a fix to the ADR-0738 implementation and ships before the rest of this ADR.
 
+## Implementation order
+
+1. The ladder over turn holds. `ownerRuleRepeats` counts the turn judge's confirmed violations, including what a turn wrote after its hold, on the turn that wrote it. The second step adds one line per repeated rule to each of the agent's prompts, with the newest three quotes. The third step is the resident cycle `runOwnerRuleRepeatCycle`, run only by the host that applies owner rules: it records `knowledge.rule.violation_observed` with source `check_failed` and a per-turn evidence digest, raises a `normal` owner rule to `required`, returns a rule Lervo raised after 30 days without a violation, and names in its result each rule it did not raise or return. `owner_rule_repeated` and the day report's escalation steps read the same count. When the judgment record exists but cannot be read, the prompt says so and the cycle writes nothing.
+2. The other points of ADR-0743 join the count once each records its result: denied calls and refused moves, and `problem` verdicts. Until then, the count holds turn holds only.
+3. The line check at the next tool call.
+4. The ADE hold, after the ADE design review.
+
 ## Rejected alternatives
 
 - **Treat repeats as a language problem and write Lervo's own context in the conversation language.** Two of 13 violations named other rules, and the rates above do not show that Lervo's English text causes the lines: 9.3% after it against 2.6% without it, where the 2.6% is one line in 39. It stays open as follow-up, but it is not the cause.
@@ -103,7 +110,7 @@ The first `Stop` that holds marks its own turn's entry as `held` whenever it hol
 
 ## Verification
 
-- Escalation: replay the copied judgment record of 13:43 to 14:31. Counting turns, Juno reaches step 2 at 13:52 and step 3 at 14:16, Eren at 14:14 and 14:22, and Mira step 2 at 14:16. A test that a denied `gh pr review` (ADR-0743) counts toward the same ladder as a hold.
+- Escalation: replay the copied judgment record of 13:43 to 14:31. Counting turns, Juno reaches step 2 at 13:52 and step 3 at 14:16, Eren at 14:14 and 14:22, and Mira at 14:16 and 14:21. The record holds a third language turn of Mira's at 14:21:08, which an earlier draft of this sentence left out. A test that a denied `gh pr review` (ADR-0743) counts toward the same ladder as a hold.
 - The line check: a test that a confirmed line denies the next call once and the call after it runs, and that a check still running at `Stop` leaves its words to the turn judge.
 - The ADE hold: a core-link test that, for an agent at step 2, a confirmed message is not drawn as written, a kept one is drawn, and one whose check passes 8 seconds is drawn marked unchecked; the core's turn record shows each line's check.
 - A long turn: replay Haru's turn of 14:36 to 14:54. A check starts at the first tool call after 14:46:20 and finds its `c57d` violations before `Stop`. A test that a prompt arriving inside a turn keeps the marker's start, so the `Stop` judges from 14:36:25.

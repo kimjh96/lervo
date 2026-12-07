@@ -21,6 +21,10 @@ import { agentMandateUsage, runAgentMandateCommand } from "./agent-mandate-comma
 import { agentMemoryUsage, runAgentMemoryCommand } from "./agent-memory-command.js";
 import { agentMemoryReadUsage, runAgentMemoryReadCommand } from "./agent-memory-read-command.js";
 import {
+  agentMemoryReportUsage,
+  runAgentMemoryReportCommand,
+} from "./agent-memory-report-command.js";
+import {
   agentMemoryPromoteUsage,
   runAgentMemoryPromoteCommand,
 } from "./agent-memory-promote-command.js";
@@ -51,6 +55,7 @@ export const agentUsage = [
   agentMandateUsage,
   agentMemoryUsage,
   agentMemoryReadUsage,
+  agentMemoryReportUsage,
   agentMemoryPromoteUsage,
 ].join("\n");
 
@@ -316,6 +321,7 @@ const agentActions: Readonly<Record<string, AgentAction>> = {
 const agentMemoryCommandsUsage = [
   agentMemoryUsage,
   agentMemoryReadUsage,
+  agentMemoryReportUsage,
   agentMemoryPromoteUsage,
 ].join("\n");
 
@@ -329,9 +335,10 @@ export async function runAgentCommand(args: string[], io: CliIo): Promise<number
     if (["show", "recall", "usage"].includes(args[1] ?? ""))
       return runAgentMemoryReadCommand(args.slice(1), io);
     if (args[1] === "record") return runAgentMemoryCommand(args.slice(1), io);
+    if (args[1] === "report") return runAgentMemoryReportCommand(args.slice(1), io);
     // A missing or unknown action names every memory action, not record's alone (pli_8398ad8b).
     io.stderr(
-      `Specify a memory action: record, show, recall, usage, promote, or retire.\n${agentMemoryCommandsUsage}\n`,
+      `Specify a memory action: record, show, recall, usage, report, promote, or retire.\n${agentMemoryCommandsUsage}\n`,
     );
     return 1;
   }
