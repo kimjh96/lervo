@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { estimatedRowHeight } from "./row-estimate";
+import { exactRowHeight } from "./row-height";
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
@@ -68,6 +69,8 @@ export function useFollowLatest(input: {
     getItemKey: (index) =>
       index === 0 && !input.hasEarlier ? FIRST_ROW : (input.items[index]?.itemId ?? index),
     overscan: 8,
+    // Each row keeps its exact height; the virtualizer's own measure rounds it.
+    measureElement: exactRowHeight,
     // A conversation grows at its end and loads earlier pages at its start, so the virtualizer
     // keeps the item the reader is on in place whenever items are added or dropped around it, in
     // the same step that tracks its own scroll offset. The view's own correction of an earlier

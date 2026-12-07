@@ -82,19 +82,21 @@ describe("practice provider privacy and preflight", () => {
       const result = await assessInstructionCapture({
         context,
         captureId: `kcap_${"4".repeat(24)}`,
-        request: {
-          surface: "terminal_prompt",
-          ownerTurn: "Preserve user-owned text.",
-          precedingAgentTurn: "Completed.",
-          precedingWork:
-            reason === "private"
-              ? { reply: '{"password":"fixture-credential"}' }
-              : { reply: "Previously readable work." },
-          semanticCatalog: {},
-        },
-        catalogEntries: [],
-        sourceRevision: "revision",
-        validatePrecedingWork: async () => reason !== "revoked",
+        prepare: async () => ({
+          request: {
+            surface: "terminal_prompt",
+            ownerTurn: "Preserve user-owned text.",
+            precedingAgentTurn: "Completed.",
+            precedingWork:
+              reason === "private"
+                ? { reply: '{"password":"fixture-credential"}' }
+                : { reply: "Previously readable work." },
+            semanticCatalog: {},
+          },
+          catalogEntries: [],
+          sourceRevision: "revision",
+          validatePrecedingWork: async () => reason !== "revoked",
+        }),
       });
       expect(result.status).toBe("assessed");
       expect(mocks.resolve).toHaveBeenCalledOnce();

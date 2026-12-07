@@ -159,8 +159,8 @@ export class Room {
       }),
     );
   }
-  ask(by: WorkAgent, itemId: string, to: WorkAgent | typeof OWNER) {
-    return this.apply(askWork(this.ledger, { itemId, by, to }));
+  ask(by: WorkAgent, itemId: string, to?: WorkAgent | typeof OWNER) {
+    return this.apply(askWork(this.ledger, { itemId, by, ...(to === undefined ? {} : { to }) }));
   }
   send(by: WorkAgent, itemId: string, commit: string | null = null) {
     return this.apply(returnWork(this.ledger, { itemId, by, commit }));

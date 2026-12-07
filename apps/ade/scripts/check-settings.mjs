@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
 import { interfaceFiles } from "./interface-sources.mjs";
+import { outranks, specificity, splitOutside, topLevel } from "./selectors.mjs";
 import { readTokens } from "./token-file.mjs";
 
 /** The one glass a floating surface draws. */
@@ -47,43 +48,9 @@ function mediaBlocks(source, query) {
 const keyframesRemoved = (source) =>
   source.replaceAll(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gu, "");
 
-/** `text` with what brackets, parentheses, and quotes hold blanked, so a pattern sees only the top level. */
-function topLevel(text) {
-  let depth = 0;
-  let quote;
-  let out = "";
-  for (const char of text) {
-    if (quote !== undefined) {
-      if (char === quote) quote = undefined;
-      out += quote === undefined ? char : "_";
-    } else if (char === '"' || char === "'") {
-      quote = char;
-      out += char;
-    } else {
-      if (char === ")" || char === "]") depth -= 1;
-      out += depth > 0 ? "_" : char;
-      if (char === "(" || char === "[") depth += 1;
-    }
-  }
-  return out;
-}
-
-/** `text` split at each match of the global `separator` outside brackets, parentheses, and quotes. */
-function splitOutside(text, separator) {
-  const parts = [];
-  let start = 0;
-  for (const match of topLevel(text).matchAll(separator)) {
-    parts.push(text.slice(start, match.index));
-    start = match.index + match[0].length;
-  }
-  return [...parts, text.slice(start)];
-}
-
 const rules = (source) =>
   [...source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)].map(([, selector, body]) => ({
-    selectors: splitOutside(selector, /,/gu)
-      .map((part) => part.trim().replaceAll(/\s+/gu, " "))
-      .filter((part) => part.length > 0),
+    selectors: splitOutside(selector, /,/u).map((part) => part.replaceAll(/\s+/gu, " ")),
     body,
   }));
 
@@ -174,7 +141,7 @@ function transitionLists(body) {
  * `:not()` and `:has()`, names nothing the element must carry.
  */
 function subject(selector) {
-  const last = splitOutside(selector, /\s*[>+~]\s*|\s+/gu).at(-1);
+  const last = splitOutside(selector, /[\s>+~]/u).at(-1);
   const bare = topLevel(
     last
       .replaceAll(/:(?:not|has)\([^)]*\)/gu, "")
@@ -204,30 +171,13 @@ function sameElement(a, b) {
   return [...x.classes].some((name) => y.classes.has(name));
 }
 
-/**
- * A selector's specificity as one number to compare: ids, then classes, attributes, and
- * pseudo-classes, then elements and pseudo-elements. `:where()` adds nothing, and `:not()`, `:is()`,
- * and `:has()` add what they hold. An attribute's value adds nothing, whatever it spells.
- */
-function specificity(selector) {
-  const plain = topLevel(
-    selector.replaceAll(/:where\([^)]*\)/gu, "").replaceAll(/:(?:not|is|has)\(([^)]*)\)/gu, " $1"),
-  );
-  const count = (pattern) => plain.match(pattern)?.length ?? 0;
-  return (
-    count(/#[\w-]+/gu) * 10_000 +
-    count(/\.[\w-]+|\[[^\]]*\]|(?<!:):(?!:)[\w-]+/gu) * 100 +
-    count(/(?:^|[\s>+~])[a-z][\w-]*|::[\w-]+/gu)
-  );
-}
-
 /** Whether `rule`'s declarations win over `other`'s on some element both style. */
 const winsSomewhere = (rule, other) =>
   rule.selectors.some((a) =>
     other.selectors.some((b) => {
       if (!sameElement(a, b)) return false;
-      const [mine, theirs] = [specificity(a), specificity(b)];
-      return mine > theirs || (mine === theirs && rule.order > other.order);
+      const rank = outranks(specificity(a), specificity(b));
+      return rank > 0 || (rank === 0 && rule.order > other.order);
     }),
   );
 

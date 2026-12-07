@@ -40,7 +40,9 @@ describe("single capture call with isolated practice failure", () => {
       precedingAgentTurn: "Implemented it.",
       now,
     });
-    calls.assess.mockResolvedValue({
+    // An admitted call reads its inputs, as the governed call does once admission grants it.
+    calls.assess.mockImplementation(async (input: { prepare(): Promise<unknown> }) => ({
+      prepared: await input.prepare(),
       status: "assessed",
       provider: "claude",
       usage: null,
@@ -66,7 +68,7 @@ describe("single capture call with isolated practice failure", () => {
           reasonIds: [],
         },
       },
-    });
+    }));
     calls.crossCheck.mockResolvedValue({
       status: "assessed",
       provider: "claude",
@@ -83,7 +85,8 @@ describe("single capture call with isolated practice failure", () => {
     });
     expect(calls.assess).toHaveBeenCalledOnce();
     expect(calls.crossCheck).toHaveBeenCalledOnce();
-    expect(calls.assess.mock.calls[0]![0].request.precedingWork).toEqual({ outcome: "passed" });
+    const [assessed] = calls.assess.mock.results;
+    expect((await assessed!.value).prepared.request.precedingWork).toEqual({ outcome: "passed" });
     expect(result).toMatchObject({
       status: "completed",
       instructionCandidateCount: 1,
