@@ -119,7 +119,7 @@ The simulation now opens and closes the store in every hook, as the context serv
 | Whole session-start hook, wall         | 42 to 96 ms | 11 to 18 ms   |
 | The test file's run (both tests)       | 606 s       | 147 s         |
 
-Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process still folds the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does.
+Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process still folds the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does; [a fresh process's first read](#a-fresh-processs-first-read) names each part of that cost.
 
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
@@ -128,6 +128,45 @@ The run found three defects, fixed with it:
 - The growth check named three agents in the normal run, 11 notices in all, while their live entries stayed between 4 and 6. It looked only at direction, so a level memory whose lessons were rewritten at different lengths rose four weeks in a row by chance; agent 4 went from 4,006 to 4,488 bytes with 6 entries. A growing week must now also be above every earlier week ([entry lifecycle](agent-memory-entries.md)).
 - With that fixed, the full rate still named agents 7 and 8 in the week of 2027-02-01, their fifth. No week had been dropped yet, so the five weeks compared began with the week their memory first filled in from empty. The five weeks are now judged only after a week before them; a real growth is named one week later.
 - The test required every useless entry to be dormant. One recorded in week 25 had reached only 4 sessions by the end, and is live by design, so the test now counts the sessions its text reached.
+
+## A fresh process's first read
+
+A command, or a hook the context server did not serve, starts with no fold in memory, so its first read folds and verifies the store's whole ledger and reads every memory entry from content-addressed storage (pli_85f9a6da). This was profiled on the owner's store on the owner's Mac, 2026-12-08: version 1,471 to 1,477, about 2,425 items, 841 to 845 memory entries, and about 2,700 ledger events among 32,234 in the store. Each figure is the median of 10 to 12 fresh processes; the parts were timed in separate runs, so they add up only roughly.
+
+| Part of the first read                    | Median        | Kept or changed                              |
+| ----------------------------------------- | ------------- | -------------------------------------------- |
+| Importing the CLI's packages              | 348 ms        | outside this read; see below                 |
+| Opening the store                         | 9 to 10 ms    | kept                                         |
+| Reading the ledger                        | 56 to 60 ms   | changed: neighbours read in the page's query |
+| - SQLite's queries for the ledger's pages | 13 ms         | kept                                         |
+| - Decoding each event                     | 34 ms         | kept: proof of each event                    |
+| - of which, checking the event's schema   | 17 ms         | kept; about 10 ms of it is first-use setup   |
+| - of which, recomputing the event's hash  | 13 ms         | kept                                         |
+| - of which, parsing JSON                  | 2 ms          | kept                                         |
+| - Reading each event's stored neighbours  | 11 ms         | changed                                      |
+| - Folding the events                      | 4 ms          | kept                                         |
+| Reading memory entries                    | 41 to 42 ms   | kept: each entry's bytes are hashed          |
+| - Parsing the entries                     | 4 ms          | kept                                         |
+| A second read in the same process         | 0.5 to 0.6 ms | kept fold, checked against the ledger        |
+
+**What changed.** The ledger is read as a page of five event types, which skips sequences, so ADR-0602 checks every event against the stored events before and after it. That check ran two queries per event, about 5,400 trips between JavaScript and SQLite for one read. The filtered pages of `list` and `listNewestFirst` now join each event's neighbours in the page's own statement (`stored-neighbours.ts`); the check and its errors are unchanged, and the neighbours now come from the page's snapshot. Before and after, alternated over 12 fresh processes each on the same store:
+
+| Measure, 12 fresh processes | Before          | After           |
+| --------------------------- | --------------- | --------------- |
+| Reading the ledger, median  | 55.6 ms         | 49.4 ms         |
+| Reading the ledger, range   | 54.7 to 72.6 ms | 48.8 to 50.4 ms |
+| Reading memory entries      | 40.8 ms         | 39.4 ms         |
+| Opening the store           | 8.7 ms          | 8.7 ms          |
+
+Both read the same version, items, and memory entries, with none unreadable. `stored-neighbours.test.ts` rejects a broken neighbour before or after a page event, or a missing one, through every filtered reader, and checks that SQLite finds each neighbour through the sequence index.
+
+**What is needed, and why.** The rest proves what a process reads, and none of it can be skipped without trusting bytes no check has seen in this process:
+
+- The schema check and the hash of each event are ADR-0602's proof at use. The schema check's first call compiles its validators: about 10 ms of its 17 ms, which later decoding in the same process does not pay again.
+- Reading memory entries is 841 reads, each hashed against its address. Reading them 4 to 32 at a time took 17 to 33 ms against 16 to 37 ms one by one in the same runs, so the cost is the reads and their hashes, not their order.
+- A fold saved to disk between processes would skip the ledger read, but it is a second copy of the store's state with its own way to go stale, and a process would still need to verify it against the ledger before trusting it. It is not built; the per-directory fold kept by a long-lived process (pli_95283bb6) already serves every hook the context server answers.
+
+Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than this read and is not part of it; it is measured with the released CLI's process costs (pli_97862789).
 
 ## Two live sessions of one agent
 
