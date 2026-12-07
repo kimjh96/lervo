@@ -227,7 +227,52 @@ export function packageShapeRule(root = REPOSITORY_ROOT) {
   };
 }
 
+/** The controls a feature view takes from `@lervo/ui` and never draws itself. */
+const RAW_CONTROLS = new Set(["button", "input", "select", "textarea"]);
+
+/**
+ * A feature view assembles `@lervo/ui` components and decides only where they sit (ADE design
+ * system, "Components"): a control it draws itself sets its own padding, ring, and states, as the
+ * question card's Other field did with no padding under its focus ring (pli_4c1ea71f).
+ */
+export const noRawControlRule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Take every control of a feature view from @lervo/ui." },
+    messages: {
+      rawControl:
+        "<{{element}}> draws a control in a view; use the @lervo/ui component for it, or add one to @lervo/ui with its catalog entry (ADE design system, \"Components\").",
+    },
+    schema: [],
+  },
+  create(context) {
+    const report = (node, element) =>
+      context.report({ node, messageId: "rawControl", data: { element } });
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type === "JSXIdentifier" && RAW_CONTROLS.has(node.name.name))
+          report(node, node.name.name);
+      },
+      CallExpression(node) {
+        const [first] = node.arguments;
+        const callee = node.callee.type === "MemberExpression" ? node.callee.property : node.callee;
+        if (
+          callee.type === "Identifier" &&
+          callee.name === "createElement" &&
+          first?.type === "Literal" &&
+          RAW_CONTROLS.has(first.value)
+        )
+          report(node, first.value);
+      },
+    };
+  },
+};
+
 export const designSystemPlugin = {
   meta: { name: "lervo-design-system" },
-  rules: { "no-deep-import": noDeepImportRule(), "package-shape": packageShapeRule() },
+  rules: {
+    "no-deep-import": noDeepImportRule(),
+    "package-shape": packageShapeRule(),
+    "no-raw-control": noRawControlRule,
+  },
 };

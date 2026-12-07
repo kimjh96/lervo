@@ -407,6 +407,14 @@ export default defineConfig(
   },
   ...adeLayerRules(),
   {
+    // ADE design system, "Screens compose; components style": a view takes its controls from
+    // @lervo/ui, so their padding, ring, and states have one owner.
+    name: "lervo/ade-controls",
+    files: ["apps/ade/src/**/*.tsx"],
+    plugins: { "lervo-design-system": designSystemPlugin },
+    rules: { "lervo-design-system/no-raw-control": "error" },
+  },
+  {
     // The catalog documents components with example text; it is not shipped interface copy.
     name: "lervo/ade-catalog",
     files: ["apps/ade/catalog/**/*.tsx"],

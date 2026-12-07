@@ -6,6 +6,8 @@ import {
   InlineAlert,
   Presence,
   Sheet,
+  SheetActions,
+  SheetButton,
   SheetField,
   SheetHeading,
   sheetStyles,
@@ -156,7 +158,7 @@ function ProjectSheet(props: {
               </InlineAlert>
             )}
           </Presence>
-          <div className={sheetStyles.actions}>
+          <SheetActions>
             <Presence as="span">
               {adding === null ? null : (
                 <Waiting
@@ -168,23 +170,18 @@ function ProjectSheet(props: {
                 />
               )}
             </Presence>
-            <button type="button" className={sheetStyles.secondary} onClick={close}>
+            <SheetButton variant="secondary" onClick={close}>
               <FormattedMessage id="projects.sheet.cancel" />
-            </button>
-            <button
-              type="button"
-              className={sheetStyles.primary}
-              disabled={!ready}
-              onClick={submit}
-            >
+            </SheetButton>
+            <SheetButton variant="primary" disabled={!ready} onClick={submit}>
               {/* motion: Overlays: command palette, menus, popovers */}
               {kind === "clone" ? (
                 <FormattedMessage id="projects.sheet.clone.submit" />
               ) : (
                 <FormattedMessage id="projects.sheet.new.submit" />
               )}
-            </button>
-          </div>
+            </SheetButton>
+          </SheetActions>
         </>
       )}
     </Sheet>

@@ -4,6 +4,8 @@ import {
   InlineAlert,
   Presence,
   Sheet,
+  SheetActions,
+  SheetButton,
   SheetField,
   SheetHeading,
   sheetStyles,
@@ -142,17 +144,16 @@ export function HireSheet(props: {
               </InlineAlert>
             )}
           </Presence>
-          <div className={sheetStyles.actions}>
+          <SheetActions>
             <Presence dwell={false} as="span" className={sheetStyles.apart}>
               {ownRole(chosen) && !creating ? (
-                <button
-                  type="button"
-                  className={sheetStyles.secondary}
+                <SheetButton
+                  variant="secondary"
                   disabled={hiring}
                   onClick={() => openRoleSheet(roleId)}
                 >
                   <FormattedMessage id="agents.sheet.role.edit" />
-                </button>
+                </SheetButton>
               ) : null}
             </Presence>
             <Presence as="span">
@@ -160,18 +161,13 @@ export function HireSheet(props: {
                 <Waiting label={intl.formatMessage({ id: "agents.sheet.hire.hiring" })} />
               ) : null}
             </Presence>
-            <button type="button" className={sheetStyles.secondary} onClick={close}>
+            <SheetButton variant="secondary" onClick={close}>
               <FormattedMessage id="agents.sheet.cancel" />
-            </button>
-            <button
-              type="button"
-              className={sheetStyles.primary}
-              disabled={!ready}
-              onClick={submit}
-            >
+            </SheetButton>
+            <SheetButton variant="primary" disabled={!ready} onClick={submit}>
               <FormattedMessage id="agents.sheet.hire.submit" />
-            </button>
-          </div>
+            </SheetButton>
+          </SheetActions>
         </>
       )}
     </Sheet>

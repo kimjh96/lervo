@@ -6,7 +6,11 @@ import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { afterAll, describe, it } from "vitest";
 
-import { noDeepImportRule, packageShapeRule } from "../lib/eslint-design-system-rule.mjs";
+import {
+  noDeepImportRule,
+  noRawControlRule,
+  packageShapeRule,
+} from "../lib/eslint-design-system-rule.mjs";
 
 RuleTester.afterAll = afterAll;
 RuleTester.describe = describe;
@@ -210,6 +214,42 @@ ruleTester.run("package-shape", packageShapeRule(root), {
       code: 'import styles from "../Button/Button.module.css";',
       filename: at("packages/ui/src/Card/Card.tsx"),
       errors: [{ messageId: "stylesheetOutside" }],
+    },
+  ],
+});
+
+ruleTester.run("no-raw-control", noRawControlRule, {
+  valid: [
+    { code: "const a = <Button variant='quiet' onClick={go}>Go</Button>;", filename: "a.tsx" },
+    { code: "const a = <TextField value={v} onChange={set} />;", filename: "a.tsx" },
+    { code: "const a = <label><span>Name</span></label>;", filename: "a.tsx" },
+    { code: 'const a = createElement("span");', filename: "a.tsx" },
+  ],
+  invalid: [
+    {
+      code: "const a = <button type='button' onClick={go}>Go</button>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "button" } }],
+    },
+    {
+      code: "const a = <input value={v} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "input" } }],
+    },
+    {
+      code: "const a = <textarea rows={3} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "textarea" } }],
+    },
+    {
+      code: "const a = <select><option /></select>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "select" } }],
+    },
+    {
+      code: 'const a = React.createElement("button", null);',
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "button" } }],
     },
   ],
 });

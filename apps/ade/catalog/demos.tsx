@@ -15,6 +15,8 @@ import {
   SegmentedControl,
   Select,
   Sheet,
+  SheetActions,
+  SheetButton,
   SheetField,
   SheetHeading,
   sheetStyles,
@@ -359,11 +361,11 @@ export function SheetDemo() {
               <SheetField label="Name">
                 <input className={sheetStyles.input} placeholder="Bora" />
               </SheetField>
-              <div className={sheetStyles.actions}>
-                <Button variant="secondary" onClick={close}>
+              <SheetActions>
+                <SheetButton variant="secondary" onClick={close}>
                   Cancel
-                </Button>
-              </div>
+                </SheetButton>
+              </SheetActions>
             </>
           )}
         </Sheet>
