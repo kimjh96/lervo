@@ -165,7 +165,7 @@ describe("the rules the judge reads (ADR-0743)", () => {
     ]);
   });
 
-  it("sends a narrower tool_call rule only where a call selected it by scope", async () => {
+  it("sends a narrower tool_call rule only where a call or a checked write selected it", async () => {
     const unselected = await turnJudgmentRules({ ...input, triggers: push }, ports([]));
     expect(unselected?.byId.has("rule_scoped")).toBe(false);
     const selected = await turnJudgmentRules(
@@ -173,6 +173,9 @@ describe("the rules the judge reads (ADR-0743)", () => {
       ports([], ["rule_scoped"]),
     );
     expect(selected?.selected.map((rule) => rule.ruleId)).toContain("rule_scoped");
+    // A turn with no call whose checked write selected it: delivery gave it to that write.
+    const written = await turnJudgmentRules(input, ports(["rule_scoped"]));
+    expect(written?.selected.map((rule) => rule.ruleId)).toContain("rule_scoped");
   });
 
   it("sends every selected rule when the profiles cannot be read", async () => {
