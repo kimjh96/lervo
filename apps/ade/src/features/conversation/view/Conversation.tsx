@@ -109,9 +109,11 @@ function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
  * item lands between others. A row that mounts with it shows it at once, since the row arrives or
  * was already read, and so does a page of history that adds one: the place starts again with each
- * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28).
+ * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28). The
+ * room a change of speaker keeps above the line is the line's own (`.speakerRoom`), so it comes and
+ * goes with the line. The layout harness lays out a room with it.
  */
-function SpeakerPlace(props: {
+export function SpeakerPlace(props: {
   history: string | undefined;
   /** Whether the speaker changes at this item. */
   speaks: boolean;
@@ -127,7 +129,9 @@ function SpeakerPlace(props: {
   return (
     <Presence key={props.history} enterOnMount={false}>
       {props.speaks ? (
-        <SpeakerLine agentId={props.agentId} reportedName={peer?.from} origin={origin} />
+        <div className={styles.speakerRoom}>
+          <SpeakerLine agentId={props.agentId} reportedName={peer?.from} origin={origin} />
+        </div>
       ) : null}
     </Presence>
   );
@@ -246,12 +250,7 @@ export function Conversation(props: {
                   key={row.key}
                   ref={virtualizer.measureElement}
                   data-index={row.index}
-                  {...rowMarks(
-                    window.items,
-                    row.index + behind,
-                    over,
-                    room.changes.has(item.itemId),
-                  )}
+                  {...rowMarks(window.items, row.index + behind, over)}
                   className={styles.row}
                   data-arrived={
                     arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined

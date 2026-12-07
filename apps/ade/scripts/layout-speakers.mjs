@@ -18,22 +18,25 @@ const WITHIN_RUN = px("4");
 
 /**
  * Each row after the first: whether its speaker changes, its kind and the kind before it, and the
- * room from what the row before it shows to what it shows first. What a row shows ends at the
- * last box its contents draw, so neither row's padding counts as shown.
+ * room from what the row before it shows to what it shows first: its speaker line where it has
+ * one. What a row shows ends at the last box its contents draw, so neither row's padding counts.
  */
 const readRooms = (page) =>
   page.evaluate(() => {
+    const line = `.${document.querySelector("[data-speaker-line]").dataset.speakerLine}`;
     const rows = [...document.querySelectorAll("[data-row]")];
     return rows.slice(1).map((row, index) => {
       const range = document.createRange();
       range.selectNodeContents(rows[index]);
       const above = range.getBoundingClientRect().bottom;
+      const first = row.querySelector(line) ?? row.firstElementChild;
       return {
         row: row.dataset.row,
-        speaks: row.dataset.speaks === "true",
+        speaks: row.dataset.change === "true",
+        lined: row.querySelector(line) !== null,
         kind: row.dataset.kind,
         follows: row.dataset.follows,
-        room: row.firstElementChild.getBoundingClientRect().top - above,
+        room: first.getBoundingClientRect().top - above,
       };
     });
   });
@@ -46,6 +49,8 @@ export const speakerChecks = {
     await page.waitForTimeout(100);
     const rooms = await readRooms(page);
     const changes = rooms.filter(({ speaks }) => speaks);
+    for (const { row, speaks, lined } of rooms)
+      assert.equal(lined, speaks, `${row} shows a speaker line only where its speaker changes`);
     const runs = rooms.filter(
       ({ speaks, kind, follows }) =>
         !speaks && kind === "tool_activity" && follows === "tool_activity",

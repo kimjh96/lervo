@@ -1,18 +1,19 @@
 // The layout harness's room (ADE design patterns, "A run of tool lines"). It lays out one timeline
 // of three agents' sessions through the real `roomView`, the rows' own marks and styles, the speaker
-// line, and the item renderers, so `scripts/layout-speakers.mjs` measures the room each change of
-// speaker keeps, wherever it lands, and the room within one speaker's run.
+// line's place, and the item renderers, so `scripts/layout-speakers.mjs` measures the room each
+// change of speaker keeps, wherever it lands, and the room within one speaker's run.
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import { type IntlShape, RawIntlProvider } from "react-intl";
 
 import { roomView } from "../../src/features/conversation/model/room";
+import { SpeakerPlace } from "../../src/features/conversation/view/Conversation";
 import rowStyles from "../../src/features/conversation/view/Conversation.module.css";
 import { NoticesOver } from "../../src/features/conversation/view/notices-over-context";
 import { ConversationItemView } from "../../src/features/conversation/view/renderers";
 import { rowMarks } from "../../src/features/conversation/view/row-marks";
-import { SpeakerLine } from "../../src/features/conversation/view/SpeakerLine";
+import speakerStyles from "../../src/features/conversation/view/SpeakerLine.module.css";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 
 const at = (itemId: string, createdAtMs: number, rest: object) =>
@@ -65,7 +66,11 @@ const ROOM = roomView(
 const NONE = new Set<string>();
 const LINES = {};
 
-/** Shows the room's rows in a conversation 560 px wide, each a `data-row` box named by its item. */
+/**
+ * Shows the room's rows in a conversation 560 px wide, each a `data-row` box named by its item and
+ * marked `data-change` where its speaker changes. The conversation names the speaker line's class
+ * in `data-speaker-line`, so the check finds the line.
+ */
 export function speakers(root: Root, intl: IntlShape): void {
   const items = ROOM.window.items;
   flushSync(() => {
@@ -73,18 +78,22 @@ export function speakers(root: Root, intl: IntlShape): void {
       <RawIntlProvider value={intl}>
         <ToolLinesProvider conversation={LINES} opened={[]}>
           <NoticesOver over={NONE}>
-            <div style={{ width: "560px" }}>
+            <div style={{ width: "560px" }} data-speaker-line={speakerStyles.speaker}>
               {items.map((item, index) => (
                 <div
                   key={item.itemId}
                   className={rowStyles.row}
                   style={{ position: "static" }}
                   data-row={item.itemId}
-                  {...rowMarks(items, index, NONE, ROOM.changes.has(item.itemId))}
+                  data-change={ROOM.changes.has(item.itemId) ? "true" : undefined}
+                  {...rowMarks(items, index, NONE)}
                 >
-                  {ROOM.changes.has(item.itemId) ? (
-                    <SpeakerLine agentId={ROOM.speakers.get(item.itemId)} />
-                  ) : null}
+                  <SpeakerPlace
+                    history={undefined}
+                    speaks={ROOM.changes.has(item.itemId)}
+                    agentId={ROOM.speakers.get(item.itemId)}
+                    item={item}
+                  />
                   <ConversationItemView item={item} />
                 </div>
               ))}

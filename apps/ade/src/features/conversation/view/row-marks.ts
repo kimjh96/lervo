@@ -1,5 +1,6 @@
-// What a conversation row tells its styles about itself, so its room follows what it shows, what it
-// follows, and whether its speaker changes there (ADE design patterns, "A run of tool lines").
+// What a conversation row tells its styles about itself, so its room follows what it shows and what
+// it follows (ADE design patterns, "A run of tool lines"). The app's rows and the layout harness's
+// room take their marks from here, so the harness measures the rows the app lays out.
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { goesWhenOver } from "../model/notices-over";
@@ -11,21 +12,13 @@ export interface RowMarks {
   readonly "data-silent": "true" | undefined;
   readonly "data-ends": "true" | undefined;
   readonly "data-follows": ConversationItem["kind"] | undefined;
-  readonly "data-speaks": "true" | undefined;
 }
 
-/**
- * The marks of the row of `items[index]`. `speaks` says the speaker changes at it, so it opens a
- * speaker line: only one speaker's consecutive tool lines sit close as a run, and a new speaker
- * keeps the room a run keeps from what follows it, wherever the change lands. On 2026-12-07 two
- * agents' runs back to back sat 16 px apart, half the 32 px every other change of speaker keeps,
- * since a row knew only the kind before it (pli_d9d48b16).
- */
+/** The marks of the row of `items[index]`, or none past the end. */
 export function rowMarks(
   items: readonly ConversationItem[],
   index: number,
   over: ReadonlySet<string>,
-  speaks: boolean,
 ): RowMarks | undefined {
   const item = items[index];
   if (item === undefined) return undefined;
@@ -34,6 +27,5 @@ export function rowMarks(
     "data-silent": showsNothing(item, over) ? "true" : undefined,
     "data-ends": goesWhenOver(item) ? "true" : undefined,
     "data-follows": followedKind(items, index, over),
-    "data-speaks": speaks ? "true" : undefined,
   };
 }
