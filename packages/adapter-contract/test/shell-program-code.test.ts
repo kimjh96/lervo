@@ -507,6 +507,10 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "npm run build -*",
       "npm run build [-]-scr=./s.sh",
       "npm run build ?-scr=./s.sh",
+      "npm run build [!x]-scr=./s.sh",
+      "npm run build [^x]-scr=./s.sh",
+      // The first pattern decides: a glob before `=`, though braces follow it.
+      "npm run build --s*=./{a,b}.sh",
       "npm run build {a..c}",
       "npm run build @(--scr=./s.sh)",
       // zsh reads `(a|b)` in an argument as a glob's group, one word whose `|` is no pipe.

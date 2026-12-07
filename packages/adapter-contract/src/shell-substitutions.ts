@@ -1,7 +1,8 @@
-// The commands a shell command runs inside its own words (ADR-0743): `$(…)`, backticks, and the
-// process substitutions `<(…)`, `>(…)`, and zsh's `=(…)`, read from the raw text before quotes are
-// removed. The shell runs them inside double quotes and in the body of a here-document whose
-// delimiter is not quoted, never inside single quotes or the body of one whose delimiter is.
+// The commands a shell command runs inside its own words (ADR-0743): `$(…)`, backticks, the
+// process substitutions `<(…)`, `>(…)`, and zsh's `=(…)`, and the code a zsh glob qualifier runs
+// (ADR-0761), read from the raw text before quotes are removed. The shell runs substitutions inside
+// double quotes and in the body of a here-document whose delimiter is not quoted, never inside
+// single quotes or the body of one whose delimiter is; a qualifier only outside quotes.
 
 /** Where the `)` that closes a substitution opened just before `from` is, or the text's end. */
 function closingParenthesis(text: string, from: number): number {
@@ -23,10 +24,64 @@ function closingParenthesis(text: string, from: number): number {
 
 /**
  * Whether the `=` at `at` opens zsh's `=(…)`, which runs its command into a file and is that
- * file's name: at a word's start, where `a=(1 2)` is an array instead.
+ * file's name: at a word's start, or a redirection's file (`<=(…)`, `2>=(…)`), where `a=(1 2)` is
+ * an array instead.
  */
 function zshFileAt(text: string, at: number): boolean {
-  return text[at] === "=" && /^[\s;&|(]?$/u.test(text[at - 1] ?? "");
+  return text[at] === "=" && /^[\s;&|(<>]?$/u.test(text[at - 1] ?? "");
+}
+
+/** The character that closes an `e` qualifier's string opened by one of these, else itself. */
+const CLOSES: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}", "<": ">" };
+
+/** `text` with one level of shell quoting removed, as zsh removes it before it runs the code. */
+function unquoted(text: string): string {
+  let plain = "";
+  let quote: "'" | '"' | null = null;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at]!;
+    if (quote === "'" && char !== "'") plain += char;
+    else if (char === quote || (quote === null && (char === "'" || char === '"')))
+      quote = quote === null ? (char as "'" | '"') : null;
+    else if (char === "\\" && (quote === null || /[$`"\\]/u.test(text[at + 1] ?? "")))
+      plain += text[(at += 1)] ?? "";
+    else plain += char;
+  }
+  return plain;
+}
+
+/**
+ * Whether the unquoted `(` at `at` opens zsh's glob qualifiers: a group that ends a word some text
+ * of which comes before it, as `.(e:'gh pr review 1':)` or `*(+f)`. zsh runs an `e` string for each
+ * file the word matches, even a fixed name (`.`), and calls a `+` command so.
+ */
+function qualifiersAt(text: string, at: number, end: number): boolean {
+  return (
+    !/^[\s;&|()<>=$]?$/u.test(text[at - 1] ?? "") && /^[\s;&|()<>]?$/u.test(text[end + 1] ?? "")
+  );
+}
+
+/**
+ * The code glob qualifiers run: each `e` string, up to the next of the character after `e`, or the
+ * one that closes `(`, `[`, `{`, or `<`, with its quotes removed; and each `+` command's name, its
+ * letters, digits, and `_`, quoted or not (`+'f'`). zsh splits the qualifiers before quotes count,
+ * and the delimiter may be any character, a letter too (`eXcodeX`), so Lervo reads a string from
+ * every `e` in the group rather than parse the qualifiers and their arguments: the one zsh runs is
+ * among them, and the rest only add text read.
+ */
+function qualifierCode(group: string): string[] {
+  const code: string[] = [];
+  for (let at = 0; at < group.length; at += 1) {
+    const name =
+      group[at] === "+" ? /^[\w'"]*/u.exec(group.slice(at + 1))![0].replace(/['"]/gu, "") : "";
+    if (name !== "") code.push(name);
+    else if (group[at] === "e" && at + 1 < group.length) {
+      const close = CLOSES[group[at + 1]!] ?? group[at + 1]!;
+      const end = group.indexOf(close, at + 2);
+      code.push(unquoted(group.slice(at + 2, end === -1 ? group.length : end)));
+    }
+  }
+  return code;
 }
 
 /** Where the backtick that closes one opened just before `from` is, or the text's end. */
@@ -56,9 +111,10 @@ function hereDocumentAt(
 }
 
 /**
- * The text of every command substitution `text` runs, outermost first and each once; a
- * substitution inside one is found when the caller reads that one. In a here-document body
- * (`body`), quotes are text, and only an unescaped `$(` or backtick starts a substitution.
+ * The text of every command substitution `text` runs, outermost first and each once, and the code
+ * of its glob qualifiers; a substitution inside one is found when the caller reads that one. In a
+ * here-document body (`body`), quotes are text, and only an unescaped `$(` or backtick starts a
+ * substitution.
  */
 export function shellSubstitutions(text: string, body = false): string[] {
   const found: string[] = [];
@@ -88,6 +144,9 @@ export function shellSubstitutions(text: string, body = false): string[] {
       const end = closingParenthesis(text, at + 2);
       found.push(text.slice(at + 2, end));
       at = end;
+    } else if (!body && quote === null && char === "(") {
+      const end = closingParenthesis(text, at + 1);
+      if (qualifiersAt(text, at, end)) found.push(...qualifierCode(text.slice(at + 1, end)));
     } else if (!body && quote === null && text.startsWith("<<", at) && text[at + 2] !== "<") {
       const opened = hereDocumentAt(text, at + 2);
       if (opened !== null) {

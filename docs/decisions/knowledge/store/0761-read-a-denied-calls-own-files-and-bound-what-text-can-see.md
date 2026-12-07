@@ -32,11 +32,17 @@ Orin sent that fix back on 2026-12-08 with two findings. A word a variable, a su
 
 Orin sent that fix back on 2026-12-08 because the shell makes words by braces and globs too, not only by `$` and backticks. `npm run build {--scr=./s.sh,}` ran `s.sh` under bash and zsh, `node {-r,./h.js} a.js` and `node --eval=0 {-r,./h.js}` loaded `h.js`, and `node -[r] ./h.js a.js` loaded it where a file named `-r` was. No test held a backtick in a package manager's word. It is the same set again: a word the shell makes is read only once the shell has run. Braces always expand, and a glob expands where a file matches it. zsh, the shell Claude Code runs on this host, also reads `(a|b)` in a word as a glob's group even with no option set, so `npm run build --s(c|x)r=./s.sh` is one word whose `|` is no pipe, and runs zsh's `=(…)` as a process substitution.
 
+Orin sent that fix back on 2026-12-08 because zsh runs code inside a word in two more ways. A group that ends a word is zsh's glob qualifiers, and its `e` qualifier runs a string for each file the word matches, even a fixed name: `echo .(e:'gh pr review 1':)` reviewed, and `+f` calls the command `f`. And `=(…)` runs after a redirection too: `cat <=(gh pr review 1)`, `true >=(…)`, and `true 2>=(…)` each ran it. Both are code the shell runs inside its words, the set `$(…)` belongs to. Two mutations also survived: none of the tests held a glob before braces in an option's name, or a negated bracket.
+
 ## Decision
 
 ### A substitution is one word
 
 The tokenizer keeps `$(…)`, backticks, `<(…)`, `>(…)`, and `${…}` whole, with the quotes and nesting inside them, joined to what touches them. A path denial reads each one as one path segment of any name, so `cat $(true )old/x` reaches `*old/x` and `cat $(echo ol)d/x` reaches `*d/x`.
+
+### A glob qualifier's code is read as a substitution
+
+The reading reads the code zsh's glob qualifiers run as it reads `$(…)`: an unquoted group that ends a word, after some text of that word, outside a here-document body. Each `e` string is the text up to the next of the character after `e`, or up to the one that closes `(`, `[`, `{`, or `<`, with one level of quotes removed, as zsh evaluates it; each `+` command is its name of letters, digits, and `_`, its quotes removed. zsh splits qualifiers before quotes count and takes any character as a delimiter, a letter too, so the reading takes a string from every `e` in the group instead of parsing each qualifier's arguments; the string zsh runs is among them, and the others only add text that is read. zsh's `=(…)` is read at a word's start and as a redirection's file, after `<` or `>`, and `a=(1 2)` stays an array. Observed in zsh 5.9 with `-f`: `.(e:…:)` and `a.txt(e[…])` ran their code, `a.txt(eX…X)` and `(u:me:e:…:)` too, `+'f'` called `f`, and a group inside quotes or before more of its word ran none.
 
 ### A word braces or a glob make is read as an expansion
 
@@ -70,6 +76,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - `npm run build $O`, `npm run build "$O"`, `printf … | xargs npm run build`, `node $O a.js`, and `node -e 0 $O` are refused under a GitHub denial, since an expansion there may be any option. `npm run build -- $O`, `node a.js $O`, `perl -e '$x'`, and `awk '$1 > 0' f` pass: the expansion is an argument, or `$` is the language's own.
 - `npm login --no-browser` and `npm run build --no-shell` pass; `npm --no-scr ./s.sh run build` is refused.
 - ``npm run build `echo --scr=./s.sh` ``, `npm run build {--scr=./s.sh,}`, `npm run build --s*=./s.sh`, `npm run build --s(c|x)r=./s.sh`, `node {-r,./h.js} a.js`, `node -[r] ./h.js a.js`, and `node -r ./h*.js a.js` are refused under a GitHub denial. `pnpm --filter './packages/*' build`, `npm run build --tag={a,b}`, `npm test -- a*`, `node --test test/*.test.mjs`, and `node a.js {-r,x}` pass. `cat =(gh pr review 1)` is read as running `gh`.
+- `cat <=(gh pr review 1)`, `true 2>=(gh pr review 1)`, `echo .(e:'gh pr review 1':)`, and `ls *(eX'gh pr review 1'X)` are read as running `gh`, and `ls *(+f)` as running `f`. `echo "a.txt(e:'gh pr review 1':)"` and `ls x(e:'gh pr review 1':)y` run nothing. A qualifier group that holds `e` adds text read as commands, which can only refuse more: `ls *(:e:r)` reads `r`.
 - `npm -scr=./s.sh run build`, `npm --no-node-o run build`, `npm setScript x y && npm run x`, and `npm config del script-shell && npm run build` are refused under a GitHub denial. `npm -g ls && npm run build` and `npm in x && npm run build` pass, since npm reads `-g` as `--global` and `in` as `install`.
 - A call that writes a script and runs it in a later call passes the text check. The effect audit covers it.
 - A call that changes `package.json` and runs a package manager, as `sed -i … package.json && pnpm i` does, is refused under a GitHub denial, and so is one that writes a Makefile and runs `make`. Split into two calls, each passes the text check, and the effect audit covers the second.

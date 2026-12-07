@@ -37,6 +37,15 @@ describe("what a shell command runs (ADR-0743)", () => {
       'echo "$(gh pr review 1)"',
       "diff <(gh pr review 1) x",
       "cat =(gh pr review 1)",
+      // zsh's `=(…)` is a redirection's file too, and a glob qualifier runs its `e` string, after a
+      // fixed name as after a pattern, with any delimiter.
+      "cat <=(gh pr review 1)",
+      "true >=(gh pr review 1)",
+      "true 2>=(gh pr review 1)",
+      "echo .(e:'gh pr review 1':)",
+      "ls a.txt(e:'gh pr review 1':)",
+      "ls *(u:root:e[gh\\ pr\\ review\\ 1])",
+      "ls *(eX'gh pr review 1'X) > out",
       "find . -name x -exec gh pr review 1 \\;",
       "command gh pr review 1",
       "timeout 30 gh pr review 1",
@@ -75,6 +84,9 @@ describe("what a shell command runs (ADR-0743)", () => {
       "echo 'gh pr review 1'",
       "cat <<'EOF'\n$(gh pr review 1)\nEOF",
       "echo '$(gh pr review 1)'",
+      // A group runs no qualifier inside quotes, or before more of its word.
+      "echo \"a.txt(e:'gh pr review 1':) x\"",
+      "ls x(e:'gh pr review 1':)y",
       "ls 2>&1 >/dev/null",
     ])
       expect({ command, actions: actions(command) }).toEqual({ command, actions: [] });
@@ -296,6 +308,14 @@ describe("the commands a shell command runs inside its words (ADR-0743)", () => 
     expect(shellSubstitutions("echo $(unclosed")).toEqual(["unclosed"]);
     // zsh's `=(…)` at a word's start runs its command into a file; `a=(…)` is an array.
     expect(shellSubstitutions("diff =(a) x;=(b) a=(c d) '=(e)'")).toEqual(["a", "b"]);
+    expect(shellSubstitutions("cat <=(a) >=(b) 2>=(c)")).toEqual(["a", "b", "c"]);
+    // A glob qualifier's `e` string, with its quotes removed, and its `+` command's name.
+    expect(shellSubstitutions("ls *(e{'a b'}) *(+f) *(+'g'h.)")).toEqual(["a b", "f", "gh"]);
+    expect(shellSubstitutions('ls *(e:"a \\$x \\q":)')).toEqual(["a $x \\q"]);
+    expect(shellSubstitutions("ls f() $((x+1)) x(e:a:)y (e:b:) '*(e:c:)' \"*(e:d:) x\"")).toEqual(
+      [],
+    );
+    expect(shellSubstitutions("cat <<EOF\n*(e:a:)\nEOF")).toEqual([]);
   });
 });
 
