@@ -8,6 +8,7 @@ import {
 import {
   canonicalJson,
   convergenceInputArtifactHash,
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   sha256,
   withProcessCostScope,
   type KnowledgeConvergenceInput,
@@ -33,14 +34,21 @@ export async function withKnowledgeProviderAdmission<T>(input: {
   authority: ConvergenceAssignmentAuthority;
   budget: { batchId: string; maximumCalls: number };
   /**
+   * ADR-0752: a second call for an answer the stage's contract rejected. It runs outside the
+   * turn's quantum and inside the batch budget, so a rejected answer never wastes the stage.
+   */
+  retry?: boolean;
+  /**
    * `endPolling` stops the source poll and waits for one in flight. A run that writes after its
    * provider call ends polling first, so no decision check can follow its exact fence.
    */
   run(observationHash: string, signal: AbortSignal, endPolling: () => Promise<void>): Promise<T>;
 }): Promise<T> {
   const { context } = input;
-  if (context.providerQuantum !== undefined && context.providerQuantum.remaining <= 0)
-    throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable");
+  const quantum = input.retry === true ? undefined : context.providerQuantum;
+  // ADR-0752: the turn spent its call, the host refused nothing; the stage resumes next turn.
+  if (quantum !== undefined && quantum.remaining <= 0)
+    throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_TURN_QUANTUM_SPENT);
   await input.authority.assertCurrent();
   context.assertSourceCurrent(input.state);
   const admission = await acquireKnowledgeProviderAdmission({
@@ -84,7 +92,7 @@ export async function withKnowledgeProviderAdmission<T>(input: {
       events: context.storage.events,
       ...input.budget,
     });
-    if (context.providerQuantum !== undefined) context.providerQuantum.remaining -= 1;
+    if (quantum !== undefined) quantum.remaining -= 1;
     endUpgradeWatch = abandonProviderCallOnUpgrade(context, (reason) => controller.abort(reason));
     return await input.run(admission.observationHash, controller.signal, endPolling);
   } catch (error) {
@@ -127,6 +135,8 @@ export async function reviewKnowledgeJson(input: {
    * hash. It is part of the cache key only, so an answer is replayed only for the same binding.
    */
   binding?: unknown;
+  /** ADR-0752: the stage's second call for a rejected answer, outside the turn's quantum. */
+  retry?: boolean;
 }): Promise<{
   value: unknown;
   usage: unknown;

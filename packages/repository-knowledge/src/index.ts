@@ -72,6 +72,7 @@ export type {
 export * from "./document-normalization-observation.js";
 export * from "./document-normalization-workset.js";
 export * from "./document-normalization.js";
+export { markDocumentNormalizationCallRefused } from "./document-normalization-split-retry.js";
 export * from "./document-normalization-record-source.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
@@ -285,6 +286,7 @@ export * from "./knowledge-convergence-owner.js";
 export * from "./knowledge-convergence-artifact.js";
 export {
   KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   reevaluatedConvergenceFailure,
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,
