@@ -175,6 +175,18 @@ pr_prepared() {
   esac
 }
 
+stale_instruction() {
+  # What refreshes a stale head depends on its tip: each workflow re-prepares only its own bot tip,
+  # and a preparation committed by hand has no workflow tip to replace, its intent already consumed
+  # (ADR-0749). An unreadable tip names both ways.
+  pr_prepared "$2"
+  case $? in
+    0) echo "rerun its CLI release preparation (gh workflow run release-pull-request.yml -f pull_request=$1)";;
+    4) echo "rerun its ADE release preparation (gh workflow run ade-release-pull-request.yml -f pull_request=$1)";;
+    *) echo "rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$1), or run 'gh pr update-branch $1' for a preparation committed by hand";;
+  esac
+}
+
 pr_dispatched() {
   # Dispatched runs are not pull-request checks: judge the newest Code quality dispatch for this
   # exact head, never one for an older commit. 0 passed, 1 failed, 3 pending, 4 none exists.
@@ -279,7 +291,7 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       head=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [[ "$head" =~ ^[a-f0-9]{40}$ ]] || { last="head unknown"; pause; continue; }
       pr_fresh "$target" "$head" release; code=$?
-      [ $code -eq 1 ] && finish "PR #$target head carries a release preparation but does not contain current main: rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$target when it carries a CLI preparation, otherwise gh workflow run ade-release-pull-request.yml -f pull_request=$target), then wait again" 3
+      [ $code -eq 1 ] && finish "PR #$target head carries a release preparation but does not contain current main: $(stale_instruction "$target" "$head"), then wait again" 3
       [ $code -eq 3 ] && { last="freshness unknown"; pause; continue; }
       pr_verified "$target" "$head"; code=$?
       # A head that moved during the checks was not the one judged: judge the new head next round.

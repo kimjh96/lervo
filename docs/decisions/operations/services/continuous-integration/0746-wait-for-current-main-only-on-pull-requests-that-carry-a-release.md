@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-06
 Amends: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: the release wait asks the same of the same pull requests), [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md) (exit 3 `stale` only for a head that carries a release preparation), [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the guard against `release_artifact_mismatch` after an untagged release merge)
+Amended by: [ADR-0749](../../../release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (a stale head carrying the bot's ADE preparation reruns the ADE workflow)
 Related: [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0588](../../../release/packaging/0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md), [fleet release deployment](../../../../distribution/fleet-release-deployment.md), `pli_d4dcd18a`
 
 ## Context
@@ -22,7 +23,7 @@ ADR-0725 turned the `strict` branch protection setting off because `main` moved 
 - **Every other head is judged on its base.** Its own pull request checks decide, then main's full check decides after the merge.
 - **The release candidate stays strict.** `wait-release.sh release-pr` still requires the candidate to contain current `main`, because it is a release by definition.
 - **Failure meaning.** A comparison whose status or count cannot be read is not judged: the wait keeps waiting and ends with exit 2 at its time limit, reporting freshness as unknown.
-- **The way back.** On exit 3, rerun the preparation of a pull request that carries a CLI preparation (`gh workflow run release-pull-request.yml -f pull_request=<number>`), or run `gh pr update-branch <number>` for an ADE preparation, then wait again.
+- **The way back.** On exit 3, rerun the preparation of a pull request that carries a CLI preparation (`gh workflow run release-pull-request.yml -f pull_request=<number>`), rerun `ade-release-pull-request.yml` for one whose tip is the bot's ADE preparation, or run `gh pr update-branch <number>` for a preparation committed by hand ([ADR-0749](../../../release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md)), then wait again.
 
 ## Consequences
 

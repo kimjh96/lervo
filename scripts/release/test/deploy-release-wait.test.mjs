@@ -206,6 +206,16 @@ describe("deploy-lervo-release pull-request wait", () => {
     });
     assert.equal(stale.status, 3);
     assert.match(stale.stdout, /ade-release-pull-request\.yml -f pull_request=7/u);
+    assert.doesNotMatch(stale.stdout, /update-branch/u);
+    // A preparation committed by hand has no bot tip for the workflow to replace and its intent is
+    // already consumed, so only updating the branch refreshes it.
+    const byHand = await wait({
+      FAKE_AUTHOR: "kimjh96|chore(ade): prepare release",
+      FAKE_COMPARE: "behind 1",
+    });
+    assert.equal(byHand.status, 3);
+    assert.match(byHand.stdout, /gh pr update-branch 7/u);
+    assert.doesNotMatch(byHand.stdout, /ade-release-pull-request\.yml/u);
   });
 
   it("judges the head once before reporting a deadline that already passed", async () => {
@@ -299,7 +309,11 @@ describe("deploy-lervo-release pull-request wait", () => {
     const stale = await wait({ FAKE_COMPARE: "behind 1", FAKE_DISPATCH: "11 completed success" });
     assert.equal(stale.status, 3);
     assert.match(stale.stdout, /carries a release preparation/u);
-    assert.match(stale.stdout, /release-pull-request\.yml -f pull_request=7/u);
+    assert.match(
+      stale.stdout,
+      /CLI release preparation \(gh workflow run release-pull-request\.yml -f pull_request=7\)/u,
+    );
+    assert.doesNotMatch(stale.stdout, /ade-release-pull-request|update-branch/u);
     assert.match(stale.trace, /prepare release/u);
     assert.equal((await wait({ FAKE_PREPARATION: "completed/failure" })).status, 1);
     const running = await wait(

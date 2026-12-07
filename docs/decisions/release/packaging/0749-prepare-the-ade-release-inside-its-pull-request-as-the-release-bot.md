@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
-Amends: [ADR-0615](0615-version-the-ade-apart-from-the-cli.md) (a workflow prepares the ADE release inside the feature pull request as `lervo-release[bot]`)
+Amends: [ADR-0615](0615-version-the-ade-apart-from-the-cli.md) (a workflow prepares the ADE release inside the feature pull request as `lervo-release[bot]`), [ADR-0725](../../operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) and [ADR-0746](../../operations/services/continuous-integration/0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) (the way to bring a stale head up to date depends on its tip)
 
 ## Context
 
@@ -32,7 +32,7 @@ That leaves three gaps:
 ### Order with a CLI preparation
 
 - **ADE first.** The CLI preparation must stay the tip commit, because the CLI workflow replaces only its own tip when it re-prepares, and the release wait asks that tip for the CLI release matrix. The ADE workflow therefore refuses a head whose tip is the CLI preparation, with `ade_release_after_cli_preparation`. A pull request that releases both gets the `ade-release` label first, then the `release` label.
-- **One queue per pull request.** Both workflows push to the same head branch, so they share the concurrency group `release-pull-request-<number>` and never run at once.
+- **One queue per pull request, on the pushing jobs.** Both workflows push to the same head branch, so their `prepare` jobs share the concurrency group `release-pull-request-<number>` and never run at once. The group sits on those jobs and not on the workflows: GitHub starts both workflows for every label, and the run for the other label skips its job. A workflow-level group would put that no-op run in the queue, where it replaces a waiting preparation, or is itself cancelled and read by the release wait as a failed preparation. A job that its condition skips never enters a job-level group.
 
 ### The release wait knows the ADE preparation
 
@@ -41,7 +41,7 @@ That leaves three gaps:
 - waits while either preparation workflow runs for the pull request and fails when the newest run of either failed;
 - treats a head whose tip is the bot's ADE preparation as prepared: it waits for the dispatched Code quality run, and that run decides without a CLI release matrix;
 - like any head without a CLI preparation, holds a passed ADE-prepared head until `main`'s CLI version is tagged ([ADR-0588](0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md));
-- tells a stale ADE-prepared head to rerun `ade-release-pull-request.yml` for it instead of running `gh pr update-branch`.
+- names the way back for a stale prepared head by its tip: rerun `release-pull-request.yml` for the CLI preparation, rerun `ade-release-pull-request.yml` for the bot's ADE preparation, and run `gh pr update-branch` for a preparation committed by hand. Each workflow replaces only its own bot tip, and a preparation by hand has already consumed its intent, so the ADE workflow would stop on it with `ade_release_intent_missing`. The `release_pr_behind` merge refusal in `lervo` names the same three ways.
 
 ### Unchanged
 
@@ -54,9 +54,11 @@ That leaves three gaps:
 - ADE release commits show the release bot as their author, like CLI release commits.
 - An ADE release needs no separate pull request: the feature pull request that adds the ADE intent carries it.
 - A pull request that releases both targets runs two preparations in a fixed order. Running the CLI one first means relabelling after the CLI preparation is removed from the tip, which the CLI workflow does not do on its own.
-- The CLI preparation workflow's concurrency group changes its name, so a CLI run already queued under the old name when this lands is not serialized against a new ADE run. Both workflows push with a lease, so a race fails one push instead of losing a commit.
+- The CLI preparation's concurrency group moves from the workflow to its `prepare` job and changes its name, so a CLI run already queued under the old name when this lands is not serialized against a new ADE run. Both workflows push with a lease, so a race fails one push instead of losing a commit.
+- The CLI `route` job stays outside the group. It only reads, so two route jobs may run while one preparation pushes; its result is used by the `prepare` job that waits in the queue.
 
 ## Verification
 
-- `scripts/release/test/ade-release-pull-request-workflow.test.mjs` runs the script against a real Git remote with stubbed `pnpm` and `gh`. It covers the prepared commit, its paths, and its dispatch; a repeat run; re-preparation on moved `main`; a merge conflict; a CLI preparation on the tip; a missing or still pending intent; a failed check; and a closed, moved, or ineligible pull request. It also checks the workflow's triggers, permissions, label, runner, and shared concurrency group.
-- `scripts/release/test/deploy-release-wait.test.mjs` covers an ADE-prepared head that waits for and passes on its dispatched run without a matrix, a failed or running ADE preparation, the tag hold, and the stale-head instruction.
+- `scripts/release/test/ade-release-pull-request-workflow.test.mjs` runs the script against a real Git remote with stubbed `pnpm` and `gh`. It covers the prepared commit, its paths, and its dispatch; a repeat run; re-preparation on moved `main`; a merge conflict; a CLI preparation on the tip; a missing or still pending intent; a failed check; a file outside the ADE release paths, which stops before the push with `Unexpected ADE release preparation path`; and a closed, moved, or ineligible pull request. It also checks the workflow's triggers, permissions, label, and runner, that neither preparation workflow has a workflow-level concurrency group, and that only the two `prepare` jobs, each behind its label condition, share one group.
+- `scripts/release/test/deploy-release-wait.test.mjs` covers an ADE-prepared head that waits for and passes on its dispatched run without a matrix, a failed or running ADE preparation, the tag hold, and the stale-head instruction for a CLI, a bot ADE, and a hand-made ADE preparation tip.
+- `apps/cli/test/release-merge-window.test.ts` checks that the `release_pr_behind` refusal names all three ways back.

@@ -21,11 +21,6 @@ permissions:
   contents: write
   pull-requests: read
 
-# The CLI preparation shares this group, so the two never push to one head branch at once.
-concurrency:
-  group: release-pull-request-${{ github.event.pull_request.number || inputs.pull_request }}
-  cancel-in-progress: false
-
 env:
   GH_TOKEN: ${{ github.token }}
   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
@@ -37,6 +32,12 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'ade-release' &&
        github.event.pull_request.head.repo.full_name == github.repository)
+    # The CLI preparation job shares this group, so the two never push to one head branch at once
+    # (ADR-0749). The group sits on the pushing job: a label run that skips this job never enters it,
+    # so it can neither replace a waiting preparation nor end as cancelled.
+    concurrency:
+      group: release-pull-request-${{ github.event.pull_request.number || inputs.pull_request }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

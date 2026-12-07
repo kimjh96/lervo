@@ -30,10 +30,22 @@ describe("ADE release in pull request workflow", () => {
       contents: "write",
       "pull-requests": "read",
     });
-    // Both preparations push to the same head branch, so they share one queue per pull request.
-    assert.equal(workflow.concurrency.group, cli.concurrency.group);
-    assert.match(workflow.concurrency.group, /^release-pull-request-\$\{\{/u);
-    assert.equal(workflow.concurrency["cancel-in-progress"], false);
+    // Both preparations push to the same head branch, so their pushing jobs share one queue per
+    // pull request. Every label creates a run of both workflows, so a workflow-level group would let
+    // the other workflow's no-op run replace a waiting preparation or end as cancelled; only a job
+    // whose label condition holds enters the group.
+    for (const each of [workflow, cli]) {
+      assert.equal(each.concurrency, undefined);
+      const grouped = Object.entries(each.jobs).filter(([, job]) => job.concurrency);
+      assert.deepEqual(
+        grouped.map(([name]) => name),
+        ["prepare"],
+      );
+      assert.match(grouped[0][1].if, /github\.event\.label\.name == '(ade-)?release'/u);
+    }
+    assert.equal(workflow.jobs.prepare.concurrency.group, cli.jobs.prepare.concurrency.group);
+    assert.match(workflow.jobs.prepare.concurrency.group, /^release-pull-request-\$\{\{/u);
+    assert.equal(workflow.jobs.prepare.concurrency["cancel-in-progress"], false);
     assert.match(workflow["run-name"], /^Prepare ADE release in PR #/u);
     assert.doesNotMatch(source, /pull_request_target|NODE_AUTH_TOKEN|NPM_TOKEN|npm publish/u);
     const job = workflow.jobs.prepare;
@@ -158,6 +170,16 @@ describe("ADE release in pull request workflow", () => {
     assert.equal(pending.status, 1);
     assert.match(pending.stderr, /ade_release_intent_pending/u);
     assert.equal(repo.remoteHead(), repo.featureSha);
+
+    // The preparation stages all of .changes/ade, so only the path check keeps a file the ADE
+    // release does not own out of the pushed commit.
+    const stray = repo.run({ FIXTURE_STRAY: "1" });
+    assert.equal(stray.status, 1);
+    assert.match(
+      stray.stderr,
+      /Unexpected ADE release preparation path: \.changes\/ade\/stray\.md/u,
+    );
+    assert.equal(repo.remoteHead(), repo.featureSha);
     assert.doesNotMatch(await readFile(repo.trace, "utf8"), /workflow run/u);
   });
 
@@ -250,6 +272,7 @@ case "$*" in
     done
     [ -n "\${FIXTURE_LEAVE_INTENT:-}" ] || rm -f .changes/ade/relint_*.yaml
     echo notes >.changes/ade/current-release.md
+    [ -z "\${FIXTURE_STRAY:-}" ] || echo stray >.changes/ade/stray.md
     printf '{\\n  "prepared": true,\\n  "version": "0.2.1"\\n}\\n' ;;
   '--silent release:ade:check')
     if [ -n "\${FIXTURE_CHECK_STATUS:-}" ]; then echo 'ade_version_mismatch: apps/ade/Cargo.toml'; exit "$FIXTURE_CHECK_STATUS"; fi
