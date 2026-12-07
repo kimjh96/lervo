@@ -242,6 +242,28 @@ describe("freshness request bound", () => {
   );
 
   it(
+    "sends cut evidence when the finding has an unresolved reference an answer can settle",
+    { timeout: 120_000 },
+    async () => {
+      const f = await freshnessFixture();
+      fixtures.push(f);
+      await largeDocument(f, {
+        opening: "The flag lives in `src/flag.ts`, see [gone](../../src/gone.ts).",
+        changedValues: 330,
+      });
+      await f.cycle();
+
+      // A reference to a path that is gone can be settled from cut evidence, so the call is made.
+      expect(await candidateCalls(f)).toHaveLength(1);
+      expect(await recoveries(f)).toEqual([]);
+      const [candidate] = await listFreshnessCandidates(f.root);
+      const bundle = await bundleOf(f, candidate!.bundleHash);
+      expect(bundle.evidenceTruncated).toBe(true);
+      expect(bundle.unresolvedReferences).not.toEqual([]);
+    },
+  );
+
+  it(
     "sends a windowed document with whole evidence within the bound, and admits no change",
     { timeout: 120_000 },
     async () => {
