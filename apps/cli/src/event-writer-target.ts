@@ -1,16 +1,21 @@
-import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { readableEventSchemaVersions } from "@lervo/event-contract";
+
+/** The last version of a version list, as a literal type. */
+type Newest<Versions extends readonly number[]> = Versions extends readonly [
+  ...number[],
+  infer Last extends number,
+]
+  ? Last
+  : never;
 
 /**
- * The writer version repository upgrades converge on: the newest one a Lervo writer needs
- * (ADR-0692, ADR-0693). Schema 22 is the writer of work records (ADR-0700), without which
- * no agent is called. Schema 21 is agent memory's writer: the `agent_memory` item kind and the
- * memory fields of delivery, observation, and acknowledgement. Schema 20 is the knowledge store's
- * writer: its versions, deliveries with their adapter and decision, and observed deliveries.
- * Raising the target from 16 also opened 17's turn evidence (`terminal.turn.cached_base_observed`
- * and unobserved or expired turn ends, ADR-0669) and 18's `assignment.lease.narrowed`. Schema 16
- * records a conversation's claims, 15 a room's mentions and the owner rules counted on
- * `terminal.context.prepared`, and the earlier versions the base delivery, hook delivery, turn
- * ending, and hosted session records (ADR-0650). A leaf module, so a remedy can name it without
- * loading the upgrade stages.
+ * The writer version repository upgrades converge on: the newest version this release reads
+ * (ADR-0755). The release that adds a schema's readers raises the target with them, as ADR-0693
+ * did for 21, so no schema waits for a release that remembers to raise it, as 23 and 24 did under
+ * a target bound to 22. Activation still waits until every configured reader reads the target
+ * (ADR-0692), and every writer still checks the version its repository selected before it writes.
+ * A leaf module, so a remedy can name it without loading the upgrade stages.
  */
-export const TARGET_EVENT_SCHEMA_VERSION = workRecordEventSchemaVersion;
+export const TARGET_EVENT_SCHEMA_VERSION = readableEventSchemaVersions[
+  readableEventSchemaVersions.length - 1
+] as Newest<typeof readableEventSchemaVersions>;

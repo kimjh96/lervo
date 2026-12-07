@@ -1554,8 +1554,6 @@ apps/ade/src/i18n/generated/
 /docs/foundation/event-writer-rollout/activation.md
 # sha256:2a58c9d433733f473e303c2a0e23015947e659a227fa91985dccb68fe67c726c
 /docs/foundation/event-writer-rollout/activation/hub-enabled.md
-# sha256:4e37ae18aa36787f3054903963f919c3c4f0d96f37e445e696fd85693a13d59f
-/docs/foundation/event-writer-rollout/activation/local-only.md
 # sha256:26344f0b741123bb1629d5dfadfadf0ab662a280265dd5f0f5101e43b950431c
 /docs/foundation/event-writer-rollout/activation/node-absent.md
 # sha256:e4eb862b490379a5420db2323664b2363195ee11f02a9df606cc321af42c34af
