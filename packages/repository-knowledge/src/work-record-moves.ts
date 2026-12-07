@@ -1,11 +1,7 @@
-import {
-  askingSession,
-  asksOwnQuestion,
-  finishingSession,
-  waitsForOwnerAnswer,
-} from "./work-record-asker.js";
+import { askingSession, finishingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { notApproved, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
+import { delegateHolds } from "./work-record-for-owner.js";
 import { parentOfNewWork } from "./work-record-parent.js";
 import {
   callWaiting,
@@ -195,9 +191,17 @@ export function handWork(
  * (pli_78fbc400). The CLI asks it too, so a refusal names the merges of the commit this rule judges
  * (pli_9b0f6c60). A result the owner holds is taken by an agent above for the owner, as such an
  * agent already sends one back for the owner; the owner is never left to close it (pli_dbac1f34).
+ * The owner's delegate takes it too, though no record links it (ADR-0765). A worker never takes its
+ * own result, the delegate included.
  */
-export function heldResult(ledger: WorkLedger, record: WorkRecord, by: WorkAgent): boolean {
+export function heldResult(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  by: WorkAgent,
+  ownerDelegate?: boolean,
+): boolean {
   if (record.result === null || sameParty(record.worker, by)) return false;
+  if (delegateHolds(record, ownerDelegate)) return true;
   const forOwner = record.with.kind === "owner" && record.stopped === null;
   if (!forOwner && !sameParty(record.with, by)) return false;
   return sameParty(record.requester, by) || inParties(partiesAbove(ledger, record), by);
@@ -240,12 +244,15 @@ export function finishWork(
     readonly now: string;
     /** What the merge commits of this result and the results under it landed, as Git says. */
     readonly landed?: WorkLanded;
+    /** The caller is the owner's delegate (ADR-0765). */
+    readonly ownerDelegate?: boolean;
   },
 ): WorkMove {
   const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
-  if (heldResult(ledger, record, input.by)) return acceptResult(ledger, record, input);
+  if (heldResult(ledger, record, input.by, input.ownerDelegate))
+    return acceptResult(ledger, record, input);
   // pli_293d7c2c: a worker that asked the owner may end the work without the answer.
   // pli_77e9d35f: an agent gives the result of its own work from any of its sessions.
   const as = finishingSession(record, askingSession(record, input.by));
@@ -352,38 +359,5 @@ export function askWork(
     { with: to, question: true, askedOf: [...before, to], again: false },
     to.kind === "agent",
   );
-  return draft.move(record.itemId);
-}
-
-/** Cancels the record and what is under it, or puts it aside as a plan item with no worker. */
-export function dropWork(
-  ledger: WorkLedger,
-  input: {
-    readonly itemId: string;
-    readonly by: WorkAgent;
-    readonly aside: boolean;
-    readonly turnItemId?: string | null;
-  },
-): WorkMove {
-  const record = openWork(ledger, input.itemId);
-  if (refused(record)) return record;
-  if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
-  const as = askingSession(record, input.by);
-  if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
-  const mayDrop = partiesAbove(ledger, record).some((party) => sameParty(party, as));
-  const own =
-    (sameParty(record.worker, as) && sameParty(record.requester, as)) ||
-    asksOwnQuestion(ledger, record, as);
-  if (!mayDrop && !own) return refuseWork("work_not_yours", record.itemId);
-  const draft = new WorkDraft(ledger, input.by);
-  const end = (item: WorkRecord): void => {
-    for (const child of childrenOf(draft.ledger, item.itemId))
-      if (child.state === "open") end(child);
-    const ended = draft.change(item.itemId, "dropped", {
-      state: input.aside ? "aside" : "cancelled",
-    });
-    callWaiting(draft, ended, { itemId: input.turnItemId ?? null, agent: input.by });
-  };
-  end(record);
   return draft.move(record.itemId);
 }

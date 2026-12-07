@@ -10,7 +10,7 @@ import {
   withTurnNames,
 } from "../src/work-record-names.js";
 import { refuseWork } from "../src/work-record-draft.js";
-import { dropWork } from "../src/work-record-moves.js";
+import { dropWork } from "../src/work-record-drop.js";
 import { foldWorkLedger, MAXIMUM_REACHED, partyKey } from "../src/work-record.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 

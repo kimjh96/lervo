@@ -73,6 +73,8 @@ export function changeAnswer(input: {
   movedUpTo: WorkParty | null;
   /** The hold of the agent the record is now with, from `heldTarget` (pli_c052de13). */
   heldTarget: WorkHold | null;
+  /** The caller changed the record for the owner, from the ledger's `forOwner` (ADR-0765). */
+  forOwner?: boolean;
   warnings: readonly string[];
 }): string {
   const said = changeLine(input);
@@ -87,7 +89,11 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
     const memory = memoryMiss === null ? {} : { memory: { kept: false, reason: memoryMiss } };
     const up = input.movedUpTo === null ? {} : { movedUpTo: input.movedUpTo };
     const held = input.heldTarget === null ? {} : { heldTarget: input.heldTarget };
-    return answerJson({ action, changed, record, ...up, ...held, ...memory }, input.warnings);
+    const owner = input.forOwner === true ? { forOwner: true } : {};
+    return answerJson(
+      { action, changed, record, ...up, ...held, ...owner, ...memory },
+      input.warnings,
+    );
   }
   if (input.movedUpTo !== null) return upText(action, record, input.movedUpTo);
   if (!changed)
@@ -95,7 +101,8 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
   if (action === "ask" && input.question)
     return `Asked the owner ${record.itemId} "${record.title}". Assign work that waits for the answer with --after ${record.itemId}.\n`;
   const said = input.accepted ? "Accepted the result of" : SAID[action];
-  return `${said} ${record.itemId} "${record.title}".\n`;
+  const owner = input.forOwner === true ? " for the owner" : "";
+  return `${said} ${record.itemId} "${record.title}"${owner}.\n`;
 }
 
 const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
@@ -150,6 +157,10 @@ export function ownWorkText(own: OwnWork, agent: WorkAgent): string {
     ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent, own)))],
     ["Waiting for the owner:", own.forOwner.map((record) => workLine(record, ownerHint(record)))],
     ["Given to others:", own.given.map((record) => workLine(record, `with ${who(record.with)}`))],
+    [
+      "Held by the owner, yours to act on for the owner:",
+      own.ownerHeld.map((record) => workLine(record, ownerHint(record))),
+    ],
   ] as const;
   const shown = parts.filter(([, lines]) => lines.length > 0);
   return shown.length === 0

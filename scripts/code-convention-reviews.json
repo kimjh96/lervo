@@ -165,7 +165,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:004ce796fd54a0881ee79331443692d257b05a5a071e62333f1884ad8fbe293a",
+      "contentHash": "sha256:96b0edd9a8829525ce19b5a5df0aa8421c4baaa6f0fdb68f0eb885f5fa4d1d71",
       "responsibility": "Repository knowledge public surface",
       "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, ADR-0726, and #1381 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract, the ledger fold one line, and the work Lervo requests (pli_3a8cf156) one line.",
       "disposition": "cohesive"
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:c6b49c326b2fa392ab1458f187624d8d8a82170d3557ea78fffb374bc4ef16b9",
+      "contentHash": "sha256:4c3d45b0f11b134da0386a5c1c67b865c5a76b09e0fd206fb4b2f601b75e880d",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "It declares the work record and its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events to that state; each ledger map, set, or count (questions, waits, named next steps, delivered turns' senders, what holders were last shown, the store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits (ADR-0737) are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count (questions, waits, next steps, turn senders, what holders saw, changes for the owner, store order) changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits (ADR-0737) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {
