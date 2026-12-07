@@ -60,8 +60,11 @@ function itemsOf(count: number): ConversationItem[] {
   );
 }
 
-/** What can end a conversation: tool lines, or a reply after them (pli_ddb19275). */
-export type Ending = "tools" | "reply";
+/**
+ * What can end a conversation: tool lines, a reply after them (pli_ddb19275), or a reply and the
+ * mark where its turn ended, which shows nothing (Orin on #1394).
+ */
+export type Ending = "tools" | "reply" | "ended";
 
 /** The last items of a conversation that ends with `ending`. */
 function endingOf(ending: Ending, from: number): ConversationItem[] {
@@ -79,14 +82,24 @@ function endingOf(ending: Ending, from: number): ConversationItem[] {
   });
   const tools = [tool(from), tool(from + 1)];
   if (ending === "tools") return tools;
+  const reply: ConversationItem = {
+    kind: "agent_message",
+    itemId: `item_${from + 2}`,
+    createdAtMs: from + 2,
+    state: "complete",
+    text: words(from + 2),
+  };
+  if (ending === "reply") return [...tools, reply];
   return [
     ...tools,
+    reply,
     {
-      kind: "agent_message",
-      itemId: `item_${from + 2}`,
-      createdAtMs: from + 2,
+      kind: "lervo_notice",
+      itemId: `item_${from + 3}`,
+      createdAtMs: from + 3,
       state: "complete",
-      text: words(from + 2),
+      code: "turn_ended",
+      parameters: {},
     },
   ];
 }

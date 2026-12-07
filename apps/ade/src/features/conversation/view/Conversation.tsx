@@ -33,6 +33,7 @@ import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 import { rowMarks } from "./row-marks";
+import { showsNothing } from "../model/shown-items";
 
 /**
  * The items a window shows. A row depends on the items before it: its spacing and speaker line on
@@ -106,6 +107,23 @@ function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
 }
 
 /**
+ * The index of the row that ends the conversation, or -1 while later items are still to load: its
+ * last row that shows something. A turn's end mark or the core's backed names after a reply draw
+ * nothing, so the reply before them is the end; marking the mark left the reply's 14 px below it
+ * and the line 34 px under the reply (Orin on #1394).
+ */
+function useEndRow(
+  shown: readonly ConversationItem[],
+  over: ReadonlySet<string>,
+  hasLater: boolean,
+): number {
+  return useMemo(
+    () => (hasLater ? -1 : shown.findLastIndex((item) => !showsNothing(item, over))),
+    [shown, over, hasLater],
+  );
+}
+
+/**
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
  * item lands between others. A row that mounts with it shows it at once, since the row arrives or
  * was already read, and so does a page of history that adds one: the place starts again with each
@@ -172,6 +190,7 @@ export function Conversation(props: {
   const window = room.window;
   const { behind, shown } = useShownItems(window);
   const over = useOver(window.items);
+  const end = useEndRow(shown, over, window.hasLater);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
@@ -258,7 +277,7 @@ export function Conversation(props: {
                   className={styles.row}
                   // The conversation's last row leaves the room below it to the dock, so the
                   // working line sits as far under a reply as under a tool line (pli_ddb19275).
-                  data-last={row.index === shown.length - 1 && !window.hasLater ? "" : undefined}
+                  data-last={row.index === end ? "" : undefined}
                   data-arrived={
                     arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
                   }

@@ -54,7 +54,8 @@ const ROOM_TOLERANCE = 0.25;
  */
 const roomAboveLine = (page) =>
   page.evaluate(() => {
-    const rows = [...document.querySelectorAll("[data-index]")];
+    // The conversation ends at its last row that shows something; a mark after it draws nothing.
+    const rows = [...document.querySelectorAll("[data-index]:not([data-silent])")];
     const last = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
     const end =
       last.getBoundingClientRect().bottom - parseFloat(getComputedStyle(last).paddingBottom);
@@ -170,9 +171,9 @@ const checks = Object.fromEntries(
       },
     ],
     [
-      `the working line stands where the next item would, under a reply and under tool lines, in ${theme}`,
+      `the working line stands where the next item would, under tool lines, a reply, and a reply whose turn ended, in ${theme}`,
       async (page) => {
-        for (const ending of ["tools", "reply"]) {
+        for (const ending of ["tools", "reply", "ended"]) {
           await show(page, ENDED, theme, ending);
           const { room, above } = await roomAboveLine(page);
           assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
