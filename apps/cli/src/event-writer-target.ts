@@ -10,7 +10,7 @@ type Newest<Versions extends readonly number[]> = Versions extends readonly [
 
 /**
  * The writer version repository upgrades converge on: the newest version this release reads
- * (ADR-0755). The release that adds a schema's readers raises the target with them, as ADR-0693
+ * (ADR-0759). The release that adds a schema's readers raises the target with them, as ADR-0693
  * did for 21, so no schema waits for a release that remembers to raise it, as 23 and 24 did under
  * a target bound to 22. Activation still waits until every configured reader reads the target
  * (ADR-0692), and every writer still checks the version its repository selected before it writes.
