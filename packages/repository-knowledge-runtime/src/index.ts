@@ -111,6 +111,7 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export { knowledgeLocalCleanupPending } from "./knowledge-store-migration-cleanup-local.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,
