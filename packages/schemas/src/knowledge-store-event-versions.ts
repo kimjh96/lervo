@@ -134,3 +134,18 @@ export const knowledgeStoreBeforeV23 = {
     properties: { trigger: { not: { const: "launch" } } },
   }),
 } as const;
+
+/**
+ * Schema 23 stays as 0.91 shipped it, and a delivery's memory measures start at schema 24
+ * (ADR-0726, agent memory performance): the characters of memory a delivery gave, and the wall and
+ * CPU time its hook spent reading and selecting memory.
+ */
+export const knowledgeStoreBeforeV24 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 23 } },
+    required: ["schemaVersion"],
+  },
+  then: whenType("knowledge.delivery.recorded", {
+    propertyNames: { not: { enum: ["memoryCharacters", "memorySelection"] } },
+  }),
+} as const;

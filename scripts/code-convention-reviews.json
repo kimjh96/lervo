@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:a7ce7418f6faf70876425060cd790f3a4c1ca2f47ee108d31c666d3d78fe57b5",
+      "contentHash": "sha256:1d5ffae278f1741205d476d24475ee034994309d5aa4cdcccdb92a871a542ca1",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738, ADR-0757).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its held local cleanup, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738, ADR-0757).",
       "disposition": "cohesive"
     },
     {
@@ -119,6 +119,13 @@
       "contentHash": "sha256:d952e617d0e91404f604cc42bddc5dc8257e3f4e843ccf2a54b0d1e265d414f3",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
+      "contentHash": "sha256:35410553e04761404ac1b0df6ce56600283b5227b4dfda0e251077ba86556a02",
+      "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
+      "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +165,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:e049113f9ccb44113cd38df8ba4ae61e0742bca016700488bbe542138c781ac2",
+      "contentHash": "sha256:c082db8cf1e92f0ae4b9664094bc02853e248e4a23b26af4859e990857f8d9e8",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, ADR-0726, and #1381 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract, and the ledger fold one line.",
       "disposition": "cohesive"
     },
     {
@@ -221,14 +228,14 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:337a85c9b01815c843cf0e59f641eb8c0b17afc6ddfd8190432ae9caeefee4cc",
+      "contentHash": "sha256:26bc41ce2789aa9a3a2f9da33b30b7782e88c17fc269636dd24146e1ec43cfcf",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:2485303b0d1aaa35ca13bb52077a501a92e8f2e639fe671be55bfa55bfc7fe7e",
+      "contentHash": "sha256:f41dee9a9cc8009b35030c7beb1870188b99183fa1e5dcdb9a37544012fd01e6",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event's payload schema (ADR-0687, ADR-0693), including the schema 21 `knowledge_path` item kind and `canonicalization` proposal kind,, the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

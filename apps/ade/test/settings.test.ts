@@ -50,10 +50,100 @@ describe("the OS settings check", () => {
       @media (prefers-reduced-motion: reduce) { .sweep { animation: none; } }
     `;
     expect(motionSettingViolations(css, "x.css", instant)).toEqual([
-      "x.css: .caret moves transform on the control color duration",
+      "x.css: .caret moves transform on the color duration",
       "x.css: .wait moves over wait, which reduced motion keeps",
       "x.css: .breath loops on without a stop under reduced motion",
     ]);
+  });
+
+  it("pairs the color duration with its property across longhands and the rules on one element", () => {
+    const css = `
+      .split { transition-property: transform; transition-duration: var(--motion-duration-color); }
+      .row .remove { transition: transform var(--motion-duration-enter) var(--motion-easing-standard); }
+      .row:hover .remove { transition-duration: var(--motion-duration-color); }
+      .bare { transition-duration: var(--motion-duration-color); }
+      .ring::after { transition: opacity var(--motion-duration-leave) var(--motion-easing-fade), border-color var(--motion-duration-color) var(--motion-easing-standard); }
+      .ring[data-shown]::after { transition-duration: var(--motion-duration-enter), var(--motion-duration-color); }
+      .tone { transition-property: color, opacity; transition-duration: var(--motion-duration-color); }
+      .repeat { transition-property: color, transform; transition-duration: var(--motion-duration-color); }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([
+      "x.css: .split moves transform on the color duration",
+      "x.css: .row:hover .remove moves transform on the color duration",
+      "x.css: .bare moves all on the color duration",
+      "x.css: .repeat moves transform on the color duration",
+    ]);
+  });
+
+  it("pairs only lists that meet on an element, in order, repeating the durations", () => {
+    const css = `
+      .over { transition-property: transform; }
+      .over[data-on] { transition-property: color; transition-duration: var(--motion-duration-color); }
+      .d .context { transition-property: transform; }
+      .context { transition-property: color; transition-duration: var(--motion-duration-color); }
+      .cycle { transition-property: color, opacity, transform; transition-duration: var(--motion-duration-color), var(--motion-duration-enter); }
+      .late { transition: color var(--motion-duration-color) var(--motion-easing-standard); transition-property: transform; }
+      .lend { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .lend[data-on] { transition-property: transform; }
+      .a .pin { transition-duration: var(--motion-duration-color); }
+      .b .pin { transition: transform var(--motion-duration-enter) var(--motion-easing-standard); }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([
+      "x.css: .d .context moves transform on the color duration",
+      "x.css: .cycle moves transform on the color duration",
+      "x.css: .late moves transform on the color duration",
+      "x.css: .lend[data-on] moves transform on the color duration",
+      "x.css: .a .pin moves all on the color duration",
+    ]);
+  });
+
+  it("weighs ids, classes, and elements, then order, and reads selectors the way the cascade does", () => {
+    // A :not() list weighs its heaviest selector, so .f.y comes after an equal weight and wins.
+    const css = `
+      .c:hover { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .c[data-on] { transition-property: transform; }
+      #a .i { transition-property: transform; }
+      .x.y.z.i { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      div.e { transition-property: transform; }
+      .e { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      :where(.w) { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .w[data-on] { transition-property: transform; }
+      .q[data-x="a b"] { transition-property: transform; }
+      .q { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .m.u { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .m.v { transition-property: transform; }
+      span.s { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      div.s[data-on] { transition-property: transform; }
+      a.p.r { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .p[data-x="a b"] { transition-property: transform; }
+      .n[data-x="a,b"] { transition-property: transform; }
+      .n { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .f:not(.a, .b) { transition-property: transform; }
+      .f.y { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([
+      "x.css: .c[data-on] moves transform on the color duration",
+      "x.css: #a .i moves transform on the color duration",
+      "x.css: div.e moves transform on the color duration",
+      "x.css: .w[data-on] moves transform on the color duration",
+      'x.css: .q[data-x="a b"] moves transform on the color duration',
+      "x.css: .m.v moves transform on the color duration",
+      'x.css: .n[data-x="a,b"] moves transform on the color duration',
+    ]);
+  });
+
+  it("takes no class from :where, an attribute's value, a quoted bracket, or a list inside :not", () => {
+    const css = `
+      .g { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      :where(.g) { transition-property: transform; }
+      .h { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .k[data-x=".h"] { transition-property: transform; }
+      .t { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .u[data-x="a].t"] { transition-property: transform; }
+      .o { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .v:not(.l, .o) { transition-property: transform; }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([]);
   });
 
   it("rejects script motion that would still wait or move under reduced motion", () => {

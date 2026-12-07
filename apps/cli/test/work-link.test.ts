@@ -449,6 +449,37 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     expect(did).toEqual(["ended juno cut_off - done"]);
   });
 
+  it("frees a session whose turn ended on the core it replaced, and judges that turn no more (pli_18bc49f9)", async () => {
+    // The CLI was replaced while Noel's turn ran. The new core counted Noel as running from the
+    // app's list, the end reached only the core that drained, and Noel's calls waited ten minutes
+    // until the idle session ended, whose exit was then judged cut off.
+    const { made, did } = link({ due: [turn(1)] });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), { running: ["noel"], unknown: [] });
+    await made.settled();
+    expect(made.runs("noel")).toBe(true);
+    await made.endedElsewhere("noel");
+    expect(made.runs("noel")).toBe(false);
+    expect(sent).toEqual([[turn(1)], [turn(1)]]);
+    made.exited("noel");
+    await made.settled();
+    expect(did).toEqual(["cutOff noel"]);
+  });
+
+  it("keeps a session running when it was given a turn here, or never was told of (pli_18bc49f9)", async () => {
+    const { made, did } = link();
+    made.watch(() => undefined, { running: ["noel"], unknown: [] });
+    made.sent("noel", CALL, false);
+    await made.endedElsewhere("noel");
+    expect(made.runs("noel")).toBe(true);
+    await made.endedElsewhere("juno");
+    expect(made.runs("juno")).toBe(false);
+    await made.output("noel", [finished], [{ kind: "normal" }], null);
+    expect(made.runs("noel")).toBe(false);
+    await made.settled();
+    expect(did).toEqual(["cutOff noel", `began noel ${CALL}`, "ended noel normal - done"]);
+  });
+
   it("sends them through the answer to a session only while no app asked", async () => {
     const { made, end } = link({ due: [turn(1)] });
     expect(await end("juno", [{ kind: "normal" }], [finished])).toEqual([turn(1)]);

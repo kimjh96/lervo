@@ -268,8 +268,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/sync/0468-propagate-knowledge-supersession-across-replicated-checkouts.md
 # sha256:db0df0666edae9cf32d2f744a9daa7ed718d86b769211fcb7ae7876eae7e6ce3
 /docs/decisions/coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md
-# sha256:aa526fd76f7abb01fa24d8c750860bdfbff16e0830445b3ebcf8fed51221747f
-/docs/decisions/coordination/sync/0471-keep-cross-host-knowledge-ownership-safe-when-hub-coordination-fails.md
 # sha256:837be91ca016d9a74559ec0d304451f6df7f7dee6d4bbfa380860563ea4f7b9e
 /docs/decisions/coordination/sync/0477-carry-delegation-bound-definitions-across-hosts.md
 # sha256:46e1c858643478296beade6d7907f92aaf8c227b995b7003b51849d6fff5983d
@@ -2696,8 +2694,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/terminal-preparation-and-snapshots.md
 # sha256:52670b7afb6a227ac9cc406c58b7d676e25a013a764a1f646f9173e6ba8cd276
 /docs/specifications/execution/state-lifecycle.md
-# sha256:191b1aa72be6c0101fe5cb88ef9bd3f557fa43333f10e10c38eba583ae2b4a45
-/docs/specifications/knowledge/document-freshness/candidates.md
 # sha256:b4f6d5ff0d379cf3fb7f31781fb6d31f9acf0db11ff8e07ccc50ea59c6843fe0
 /docs/specifications/knowledge/instruction-capture.md
 # sha256:025deaaab7c0a011b1c4b17e07c113bf0caa37ae34d8eee2d8b94afc65b06530

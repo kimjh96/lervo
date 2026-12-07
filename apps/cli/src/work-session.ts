@@ -64,6 +64,20 @@ export class WorkSession<End> {
     this.taken = null;
   }
 
+  /**
+   * A turn this process was only told of ended on a core it replaced, which judged it
+   * (`turns.ended`, pli_18bc49f9). What was given here is of a turn this process follows itself, so
+   * it stays. Answers whether no turn runs now.
+   */
+  endedElsewhere(): boolean {
+    if (this.given.every(({ id }) => id !== null)) return false;
+    this.given = this.given.filter(({ id }) => id !== null);
+    if (this.running) return false;
+    this.stopped = false;
+    this.taken = null;
+    return true;
+  }
+
   /** A turn of it ended; false when that was the turn the owner stopped, which says nothing more. */
   ended(end: SessionEnd<End>): boolean {
     this.taken = null;

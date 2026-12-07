@@ -18,12 +18,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
-import { readAgentMemory } from "../src/agent-memory-store.js";
+import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
+import { backfillSubjectOrigins } from "../src/agent-memory-subject-origins.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
+vi.mock("../src/agent-memory-subject-origins.js", async (actual) => {
+  const origins = await actual<typeof import("../src/agent-memory-subject-origins.js")>();
+  return { ...origins, backfillSubjectOrigins: vi.fn(origins.backfillSubjectOrigins) };
+});
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -158,5 +163,48 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
         }),
       }),
     ).toEqual({ status: "unavailable" });
+  });
+
+  it("runs the subject origin backfill, and says why when it could not finish (#1381)", async () => {
+    const { storage } = await project();
+    await recordAgentMemory(storage, {
+      entry: {
+        schemaVersion: 1,
+        agentId,
+        workspaceId: null,
+        subject: "src",
+        kind: "decision",
+        text: "A lesson written before Lervo recorded who named a subject.",
+        scope: { paths: ["src/parser.ts"], actions: [] },
+        source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+        anchors: [],
+        closesOn: [],
+        level: "agent",
+        recordedAt: "2026-12-01T10:00:00.000Z",
+      },
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    // The check against the owner rules waits for its share; this test is not about it.
+    governed.mockResolvedValue({ status: "deferred" } as Awaited<
+      ReturnType<typeof runGovernedCaptureCall>
+    >);
+    vi.mocked(backfillSubjectOrigins).mockClear();
+    vi.mocked(backfillSubjectOrigins).mockRejectedValueOnce(new Error("store unreadable"));
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({
+      status: "completed",
+      subjectOrigins: 0,
+      subjectOriginsFailure: "Error: store unreadable",
+    });
+    // The next cycle runs it again and marks the lesson; the one after has nothing to do.
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ status: "completed", subjectOrigins: 1, subjectOriginsFailure: null });
+    expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.subjectFrom).toBe("paths");
+    expect(await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) })).toEqual({
+      status: "idle",
+    });
+    expect(backfillSubjectOrigins).toHaveBeenCalledTimes(3);
   });
 });

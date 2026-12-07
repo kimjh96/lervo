@@ -25,6 +25,7 @@ import {
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import type { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
+import type { MemorySelectionMeter } from "./terminal-memory-meter.js";
 
 /** One delivery as `knowledge.delivery.recorded` keeps it, before its session digests are added. */
 export type TerminalDeliveryRecord = Pick<
@@ -36,6 +37,7 @@ export type TerminalDeliveryRecord = Pick<
   | "omittedRules"
   | "outputCharacters"
   | "memory"
+  | "memoryCharacters"
 > & {
   session: TerminalKnowledgeSession;
   /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
@@ -53,7 +55,8 @@ export type TerminalDeliveryRecord = Pick<
  * Records one delivery that selected rules or memory while the hook still answers with it, keeps
  * each loaded rule file's text where a later change can show it, and queues a context delivery to
  * observe. A deny reason is not context the hook
- * adds, so only context deliveries wait to be observed.
+ * adds, so only context deliveries wait to be observed. A recorded delivery carries the memory
+ * selection time the meter holds since the hook's previous recorded delivery (ADR-0726).
  */
 export function knowledgeDeliveryRecorder(
   storage: KnowledgeStoreStorage,
@@ -68,6 +71,7 @@ export function knowledgeDeliveryRecorder(
   },
   /** Whether the hook still answers; a delivery it no longer gives never reaches the model. */
   answering: () => boolean,
+  meter?: MemorySelectionMeter,
 ): (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession> {
   const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
   const transcriptOffset =
@@ -85,11 +89,13 @@ export function knowledgeDeliveryRecorder(
     )
       return session;
     await retainDeliveredRuleTexts(storage, rules, delivery.loadedRuleIds).catch(() => undefined);
+    const memorySelection = meter?.take();
     if (knowledgeStoreWritable(storage))
       recordKnowledgeDelivery(
         storage,
         {
           ...delivery,
+          ...(memorySelection === undefined ? {} : { memorySelection }),
           sessionDigest: sha256(input.providerSessionId),
           agentId: input.agentId,
           adapter: input.provider,
@@ -144,6 +150,7 @@ export function selectionRecord(
             loadedMemory: remembered.loadedMemory,
             omittedMemory: remembered.omittedMemory,
           },
+          memoryCharacters: memoryText.length,
         }),
   };
 }

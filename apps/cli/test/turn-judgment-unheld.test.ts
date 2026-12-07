@@ -199,6 +199,42 @@ describe("a violation no hold reached (ADR-0753)", () => {
     ).toEqual([[false, false]]);
   });
 
+  it("shows as awaited only what the next first Stop would hold, after-hold violations too", () => {
+    // Day-old turns, one written again an hour ago and one whose correction broke a rule no hold
+    // took: the hold reads the day from when each turn was written, so neither is awaited.
+    const rewritten = judged("turn-rewritten", "Rewritten an hour ago.", {
+      at: minutesBefore(25 * 60),
+      updatedAt: minutesBefore(60),
+    });
+    const afterHeld = judged("turn-after-held", null, {
+      at: minutesBefore(25 * 60),
+      held: true,
+      afterHold: { status: "judged", violations: [violation("After, a day ago.")] },
+    });
+    const fresh = judged("turn-after-fresh", null, {
+      at: minutesBefore(30),
+      held: true,
+      afterHold: { status: "judged", violations: [violation("After, half an hour ago.")] },
+    });
+    const later = { turnKey: "turn-later", sessionDigest: rewritten.sessionDigest };
+    const entries = [rewritten, afterHeld, fresh];
+    expect(unheldTurns(entries, later, [], now).map((entry) => entry.turnKey)).toEqual([
+      fresh.turnKey,
+    ]);
+    const shown = ruleViolationsReport({
+      entries,
+      unrecorded: 0,
+      since: new Date(now.getTime() - 2 * 86_400_000),
+      agentId: null,
+      now,
+    }).violations;
+    expect(shown.map((item) => [item.quote, item.found, item.holdAwaited])).toEqual([
+      ["Rewritten an hour ago.", "first_stop", false],
+      ["After, a day ago.", "after_hold", false],
+      ["After, half an hour ago.", "after_hold", true],
+    ]);
+  });
+
   it("names nothing another writer changed between its read and its write", async () => {
     const resident = judged("turn-raced", "Raced English.");
     const turn = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
