@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import { createAnchorChecker, type PlanLedger } from "@lervo/repository-knowledge";
 
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
@@ -8,6 +8,7 @@ import { scanGonePaths } from "./agent-memory-paths-gone.js";
 import { scanRevertedResults } from "./agent-memory-reverts.js";
 import { scanUnusedMemory } from "./agent-memory-unused.js";
 import { checkMemoryGrowth } from "./agent-memory-growth.js";
+import { moveGrowthWork } from "./agent-memory-growth-work.js";
 import { readAgentMemory } from "./agent-memory-store.js";
 import { createAnchorProbes } from "./anchor-probes.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
@@ -36,6 +37,8 @@ async function anchorsDue(root: string, now: Date): Promise<boolean> {
 export async function checkAgentMemoryAnchors(input: {
   root: string;
   store: KnowledgeStoreStorage;
+  /** The project's event store, where the work growth opens is kept. */
+  storage: ProjectStorage;
   readPlanLedger: () => PlanLedger;
   now: Date;
 }): Promise<void> {
@@ -49,11 +52,16 @@ export async function checkAgentMemoryAnchors(input: {
   await scanUnusedMemory({ store: input.store, root: input.root, now: input.now }).catch(
     () => undefined,
   );
-  // ADR-0726 decision 4 as amended: memory that grew four weeks in a row is named in the notice.
-  // It runs after the ways out above, which it reads; a failure retries next step.
-  await checkMemoryGrowth({ root: input.root, store: input.store, now: input.now }).catch(
-    () => undefined,
-  );
+  // ADR-0726 decision 4 as amended: memory that grew four weeks in a row is named in the notice,
+  // and Lervo opens work for it, which it closes once a week does not grow. It runs after the ways
+  // out above, which it reads; a failure retries next step.
+  await checkMemoryGrowth({
+    root: input.root,
+    store: input.store,
+    now: input.now,
+    work: (judged) =>
+      moveGrowthWork({ ...judged, storage: input.storage, root: input.root, now: input.now }),
+  }).catch(() => undefined);
   const anchors = residentAnchors((await readAgentMemory(input.store, null)).entries);
   if (anchors.length === 0) return;
   const checkAnchors = createAnchorChecker({

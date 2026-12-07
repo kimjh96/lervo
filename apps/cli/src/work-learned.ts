@@ -53,9 +53,17 @@ export function learnedFillerReason(
   return null;
 }
 
+/**
+ * Whether a lesson's path holds `path`. A glob matches any text from its first `*`; a plain path
+ * holds only itself and what lies under it as a directory, so `packages/repository-knowledge`, as
+ * an entry kept before directories ended in `/`, never holds `packages/repository-knowledge-runtime`.
+ */
 function overlaps(entryPath: string, path: string): boolean {
-  const prefix = entryPath.replace(/\*+.*$/u, "");
-  return entryPath === path || (prefix !== "" && path.startsWith(prefix));
+  const glob = entryPath.indexOf("*");
+  if (glob !== -1) return glob > 0 && path.startsWith(entryPath.slice(0, glob));
+  return (
+    entryPath === path || path.startsWith(entryPath.endsWith("/") ? entryPath : `${entryPath}/`)
+  );
 }
 
 export type LearnedSubject =
