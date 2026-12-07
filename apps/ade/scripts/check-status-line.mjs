@@ -4,8 +4,9 @@
 // light and in dark: its everyday changes, the rapid changes it holds the line to, and three
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
-// that blinks, two contents of one place at once, a separator alone, or words that jump more than
-// 12 px in 16 ms (`status-line-judge.mjs`). It plays every scene once more in light with the end of
+// that blinks, two contents of one place at once, a separator alone, words that jump more than
+// 12 px in 16 ms, or a state dot that pops: gone, moved, or cut to another opacity or color in one
+// frame (`status-line-judge.mjs`). It plays every scene once more in light with the end of
 // every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
 // the next record never rests on the host's speed.
 //
