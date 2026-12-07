@@ -3,6 +3,7 @@
 // judgment, went unjudged, could not be recorded, or were sent back and their correction went
 // unjudged. Both are observed and non-blocking.
 import type {
+  OwnerRuleRepeatedAttentionItemV1,
   OwnerRuleViolatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
   UncheckedCorrectionV1,
@@ -15,10 +16,14 @@ import {
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
+import { storeRecordedAuthority } from "./knowledge-host-authority.js";
+import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
 import { correctedRule, heldCorrection, uncheckedCorrections } from "./turn-judgment-correction.js";
 
 export type OwnerRuleTurnAttentionItem =
-  OwnerRuleViolatedAttentionItemV1 | RuleComplianceUncheckedAttentionItemV1;
+  | OwnerRuleViolatedAttentionItemV1
+  | RuleComplianceUncheckedAttentionItemV1
+  | OwnerRuleRepeatedAttentionItemV1;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BASE = {
@@ -183,23 +188,28 @@ export function ruleComplianceUncheckedItems(
   ];
 }
 
-/** Both items for the repository; a record that cannot be read yields none. */
+/** Every turn item for the repository, ADR-0744's repeats too; a record that cannot be read yields none. */
 export async function readOwnerRuleTurnAttention(
   repositoryRoot: string,
   now: Date,
 ): Promise<OwnerRuleTurnAttentionItem[]> {
-  const [entries, unrecorded] = await Promise.all([
+  const [entries, unrecorded, authority] = await Promise.all([
     readTurnJudgments(repositoryRoot, now),
     readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
+    // The ledger the third step's cycle reads, so the report never promises a raise it does not
+    // make, as on a fresh clone whose policy names the store before this host created one.
+    storeRecordedAuthority(repositoryRoot).catch(() => null),
   ]);
   return [
     ...ownerRuleViolatedItems(entries, now),
     ...ruleComplianceUncheckedItems(entries, unrecorded, now),
+    ...ownerRuleRepeatedItems(entries, now, authority),
   ];
 }
 
-/** Who acts on an item: the agent; nothing waits on the owner. */
+/** Who acts on an item: the agent, or the owner reading a repeat; nothing waits on the owner. */
 export function ownerRuleTurnStep(item: OwnerRuleTurnAttentionItem) {
+  if (item.kind === "owner_rule_repeated") return ownerRuleRepeatedStep(item);
   return item.kind === "owner_rule_violated"
     ? {
         actor: "working agent",

@@ -134,6 +134,11 @@ export async function setUp(options: {
   /** Where the marker's own prompt is, and where a marker it replaced had started. */
   markerOffset?: number;
   judgeFrom?: number;
+  /**
+   * As at a session's first prompt: the transcript did not exist yet, so the marker names its path
+   * as absent and records no position, and the `Stop` names the path (default false).
+   */
+  transcriptAbsent?: boolean;
   /** The rules the turn selects; RULE alone by default. */
   rules?: (typeof RULE)[];
 }) {
@@ -155,7 +160,11 @@ export async function setUp(options: {
             providerTurnDigest: null,
             contextEventId: options.contextEventId ?? "evt_turn000001",
             openedAt: now.toISOString(),
-            transcript: position(resolve(root, "session.jsonl"), options.markerOffset ?? 0),
+            ...(options.transcriptAbsent === true
+              ? { transcript: null, transcriptAbsent: resolve(root, "session.jsonl") }
+              : {
+                  transcript: position(resolve(root, "session.jsonl"), options.markerOffset ?? 0),
+                }),
             ...(options.judgeFrom === undefined
               ? {}
               : { judgeFrom: position(resolve(root, "session.jsonl"), options.judgeFrom) }),
@@ -199,6 +208,9 @@ export async function setUp(options: {
     providerSessionId: "session-1",
     lastAssistantMessage: options.lastAssistantMessage ?? null,
     startedAt: 0,
+    ...(options.transcriptAbsent === true
+      ? { transcriptPath: resolve(root, "session.jsonl") }
+      : {}),
   };
   const closeMarker = () => {
     markerClosed = true;

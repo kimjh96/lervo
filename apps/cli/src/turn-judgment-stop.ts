@@ -14,6 +14,7 @@ import {
 
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import { recordAndHold, unheldTurns } from "./turn-judgment-hold.js";
+import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnJudgmentJob } from "./turn-judgment-run.js";
@@ -67,8 +68,8 @@ export async function identify(
   ]);
   const opened = marker?.contextEventId ?? `unmarked:${now.toISOString()}`;
   const path = input.transcriptPath ?? marker?.transcript?.path;
-  // A prompt queued inside the turn replaced its marker; the judgment reads from the turn's start.
-  const start = (marker?.judgeFrom ?? marker?.transcript ?? undefined)?.offset;
+  // From the turn's start: a replaced marker's, or a first prompt's absent transcript's offset 0.
+  const start = openTurnJudgmentOffset(marker, path);
   const end =
     path === undefined || start === undefined
       ? null

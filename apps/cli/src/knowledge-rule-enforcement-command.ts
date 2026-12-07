@@ -219,7 +219,19 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
   }
   if (report.unreadable.length > 0)
     lines.push(`Not readable, so not shown: ${report.unreadable.join(", ")}`);
-  lines.push("Escalation steps (ADR-0744): not recorded by this CLI yet.");
+  if (report.escalation === null)
+    lines.push("Escalation steps (ADR-0744): not recorded when this report was written.");
+  else if (report.escalation.length === 0)
+    lines.push(
+      "Escalation steps (ADR-0744): no agent broke one rule in a second turn within a day.",
+    );
+  else
+    lines.push(
+      "Escalation steps (ADR-0744):",
+      ...report.escalation.map(
+        (row) => `  ${row.agentId} · ${row.ruleId} · step ${row.step} at ${row.reachedAt}`,
+      ),
+    );
   return `${lines.join("\n")}\n`;
 }
 
