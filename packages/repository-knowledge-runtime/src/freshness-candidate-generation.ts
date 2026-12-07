@@ -24,8 +24,8 @@ import {
   runFreshnessCrossCheck,
 } from "./freshness-cross-check.js";
 import {
-  buildFreshnessEvidenceBundle,
   freshnessBundleBytes,
+  type FreshnessEvidenceBundleV1,
   type FreshnessRegenerationEvidence,
 } from "./freshness-evidence-bundle.js";
 import { recordFreshnessCandidateOutcome } from "./freshness-events.js";
@@ -40,6 +40,7 @@ import {
   freshnessDependenciesCurrent,
 } from "./freshness-dependencies.js";
 import { settleFreshnessAssessment } from "./freshness-assessment.js";
+import { buildBoundedFreshnessBundle } from "./freshness-request-bound.js";
 
 const MAXIMUM_INBOUND_DOCUMENTS = 8_192;
 
@@ -73,6 +74,36 @@ function inboundMarkdown(
       return [];
     }
   });
+}
+
+/**
+ * Runs the generation call and reports what it spent. A request estimated over the budget is never
+ * sent (ADR-0751): it fails without spend, and the candidate is rejected for budget.
+ */
+async function proposeWithinBudget(input: {
+  context: FreshnessGenerationContext;
+  bundle: FreshnessEvidenceBundleV1;
+  generationId: string;
+  estimatedTokens: number;
+  maximumTokens: number;
+}) {
+  if (input.estimatedTokens > input.maximumTokens)
+    return { generated: { status: "failed", usage: null } as const, tokensObserved: 0 };
+  const generated = await generateFreshnessProposal({
+    context: input.context,
+    source: input.bundle,
+    generationId: input.generationId,
+  });
+  if (generated.status === "deferred")
+    return {
+      deferred: {
+        status: "deferred",
+        reason: generated.reason,
+        ...(freshnessCallAbandoned(generated) ? { tokensObserved: input.maximumTokens } : {}),
+      } satisfies FreshnessFindingOutcome,
+    };
+  // Unobserved usage is charged at the per-candidate bound so the daily budget stays a ceiling.
+  return { generated, tokensObserved: generated.usage?.totalTokens ?? input.maximumTokens };
 }
 
 /**
@@ -137,10 +168,11 @@ export async function generateFreshnessCandidate(input: {
       });
     }
   } else {
-    const { bundle, evidence } = await buildFreshnessEvidenceBundle({
+    const { bundle, evidence, estimatedTokens } = await buildBoundedFreshnessBundle({
       repositoryRoot: root,
       finding: entry.finding,
       content: input.content,
+      maximumTokens: input.policy.maximumTokensPerCandidate,
       ...(input.evidenceCursor === undefined ? {} : { cursor: input.evidenceCursor }),
       ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
     });
@@ -176,19 +208,16 @@ export async function generateFreshnessCandidate(input: {
       bundle: stored.contentHash,
       attempt: input.attempt,
     });
-    const generated = await generateFreshnessProposal({ context, source: bundle, generationId });
-    if (generated.status === "deferred")
-      return {
-        status: "deferred",
-        reason: generated.reason,
-        ...(freshnessCallAbandoned(generated)
-          ? { tokensObserved: input.policy.maximumTokensPerCandidate }
-          : {}),
-      };
-    tokensObserved =
-      generated.usage?.totalTokens ??
-      // Unobserved usage is charged at the per-candidate bound so the daily budget stays a ceiling.
-      input.policy.maximumTokensPerCandidate;
+    const proposed = await proposeWithinBudget({
+      context,
+      bundle,
+      generationId,
+      estimatedTokens,
+      maximumTokens: input.policy.maximumTokensPerCandidate,
+    });
+    if ("deferred" in proposed) return proposed.deferred;
+    const { generated } = proposed;
+    tokensObserved = proposed.tokensObserved;
     candidate = buildDocumentFreshnessCandidate({
       ...shared,
       generationId,
@@ -201,6 +230,7 @@ export async function generateFreshnessCandidate(input: {
       evidence,
       evidenceTruncated: bundle.evidenceTruncated,
       tokensObserved,
+      estimatedTokens,
     });
     const predecessorCandidateId =
       input.predecessorCandidateId ?? input.regeneration?.predecessorCandidateId;

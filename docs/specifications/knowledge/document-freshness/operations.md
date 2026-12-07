@@ -92,7 +92,7 @@ Failure behavior:
 
 - `claim_unbound`, `reference_unresolved`, `outside_bytes_changed`, `candidate_invalid`, and `cross_check_disagreement`: reject the candidate; leave the document unchanged.
 - `source_changed`: supersede the candidate; a new candidate follows after the edit is committed.
-- `freshness_budget_exhausted`: reject an over-budget call or defer the finding to a cycle with budget; a rejected candidate becomes Lervo debt.
+- `freshness_budget_exhausted`: reject a call whose observed usage was over the budget, or a request estimated over it before any call (ADR-0751), or defer the finding to a cycle with budget; a rejected candidate becomes Lervo debt.
 - `write_failed`: restore the pre-image.
 - `owner_rejected`: readable on older records; no command produces it since ADR-0561.
 - `revert_conflict`: leave the document as found.
