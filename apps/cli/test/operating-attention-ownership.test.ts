@@ -646,6 +646,31 @@ describe("attention authority at consequential effects", () => {
     });
   });
 
+  it("tells what the knowledge resident does with each captured instruction (ADR-0561)", () => {
+    const attribution = (item: OperatingAttentionItemV1) =>
+      attributeOperatingAttention(item, healthNow).attribution;
+    expect(attribution(items.durable_instruction_candidate)).toMatchObject({
+      waitingSince: null,
+      recommendation: "Apply the stored owner rule in the next cycle",
+      inspectCommand: "lervo knowledge instruction status instruction",
+    });
+    expect(attribution(items.captured_decision)).toMatchObject({
+      waitingSince: healthNow.toISOString(),
+      recommendation: "Document the owner decision once it can be grounded as a canonical rule",
+      inspectCommand: "lervo knowledge instruction capture",
+    });
+    expect(
+      attribution({ ...items.captured_decision, heldKind: "cross_check_disagreement" }),
+    ).toMatchObject({
+      recommendation: "Keep the rejected rule as debt until the owner states it again",
+    });
+    expect(attribution(items.instruction_capture_blocked)).toMatchObject({
+      waitingSince: healthNow.toISOString(),
+      recommendation: "Assess queued owner turns once a convergence delegation is active",
+      inspectCommand: "lervo knowledge convergence doctor --json",
+    });
+  });
+
   it("gives the owner the unenforced rules to read, asking for nothing (ADR-0743)", () => {
     expect(attributeOperatingAttention(items.owner_rule_unenforced, healthNow)).toMatchObject({
       actionOwner: "user",

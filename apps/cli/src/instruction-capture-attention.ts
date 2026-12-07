@@ -231,6 +231,39 @@ export function instructionNoticeStep(
   };
 }
 
+/** ADR-0561: the knowledge resident works each captured instruction itself; none waits for the owner. */
+export function instructionCaptureStep(
+  item:
+    | DurableInstructionCandidateAttentionItemV1
+    | CapturedDecisionAttentionItemV1
+    | InstructionCaptureBlockedAttentionItemV1,
+) {
+  const actor = "knowledge resident";
+  if (item.kind === "durable_instruction_candidate")
+    return {
+      actor,
+      waitingSince: item.createdAt ?? null,
+      recommendation: "Apply the stored owner rule in the next cycle",
+      inspectCommand: `lervo knowledge instruction status ${item.candidateId}`,
+    };
+  if (item.kind === "captured_decision")
+    return {
+      actor,
+      waitingSince: item.capturedAt,
+      recommendation:
+        item.heldKind === "decision"
+          ? "Document the owner decision once it can be grounded as a canonical rule"
+          : "Keep the rejected rule as debt until the owner states it again",
+      inspectCommand: "lervo knowledge instruction capture",
+    };
+  return {
+    actor,
+    waitingSince: item.since,
+    recommendation: "Assess queued owner turns once a convergence delegation is active",
+    inspectCommand: "lervo knowledge convergence doctor --json",
+  };
+}
+
 /** Maps candidates, held items, and a missing delegation to the ADR-0467 attention kinds. */
 export function instructionCaptureAttentionItems(
   input: InstructionCaptureAttentionInput,

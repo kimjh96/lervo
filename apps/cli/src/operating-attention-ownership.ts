@@ -10,7 +10,7 @@ import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
 import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
-import { instructionNoticeStep } from "./instruction-capture-attention.js";
+import { instructionCaptureStep, instructionNoticeStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
@@ -55,19 +55,9 @@ export function attributeOperatingAttention(
       break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
-      actor = "knowledge resident";
-      waitingSince = item.createdAt ?? null;
-      recommendation = "Apply the stored owner rule in the next cycle";
-      inspectCommand = `lervo knowledge instruction status ${item.candidateId}`;
-      break;
     case "captured_decision":
-      actor = "knowledge resident";
-      waitingSince = item.capturedAt;
-      recommendation =
-        item.heldKind === "decision"
-          ? "Document the owner decision once it can be grounded as a canonical rule"
-          : "Keep the rejected rule as debt until the owner states it again";
-      inspectCommand = "lervo knowledge instruction capture";
+    case "instruction_capture_blocked":
+      ({ actor, waitingSince, recommendation, inspectCommand } = instructionCaptureStep(item));
       break;
     case "terminal_texts_unread":
     case "owner_words_dropped":
@@ -75,12 +65,6 @@ export function attributeOperatingAttention(
       break;
     case "heavy_check_queue":
       ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
-      break;
-    case "instruction_capture_blocked":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "Assess queued owner turns once a convergence delegation is active";
-      inspectCommand = "lervo knowledge convergence doctor --json";
       break;
     case "agent_memory_step_failed":
       ({ actor, waitingSince, recommendation } = agentMemoryStepStep(item));
