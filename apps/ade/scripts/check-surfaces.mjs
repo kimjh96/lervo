@@ -11,8 +11,10 @@
 // that only spreads into a ring. Two lines are no box: the faint inset edge in `border.subtle`,
 // which is the window's light on a surface's rim, and a line in a mark's color (the accent, a
 // status, a diff, a mark, a link), which shows focus, a choice, a drop, or a state.
-import { access, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+
+import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /** The shared components' directory: the only one that may build a floating surface. */
 export const SHARED = "src/ui/";
@@ -69,25 +71,30 @@ const SIDES_OF = {
   "inline-end": ["right"],
 };
 
-/** A value's words, keeping each function call, such as `var(…)` or `color-mix(…)`, whole. */
-const words = (value) =>
-  value.trim().match(/(?:[^\s(]+(?:\([^()]*(?:\([^()]*\)[^()]*)*\))?)+/gu) ?? [];
-
-/** A value's top-level parts, split on commas outside function calls. */
-const parts = (value) => {
+/**
+ * A value's pieces between separators outside function calls, at any depth, so a call such as
+ * `color-mix(…, calc(var(…) * 100%), …)` stays one piece however deeply it nests.
+ */
+const split = (value, separator) => {
   const found = [];
   let depth = 0;
   let start = 0;
   for (const [index, letter] of [...value].entries()) {
     if (letter === "(") depth += 1;
     else if (letter === ")") depth -= 1;
-    else if (letter === "," && depth === 0) {
+    else if (depth === 0 && separator.test(letter)) {
       found.push(value.slice(start, index));
       start = index + 1;
     }
   }
-  return [...found, value.slice(start)].map((part) => part.trim());
+  return [...found, value.slice(start)].map((piece) => piece.trim()).filter(Boolean);
 };
+
+/** A value's words, keeping each function call whole. */
+const words = (value) => split(value, /\s/u);
+
+/** A value's top-level parts, split on commas outside function calls. */
+const parts = (value) => split(value, /,/u);
 
 /** Whether a word names a color: a color function or value, or a color token. */
 const isColor = (word) =>
@@ -275,20 +282,11 @@ async function* files(directory) {
   }
 }
 
-const exists = (path) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
-
 /** Every violation in the interface's sources. */
 export async function checkSurfaces(root) {
-  const violations = [];
   // A path that names nothing would let every file pass, as when the design system moves.
-  const glyphs = [...GLYPHS].map((glyph) => glyph.split(" ")[0]);
-  for (const named of [SHARED, ...FIXED, ...glyphs])
-    if (!(await exists(join(root, named))))
-      violations.push(`${named}: named by the surface check but missing; move the check with it`);
+  const named = [SHARED, ...FIXED, ...filesOfClasses(GLYPHS)];
+  const violations = await missingFiles(root, named, "surface");
   for await (const path of files(join(root, "src"))) {
     const file = relative(root, path);
     if (file.endsWith(".css"))

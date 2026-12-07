@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5280d9378e161b0a9091c9a6"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The status line above the reply card replaces the working line: one sentence of clauses on one clock, one glass list, and a routed reply that keeps Sending your message until its agent works"

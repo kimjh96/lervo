@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { RepositoryReplicaCoordinator } from "../src/repository-replica-coordinator.js";
 import { LocalRepositoryReplicaPeer } from "../src/repository-replica-local-peer.js";
+import { initFixtureRepository, cloneFixtureRepository } from "./replica-git.fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -66,7 +67,7 @@ async function hostLocalOwnerState(root: string, label: string): Promise<void> {
 async function replicas() {
   const mac = await mkdtemp(join(tmpdir(), "lervo-replica-knowledge-mac-"));
   roots.push(mac);
-  await git(mac, ["init", "-b", "main"]);
+  await initFixtureRepository(mac);
   await mkdir(join(mac, ".lervo/knowledge"), { recursive: true });
   await writeFile(
     join(mac, ".lervo/.gitignore"),
@@ -79,7 +80,7 @@ async function replicas() {
   const wsl = await mkdtemp(join(tmpdir(), "lervo-replica-knowledge-wsl-"));
   await rm(wsl, { recursive: true, force: true });
   roots.push(wsl);
-  await execute("git", ["clone", "--quiet", mac, wsl]);
+  await cloneFixtureRepository(mac, wsl);
   const state = await mkdtemp(join(tmpdir(), "lervo-replica-knowledge-state-"));
   roots.push(state);
   await hostLocalOwnerState(mac, "mac");

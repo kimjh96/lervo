@@ -11,6 +11,7 @@ import {
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { readKnowledgeContent } from "./knowledge-store.js";
+import { knowledgeStoreEventId } from "./knowledge-store-event-identity.js";
 
 export type DocumentProposalKind = "freshness" | "normalization" | "canonicalization";
 
@@ -44,6 +45,27 @@ export function documentProposalItemId(path: string, baseHash: string | null): s
 /** The `knowledge.proposal.recorded` identity of a proposal item: the same digest. */
 export function documentProposalEventId(itemId: string): string {
   return `kpr_${itemId.slice("proposal_".length)}`;
+}
+
+/**
+ * The identity of the `declined` event for the bytes `contentHash` proposed to the base the item
+ * names. A decline removes only the store item, and the view that derived it keeps its bytes, so
+ * each writer asks this before storing a proposal again (pli_e5069900).
+ */
+export function declinedDocumentProposalIdentity(itemId: string, contentHash: string | null) {
+  return { declined: itemId, contentHash };
+}
+
+/** Whether a session declined these proposed bytes for this base; a new base or new bytes are new. */
+export function documentProposalDeclined(
+  storage: KnowledgeStoreStorage,
+  itemId: string,
+  contentHash: string | null,
+): boolean {
+  const identity = declinedDocumentProposalIdentity(itemId, contentHash);
+  return (
+    storage.events.get(knowledgeStoreEventId("knowledge.proposal.recorded", identity)) !== null
+  );
 }
 
 export function encodeDocumentProposal(proposal: DocumentProposal): Uint8Array {

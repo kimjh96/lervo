@@ -25,9 +25,114 @@ concurrency:
   group: ${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}
   cancel-in-progress: true
 
+# GitHub names a called job after its caller, so the verdict below reaches `main`'s required check,
+# `CI verification (lervo-ci-v1)` from GitHub Actions, only through the check run `hold` opens and
+# `settle` completes on the head commit (pli_574b7c27). A commit status of that name would not do:
+# GitHub then requires both it and the old base's check run, cancelled or failed as it may be.
+# `main` admits a pull request behind its base (strict is off), so an old base's pass admits the
+# merge until `hold` lands. Both jobs therefore check out nothing, wait out a spent Actions token
+# budget instead of giving up, and fail visibly when they cannot publish.
+env:
+  REQUIRED_CHECK: CI verification (lervo-ci-v1)
+  # The hourly budget resets within an hour; each job's timeout leaves room for that wait.
+  WAIT_SECONDS: 3900
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
 jobs:
-  verify:
-    name: Verify on the new base
+  hold:
+    name: Hold the required check for the new base
     # Only a base change; a title or body edit leaves every check as it was.
     if: github.event.changes.base != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      checks: write
+    outputs:
+      check-run: ${{ steps.hold.outputs.check-run }}
+    steps:
+      - name: Open the required check as in progress
+        id: hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "${HEAD_SHA}" =~ ^[a-f0-9]{40}$ ]] || { echo 'ci_base_change_head_invalid' >&2; exit 1; }
+          # Retries a call the Actions token's hourly budget refused once the budget resets, within
+          # WAIT_SECONDS; any other refusal fails at once.
+          within_budget() {
+            local deadline=$(($(date +%s) + WAIT_SECONDS)) error="${RUNNER_TEMP}/gh-error" out now reset at
+            until out=$("$@" 2>"${error}"); do
+              cat "${error}" >&2
+              grep -qiE 'rate limit|HTTP 429' "${error}" || return 1
+              now=$(date +%s)
+              reset=$(gh api rate_limit --jq .resources.core.reset 2>/dev/null || echo 0)
+              at=$((reset + 5 > now + 60 ? reset + 5 : now + 60))
+              ((at <= deadline)) || return 1
+              sleep $((at - now))
+            done
+            printf '%s' "${out}"
+          }
+          id=$(within_budget gh api --method POST "repos/${GITHUB_REPOSITORY}/check-runs" \
+            -f name="${REQUIRED_CHECK}" -f head_sha="${HEAD_SHA}" -f status=in_progress \
+            -f details_url="${RUN_URL}" -f 'output[title]=Verification on the new base' \
+            -f 'output[summary]=The base changed; Code quality is verifying the pull request on it.' \
+            --jq .id)
+          echo "check-run=${id}" >>"${GITHUB_OUTPUT}"
+
+  verify:
+    name: Verify on the new base
+    if: github.event.changes.base != null
     uses: ./.github/workflows/code-quality.yml
+
+  settle:
+    name: Report the new base's verdict as the required check
+    needs: [hold, verify]
+    # Also after a failure or cancellation, so the held check never stays in progress or passes.
+    if: ${{ always() && github.event.changes.base != null }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      checks: write
+    steps:
+      - name: Complete the required check with the verification verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHECK_RUN: ${{ needs.hold.outputs.check-run }}
+          # The verification job's own outcome, not the called workflow's aggregate.
+          VERIFICATION: ${{ needs.verify.outputs.verification }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          [[ "${HEAD_SHA}" =~ ^[a-f0-9]{40}$ ]] || { echo 'ci_base_change_head_invalid' >&2; exit 1; }
+          [[ "${CHECK_RUN}" =~ ^[0-9]*$ ]] || { echo 'ci_base_change_check_run_invalid' >&2; exit 1; }
+          # Retries a call the Actions token's hourly budget refused once the budget resets, within
+          # WAIT_SECONDS; any other refusal fails at once.
+          within_budget() {
+            local deadline=$(($(date +%s) + WAIT_SECONDS)) error="${RUNNER_TEMP}/gh-error" out now reset at
+            until out=$("$@" 2>"${error}"); do
+              cat "${error}" >&2
+              grep -qiE 'rate limit|HTTP 429' "${error}" || return 1
+              now=$(date +%s)
+              reset=$(gh api rate_limit --jq .resources.core.reset 2>/dev/null || echo 0)
+              at=$((reset + 5 > now + 60 ? reset + 5 : now + 60))
+              ((at <= deadline)) || return 1
+              sleep $((at - now))
+            done
+            printf '%s' "${out}"
+          }
+          case "${VERIFICATION}:${VERIFY_RESULT}" in
+            success:*) conclusion=success ;;
+            cancelled:* | :cancelled) conclusion=cancelled ;;
+            *) conclusion=failure ;;
+          esac
+          if [ -n "${CHECK_RUN}" ]; then
+            target=(--method PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_RUN}")
+          else
+            # Holding failed, so no check run exists yet.
+            target=(--method POST "repos/${GITHUB_REPOSITORY}/check-runs" -f name="${REQUIRED_CHECK}" -f head_sha="${HEAD_SHA}")
+          fi
+          within_budget gh api "${target[@]}" -f status=completed -f conclusion="${conclusion}" \
+            -f details_url="${RUN_URL}" -f 'output[title]=Verification on the new base' \
+            -f "output[summary]=The verification job reported '${VERIFICATION}'; the called workflow ended '${VERIFY_RESULT}'." \
+            >/dev/null
+          echo "Published ${REQUIRED_CHECK}: ${conclusion}"

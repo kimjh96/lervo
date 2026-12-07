@@ -12,8 +12,8 @@ import { useRoomStore } from "./room-store";
 
 /**
  * Gives the owner's turn to the agents it mentions beyond the lead: a joined agent's running
- * session, or a session that joins with the turn. It answers true when the lead is not among them,
- * so the turn does not go to the lead too.
+ * session, or a session that joins with the turn. It answers the agents that took the turn when the
+ * lead is not among them, so the turn does not go to the lead too, and null when the lead takes it.
  *
  * When the core cannot route the turn, also not when asked again (`mentionedAgents`), the lead
  * receives it, and the room store keeps the core's code, so the reply card says that the mentions
@@ -26,14 +26,14 @@ export async function routeTurn(input: {
   workspaceId: string;
   leadAgentId: string;
   text: string;
-}): Promise<boolean> {
+}): Promise<readonly string[] | null> {
   const { host, commands, room, workspaceId, leadAgentId, text } = input;
   let agents: readonly string[];
   try {
     agents = await mentionedAgents(commands, workspaceId, text);
   } catch (failure) {
     useRoomStore.setState({ unrouted: failureCode(failure) });
-    return false;
+    return null;
   }
   useRoomStore.setState({ unrouted: null });
   const others = agents.filter((agentId) => agentId !== leadAgentId);
@@ -45,7 +45,7 @@ export async function routeTurn(input: {
     const joined = await commands.run("room.join", { workspaceId, agentId, instruction: text });
     room?.follow({ agentId, sessionId: joined.sessionId });
   }
-  return others.length > 0 && !agents.includes(leadAgentId);
+  return others.length > 0 && !agents.includes(leadAgentId) ? others : null;
 }
 
 /** Failures of a session that took nothing, because it does not run. */

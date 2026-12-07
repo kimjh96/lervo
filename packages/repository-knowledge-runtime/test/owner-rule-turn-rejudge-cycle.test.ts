@@ -29,34 +29,6 @@ async function context(live: boolean): Promise<InstructionCaptureContext> {
   };
 }
 
-it("judges no turn while a turn runs, so it never needs the foreground share (ADR-0738)", async () => {
-  const running = await context(true);
-  const root = running.storage.paths.repositoryRoot;
-  await writeTurnJudgments(
-    root,
-    [
-      {
-        turnKey: "t1",
-        at: now.toISOString(),
-        updatedAt: now.toISOString(),
-        agentId: null,
-        sessionDigest: "s",
-        turnDigest: "d",
-        provider: "claude",
-        judge: null,
-        status: "unchecked",
-        reason: "timeout",
-        rules: [],
-        violations: [],
-        transcript: { path: resolve(root, "missing.jsonl"), start: 0, end: 10 },
-      },
-    ],
-    { now, waitMs: 1_000 },
-  );
-  expect(await runOwnerRuleTurnRejudgeCycle(running)).toEqual({ status: "yielded" });
-  expect((await readTurnJudgments(root, now))[0]).toMatchObject({ status: "unchecked" });
-});
-
 it("rests when no turn waits for a judgment", async () => {
   expect(await runOwnerRuleTurnRejudgeCycle(await context(false))).toEqual({ status: "idle" });
 });
@@ -75,8 +47,8 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     },
   ];
 
-  async function unchecked() {
-    const idle = await context(false);
+  async function unchecked(live = false) {
+    const idle = await context(live);
     const root = idle.storage.paths.repositoryRoot;
     const path = resolve(root, "session.jsonl");
     const lines = [assistant("m1", "Now the diffs."), assistant("m2", "Merging it.")];
@@ -170,6 +142,18 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       status: "judged",
       violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
     });
+  });
+
+  it("judges an unchecked turn while another turn runs, one call at a time (ADR-0745)", async () => {
+    const { idle: running, root } = await unchecked(true);
+    const result = await runOwnerRuleTurnRejudgeCycle(running, {
+      ask: oneAtATime(),
+      rules: async () => rules,
+    });
+    expect(result).toEqual({ status: "judged", turnKey: "t1" });
+    expect(
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+    ).toMatchObject({ status: "judged", violations: [{ quote: "Now the diffs." }, {}] });
   });
 
   it("spends no attempt on a call the host held back, and moves on after two judgments that failed", async () => {

@@ -10,7 +10,15 @@ export const workRecordPayloadAllowlists = {
     "occurredAt",
   ],
   "plan.work.undelivered": ["itemId", "revision", "code", "stage", "cause", "occurredAt"],
-  "plan.work.held": ["agentId", "workspaceId", "reason", "until", "occurredAt", "unordered"],
+  "plan.work.held": [
+    "agentId",
+    "workspaceId",
+    "reason",
+    "until",
+    "occurredAt",
+    "unordered",
+    "provider",
+  ],
   "plan.work.adopted": ["read", "written", "sources", "occurredAt"],
   "plan.work.unbacked": [
     "agentId",

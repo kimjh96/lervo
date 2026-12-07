@@ -1,0 +1,87 @@
+/* The agents on the status line, as rows of the one glass list the line opens; the list has no
+   surface of its own. */
+.list {
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  padding: var(--space-4) var(--space-8) var(--space-6);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+}
+
+/* The mark at the row's inset, then the name, so every row of the opened list, the background
+   work's included, starts its names in one column. */
+.item {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-6) var(--space-8);
+  font-size: var(--type-meta-size);
+}
+
+.name {
+  flex: none;
+  color: var(--color-text-primary);
+}
+
+/* The state's place; a new state crossfades in it, in place. */
+.state {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  transition: color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.stateWords {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stateWaits {
+  composes: state;
+  color: var(--color-status-needs-you);
+}
+
+.time {
+  flex: none;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* An entry of the opened list holds its row's or its divider's margins inside its own box, so the
+   space that opens and closes with it includes them instead of their collapsing outside it. */
+.entryRow {
+  display: flow-root;
+}
+
+/* An entry of the opened list that joins fades in as its space opens; one that leaves fades out as
+   it closes (ADE motion, "Coming and going"). */
+.entryRow[data-arrived]:not([data-leaving]) {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.entryRow[data-leaving] {
+  pointer-events: none;
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
+.divider {
+  height: 1px;
+  margin: var(--space-4) var(--space-8);
+  border: 0;
+  background: var(--color-border-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entryRow[data-arrived]:not([data-leaving]),
+  .entryRow[data-leaving] {
+    animation: none;
+  }
+}

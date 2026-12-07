@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (an action or a write is denied while rules it selects are undelivered)
-Amended by: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a rule's scope is placed where the rule is written, not only by the resident)
+Amended by: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a rule's scope is placed where the rule is written, not only by the resident), [ADR-0739](0739-show-scope-derivation-where-each-areas-work-lives.md) (the map lists each area's files, and an unsure decision on the old map is derived again at once)
 Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
 
 ## Context

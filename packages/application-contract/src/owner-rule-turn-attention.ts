@@ -26,8 +26,9 @@ export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItem
 
 /**
  * Turns whose judgment has not finished: still `unchecked`, to be judged by the session's next
- * `Stop` or in quiet hours; `unjudged` after a day, never to be judged; or not recorded at all,
- * because the record's lock was not free in time.
+ * `Stop` or the knowledge resident's next cycles; `unjudged` after a day, or at once when no
+ * transcript range names the turn's words, never to be judged; or not recorded at all, because
+ * the record's lock was not free in time.
  */
 export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "rule_compliance_unchecked";

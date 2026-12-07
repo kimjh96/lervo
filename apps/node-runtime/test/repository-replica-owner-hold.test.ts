@@ -15,6 +15,7 @@ import { RepositoryReplicaCoordinator } from "../src/repository-replica-coordina
 import { LocalRepositoryReplicaPeer } from "../src/repository-replica-local-peer.js";
 import { repositoryReplicaRestoreCommand } from "../src/repository-replica-notice.js";
 import { restoreRepositoryReplicaSide } from "../src/repository-replica-restore.js";
+import { initFixtureRepository, cloneFixtureRepository } from "./replica-git.fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -41,14 +42,14 @@ async function temporary(prefix: string): Promise<string> {
 /** A local repository, its clone as the peer, and a conflict both sides wrote after parity. */
 async function conflictingPair() {
   const local = await temporary("lervo-replica-hold-");
-  await git(local, "init", "-b", "main");
+  await initFixtureRepository(local);
   await writeFile(join(local, "source.ts"), "const initial = true;\n");
   await writeFile(join(local, ".gitignore"), ".lervo/\n");
   await git(local, "add", ".");
   await git(local, "commit", "-m", "fixture");
   const peer = await temporary("lervo-replica-hold-peer-");
   await rm(peer, { recursive: true, force: true });
-  await execute("git", ["clone", "--quiet", local, peer]);
+  await cloneFixtureRepository(local, peer);
   const state = await temporary("lervo-replica-hold-state-");
   return { local, peer, stateFile: join(state, "replicas.json") };
 }

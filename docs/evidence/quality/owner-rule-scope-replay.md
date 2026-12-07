@@ -35,7 +35,7 @@ The replay checks out against the records. On session `60e011ac`, with the rule 
 
 - **Scoped to the ADE: 5 rules.** The craft rule, the design-system rule, the disclosure-motion rule, the sidebar footer rule, and the "ADE uses the core fully" rule. Each covers `apps/ade/**` and the ADE specifications under `docs/specifications/execution/product-surfaces/ade-*` and `docs/foundation/ade-convention*`. The craft rule names the ADE craft, design-system, and motion documents. The design-system rule names those, the visual language, and the design patterns.
 - **Repository-wide: 9 rules.** Examples: answering the owner in Korean, English pull request reviews, batching releases, mentioning each other directly, and reconciling open work before ending a turn. The pull request title rule is repository-wide and names `docs/foundation/commit-convention.md`.
-- **Unsure, kept repository-wide: 9 rules**, each for `low_confidence`. Their meaning leaves open which work they govern, as for "Lervo never silently passes a check it could not finish." Each is derived again only when its text, the instructions, or the repository map changes, and no sooner than 7 days after its last attempt.
+- **Unsure, kept repository-wide: 9 rules**, each for `low_confidence`. Their meaning leaves open which work they govern, as for "Lervo never silently passes a check it could not finish." A later study found a different cause for most such rules: the map showed no area's contents (see [Rules unsure for low confidence](#rules-unsure-for-low-confidence-2026-12-06)). Each is derived again only when its text, the instructions, or the repository map changes, and no sooner than 7 days after its last attempt.
 
 Tuning took five runs, each with the same rules.
 
@@ -104,6 +104,48 @@ With `--max-repeats 1`, the after arm counts 14 calls that never ran, 2 of them 
 - In these sessions every write under `apps/ade/` came after a read there, and the read had brought the ADE rules. So both arms held them at every ADE write, and the change cost 4 repeated calls, 2 of them at ADE writes.
 - The change matters when a write comes first, as with a new file or a shell command that writes without reading. The delivery tests cover that case: five ADE rules of about 3,600 characters hold a write until all five arrived in full, and none is named by ID.
 - ID lines are unchanged, because they come at reads, and a read still names what does not fit and never holds anything. All 48 ID lines for the craft rule came at reads.
+
+## Rules unsure for low confidence (2026-12-06)
+
+On 0.88.0, `lervo knowledge rules show` listed nine rules as unsure for `low_confidence` (pli_5e537fe5). This section names the cause per rule from the proposal and check answers, and measures the fix in [ADR-0739](../../decisions/knowledge/store/0739-show-scope-derivation-where-each-areas-work-lives.md).
+
+**Method.**
+
+- **Answers.** The resident keeps only the sha256 digest of each answer, so the answers were drawn again. A script outside the repository ran `deriveKnowledgeRuleScope` on each rule with direct Claude calls, as `--derive` does, and kept the raw answers. It read the store and wrote nothing.
+- **Reasons.** The response contract has no reason field. A second call per rule used the same instruction and request, with one added field, `confidenceReason`, that asked what kept confidence from `high`. For the check, the same was done with `explanation`, on a recorded proposal.
+- **Arms.** Each arm ran the nine rules; each revision ran twice. A model call can differ between runs.
+  - Before: `main` at `684a518b3`.
+  - First revision (`32a1dd571`): the map lists each area's files, and a cut area keeps an even sample. The instruction also said that `edit` "covers the rule's other parts too".
+  - Second revision (`7df5502c6`): Bora's review of #1290 found the `edit` sentence false. A rule narrowed to `edit` arrives at prompts, reads, and writes, never at a session's start or at the other actions. The instruction now says so.
+  - Final: Orin's review of #1290 found that the sample hid 208 of 456 name groups in `apps/cli/`. A cut area now names its files in groups, such as `src/knowledge-git-*`, so every file matches an entry.
+
+**Results.**
+
+| Arm                    | Derived | Unsure, `low_confidence` | Unsure, check disagreed |
+| ---------------------- | ------: | -----------------------: | ----------------------: |
+| Before                 |       3 |                        6 |                       0 |
+| First revision, run 1  |       5 |                        0 |                       4 |
+| First revision, run 2  |       5 |                        2 |                       2 |
+| Second revision, run 1 |       6 |                        2 |                       1 |
+| Second revision, run 2 |       7 |                        0 |                       2 |
+| Final, run 1           |       5 |                        3 |                       1 |
+| Final, run 2           |       5 |                        2 |                       2 |
+
+With the reason field, the before arm answered `medium` for all nine. Five rules were derived in every run of the second revision and the final map: `rule_0336b0ee`, `rule_5185fc20`, `rule_73ebb907`, `rule_7f11dd72`, and `rule_d7e163dd`.
+
+**Each rule.** "Before" quotes the proposal's `confidenceReason`. Later quotes are the proposal's `confidenceReason` or the check's `explanation` on the final map.
+
+- **`rule_0336b0ee`, watching a pull request's checks in the background.** Before: "Push and merge are inferred, because checks start after a push and usually gate a merge, but the rule does not name either." The act has no action of its own. Final: derived in both runs, as `push` and `pull_request`.
+- **`rule_7f11dd72`, projects moved from ~/orca.** Before: "The clause that nothing new may depend on a path under ~/orca could apply to any file in the repository, and I could not settle how far it reaches." Final: derived in both runs, as `edit`.
+- **`rule_d7e163dd`, one Mac host.** Before: "'do not design new work around cross-host exchange' could touch design in any area, and the map does not show which packages actually hold Hub lease, failover, or cross-host code." Final: derived in both runs, as `edit`. On the second revision, the check, told where `edit` arrives, agreed: "it governs no commit, pull request, review, release, or assignment act."
+- **`rule_73ebb907`, the knowledge store under the Lervo home.** Before: "The repository map does not show which packages actually implement the store's root resolution". Final: derived in both runs, with the storage, event store, content-addressed storage, and knowledge areas and the knowledge store specifications.
+- **`rule_5185fc20`, compact context as the only path.** Before: "The repository map does not show which package holds the hooks or the retrieval-mode fallback". Final: derived in both runs, with the CLI, the knowledge and repository context packages, the generated hooks, and the hook specifications.
+- **`rule_9e8793dd`, a user-owned git hook.** Before: "The repository map does not show which package installs git hooks or records attention entries". Derived in both runs of the second revision. Final: the proposal was `medium` in both runs: "The repository map does not show a distinct module that installs a commit-recording git hook". The map does show the group `src/knowledge-git-*` in `apps/cli/`, which holds `knowledge-git-hooks.ts`. This is the proposal's reading, not a missing entry.
+- **`rule_2996940d`, Lervo maintenance agents marked by origin.** Before: "Which packages actually spawn the knowledge convergence and practice workers, hold the registry bound, and prune retired worker records is not shown by the map". Final: one proposal was `medium`. The check disagreed with the other, because it left out areas the map shows: "The scope misses apps/node-runtime, which holds src/supervision-staff-count.ts" and "packages/work-controller, where src/workforce-allocation.ts and src/supervised-worker-hire.ts decide staffing against the team size."
+- **`rule_5a63f674`, handoffs shown by mentions.** Before: "The rule does not say which packages render conversation lines or hold the old mention-chain mechanism". In the first two revisions, the check disagreed in three of four runs: the proposal cut the CLI by file name and left out the work-record code. Final: the proposal was `medium` in both runs. A third call with the reason field answered `high`, naming "the CLI room and work files, the session-host contract, the room event and payload contracts, the work-record code".
+- **`rule_99b09a6c`, daily use of the ADE.** Before: derived. Asked for a reason, the proposal said the rule "leaves open whether it also governs release acts ('released in batches')". Final: the check disagreed in both runs (`misses_governed_work`). A second check of run 2's proposal agreed, and it said "adding the release action would also have been defensible". A scope holds paths or actions, never both, so a scope with ADE paths cannot also name `release`.
+
+**What remains.** Every rule that stays unsure applies to every action, as before. On the final map, no part of an area is hidden, and the rules unsure in some run fall into three kinds. In some, the proposal covered less than the map shows, and the check caught it (`rule_2996940d`). In others, the proposal read the map less surely than the map allows (`rule_9e8793dd`, `rule_5a63f674`). The last needs paths and an action together (`rule_99b09a6c`). Each is derived again when its inputs change, no sooner than 7 days after its last attempt.
 
 ## Limits
 

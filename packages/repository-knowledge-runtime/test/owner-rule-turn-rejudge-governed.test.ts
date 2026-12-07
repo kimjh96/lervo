@@ -68,7 +68,7 @@ const assistant = (id: string, text: string) =>
     message: { id, model: "m", content: [{ type: "text", text }] },
   });
 
-it("finishes a turn with two suspects through the governed call in one cycle of one quantum (ADR-0738)", async () => {
+it("finishes a turn with two suspects through the governed call in one cycle of one quantum while a turn runs (ADR-0745)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-governed-"));
   roots.push(root);
   const path = resolve(root, "session.jsonl");
@@ -106,7 +106,7 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
       } as unknown as ProjectStorage,
       provider: "claude",
       signal: new AbortController().signal,
-      liveWorkPending: async () => false,
+      liveWorkPending: async () => true,
       providerQuantum: quantum,
       now: () => now,
     },
@@ -122,7 +122,11 @@ it("finishes a turn with two suspects through the governed call in one cycle of 
   );
   expect(result).toEqual({ status: "judged", turnKey: "t1" });
   expect(calls.prompts).toHaveLength(3);
-  expect(calls.purposes).toEqual(["idle_only", "idle_only", "idle_only"]);
+  expect(calls.purposes).toEqual([
+    "owner_rule_turn_rejudge",
+    "owner_rule_turn_rejudge",
+    "owner_rule_turn_rejudge",
+  ]);
   // The cycle's quantum is left for the rest of its work.
   expect(quantum.remaining).toBe(1);
   expect((await readTurnJudgments(root, now))[0]).toMatchObject({

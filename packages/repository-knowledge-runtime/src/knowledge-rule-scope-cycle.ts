@@ -142,8 +142,9 @@ const ORDER = {
   stale: 1,
   derive: 2,
   reach_scheme: 3,
-  retry_on_inputs: 4,
-  retry_transient: 5,
+  map_scheme: 4,
+  retry_on_inputs: 5,
+  retry_transient: 6,
 } as const;
 
 /**

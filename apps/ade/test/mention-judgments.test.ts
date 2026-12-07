@@ -41,6 +41,31 @@ const mentions = (id: string, backed: readonly string[]): ConversationItem => ({
   parameters: Object.fromEntries(backed.map((pair, index) => [`mention${index}`, pair])),
 });
 
+/** The core's work_mentions line that judged every message of the turn (pli_6e2c6336). */
+const turnMentions = (id: string, backed: readonly string[]): ConversationItem => {
+  const line = mentions(id, backed);
+  return line.kind === "lervo_notice"
+    ? { ...line, parameters: { turn: "true", ...line.parameters } }
+    : line;
+};
+/** The session host's mark where the agent stopped. */
+const ended = (id: string): ConversationItem => ({
+  kind: "lervo_notice",
+  itemId: id,
+  createdAtMs: 5,
+  state: "complete",
+  code: "turn_ended",
+  parameters: {},
+});
+const delivered = (id: string): ConversationItem => ({
+  kind: "peer_message",
+  itemId: id,
+  createdAtMs: 1,
+  state: "complete",
+  from: "Yuna",
+  text: id,
+});
+
 describe("which @Name mentions in an agent's message a work record backs (rule_5a63f674)", () => {
   it("takes the newest line after a message, so a held end's correction turns a pill backed (pli_9b55c606)", () => {
     const judged = mentionJudgments(
@@ -91,6 +116,105 @@ describe("which @Name mentions in an agent's message a work record backs (rule_5
     expect(
       mentionJudgments([said("a1"), user("u1"), mentions("n1", [])], () => "agt_eren").size,
     ).toBe(0);
+  });
+
+  it("judges every message of a held turn with a whole-turn line, as at 01:42Z (pli_35342c24)", () => {
+    // The turn named Noel and Yuna in i1c1e, a Stop hook kept it going, and it ended with i1c21,
+    // which names nobody; the line backs Noel's review and leaves Yuna unbacked.
+    const judged = mentionJudgments(
+      [
+        delivered("d1"),
+        said("i1c1e"),
+        tool("t1"),
+        said("i1c21"),
+        ended("e1"),
+        turnMentions("n1", ["agt_noel pli_review"]),
+      ],
+      () => "agt_eren",
+    );
+    for (const message of ["i1c1e", "i1c21"]) {
+      expect(isUnsent("agt_noel", judged.get(message)!)).toBe(false);
+      expect(isUnsent("agt_yuna", judged.get(message)!)).toBe(true);
+    }
+  });
+
+  it("keeps a line from an older core on the turn's last message alone", () => {
+    const judged = mentionJudgments(
+      [said("a1"), said("a2"), ended("e1"), mentions("n1", [])],
+      () => "agt_eren",
+    );
+    expect(judged.has("a1")).toBe(false);
+    expect(judged.get("a2")?.judged).toBe(true);
+  });
+
+  it("never reaches a turn before the one the line ends", () => {
+    const judged = mentionJudgments(
+      [
+        said("a1"),
+        ended("e1"),
+        said("a2"),
+        ended("e2"),
+        turnMentions("n2", []),
+        // Without a mark or a message between, the line about the turn before still ends it.
+        said("a3"),
+        turnMentions("n3", []),
+        // A session that marks no turn end starts one at a delivered message.
+        said("ses_b:b1"),
+        delivered("ses_b:d1"),
+        said("ses_b:b2"),
+        turnMentions("ses_b:n4", []),
+      ],
+      () => "agt_eren",
+    );
+    expect([...judged.keys()].toSorted()).toEqual(["a2", "a3", "ses_b:b2"]);
+  });
+
+  it("keeps a message delivered mid-turn inside the turn where turns are marked", () => {
+    const judged = mentionJudgments(
+      [ended("e0"), said("a1"), delivered("d1"), said("a2"), ended("e1"), turnMentions("n1", [])],
+      () => "agt_eren",
+    );
+    expect([...judged.keys()]).toEqual(["a1", "a2"]);
+  });
+
+  it("keeps a message delivered mid-turn inside a session's first turn, and a trimmed window's", () => {
+    // The host marks the first turn's end too, so a mark after the reply already says the session
+    // marks its turns; the first turn shown, after the owner's message or at the window's start,
+    // keeps both messages (Orin, #1334).
+    for (const start of [[], [user("u1")]]) {
+      const judged = mentionJudgments(
+        [
+          ...start,
+          said("a1"),
+          delivered("d1"),
+          said("a2"),
+          ended("e1"),
+          turnMentions("n1", ["agt_noel pli_review"]),
+        ],
+        () => "agt_eren",
+      );
+      expect([...judged.keys()]).toEqual(["a1", "a2"]);
+      expect(isUnsent("agt_noel", judged.get("a1")!)).toBe(false);
+    }
+  });
+
+  it("ends a turn at its line, so a later line about the next turn never reaches back", () => {
+    // Without a mark between, only the line bounds the turn (Orin, #1334).
+    const judged = mentionJudgments(
+      [said("a1"), turnMentions("n1", ["agt_noel pli_review"]), said("a2"), turnMentions("n2", [])],
+      () => "agt_eren",
+    );
+    expect(isUnsent("agt_noel", judged.get("a1")!)).toBe(false);
+    expect(isUnsent("agt_noel", judged.get("a2")!)).toBe(true);
+  });
+
+  it("leaves the names a full whole-turn line could not carry unjudged, at 15", () => {
+    const names = (count: number) =>
+      Array.from({ length: count }, (_, index) => `agt_${index} pli_${index}`);
+    const full = mentionJudgments([said("a1"), turnMentions("n1", names(15))], () => "agt_eren");
+    expect(full.get("a1")?.judged).toBe(false);
+    const fewer = mentionJudgments([said("a1"), turnMentions("n1", names(14))], () => "agt_eren");
+    expect(fewer.get("a1")?.judged).toBe(true);
   });
 
   it("leaves the names a full line could not carry unjudged", () => {

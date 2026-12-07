@@ -66,7 +66,7 @@ export const SCENES = [
     rules: [2],
   },
   {
-    // Audit 2: the working line restarts its crossfade on every change of an agent's activity.
+    // Audit 2: the working line restarted its crossfade on every change of the agent's activity.
     name: "activity",
     events: [
       [0, 1],
@@ -81,38 +81,38 @@ export const SCENES = [
     rules: [1, 3],
   },
   {
-    // pli_6dc4234e: the comma before the last name stays after the name leaves.
-    name: "names-last-leaves",
+    // pli_6dc4234e, on the status line's clauses (owner, 2026-12-06): the last clause leaves with
+    // the separator before it, which belongs to it.
+    name: "clauses-last-leaves",
     events: [[0, 1]],
-    until: 400,
+    until: 600,
     reading: {
-      names: ["Ada", "Ben", "Cleo"],
+      names: ["Ben", "Cleo", "Ada"],
       separator: ",",
-      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
     },
     rules: [6],
   },
   {
-    // pli_6dc4234e: the first name leaves and takes the comma after it, since none stands before it.
-    name: "names-first-leaves",
+    // pli_6dc4234e, on the status line's clauses: the first clause leaves, and the clause after it
+    // drops its separator, since none stands before it now.
+    name: "clauses-first-leaves",
     events: [[0, 1]],
-    until: 400,
+    until: 600,
     reading: {
-      names: ["Ada", "Ben", "Cleo"],
+      names: ["Ben", "Cleo", "Ada"],
       separator: ",",
-      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
     },
     rules: [6],
   },
   {
-    // pli_6dc4234e: a name in the middle leaves with its own comma.
-    name: "names-middle-leaves",
+    // pli_6dc4234e, on the status line's clauses: a clause in the middle leaves with its own
+    // separator.
+    name: "clauses-middle-leaves",
     events: [[0, 1]],
-    until: 400,
+    until: 600,
     reading: {
-      names: ["Ada", "Ben", "Cleo"],
+      names: ["Ben", "Cleo", "Ada"],
       separator: ",",
-      leaving: "[data-leaving][aria-hidden]:not([data-layer])",
     },
     rules: [6],
   },
@@ -261,13 +261,14 @@ export const SCENES = [
     rules: [5],
   },
   {
-    // Audit 6: the working line paints its widest stage, then crossfades to the stage that fits.
-    // "Read is running" shows only in the stage that names each agent, "2" only in the grouped one.
+    // Audit 6: the working line painted its widest stage, then crossfaded to the stage that fits.
+    // In a row too narrow for the names, "Ben" shows only in the form that names who works, and
+    // "3 working" only in the form that counts them; the line paints the second at once.
     name: "working-line-first-paint",
     events: [[0, 1]],
     mount: 0,
     until: 400,
-    reading: { values: ["Read is running", "2"] },
+    reading: { values: ["Ben", "3 working"] },
     probes: ["text.w", "text.h"],
     rules: [3, 5],
   },

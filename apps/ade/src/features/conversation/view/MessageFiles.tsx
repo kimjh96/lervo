@@ -57,7 +57,6 @@ export function MessageFiles(props: { paths: readonly string[] }) {
             badge={extension(name).slice(0, 4).toUpperCase()}
             folder={file?.directory}
             missing={missing}
-            label={intl.formatMessage({ id: "conversation.files.label" }, { name, folder })}
             onOpen={() => files.reveal(path)}
           />
         );

@@ -34,6 +34,14 @@ describe("ADE review checklist", () => {
     );
   });
 
+  // `main` requires neither ADE job, so the checklist names both as the evidence (Bora, #1336).
+  it("asks A13 for both ADE jobs' results in CI", () => {
+    const row = checklist.split("\n").find((line) => /^\|\s*A13\s*\|/u.test(line));
+    assert.ok(row, "the checklist has an A13 row");
+    assert.match(row, /"ADE checks"/u);
+    assert.match(row, /"ADE layout"/u);
+  });
+
   it("keeps the template's items in the document's order, each with its title", () => {
     const lines = reviewSection(template)
       .split("\n")

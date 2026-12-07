@@ -127,7 +127,7 @@ The ADR records the rules, the [shadow contract](../../foundation/ci-test-reuse-
 - [x] Hosted ledgers observed for every shard, and the profile refreshed from at least three runs.
 - [x] Stage 2 shadow job, input index, predictor and report pass local tests and a dry run against hosted ledgers.
 - [ ] Hosted shadow reports observed, including the reuse rate after the capability-root fix.
-- [ ] Stage 2 shadow comparison: at least 14 days without a false reuse. Blocked: at 2026-12-04's volume the shadow's history no longer fits the Actions API reserve of [ADR-0718](../../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), so it reports `ci_test_history_api_budget` until follow-up pli_26f915f5 cuts its cost.
+- [ ] Stage 2 shadow comparison: at least 14 days without a false reuse. Blocked: the shadow loads its window only when the Actions token, less the reserve of [ADR-0718](../../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), pays for it once per shadow in progress. The two shadows of 2026-12-06 16:33Z needed about 7,500 requests, so under load it reports `ci_test_history_api_budget` until follow-up pli_26f915f5 cuts its cost.
 - [ ] Decide whether G may ignore the runner image build number, from evidence that both builds install the same tools.
 - [ ] Observe the children that drop `NODE_OPTIONS`, the dominant remaining rerun time.
 - [x] Make the unrecorded children of the reporter and runtime-inspection tests start outside the repository. A corrected WSL run showed 15 to 18 more such files per shard, so shard reuse stays at 0%.
@@ -256,7 +256,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] Pull requests run the tests of the packages they affect, shards no longer wait for lint, and the shadow runs only after a full selection (Sena). Done when the pull request merges and at least 30 pull request runs are measured against the 20.7-minute median.
 - [ ] The main guard reruns a failed main check once, then writes `refs/lervo/main-red`, opens the revert, and clears the marker on a passing descendant; pull request runs on a red base add its failing files; release preparation tags after a failed main check (Sena). Done when the pull request merges and `pli_4308be20` closes.
 - [ ] The provider hook refuses an agent's merge of a release pull request that is behind `main`, opens the release merge window, and treats `gh api` merges as merges (Sena). Done when the next batched CLI release carries it.
-- [ ] Branch protection requires `CI verification (lervo-ci-v1)` with `enforce_admins: true` after the probe (Sena). Done when the probe results and the undo are reported and `pli_c24b7c14` closes.
+- [x] Branch protection requires `CI verification (lervo-ci-v1)` with `enforce_admins: true` after the probe (Sena). Done when the probe results and the undo are reported and `pli_c24b7c14` closes. Applied 2026-12-06 07:18Z; probe on #1262.
 
 ### Main checks within the runner cap (2026-12-06)
 

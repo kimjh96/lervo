@@ -126,11 +126,12 @@ interface GovernedCallIdentity {
    */
   placement?: boolean;
   /**
-   * A call admitted only while no foreground turn runs (ADR-0738): it never takes the share and
-   * yields while a turn runs. Like a placement call, it does not spend the cycle's provider
-   * quantum, since one turn's judgment and its checks are several calls made one at a time.
+   * A call that judges a turn its `Stop` left unchecked (ADR-0738). It is admitted while a turn
+   * runs on a placement call's terms, without taking the share (ADR-0745), and like one it does
+   * not spend the cycle's provider quantum, since one turn's judgment and its checks are several
+   * calls made one at a time.
    */
-  idleOnly?: boolean;
+  turnRejudge?: boolean;
 }
 
 /**
@@ -148,7 +149,7 @@ export async function runGovernedCaptureCall(input: {
   request(): Promise<ProviderJsonRequest>;
 }): Promise<InstructionCaptureAssessmentCall> {
   const placement = input.call.placement === true;
-  const outsideQuantum = placement || input.call.idleOnly === true;
+  const outsideQuantum = placement || input.call.turnRejudge === true;
   if (
     !outsideQuantum &&
     input.context.providerQuantum !== undefined &&
@@ -186,8 +187,8 @@ export async function runGovernedCaptureCall(input: {
       provider: context.provider,
       ...(placement
         ? { purpose: "owner_rule_placement" as const }
-        : input.call.idleOnly === true
-          ? { purpose: "idle_only" as const }
+        : input.call.turnRejudge === true
+          ? { purpose: "owner_rule_turn_rejudge" as const }
           : {}),
       liveWorkPending: () => context.liveWorkPending(),
       ...(context.admissionDirectory === undefined

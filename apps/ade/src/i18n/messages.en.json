@@ -287,10 +287,6 @@
     "defaultMessage": "{max, select, none {Retrying ({attempt}, {seconds}s)} other {Retrying ({attempt}/{max}, {seconds}s)}}",
     "description": "The working line while the provider waits 10 seconds or more before retrying a failed request, such as \"Retrying (4/10, 30s)\". The wait is the provider's; it does not count down."
   },
-  "conversation.activity.retryingGroup": {
-    "defaultMessage": "Retrying",
-    "description": "The state of agents retrying a request, as the working line counts them, such as \"1 Retrying\"."
-  },
   "conversation.activity.thinking": {
     "defaultMessage": "Thinking",
     "description": "The working line while the agent thinks, as the provider reports a thinking block."
@@ -307,10 +303,6 @@
     "defaultMessage": "Writing a reply",
     "description": "The working line while the agent streams a reply."
   },
-  "conversation.activity.writingGroup": {
-    "defaultMessage": "Writing",
-    "description": "The state of agents streaming a reply, as the working line counts them, such as \"2 Writing\"."
-  },
   "conversation.files.detail": {
     "defaultMessage": "{folder}{kind, select, none {} other { · {kind}}}",
     "description": "The quiet line under a file waiting in a card: the folder it is in, then its size or that it is a folder, such as \"Downloads · 84 KB\". {kind} is \"none\" when neither is known."
@@ -322,10 +314,6 @@
   "conversation.files.folder": {
     "defaultMessage": "Folder",
     "description": "In the line under an attached folder, in place of a file's size."
-  },
-  "conversation.files.label": {
-    "defaultMessage": "{name}, in {folder}",
-    "description": "The accessible name of an attached file's chip: its name and the folder it is in. It shows the file in Finder."
   },
   "conversation.files.missing": {
     "defaultMessage": "Moved or deleted",
@@ -542,6 +530,14 @@
   "conversation.pausedLoop": {
     "defaultMessage": "Agents stopped in a loop · {decider} decides, or reply to resume",
     "description": "In the working line's row while no work runs: the conversation's agents went turns without progress, so Lervo holds their messages until the owner replies or {decider}, the agent that got the loop's summary (the product owner, or the lead), resumes the exchange."
+  },
+  "conversation.pausedLoopShort": {
+    "defaultMessage": "Stopped in a loop · reply to resume",
+    "description": "Where the full words do not fit the status line above the reply card: the agents stopped in a loop, and the owner's reply resumes them."
+  },
+  "conversation.pausedShort": {
+    "defaultMessage": "Stopped · reply to start again",
+    "description": "Where the full words do not fit the status line above the reply card, from a core that names no one to decide: the agents stopped in a loop, and the owner's reply starts them again."
   },
   "conversation.origin.conversation": {
     "defaultMessage": "Conversation",
@@ -931,37 +927,9 @@
     "defaultMessage": "{name} · {activity}",
     "description": "One working agent on the working line of a conversation with several agents, such as Arin · Thinking."
   },
-  "conversation.working.more": {
-    "defaultMessage": "{shown}, and {more} more",
-    "description": "The working line past three working agents: the first two, such as \"Kian · Read is running, Haru · Thinking\", and how many more agents work."
-  },
   "conversation.working.needsYou": {
     "defaultMessage": "Needs you",
     "description": "On the working line, an agent that waits on the owner's answer, as its amber ring in the sidebar says."
-  },
-  "conversation.working.comma": {
-    "defaultMessage": ",",
-    "description": "The comma after each named agent on the working line but the last."
-  },
-  "conversation.working.group": {
-    "defaultMessage": "{count} {state}",
-    "description": "How many of the agents folded into the working line's chip are in one state, such as \"2 Writing\"; {count} shows stronger."
-  },
-  "conversation.working.other": {
-    "defaultMessage": "{count} other",
-    "description": "How many of the folded agents are in the states the narrow working line leaves out."
-  },
-  "conversation.working.chipCount": {
-    "defaultMessage": "{count}",
-    "description": "The chip that holds the agents the working line does not name: how many, before their states."
-  },
-  "conversation.working.chipMore": {
-    "defaultMessage": "{count} more",
-    "description": "The chip that holds the agents the working line does not name, when the line is too narrow to count their states."
-  },
-  "conversation.working.open": {
-    "defaultMessage": "{shown}{needs, plural, =0 {} other {, # needs you}}, show every agent",
-    "description": "Accessible name of the working line's chip, which opens the list of every agent; {shown} is its visible words, such as \"6\" or \"6 more\", and {needs} is how many in it wait on the owner."
   },
   "conversation.working.announce": {
     "defaultMessage": "Working: {names}",
@@ -975,25 +943,9 @@
     "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
     "description": "How long an agent's turn has run, in the opened list of agents on the working line, to the minute: <1m, 12m, or 1h 5m."
   },
-  "conversation.background.line": {
-    "defaultMessage": "{names} · In background: {kinds}",
-    "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
-  },
   "conversation.background.listLabel": {
     "defaultMessage": "Work left running",
     "description": "The accessible name of the opened list of work agents left running after their turns, read by a screen reader when the list takes focus."
-  },
-  "conversation.background.lineShort": {
-    "defaultMessage": "{names} · In background",
-    "description": "The quiet background part of a working line too narrow for the kinds of work, such as \"Haru, Iris In background\"."
-  },
-  "conversation.background.count": {
-    "defaultMessage": "{count} in background",
-    "description": "The quiet background part of a narrow working line: how many agents have work in the background, such as \"2 in background\"."
-  },
-  "conversation.background.kind": {
-    "defaultMessage": "{kind, select, command {{count, plural, one {# command} other {# commands}}} subagent {{count, plural, one {# subagent} other {# subagents}}} monitor {{count, plural, one {# monitor} other {# monitors}}} other {{count, plural, one {# other task} other {# other tasks}}}}",
-    "description": "How many background tasks of one kind run, such as \"1 command\" or \"2 subagents\"."
   },
   "conversation.background.kindName": {
     "defaultMessage": "{kind, select, command {Command} subagent {Subagent} monitor {Monitor} other {Other}}",
@@ -1006,10 +958,6 @@
   "conversation.background.elapsed": {
     "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
     "description": "How long one background task has run, in the opened list, to the minute: <1m, 12m, or 1h 5m."
-  },
-  "conversation.background.separator": {
-    "defaultMessage": "·",
-    "description": "The dot between the turns on the working line and the work left in the background."
   },
   "images.viewer.close": {
     "defaultMessage": "Close",
@@ -2530,5 +2478,49 @@
   "room.startFailedAgain": {
     "defaultMessage": "{agent} could not start again ({code}, {attempts} times in a row).",
     "description": "A room line: the mentioned agent's session failed at start again; {attempts} counts its start failures in a row, at least 2."
+  },
+  "conversation.status.clause": {
+    "defaultMessage": "{names} · {state}",
+    "description": "The status line above the reply card: who, then what they do, such as \"Yuna and Haru · Working\" or \"Orin · Needs you\". {names} is one name or a list of names."
+  },
+  "conversation.status.more": {
+    "defaultMessage": "{count} more",
+    "description": "The status line above the reply card: the names past those a clause lists, as the last entry of the list, such as \"Yuna, Haru, and 2 more\"."
+  },
+  "conversation.status.needsYou": {
+    "defaultMessage": "{count, plural, one {Needs you} other {Need you}}",
+    "description": "The status line above the reply card: the state of the agents named before it, who wait on the owner."
+  },
+  "conversation.status.needCount": {
+    "defaultMessage": "{count} need you",
+    "description": "The status line above the reply card: how many agents wait on the owner, where their names do not fit."
+  },
+  "conversation.status.working": {
+    "defaultMessage": "Working",
+    "description": "The status line above the reply card: the state of two agents or more who work, named before it; one agent alone shows its own activity instead."
+  },
+  "conversation.status.workingCount": {
+    "defaultMessage": "{count} working",
+    "description": "The status line above the reply card: how many agents work, where their names do not fit."
+  },
+  "conversation.status.retrying": {
+    "defaultMessage": "Retrying",
+    "description": "The status line above the reply card: the state of an agent whose provider call failed and is tried again, where its full retry words do not fit."
+  },
+  "conversation.status.inBackground": {
+    "defaultMessage": "In background",
+    "description": "The status line above the reply card: the state of the agents named before it, whose turns ended and left work running, such as a command."
+  },
+  "conversation.status.backgroundCount": {
+    "defaultMessage": "{count} in background",
+    "description": "The status line above the reply card: how many agents left work running, where their names do not fit."
+  },
+  "conversation.status.comma": {
+    "defaultMessage": ", ",
+    "description": "The status line above the reply card: the separator between its clauses, such as between \"Yuna · Needs you\" and \"Haru · Thinking\". Keep the space after it."
+  },
+  "conversation.status.open": {
+    "defaultMessage": "{sentence}, show everyone on it",
+    "description": "The accessible name of the status line above the reply card when pressing it opens the list of everyone on it: {sentence} is what the line says."
   }
 }

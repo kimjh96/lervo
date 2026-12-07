@@ -3,6 +3,7 @@
 # Usage:
 #   wait-release.sh pr <number> [timeout-seconds]   PR release preparation, then verification of the
 #                                                   current head, which must contain current main
+#                                                   only when it carries a release preparation
 #   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
 #                                                   with its verified release subjects attached; a matrix
@@ -129,14 +130,25 @@ pr_preparation() {
 }
 
 pr_fresh() {
-  # Main reuses PR verification only when the merged tree equals the PR head tree. A head on
-  # current main also ran the exact release metadata check that main runs after a release merge
-  # (ADR-0572). The caller passes the head it observed so freshness and verification judge the
-  # same commit.
-  local base status
+  # Whether the observed head may be judged against its base: 0 yes, 1 it is stale, 3 unknown. The
+  # caller passes the head it observed so freshness and verification judge the same commit.
+  # A head that carries a CLI or ADE release preparation, and with `all` every head, must contain
+  # current main: the preparation was verified on its base, and main checks the release metadata
+  # exactly after a release merge (ADR-0572, ADR-0725 decision 3). Any other head is judged on the
+  # base it has (ADR-0725 decision 2): main's own full check decides after the merge, and the guard
+  # marks a red main. Requiring current main there starved pull requests while main moved, and main
+  # gained nothing for it: a pull request run that tests only what it affects publishes no tests
+  # receipt for main to reuse (ADR-0746).
+  local base compared status releases
   base=$(gh_query pr view "$1" --json baseRefName --jq .baseRefName) || return 3
-  status=$(gh_query api "repos/{owner}/{repo}/compare/$base...$2" --jq .status) || return 3
-  case "$status" in ahead|identical) return 0;; behind|diverged) return 1;; *) return 3;; esac
+  compared=$(gh_query api "repos/{owner}/{repo}/compare/$base...$2" \
+    --jq '"\(.status) \([.commits[] | select(.commit.message | test("^chore\\((cli|ade)\\): prepare release"))] | length)"') \
+    || return 3
+  read -r status releases <<<"$compared"
+  case "$status" in ahead|identical) return 0;; behind|diverged) ;; *) return 3;; esac
+  [ "${3:-all}" = all ] && return 1
+  [[ "${releases:-}" =~ ^[0-9]+$ ]] || return 3
+  [ "$releases" -gt 0 ] && return 1 || return 0
 }
 
 pr_prepared() {
@@ -247,8 +259,8 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       esac
       head=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [[ "$head" =~ ^[a-f0-9]{40}$ ]] || { last="head unknown"; pause; continue; }
-      pr_fresh "$target" "$head"; code=$?
-      [ $code -eq 1 ] && finish "PR #$target head does not contain current main: run 'gh pr update-branch $target', or rerun its release preparation if it is prepared, then wait again" 3
+      pr_fresh "$target" "$head" release; code=$?
+      [ $code -eq 1 ] && finish "PR #$target head carries a release preparation but does not contain current main: rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$target), or run 'gh pr update-branch $target' for an ADE preparation, then wait again" 3
       [ $code -eq 3 ] && { last="freshness unknown"; pause; continue; }
       pr_verified "$target" "$head"; code=$?
       # A head that moved during the checks was not the one judged: judge the new head next round.

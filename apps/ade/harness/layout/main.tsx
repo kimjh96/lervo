@@ -5,6 +5,7 @@
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
 // purpose: the app's own bundle never includes it.
+import type { AgentSummary } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
@@ -12,25 +13,26 @@ import { createIntl, RawIntlProvider } from "react-intl";
 import "../../src/ui/base.css";
 import "../../src/app/global.css";
 import "../../src/ui/motion.css";
+import { useAgentStore } from "../../src/features/agents";
 import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
-import { type LineAgent, lineShapeOf } from "../../src/features/conversation/model/working-line";
+import type { LineAgent } from "../../src/features/conversation/model/working-line";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
-import { WorkingAgents } from "../../src/features/conversation/view/WorkingAgents";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 
 /** What each agent does, in the order their turns started; the first leads. */
-const DOING: readonly (readonly [name: string, activity: string, group: string])[] = [
-  ["Ada", "Thinking", "Thinking"],
-  ["Ben", "Read is running", "Read"],
-  ["Cleo", "Retrying (2/10)", "Retrying"],
-  ["Dev", "Writing a reply", "Writing"],
-  ["Eli", "Thinking", "Thinking"],
-  ["Fay", "Thinking", "Thinking"],
-  ["Gus", "Writing a reply", "Writing"],
-  ["Hal", "Waiting", "Waiting"],
+const DOING: readonly (readonly [name: string, activity: string])[] = [
+  ["Ada", "Thinking"],
+  ["Ben", "Read is running"],
+  ["Cleo", "Retrying (2/10)"],
+  ["Dev", "Writing a reply"],
+  ["Eli", "Thinking"],
+  ["Fay", "Thinking"],
+  ["Gus", "Writing a reply"],
+  ["Hal", "Waiting"],
 ];
 
 interface Scene {
@@ -42,24 +44,22 @@ interface Scene {
   readonly command?: string;
   /** The second agent does something else. */
   readonly changed?: boolean;
-  /** What the lead does instead, as its words and its group, such as `["Working", "Working"]`. */
-  readonly lead?: readonly [activity: string, group: string];
+  /** What the lead does instead, such as "Working". */
+  readonly lead?: string;
 }
 
 function lineOf(scene: Scene): LineAgent[] {
-  return DOING.slice(0, scene.agents).map(([name, activity, group], index) => {
+  return DOING.slice(0, scene.agents).map(([name, activity], index) => {
     const changes = scene.changed === true && index === 1;
     const waits = index < (scene.waiting ?? 0);
-    const [ownActivity, ownGroup] =
-      index === 0 && scene.lead !== undefined ? scene.lead : [activity, group];
+    const ownActivity = index === 0 && scene.lead !== undefined ? scene.lead : activity;
     return {
       agentId: `agt_${name}`,
       name,
       lead: index === 0,
       needsYou: waits,
-      retrying: !waits && group === "Retrying",
+      retrying: !waits && activity.startsWith("Retrying"),
       activity: waits ? "Needs you" : changes ? "Bash is running" : ownActivity,
-      group: waits ? "Needs you" : changes ? "Bash" : ownGroup,
       startedAtMs: null,
     };
   });
@@ -81,19 +81,31 @@ function backgroundOf(count: number, command: string) {
 await withMessages("conversation", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 const root = createRoot(document.getElementById("root")!);
+// Every agent the scenes name is on the team, so the line shows their marks as the app does.
+useAgentStore.setState({
+  projectId: "prj_layout",
+  agents: [...DOING.map(([name]) => name), "Ivy", "Jo", "Kit"].map(
+    (name) =>
+      ({
+        agentId: `agt_${name}`,
+        displayName: name,
+        status: "active",
+        origin: "team",
+        revision: 1,
+        mark: null,
+      }) as unknown as AgentSummary,
+  ),
+});
 
 /** Shows a scene at once, as a new report from the session host would. */
 function show(scene: Scene): void {
   const agents = lineOf(scene);
   const background = backgroundOf(scene.background ?? 0, scene.command ?? "A command");
-  const shape = lineShapeOf(agents, background !== null);
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <div style={{ paddingBlockStart: "75vh" }}>
-          {shape === null ? null : (
-            <WorkingAgents shape={shape} agents={agents} background={background} />
-          )}
+        <div style={{ paddingBlockStart: "75vh" }} data-working-line="">
+          <StatusLine agents={agents} background={background} pause={null} />
         </div>
       </RawIntlProvider>,
     );

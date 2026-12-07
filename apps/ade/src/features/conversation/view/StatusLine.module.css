@@ -1,0 +1,139 @@
+/* The status line above the reply card: the marks of who is on it, then one sentence (Lervo ADE
+   rooms, "The working line"). The opened list hangs above it. */
+.place {
+  position: relative;
+  min-width: 0;
+}
+
+/* Read by assistive technology when who is on the line changes, never shown. */
+.announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+/* One row at the marks' height at any count: the marks, then the sentence, which never wraps. */
+.line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--size-mark-sm);
+  min-width: 0;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  white-space: nowrap;
+}
+
+/* Pressing the line opens who is on it. The control covers the row, so the row's parts keep their
+   places whether or not the line opens; its ring sits inside the row, which nothing clips. */
+.press {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.press:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* Who is on the line: the sidebar's group of marks in its ring, which keeps the ring's extent on
+   its start and the sentence's distance on its end, inside its own place, so the place's space
+   covers both and nothing beside it jumps as it comes or goes. */
+.who {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-inline: calc(var(--size-ring-gap) + var(--size-ring-width)) var(--space-8);
+}
+
+/* The working dot, only while no agent has a mark to show, as while the workspace is created. */
+.dot {
+  display: block;
+  width: var(--size-dot-default);
+  height: var(--size-dot-default);
+  border-radius: var(--radius-full);
+  background: var(--color-status-working);
+}
+
+/* The sentence takes the rest of the row, and what is still too long ends in an ellipsis. */
+.room {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sentence {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A clause lays out as text while still, so the sentence's ellipsis applies; while the clauses
+   move it is a box whose width moves, clipped to it. */
+.clause[data-moving] {
+  display: inline-block;
+  overflow: clip;
+  vertical-align: top;
+}
+
+/* A clause that leaves with nothing shown after it closes without cutting its words, which fade
+   alike with its separator (ADE motion, rule 6). */
+.clause[data-moving][data-open-end] {
+  overflow: visible;
+}
+
+.comma {
+  white-space: pre;
+}
+
+/* Every form of the sentence, laid out out of sight, so the line shows the first that fits. */
+.measure {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.candidate {
+  display: block;
+  width: max-content;
+}
+
+.needs {
+  color: var(--color-status-needs-you);
+}
+
+.background,
+.paused,
+.comma {
+  color: var(--color-text-tertiary);
+}
+
+/* One list for everyone the marks show, on the shared popover's glass (ADE craft rules, 1 and
+   14). Who works comes first, then whose work runs on. A long list scrolls within the window. It
+   is a menu's width where the line has room, and never wider than the place the popover gives it
+   within the line, since a minimum width would win over that limit. */
+.opened {
+  min-width: min(var(--layout-menu-width), 100%);
+  max-height: var(--layout-overlay-max-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-6);
+}
+
+/* A long list takes the focus, so the keys scroll it, with its ring inside its edge. */
+.opened:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}

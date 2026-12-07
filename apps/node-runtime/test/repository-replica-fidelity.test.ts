@@ -14,6 +14,7 @@ import {
 } from "../src/repository-replica-failure.js";
 import { captureRepositoryReplicaSnapshot } from "../src/repository-replica-git.js";
 import { SshRepositoryReplicaPeer } from "../src/repository-replica-ssh-peer.js";
+import { initFixtureRepository } from "./replica-git.fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -63,7 +64,7 @@ describe("repository replica error fidelity", () => {
   it("shows an injected Git failure's exit code and stderr digest in the CLI log and receipt", async () => {
     // An unborn repository makes `git rev-parse HEAD` fail with real Git stderr.
     const local = await temporary("lervo-replica-unborn-");
-    await git(local, "init", "-b", "main");
+    await initFixtureRepository(local);
     const work = await temporary("lervo-replica-config-");
     const peerScript = join(work, "peer.mjs");
     await writeFile(peerScript, "setTimeout(() => process.exit(1), 2_000);\n");
@@ -114,7 +115,7 @@ describe("repository replica error fidelity", () => {
 
   it("carries a peer command's structured Git failure across the SSH transport", async () => {
     const unborn = await temporary("lervo-replica-peer-unborn-");
-    await git(unborn, "init", "-b", "main");
+    await initFixtureRepository(unborn);
     const output = ports(unborn);
 
     await expect(
@@ -178,7 +179,7 @@ describe("repository replica error fidelity", () => {
 describe("repository replica host-local exclusion", () => {
   it("excludes host-local files even when HEAD has no ignore rule for them", async () => {
     const root = await temporary("lervo-replica-host-local-");
-    await git(root, "init", "-b", "main");
+    await initFixtureRepository(root);
     await mkdir(join(root, ".lervo/state"), { recursive: true });
     await writeFile(join(root, "tracked.ts"), "export const tracked = true;\n");
     await writeFile(join(root, ".lervo/state/tracked-state.json"), "{}\n");

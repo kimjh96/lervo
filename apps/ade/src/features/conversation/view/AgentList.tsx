@@ -3,13 +3,12 @@ import { FormattedMessage } from "react-intl";
 
 import { useDepartingInPlace } from "../../../ui/departing";
 import { Presence } from "../../../ui/Presence";
-import { useScrollFocus } from "../../../ui/scroll-focus";
 import { useItemSpace } from "../../../ui/space";
 import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
 import { type LineAgent, orderedAgents, pinned } from "../model/working-line";
-import styles from "./WorkingAgents.module.css";
+import styles from "./AgentList.module.css";
 
 /** How often the opened list's times move on. */
 const TICK_MS = 30_000;
@@ -32,7 +31,6 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
   const now = useNow();
   const known = useAgentStore((store) => store.agents);
   const heading = useId();
-  const scrolls = useScrollFocus<HTMLDivElement>();
   const rows = orderedAgents(props.agents);
   const forward = rows.filter(pinned);
   const rest = rows.filter((agent) => !pinned(agent));
@@ -76,7 +74,7 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
     );
   };
   return (
-    <div ref={scrolls} className={styles.list} role="region" aria-labelledby={heading}>
+    <div className={styles.list} role="region" aria-labelledby={heading}>
       <p id={heading} className={styles.heading}>
         <FormattedMessage
           id="conversation.working.listHeading"

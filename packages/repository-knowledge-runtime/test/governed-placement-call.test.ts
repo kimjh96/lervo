@@ -26,19 +26,19 @@ const context = (remaining: number) => ({
   now: () => new Date("2026-12-06T09:00:00.000Z"),
 });
 
-const call = (placement: boolean | "idle_only") => ({
+const call = (placement: boolean | "turn_rejudge") => ({
   captureId: "kcap_test",
   runPrefix: "rulescope",
   turnEventPrefix: "krsc",
   stage: "owner_rule_scope",
   ...(placement === true
     ? { placement: true }
-    : placement === "idle_only"
-      ? { idleOnly: true }
+    : placement === "turn_rejudge"
+      ? { turnRejudge: true }
       : {}),
 });
 
-const run = (remaining: number, placement: boolean | "idle_only") =>
+const run = (remaining: number, placement: boolean | "turn_rejudge") =>
   runGovernedCaptureCall({
     context: context(remaining),
     call: call(placement),
@@ -71,13 +71,13 @@ describe("a governed placement call (ADR-0733)", () => {
   });
 });
 
-describe("an idle-only turn judgment call (ADR-0738)", () => {
+describe("a turn rejudgment call (ADR-0745)", () => {
   beforeEach(() => {
     admission.purposes.length = 0;
   });
 
-  it("is not held by a spent cycle quantum, and asks admission as idle-only", async () => {
-    await run(0, "idle_only");
-    expect(admission.purposes).toEqual(["idle_only"]);
+  it("is not held by a spent cycle quantum, and asks admission as a turn rejudgment", async () => {
+    await run(0, "turn_rejudge");
+    expect(admission.purposes).toEqual(["owner_rule_turn_rejudge"]);
   });
 });

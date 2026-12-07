@@ -1623,6 +1623,23 @@ describe("event payload privacy boundary", () => {
     ).toThrow(RedactionError);
   });
 
+  it("keeps the provider of a usage-limit hold", () => {
+    // pli_21d535cb: a normal answer on the provider ends every limited hold on it, so the hold
+    // keeps which provider met the limit; a field off the allowlist would be dropped silently.
+    const payload = {
+      agentId: `agt_${"a".repeat(24)}`,
+      workspaceId: `wsp_${"b".repeat(24)}`,
+      reason: "limited",
+      until: "2026-12-13T01:00:00.000Z",
+      provider: "claude",
+      occurredAt: "2026-12-07T01:00:00.000Z",
+    };
+    expect(sanitizeEventPayload("plan.work.held", payload).payload).toEqual(payload);
+    expect(() =>
+      sanitizeEventPayload("plan.work.held", { ...payload, provider: "Claude Code" }),
+    ).toThrow(RedactionError);
+  });
+
   it("refuses with a visible error when the schema check itself throws", () => {
     // A key named valueOf shadows the method the schema's uniqueItems calls, so the check threw a
     // raw TypeError that the store never recorded (Bora on #1228). It is invalid_payload now.

@@ -506,20 +506,6 @@
       "value": "Folder"
     }
   ],
-  "conversation.files.label": [
-    {
-      "type": 1,
-      "value": "name"
-    },
-    {
-      "type": 0,
-      "value": ", in "
-    },
-    {
-      "type": 1,
-      "value": "folder"
-    }
-  ],
   "conversation.files.remove": [
     {
       "type": 0,

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { initFixtureRepository } from "./replica-git.fixture.js";
 
 const captures = vi.hoisted(() => ({ count: 0 }));
 vi.mock("../src/repository-replica-git.js", async (importOriginal) => {
@@ -45,7 +46,7 @@ async function git(root: string, ...args: string[]): Promise<string> {
 async function repository(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "lervo-replica-cache-"));
   roots.push(root);
-  await git(root, "init", "-b", "main");
+  await initFixtureRepository(root);
   await writeFile(join(root, ".gitignore"), "*.log\n");
   await writeFile(join(root, "tracked.ts"), "export const value = 1;\n");
   await writeFile(join(root, "removed.ts"), "export const removed = true;\n");

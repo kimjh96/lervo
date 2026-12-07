@@ -94,4 +94,4 @@ GitHub counts a skipped job as passing, so no pull request event may skip Code q
 2. Decision 1 and the shadow change, one workflow and `scripts/quality` pull request, then the measurement (Sena).
 3. Decisions 2 and 4: the main guard and the tag-only reconcile (Sena).
 4. Decision 3 in the CLI, released as a `minor` change in the next batched release (Sena).
-5. Decision 5, after the probe; reported after the fact with its undo (Sena).
+5. Decision 5, after the probe; reported with its undo (Sena); applied 2026-12-06 (#1262).

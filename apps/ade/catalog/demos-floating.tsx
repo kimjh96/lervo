@@ -31,13 +31,17 @@ export function PopoverDemo(props: { side?: "below" | "above" }) {
   );
 }
 
-/** A floating card with a question, as the question card docks above the reply card. */
+/**
+ * A floating card with a question, as the question card docks above the reply card: as wide as
+ * its place, up to the start card's width, as the question card follows the reply card's.
+ */
 export function FloatingCardDemo() {
   return (
     <FloatingCard
       aria-label="Question"
       style={{
-        width: "var(--layout-start-max-width)",
+        width: "100%",
+        maxWidth: "var(--layout-start-max-width)",
         padding: "var(--space-12) var(--space-10) var(--space-10) var(--space-16)",
       }}
     >

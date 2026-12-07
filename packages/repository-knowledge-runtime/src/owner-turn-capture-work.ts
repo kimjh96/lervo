@@ -18,7 +18,7 @@ export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
   agentMemory: AgentMemoryCycleResult;
   ruleScope: KnowledgeRuleScopeCycleResult;
-  /** ADR-0738: a turn its `Stop` left unchecked, judged while no turn runs. */
+  /** ADR-0738, ADR-0745: a turn its `Stop` left unchecked, judged while turns run too. */
   turnJudgment: OwnerRuleTurnRejudgeResult;
 }
 
@@ -66,7 +66,7 @@ export async function runOwnerTurnCaptureWork(input: {
   const ruleScope = await runKnowledgeRuleScopeCycle(context).catch(
     (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
   );
-  // ADR-0738: idle-only, so it never spends the share a running turn's knowledge work needs.
+  // ADR-0745: admitted while a turn runs, one call at a time, never spending the share.
   const turnJudgment = await runOwnerRuleTurnRejudgeCycle(context).catch(
     (): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }),
   );

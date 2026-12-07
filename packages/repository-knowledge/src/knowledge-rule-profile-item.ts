@@ -41,6 +41,11 @@ export interface KnowledgeRuleScopeDerivation {
    * Absent in a decision made under the old `repository` reach.
    */
   reachScheme?: 2;
+  /**
+   * The map the decision read: `2` when each area listed its files (ADR-0739). Absent in a
+   * decision made on a map of area names only.
+   */
+  mapScheme?: 2;
   /** The reach a `derived` decision placed the rule in; absent otherwise. */
   reach?: "every_reply" | "narrower";
   /**
@@ -91,6 +96,7 @@ function derivationReads(value: unknown): value is KnowledgeRuleScopeDerivation 
     (derivation.by === "owner" || derivation.by === "lervo") &&
     typeof derivation.decidedAt === "string" &&
     (derivation.reachScheme === undefined || derivation.reachScheme === 2) &&
+    (derivation.mapScheme === undefined || derivation.mapScheme === 2) &&
     (derivation.reach === undefined ||
       derivation.reach === "every_reply" ||
       derivation.reach === "narrower") &&
@@ -194,6 +200,8 @@ export function knowledgeRuleScopeStale(
  * - `derive`: no derivation holds for its current text, or its derived files are gone.
  * - `reach_scheme`: a decision made under the old `repository` reach that left the rule with no
  *   narrower scope; it is a new judgment, so it is due at once (ADR-0729).
+ * - `map_scheme`: unsure on a map that listed no area's files; the map now shows where work lives,
+ *   so it is a new judgment, due at once (ADR-0739).
  * - `stale`: a derived scope names files the repository no longer tracks; it is derived again,
  *   and falls back to the scope its text names until then.
  * - `retry_transient`: unsure because a call failed in passing; tried again after 7 days.
@@ -206,7 +214,14 @@ export function knowledgeRuleScopeDue(
   rule: KnowledgeRuleProfile,
   profile: StoredKnowledgeRuleProfile,
   trackedPaths: readonly string[],
-): "derive" | "reach_scheme" | "stale" | "retry_transient" | "retry_on_inputs" | null {
+):
+  | "derive"
+  | "reach_scheme"
+  | "map_scheme"
+  | "stale"
+  | "retry_transient"
+  | "retry_on_inputs"
+  | null {
   if (rule.scopeStated === true) return null;
   if (profile.state !== "active" && profile.state !== "dormant") return null;
   const derivation = profile.scopeDerivation;
@@ -216,6 +231,7 @@ export function knowledgeRuleScopeDue(
   if (derivation.outcome === "derived")
     return knowledgeRuleScopeStale(profile, trackedPaths) ? "stale" : null;
   if (derivation.reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE)) return "derive";
+  if (derivation.mapScheme !== 2) return "map_scheme";
   return derivation.reasonIds.every((reason) =>
     KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS.includes(reason),
   )

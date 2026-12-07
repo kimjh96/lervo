@@ -225,6 +225,14 @@ export default defineConfig(
         },
       ],
       "prefer-const": ["error", { destructuring: "all", ignoreReadBeforeAssign: true }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[object.type='MetaProperty'][property.name='main']",
+          message:
+            "import.meta.main is undefined on Node 22.13, the engine floor; compare realpathSync(process.argv[1]) with fileURLToPath(import.meta.url).",
+        },
+      ],
     },
   },
   {

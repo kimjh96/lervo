@@ -59,6 +59,8 @@ export interface TurnEndInput {
   readonly heldSince: string | null;
   /** For a held end: its names were saved when it arrived, so the names kept are its own. */
   readonly namesSaved: boolean;
+  /** The session's provider, whose account a usage limit is: its normal answer ends all of them. */
+  readonly provider?: string;
 }
 
 /**
@@ -112,6 +114,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
           landed: input.landed,
           onMain: input.onMain,
           heldSince: judgedSince,
+          ...(input.provider === undefined ? {} : { provider: input.provider }),
         })
       : ending.kind === "stopped"
         ? ownerStopped(base, agent)
@@ -145,6 +148,8 @@ export interface TurnAt {
   readonly agent: WorkAgent;
   readonly team: TurnEndInput["team"];
   readonly turn: (NonNullable<TurnEndInput["turn"]> & { readonly startedMs: number }) | null;
+  /** The session's provider, when the room knows it. */
+  readonly provider?: string;
 }
 
 /** When the turn started, when this process saw it start. */
@@ -219,7 +224,7 @@ const changedBy = (saved: WorkMove): string[] =>
  */
 export async function saveTurnEnd(
   ports: TurnEndPorts,
-  { root, sessionId, agent, team, turn }: TurnAt,
+  { root, sessionId, agent, team, turn, provider }: TurnAt,
   { end, text, said }: Pick<TurnEndInput, "text" | "said"> & { readonly end: WorkTurnEnding },
   part: TurnEndPart,
   held: { readonly earlier?: readonly BackedName[]; readonly since: string | null } = {
@@ -251,6 +256,7 @@ export async function saveTurnEnd(
       part,
       heldSince: held.since,
       namesSaved: held.earlier !== undefined,
+      ...(provider === undefined ? {} : { provider }),
     }),
   );
   const shownNames = mention(ports, sessionId, saved, part, held.earlier);
