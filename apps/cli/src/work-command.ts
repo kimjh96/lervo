@@ -10,9 +10,8 @@ import {
   finishWork,
   handWork,
   OWNER,
-  partiesAbove,
+  oneStepUp,
   returnWork,
-  sameParty,
   type WorkLedger,
   type WorkMove,
   type WorkParty,
@@ -170,8 +169,7 @@ const ask: Action = async (context, ledger) => {
     if (to !== undefined) return { ...agent, agentId: to };
     const record = latest.records.get(itemId);
     if (record === undefined) return OWNER;
-    const above = partiesAbove(latest, record);
-    return above[above.findIndex((party) => sameParty(party, agent)) + 1] ?? OWNER;
+    return oneStepUp(latest, record, agent);
   };
   return (latest) => askWork(latest, { itemId, by: agent, to: asked(latest), changedFiles });
 };

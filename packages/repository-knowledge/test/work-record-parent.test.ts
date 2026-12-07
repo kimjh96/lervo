@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { OWNER, type WorkState } from "../src/work-record.js";
+import { oneStepUp, partiesAbove, partiesWaitingAbove } from "../src/work-record-links.js";
 import { agent, at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const A = "a".repeat(40);
@@ -191,6 +193,84 @@ describe("where new work goes (ADR-0700)", () => {
     // Handing it again moves it up: Yuna waits for nothing under her closed record.
     expect(room.hand(haru, follow, juno)).toMatchObject({ ok: true });
     expect(room.record(follow)).toMatchObject({ state: "open", with: { kind: "owner" } });
+  });
+
+  /** Haru finished Yuna's record, then gave a follow-up of it to herself and handed it to Orin. */
+  function followUp() {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const parent = room.given(yuna, haru, root, "Yuna's work");
+    room.done(haru, parent);
+    const follow = room.given(haru, haru, parent, "a follow-up");
+    return { room, root, parent, follow };
+  }
+
+  it("asks again under a closed record of the owner, not of its closer (pli_3ca9b3ba)", () => {
+    const { room, root, parent, follow } = followUp();
+    expect(room.done(yuna, parent, null, null, root)).toMatchObject({ ok: true });
+    room.hand(haru, follow, orin);
+    expect(room.ask(orin, follow, haru)).toMatchObject({ ok: true });
+    room.send(haru, follow);
+    // Yuna took her result and waits for nothing under it: she is not asked by name,
+    expect(room.ask(orin, follow, yuna)).toMatchObject({ code: "work_not_above" });
+    // the CLI's one step up passes her,
+    expect(oneStepUp(room.ledger, room.record(follow), haru)).toEqual(OWNER);
+    // and asking again with nothing new goes past her to the owner.
+    expect(room.ask(orin, follow, haru)).toMatchObject({ ok: true });
+    expect(room.record(follow)).toMatchObject({ state: "open", with: OWNER });
+  });
+
+  it("stops the walk up at any closed record, done, set aside, or cancelled", () => {
+    const { room, parent, follow } = followUp();
+    room.hand(haru, follow, orin);
+    const record = room.record(follow);
+    expect(partiesWaitingAbove(room.ledger, record)).toEqual([haru, yuna, OWNER]);
+    // Moves never leave open work under a dropped record; a ledger that holds one still stops.
+    for (const state of ["done", "aside", "cancelled"] satisfies WorkState[]) {
+      const records = new Map(room.ledger.records);
+      records.set(parent, { ...room.record(parent), state });
+      const ledger = { ...room.ledger, records };
+      expect(partiesWaitingAbove(ledger, record), state).toEqual([haru, OWNER]);
+      expect(oneStepUp(ledger, record, haru), state).toEqual(OWNER);
+      // Who may act on the record still reaches past it.
+      expect(partiesAbove(ledger, record), state).toEqual([haru, yuna, OWNER]);
+    }
+  });
+
+  it("moves work held by a removed conversation to the owner past a closed record", () => {
+    const mira = agent("mira");
+    const room = new Room();
+    const top = room.given(mira, yuna, room.owner(mira), "Mira's work");
+    const parent = room.given(yuna, haru, top, "Yuna's part");
+    room.done(haru, parent);
+    const follow = room.given(haru, haru, parent, "a follow-up");
+    expect(room.ask(haru, follow, yuna)).toMatchObject({ ok: true });
+    expect(room.done(yuna, parent, null, null, top)).toMatchObject({ ok: true });
+    // Yuna's conversation goes while the follow-up waits for her answer.
+    expect(room.gone(yuna, mira)).toMatchObject({ ok: true });
+    // Mira waits for her own record, not for what is under Yuna's closed one.
+    expect(room.record(follow)).toMatchObject({ state: "open", with: OWNER });
+  });
+
+  it("counts a worker above as above in any conversation, also when it asked for nothing", () => {
+    const room = new Room();
+    const parent = room.given(yuna, haru, room.owner(yuna), "Yuna's work");
+    const child = room.given(haru, orin, parent, "a step");
+    // Haru's conversation goes: Yuna takes over what Haru asked for, Haru still works the parent.
+    room.gone(haru, yuna);
+    expect(room.record(child)).toMatchObject({ requester: yuna, worker: orin });
+    const haruElsewhere = agent("haru", "wsp_elsewhere");
+    expect(room.hand(orin, child, haruElsewhere)).toMatchObject({ code: "work_upward" });
+    const back = room.assignExact({
+      by: orin,
+      to: haruElsewhere,
+      parentId: child,
+      title: "to the worker above",
+      doneWhen: "done",
+      after: [],
+      now: at,
+    });
+    expect(back).toMatchObject({ ok: false, code: "work_upward", itemId: child });
   });
 
   it("counts only a review's verdict for a record, never a verdict of work under it", () => {

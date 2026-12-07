@@ -35,6 +35,7 @@ import {
   partyGone,
   inParties,
   partiesAbove,
+  partiesWaitingAbove,
   receiverAbove,
 } from "./work-record-links.js";
 
@@ -326,7 +327,8 @@ export function askWork(
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   if (!sameParty(record.with, input.by) || record.result !== null)
     return refuseWork("work_not_yours", record.itemId);
-  const parties = partiesAbove(ledger, record);
+  // Only who still waits for the record is asked: above a closed record nobody does.
+  const parties = partiesWaitingAbove(ledger, record);
   const asked = parties.find((party) => sameParty(party, input.to) || sameAgent(party, input.to));
   const from = parties.findIndex((party) => sameParty(party, input.by));
   if (asked === undefined || parties.indexOf(asked) <= from)

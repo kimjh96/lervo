@@ -63,7 +63,11 @@ export function inParties(parties: readonly WorkParty[], party: WorkParty): bool
   return parties.some((item) => sameParty(item, party));
 }
 
-/** Who stands above the worker of a record and is still here, nearest first, the owner last. */
+/**
+ * Who stands above the worker of a record and is still here, nearest first, the owner last. It
+ * answers who may act on the record, so it walks past closed records; where the record goes next
+ * is `partiesWaitingAbove`.
+ */
 export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
   return requestersOf(ledger, record, withAncestors(ledger, record));
 }
@@ -77,6 +81,15 @@ export function partiesWaitingAbove(ledger: WorkLedger, record: WorkRecord): Wor
   const chain = withAncestors(ledger, record);
   const closed = chain.findIndex((item, depth) => depth > 0 && item.state !== "open");
   return requestersOf(ledger, record, closed < 0 ? chain : chain.slice(0, closed));
+}
+
+/**
+ * The next party above `from` that still waits for the record; the owner above everyone. Every
+ * move that sends a record up, or asks above, goes here, so none passes a closed record.
+ */
+export function oneStepUp(ledger: WorkLedger, record: WorkRecord, from: WorkParty): WorkParty {
+  const above = partiesWaitingAbove(ledger, record);
+  return above[above.findIndex((party) => sameParty(party, from)) + 1] ?? OWNER;
 }
 
 function requestersOf(ledger: WorkLedger, record: WorkRecord, chain: WorkRecord[]): WorkParty[] {

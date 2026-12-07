@@ -1,6 +1,5 @@
 import {
   foldWorkLedger,
-  OWNER,
   partyKey,
   sameParty,
   type WorkAgent,
@@ -11,7 +10,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
-import { waitingFor, partiesWaitingAbove } from "./work-record-links.js";
+import { oneStepUp, waitingFor } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**
@@ -131,12 +130,6 @@ export const FRESH = {
   handedBy: [],
   sentBack: null,
 } as const;
-
-/** The next party above the one that has the move; the owner above everyone. */
-function oneStepUp(ledger: WorkLedger, record: WorkRecord, from: WorkParty): WorkParty {
-  const above = partiesWaitingAbove(ledger, record);
-  return above[above.findIndex((party) => sameParty(party, from)) + 1] ?? OWNER;
-}
 
 /** Moves the record one step up, with its result or its question; at the top it calls nobody. */
 export function moveUp(draft: WorkDraft, record: WorkRecord, from: WorkParty): void {
