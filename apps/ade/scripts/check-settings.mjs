@@ -47,10 +47,41 @@ function mediaBlocks(source, query) {
 const keyframesRemoved = (source) =>
   source.replaceAll(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gu, "");
 
+/** `text` with what brackets, parentheses, and quotes hold blanked, so a pattern sees only the top level. */
+function topLevel(text) {
+  let depth = 0;
+  let quote;
+  let out = "";
+  for (const char of text) {
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined;
+      out += quote === undefined ? char : "_";
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      out += char;
+    } else {
+      if (char === ")" || char === "]") depth -= 1;
+      out += depth > 0 ? "_" : char;
+      if (char === "(" || char === "[") depth += 1;
+    }
+  }
+  return out;
+}
+
+/** `text` split at each match of the global `separator` outside brackets, parentheses, and quotes. */
+function splitOutside(text, separator) {
+  const parts = [];
+  let start = 0;
+  for (const match of topLevel(text).matchAll(separator)) {
+    parts.push(text.slice(start, match.index));
+    start = match.index + match[0].length;
+  }
+  return [...parts, text.slice(start)];
+}
+
 const rules = (source) =>
   [...source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)].map(([, selector, body]) => ({
-    selectors: selector
-      .split(",")
+    selectors: splitOutside(selector, /,/gu)
       .map((part) => part.trim().replaceAll(/\s+/gu, " "))
       .filter((part) => part.length > 0),
     body,
@@ -137,10 +168,20 @@ function transitionLists(body) {
   return { names, durations };
 }
 
-/** The compound a selector styles: its element, its classes, and its pseudo-element. */
+/**
+ * The compound a selector styles: its element, its classes, and its pseudo-element. An `:is()` or
+ * `:where()` that holds one compound is part of it; one that holds a list or a combinator, and every
+ * `:not()` and `:has()`, names nothing the element must carry.
+ */
 function subject(selector) {
-  const last = selector.split(/\s*[>+~]\s*|\s+(?![^(]*\))/u).at(-1);
-  const bare = last.replaceAll(/:(?:not|is|where|has)\([^)]*\)/gu, "");
+  const last = splitOutside(selector, /\s*[>+~]\s*|\s+/gu).at(-1);
+  const bare = topLevel(
+    last
+      .replaceAll(/:(?:not|has)\([^)]*\)/gu, "")
+      .replaceAll(/:(?:is|where)\(([^)]*)\)/gu, (_, inner) =>
+        /[\s,>+~]/u.test(inner) ? "" : inner,
+      ),
+  );
   return {
     element: bare.match(/^[a-z][\w-]*/u)?.[0],
     classes: new Set([...bare.matchAll(/\.([\w-]+)/gu)].map((match) => match[1])),
@@ -148,30 +189,30 @@ function subject(selector) {
   };
 }
 
-const within = (small, large) => [...small].every((name) => large.has(name));
-
 /**
- * Whether two selectors may style one element, so their transition lists combine in the cascade: a
- * state rule (`:hover`, `[data-shown]`, a hovered ancestor) styles the element its base rule does.
+ * Whether two selectors may style one element, so their transition lists combine in the cascade: two
+ * compounds that share a class (a state rule such as `:hover`, `[data-shown]`, or a hovered ancestor,
+ * or two modifiers such as `.c.x` and `.c.y`) style one element unless they name different elements.
  */
 function sameElement(a, b) {
   const x = subject(a);
   const y = subject(b);
   if (x.pseudo !== y.pseudo) return false;
+  if (x.element !== undefined && y.element !== undefined && x.element !== y.element) return false;
   if (x.classes.size === 0 || y.classes.size === 0)
     return x.element !== undefined && x.element === y.element;
-  return within(x.classes, y.classes) || within(y.classes, x.classes);
+  return [...x.classes].some((name) => y.classes.has(name));
 }
 
 /**
  * A selector's specificity as one number to compare: ids, then classes, attributes, and
  * pseudo-classes, then elements and pseudo-elements. `:where()` adds nothing, and `:not()`, `:is()`,
- * and `:has()` add what they hold.
+ * and `:has()` add what they hold. An attribute's value adds nothing, whatever it spells.
  */
 function specificity(selector) {
-  const plain = selector
-    .replaceAll(/:where\([^)]*\)/gu, "")
-    .replaceAll(/:(?:not|is|has)\(([^)]*)\)/gu, " $1");
+  const plain = topLevel(
+    selector.replaceAll(/:where\([^)]*\)/gu, "").replaceAll(/:(?:not|is|has)\(([^)]*)\)/gu, " $1"),
+  );
   const count = (pattern) => plain.match(pattern)?.length ?? 0;
   return (
     count(/#[\w-]+/gu) * 10_000 +

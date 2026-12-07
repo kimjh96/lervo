@@ -97,6 +97,38 @@ describe("the OS settings check", () => {
     ]);
   });
 
+  it("weighs ids, classes, and elements, then order, and reads selectors the way the cascade does", () => {
+    const css = `
+      .c:hover { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .c[data-on] { transition-property: transform; }
+      #a .i { transition-property: transform; }
+      .x.y.z.i { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      div.e { transition-property: transform; }
+      .e { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      :where(.w) { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .w[data-on] { transition-property: transform; }
+      .q[data-x="a b"] { transition-property: transform; }
+      .q { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .m.u { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .m.v { transition-property: transform; }
+      span.s { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      div.s[data-on] { transition-property: transform; }
+      a.p.r { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .p[data-x="a b"] { transition-property: transform; }
+      .n[data-x="a,b"] { transition-property: transform; }
+      .n { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([
+      "x.css: .c[data-on] moves transform on the color duration",
+      "x.css: #a .i moves transform on the color duration",
+      "x.css: div.e moves transform on the color duration",
+      "x.css: .w[data-on] moves transform on the color duration",
+      'x.css: .q[data-x="a b"] moves transform on the color duration',
+      "x.css: .m.v moves transform on the color duration",
+      'x.css: .n[data-x="a,b"] moves transform on the color duration',
+    ]);
+  });
+
   it("rejects script motion that would still wait or move under reduced motion", () => {
     const held = `
       const timer = setTimeout(() => {
