@@ -19,6 +19,11 @@ export {
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
 export {
+  workClosedSince,
+  workOpenAtTurnEnd,
+  type TurnPromiseWorkItem,
+} from "./turn-promise-open-work.js";
+export {
   moveOldRecords,
   oldOwedAnswers,
   readOldCommitments,

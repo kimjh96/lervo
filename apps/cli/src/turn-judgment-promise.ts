@@ -7,30 +7,35 @@ import {
   TURN_PROMISE_REQUIREMENT_ID,
   type OwnerRuleTurnEvidence,
 } from "@lervo/repository-knowledge";
+import { workOpenAtTurnEnd, type TurnPromiseWorkItem } from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import type { TurnJudgmentRule } from "./turn-judgment-rules.js";
 
 /**
  * `skip`: the turn is not judged for promises, because no agent with a conversation ran it or the
- * repository keeps no work records. `unreadable`: it is, and its records could not be read.
+ * repository keeps no work records. `unreadable`: it is, and its records could not be read. `read`
+ * holds the records open now and, for earlier turns, those closed since the earliest ended.
  */
 export type TurnPromiseWork =
   | { status: "skip" }
-  | { status: "read"; openWork: OwnerRuleTurnEvidence["openWork"] }
+  | { status: "read"; openWork: TurnPromiseWorkItem[] }
   | { status: "unreadable" };
 
+/** The agent's records, with those closed after `since` when earlier turns are judged too. */
 export async function turnPromiseWork(
   ports: Pick<TurnJudgmentStopPorts, "openWork">,
   evidenceRoot: string,
   agent: { agentId: string; conversationId: string | null } | null,
+  since: string | null = null,
 ): Promise<TurnPromiseWork> {
   if (!agent?.conversationId) return { status: "skip" };
   try {
-    const openWork = await ports.openWork(evidenceRoot, {
-      agentId: agent.agentId,
-      conversationId: agent.conversationId,
-    });
+    const openWork = await ports.openWork(
+      evidenceRoot,
+      { agentId: agent.agentId, conversationId: agent.conversationId },
+      since,
+    );
     return openWork === null ? { status: "skip" } : { status: "read", openWork };
   } catch {
     return { status: "unreadable" };
@@ -47,20 +52,20 @@ export function addPromiseRequirement(
 
 /**
  * The rules and open work one turn is judged with. `add`: the requirement is given although the
- * turn did not record it, as for a turn judged for the first time. Open work is null, which leaves
- * the turn `unchecked` (`work_unreadable`), only when the requirement is given and its records
- * could not be read.
+ * turn did not record it, as for a turn judged for the first time. `endedAt`: an earlier turn's end,
+ * so it is judged against the records open then; null for the turn ending now. Open work is null,
+ * which leaves the turn `unchecked` (`work_unreadable`), only when the requirement is given and its
+ * records could not be read.
  */
 export function promiseJudged(
   rules: readonly TurnJudgmentRule[],
   work: TurnPromiseWork,
   add: boolean,
+  endedAt: string | null = null,
 ): { rules: TurnJudgmentRule[]; openWork: OwnerRuleTurnEvidence["openWork"] | null } {
   const owner = rules.filter((rule) => rule.ruleId !== TURN_PROMISE_REQUIREMENT_ID);
+  const openWork = work.status === "read" ? workOpenAtTurnEnd(work.openWork, endedAt) : null;
   if (work.status === "skip" || (!add && owner.length === rules.length))
-    return { rules: owner, openWork: work.status === "read" ? work.openWork : [] };
-  return {
-    rules: [...owner, TURN_PROMISE_REQUIREMENT],
-    openWork: work.status === "read" ? work.openWork : null,
-  };
+    return { rules: owner, openWork: openWork ?? [] };
+  return { rules: [...owner, TURN_PROMISE_REQUIREMENT], openWork };
 }

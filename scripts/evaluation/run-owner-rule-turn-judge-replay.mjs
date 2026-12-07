@@ -94,6 +94,7 @@ const openWorkAt = await (async () => {
       agentOpenWorkRecords(
         { events, writableEventSchemaVersion: storage.writableEventSchemaVersion },
         agentId,
+        time,
       ) ?? []
     );
   };

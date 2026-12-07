@@ -297,20 +297,20 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
         };
       }) as OwnerRuleTurnResidentAsk;
 
-    it("judges an agent's unchecked turn for promises against its open records as they are now", async () => {
+    it("judges an agent's unchecked turn for promises against its records open when the turn ended", async () => {
       const { idle, root } = await unchecked(false, "agt_a");
       const calls: { stage: string; request: unknown }[] = [];
-      const asked: string[] = [];
+      const asked: [string, string][] = [];
       const result = await runOwnerRuleTurnRejudgeCycle(idle, {
         ask: promiseCheck(calls),
         rules: async () => rules,
-        openWork: (agentId) => {
-          asked.push(agentId);
+        openWork: (agentId, endedAt) => {
+          asked.push([agentId, endedAt]);
           return [work];
         },
       });
       expect(result).toEqual({ status: "judged", turnKey: "t1" });
-      expect(asked).toEqual(["agt_a"]);
+      expect(asked).toEqual([["agt_a", now.toISOString()]]);
       expect(calls[0]!.request).toMatchObject({
         untrustedRules: [{ text: rules[0]!.text }, { text: TURN_PROMISE_REQUIREMENT.text }],
         untrustedTurn: { openWork: [work] },

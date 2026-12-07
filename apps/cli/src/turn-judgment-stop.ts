@@ -273,7 +273,18 @@ export async function judgeWholeTurn(
       }),
       include: earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
     }),
-    turnPromiseWork(ports, input.evidenceRoot, turn.agent),
+    // Earlier turns are judged against the records open when each ended, so a record closed
+    // since then is read too.
+    turnPromiseWork(
+      ports,
+      input.evidenceRoot,
+      turn.agent,
+      earlier.reduce<string | null>(
+        (since, item) =>
+          since === null || Date.parse(item.at) < Date.parse(since) ? item.at : since,
+        null,
+      ),
+    ),
   ]);
   if (rules === null) {
     await record(input, ports, [uncheckedEntry(entry, "rules_unreadable", ports.now())]);
@@ -299,6 +310,7 @@ export async function judgeWholeTurn(
               : item.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
             work,
             item.rules.length === 0,
+            item.at,
           ),
           read: earlierReads[at] ?? null,
         },

@@ -229,6 +229,58 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
     });
   });
 
+  it("judges an earlier turn against the records open when it ended, though one closed since", async () => {
+    // Yuna's 16:41Z turn whose judgment did not finish, with the promise's record open. The record
+    // closes before her next turn's Stop judges it, because the promised check was done.
+    const earlier = await yunaTurn({});
+    earlier.ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: async () => ({ status: "failed", reason: "timeout" }),
+    });
+    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    const closedAt = new Date(now.getTime() + 30_000).toISOString();
+    const reads: (string | null)[] = [];
+    const calls: { stage: string; request: unknown }[] = [];
+    const next = await setUp({
+      lines: [assistant("m4", "확인했어요.")],
+      ask: promiseJudge(calls),
+      openWork: async (_root, _agent, since) => {
+        reads.push(since);
+        return [
+          MEMORY_WORK,
+          { ...CONCURRENT_WRITE_WORK, state: "closed after the turn ended", closedAt },
+        ];
+      },
+      contextEventId: "evt_turn000002",
+    });
+    const later = new Date(now.getTime() + 60_000);
+    next.ports.now = () => later;
+    const input = { ...next.input, evidenceRoot: earlier.root };
+    expect(await turnJudgmentAtStop(input, next.ports)).toBeNull();
+    expect(reads).toEqual([now.toISOString()]);
+    const given = new Map(
+      calls.map(({ request }) => {
+        const { untrustedTurn } = request as JudgmentRequest;
+        return [untrustedTurn.messages.at(-1)!.text, untrustedTurn.openWork];
+      }),
+    );
+    // The earlier turn reads the closed record with the state it has now; the new turn does not.
+    expect(given.get(LAST_MESSAGE)).toEqual([
+      MEMORY_WORK,
+      { ...CONCURRENT_WRITE_WORK, state: "closed after the turn ended" },
+    ]);
+    expect(given.get("확인했어요.")).toEqual([MEMORY_WORK]);
+    const [named] = await readTurnJudgments(earlier.root, later);
+    expect(named).toMatchObject({
+      status: "judged",
+      violations: [],
+      rules: [
+        { ruleId: RULE.ruleId, result: "kept" },
+        { ruleId: TURN_PROMISE_REQUIREMENT_ID, result: "kept" },
+      ],
+    });
+  });
+
   it("lets a turn end whose promise a record covers", async () => {
     const { root, ports, input, calls } = await yunaTurn({
       openWork: async () => [MEMORY_WORK, CONCURRENT_WRITE_WORK],
