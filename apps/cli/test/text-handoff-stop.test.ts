@@ -273,11 +273,14 @@ describe("the turn's earlier messages, at its Stop (pli_b1b8f789)", () => {
 
   // Orin, #1363: the read ran inside the check's deadline, so a turn with no `@` at all blocked.
   it("never blocks a turn without @ on a read that does not finish, and keeps time for the check", async () => {
+    // The check itself takes time, so a read that took the whole deadline would leave it none.
+    const base = ports(turnOf("mira", since));
     const hanging: TextHandoffPorts = {
-      ...ports(turnOf("mira", since)),
+      ...base,
+      team: () => new Promise((done) => setTimeout(() => done(team), 20)),
       turnTexts: () => new Promise<never>(() => undefined),
     };
-    const short = (text: string) => ({ ...stop(text, since), deadline: performance.now() + 100 });
+    const short = (text: string) => ({ ...stop(text, since), deadline: performance.now() + 200 });
     expect(await textHandoffAtStop(short("Done."), hanging)).toBeNull();
     expect(await textHandoffAtStop(short("@Yuna look"), hanging)).toContain(
       "this turn's messages name `@Yuna` (agt_yuna)",

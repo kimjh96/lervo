@@ -1,10 +1,11 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import { assignWork, sha256, withNextSteps } from "@lervo/repository-knowledge";
 import { moveWork } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runCli } from "../src/main.js";
 import { HELD_MESSAGE_SHOWN, recordBlocks } from "../src/terminal-stop-decision.js";
@@ -121,7 +122,9 @@ describe("a Stop after a name in an earlier message of the turn (pli_b1b8f789)",
   it("reads the session's first transcript at the path the provider gave Stop", async () => {
     const { root, juno, orin } = await repository(22);
     const name = (await teamAgents(root)).find(({ agentId }) => agentId === orin)!.displayName;
-    const claude = resolve(dirname(root), "claude");
+    // A directory of its own: a transcript left by an earlier run would already exist (Orin, #1363).
+    const claude = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-claude-config-")));
+    onTestFinished(() => rm(claude, { recursive: true, force: true }));
     vi.stubEnv("CLAUDE_CONFIG_DIR", claude);
     const transcript = resolve(claude, "projects/p/first.jsonl");
     const hook = async (input: object) => {
