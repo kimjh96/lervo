@@ -79,6 +79,33 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     });
   });
 
+  it("never joins a topic the agent named by paths alone, however its globs overlap (pli_16fa3fdf)", () => {
+    // 2026-12-07 08:13Z: a lesson on the memory report joined "plan/where-verdicts-live", recorded
+    // with globs on both agent-memory packages, and replaced its text whole.
+    const topic = lesson("plan/where-verdicts-live", [
+      "apps/cli/src/agent-memory*",
+      "packages/repository-knowledge/src/agent-memory*",
+    ]);
+    const paths = [
+      "apps/cli/src/agent-memory-report-command.ts",
+      "packages/repository-knowledge/src/agent-memory-targets.ts",
+    ];
+    expect(chooseLearnedSubject({ paths, entries: [topic] })).toEqual({
+      subject: "apps/cli/src",
+      joins: null,
+    });
+    // A lesson Lervo named for a directory that holds the paths still takes the new text.
+    const directory = lesson("apps/cli/src", ["apps/cli/src/agent-memory-report-command.ts"]);
+    expect(chooseLearnedSubject({ paths, entries: [topic, directory] })).toMatchObject({
+      subject: "apps/cli/src",
+      joins: { itemId: "memory_apps/cli/src" },
+    });
+    // Named, the topic takes it.
+    expect(
+      chooseLearnedSubject({ paths, entries: [topic], subject: "plan/where-verdicts-live" }),
+    ).toMatchObject({ subject: "plan/where-verdicts-live", joins: topic });
+  });
+
   it("keeps nothing for `none`, and says why filler or an unknown kind is not kept", async () => {
     const base = {
       paths: [],

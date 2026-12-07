@@ -61,7 +61,7 @@ A session receives each of its open pieces of work as one current state, folded 
 **Lervo chooses the subject, so entries join instead of scattering.**
 
 - The entry's paths default to the files of the commit the command names, or `--learned-path`.
-- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version.
+- When the agent already has live entries whose paths overlap, the text joins the one with the largest overlap, as its new version. Only an entry whose subject is a directory holding one of the paths can be joined this way. A subject the agent named, such as `plan/where-verdicts-live`, keeps its text until a command names it with `--learned-subject`. An entry's paths, often globs over a whole package, say where it is delivered, not that a new text on those files is about the same thing. On 2026-12-07 a lesson on the memory report joined `plan/where-verdicts-live` through its globs and replaced its text (pli_16fa3fdf).
 - With no overlapping entry, a new subject is named from the paths' longest common directory, such as `apps/cli/src/work`, so the next entry on those files finds it.
 - An entry with no paths, such as a fact about the host, must name an existing subject with `--learned-subject` or give `--learned-new-subject <name>`. The command lists the agent's subjects that share a word with it, so an agent sees a near match before it adds one.
 
@@ -93,7 +93,7 @@ Two states carry this. `unmerged` on an entry is a list of at most 16 `{text, ki
 ## Tests
 
 - An answer, a finding, and a send-back on one piece of work each appear in the next session's state with their sender and text; a second answer replaces the first in the state and stays in `lervo work show`.
-- `--learned` on a commit touching files that an entry names joins that entry; on new files it creates a subject named from their common directory; with no paths and no `--new-subject`, it is refused with the near matches.
+- `--learned` on a commit touching files that an entry named for their directory names joins that entry, and never an entry on a subject the agent named; on new files it creates a subject named from their common directory; with no paths and no `--new-subject`, it is refused with the near matches.
 - A `--learned` text that restates the work's title, or is under 40 characters, is refused with its reason; `--learned none` is accepted.
 - Two sessions write one subject from the same base at once: the result is one `unmerged` version holding both texts; across a run of concurrent writers, no write is lost.
 - A compaction in the middle of a turn that pushed a branch and started a CI watch is followed by a `SessionStart` whose restored state names the push, the watch, and the next step; a new session of the same agent gets the same block; a snapshot older than `HEAD` is shown stale with the commits since, never withheld.

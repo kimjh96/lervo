@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a949231a8e78155668c879e6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A lesson kept with --learned and paths alone no longer replaces a lesson on a subject the agent named; it joins only a lesson named for a directory that holds its paths."

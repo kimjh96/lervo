@@ -70,6 +70,11 @@ export function commonDirectory(paths: readonly string[]): string {
   return length === 0 ? first.join("/") || "." : first.slice(0, length).join("/");
 }
 
+/** Whether a subject names a directory that holds the path: a subject Lervo named from paths. */
+function holds(subject: string, path: string): boolean {
+  return subject === "." || path === subject || path.startsWith(`${subject}/`);
+}
+
 function overlaps(entryPath: string, path: string): boolean {
   const prefix = entryPath.replace(/\*+.*$/u, "");
   return entryPath === path || (prefix !== "" && path.startsWith(prefix));
@@ -110,7 +115,11 @@ export function chooseLearnedSubject(input: {
       refusal:
         "it names no path and no subject. Add --learned-path, --learned-subject for one of your lessons, or --learned-new-subject.",
     };
+  // Paths alone join only a lesson named for a directory that holds them. A topic the agent named
+  // keeps its text until the agent names it: overlapping paths, often globs on a whole package,
+  // say where a lesson is delivered, not that a new one is about the same thing (pli_16fa3fdf).
   const scored = input.entries
+    .filter((stored) => input.paths.some((path) => holds(stored.entry.subject, path)))
     .map((stored) => ({
       stored,
       score: input.paths.filter((path) =>
