@@ -241,7 +241,7 @@ export const noRawControlRule = {
     docs: { description: "Take every control of a feature view from @lervo/ui." },
     messages: {
       rawControl:
-        "<{{element}}> draws a control in a view; use the @lervo/ui component for it, or add one to @lervo/ui with its catalog entry (ADE design system, \"Components\").",
+        '<{{element}}> draws a control in a view; use the @lervo/ui component for it, or add one to @lervo/ui with its catalog entry (ADE design system, "Components").',
     },
     schema: [],
   },
