@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:5de8effde7b53a267d48ac1077faaf272c2fa4f8d354aa5604987fd0447ffb84",
+      "contentHash": "sha256:e8af9577d9878d0d17a379c0d1ac069dedc20f8e8b9e7d490f28a9c9684269e8",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738).",
       "disposition": "cohesive"

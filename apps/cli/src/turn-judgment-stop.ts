@@ -48,6 +48,11 @@ export interface TurnJudgmentStopInput {
 }
 
 export interface TurnIdentity {
+  /**
+   * What names the turn: its open-turn marker, the prompt the transcript shows started it when no
+   * marker is open, or the `Stop`'s own time when neither does.
+   */
+  namedBy: "marker" | "prompt" | "stop";
   turnKey: string;
   turnDigest: string;
   sessionDigest: string;
@@ -66,15 +71,27 @@ export async function identify(
       .catch(() => null),
     ports.agent(input.provider, input.providerSessionId).catch(() => null),
   ]);
-  const opened = marker?.contextEventId ?? `unmarked:${now.toISOString()}`;
   const path = input.transcriptPath ?? marker?.transcript?.path;
-  // From the turn's start: a replaced marker's, or a first prompt's absent transcript's offset 0.
-  const start = openTurnJudgmentOffset(marker, path);
-  const end =
-    path === undefined || start === undefined
+  const end = path === undefined ? null : await ports.transcriptEnd(path).catch(() => null);
+  // A prompt answered without its context recorded, from the cached base or degraded, opens no
+  // marker. The transcript still shows the prompt that started the turn, so every `Stop` of the
+  // turn names it alike and judges it from there.
+  const reading = marker === null ? ports.reading(input.provider) : null;
+  const turnPrompt = reading?.turnPrompt;
+  const prompt =
+    path === undefined || end === null || turnPrompt === undefined
       ? null
-      : await ports.transcriptEnd(path).catch(() => null);
+      : await ports
+          .turnPrompt(path, end, (line) => turnPrompt.call(reading, line))
+          .catch(() => null);
+  const namedBy = marker !== null ? "marker" : prompt !== null ? "prompt" : "stop";
+  const opened =
+    marker?.contextEventId ??
+    (prompt === null ? `unmarked:${now.toISOString()}` : `prompt:${prompt.id}`);
+  // From the turn's start: a replaced marker's, or a first prompt's absent transcript's offset 0.
+  const start = prompt?.offset ?? openTurnJudgmentOffset(marker, path);
   return {
+    namedBy,
     turnKey: sha256(`${input.provider}\0${input.providerSessionId}\0${opened}`),
     turnDigest: marker?.providerTurnDigest ?? sha256(opened),
     // The digest the turn's rule checks name the session by (terminal-turn-rules.ts).
@@ -219,6 +236,15 @@ export async function judgeWholeTurn(
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   const now = ports.now();
   const turn = await identify(input, ports, now);
+  // No first `Stop` closes a prompt as it closes a marker, so another `Stop` of the same prompt
+  // that is no second `Stop` finds the turn recorded: it was judged, and is never judged twice.
+  if (
+    turn.namedBy === "prompt" &&
+    (await ports.readRecord(input.evidenceRoot, now).catch(() => [])).some(
+      (item) => item.turnKey === turn.turnKey,
+    )
+  )
+    return null;
   const entry = pendingEntry(input, turn, now);
   const left = deadline - ports.clock();
   if (left < TURN_JUDGMENT_MINIMUM_MS) {
