@@ -343,6 +343,48 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
     expect(readKnowledgeStore(storage).version).toBe(1 + texts.length);
   });
 
+  // #1243's real run: a lesson at `work done --learned` replaced the version it was shown, and the
+  // text kept beside it was lost in eight of eight cases. Only a merge replaces every text.
+  it("keeps the texts kept beside when a lesson replaces only its own text", async () => {
+    const storage = await project(22);
+    const base = await recordAgentMemory(storage, {
+      entry: lesson("The text both sessions started from.", "0"),
+      checkEvidence: verified,
+    });
+    const write = (text: string, session: string, on: string) =>
+      recordAgentMemory(storage, {
+        entry: lesson(text, session),
+        checkEvidence: verified,
+        expectedContentHash: on,
+        ifBaseMoved: "keep_both",
+      });
+    await write("Session one's text.", "1", base.contentHash);
+    const both = await write("Session two's text.", "2", base.contentHash);
+    const ownText = (text: string, session: string, on: string) =>
+      recordAgentMemory(storage, {
+        entry: lesson(text, session),
+        checkEvidence: verified,
+        expectedContentHash: on,
+        ifBaseMoved: "keep_both",
+        replaces: "own_text",
+      });
+    // Session two, shown both, writes a lesson about other work: session one's text stays beside.
+    const lessonOver = await ownText("Session two's lesson on other work.", "2", both.contentHash);
+    expect(lessonOver.unmerged.map(({ text }) => text)).toEqual(["Session one's text."]);
+    // A lesson that repeats the kept text keeps it once, as its own.
+    const repeated = await ownText("Session one's text.", "2", lessonOver.contentHash);
+    expect(repeated.unmerged).toEqual([]);
+    // Session three, from the version with both texts, lands after it: what it carries is kept
+    // beside only while the current version keeps it, and the current text is kept beside too.
+    const late = await ownText("Session three's lesson.", "3", both.contentHash);
+    expect(late.unmerged.map(({ text }) => text)).toEqual(["Session one's text."]);
+    const merged = await write("Every text, written as one.", "2", late.contentHash);
+    expect(merged.unmerged).toEqual([]);
+    const after = await ownText("Session three's next lesson.", "3", both.contentHash);
+    // Session one's text was merged meanwhile: carrying it again would bring back what was merged.
+    expect(after.unmerged.map(({ text }) => text)).toEqual(["Every text, written as one."]);
+  });
+
   it("replaces a dormant text instead of keeping it beside, and refuses a state rewrite that moved", async () => {
     const storage = await project(22);
     const retired = await recordAgentMemory(storage, {

@@ -532,7 +532,9 @@ describe("two sessions of one agent recording one subject (ADR-0726 decision 5)"
     const otherEnvironment = { ...environment, CLAUDE_CODE_SESSION_ID: other };
     const second = "Measure hook time with process.cpuUsage, not only the wall clock.";
     const unseen = await record(otherEnvironment, second);
-    expect(unseen).toContain('"hooks/budget" had text this session had not seen');
+    expect(unseen).toContain(
+      '"hooks/budget" holds 2 texts that different sessions wrote from the same base',
+    );
     expect(unseen).toContain(`: ${first}`);
     expect((await stored(root)).memory[0]!.entry.unmerged).toHaveLength(1);
     // The command showed that session both texts, so its next write replaces them.
@@ -633,7 +635,7 @@ describe("an entry that reverses another (ADR-0726 decision 4)", () => {
 });
 
 describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
-  it("starts a subject from its paths, keeps a text the session has not seen beside its own, and replaces one it has", async () => {
+  it("starts a subject from its paths, keeps a text the session has not seen beside its own, and replaces only its own text of one it has", async () => {
     const { root } = await repository();
     const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
     try {
@@ -677,7 +679,9 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         text: second,
         sessionDigest: sha256("claude\0other"),
       });
-      expect(unseen.line).toContain('"apps/cli/src" had text this session had not seen');
+      expect(unseen.line).toContain(
+        '"apps/cli/src" holds 2 texts that different sessions wrote from the same base',
+      );
       expect(unseen.line).toContain(`- yours: ${second}`);
       expect(unseen.line).toContain(first);
       const both = (await readAgentMemory(storage, agentId)).entries;
@@ -686,18 +690,28 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
       expect(both[0]!.entry.unmerged).toEqual([
         expect.objectContaining({ text: first, sessionDigest: sha256("claude\0session") }),
       ]);
-      // Written from the version that shows both, one text replaces them, and the mark clears.
-      const merged = await keepLearned({
-        ...base,
-        text: `${first} ${second}`,
-        seen: { shown: { [both[0]!.itemId]: both[0]!.contentHash }, delivered: {} },
+      // A lesson written from the version that shows both replaces only its own text: the other
+      // session's stays beside, and the reply says how to write them as one (#1243's real run).
+      const seen = { shown: { [both[0]!.itemId]: both[0]!.contentHash }, delivered: {} };
+      const third = "Bound each state file by bytes before it is written, never after.";
+      const lesson = await keepLearned({ ...base, text: third, seen });
+      expect(lesson.line).toContain(`- yours: ${third}`);
+      expect(lesson.line).toContain(first);
+      expect(lesson.line).not.toContain(second);
+      expect(lesson.line).toContain("lervo agent memory record --kind decision");
+      const kept3 = (await readAgentMemory(storage, agentId)).entries;
+      expect(kept3[0]!.entry.unmerged?.map(({ text }) => text)).toEqual([first]);
+      // The merge the line names, written from that version, replaces every text, and the mark clears.
+      const { unmerged: _kept, ...entry } = kept3[0]!.entry;
+      await recordAgentMemory(storage, {
+        entry: { ...entry, text: `${first} ${third}` },
+        checkEvidence: async () => ({ verdict: "verified" }),
+        expectedContentHash: kept3[0]!.contentHash,
+        ifBaseMoved: "keep_both",
       });
-      expect(merged.line).toMatch(
-        /^Kept what you learned as the whole new text of your lesson "apps\/cli\/src" \(memory_[^)]+\); its earlier text stays in its history\.$/u,
-      );
       const after = (await readAgentMemory(storage, agentId)).entries;
       expect(after).toHaveLength(1);
-      expect(after[0]!.entry.text).toBe(`${first} ${second}`);
+      expect(after[0]!.entry.text).toBe(`${first} ${third}`);
       expect(after[0]!.entry.unmerged).toBeUndefined();
     } finally {
       await storage.close();
