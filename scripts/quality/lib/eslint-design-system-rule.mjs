@@ -229,6 +229,67 @@ export function packageShapeRule(root = REPOSITORY_ROOT) {
 
 /** The controls a feature view takes from `@lervo/ui` and never draws itself. */
 const RAW_CONTROLS = new Set(["button", "input", "select", "textarea"]);
+/** The ARIA widget roles: an element that takes one is a control whatever its tag. */
+const CONTROL_ROLES = new Set([
+  "button",
+  "checkbox",
+  "combobox",
+  "gridcell",
+  "link",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "radio",
+  "searchbox",
+  "slider",
+  "spinbutton",
+  "switch",
+  "tab",
+  "textbox",
+  "treeitem",
+]);
+const PRESS_HANDLERS = new Set(["onClick", "onKeyDown", "onKeyUp", "onPointerDown", "onMouseDown"]);
+
+/** The value an attribute sets when it is a literal, `true` when it has none, else `undefined`. */
+function literalOf(attribute) {
+  const { value } = attribute;
+  if (value === null) return true;
+  if (value.type === "Literal") return value.value;
+  if (value.type !== "JSXExpressionContainer") return undefined;
+  const { expression } = value;
+  if (expression.type === "Literal") return expression.value;
+  if (expression.type === "UnaryExpression" && expression.argument.type === "Literal")
+    return expression.operator === "-" ? -expression.argument.value : undefined;
+  return undefined;
+}
+
+/**
+ * What makes an element of any tag a control: a widget role, editable content, or a place in the
+ * tab order together with a press or key handler. A span with role="button" draws a control as
+ * much as a <button> does; reading tags alone let three such spans and divs pass (Bora, 2026-12-07).
+ */
+function controlOf(attributes) {
+  const named = new Map();
+  for (const attribute of attributes)
+    if (attribute.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier")
+      named.set(attribute.name.name, attribute);
+  const tabIndex = named.get("tabIndex");
+  const tabbed = tabIndex !== undefined && !(literalOf(tabIndex) < 0);
+  const pressed = [...named.keys()].find((name) => PRESS_HANDLERS.has(name));
+  const role = named.get("role");
+  if (role !== undefined) {
+    const value = literalOf(role);
+    if (value !== undefined && CONTROL_ROLES.has(String(value).split(/\s+/u)[0]))
+      return `role="${value}"`;
+    // A role decided at run time is a control's when the element also takes focus or presses.
+    if (value === undefined && (tabbed || pressed !== undefined)) return 'role="…"';
+  }
+  const editable = named.get("contentEditable");
+  if (editable !== undefined && literalOf(editable) !== false && literalOf(editable) !== "false")
+    return "contentEditable";
+  return tabbed && pressed !== undefined ? `tabIndex ${pressed}` : undefined;
+}
 
 /**
  * A feature view assembles `@lervo/ui` components and decides only where they sit (ADE design
@@ -250,8 +311,13 @@ export const noRawControlRule = {
       context.report({ node, messageId: "rawControl", data: { element } });
     return {
       JSXOpeningElement(node) {
-        if (node.name.type === "JSXIdentifier" && RAW_CONTROLS.has(node.name.name))
-          report(node, node.name.name);
+        if (node.name.type !== "JSXIdentifier") return;
+        const tag = node.name.name;
+        if (RAW_CONTROLS.has(tag)) return report(node, tag);
+        // Only an element of the platform has a tag; a component's props are its own.
+        if (!/^[a-z]/u.test(tag)) return;
+        const control = controlOf(node.attributes);
+        if (control !== undefined) report(node, `${tag} ${control}`);
       },
       CallExpression(node) {
         const [first] = node.arguments;

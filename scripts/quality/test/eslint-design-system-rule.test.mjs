@@ -224,6 +224,11 @@ ruleTester.run("no-raw-control", noRawControlRule, {
     { code: "const a = <TextField value={v} onChange={set} />;", filename: "a.tsx" },
     { code: "const a = <label><span>Name</span></label>;", filename: "a.tsx" },
     { code: 'const a = createElement("span");', filename: "a.tsx" },
+    { code: "const a = <Chip role='tab' tabIndex={0} onClick={go} />;", filename: "a.tsx" },
+    { code: "const a = <div role='log' tabIndex={0} />;", filename: "a.tsx" },
+    { code: "const a = <div tabIndex={-1} onKeyDown={go} />;", filename: "a.tsx" },
+    { code: "const a = <div contentEditable={false} />;", filename: "a.tsx" },
+    { code: "const a = <div role={props.role} />;", filename: "a.tsx" },
   ],
   invalid: [
     {
@@ -245,6 +250,31 @@ ruleTester.run("no-raw-control", noRawControlRule, {
       code: "const a = <select><option /></select>;",
       filename: "a.tsx",
       errors: [{ messageId: "rawControl", data: { element: "select" } }],
+    },
+    {
+      code: "const a = <span role='button' tabIndex={0} onClick={go}>@Yuna</span>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: 'span role="button"' } }],
+    },
+    {
+      code: 'const a = <div role="button" tabIndex={0} onKeyDown={go} />;',
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: 'div role="button"' } }],
+    },
+    {
+      code: "const a = <li role={kind} onClick={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: 'li role="…"' } }],
+    },
+    {
+      code: "const a = <div contentEditable />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "div contentEditable" } }],
+    },
+    {
+      code: "const a = <div tabIndex={0} onClick={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "div tabIndex onClick" } }],
     },
     {
       code: 'const a = React.createElement("button", null);',
