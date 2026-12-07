@@ -16,7 +16,11 @@ import {
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { readEnvelope } from "../src/room-envelope.js";
@@ -25,6 +29,8 @@ import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js"
 import { CommandFailure } from "../src/command-error-output.js";
 import { RoomJoinFailures } from "../src/room-join-failures.js";
 import type { HandedRunFiles, HandedRunReading } from "../src/work-wait-files.js";
+import { keepProblemReason, problemReasonsFor } from "../src/work-problem-reason.js";
+import { readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -95,6 +101,8 @@ class Host {
   /** The run waits whose files this host keeps, and the records whose runner was asked to stop. */
   runFiles: HandedRunFiles[] = [];
   readonly stoppedRunners: string[] = [];
+  /** Where `done --problem` kept its reasons, as the CLI does; none are read without one. */
+  reasonDirectory: string | null = null;
   private next = 1;
   room = this.start();
 
@@ -144,6 +152,8 @@ class Host {
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId, since) =>
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
+      reasons: async (itemId) =>
+        this.reasonDirectory === null ? [] : readWorkWords(itemId, this.reasonDirectory),
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       nextNamed: (sessionId, next) => this.nexts.push([sessionId, next]),
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
@@ -341,6 +351,91 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       );
       expect(state).toBe("open");
     });
+  });
+
+  // pli_58e7f215: Orin's two problems in one turn both went out with words about other work, and
+  // neither worker read why its own work came back.
+  it("gives each worker the reason of its own problem when one turn finds two", async () => {
+    const host = new Host();
+    const state = await mkdtemp(join(tmpdir(), "lervo-problem-reasons-"));
+    onTestFinished(() => rm(state, { recursive: true, force: true }));
+    const environment = { LERVO_USER_STATE_DIRECTORY: state };
+    host.reasonDirectory = workWordsDirectory(environment);
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const works = {
+      juno: host.assign("yuna", "juno", root, "parser"),
+      noel: host.assign("yuna", "noel", root, "store"),
+    };
+    await host.deliver(await host.end("yuna"));
+    const reviews = { juno: id(900), noel: id(901) };
+    for (const name of ["juno", "noel"] as const) {
+      host.apply(
+        assignWork(host.ledger, {
+          ...{ itemId: reviews[name], by: agent(name), to: agent("orin"), parentId: works[name] },
+          ...{ title: "review", doneWhen: "a verdict", after: [], reviews: works[name], now: at },
+        }),
+      );
+      await host.deliver(await host.end(name, `${name} asks Orin`));
+    }
+    const reasons = {
+      juno: "J3: the parser drops the last line; keep it and add a test.",
+      noel: "R7: the store loses a write on rename; write it before the rename.",
+    };
+    // One turn of Orin's: both verdicts, then words about neither.
+    for (const name of ["juno", "noel"] as const) {
+      const move = host.apply(
+        finishWork(host.ledger, {
+          ...{ itemId: reviews[name], by: agent("orin"), turnItemId: reviews[name], now: at },
+          result: { commit: null, branch: null, verdict: "problem", messageDigest: null },
+        }),
+      );
+      if (!move.ok) throw new Error(move.code);
+      const kept = await keepProblemReason(
+        reasons[name],
+        { ledger: host.ledger, move, by: agent("orin"), at },
+        environment,
+      );
+      expect(kept).toBe("");
+    }
+    const turns = await host.end("orin", "#1383 has a new head; I review it when it comes back.");
+    expect(of(turns).sort()).toEqual(["juno", "noel"]);
+    for (const turn of turns) {
+      const name = turn.agentId.slice(4) as "juno" | "noel";
+      const other = name === "juno" ? "noel" : "juno";
+      expect(turn.text).toContain(`[Lervo room] Problem found by Orin:\n${reasons[name]}`);
+      expect(turn.text).not.toContain(reasons[other]);
+    }
+    // Delivered once: once its call reached the session, a record's reason is not picked again;
+    // the other record the problem sent back still carries it when its own call goes out.
+    await host.deliver(turns);
+    const delivered = new Set(turns.map(({ deliveryId }) => callOf(deliveryId)!.itemId));
+    expect(delivered.size).toBe(2);
+    for (const name of ["juno", "noel"] as const)
+      for (const itemId of [reviews[name], works[name]])
+        expect(
+          problemReasonsFor(
+            await readWorkWords(itemId, host.reasonDirectory),
+            host.ledger.called.get(itemId) ?? 0,
+            agent(name),
+          ),
+        ).toEqual(delivered.has(itemId) ? [] : [{ by: agent("orin"), text: reasons[name] }]);
+    // A reviewer is never shown its own reason: Juno may send the review back from the turn of the
+    // other record, before the review's own call reached Juno.
+    expect(
+      problemReasonsFor(await readWorkWords(reviews.juno, host.reasonDirectory), 0, agent("orin")),
+    ).toEqual([]);
+    // The fix sent back to the reviewer carries no reason of the reviewer's own.
+    host.apply(
+      returnWork(host.ledger, {
+        itemId: reviews.juno,
+        by: agent("juno"),
+        turnItemId: reviews.juno,
+      }),
+    );
+    const back = await host.end("juno", "Fixed J3.");
+    expect(of(back)).toEqual(["orin"]);
+    expect(back[0]!.text).not.toContain("Problem found by");
   });
 
   it("calls nobody for text, whoever it names", async () => {

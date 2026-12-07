@@ -32,6 +32,8 @@ import {
   type HandedRunReading,
 } from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
+import { problemReasonsFor } from "./work-problem-reason.js";
+import type { WorkExchange } from "./work-words-store.js";
 
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
@@ -76,6 +78,11 @@ export interface WorkRoomPorts {
    * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.
    */
   lastMessage(sessionId: string, since: string | null, named: Addressed): Promise<string | null>;
+  /**
+   * The words kept with a record, among them each `done --problem` reason (pli_58e7f215); absent
+   * where nothing keeps words, so a call carries no reason.
+   */
+  reasons?(itemId: string): Promise<readonly WorkExchange[]>;
   /**
    * What a saved turn's end said of its names: the backed ones with their records; the rest it named
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
@@ -294,6 +301,12 @@ export class WorkDeliveries {
     const shown = shownResults(ledger, record);
     const since = ledger.changedAt.get(call.itemId) ?? null;
     const deliveryId = deliveryIdOf(call);
+    const called = ledger.called.get(call.itemId) ?? 0;
+    const reasons = problemReasonsFor(
+      (await this.ports.reasons?.(call.itemId)) ?? [],
+      called,
+      call.agent,
+    );
     const text = workCallText({
       ledger,
       record,
@@ -313,6 +326,7 @@ export class WorkDeliveries {
           causing === null ? null : this.ports.lastMessage(causing, since, addressed),
       ),
       nameOf: (party) => nameOf(context, party),
+      problems: reasons,
       waitOutput: runWaitOutput(root, ledger, call.itemId),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.

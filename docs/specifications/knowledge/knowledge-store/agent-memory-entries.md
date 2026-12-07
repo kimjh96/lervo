@@ -75,12 +75,12 @@ An entry the agent records itself rests on its own words and its checked evidenc
 
 No AI reads an agent's turn for memory ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)). The command that changes a work record or closes a plan item writes the entry its change makes, with no AI call, as `origin: observed`. Its text is built only from the record's own fields, never from a turn's words, and its evidence is checked as above. The change is made first: an entry that cannot be written never undoes it, and the command says why on stderr (`Lervo kept no agent memory of this change (<reason>)`).
 
-| Change                                                              | Entry                                                                                                                                                     |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lervo work done --commit` with no verdict                          | The worker's `result` on `plan/<id>`: the work's title and finished-when condition, with the commit as evidence.                                          |
-| `lervo work done --problem`                                         | `feedback` for the reviewed work's worker on `review/<id>`: the reviewer, the commit, and the work's title. The verdict's words stay in the conversation. |
-| `lervo plan done` in an agent's session                             | That agent's `result` on `plan/<id>`: the item's title and close reason, with the plan item and its commits and release tags as evidence.                 |
-| `lervo plan cancel` or `lervo plan supersede` in an agent's session | That agent's `decision` on `plan/<id>`: the item's title and the reason given.                                                                            |
+| Change                                                              | Entry                                                                                                                                                                                                   |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lervo work done --commit` with no verdict                          | The worker's `result` on `plan/<id>`: the work's title and finished-when condition, with the commit as evidence.                                                                                        |
+| `lervo work done --problem`                                         | `feedback` for the reviewed work's worker on `review/<id>`: the reviewer, the commit, and the work's title. The verdict's reason goes to each worker it sends work back to, in the call (work records). |
+| `lervo plan done` in an agent's session                             | That agent's `result` on `plan/<id>`: the item's title and close reason, with the plan item and its commits and release tags as evidence.                                                               |
+| `lervo plan cancel` or `lervo plan supersede` in an agent's session | That agent's `decision` on `plan/<id>`: the item's title and the reason given.                                                                                                                          |
 
 Nothing else writes an entry:
 

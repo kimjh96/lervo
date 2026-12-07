@@ -209,7 +209,9 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       expect(await at.called()).toEqual([at.orin]);
       await at.begin(at.orin);
       expect((await at.run(at.orin, "done", "--commit", first)).code).toBe("work_verdict_needed");
-      expect((await at.run(at.orin, "done", "--problem", "--commit", first)).code).toBe("ok");
+      expect((await at.run(at.orin, "done", "--problem", "R1 fails", "--commit", first)).code).toBe(
+        "ok",
+      );
       await at.end(at.orin, review.itemId!);
       // The problem calls Juno at once, who sends the work and the review back.
       expect(await at.called()).toEqual([at.juno]);
