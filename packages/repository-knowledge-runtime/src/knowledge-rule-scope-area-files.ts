@@ -32,7 +32,10 @@ function entriesAt(files: readonly string[], level: Level): string[] {
         : parts.length <= level
           ? file
           : `${directory}${parts.slice(0, level).join("-")}-*`;
-    members.set(entry, [...(members.get(entry) ?? []), file]);
+    // Appended in place: copying the list per file made a group of n files cost n^2 (Bora, #1290).
+    const grouped = members.get(entry);
+    if (grouped === undefined) members.set(entry, [file]);
+    else grouped.push(file);
   }
   // A group of one file is named as the file itself.
   return [...members]

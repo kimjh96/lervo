@@ -116,6 +116,19 @@ describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)
     expect(knowledgeRuleScopeAreaFiles([heading("a/")], paths, 10)[0]?.files).toEqual(["**"]);
   });
 
+  // Bora's review of #1290: a group gathered its members by copying its list for each file, so
+  // 60k files in one group took 3.5s, and the resident reads the map again on each head change.
+  it("groups 200k files of one directory in linear time", () => {
+    const paths = Array.from(
+      { length: 200_000 },
+      (_, index) => `data/samples/rec-${String(index).padStart(6, "0")}.json`,
+    );
+    const started = performance.now();
+    const [area] = knowledgeRuleScopeAreaFiles([heading("data/")], paths, 120_000);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(area?.files).toEqual(["samples/rec-*"]);
+  });
+
   it("lists every file when they fit", () => {
     const [area] = knowledgeRuleScopeAreaFiles(
       [heading("packages/a/")],
