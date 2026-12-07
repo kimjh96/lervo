@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { afterEach, expect, it } from "vitest";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
@@ -74,5 +74,66 @@ it(
     expect(stages.map((event) => event.payload)).not.toContainEqual(
       expect.objectContaining({ failureCode: "knowledge_capacity_unavailable" }),
     );
+  },
+);
+
+it.each([
+  ["assessment", "canonical_baseline_assessment"],
+  ["normalization review", "independent_normalization_review"],
+] as const)(
+  "retries a rejected %s answer in the same turn instead of waiting on capacity (ADR-0752)",
+  { timeout: 180_000 },
+  async (_stage, task) => {
+    const f = await fixture(true, false, false, task === "canonical_baseline_assessment" ? 1 : 0);
+    fixtures.push(f);
+    if (task === "independent_normalization_review") {
+      // The first review names a document that is not in the candidate, so its contract rejects it.
+      const reply = "console.log(JSON.stringify({is_error:false,result:";
+      const source = await readFile(f.executable, "utf8");
+      await writeFile(
+        f.executable,
+        source.replace(
+          reply,
+          `if(request.task==='${task}'&&readFileSync(${JSON.stringify(f.log)},'utf8').trim().split('\\n').filter(line=>JSON.parse(line).request.task==='${task}').length===1)response.decisions[0].sourcePath='docs/wrong-source.md';\n${reply}`,
+        ),
+      );
+    }
+    const tasks = async () =>
+      (await readFile(f.log, "utf8").catch(() => ""))
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line).request.task as string | undefined);
+    const turns: (string | undefined)[][] = [];
+    let result;
+    for (let turn = 0; turn < 32; turn++) {
+      const before = (await tasks()).length;
+      result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: `retry-${turn}`,
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        maximumProviderCallsPerTurn: 1,
+      });
+      turns.push((await tasks()).slice(before));
+      if (
+        result.status === "processed" &&
+        result.convergence.state === "idle" &&
+        result.convergence.lastVerifiedCurrency !== null
+      )
+        break;
+    }
+    expect(result).toMatchObject({ status: "processed", convergence: { state: "idle" } });
+    // The rejected answer and its retry share one turn; the retry is outside the turn's call.
+    expect(
+      turns.filter((calls) => calls.filter((called) => called === task).length === 2),
+    ).toHaveLength(1);
+    expect(turns.flat().filter((called) => called === task)).toHaveLength(2);
+    const failures = (await f.storage.events.list({ limit: 1_000 }))
+      .filter((event) => event.type === "repository.knowledge.stage.recorded")
+      .map((event) => (event.payload as { failureCode: string | null }).failureCode);
+    expect(failures).not.toContain("knowledge_capacity_unavailable");
+    expect(failures).not.toContain("knowledge_turn_quantum_spent");
   },
 );

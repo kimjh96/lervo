@@ -3,6 +3,7 @@ import { assertKnowledgeConvergenceInput } from "./knowledge-convergence-input.j
 import {
   convergenceRetryLimit,
   convergenceStageFailureRecord,
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS,
   normalizedConvergenceFailure,
 } from "./knowledge-convergence-failure.js";
@@ -40,6 +41,7 @@ const WAITING_AUTHORITY_CODES = new Set([
   "provider_not_admitted",
   "knowledge_capacity_unavailable",
   "knowledge_foreground_yield",
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   "assignment_path_conflict",
 ]);
 

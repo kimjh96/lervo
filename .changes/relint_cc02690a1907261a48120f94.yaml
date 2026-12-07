@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cc02690a1907261a48120f94"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge convergence leaves a stage queued, instead of waiting on host capacity, when the resident's turn spent its one provider call, and asks again for a rejected answer in the same turn."

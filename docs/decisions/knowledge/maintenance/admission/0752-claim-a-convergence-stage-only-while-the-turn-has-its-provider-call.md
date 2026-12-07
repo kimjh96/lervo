@@ -25,18 +25,26 @@ The convergence loop asks a new `stageAdmitted` input before every stage, the fi
 - **No new event or state.** The input is an in-process function. Nothing is recorded when it refuses.
 - **Failure meaning.** If the input throws, the cycle fails as any convergence failure does. The stage stays queued and unclaimed.
 
+A claimed stage can still need a second call. Assessment and normalization review ask again when their contract rejects an answer, normalization runs one call per shard, and lifecycle classification precedes plan review. Each such call hit the same quantum check and settled the claimed stage as a capacity wait. Two changes close that path:
+
+- **A retry runs outside the turn's quantum.** The retry of a rejected answer passes `retry: true`. It still needs host admission and spends the batch budget, as placement does under ADR-0733, so a rejected answer never wastes the stage.
+- **A spent quantum has its own code.** Any other call after the turn spent its quantum throws `knowledge_turn_quantum_spent` instead of `knowledge_capacity_unavailable`. It settles as `waiting_authority` like the other deferrals, but `dependencyCurrent` reports it not current through the stage admission wait check, so the stage queues again at the next cycle whether or not host admission holds. Document route classification defers on it as it does on a capacity refusal. The code carries no field beyond the stage failure record, and it means only that the turn had no call left: the host refused nothing.
+
 ## Consequences
 
 - A turn whose earlier work spent the call no longer turns a queued stage into a capacity wait, and it no longer opens and closes an assignment for nothing.
 - A stage that needs no provider call also waits for a turn with a call left. Before this change, stages after the first already waited this way.
+- A retry inside a running foreground share can still be refused with `knowledge_foreground_yield`, because ADR-0675 grants one share call per interval. That is a real admission wait and stays one.
 - Convergence still gets a call only in a turn where earlier work leaves one. When agent memory checks or capture take the call in every turn, convergence waits for them. Its status now shows `queued` while it waits, so the wait is visible as backlog instead of a host refusal.
 
 ## Verification
 
 - `packages/repository-knowledge/test/knowledge-convergence-owner.test.ts`: while the turn admits no stage, a queued obligation records no stage, claims nothing, and calls no host. After that, one admitted stage runs assessment only, and full admission reaches idle with no failure code. Checking the input only after the first stage makes the test fail.
-- `packages/repository-knowledge-runtime/test/maintenance-quantum.test.ts`: a worker turn with no provider call left reports convergence as `queued` and records no `knowledge_capacity_unavailable` stage. Without the resident's input, the same turn reports `waiting_authority`, which is the observed failure.
+- `packages/repository-knowledge-runtime/test/maintenance-quantum.test.ts`: a worker turn with no provider call left reports convergence as `queued` and records no `knowledge_capacity_unavailable` stage. Without the resident's input, the same turn reports `waiting_authority`, which is the observed failure. With one call per turn, a first assessment answer or a first normalization review answer that names a wrong source is asked again in the same turn, and no stage records `knowledge_capacity_unavailable` or `knowledge_turn_quantum_spent` before idle. Without the retry exemption both tests fail.
+- `packages/repository-knowledge-runtime/test/provider-call-abort.test.ts`: a call on a spent quantum throws `knowledge_turn_quantum_spent` before admission and reservation, and a retry on the same quantum runs, reserves the budget, and leaves the quantum unchanged.
+- `packages/repository-knowledge-runtime/test/settled-stall-reevaluation.test.ts`: while host admission holds after a share grant, a stage settled with `knowledge_capacity_unavailable` stays held and one settled with `knowledge_turn_quantum_spent` is not current. Removing that check from `stage-admission-wait.ts` makes the test fail.
 
 ## Rollout
 
 1. The loop, the resident, the tests, and this record change in one pull request (Sena). Bora reviews it.
-2. The fix reaches the Mac with the next CLI release. After installation, an obligation settled before the fix resumes once host admission frees, and later turns no longer settle it on a spent call.
+2. The fix reaches the Mac with the next CLI release. After installation, an obligation settled before the fix, such as `kconv_504fcdb9`, keeps its recorded `knowledge_capacity_unavailable` and resumes once host admission frees; no record is migrated. Later turns no longer settle it on a spent call.

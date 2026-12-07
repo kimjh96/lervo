@@ -158,9 +158,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:cde1ec0eb81395bad712979105e492367904794d8329eef69a1e813a76100ccb",
+      "contentHash": "sha256:ecd4bfcec73d0b21fe5b56e073c298a9e7f306e46a0d94e7eee4c480a7a178f0",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else. The turn judgment contract and decision of ADR-0738 each add one line, the promise requirement of ADR-0747 one more, the merge hold of ADR-0748 one more, and the correction measures and report targets of ADR-0726 one each.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line.",
       "disposition": "cohesive"
     },
     {

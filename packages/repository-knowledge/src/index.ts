@@ -285,6 +285,7 @@ export * from "./knowledge-convergence-owner.js";
 export * from "./knowledge-convergence-artifact.js";
 export {
   KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   reevaluatedConvergenceFailure,
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,
