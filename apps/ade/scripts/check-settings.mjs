@@ -15,7 +15,7 @@ const BACKDROP = "blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-
 /** A glass tint is mixed only by the window tint's or a veil's strength. */
 const TINT_STRENGTH = /calc\(var\(--glass-(?:tint-opacity|veil-[a-z]+)\)\s*\*\s*100%\)/u;
 /** The properties a control's color change moves, which reduced motion keeps. */
-const CONTROL_COLORS = new Set(["color", "background-color", "border-color", "opacity"]);
+const COLOR_PROPERTIES = new Set(["color", "background-color", "border-color", "opacity"]);
 const DURATION = /var\(--motion-duration-([a-z-]+)\)/gu;
 
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -107,8 +107,8 @@ export function transparencyViolations(css, file) {
 
 /**
  * Reduced motion (ADE motion, principle 9): every duration that moves something is one the tokens
- * make instant; the control color duration moves only a control's colors; and a loop, whose
- * duration stays, is stopped by its own selector under reduced motion.
+ * make instant; the color duration moves only color properties and opacity, a control's or a
+ * status's; and a loop, whose duration stays, is stopped by its own selector under reduced motion.
  */
 export function motionSettingViolations(css, file, instant) {
   const violations = [];
@@ -128,8 +128,8 @@ export function motionSettingViolations(css, file, instant) {
     for (const value of declarations(body, "transition"))
       for (const part of value.split(/,(?![^(]*\))/u)) {
         const name = part.trim().split(/\s+/u)[0];
-        if (part.includes("--motion-duration-color") && !CONTROL_COLORS.has(name))
-          violations.push(`${where} moves ${name} on the control color duration`);
+        if (part.includes("--motion-duration-color") && !COLOR_PROPERTIES.has(name))
+          violations.push(`${where} moves ${name} on the color duration`);
       }
     for (const value of [
       ...declarations(body, "animation"),

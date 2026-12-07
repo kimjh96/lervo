@@ -50,7 +50,7 @@ describe("the OS settings check", () => {
       @media (prefers-reduced-motion: reduce) { .sweep { animation: none; } }
     `;
     expect(motionSettingViolations(css, "x.css", instant)).toEqual([
-      "x.css: .caret moves transform on the control color duration",
+      "x.css: .caret moves transform on the color duration",
       "x.css: .wait moves over wait, which reduced motion keeps",
       "x.css: .breath loops on without a stop under reduced motion",
     ]);
