@@ -476,6 +476,53 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
   });
 
+  it("refuses an option an expansion makes where a package manager or an interpreter reads options", () => {
+    for (const command of [
+      "O=--scr=./s.sh; npm run build $O",
+      "npm run build $(echo --scr=./s.sh)",
+      "printf -- '--scr=./s.sh' | xargs npm run build",
+      'npm run build "$O"',
+      "pnpm $O test",
+      "O='--require ./h.js'; node $O a.js",
+      "node $(echo -r ./h.js) a.js",
+      "node -e 0 $O",
+      "node -r $F a.js",
+      "node -r ./h.js $O a.js",
+      "node --require=$F a.js",
+      "perl -e 1 `echo -Mx`",
+      "python3 $O a.py",
+      // Past `no-`, a key that takes a string is set to the value it is given, by `=` or next.
+      "npm --no-script-shell=./s.sh run build",
+      "npm run build --no-scr=./s.sh",
+      "npm --no-scr ./s.sh run build",
+      "npm --no-node-options x run build",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) !== null }).toEqual({
+        command,
+        unread: true,
+      });
+    for (const command of [
+      // Past `no-`, any other key, or one given no value, is set to false or to nothing.
+      "npm login --no-browser",
+      "npm docs react --no-browser",
+      "npm run build --no-shell",
+      "npm run build --no-git",
+      "npm run build --no-scr -x",
+      "npm --no-git=x run build",
+      // Past `--`, a runner's command, or a script, an expansion is an argument; in code an
+      // option passes, or awk's program, `$` is the language's own.
+      "npm run build -- $O",
+      "npx foo $O",
+      "node a.js $O",
+      "node -e 'console.log(`${1}`)'",
+      "perl -ne 'print $_' a.txt",
+      "python3 -c 'import sys' $F",
+      "awk '$1 > 0' a.txt",
+      "php -r '$a = 1;'",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+  });
+
   it("gives the assignments env or sudo reads past to the command it runs", () => {
     expect(shellRunAssignments(["env", "-u", "X", "A=1", "B=2", "git", "log"])).toEqual([
       "A=1",

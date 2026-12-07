@@ -2,18 +2,29 @@
 // a configuration key that runs code, and subcommands that write a package's scripts or its
 // configuration though no word names the file. npm resolves both before it reads them, an option
 // by nopt and a subcommand by its command list, so each is read by the name npm resolves it to,
-// never by its spelling alone. npm's own names here are those of npm 11.17.0.
+// never by its spelling alone; and a word an expansion makes is read only once the shell has run,
+// so it may be either. npm's own names here are those of npm 11.17.0.
+
+/**
+ * A variable, a substitution, or the input `xargs` adds (`${xargs}`): the shell or `xargs` makes
+ * the word, so Lervo cannot tell which option it is. Quotes do not keep it an operand: `"$O"` is the
+ * one word `--script-shell=./s.sh` when `O` is.
+ */
+const EXPANSION = /[$`]/u;
 
 /**
  * A package manager's configuration keys whose value is code it runs, or a file it reads more keys
  * or code from: npm's, pnpm's, and Yarn 1's, each with the shortest beginning of its name npm
  * 11.17.0 expands to it. npm takes each as `--key` or `--key=value` anywhere before `--`, pnpm as
  * `--config.key=value`, and both take any key from the environment too. pnpm 11.18.0 expands no
- * beginning, and npm has no `onload-script` or pnpm's or Yarn's keys, so those are whole.
+ * beginning, and npm has no `onload-script` or pnpm's or Yarn's keys, so those are whole. `negated`
+ * holds for the keys whose type takes a string besides null, npm's and pnpm's `node-options` and
+ * `script-shell`: nopt sets one of them to the value `--no-key` is given, by `=` or as the next
+ * word, where it sets any other key to `false`, `"false"`, or nothing.
  */
-const CODE_KEYS: readonly (readonly [key: string, shortest: string])[] = [
-  ["node-options", "node-o"],
-  ["script-shell", "scr"],
+const CODE_KEYS: readonly (readonly [key: string, shortest: string, negated?: true])[] = [
+  ["node-options", "node-o", true],
+  ["script-shell", "scr", true],
   ["shell", "she"],
   ["editor", "ed"],
   ["viewer", "vi"],
@@ -32,19 +43,25 @@ const CODE_KEYS: readonly (readonly [key: string, shortest: string])[] = [
 
 /**
  * Whether `word` sets a key that runs code, read as nopt reads it: after one dash or more, up to
- * `=`, past any `no-`, and by any beginning of the key's name from the shortest npm expands. No
- * shorthand, run of them, or other name of npm's begins so. Any case, and `_` for `-`, is read as
- * the key though npm does not fold them, since pnpm or Yarn may.
+ * `=`, and by any beginning of the key's name from the shortest npm expands. No shorthand, run of
+ * them, or other name of npm's begins so. Past `no-`, only a key that takes a string then sets one,
+ * and only when given a value: by `=`, or as `next`, the word after it, which nopt takes unless it
+ * looks like a shorthand. `npm login --no-browser` sets no code. Any case, and `_` for `-`, is read
+ * as the key though npm does not fold them, since pnpm or Yarn may.
  */
-function setsCodeKey(word: string): boolean {
-  const name = /^-+([^=]+)/u.exec(word)?.[1];
-  if (name === undefined) return false;
-  const key = name
+function setsCodeKey(word: string, next: string | undefined): boolean {
+  const option = /^-+([^=]+)(=?)/u.exec(word);
+  if (option === null) return false;
+  const name = option[1]!
     .toLowerCase()
     .replaceAll("_", "-")
-    .replace(/^config\./u, "")
-    .replace(/^(?:no-)+/u, "");
-  return CODE_KEYS.some(([code, shortest]) => code.startsWith(key) && key.startsWith(shortest));
+    .replace(/^config\./u, "");
+  const key = name.replace(/^(?:no-)+/u, "");
+  const given = option[2] === "=" || (next !== undefined && !/^-[^-]/u.test(next));
+  return CODE_KEYS.some(
+    ([code, shortest, negated]) =>
+      code.startsWith(key) && key.startsWith(shortest) && (key === name || (negated && given)),
+  );
 }
 
 /** Subcommands that write a package's scripts, each word after the one before it: `pkg set`. */
@@ -117,8 +134,9 @@ function subcommandPositions(own: readonly string[]): number[] {
 
 /**
  * What a package manager's own words, those after its name and before `--` or a command it runs,
- * set or write: options of a key that runs code, and the files a subcommand writes though no word
- * names them. The words after the subcommand's are exact, as npm's `config` and `pkg` read them.
+ * set or write: options of a key that runs code, and words an expansion makes, which may be such
+ * an option: `npm run build $O`; and the files a subcommand writes though no word names them. The
+ * words after the subcommand's are exact, as npm's `config` and `pkg` read them.
  */
 export function packageConfiguration(own: readonly string[]): {
   readonly hidden: readonly string[];
@@ -138,7 +156,7 @@ export function packageConfiguration(own: readonly string[]): {
       }),
     );
   return {
-    hidden: own.filter(setsCodeKey),
+    hidden: own.filter((word, at) => EXPANSION.test(word) || setsCodeKey(word, own[at + 1])),
     writes: [
       ...(writes(WRITES_PACKAGE) ? ["package.json"] : []),
       ...(writes(WRITES_CONFIGURATION) ? [".npmrc", ".yarnrc", ".yarnrc.yml"] : []),

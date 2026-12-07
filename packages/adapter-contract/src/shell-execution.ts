@@ -21,6 +21,7 @@ import {
   findCommands,
   hereStrings,
   interpreterCode,
+  interpreterExpansions,
   queuedCode,
   shellCode,
   textRun,
@@ -181,6 +182,8 @@ function readInterpreter(
     if (/^-[^=]*=./u.test(word)) addRun(reading, word.slice(word.indexOf("=") + 1), true, words);
   if (!inline && operand !== -1) addRun(reading, words[operand], true, words);
   if (inline || options.decoded.length > 0) reading.inline = true;
+  // An option an expansion makes may load or run code: `node $(echo -r ./h.js) a.js`.
+  if (interpreterExpansions(words, loads.values).length > 0) reading.hidden.push(words.join(" "));
   // Code on standard input from a pipe is nowhere Lervo can read it.
   if (input.length === 0 && inputFile(written) === undefined && operand === -1)
     reading.hidden.push(reading.command);

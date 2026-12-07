@@ -150,6 +150,39 @@ export function interpreterCode(words: readonly string[]): { inline: boolean; de
   return { inline, decoded };
 }
 
+/** Interpreters whose inline code ends their options: what follows it is the code's arguments. */
+const CODE_ENDS_OPTIONS = /^(?:python|pypy|pwsh|powershell)/iu;
+
+/**
+ * The words an interpreter may read as options though a variable, a substitution, or `xargs`
+ * makes them, so Lervo cannot tell which: before its first operand, any with an expansion but the
+ * inline code an option passes; and the operand itself when one starts it, since it may expand to
+ * options first: `node $O a.js`. `values` are the places of the other options' values, as `-r`'s.
+ * Inline code and awk's program are another language's text, whose `$` is its own: `perl -e '$x'`.
+ */
+export function interpreterExpansions(
+  words: readonly string[],
+  values: readonly number[],
+): string[] {
+  const program = words[0]!;
+  const code = INLINE_CODE.find(([name]) => name.test(program))?.[1];
+  const found: string[] = [];
+  for (let at = 1; at < words.length; at += 1) {
+    const word = words[at]!;
+    const expanded = /[$`]/u.test(word);
+    if (word.startsWith("-") || values.includes(at)) {
+      if (expanded) found.push(word);
+      if (code?.test(word) !== true) continue;
+      if (CODE_ENDS_OPTIONS.test(program)) break;
+      at += 1;
+    } else {
+      if (/^[$`]/u.test(word) && !/awk$/u.test(program)) found.push(word);
+      break;
+    }
+  }
+  return found;
+}
+
 /** The commands a `find` runs with `-exec`, `-execdir`, `-ok`, or `-okdir`, each to its `;` or `+`. */
 export function findCommands(words: readonly string[]): string[][] {
   const commands: string[][] = [];
