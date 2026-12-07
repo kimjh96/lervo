@@ -2,6 +2,7 @@
 // sees what was closed until they acknowledge it, and each finished conversation that was kept.
 import type {
   ConversationCleanupDegradedAttentionItemV1,
+  OperatingAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "@lervo/application-contract";
@@ -139,4 +140,41 @@ export function conversationCleanupAttentionItems(
     ...cleanedItem(reading.report, projectId),
     ...unrecoverableItems(reading.report, projectId),
   ];
+}
+
+/** ADR-0700: who acts on what the closing of finished conversations left, and what they do. */
+export function conversationCleanupStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    {
+      kind:
+        "conversations_cleaned" | "conversations_unrecoverable" | "conversation_cleanup_degraded";
+    }
+  >,
+) {
+  const actor = "conversation cleanup";
+  if (item.kind === "conversations_cleaned")
+    return {
+      actor,
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: `Mention the ${[
+        ...(item.count === 0 ? [] : [`${item.count} closed conversations`]),
+        ...(item.prunedBranches === undefined ? [] : [`${item.prunedBranches} deleted branches`]),
+      ].join(" and ")} in the turn report; lervo workspace sweep acknowledge marks them seen`,
+    };
+  if (item.kind === "conversations_unrecoverable")
+    return {
+      actor,
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: `${item.closed ? "Left" : "Open"}: ${item.path} (${item.reason})`,
+    };
+  return {
+    // The file holds the commands that bring conversations back, so only the owner moves it.
+    actor: "owner",
+    consequence: "owner_host_file" as const,
+    waitingSince: item.since,
+    recommendation: "Move conversation-cleanup.json aside, keeping its restore commands",
+  };
 }

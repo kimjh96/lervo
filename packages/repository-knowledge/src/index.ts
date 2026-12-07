@@ -358,6 +358,7 @@ export * from "./work-record-draft.js";
 export * from "./work-record-elsewhere.js";
 export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
+export * from "./work-record-lervo.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-names.js";
 export * from "./work-record-next.js";

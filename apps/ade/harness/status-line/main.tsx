@@ -128,7 +128,8 @@ function stalledOf(place: Element): string[] {
 /** What the line shows in this frame: each text and dot, how visible, and overlapping layers. */
 function read() {
   const place = document.querySelector("[data-place]")!;
-  const texts: { text: string; opacity: number; left: number }[] = [];
+  // `clause` names the clause whose place holds the words, or is null beside the sentence.
+  const texts: { text: string; opacity: number; left: number; clause: string | null }[] = [];
   let ink = 0;
   for (const element of place.querySelectorAll("*")) {
     const own = [...element.childNodes]
@@ -144,7 +145,14 @@ function read() {
     if (style.visibility === "hidden" || box.width <= 1 || box.height <= 1) continue;
     const opacity = seen(element);
     ink = Math.max(ink, opacity);
-    if (own !== "") texts.push({ text: own, opacity, left: Math.round(box.left) });
+    if (own !== "")
+      texts.push({
+        text: own,
+        opacity,
+        left: Math.round(box.left),
+        clause:
+          element.closest('[data-place]:not([data-place=""])')?.getAttribute("data-place") ?? null,
+      });
   }
   // Two contents of one place on screen at once.
   let overlap = 0;

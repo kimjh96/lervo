@@ -26,6 +26,12 @@ export interface KnowledgeRuleEnforcementProfileInput {
   points: KnowledgeRuleEnforcementPoint[];
   none: KnowledgeRuleUnenforcedReason | null;
   noMechanism: KnowledgeRuleEnforcementPointKind[];
+  /**
+   * The rule text the profile was derived on. With it, the profile is stored only on that text and
+   * only while the text has none: a rule whose text changed, that left the store, or that got a
+   * profile meanwhile, the owner's included, is left as it is and listed in `dropped`.
+   */
+  placeOn?: string;
 }
 
 export interface KnowledgeRuleEnforcementInput extends KnowledgeRuleEnforcementProfileInput {
@@ -47,6 +53,8 @@ export interface KnowledgeRuleEnforcementsStored {
   stored: { ruleId: string; enforcement: KnowledgeRuleEnforcement }[];
   /** Rules whose store already held the same profile for their current text. */
   unchanged: string[];
+  /** Rules named with `placeOn` whose text or profile changed before the write. */
+  dropped: string[];
 }
 
 /** How often the write is tried again when another write changed the store under it. */
@@ -111,15 +119,39 @@ interface ProfileChange {
   bytes: Uint8Array;
 }
 
-/** The rule's new profile bytes, or null when the store already holds the same profile. */
+/** The profile a `placeOn` write may not place: its rule changed or got one meanwhile. */
+async function placeable(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  ruleId: string,
+  placeOn: string,
+) {
+  const current = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch((error) => {
+    if (error instanceof KnowledgeStoreError && error.code === "knowledge_rule_missing")
+      return null;
+    throw error;
+  });
+  return current !== null && current.basedOn === placeOn && current.enforcement === undefined
+    ? current
+    : null;
+}
+
+/**
+ * The rule's new profile bytes, null when the store already holds the same profile, or
+ * `dropped` when a `placeOn` profile no longer fits its rule.
+ */
 async function profileChange(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
   profile: KnowledgeRuleEnforcementProfileInput,
   decider: KnowledgeRuleRestorer,
   now: Date,
-): Promise<ProfileChange | null> {
-  const current = await readKnowledgeRuleProfile(storage, ledger, profile.ruleId);
+): Promise<ProfileChange | null | "dropped"> {
+  const current =
+    profile.placeOn === undefined
+      ? await readKnowledgeRuleProfile(storage, ledger, profile.ruleId)
+      : await placeable(storage, ledger, profile.ruleId, profile.placeOn);
+  if (current === null) return "dropped";
   const enforcement: KnowledgeRuleEnforcement = {
     basedOn: current.basedOn,
     points: [...profile.points].sort((left, right) => (left.point < right.point ? -1 : 1)),
@@ -154,12 +186,14 @@ async function attemptEnforcements(
     );
   const changes: ProfileChange[] = [];
   const unchanged: string[] = [];
+  const dropped: string[] = [];
   for (const profile of input.profiles) {
     const change = await profileChange(storage, ledger, profile, input.decider, now);
     if (change === null) unchanged.push(profile.ruleId);
+    else if (change === "dropped") dropped.push(profile.ruleId);
     else changes.push(change);
   }
-  if (changes.length === 0) return { version: null, stored: [], unchanged };
+  if (changes.length === 0) return { version: null, stored: [], unchanged, dropped };
   const decision = await writeKnowledge(storage, {
     request: {
       requestId: `kwr_${sha256(canonicalJson({ enforcement: changes.map((change) => change.contentHash), base: ledger.version })).slice(7, 31)}`,
@@ -188,5 +222,6 @@ async function attemptEnforcements(
     version: decision.version,
     stored: changes.map(({ ruleId, enforcement }) => ({ ruleId, enforcement })),
     unchanged,
+    dropped,
   };
 }

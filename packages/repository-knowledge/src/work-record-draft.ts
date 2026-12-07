@@ -10,6 +10,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
+import type { HoldingWord } from "./work-record-approval.js";
 import { oneStepUp, waitingFor } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
@@ -51,14 +52,19 @@ export type WorkMove =
       readonly itemId: string | null;
       /** The circle, or what the record waits for, for those codes. */
       readonly involves: readonly string[];
+      /** The reviewers' words that hold an unapproved result, for the approval codes. */
+      readonly holding?: readonly HoldingWord[];
     };
 
 export function refuseWork(
   code: WorkRefusalCode,
   itemId: string | null,
   involves: readonly string[] = [],
+  holding: readonly HoldingWord[] = [],
 ): WorkMove {
-  return { ok: false, code, itemId, involves };
+  return holding.length === 0
+    ? { ok: false, code, itemId, involves }
+    : { ok: false, code, itemId, involves, holding };
 }
 
 /** The changes of one move, each decided on the ledger as the changes before it left it. */

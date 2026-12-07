@@ -74,7 +74,7 @@ async function repository(): Promise<string> {
 }
 
 describe("lervo upgrade event writer and host service stages", () => {
-  it("activates schema 22 with a backup and installs the host resident service in one apply", async () => {
+  it("activates schema 24 with a backup and installs the host resident service in one apply", async () => {
     const root = await repository();
     ports.inspect.mockResolvedValue(hostService);
     ports.apply.mockResolvedValue({ change: "installed", configCreated: true });
@@ -93,7 +93,7 @@ describe("lervo upgrade event writer and host service stages", () => {
       disposition: "deferred",
       reason: "terminal_integration_must_apply_first",
       currentSchemaVersion: 1,
-      targetSchemaVersion: 22,
+      targetSchemaVersion: 24,
     });
     expect(plan.stages.hostService).toMatchObject({ disposition: "safe_apply" });
     expect(plan.applicableStages).toEqual(
@@ -108,9 +108,9 @@ describe("lervo upgrade event writer and host service stages", () => {
     const receipt = JSON.parse(output.join("")) as { appliedStages: string[] };
     expect(receipt.appliedStages).toEqual(expect.arrayContaining(["event_writer", "host_service"]));
     expect((await inspectEventWriterCoordinate(root)).coordinate.selectedEventSchemaVersion).toBe(
-      22,
+      24,
     );
-    await stat(resolve(root, ".lervo/data/event-writer-backups/schema-22/backup.json"));
+    await stat(resolve(root, ".lervo/data/event-writer-backups/schema-24/backup.json"));
     expect(ports.apply.mock.calls.map((call) => call[0])).toEqual([hostService]);
   }, 30_000);
 
@@ -122,7 +122,7 @@ describe("lervo upgrade event writer and host service stages", () => {
     const plan = await planEventWriterActivation({
       repositoryRoot: root,
       evidence,
-      targetEventSchemaVersion: 22,
+      targetEventSchemaVersion: 24,
     });
     await expect(
       applyEventWriterActivationPlan({
@@ -136,7 +136,7 @@ describe("lervo upgrade event writer and host service stages", () => {
     const errors: string[] = [];
     await runCli(["upgrade", "--apply", "--json"], io(root, output, errors), isolatedAdmission);
     expect((await inspectEventWriterCoordinate(root)).coordinate.selectedEventSchemaVersion).toBe(
-      22,
+      24,
     );
   }, 30_000);
 
