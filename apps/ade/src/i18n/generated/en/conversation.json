@@ -2814,6 +2814,12 @@
       "value": "Recorded to an agent's memory"
     }
   ],
+  "lervo.command.agent.memory.report": [
+    {
+      "type": 0,
+      "value": "Measured whether agents' memory works"
+    }
+  ],
   "lervo.command.agent.memory.retire": [
     {
       "type": 0,

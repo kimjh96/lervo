@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -15,12 +15,17 @@ import {
 } from "../src/owner-rule-turn-evidence.js";
 import {
   MAXIMUM_TURN_JUDGMENTS,
-  noteUnrecordedTurnJudgment,
+  readTurnJudgmentRecord,
   readTurnJudgments,
-  readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_RECORD_PATH,
+  TurnJudgmentRecordUnreadableError,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "../src/owner-rule-turn-judgments.js";
+import {
+  noteUnrecordedTurnJudgment,
+  readUnrecordedTurnJudgments,
+} from "../src/owner-rule-turn-judgment-misses.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -99,6 +104,119 @@ describe("the turn judgment record (ADR-0738)", () => {
     expect(kept).toHaveLength(MAXIMUM_TURN_JUDGMENTS);
     expect(kept.some((item) => item.turnKey === "week")).toBe(false);
     expect(kept[0]!.turnKey).toBe("t00005");
+  });
+
+  it("writes only as many of the newest judgments as a reader reads, so 4,000 large ones still read (ADR-0757)", async () => {
+    const root = await temporaryRoot();
+    // A judgment of 22 rules with one confirmed violation: over 4.3 KB, as the record holds them.
+    const rules = Array.from({ length: 22 }, (_, index) => ({
+      ruleId: `rule_${String(index).padStart(24, "0")}`,
+      contentHash: `sha256:${"c".repeat(64)}`,
+      result: "kept" as const,
+    }));
+    const large = Array.from({ length: MAXIMUM_TURN_JUDGMENTS }, (_, index) =>
+      entry(`t${String(index).padStart(5, "0")}`, {
+        at: minutesAgo(MAXIMUM_TURN_JUDGMENTS - index),
+        sessionDigest: `sha256:${"s".repeat(64)}`,
+        turnDigest: `sha256:${"d".repeat(64)}`,
+        judge: { provider: "claude", model: "claude-opus-5-5" },
+        rules,
+        violations: [
+          {
+            ruleId: rules[0]!.ruleId,
+            kind: "message",
+            index: 0,
+            quote: "q".repeat(300),
+            judgmentDigest: `sha256:${"j".repeat(64)}`,
+            checkDigest: `sha256:${"k".repeat(64)}`,
+          },
+        ],
+        transcript: {
+          path: `/Users/someone/.claude/projects/${"p".repeat(80)}.jsonl`,
+          start: 0,
+          end: 1,
+        },
+      }),
+    );
+    expect(Buffer.byteLength(JSON.stringify(large[0]))).toBeGreaterThan(4_300);
+    const written = await writeTurnJudgments(root, large, { now, waitMs: 1_000 });
+
+    const file = await readFile(resolve(root, TURN_JUDGMENT_RECORD_PATH));
+    expect(file.byteLength).toBeLessThanOrEqual(16 * 1024 * 1024);
+    const record = await readTurnJudgmentRecord(root, now);
+    expect(record.status).toBe("read");
+    const keys = record.status === "read" ? record.entries.map((item) => item.turnKey) : [];
+    // The oldest went, the newest stayed, and the writer is told only what the record holds.
+    expect(keys.length).toBeLessThan(MAXIMUM_TURN_JUDGMENTS);
+    expect(keys.at(-1)).toBe(`t${String(MAXIMUM_TURN_JUDGMENTS - 1).padStart(5, "0")}`);
+    expect(keys[0]).not.toBe("t00000");
+    expect(written).toEqual(keys);
+    // As full as the limit allows: one more entry would not fit.
+    expect(file.byteLength + Buffer.byteLength(JSON.stringify(large[0])) + 1).toBeGreaterThan(
+      16 * 1024 * 1024,
+    );
+
+    // The next writer reads it and writes again.
+    await writeTurnJudgments(root, [entry("next")], { now, waitMs: 1_000 });
+    expect((await readTurnJudgments(root, now)).at(-1)!.turnKey).toBe("next");
+  });
+
+  it("tells a record it could not read from a missing one, and never reads it as empty (ADR-0757)", async () => {
+    const root = await temporaryRoot();
+    expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "read", entries: [] });
+    expect(await readTurnJudgments(root, now)).toEqual([]);
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    const cases = [
+      ["{not json", "json"],
+      [JSON.stringify({ schemaVersion: 2, entries: [] }), "shape"],
+      ["[]", "shape"],
+      // One entry a newer CLI wrote beside one this CLI reads: dropping it would erase it.
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [entry("t0"), { ...entry("t1"), status: "reviewed" }],
+        }),
+        "entry",
+      ],
+    ] as const;
+    for (const [text, reason] of cases) {
+      await writeFile(file, text);
+      expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "unreadable", reason });
+      await expect(readTurnJudgments(root, now)).rejects.toThrow(TurnJudgmentRecordUnreadableError);
+    }
+    await rm(file);
+    await mkdir(file);
+    expect(await readTurnJudgmentRecord(root, now)).toEqual({
+      status: "unreadable",
+      reason: "file",
+    });
+    await rm(file, { recursive: true });
+    await writeTurnJudgments(root, [entry("t1")], { now, waitMs: 1_000 });
+    expect(await readTurnJudgmentRecord(root, now)).toMatchObject({
+      status: "read",
+      entries: [{ turnKey: "t1" }],
+    });
+  });
+
+  it("writes nothing over a record it cannot read, and writes again once it is moved aside (ADR-0757)", async () => {
+    const root = await temporaryRoot();
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    for (const text of [
+      "{torn",
+      JSON.stringify({ schemaVersion: 1, entries: [entry("t0"), { turnKey: "t1" }] }),
+    ]) {
+      await writeFile(file, text);
+      await expect(
+        writeTurnJudgments(root, [entry("t2", { status: "pending" })], { now, waitMs: 1_000 }),
+      ).rejects.toThrow(TurnJudgmentRecordUnreadableError);
+      expect(await readFile(file, "utf8")).toBe(text);
+    }
+    await rename(file, `${file}.aside`);
+    expect(
+      await writeTurnJudgments(root, [entry("t2", { status: "pending" })], { now, waitMs: 1_000 }),
+    ).toEqual(["t2"]);
   });
 
   it("merges only each writer's entries, so eight Stops writing pending at once keep all eight", async () => {

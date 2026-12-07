@@ -2,9 +2,6 @@
 // names the sender, so a transcript shows the turn as the sender's message, never the owner's.
 import { createHash } from "node:crypto";
 
-/** How the conversation a lead's work came from relates to the one that got it (ADR-0666). */
-export type SendRelation = "sub" | "parent" | "own";
-
 const MARK = "[Lervo room]";
 
 /**
@@ -41,18 +38,15 @@ export function deliveryDigest(text: string): string {
 /** A delivered turn's text digest as a work record keeps it: `sha256:` and {@link deliveryDigest}. */
 export const deliveredTextDigest = (text: string): string => `sha256:${deliveryDigest(text)}`;
 
-/** The conversation a delivered turn crossed from, as its closing lines name it (ADR-0670). */
+/**
+ * The conversation a delivered turn crossed from, as its last closing line names it (ADR-0670). How
+ * it relates to the receiving one comes from the conversations' links, not from the text (ADR-0763).
+ */
 export interface EnvelopeOrigin {
   readonly workspaceId: string;
-  readonly relation?: SendRelation;
 }
 
 const SOURCE_LINE = /^Sent from conversation ([A-Za-z0-9][A-Za-z0-9_-]{0,127})\.$/u;
-const OWN_GUIDES: readonly (readonly [string, SendRelation])[] = [
-  ["This work comes from your parent conversation ", "parent"],
-  ["This work comes from your sub-conversation ", "sub"],
-  ["This work comes from ", "own"],
-];
 
 /** The sender and message of a delivered turn, or null for any other text. */
 export function readEnvelope(
@@ -66,13 +60,9 @@ export function readEnvelope(
   const end = rest.indexOf(`\n\n${MARK} `);
   const lines = end < 0 ? [] : rest.slice(end + MARK.length + 3).split(`\n\n${MARK} `);
   const source = SOURCE_LINE.exec(lines.at(-1) ?? "")?.[1];
-  const guide = lines.at(-2) ?? "";
-  const relation = OWN_GUIDES.find(([prefix]) => guide.startsWith(prefix))?.[1];
   return {
     from: first[1] as string,
     message: end < 0 ? rest : rest.slice(0, end),
-    ...(source === undefined
-      ? {}
-      : { origin: { workspaceId: source, ...(relation === undefined ? {} : { relation }) } }),
+    ...(source === undefined ? {} : { origin: { workspaceId: source } }),
   };
 }

@@ -1,24 +1,34 @@
 // ADR-0738, "The attention report": one `owner_rule_violated` item per agent and rule while the
 // last day holds a confirmed violation, and `rule_compliance_unchecked` while turns wait for a
 // judgment, went unjudged, could not be recorded, or were sent back and their correction went
-// unjudged. Both are observed and non-blocking.
+// unjudged. Both are observed and non-blocking. ADR-0757: `turn_judgments_unreadable` asks the
+// owner to repair or move aside a record that exists and cannot be read.
 import type {
+  OwnerRuleRepeatedAttentionItemV1,
   OwnerRuleViolatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
+  TurnJudgmentsUnreadableAttentionItemV1,
   UncheckedCorrectionV1,
 } from "@lervo/application-contract";
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import {
-  readTurnJudgments,
+  readTurnJudgmentRecord,
   readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_RECORD_PATH,
   turnJudgmentUnjudgedAt,
   type TurnJudgmentEntry,
+  type TurnJudgmentRecordUnreadableReason,
 } from "@lervo/repository-knowledge-runtime";
 
-import { uncheckedCorrections } from "./turn-judgment-correction.js";
+import { storeRecordedAuthority } from "./knowledge-host-authority.js";
+import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
+import { correctedRule, heldCorrection, uncheckedCorrections } from "./turn-judgment-correction.js";
 
 export type OwnerRuleTurnAttentionItem =
-  OwnerRuleViolatedAttentionItemV1 | RuleComplianceUncheckedAttentionItemV1;
+  | OwnerRuleViolatedAttentionItemV1
+  | RuleComplianceUncheckedAttentionItemV1
+  | OwnerRuleRepeatedAttentionItemV1
+  | TurnJudgmentsUnreadableAttentionItemV1;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BASE = {
@@ -64,6 +74,7 @@ export function ownerRuleViolatedItems(
     }
   >();
   const unjudgedCorrections = uncheckedCorrections(entries, now);
+  const byTurn = new Map(entries.map((entry) => [entry.turnKey, entry]));
   for (const entry of entries) {
     if (!withinDay(entry.at, now)) continue;
     // An earlier turn's after-hold violations are the holding turn's, counted on its entry.
@@ -91,11 +102,7 @@ export function ownerRuleViolatedItems(
         entry.violations.some((violation) => violation.ruleId === ruleId)
       ) {
         group.sentBack += 1;
-        if (
-          entry.afterHold?.status === "judged" &&
-          !entry.afterHold.violations.some((violation) => violation.ruleId === ruleId)
-        )
-          group.putRight += 1;
+        if (correctedRule(heldCorrection(entry, byTurn), ruleId)) group.putRight += 1;
         else if (unjudgedCorrections.has(entry)) group.correctionUnchecked += 1;
       }
       groups.set(key, group);
@@ -186,32 +193,101 @@ export function ruleComplianceUncheckedItems(
   ];
 }
 
-/** Both items for the repository; a record that cannot be read yields none. */
+const UNREADABLE_BECAUSE: Record<TurnJudgmentRecordUnreadableReason, string> = {
+  file: "it cannot be opened as a regular file of at most 16 MiB",
+  json: "it is not JSON",
+  shape: "it is not a schema 1 judgment record",
+  entry: "an entry in it is not a judgment this CLI reads, such as one a newer CLI wrote",
+};
+
+/**
+ * A record whose shape or entries this CLI does not read is also what a newer CLI writes, so the
+ * owner upgrades first: moving it aside would drop the newer judgments (ADR-0757).
+ */
+/** Installs the newest release once and upgrades every registered repository (ADR-0575). */
+export const TURN_JUDGMENTS_UPGRADE_COMMAND = "lervo host upgrade --follow --apply --once";
+
+const UPGRADE_FIRST = `upgrade Lervo on this host (\`${TURN_JUDGMENTS_UPGRADE_COMMAND}\`) and restart each resident the attention report names as \`cli_resident_stale\`; repair it only if the current CLI still cannot read it, and do not move it aside, which drops the newer judgments`;
+
+function upgradeFirst(reason: TurnJudgmentRecordUnreadableReason): boolean {
+  return reason === "shape" || reason === "entry";
+}
+
+/** ADR-0757: the owner's item for a record that exists and cannot be read. */
+export function turnJudgmentsUnreadableItem(
+  reason: TurnJudgmentRecordUnreadableReason,
+): TurnJudgmentsUnreadableAttentionItemV1 {
+  return {
+    schemaVersion: 1,
+    kind: "turn_judgments_unreadable",
+    itemId: "turn_judgments_unreadable",
+    state: "action_required",
+    path: TURN_JUDGMENT_RECORD_PATH,
+    reason,
+    actionOwner: "user",
+    requiresUserAction: true,
+    blocking: false,
+    instruction: upgradeFirst(reason)
+      ? `The turn judgment record ${TURN_JUDGMENT_RECORD_PATH} exists but cannot be read: ${UNREADABLE_BECAUSE[reason]}. A newer CLI writes such a record, so ${UPGRADE_FIRST}. Lervo writes nothing over it, so no turn is judged or recorded until it reads; each Stop meanwhile counts as unrecorded.`
+      : `The turn judgment record ${TURN_JUDGMENT_RECORD_PATH} exists but cannot be read: ${UNREADABLE_BECAUSE[reason]}. Lervo writes nothing over it, so no turn is judged or recorded until you repair it or move it aside; each Stop meanwhile counts as unrecorded.`,
+  };
+}
+
+/**
+ * Every turn item for the repository, ADR-0744's repeats too. A record that exists and cannot be
+ * read yields the owner's item and the unrecorded turns, never the items of an empty record.
+ */
 export async function readOwnerRuleTurnAttention(
   repositoryRoot: string,
   now: Date,
 ): Promise<OwnerRuleTurnAttentionItem[]> {
-  const [entries, unrecorded] = await Promise.all([
-    readTurnJudgments(repositoryRoot, now),
+  const [record, unrecorded, authority] = await Promise.all([
+    readTurnJudgmentRecord(repositoryRoot, now),
     readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
+    // The ledger the third step's cycle reads, so the report never promises a raise it does not
+    // make, as on a fresh clone whose policy names the store before this host created one.
+    storeRecordedAuthority(repositoryRoot).catch(() => null),
   ]);
+  if (record.status === "unreadable")
+    return [
+      turnJudgmentsUnreadableItem(record.reason),
+      ...ruleComplianceUncheckedItems([], unrecorded, now),
+    ];
   return [
-    ...ownerRuleViolatedItems(entries, now),
-    ...ruleComplianceUncheckedItems(entries, unrecorded, now),
+    ...ownerRuleViolatedItems(record.entries, now),
+    ...ruleComplianceUncheckedItems(record.entries, unrecorded, now),
+    ...ownerRuleRepeatedItems(record.entries, now, authority),
   ];
 }
 
-/** Who acts on an item: the agent; nothing waits on the owner. */
+/**
+ * Who acts on an item: the agent, the owner reading a repeat, or the owner repairing a record
+ * Lervo could not read (ADR-0757); nothing else waits on the owner.
+ */
 export function ownerRuleTurnStep(item: OwnerRuleTurnAttentionItem) {
+  if (item.kind === "owner_rule_repeated")
+    return { consequence: null, ...ownerRuleRepeatedStep(item) };
+  if (item.kind === "turn_judgments_unreadable")
+    return {
+      actor: "owner",
+      consequence: "owner_host_file",
+      waitingSince: null,
+      recommendation: upgradeFirst(item.reason)
+        ? `For ${item.path}, ${UPGRADE_FIRST}`
+        : `Repair ${item.path} or move it aside; Lervo starts a new record when it is gone`,
+      inspectCommand: "lervo application attention --json",
+    };
   return item.kind === "owner_rule_violated"
     ? {
         actor: "working agent",
+        consequence: null,
         waitingSince: null,
         recommendation: `Keep owner rule ${item.ruleId} in the turns ahead; the next violation is held at its Stop`,
         inspectCommand: `lervo knowledge rules violations${item.agentId === null ? "" : ` --agent ${item.agentId}`}`,
       }
     : {
         actor: "working agent",
+        consequence: null,
         waitingSince: null,
         recommendation:
           "None: the next Stop of each session and the resident's next cycles judge them",

@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
+Amended by: ADR-0753 (a violation the resident finds is held at the session's next Stop), ADR-0757 (no judgment over a record that cannot be read)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A session with no next turn" and "The backlog's bound"), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (a second purpose outside the share's spacing), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Unfinished)
 Related: [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
 

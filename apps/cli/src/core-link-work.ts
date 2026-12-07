@@ -169,6 +169,12 @@ export class CoreLinkWork {
     this.link?.exited(sessionId);
   }
 
+  /** A turn of the session ended on the core this one replaced; answered once it is passed on. */
+  async turnEnded(sessionId: string): Promise<object> {
+    await this.link?.endedElsewhere(sessionId);
+    return {};
+  }
+
   /** The turns the records ask for once this output ended a turn; null when it ended none. */
   due(
     sessionId: string | undefined,
@@ -200,7 +206,7 @@ export class CoreLinkWork {
 
   /** The agent whose words a delivered turn carries, from Lervo's own records only (pli_79b5ffe8). */
   readonly senders: DeliverySenders = {
-    live: (deliveryId) => this.link?.records.senderOf(deliveryId)?.fromAgentId ?? null,
+    live: (deliveryId) => this.link?.records.senderOf(deliveryId) ?? null,
     readBack: async (texts) => (await this.link?.records.sentBy(texts)) ?? texts.map(() => null),
   };
 }

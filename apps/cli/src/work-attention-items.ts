@@ -65,6 +65,16 @@ const INSTRUCTION: Readonly<Record<OwnerWork["reason"], string>> = {
     "Its conversation is closed, so no agent takes it up there. Tell an agent in an open conversation to take it over, or that it is dropped.",
 };
 
+/** A `landing` wait that stood for a day: its approved commit is not on the default branch. */
+const LANDING_TOO_LONG =
+  "Its result names an approved commit that the default branch has not held for a day. Lervo runs no fetch, so a merge on the forge shows only after a fetch. Fetch main, or write to the agent in its conversation to merge it, or that the work is dropped.";
+
+function instructionFor(reason: OwnerWork["reason"], code: string | null): string {
+  return reason === "waiting_too_long" && code === "landing"
+    ? LANDING_TOO_LONG
+    : INSTRUCTION[reason];
+}
+
 export function workAttentionItems(
   input: WorkAttention,
 ): (
@@ -90,7 +100,7 @@ export function workAttentionItems(
       actionOwner: waits ? ("host resident" as const) : ("user" as const),
       requiresUserAction: !waits,
       blocking: false,
-      instruction: INSTRUCTION[reason],
+      instruction: instructionFor(reason, code),
     };
   });
   const repositories = (input.unavailableWorkRecords ?? []).map(({ path, reason, code }) => ({

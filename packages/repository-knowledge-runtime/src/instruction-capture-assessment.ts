@@ -66,7 +66,7 @@ export type InstructionCaptureAssessmentCall =
 async function recordCaptureUsage(input: {
   context: InstructionCaptureContext;
   call: GovernedCallIdentity;
-  catalogEntries: ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
+  catalogEntries: CatalogEntries;
   sourceRevision: string;
   admissionObservationHash: string;
   usage: ProviderJsonUsage | null;
@@ -134,20 +134,44 @@ interface GovernedCallIdentity {
   turnRejudge?: boolean;
 }
 
+type CatalogEntries = ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
+
+/** What a governed call sends and the catalog it records as context. */
+interface GovernedCallInputs {
+  catalogEntries: CatalogEntries;
+  sourceRevision: string;
+  request(): Promise<ProviderJsonRequest>;
+}
+
 /**
  * One governed no-capability call: background spend needs the reviewed convergence delegation,
  * the shared host admission, and an unpaused provider. The adapter gives the provider no tools;
  * owner and agent turn text reach it only through process stdin and are not retained. Each call
  * runs in a fresh provider session, so a second call is independent of the first (ADR-0561).
  */
-export async function runGovernedCaptureCall(input: {
+export async function runGovernedCaptureCall(
+  input: GovernedCall & GovernedCallInputs,
+): Promise<InstructionCaptureAssessmentCall> {
+  const { catalogEntries, sourceRevision, request, ...call } = input;
+  return runPreparedGovernedCall({
+    ...call,
+    prepare: async () => ({ catalogEntries, sourceRevision, request }),
+  });
+}
+
+interface GovernedCall {
   context: InstructionCaptureContext;
   call: GovernedCallIdentity;
   systemPrompt: string;
-  catalogEntries: ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
-  sourceRevision: string;
-  request(): Promise<ProviderJsonRequest>;
-}): Promise<InstructionCaptureAssessmentCall> {
+}
+
+/**
+ * The governed call for inputs that cost a repository read: `prepare` runs only once the call is
+ * admitted, so a call deferred for the foreground or for capacity reads nothing (pli_97862789).
+ */
+async function runPreparedGovernedCall(
+  input: GovernedCall & { prepare(): Promise<GovernedCallInputs> },
+): Promise<InstructionCaptureAssessmentCall> {
   const placement = input.call.placement === true;
   const outsideQuantum = placement || input.call.turnRejudge === true;
   if (
@@ -190,6 +214,7 @@ export async function runGovernedCaptureCall(input: {
         : input.call.turnRejudge === true
           ? { purpose: "owner_rule_turn_rejudge" as const }
           : {}),
+      shareClass: "owner_turns",
       liveWorkPending: () => context.liveWorkPending(),
       ...(context.admissionDirectory === undefined
         ? {}
@@ -202,14 +227,15 @@ export async function runGovernedCaptureCall(input: {
     throw error;
   }
   if (admission === null) return { status: "deferred", reason: "knowledge_capacity_unavailable" };
-  const measured = {
-    context,
-    call: input.call,
-    catalogEntries: input.catalogEntries,
-    sourceRevision: input.sourceRevision,
-    admissionObservationHash: admission.observationHash,
-  };
   try {
+    const inputs = await input.prepare();
+    const measured = {
+      context,
+      call: input.call,
+      catalogEntries: inputs.catalogEntries,
+      sourceRevision: inputs.sourceRevision,
+      admissionObservationHash: admission.observationHash,
+    };
     let result: { value: unknown; usage: ProviderJsonUsage | null };
     try {
       if (!outsideQuantum && context.providerQuantum !== undefined)
@@ -219,7 +245,7 @@ export async function runGovernedCaptureCall(input: {
         systemPrompt: input.systemPrompt,
         timeoutMs: ASSESSMENT_TIMEOUT_MILLISECONDS,
       });
-      const request = await input.request();
+      const request = await inputs.request();
       result =
         runner.resolveObserved === undefined
           ? { value: await runner.resolve(request, context.signal), usage: null }
@@ -244,16 +270,24 @@ export async function runGovernedCaptureCall(input: {
   }
 }
 
-/** The ADR-0467 assessment of one owner turn through the governed call. */
+/** What one owner-turn assessment sends, read once its call is admitted. */
+export interface InstructionCaptureAssessmentInputs {
+  request: InstructionCaptureRequestInput;
+  catalogEntries: CatalogEntries;
+  sourceRevision: string;
+  validatePrecedingWork?(): Promise<boolean>;
+}
+
+/**
+ * The ADR-0467 assessment of one owner turn through the governed call. `prepare` runs only once
+ * the call is admitted, so a turn deferred for the foreground or for capacity reads nothing.
+ */
 export async function assessInstructionCapture(input: {
   context: InstructionCaptureContext;
   captureId: string;
-  request: InstructionCaptureRequestInput;
-  catalogEntries: ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
-  sourceRevision: string;
-  validatePrecedingWork?(): Promise<boolean>;
+  prepare(): Promise<InstructionCaptureAssessmentInputs>;
 }): Promise<InstructionCaptureAssessmentCall> {
-  return runGovernedCaptureCall({
+  return runPreparedGovernedCall({
     context: input.context,
     call: {
       captureId: input.captureId,
@@ -262,17 +296,25 @@ export async function assessInstructionCapture(input: {
       stage: INSTRUCTION_CAPTURE_STAGE,
     },
     systemPrompt: instructionCaptureAssessmentInstruction,
-    catalogEntries: input.catalogEntries,
-    sourceRevision: input.sourceRevision,
-    async request() {
-      const captureInput = { ...input.request };
-      if (input.validatePrecedingWork && !(await input.validatePrecedingWork().catch(() => false)))
-        delete captureInput.precedingWork;
-      if (captureInput.precedingWork !== undefined) {
-        const serialized = canonicalJson(captureInput.precedingWork);
-        if (sanitizePracticeText(serialized) !== serialized) delete captureInput.precedingWork;
-      }
-      return instructionCaptureRequest(captureInput);
+    async prepare() {
+      const prepared = await input.prepare();
+      return {
+        catalogEntries: prepared.catalogEntries,
+        sourceRevision: prepared.sourceRevision,
+        async request() {
+          const captureInput = { ...prepared.request };
+          if (
+            prepared.validatePrecedingWork &&
+            !(await prepared.validatePrecedingWork().catch(() => false))
+          )
+            delete captureInput.precedingWork;
+          if (captureInput.precedingWork !== undefined) {
+            const serialized = canonicalJson(captureInput.precedingWork);
+            if (sanitizePracticeText(serialized) !== serialized) delete captureInput.precedingWork;
+          }
+          return instructionCaptureRequest(captureInput);
+        },
+      };
     },
   });
 }

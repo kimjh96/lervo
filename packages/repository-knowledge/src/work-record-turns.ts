@@ -8,7 +8,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
-import { childrenOf, waitingFor, partyGone, partiesAbove } from "./work-record-links.js";
+import { childrenOf, waitingFor, partyGone, partiesWaitingAbove } from "./work-record-links.js";
 import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
@@ -177,6 +177,23 @@ export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
       type: "plan.work.undelivered",
       payload: { itemId, revision, code: "message_returned" },
     });
+  return draft.move(itemId);
+}
+
+/**
+ * No agent is known to have got the owner's message: its record is called by nothing. A record that
+ * changed since was worked on, so its agent had it; one already marked final for this revision, as a
+ * core before this one did when it found the message unsure, gets no second mark (pli_9f7f2dc2).
+ */
+export function ownerMessageUnsure(ledger: WorkLedger, messageId: string): WorkMove {
+  const draft = new WorkDraft(ledger, OWNER);
+  const made = ledger.messages.get(messageId);
+  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+  if (record?.state !== "open" || record.revision !== made!.revision) return draft.move(messageId);
+  const { itemId, revision } = record;
+  const missed = ledger.undelivered.get(itemId);
+  if (missed?.revision !== revision || !missed.final)
+    draft.add({ type: "plan.work.undelivered", payload: { itemId, revision, code: "unknown" } });
   return draft.move(itemId);
 }
 
@@ -362,7 +379,7 @@ export function retireParty(
   for (const { itemId } of records) {
     const item = draft.ledger.records.get(itemId)!;
     if (!sameParty(item.with, input.party)) continue;
-    const to = partiesAbove(draft.ledger, item)[0] ?? OWNER;
+    const to = partiesWaitingAbove(draft.ledger, item)[0] ?? OWNER;
     draft.change(itemId, "gone", { with: to, again: false }, to.kind === "agent");
   }
   return draft.move(input.party.workspaceId);

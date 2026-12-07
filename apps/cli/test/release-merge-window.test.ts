@@ -123,6 +123,12 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     const behind = await answer(root, "gh pr merge 7 --merge");
     expect(behind).toContain("release pull request #7 carries a release");
     expect(behind).toContain("gh workflow run release-preparation.yml");
+    // Each preparation workflow re-prepares only its own bot tip (ADR-0749).
+    expect(behind).toContain("gh workflow run release-pull-request.yml -f pull_request=<number>");
+    expect(behind).toContain(
+      "gh workflow run ade-release-pull-request.yml -f pull_request=<number>",
+    );
+    expect(behind).toContain("committed by hand, run `gh pr update-branch <number>`");
     expect(behind).toContain(`until ${minutes(60).toISOString()}`);
     expect(await readReleaseMergeWindows(root, now)).toMatchObject([
       { pullRequest: 7, preparation, expiresAt: minutes(60).toISOString() },

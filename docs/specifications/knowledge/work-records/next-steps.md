@@ -46,11 +46,13 @@ The message is already shown, so the reason asks for no repeat: the agent ends w
 
 The first `Stop` also holds the turn once when a step the session named since the turn began is an open record that another agent holds, and no change of the turn reached that agent: no record was assigned, asked of, returned, or handed to it (pli_42fc216b). This reads the same `reached` list that backs `@Name`s ([names](names.md)). A change on any of that agent's records backs every step it holds. Steps the agent holds itself, and waits, are never listed. The reason names each record with its holder, as `<item-id> (with <agent-id>)`. It asks the agent to put a new ask on a record and name that record, or to record nothing and end when it only waits for that work as it stands.
 
+The first `Stop` also holds the turn once when it ran a merge, such as `gh pr merge`, as the provider's adapter reads its tool calls, and an open record the agent holds has no result commit ([ADR-0748](../../../decisions/coordination/work-records/0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md)). The record is the one of the last call the session took, or one the turn's messages or tool inputs name by its ID, whole or cut to at least eight hex digits. Reviews are never listed, and the tool's output is never read. The reason names the merges and the records, and asks the agent to give the merge commit with `lervo work done <item-id> --commit <merge commit> --branch main` once the done-when is met, or to end when the merge was refused or landed other work. A provider whose turns Lervo cannot read is not asked.
+
 The second `Stop` lets the turn end.
 
 These checks read IDs, never words. A promise in the last message that no open record covers is judged by the turn judgment, which holds the turn once for it ([ADR-0747](../../../decisions/coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [delivery](../knowledge-store/delivery.md#judging-each-turn-against-the-rules)).
 
-A check that does not finish within 3 seconds, or cannot read the launch records or the ledger, gives a reason that says so, `next_steps_deadline` or `next_steps_unreadable`, and is never passed as checked.
+A check that does not finish within 3 seconds, or cannot read the launch records or the ledger, gives a reason that says so, `next_steps_deadline` or `next_steps_unreadable`, and is never passed as checked. The merge check says `merge_result_deadline`, `merge_result_unreadable`, or `session_agent_unreadable` the same way.
 
 ## The line a conversation is shown
 

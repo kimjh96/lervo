@@ -16,7 +16,8 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
-import { readTurnJudgments, type TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
+import { ownerRuleEscalations, type OwnerRuleEscalation } from "./owner-rule-repeats.js";
+import { readTurnJudgmentRecord, type TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -75,10 +76,10 @@ export interface OwnerRuleDayReport {
   /** Rules the store holds whose text or profile could not be read, so no row shows them. */
   unreadable: string[];
   /**
-   * The agents at step 2 or 3 of ADR-0744 per rule; null while this CLI does not record the
-   * escalation steps, so no agent is shown as below them.
+   * ADR-0744: each agent that reached step 2 or 3 on a rule in the day, at its highest step. Null in
+   * a report written before the steps were recorded, so no agent is shown as below them.
    */
-  escalation: null;
+  escalation: OwnerRuleEscalation[] | null;
 }
 
 const NOTES: Record<Exclude<KnowledgeRuleEnforcementPointKind, "turn_words">, string> = {
@@ -204,7 +205,7 @@ export function ownerRuleDayReport(input: {
     turns,
     rules: rows,
     unreadable: [...input.unreadable].sort(),
-    escalation: null,
+    escalation: ownerRuleEscalations(input.entries, from, from + DAY_MS),
   };
 }
 
@@ -257,7 +258,8 @@ async function writeReport(root: string, report: OwnerRuleDayReport): Promise<vo
 }
 
 export type OwnerRuleDayReportCycleResult =
-  { status: "written"; day: string; pruned: number } | { status: "present"; day: string };
+  | { status: "written"; day: string; pruned: number }
+  | { status: "present" | "judgments_unreadable"; day: string };
 
 /** Removes the reports of days before the retention window; other files are left as they are. */
 async function pruneReports(root: string, day: string): Promise<number> {
@@ -277,8 +279,9 @@ async function pruneReports(root: string, day: string): Promise<number> {
 
 /**
  * Writes the previous UTC day's report once (ADR-0743). A report already written for that day is
- * left as it is. A store that cannot be read writes nothing, and the next cycle tries again; a
- * rule that cannot be read is named in the report, never left out unseen.
+ * left as it is. A store or a judgment record that cannot be read writes nothing, and the next
+ * cycle tries again, since a report written without the judgments would stand for the day; a rule
+ * that cannot be read is named in the report, never left out unseen.
  */
 export async function runOwnerRuleDayReportCycle(input: {
   root: string;
@@ -288,10 +291,14 @@ export async function runOwnerRuleDayReportCycle(input: {
   const day = ownerRuleReportDay(undefined, input.now);
   if ((await lstat(ownerRuleDayReportPath(input.root, day)).catch(() => null)) !== null)
     return { status: "present", day };
-  const [entries, rules] = await Promise.all([
-    readTurnJudgments(input.root, input.now),
+  const [record, rules] = await Promise.all([
+    readTurnJudgmentRecord(input.root, input.now),
     input.rules(),
   ]);
-  await writeReport(input.root, ownerRuleDayReport({ day, entries, ...rules, now: input.now }));
+  if (record.status === "unreadable") return { status: "judgments_unreadable", day };
+  await writeReport(
+    input.root,
+    ownerRuleDayReport({ day, entries: record.entries, ...rules, now: input.now }),
+  );
   return { status: "written", day, pruned: await pruneReports(input.root, day) };
 }

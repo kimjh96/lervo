@@ -56,6 +56,67 @@ export async function readTurnTranscript(
   }
 }
 
+/** How far back from a turn's end its prompt is looked for (ADR-0738). */
+export const TURN_PROMPT_SEARCH_BYTES = 16 * 1024 * 1024;
+const TURN_PROMPT_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * The last line before `end` that `turnPrompt` names as a turn's prompt, with its ID and where it
+ * starts, looked for backwards over at most the last `TURN_PROMPT_SEARCH_BYTES`, whole lines only;
+ * null when none is found there or the transcript cannot be read safely. The adapter reads each
+ * line; this only splits the file into lines.
+ */
+export async function findTurnPrompt(
+  path: string,
+  end: number,
+  turnPrompt: (line: string) => string | null,
+): Promise<{ id: string; offset: number } | null> {
+  if (!isAbsolute(path)) return null;
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stats = await handle.stat();
+    if (!stats.isFile()) return null;
+    let until = Math.min(end, stats.size);
+    const floor = Math.max(0, until - TURN_PROMPT_SEARCH_BYTES);
+    // The bytes read after the nearest newline so far, in file order: the end of the line before.
+    let tail: Buffer[] = [];
+    // What follows the last newline before `end` is no whole line: the end cut it, or it is being
+    // written.
+    let cut = true;
+    const named = (parts: Buffer[]) => {
+      const line = Buffer.concat(parts).toString("utf8");
+      const whole = !cut;
+      cut = false;
+      return !whole || line.trim() === "" ? null : turnPrompt(line);
+    };
+    while (until > floor) {
+      const from = Math.max(floor, until - TURN_PROMPT_CHUNK_BYTES);
+      const chunk = Buffer.alloc(until - from);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, from);
+      if (bytesRead !== chunk.length) return null;
+      let lineEnd = chunk.length;
+      for (let at = chunk.lastIndexOf(0x0a, lineEnd - 1); at !== -1;) {
+        const id = named([chunk.subarray(at + 1, lineEnd), ...tail]);
+        tail = [];
+        if (id !== null) return { id, offset: from + at + 1 };
+        lineEnd = at;
+        // A negative offset would search from the chunk's end again.
+        at = at === 0 ? -1 : chunk.lastIndexOf(0x0a, at - 1);
+      }
+      tail = [chunk.subarray(0, lineEnd), ...tail];
+      until = from;
+    }
+    // Only the file's first line is whole without a newline before it.
+    const id = until === 0 ? named(tail) : null;
+    return id === null ? null : { id, offset: 0 };
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
+
 function shown(path: string, executionRoot: string): string {
   const inside = relative(executionRoot, path);
   return inside === "" ? "." : inside.startsWith("..") || isAbsolute(inside) ? path : inside;

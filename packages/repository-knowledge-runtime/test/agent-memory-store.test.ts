@@ -343,6 +343,99 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
     expect(readKnowledgeStore(storage).version).toBe(1 + texts.length);
   });
 
+  // #1243's real run: a lesson at `work done --learned` replaced the version it was shown, and the
+  // text kept beside it was lost in eight of eight cases. Only a merge replaces every text.
+  it("keeps the texts kept beside when a lesson replaces only its own text", async () => {
+    const storage = await project(22);
+    const base = await recordAgentMemory(storage, {
+      entry: lesson("The text both sessions started from.", "0"),
+      checkEvidence: verified,
+    });
+    const write = (text: string, session: string, on: string) =>
+      recordAgentMemory(storage, {
+        entry: lesson(text, session),
+        checkEvidence: verified,
+        expectedContentHash: on,
+        ifBaseMoved: "keep_both",
+      });
+    await write("Session one's text.", "1", base.contentHash);
+    const both = await write("Session two's text.", "2", base.contentHash);
+    const ownText = (text: string, session: string, on: string) =>
+      recordAgentMemory(storage, {
+        entry: lesson(text, session),
+        checkEvidence: verified,
+        expectedContentHash: on,
+        ifBaseMoved: "keep_both",
+        replaces: "own_text",
+      });
+    // Session two, shown both, writes a lesson about other work: session one's text stays beside.
+    const lessonOver = await ownText("Session two's lesson on other work.", "2", both.contentHash);
+    expect(lessonOver.unmerged.map(({ text }) => text)).toEqual(["Session one's text."]);
+    // A lesson that repeats the kept text keeps it once, as its own.
+    const repeated = await ownText("Session one's text.", "2", lessonOver.contentHash);
+    expect(repeated.unmerged).toEqual([]);
+    // Session three, from the version with both texts, lands after it: what it carries is kept
+    // beside only while the current version keeps it, and the current text is kept beside too.
+    const late = await ownText("Session three's lesson.", "3", both.contentHash);
+    expect(late.unmerged.map(({ text }) => text)).toEqual(["Session one's text."]);
+    const merged = await write("Every text, written as one.", "2", late.contentHash);
+    expect(merged.unmerged).toEqual([]);
+    const after = await ownText("Session three's next lesson.", "3", both.contentHash);
+    // Session one's text was merged meanwhile: carrying it again would bring back what was merged.
+    expect(after.unmerged.map(({ text }) => text)).toEqual(["Every text, written as one."]);
+  });
+
+  // Either session of the version with both texts is shown it, so either may write the next lesson.
+  it("replaces only the writing session's text, whichever session wrote the version's own", async () => {
+    const storage = await project(22);
+    const base = await recordAgentMemory(storage, {
+      entry: lesson("The text both sessions started from.", "0"),
+      checkEvidence: verified,
+    });
+    const write = (text: string, session: string, on: string, replaces?: "own_text") =>
+      recordAgentMemory(storage, {
+        entry: lesson(text, session),
+        checkEvidence: verified,
+        expectedContentHash: on,
+        ifBaseMoved: "keep_both",
+        ...(replaces === undefined ? {} : { replaces }),
+      });
+    await write("Session one's text.", "1", base.contentHash);
+    const both = await write("Session two's text.", "2", base.contentHash);
+    expect(both.unmerged.map(({ text }) => text)).toEqual(["Session one's text."]);
+    // Session one writes a lesson: its own text goes, and session two's, the version's own, stays.
+    const fromOne = await write("Session one's lesson.", "1", both.contentHash, "own_text");
+    expect(fromOne.unmerged.map(({ text }) => text)).toEqual(["Session two's text."]);
+    // A session that wrote neither text replaces neither.
+    const fromThree = await write("Session three's lesson.", "3", fromOne.contentHash, "own_text");
+    expect(fromThree.unmerged.map(({ text }) => text).sort()).toEqual(
+      ["Session one's lesson.", "Session two's text."].sort(),
+    );
+  });
+
+  // The most common lesson: a new session writes over the one text it was shown, which another
+  // session wrote. Kept beside, each new session's lesson would leave one more text behind.
+  it("replaces a version's one text whoever wrote it", async () => {
+    const storage = await project(22);
+    const shown = await recordAgentMemory(storage, {
+      entry: lesson("Session one's lesson.", "1"),
+      checkEvidence: verified,
+    });
+    const next = await recordAgentMemory(storage, {
+      entry: lesson("Session two's lesson.", "2"),
+      checkEvidence: verified,
+      expectedContentHash: shown.contentHash,
+      ifBaseMoved: "keep_both",
+      replaces: "own_text",
+    });
+    expect(next.unmerged).toEqual([]);
+    const [stored] = (await readAgentMemory(storage, agentId)).entries;
+    expect([stored?.entry.text, stored?.entry.unmerged ?? []]).toEqual([
+      "Session two's lesson.",
+      [],
+    ]);
+  });
+
   it("replaces a dormant text instead of keeping it beside, and refuses a state rewrite that moved", async () => {
     const storage = await project(22);
     const retired = await recordAgentMemory(storage, {
@@ -366,5 +459,83 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
         expectedContentHash: retired.contentHash,
       }),
     ).rejects.toMatchObject({ code: "agent_memory_superseded" });
+  });
+});
+
+describe("who named a subject (#1381)", () => {
+  const lesson = (text: string, subjectFrom?: "paths" | "agent") =>
+    entry({
+      subject: "apps/cli/src/work",
+      kind: "decision",
+      text,
+      closesOn: [],
+      scope: { paths: ["apps/cli/src/work/a.ts"], actions: [] },
+      ...(subjectFrom === undefined ? {} : { subjectFrom }),
+    });
+  const current = async (storage: ProjectStorage) =>
+    (await readAgentMemory(storage, agentId)).entries[0]!.entry;
+
+  it("keeps the origin the item was created with through every later version", async () => {
+    const storage = await project(22);
+    const created = await recordAgentMemory(storage, {
+      entry: lesson("Lervo named this subject from its paths.", "paths"),
+      checkEvidence: verified,
+    });
+    // `lervo agent memory record` says the agent named it, and still the item keeps Lervo's.
+    await recordAgentMemory(storage, {
+      entry: lesson("A later text, written by naming the subject.", "agent"),
+      checkEvidence: verified,
+    });
+    expect((await current(storage)).subjectFrom).toBe("paths");
+    // A text kept beside another, from a base that moved, keeps it too.
+    await recordAgentMemory(storage, {
+      entry: lesson("A third text, from the first version."),
+      checkEvidence: verified,
+      expectedContentHash: created.contentHash,
+      ifBaseMoved: "keep_both",
+    });
+    expect(await current(storage)).toMatchObject({
+      subjectFrom: "paths",
+      unmerged: [expect.objectContaining({ text: "A later text, written by naming the subject." })],
+    });
+  });
+
+  it("never turns a topic the agent named into one paths can join", async () => {
+    const storage = await project(22);
+    await recordAgentMemory(storage, {
+      entry: lesson("The agent named this topic itself.", "agent"),
+      checkEvidence: verified,
+    });
+    const rewritten = await recordAgentMemory(storage, {
+      entry: lesson("A later text that claims Lervo named the subject.", "paths"),
+      checkEvidence: verified,
+    });
+    expect(rewritten.outcome).toBe("recorded");
+    expect((await current(storage)).subjectFrom).toBe("agent");
+    // The same text with only another claim is no change at all.
+    expect(
+      (
+        await recordAgentMemory(storage, {
+          entry: lesson("A later text that claims Lervo named the subject."),
+          checkEvidence: verified,
+        })
+      ).outcome,
+    ).toBe("unchanged");
+  });
+
+  it("leaves an item written before the field without one, for the backfill to judge", async () => {
+    const storage = await project(22);
+    await recordAgentMemory(storage, {
+      entry: lesson("Written before subjectFrom; its first version decides who named it."),
+      checkEvidence: verified,
+    });
+    // A writer that records the field says `agent` or `paths` of a later text, not of the item.
+    for (const [text, claim] of [
+      ["A later text by a CLI that says the agent named it.", "agent"],
+      ["A later text by a CLI that says Lervo named it.", "paths"],
+    ] as const) {
+      await recordAgentMemory(storage, { entry: lesson(text, claim), checkEvidence: verified });
+      expect("subjectFrom" in (await current(storage))).toBe(false);
+    }
   });
 });

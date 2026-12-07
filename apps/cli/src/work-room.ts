@@ -3,6 +3,7 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the words of the turns that made changes.
 import {
+  ownerMessageUnsure,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
@@ -147,12 +148,10 @@ export class WorkRoom {
     return this.inOrder(async () => {
       const root = context.repositoryRoot;
       if (root === undefined) return;
-      const ledger = await this.ports.ledger(root);
-      const made = ledger.messages.get(messageId);
-      const record = made === undefined ? undefined : ledger.records.get(made.itemId);
-      // A record that changed since was worked on, so its agent had the message.
-      if (record?.state !== "open" || record.revision !== made!.revision) return;
-      await callMissed(this.ports, root, record, "unknown");
+      // Nothing to mark writes nothing, also while the records cannot be written.
+      const marks = ownerMessageUnsure(await this.ports.ledger(root), messageId);
+      if (marks.ok && marks.events.length > 0)
+        await this.ports.move(root, (ledger) => ownerMessageUnsure(ledger, messageId));
     });
   }
 

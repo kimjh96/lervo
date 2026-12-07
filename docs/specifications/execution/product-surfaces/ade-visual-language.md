@@ -145,6 +145,9 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `opacity.tint.notice` / `noticeFailure`       | 0.09 / 0.08     | A notice's fill in its severity's color: information and warnings, and failures                                                           |
 | `opacity.tint.noticeActive`                   | 0.14            | A notice's fill under the pointer, when pressing it opens what it says more about                                                         |
 | `filter.imageHover`                           | 1.08            | How much brighter an image in a message shows under the pointer                                                                           |
+| `opacity.tint.hover`                          | 0.08            | The primary text color a control with its own fill, such as the accent or the floating glass, mixes into that fill under the pointer      |
+| `opacity.tint.pressed`                        | 0.10            | The primary text color any control mixes into its fill under the pointer while it is held down                                            |
+| `filter.imagePressed`                         | 0.90            | How much darker an image that opens on a press shows while it is held down                                                                |
 | `layout.overlayMaxHeight`                     | 50vh            | The most a list opened over the conversation takes of the window's height before it scrolls                                               |
 | `focus.ring.width` / `offset` / `inset`       | 2 / 2 / −2 px   | Focus rings outside a control, or inside a row or segment                                                                                 |
 | `border.width.strong`                         | 2 px            | The question bar                                                                                                                          |

@@ -5,6 +5,7 @@ import { ownersWork } from "../src/work-record-owner.js";
 import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const later = new Date(Date.parse(at) + 11 * 60_000).toISOString();
+const nextDay = new Date(Date.parse(at) + 24 * 3_600_000 + 60_000).toISOString();
 
 function listed(room: Room, now = at) {
   return ownersWork(room.ledger, now).map(({ record, reason, code }) => [
@@ -182,5 +183,33 @@ describe("the owner's list (ADR-0700)", () => {
     expect(room.done(orin, review, commit, "approve").ok).toBe(true);
     expect(room.done(yuna, work).ok).toBe(true);
     expect(room.record(work)).toMatchObject({ state: "done" });
+  });
+
+  it("has an approval or landing wait unchanged for a day, named by its code (ADR-0737)", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const commit = "d".repeat(40);
+    expect(room.done(juno, work, commit).ok).toBe(true);
+    for (const call of room.pending(nextDay)) room.deliver(call);
+    const stale = (onMain: ReadonlySet<string> | null, now = nextDay) =>
+      ownersWork(room.ledger, now, new Set(), onMain).map(({ record, reason, code }) => [
+        record.itemId,
+        reason,
+        code,
+      ]);
+    // Without a Git reading, nobody can tell that the commit has not landed.
+    expect(stale(null)).toEqual([]);
+    expect(stale(new Set([commit]))).toEqual([]);
+    expect(stale(new Set(), at)).toEqual([]);
+    expect(stale(new Set())).toEqual([[work, "waiting_too_long", "landing"]]);
+    // A review that asks for more, then a result no approval covers, waits for its holder instead.
+    const review = room.review(yuna, orin, root, work);
+    expect(room.done(orin, review, commit, "problem").ok).toBe(true);
+    expect(room.send(yuna, work).ok).toBe(true);
+    expect(room.done(juno, work, commit).ok).toBe(true);
+    for (const call of room.pending(nextDay)) room.deliver(call);
+    const after = new Date(Date.parse(nextDay) + 24 * 3_600_000).toISOString();
+    expect(stale(new Set([commit]), after)).toEqual([[work, "waiting_too_long", "approval"]]);
   });
 });

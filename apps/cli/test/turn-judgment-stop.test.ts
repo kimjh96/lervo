@@ -1,4 +1,4 @@
-import { appendFile, readdir, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import {
   readTurnJudgments,
   readTurnTranscript,
   readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_RECORD_PATH,
   TURN_TRANSCRIPT_BYTES,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
@@ -32,6 +33,7 @@ import {
   removeRoots,
   RULE,
   setUp,
+  transcripts,
   twoRuleJudge,
 } from "./turn-judgment-fixture.js";
 
@@ -535,6 +537,49 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
   });
 });
 
+describe("a turn judgment record that exists and cannot be read (ADR-0757)", () => {
+  const tear = async (root: string) => {
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, "{torn");
+    return file;
+  };
+
+  it("makes no call at the first Stop, writes nothing over it, and notes the turn", async () => {
+    const { root, ports, input, opened } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const file = await tear(root);
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    expect(opened()).toBe(0);
+    expect(await readFile(file, "utf8")).toBe("{torn");
+    expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
+  });
+
+  it("makes no call when the record cannot be read after the pending entry is written", async () => {
+    const { root, ports, input, opened } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const unreadable = async () => ({ status: "unreadable" as const, reason: "json" as const });
+    expect(await turnJudgmentAtStop(input, { ...ports, readRecord: unreadable })).toBeNull();
+    expect(opened()).toBe(0);
+    expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
+  });
+
+  it("makes no call at a second Stop, writes nothing over it, and notes the turn", async () => {
+    const { root, ports, input, opened, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const file = await tear(root);
+    // As at a real second Stop: the first closed the marker, so only the record names the turn.
+    closeMarker();
+    await turnJudgmentAtReenteredStop(input, ports);
+    expect(opened()).toBe(0);
+    expect(await readFile(file, "utf8")).toBe("{torn");
+    expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
+  });
+});
+
 describe("the turn judgment's range and its correction after a hold (ADR-0744)", () => {
   const queued = JSON.stringify({
     type: "attachment",
@@ -559,6 +604,57 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     // Without the carried start the words before the queued prompt are never read.
     const dropped = await setUp({ lines, markerOffset: 1 });
     expect(await turnJudgmentAtStop(dropped.input, dropped.ports)).toBeNull();
+  });
+
+  it("judges a session's first turn from the start of the transcript its prompt found absent", async () => {
+    // As Eren's first turn at 15:01 on 2026-12-06: the prompt found no transcript yet.
+    const lines = [assistant("m1", "Running the checks now."), assistant("m2", "마쳤어요.")];
+    const first = await setUp({ lines, transcriptAbsent: true, lastAssistantMessage: "마쳤어요." });
+    expect(await turnJudgmentAtStop(first.input, first.ports)).toContain("Running the checks now.");
+    expect((await record(first.root))[0]).toMatchObject({
+      basis: "turn",
+      transcript: { path: resolve(first.root, "session.jsonl"), start: 0, end: 2 },
+    });
+    // A `Stop` naming another transcript never reads that file from its start as this turn.
+    const other = await setUp({ lines, transcriptAbsent: true, lastAssistantMessage: "마쳤어요." });
+    const elsewhere = resolve(other.root, "other.jsonl");
+    transcripts.set(elsewhere, [assistant("m0", "Another session's English.")]);
+    expect(
+      await turnJudgmentAtStop({ ...other.input, transcriptPath: elsewhere }, other.ports),
+    ).toBeNull();
+    expect((await record(other.root))[0]).toMatchObject({
+      basis: "last_message",
+      transcript: null,
+    });
+  });
+
+  it("keeps a first turn whose check did not finish unchecked, and the next Stop judges it", async () => {
+    // Eren's first turn at 15:01 was left `check_unfinished` with no range, so it read as unjudged
+    // at once and no later judgment could read its words.
+    let checks = 0;
+    const english = englishJudge([]);
+    const first = await setUp({
+      lines: [assistant("m1", "Running the checks now."), assistant("m2", "마쳤어요.")],
+      transcriptAbsent: true,
+      lastAssistantMessage: "마쳤어요.",
+      contextEventId: "evt_turn000000",
+      ask: async (call) =>
+        call.stage === "check" && checks++ === 0
+          ? { status: "failed", reason: "timeout" }
+          : english(call),
+    });
+    expect(await turnJudgmentAtStop(first.input, first.ports)).toBeNull();
+    expect(await readTurnJudgments(first.root, new Date(now.getTime() + 60_000))).toMatchObject([
+      { status: "unchecked", reason: "check_unfinished", transcript: { start: 0, end: 2 } },
+    ]);
+    const next = await setUp({ lines: [assistant("m3", "다음 턴이에요.")] });
+    expect(
+      await turnJudgmentAtStop({ ...next.input, evidenceRoot: first.root }, next.ports),
+    ).toContain("of an earlier turn that ended at");
+    expect((await record(first.root))[0]).toMatchObject({
+      status: "judged",
+      violations: [{ quote: "Running the checks now." }],
+    });
   });
 
   /**
