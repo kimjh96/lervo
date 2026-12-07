@@ -667,10 +667,12 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       waitMs: 1_000,
     });
     transcript.lines.push(assistant("m2", "Still English."));
-    await turnJudgmentAtReenteredStop(input, ports);
+    // As a real `Stop` reports it: the turn's last message is the one written after the hold, so
+    // only the stretch after the hold is judged with it.
+    await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: "Still English." }, ports);
     const [named, holding] = await readTurnJudgments(root, later);
     expect(holding).toMatchObject({ status: "judged", transcript: own!.transcript });
-    expect(holding!.violations.map((violation) => violation.quote)).not.toContain("Still English.");
+    expect(holding!.violations).toEqual([]);
     expect(holding!.afterHold).toMatchObject({
       status: "judged",
       violations: [{ quote: "Still English." }],
