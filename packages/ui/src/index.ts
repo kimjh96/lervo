@@ -9,6 +9,7 @@ export * from "./InlineAlert";
 export * from "./InputCard";
 export * from "./Kbd";
 export * from "./LervoMark";
+export * from "./LineButton";
 export * from "./ListRow";
 export * from "./Mark";
 export * from "./MiddleTruncate";

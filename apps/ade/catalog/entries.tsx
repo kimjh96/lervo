@@ -179,6 +179,14 @@ export const entries: readonly Entry[] = [
           </Button>
         ),
       },
+      {
+        name: "Small, inside a line",
+        render: () => (
+          <Button variant="secondary" size="sm" onClick={() => undefined}>
+            Restart
+          </Button>
+        ),
+      },
     ],
   },
   {

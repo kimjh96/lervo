@@ -22,6 +22,14 @@
     opacity var(--motion-duration-color) var(--motion-easing-standard);
 }
 
+/* A button inside a line, such as a footer notice's action: the small control height on the small
+   corner. */
+.button[data-size="sm"] {
+  height: var(--size-control-sm);
+  padding-inline: var(--space-8);
+  border-radius: var(--radius-sm);
+}
+
 .button[data-icon-only] {
   width: var(--size-control-md);
   padding-inline: 0;

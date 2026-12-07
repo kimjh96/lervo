@@ -1,7 +1,7 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useEffect } from "react";
 import { FormattedMessage, FormattedNumber, type MessageDescriptor } from "react-intl";
-import { ChevronDownIcon, MiddleTruncate, Presence } from "@lervo/ui";
+import { ChevronDownIcon, LineButton, MiddleTruncate, Presence } from "@lervo/ui";
 
 import { elapsedOf } from "../model/elapsed";
 import styles from "./TurnSummaryLine.module.css";
@@ -306,24 +306,26 @@ export function TurnSummaryLine(props: {
         )
       ) : (
         <div className={styles.summary}>
-          <button type="button" className={styles.line} aria-expanded={opened} onClick={toggle}>
-            <span className={styles.caret} data-open={opened ? "true" : undefined}>
-              <ChevronDownIcon size="sm" />
+          <LineButton room="hover" width="line" expanded={opened} onClick={toggle}>
+            <span className={styles.line}>
+              <span className={styles.caret} data-open={opened ? "true" : undefined}>
+                <ChevronDownIcon size="sm" />
+              </span>
+              <span className={styles.facts}>
+                {shown.map((fact) => (
+                  <span key={(fact as { key: string }).key} className={styles.fact}>
+                    {fact}
+                  </span>
+                ))}
+                {/* motion: A message arrives live */}
+                {shown.length === 0 ? (
+                  <span className={styles.fact}>
+                    <FormattedMessage id="conversation.turn.details" />
+                  </span>
+                ) : null}
+              </span>
             </span>
-            <span className={styles.facts}>
-              {shown.map((fact) => (
-                <span key={(fact as { key: string }).key} className={styles.fact}>
-                  {fact}
-                </span>
-              ))}
-              {/* motion: A message arrives live */}
-              {shown.length === 0 ? (
-                <span className={styles.fact}>
-                  <FormattedMessage id="conversation.turn.details" />
-                </span>
-              ) : null}
-            </span>
-          </button>
+          </LineButton>
           {/* The card opens its space and fades in, and closes it as it fades out; a card open in
               loaded history shows at once (ADE motion, "Disclosure"). */}
           <Presence dwell={false} enterOnMount={false}>

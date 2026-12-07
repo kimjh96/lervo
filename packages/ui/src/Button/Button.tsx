@@ -10,6 +10,8 @@ import styles from "./Button.module.css";
 export function Button(props: {
   children: ReactNode;
   variant: "quiet" | "secondary";
+  /** `sm` sits inside a line, such as a sidebar footer notice's action. */
+  size?: "sm" | "md" | undefined;
   onClick: () => void;
   /** The accessible name of an icon-only button; text buttons name themselves. */
   label?: string;
@@ -28,6 +30,7 @@ export function Button(props: {
       type="button"
       className={styles.button}
       data-variant={props.variant}
+      data-size={props.size ?? "md"}
       data-icon-only={props.label === undefined ? undefined : ""}
       aria-label={props.label}
       title={props.label}

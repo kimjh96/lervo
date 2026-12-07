@@ -1,6 +1,6 @@
 // The catalog's entries for text a place shows in a set way: a failure where it happened, and a
-// path that truncates in the middle, and words that act inside a line.
-import { InlineAlert, MiddleTruncate, TextButton } from "@lervo/ui";
+// path that truncates in the middle, and words and lines that act.
+import { ChevronDownIcon, InlineAlert, LineButton, MiddleTruncate, TextButton } from "@lervo/ui";
 
 import type { Entry } from "./entries";
 
@@ -96,6 +96,40 @@ export const textEntries: readonly Entry[] = [
           <TextButton tone="quiet" onClick={() => undefined}>
             Ship the motion catalog
           </TextButton>
+        ),
+      },
+    ],
+  },
+  {
+    module: "LineButton",
+    name: "Line button",
+    purpose:
+      "A line pressed as a whole, such as a turn summary or a notice that opens to more. It reads as text; what it holds lays out its parts.",
+    use: [
+      "Hover room: a quiet line whose words stay where text would, such as a turn summary",
+      "Flush: a line whose surface answers the pointer, such as a tinted notice",
+    ],
+    avoid: ["Words inside a sentence, which are a text button", "An action that stands on its own"],
+    variants: [
+      {
+        name: "Hover room, as wide as its words",
+        render: () => (
+          <div style={{ display: "grid", fontSize: "var(--type-meta-size)" }}>
+            <LineButton room="hover" width="content" expanded={false} onClick={() => undefined}>
+              <ChevronDownIcon size="sm" />
+              <span>3 files · 2 tests · 41 s</span>
+            </LineButton>
+          </div>
+        ),
+      },
+      {
+        name: "Flush, filling its row",
+        render: () => (
+          <div style={{ display: "grid", fontSize: "var(--type-meta-size)" }}>
+            <LineButton room="flush" width="line" ring="outset" onClick={() => undefined}>
+              <span style={{ padding: "var(--space-6) 0" }}>Lervo updated</span>
+            </LineButton>
+          </div>
         ),
       },
     ],
