@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { afterEach, describe, it } from "vitest";
 
@@ -76,6 +76,62 @@ describe("the checks planned for a pushed branch", () => {
     const checks = planPrePushChecks({ base: A, head: A, changedPaths: [], existing: () => true });
     assert.ok(!ids(checks).includes("commit-lint"));
     assert.ok(ids(checks).includes("release-completion"));
+  });
+
+  // pli_31c2f817: #1334's ADE intent carried an invalid relint ID, and only CI's ADE workflow ran the
+  // check that refuses it.
+  it("checks the ADE's release files when an intent, a version file, or the checker changes", () => {
+    for (const path of [
+      ".changes/ade/relint_d8d05a28f4c730d49c521f3b.yaml",
+      ".changes/ade/current-release.md",
+      "apps/ade/package.json",
+      "apps/ade/Cargo.toml",
+      "apps/ade/Cargo.lock",
+      "apps/ade/src-tauri/Cargo.toml",
+      "apps/ade/src-tauri/tauri.conf.json",
+      "scripts/release/lib/ade-release.mjs",
+      "scripts/release/lib/release-intent.mjs",
+      "scripts/release/commands/check-ade-release.mjs",
+    ])
+      assert.deepEqual(
+        command(
+          plan([path], () => false),
+          "ade-release",
+        ),
+        ["node", "scripts/release/commands/check-ade-release.mjs"],
+        path,
+      );
+    for (const path of [
+      "apps/ade/src/main.tsx",
+      "apps/cli/package.json",
+      ".changes/relint_1a9b75b864d97380132022db.yaml",
+      "docs/apps/ade/Cargo.toml",
+    ])
+      assert.equal(command(plan([path]), "ade-release"), undefined, path);
+  });
+
+  // Bora on #1340: the checker imports five release modules, and a missing export in any of them
+  // fails it on import. Follow its relative imports so a new one cannot fall outside the trigger.
+  it("checks the ADE's release when any module the checker imports changes", async () => {
+    const root = resolve(import.meta.dirname, "../../..");
+    const modules = new Set();
+    const follow = async (path) => {
+      if (modules.has(path)) return;
+      modules.add(path);
+      const source = await readFile(resolve(root, path), "utf8");
+      for (const [, specifier] of source.matchAll(/from "(\.{1,2}\/[^"]+)"/gu))
+        await follow(relative(root, resolve(root, dirname(path), specifier)));
+    };
+    await follow("scripts/release/commands/check-ade-release.mjs");
+    assert.ok(modules.size >= 6, [...modules].join(", "));
+    const missed = [...modules].filter(
+      (path) =>
+        command(
+          plan([path], () => false),
+          "ade-release",
+        ) === undefined,
+    );
+    assert.deepEqual(missed, []);
   });
 
   it("binds commit lint, formatting, and release completion to the branch's base", () => {
