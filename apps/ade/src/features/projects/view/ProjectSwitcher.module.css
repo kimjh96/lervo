@@ -90,12 +90,6 @@
   margin-inline: var(--space-10);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .chevron {
-    transition: none;
-  }
-}
-
 /* "Add project" in place: the row becomes a field, with one quiet line under it that says what
    Return does. */
 .adder {
@@ -160,12 +154,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .projects > li[data-arrived="true"] {
-    animation: none;
-  }
-
   .projects > li[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }

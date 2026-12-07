@@ -72,9 +72,3 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .caret {
-    transition: none;
-  }
-}

@@ -41,12 +41,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mark[data-arrived]:not([data-leaving]) {
-    animation: none;
-  }
-
   .mark[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }

@@ -140,12 +140,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .conversation[data-arrived="true"] {
-    animation: none;
-  }
-
   .conversation[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }

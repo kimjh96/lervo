@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { leavingMs } from "@lervo/ui";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { enteringMs } from "@lervo/ui";
 
 import { useConnectionStore } from "../features/connection";
 import { useWorkspaceStore } from "../features/workspaces";
@@ -33,7 +33,8 @@ export function launchReady(progress: LaunchProgress): boolean {
 
 /**
  * Whether the first screen shows. Until it does, the launch view in `index.html` stays; then it
- * fades out over `motion.duration.leave` and leaves the document, and the answer stays true.
+ * fades out as the frame fades in, on one clock over `motion.duration.enter`, and leaves the
+ * document, and the answer stays true.
  */
 export function useLaunched(): boolean {
   const connection = useConnectionStore((store) => store.state);
@@ -48,7 +49,8 @@ export function useLaunched(): boolean {
     const timer = setTimeout(() => setBudgetPassed(true), launchLimitMs - performance.now());
     return () => clearTimeout(timer);
   }, [launched, budgetPassed]);
-  useEffect(() => {
+  // Before the frame's first paint, so the mark starts leaving in the frame the frame starts in.
+  useLayoutEffect(() => {
     if (launched) leaveLaunchView();
   }, [launched]);
   return launched;
@@ -60,5 +62,5 @@ function leaveLaunchView(): void {
   if (view === null || view.dataset.leaving !== undefined) return;
   performance.mark("lervo:launched");
   view.dataset.leaving = "";
-  setTimeout(() => view.remove(), leavingMs());
+  setTimeout(() => view.remove(), enteringMs());
 }
