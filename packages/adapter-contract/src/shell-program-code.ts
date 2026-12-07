@@ -26,6 +26,13 @@ export interface ProgramCode {
    * holds only for a write named by a path, as `.git/config` is.
    */
   readonly fixed: readonly { readonly name: string; readonly path: boolean }[];
+  /** Files it writes by a fixed name though no word names them: `npm pkg set` writes package.json. */
+  readonly writes: readonly string[];
+  /**
+   * Options that set code Lervo does not read, whatever their value, as a package manager's
+   * `--node-options`: each is the call's own code, as the same key set in the environment is.
+   */
+  readonly hidden: readonly string[];
   /** Another language's code it runs, as an interpreter's words: `brew ruby -e …`. */
   readonly interpreter: readonly string[] | null;
 }
@@ -37,6 +44,8 @@ const NONE: ProgramCode = {
   values: [],
   files: [],
   fixed: [],
+  writes: [],
+  hidden: [],
   interpreter: null,
 };
 
@@ -65,8 +74,51 @@ const JAVASCRIPT_CONFIGURATION = [
   "deno.jsonc",
 ].map((name) => ({ name, path: false }));
 const JAVASCRIPT_RUNTIMES = new Set(["node", "nodejs", "deno"]);
-/** A package manager's options that name a configuration file it reads: `npm --userconfig x`. */
-const CONFIGURATION_OPTIONS = ["--userconfig", "--globalconfig"];
+/**
+ * A package manager's configuration keys whose value is code it runs, or a file it reads more keys
+ * or code from: npm's, pnpm's, and Yarn 1's. npm takes each as `--key` or `--key=value` anywhere
+ * before `--`, pnpm as `--config.key=value`, and both take any key from the environment too.
+ */
+const CODE_KEYS = new Set([
+  "node-options",
+  "script-shell",
+  "shell",
+  "editor",
+  "viewer",
+  "browser",
+  "git",
+  "node-gyp",
+  "init-module",
+  "onload-script",
+  "userconfig",
+  "globalconfig",
+  "pnpmfile",
+  "global-pnpmfile",
+  "yarn-path",
+  "use-yarnrc",
+]);
+/** Subcommands that write a package's scripts, each word after the one before it: `pkg set`. */
+const WRITES_PACKAGE = [
+  ["pkg", "set"],
+  ["pkg", "delete"],
+  ["pkg", "fix"],
+  ["pm", "pkg", "set"],
+  ["pm", "pkg", "delete"],
+  ["pm", "pkg", "fix"],
+  ["set-script"],
+  ["init"],
+  ["create"],
+];
+/** Subcommands that write the configuration of the directory they run in: `config set`. */
+const WRITES_CONFIGURATION = [
+  ["config", "set"],
+  ["config", "delete"],
+  ["config", "edit"],
+  ["config", "rm"],
+  ["config", "unset"],
+  ["set"],
+  ["plugin", "import"],
+];
 /** `git filter-repo`'s options whose value is Python code it runs on each object. */
 const FILTER_REPO_CALLBACKS = [
   "--filename-callback",
@@ -108,11 +160,13 @@ function brewCode(words: readonly string[]): ProgramCode {
  * from its first operand past `-p`'s package; or, with `-c`, `--call`, or `--shell-mode`, the
  * words after it as shell text. Yarn's `node` runs Node with the rest.
  */
-function packageRun(words: readonly string[]): Pick<ProgramCode, "commands" | "scripts"> {
+function packageRun(
+  words: readonly string[],
+): Pick<ProgramCode, "commands" | "scripts"> & { readonly at: number } {
   const subcommand = words.findIndex((word, at) => at > 0 && !word.startsWith("-"));
   const program = words[0]!;
   if (program === "yarn" && words[subcommand] === "node")
-    return { commands: [words.slice(subcommand)], scripts: [] };
+    return { commands: [words.slice(subcommand)], scripts: [], at: subcommand };
   const from = PACKAGE_RUNNERS.has(program)
     ? 1
     : RUNS_COMMAND.has(words[subcommand] ?? "")
@@ -125,11 +179,69 @@ function packageRun(words: readonly string[]): Pick<ProgramCode, "commands" | "s
       return {
         commands: [],
         scripts: [...(shell[1] === undefined ? [] : [shell[1]]), ...words.slice(at + 1)],
+        at,
       };
-    if (!word.startsWith("-")) return { commands: [words.slice(at)], scripts: [] };
+    if (!word.startsWith("-")) return { commands: [words.slice(at)], scripts: [], at };
     if (word === "-p" || word === "--package") at += 1;
   }
-  return { commands: [], scripts: [] };
+  return { commands: [], scripts: [], at: words.length };
+}
+
+/** The configuration key `word` sets as an option, read as npm and pnpm read it, or null. */
+function configurationKey(word: string): string | null {
+  const key = /^--([^=]+)/u.exec(word)?.[1];
+  return key === undefined
+    ? null
+    : key
+        .toLowerCase()
+        .replaceAll("_", "-")
+        .replace(/^config\./u, "");
+}
+
+/**
+ * Where a package manager's subcommand may be among its own words: the first operand, and each
+ * later one while the word before is an option written without `=`, whose value it may be, as
+ * `warn` is in `npm --loglevel warn pkg set …`.
+ */
+function subcommandPositions(own: readonly string[]): number[] {
+  const positions: number[] = [];
+  for (let at = 0; at < own.length; at += 1) {
+    if (own[at]!.startsWith("-")) continue;
+    positions.push(at);
+    if (!/^-[^=]*$/u.test(own[at - 1] ?? "")) break;
+  }
+  return positions;
+}
+
+/**
+ * What a package manager's own words, those before `--` and before a command it runs, set or
+ * write: options of a key that runs code, and the files a subcommand writes though no word names
+ * them.
+ */
+function packageConfiguration(words: readonly string[]): Pick<ProgramCode, "hidden" | "writes"> {
+  const run = packageRun(words);
+  const end = words.indexOf("--");
+  const own = words.slice(1, end === -1 ? run.at : Math.min(end, run.at));
+  const positions = subcommandPositions(own);
+  const writes = (subcommands: readonly (readonly string[])[]): boolean =>
+    subcommands.some(([first, ...then]) =>
+      positions.some((at) => {
+        if (own[at] !== first) return false;
+        let from = at + 1;
+        for (const word of then) {
+          from = own.indexOf(word, from) + 1;
+          if (from === 0) return false;
+        }
+        return true;
+      }),
+    );
+  return {
+    hidden: own.filter((word) => CODE_KEYS.has(configurationKey(word) ?? "")),
+    writes: [
+      ...(writes(WRITES_PACKAGE) ? ["package.json"] : []),
+      ...(writes(WRITES_CONFIGURATION) ? [".npmrc", ".yarnrc", ".yarnrc.yml"] : []),
+    ],
+  };
 }
 
 /**
@@ -171,8 +283,9 @@ export function programCode(words: readonly string[]): ProgramCode | null {
   if (PACKAGE_MANAGERS.has(program) || PACKAGE_RUNNERS.has(program))
     return {
       ...NONE,
-      ...packageRun(words),
-      files: optionValues(words, CONFIGURATION_OPTIONS),
+      commands: packageRun(words).commands,
+      scripts: packageRun(words).scripts,
+      ...packageConfiguration(words),
       fixed: JAVASCRIPT_CONFIGURATION,
     };
   return JAVASCRIPT_RUNTIMES.has(program) ? { ...NONE, fixed: JAVASCRIPT_CONFIGURATION } : null;

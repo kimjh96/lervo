@@ -68,8 +68,8 @@ function nodeOptionWords(value: string): string[] {
 
 /**
  * Variables of an interpreter's options, which every run of it takes, with the interpreter, how
- * it splits them into words, and the options among them that load a file of code, as the file
- * they load: `RUBYOPT=-r/tmp/x` loads `/tmp/x.rb`.
+ * it splits them into words, and the options among them that load a file of code, as each file
+ * they may load: `RUBYOPT=-r/tmp/x` loads `/tmp/x.rb`.
  */
 const LOADS: Readonly<
   Record<
@@ -78,7 +78,7 @@ const LOADS: Readonly<
       readonly program: string;
       readonly words: (value: string) => string[];
       readonly options: readonly string[];
-      readonly file: (name: string) => string;
+      readonly file: (name: string) => string[];
     }
   >
 > = {
@@ -86,19 +86,30 @@ const LOADS: Readonly<
     program: "ruby",
     words: spaceWords,
     options: ["-r"],
-    file: (name) => (/\.rb$/u.test(name) ? name : `${name}.rb`),
+    file: (name) => [/\.rb$/u.test(name) ? name : `${name}.rb`],
   },
   NODE_OPTIONS: {
     program: "node",
     words: nodeOptionWords,
     options: ["-r", "--require", "--import", "--loader", "--experimental-loader"],
-    file: (name) => (/\.[cm]?[jt]s$/u.test(name) ? name : `${name}.js`),
+    file: (name) => [/\.[cm]?[jt]s$/u.test(name) ? name : `${name}.js`],
+  },
+  // Bun splits `BUN_OPTIONS` at whitespace and keeps quotes; a preload, a bunfig, and an env file
+  // are each read before the script, and a preload named without an extension is found by any.
+  BUN_OPTIONS: {
+    program: "bun",
+    words: spaceWords,
+    options: ["-r", "--preload", "--require", "--import", "--config", "--env-file"],
+    file: (name) =>
+      /\.[a-z]+$/u.test(name)
+        ? [name]
+        : [name, ...[".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs"].map((end) => `${name}${end}`)],
   },
   PERL5OPT: {
     program: "perl",
     words: spaceWords,
     options: ["-M", "-m"],
-    file: (name) => `${name.replace(/=.*$/su, "").replaceAll("::", "/")}.pm`,
+    file: (name) => [`${name.replace(/=.*$/su, "").replaceAll("::", "/")}.pm`],
   },
 };
 
@@ -114,7 +125,7 @@ export function interpreterLoads(words: readonly string[]): { files: string[]; v
   const values = words.flatMap((word, at) =>
     at > 0 && loads.options.includes(word) && at + 1 < words.length ? [at + 1] : [],
   );
-  return { files: optionValues(words.slice(1), loads.options).map(loads.file), values };
+  return { files: optionValues(words.slice(1), loads.options).flatMap(loads.file), values };
 }
 
 /** What the variables a statement sets run. */
@@ -186,7 +197,7 @@ export function shellAssignmentCode(
       const loads = LOADS[name]!;
       const options = loads.words(value);
       interpreters.push([loads.program, ...options]);
-      files.push(...optionValues(options, loads.options).map(loads.file));
+      files.push(...optionValues(options, loads.options).flatMap(loads.file));
     }
   }
   const named = text.find((word) => NAMES_GH.test(word));

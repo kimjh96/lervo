@@ -24,6 +24,8 @@ Orin sent it back a fourth time with `data:` URLs Node reads and the reading did
 
 Orin sent it back again on 2026-12-07 with files and variables Node and npm read that the reading did not, each run on Node v26. `node --env-file=e.env a.js` reads `NODE_OPTIONS`, and so a `--require`, from an env file the same call wrote; the reading read only the variables a statement sets. `NPM_CONFIG_NODE_OPTIONS` reaches Node through npm under a name the reading did not know. And `printf … > package.json && node --run x` runs a package script, though only package managers counted as reading `package.json`. Each was one member of a larger set: options whose value names a file, configuration keys a package manager takes from the environment, and files a JavaScript runtime reads by a fixed name. The fix closes each set rather than the three calls. The same reading showed that `pnpm exec`, `npx`, and the like ran a command the reading never read, so `pnpm exec node -e "require('child_process')…"` passed.
 
+Orin sent it back once more on 2026-12-08 with a package manager's command line. npm takes a configuration key as `--key=value` anywhere before `--`, and pnpm as `--config.key=value`, so `npm run build --node-options='--require h.js'` and `npm run build --script-shell=s.sh` set what the environment variable would; the reading read only `--userconfig` and `--globalconfig`. `npm pkg set scripts.x=… && npm run x` writes `package.json` without naming it. `BUN_OPTIONS` was not read as Bun's options. Each again belonged to a set: the keys whose value is code or a file of code, set on the command line as in the environment, and the subcommands that write a package's scripts or configuration.
+
 ## Decision
 
 ### A substitution is one word
@@ -60,6 +62,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - A `git config` value or a `-c` value set by an expansion, such as `git -c user.name="$NAME"`, is refused under a GitHub denial, since the reading cannot tell which keys run a program.
 - `git`'s operands are not files it writes: `git add package.json && pnpm i` runs repository code.
 - `GIT_EDITOR="vim $X"` and `RUBYOPT=-r$F` are refused under a GitHub denial, since the expansion could name any program or file. `NODE_OPTIONS='--require ./setup' pnpm test` and `node -r ./setup a.js` pass unless the same call writes `setup.js` or `a.js`.
+- `npm run build --node-options=…`, `pnpm --config.pnpmfile=p.cjs i`, and `npm --userconfig ~/.npmrc -v` are refused under a GitHub denial whatever the value, as the same key in `npm_config_*` is; `pnpm --filter=x build` passes. `BUN_OPTIONS='--preload ./p.ts' bun x.ts` passes unless the call writes `p.ts`, as `NODE_OPTIONS='--require ./setup'` does.
 - `NODE_OPTIONS=--max-old-space-size=4096 pnpm test`, `PERL5OPT=-MList::Util=sum`, and a `data:` URL that starts no process pass. A `-e` script whose text says `system "…"` is refused under a GitHub denial, as one that calls `system(…)` already was.
 - `git <alias>` for an alias in the repository's configuration is read as the program `git-<alias>`, so its operands that name `gh` are refused under a GitHub denial.
 - Each new refusal branch has a test that fails when the branch is removed.

@@ -148,5 +148,15 @@ export function gitCode(words: readonly string[]): ProgramCode {
     const ext = gitExtCommand(word);
     if (ext !== null && ext.length > 0) commands.push(ext);
   }
-  return { scripts, commands, fills: [], values, files, fixed: GIT_FIXED, interpreter: null };
+  return {
+    scripts,
+    commands,
+    fills: [],
+    values,
+    files,
+    fixed: GIT_FIXED,
+    writes: [],
+    hidden: [],
+    interpreter: null,
+  };
 }

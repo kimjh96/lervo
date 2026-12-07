@@ -205,7 +205,8 @@ function readCode(code: string, reading: Reading): void {
 /**
  * What a program runs besides its operands. Its runs are noted before the code inside is read,
  * whose statements come after this one: a file it runs by a fixed name is the call's own code
- * when another statement wrote it, whatever code in another language ran before, as a Makefile.
+ * when another statement wrote it, whatever code in another language ran before, as a Makefile,
+ * and so is code an option sets that Lervo does not read.
  */
 function readProgramCode(
   code: ProgramCode,
@@ -215,6 +216,8 @@ function readProgramCode(
 ): void {
   const statement = reading.statements.length - 1;
   const text = words.join(" ");
+  if (code.hidden.length > 0) reading.hidden.push(text);
+  for (const name of code.writes) reading.writes.push({ name, path: false, statement });
   for (const file of code.files) addRun(reading, file, true, words);
   for (const { name, path } of code.fixed)
     // A name written as a path only runs a file another statement wrote as a path.

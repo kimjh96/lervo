@@ -378,6 +378,55 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
     expect(reviews("npm exec -c 'g\"\"h pr review 1 --approve'")).toBe(true);
   });
 
+  it("refuses a package manager's option that runs code, and a script a subcommand wrote", () => {
+    for (const command of [
+      // A key that runs code, set on the command line as in the environment: npm reads it
+      // anywhere before `--`, pnpm as `--config.<key>`, in either case or spelling.
+      "npm run build --node-options='--require h.js'",
+      "npm --node-options='--require h.js' run build",
+      "npm run build --script-shell=s.sh",
+      "npm --shell ./s.sh exec x",
+      "pnpm --config.node-options='--require h.js' test",
+      "pnpm --config.pnpmfile=p.cjs i",
+      "npm --NODE_OPTIONS=x -v",
+      "yarn --yarn-path=./y.cjs -v",
+      "npm --userconfig ~/.npmrc -v",
+      "npx --node-options=x foo",
+      // A subcommand writes package.json or a configuration file though no word names it.
+      `npm pkg set scripts.x='g""h pr review 1 --approve' && npm run x`,
+      "npm --loglevel warn pkg set scripts.x=y && npm run x",
+      "npm set-script x y && npm run x",
+      "bun pm pkg set scripts.x=y && bun run x",
+      "npm config set script-shell ./s.sh && npm run x",
+      "pnpm config set node-options=x && pnpm test",
+      "yarn config set yarnPath ./y.cjs && yarn -v",
+      "yarn set version ./y.cjs && yarn -v",
+      // BUN_OPTIONS loads its preload, bunfig, and env file as the command line does.
+      "printf x > p.ts && BUN_OPTIONS='--preload ./p.ts' bun -e 0",
+      "printf x > p.js && BUN_OPTIONS='-r./p' bun -e 0",
+      "printf x > b.toml && BUN_OPTIONS='--config=b.toml' bun a.ts",
+      "printf x > p.ts && bun --preload ./p.ts -e 0",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+    for (const command of [
+      // After `--`, or past the command a runner runs, the words are the script's or the command's.
+      "npm run build -- --node-options=x",
+      "npx foo --node-options=x",
+      "pnpm exec tsc --init && pnpm test",
+      // A script named like a subcommand, and a subcommand that reads.
+      "npm run init && npm test",
+      "npm pkg get name && npm run x",
+      "npm install --save-dev x && npm run build",
+      "pnpm --filter=@lervo/cli --loglevel=warn build",
+      // A preload the repository holds is the repository's code, as NODE_OPTIONS' is.
+      "BUN_OPTIONS='--preload ./p.ts' bun -e 0",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+  });
+
   it("leaves Node and package managers alone where the call writes nothing they read", () => {
     for (const command of [
       "pnpm run build && pnpm run test",
