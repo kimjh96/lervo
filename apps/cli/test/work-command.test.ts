@@ -477,6 +477,10 @@ describe("lervo work (ADR-0700)", () => {
       code: 1,
       error: { code: "work_not_approved", involves: [review.record!.itemId] },
     });
+    // pli_b62c4560: the refusal names the reviewer that holds it, and what it said.
+    expect(early.error!.message).toContain(
+      `${at.orin} has not given a verdict on review ${review.record!.itemId} yet.`,
+    );
     await at.turn(at.orin, review.record!);
     const silent = await at.run(at.orin, "done", "--commit", made);
     expect(silent).toMatchObject({ code: 1, error: { code: "work_verdict_needed" } });
@@ -484,9 +488,16 @@ describe("lervo work (ADR-0700)", () => {
     expect(both.code).toBe(1);
     expect((await at.run(at.orin, "done", "--approve", "--commit", made)).code).toBe(0);
     const other = await at.committed("not reviewed");
-    expect(await at.run(at.juno, "done", "--commit", other)).toMatchObject({
-      error: { code: "work_not_approved" },
+    const unreviewed = await at.run(at.juno, "done", "--commit", other);
+    expect(unreviewed).toMatchObject({
+      error: {
+        code: "work_not_approved",
+        holding: [{ itemId: review.record!.itemId, holds: "other", commit: made, with: null }],
+      },
     });
+    expect(unreviewed.error!.message).toContain(
+      `${at.orin} last approved ${made}, not this commit (review ${review.record!.itemId}).`,
+    );
     expect(await at.run(at.juno, "done", "--commit", made)).toMatchObject({
       code: 0,
       record: { state: "done" },

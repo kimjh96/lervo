@@ -170,9 +170,11 @@ export {
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
 export {
+  findTurnPrompt,
   readTurnTranscript,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
+  TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentTriggers,
@@ -225,6 +227,10 @@ export {
   readKnowledgeRuleCiChecks,
   type KnowledgeRuleEnforcementPlacement,
 } from "./knowledge-rule-enforcement-place.js";
+export {
+  runKnowledgeRuleEnforcementCycle,
+  type KnowledgeRuleEnforcementCycleResult,
+} from "./knowledge-rule-enforcement-cycle.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";
