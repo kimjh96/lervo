@@ -172,7 +172,7 @@ function manyRulesText(result: StoredEnforcements): string {
     result.version === null
       ? ["Every rule already has this enforcement profile; nothing was stored."]
       : [
-          `Stored where ${result.stored.length} owner rules are enforced at knowledge version ${result.version}:`,
+          `Stored where ${result.stored.length} owner ${result.stored.length === 1 ? "rule is" : "rules are"} enforced at knowledge version ${result.version}:`,
           ...result.stored.map(
             ({ ruleId, enforcement }) =>
               `  ${ruleId}: ${knowledgeRuleEnforcementLines(enforcement).join(" · ")}`,

@@ -11,6 +11,7 @@ import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-c
 import {
   EnforcementUsageError,
   parseEnforcementProfiles,
+  readEnforcementProfiles,
 } from "../src/knowledge-rule-enforcement-input.js";
 import type { TerminalConfirmation } from "../src/terminal-confirmation.js";
 import {
@@ -127,7 +128,7 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
     ]);
     const one = await run(root, ["set", "--from", changed, "--evidence", evidence]);
     expect(one.stdout).toContain(
-      `Stored where 1 owner rules are enforced at knowledge version ${after.version + 1}:`,
+      `Stored where 1 owner rule is enforced at knowledge version ${after.version + 1}:`,
     );
     expect(one.stdout).toContain(`Already held, so not stored again: ${first}\n`);
   });
@@ -187,6 +188,25 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
     const after = await deliverable(root);
     expect(after.version).toBe(before.version);
     expect(after.rules.every((held) => held.enforcement === undefined)).toBe(true);
+  });
+
+  it("reads a --from path only when it is a file within 256 KiB", async () => {
+    const refused = async (path: string, reason: string) => {
+      const read = readEnforcementProfiles(path);
+      await expect(read).rejects.toThrow(EnforcementUsageError);
+      await expect(read).rejects.toThrow(reason);
+    };
+    await refused(stateDirectory, "is not a file");
+    await refused(resolve(stateDirectory, "absent.json"), "is not a file");
+    const padded = resolve(stateDirectory, "padded.json");
+    const rules = [{ ruleId: first, points: ["review"] }];
+    await writeFile(padded, JSON.stringify({ rules, pad: "x".repeat(256 * 1024) }));
+    await refused(padded, "is over 262144 bytes");
+    const within = resolve(stateDirectory, "within.json");
+    await writeFile(within, JSON.stringify({ rules }));
+    expect(await readEnforcementProfiles(within)).toEqual(
+      parseEnforcementProfiles(JSON.stringify({ rules })),
+    );
   });
 
   it("reads a profile file only in its one shape", () => {
