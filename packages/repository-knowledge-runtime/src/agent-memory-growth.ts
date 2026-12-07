@@ -96,7 +96,8 @@ export function withWeek(weeks: readonly WeekSize[], size: WeekSize): WeekSize[]
 
 const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
 
-const live = (entry: AgentMemoryEntry) =>
+/** An agent's own entry that is not at rest: what growth and the report count as live. */
+export const live = (entry: AgentMemoryEntry) =>
   (entry.dormant ?? null) === null && entry.level === "agent";
 
 const directoryOf = (path: string) => path.replace(/\/+$/u, "").split("/").slice(0, 2).join("/");
