@@ -36,6 +36,14 @@ export function tick(now: number): void {
       track = { anchor: track.seen, from: track.last, sign, last: track.last, seen: track.seen };
       tracks.set(animation, track);
     }
+    // A paused animation, such as a still status's breath, keeps its time, as it does in the app,
+    // and goes on from it once it plays again.
+    if (animation.playState === "paused") {
+      track.anchor = now;
+      track.from = track.last;
+      track.seen = now;
+      continue;
+    }
     const end = animation.effect?.getComputedTiming().endTime;
     const length = typeof end === "number" ? end : Number.POSITIVE_INFINITY;
     const time = Math.min(length, Math.max(0, track.from + sign * (now - track.anchor)));

@@ -18,6 +18,9 @@ const WHOLE = 0.95;
 /** A text that passes in a burst may reach this opacity at most (rule 1). */
 const PASSING = 0.5;
 
+/** How far an opacity may change in one 16 ms frame of a motion: more reads as a cut (rule 3). */
+const STEP = 0.2;
+
 /** How far a box may move in a frame without motion, in pixels: below what a person sees. */
 const STILL_PX = 1.5;
 
@@ -52,6 +55,29 @@ function dwells(frames, scene) {
   return early === undefined
     ? null
     : `"${value}", whole at ${whole.t} ms, falls to ${fixed(early.values[value] ?? 0)} at ${early.t} ms, before ${whole.t + DWELL_MS} ms`;
+}
+
+/**
+ * Part of rule 3: what a scene names `continuous`, such as a status ring, changes its strength over
+ * time and is never cut to a new one in a frame, whatever change comes in the middle of its motion.
+ * A change that comes while it shows whole or not at all tests no cut, so it fails.
+ */
+function changesOverTime(frames, scene) {
+  const change = Math.min(...scene.events.map(([at]) => at));
+  for (const value of scene.continuous ?? []) {
+    const reached = frames.filter((frame) => frame.t < change).at(-1)?.values[value] ?? 0;
+    if (reached <= SHOWS || reached >= WHOLE)
+      return `${value} shows ${fixed(reached)} when the change comes at ${change} ms, not in the middle of a motion, so no cut was tested`;
+    for (let index = 1; index < frames.length; index += 1) {
+      const [before, now] = [
+        frames[index - 1].values[value] ?? 0,
+        frames[index].values[value] ?? 0,
+      ];
+      if (Math.abs(now - before) > STEP)
+        return `${value} goes from ${fixed(before)} to ${fixed(now)} at ${frames[index].t} ms, a cut`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -96,6 +122,8 @@ function leavesFirst(frames, scene) {
     if (late !== undefined)
       return `"${answer.value}" still shows whole at ${late.t} ms, after the change at ${answer.at} ms`;
   }
+  const step = changesOverTime(frames, scene);
+  if (step !== null) return step;
   const cut = scene.interrupted;
   if (cut === undefined) return null;
   const before = frames.filter((frame) => frame.t < cut.at).at(-1);

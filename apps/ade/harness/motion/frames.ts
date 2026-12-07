@@ -42,7 +42,8 @@ export interface Reading {
   readonly leaving?: string;
   /**
    * Elements with no words to follow, such as an icon, read by how visible their most visible
-   * match is: a name for each selector, read into `values`.
+   * match is: a name for each selector, read into `values`. A selector that ends in `::after`
+   * reads that pseudo-element.
    */
   readonly marks?: Readonly<Record<string, string>>;
 }
@@ -116,6 +117,20 @@ const boxOf = (rect: DOMRect) =>
     number,
   ];
 
+const AFTER = "::after";
+
+/**
+ * How visible each match of a mark's selector is. A selector that ends in `::after` reads what a
+ * component paints on that pseudo-element, such as a status ring, times its element's opacity.
+ */
+function marked(place: Element, selector: string): number[] {
+  const pseudo = selector.endsWith(AFTER);
+  const elements = place.querySelectorAll(pseudo ? selector.slice(0, -AFTER.length) : selector);
+  return [...elements].map(
+    (each) => seen(each) * (pseudo ? Number(getComputedStyle(each, AFTER).opacity) : 1),
+  );
+}
+
 /** Reads the frame the scene's place shows now. */
 export function read(place: Element, reading: Reading): Frame {
   const texts = textsOf(place).map((node) => ({
@@ -135,7 +150,7 @@ export function read(place: Element, reading: Reading): Frame {
     );
   // An element with no words, such as an icon, reads as its most visible match.
   for (const [name, selector] of Object.entries(reading.marks ?? {}))
-    values[name] = Math.max(0, ...[...place.querySelectorAll(selector)].map((each) => seen(each)));
+    values[name] = Math.max(0, ...marked(place, selector));
   const names = reading.names ?? [];
   const isName = (text: string) => names.some((name) => text.includes(name));
   const separators: Frame["separators"][number][] = [];
