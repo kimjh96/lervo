@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { registerAgent } from "@lervo/agent-workforce";
-import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
+import { listDurableInstructionCandidates, measureProcessCost } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
@@ -1265,6 +1265,40 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect((await readInstructionCaptureState(f.root)).authorityBlocked).toMatchObject({
       queuedCount: 1,
     });
+  });
+
+  it("reads no catalog for a turn the foreground share defers (pli_97862789)", async () => {
+    const f = await captureFixture();
+    await f.plan([]);
+    const cycle = (turnRuns: boolean) =>
+      measureProcessCost(() =>
+        runInstructionCaptureCycle({
+          storage: f.storage,
+          provider: "claude",
+          executable: f.executable,
+          admissionDirectory: f.admissionDirectory,
+          signal: new AbortController().signal,
+          liveWorkPending: async () => turnRuns,
+          now: () => new Date(),
+        }),
+      );
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    // While a turn runs, the provider probe takes the share's one call, so the assessment yields
+    // and reads nothing for the turn it defers.
+    const yielded = await cycle(true);
+    expect(yielded.value).toMatchObject({
+      status: "completed",
+      assessedCount: 0,
+      deferred: "knowledge_foreground_yield",
+    });
+    expect(yielded.cost.scopes.scan).toBeUndefined();
+    expect(await f.calls()).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    // Once no turn runs, the call is admitted and the same turn reads the catalog to be assessed.
+    const admitted = await cycle(false);
+    expect(admitted.value).toMatchObject({ status: "completed", assessedCount: 1, deferred: null });
+    expect(admitted.cost.scopes.scan?.calls).toBeGreaterThan(0);
+    expect(await f.calls()).toHaveLength(1);
   });
 
   it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {
