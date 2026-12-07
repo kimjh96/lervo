@@ -7,11 +7,10 @@
 // that blinks, two contents of one place at once, a separator alone, words that move at once
 // instead of easing, or words that still move after the time a scene says its places settle by
 // (`status-line-judge.mjs`). It fails, too, on a frame in which the sentence or one clause stands
-// empty between its old words and its new; a scene that names the record closing that gap in
-// `hollowUntil` must still show it, so the check changes when that record lands. It plays every
-// scene once more in light with the end of every move heard three frames late, as a loaded CI host
-// hears it, so the order of a move's end and the next record never rests on the host's speed. It fails too while working words show with a
-// sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
+// empty between its old words and its new, which cross in one place. It plays every scene once more
+// in light with the end of every move heard three frames late, as a loaded CI host hears it, so the
+// order of a move's end and the next record never rests on the host's speed. It fails too while
+// working words show with a sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
 // change started has ended and still holds the line at the end of a scene.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
@@ -124,26 +123,16 @@ try {
           if (options.scene !== undefined && name !== options.scene) continue;
           const frames = await play(page, name, scene, pass);
           const findings = findingsOf(judge(frames, scene.settlesBy));
-          const known = [];
-          // Old words never go before the new show; a scene that names the record closing that gap
-          // still shows it until the record lands.
+          // Old words never go before the new show: they cross in one place.
           const hollow = hollows(frames);
-          if (scene.hollowUntil === undefined) {
-            if (hollow.length > 0)
-              findings.push(
-                `hollow at ${hollow.join(", ")}: the sentence or a clause shows no words between old and new`,
-              );
-          } else {
-            if (hollow.length === 0)
-              findings.push(
-                `no hollow frame: the words cross, so drop hollowUntil (${scene.hollowUntil}) and its caveat in ADE motion, "Working status"`,
-              );
-            else known.push(`known hollow at ${hollow.join(", ")} until ${scene.hollowUntil}`);
-          }
+          if (hollow.length > 0)
+            findings.push(
+              `hollow at ${hollow.join(", ")}: the sentence or a clause shows no words between old and new`,
+            );
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(
-            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${pass}${[...findings, ...known].map((each) => `\n        ${each}`).join("")}\n`,
+            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${pass}${findings.map((each) => `\n        ${each}`).join("")}\n`,
           );
         }
         if (errors.length > 0) throw new Error(errors.join("; "));

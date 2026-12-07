@@ -208,7 +208,6 @@ function read() {
         steps: scene.steps.map(([ms]) => ms),
         watchMs: scene.watchMs,
         settlesBy: scene.settlesBy,
-        hollowUntil: scene.hollowUntil,
       },
     ]),
   ),

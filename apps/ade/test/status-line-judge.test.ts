@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The status line judge is a plain build script without type declarations.
-import { hollows } from "../scripts/status-line-judge.mjs";
+import { hollows, judge } from "../scripts/status-line-judge.mjs";
 
 type Text = { text: string; opacity: number; left: number; clause: string | null };
 
@@ -84,5 +84,29 @@ describe("the status line judge's hollow frames", () => {
       [["Read", 1, "Haru"]],
     );
     expect([hollows(crossing), hollows(filled), hollows(leaving)]).toEqual([[], [], []]);
+  });
+});
+
+describe("the status line judge's jumps", () => {
+  /** Frames 16 ms apart, each a list of `[text, opacity, left]`. */
+  const moving = (...shown: [string, number, number][][]) =>
+    shown.map((texts, at) => ({
+      t: at * 16,
+      ink: 1,
+      overlap: 0,
+      stalled: [],
+      held: [],
+      texts: texts.map(([text, opacity, left]) => ({ text, opacity, left, clause: "work" })),
+    }));
+
+  it("counts how far words moved while faint, since words fade in while their place moves", () => {
+    const easing = moving([["Read", 0.3, 0]], [["Read", 0.6, 10]], [["Read", 0.9, 30]]);
+    expect(judge(easing).jump).toEqual([]);
+  });
+
+  it("finds words whose place moves at once, after standing or where nothing showed", () => {
+    const cut = moving([["Read", 1, 0]], [["Read", 1, 0]], [["Read", 1, 30]]);
+    const fromNowhere = moving([], [["Read", 1, 0]], [["Read", 1, 30]]);
+    expect([judge(cut).jump, judge(fromNowhere).jump]).toEqual([["Read@32"], ["Read@32"]]);
   });
 });

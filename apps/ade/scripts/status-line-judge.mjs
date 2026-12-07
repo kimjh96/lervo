@@ -114,8 +114,10 @@ function orphans(frames) {
  * Words whose place moves more than `JUMP_PX` between two frames and more than `CUT` times as far
  * as between the two frames before. Every place moves over `enter`, so a long move covers many
  * pixels a frame; what no eased move does is start at full speed. A text that shows more than once,
- * such as a separator, is matched to its nearest copy, and only while as many copies show in all
- * three frames: a copy that just came into view did not move.
+ * such as a separator, is matched to its nearest copy, and only while as many copies show in both
+ * frames: a copy that just came into view did not move. How far it moved the frame before counts
+ * however faint it was then, since words fade in while their place moves (ADE motion, "Working
+ * status"), and only words nowhere on the line then count as still.
  */
 function jumps(frames) {
   const shown = frames.map((frame) => frame.texts.filter((each) => each.opacity > 0.5));
@@ -141,8 +143,13 @@ function jumps(frames) {
         .reduce((near, each) =>
           Math.abs(each.left - text.left) < Math.abs(near.left - text.left) ? each : near,
         );
-      const earlier = movedFrom(at - 2, text.text, before.left, count) ?? 0;
-      if (moved > CUT * earlier) found.push(`${text.text}@${frames[at].t}`);
+      const earlier = Math.min(
+        ...(frames[at - 2]?.texts ?? [])
+          .filter((each) => each.text === text.text)
+          .map((each) => Math.abs(each.left - before.left)),
+      );
+      if (moved > CUT * (Number.isFinite(earlier) ? earlier : 0))
+        found.push(`${text.text}@${frames[at].t}`);
     }
   return found;
 }
@@ -170,10 +177,8 @@ function lateMoves(frames, settlesBy) {
  * The times of frames in which no word shows at 0.05 or more, between a frame and a later one that
  * both show words at 0.5 or more, in the sentence's clauses as a whole or in one clause's place:
  * the words go before the words that come for them show, so the sentence or a clause stands empty.
- * A separator kept whole beside a changing clause is not its words. Words cross on one clock (ADE
- * motion, "Working status"), so no such frame should come; until pli_e4f8928f lands, `Clauses`
- * still changes words in two halves, and a scene that shows the gap names that record in
- * `hollowUntil`.
+ * A separator kept whole beside a changing clause is not its words. Words cross in one place on
+ * one clock (ADE motion, "Working status"), so no such frame may come.
  */
 export function hollows(frames) {
   const keys = new Set(frames.flatMap((frame) => frame.texts.map((each) => each.clause)));
