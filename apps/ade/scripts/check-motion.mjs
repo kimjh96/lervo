@@ -29,8 +29,30 @@ const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backd
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
 // opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
 const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
-const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/u;
-const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/u;
+const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/iu;
+const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/iu;
+
+/**
+ * A stylesheet as every check reads it: without comments, and with the names CSS reads in any case
+ * written in one. At-rule, property, and function names are lowercase and lose a vendor prefix, so
+ * `@-webkit-keyframes`, `OPACITY`, and `BLUR(` are what they draw; custom properties, classes, and
+ * keyframe names keep their case, which CSS reads. Each check once matched only the lowercase form
+ * and let `@KEYFRAMES` or `ANIMATION:` close a glass by its opacity (Orin, 2026-12-07).
+ */
+function canonical(css) {
+  const vendor = String.raw`(?:-(?:webkit|moz|ms|o)-)?`;
+  return css
+    .replace(/\/\*[\s\S]*?\*\//gu, "")
+    .replaceAll(
+      new RegExp(`@${vendor}([a-z][\\w-]*)`, "giu"),
+      (_, name) => `@${name.toLowerCase()}`,
+    )
+    .replaceAll(
+      new RegExp(`([{;]\\s*)${vendor}([a-z][\\w-]*)(?=\\s*:)`, "giu"),
+      (_, before, name) => `${before}${name.toLowerCase()}`,
+    )
+    .replaceAll(/(?<![\w-])([a-z][\w-]*)\(/giu, (_, name) => `${name.toLowerCase()}(`);
+}
 
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
@@ -124,7 +146,7 @@ function blurFadeViolations(source, file, movers) {
   const fadeIns = fadeInKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
-    if (!/backdrop-filter\s*:\s*(?!none)/u.test(body)) continue;
+    if (!/backdrop-filter\s*:\s*(?!none\b)/iu.test(body)) continue;
     const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body);
     const names = animation?.[1].match(/[\w-]+/gu) ?? [];
     if (names.some((name) => fadeIns.has(name)))
@@ -154,13 +176,13 @@ function fadeOutKeyframes(source, movers) {
 function glassClosingViolations(source, file, movers) {
   const glass = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
-    if (/backdrop-filter\s*:\s*(?!none)/u.test(body))
+    if (/backdrop-filter\s*:\s*(?!none\b)/iu.test(body))
       for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
   const fadeOuts = fadeOutKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     for (const part of selector.split(",")) {
-      if (!/\[data-(?:closing|leaving)\]/u.test(part)) continue;
+      if (!/\[data-(?:closing|leaving)\]/iu.test(part)) continue;
       // The surface the rule styles: the last compound of the selector.
       const subject = part.trim().split(/\s+/u).at(-1) ?? "";
       const classes = [...subject.matchAll(/\.([\w-]+)/gu)].map((match) => match[1]);
@@ -181,7 +203,7 @@ function glassClosingViolations(source, file, movers) {
  * they make, so a transition or a keyframe may move them.
  */
 export function opacityParts(sheets) {
-  const sources = sheets.map((css) => css.replace(/\/\*[\s\S]*?\*\//gu, ""));
+  const sources = sheets.map(canonical);
   const parts = new Set();
   for (const source of sources)
     for (const [, name] of source.matchAll(
@@ -203,7 +225,7 @@ export function opacityParts(sheets) {
 /** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
 export function motionViolations(css, file, parts = new Set()) {
   const violations = [];
-  const source = css.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const source = canonical(css);
   for (const match of source.matchAll(
     /(?:^|[;{\s])(transition(?:-[a-z]+)?|animation(?:-[a-z]+)?)\s*:\s*([^;}]+)/gmu,
   )) {
@@ -216,17 +238,16 @@ export function motionViolations(css, file, parts = new Set()) {
       violations.push(`${file}: ${property} uses an easing that is not a motion token`);
     if (property === "transition" || property === "transition-property") {
       for (const part of plain.split(",")) {
-        const name = part.trim().split(/\s+/u)[0];
-        if (name === "none" || name === undefined || name.length === 0) continue;
+        const word = part.trim().split(/\s+/u)[0] ?? "";
+        // A transition names properties, which CSS reads in any case; a custom one keeps its own.
+        const name = word.startsWith("--") ? word : word.toLowerCase();
+        if (name === "none" || name.length === 0) continue;
         if (!MOVING.has(name) && !parts.has(name))
           violations.push(`${file}: transition moves ${name}`);
       }
     }
   }
-  for (const match of source.matchAll(
-    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
-  )) {
-    const [, name, body] = match;
+  for (const [, name, body] of source.matchAll(KEYFRAMES)) {
     const glass = /backdrop-filter\s*:/u.test(body);
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
       const animated = declaration[1];
@@ -244,7 +265,7 @@ export function motionViolations(css, file, parts = new Set()) {
 /** The classes a stylesheet draws glass on: a rule whose subject is the class blurs the backdrop. */
 export function glassClasses(css) {
   const classes = new Set();
-  for (const { selector, body } of rulesOf(css)) {
+  for (const { selector, body } of rulesOf(canonical(css))) {
     if (!/backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
     for (const part of selector.split(",")) {
       const subject = /\.([\w-]+)[^\s>+~.]*$/u.exec(

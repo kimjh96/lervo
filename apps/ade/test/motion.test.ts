@@ -182,6 +182,48 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads at-rule, property, and function names in any case and without a vendor prefix", () => {
+    const glass = "{ backdrop-filter: blur(var(--glass-overlay-blur)); }";
+    const css = `
+      .a ${glass} .a[data-closing] { animation: d1 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @KEYFRAMES d1 { to { opacity: 0; } }
+      .b ${glass} .b[data-closing] { animation: d2 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @Keyframes d2 { to { opacity: 0; } }
+      .c ${glass} .c[data-closing] { animation: d3 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d3 { to{OPACITY:0} }
+      .d ${glass} .d[data-closing]{ANIMATION:d4 var(--motion-duration-leave) var(--motion-easing-fade) forwards}
+      @keyframes d4 { to { opacity: 0; } }
+      .e{BACKDROP-FILTER:BLUR(var(--glass-overlay-blur))} .e[data-closing] { animation: d5 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d5 { to { opacity: 0; } }
+      .f ${glass} .f[data-closing] { animation: d6 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @-webkit-keyframes d6 { to { opacity: 0; } }
+      .g { -webkit-backdrop-filter: blur(var(--glass-overlay-blur)); } .g[DATA-CLOSING] { animation: d7 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d7 { to { opacity: 0; } }
+      .h { transition: OPACITY 200MS LINEAR; }
+      .Kept ${glass} .kept[data-closing] { animation: d8 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d8 { to { opacity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: transition uses a duration that is not a motion token",
+      "x.css: transition uses an easing that is not a motion token",
+      "x.css: .a[data-closing] closes a glass surface by its opacity",
+      "x.css: .b[data-closing] closes a glass surface by its opacity",
+      "x.css: .c[data-closing] closes a glass surface by its opacity",
+      "x.css: .d[data-closing] closes a glass surface by its opacity",
+      "x.css: .e[data-closing] closes a glass surface by its opacity",
+      "x.css: .f[data-closing] closes a glass surface by its opacity",
+      "x.css: .g[DATA-CLOSING] closes a glass surface by its opacity",
+    ]);
+    const read = (path: string) =>
+      path === "/x/Card.module.css"
+        ? ".pill { BACKDROP-FILTER: BLUR(VAR(--glass-overlay-blur)); }"
+        : undefined;
+    const card = `import styles from "./Card.module.css"; export const Card = () => <b className={styles.pill} />;`;
+    expect(glassMarkViolations(card, "/x/Card.tsx", read)).toEqual([
+      "/x/Card.tsx: <b> styled .pill draws glass without data-glass",
+    ]);
+  });
+
   it("counts a number an opacity reads as the opacity, for glass that fades in or closes", () => {
     const css = `
       .menu { backdrop-filter: blur(var(--glass-overlay-blur)); opacity: var(--q); animation: fadeq var(--motion-duration-enter) var(--motion-easing-fade); }
