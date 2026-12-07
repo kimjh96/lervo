@@ -77,7 +77,7 @@ Write `FreshnessEvidenceBundleV1` to CAS before the provider call; its hash beco
 - `writingContract`: active `writing_en-human` policy identifier and contract hash.
 - `instructions`: fixed generation instruction. The call sends it as the system prompt; the request leaves out `instructions` and `dependencyWitness`, which stay in the stored bundle.
 - `regeneration` (additive, ADR-0561): when the finding's latest candidate failed, `{ predecessorCandidateId, failure: cross_check_disagreement or evidence_undetermined, items[]: { before or null, after or null, reason } }`. A disagreement lists each contested replacement with the reviewer's reason; an undetermined value lists its explanation. The instruction tells the generator to address every listed reason and never repeat a rejected replacement unchanged.
-- `page` (additive, ADR-0754): `{ number, count }` on a request that carries one page of a bundle split by changed path. Absent on a whole bundle.
+- `page` (additive, ADR-0754): `{ number, count }` on a request that carries one page of a bundle split by changed path. Absent on a whole bundle. A page's `coverage` is read over its own changed paths and evidence, so its `selectedCount` is the page's evidence count, and the review of a page is told that it sees one page.
 
 The provider never receives absolute paths, event history, credentials, or other documents' full bodies.
 
