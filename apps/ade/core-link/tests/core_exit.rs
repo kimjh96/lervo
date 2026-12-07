@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_core_link::CoreLink;
-use lervo_session_core::ports::{Core, CoreReport, FailureCode};
+use lervo_session_core::ports::{Core, CoreReport, FailureCode, StreamDecoder};
 use serde_json::{Map, Value, json};
 
 /// A stand-in resident process the test may upgrade, its starts, and what the link sent on.
@@ -93,7 +93,13 @@ impl Resident {
                 in_flight,
                 cause,
                 ..
-            }) = self.reports.lock().unwrap().first().cloned()
+            }) = self
+                .reports
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|report| matches!(report, CoreReport::CoreExited { .. }))
+                .cloned()
             {
                 return Exit {
                     pid,
@@ -194,6 +200,17 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
     replace(&resident.program, &text);
     assert!(!resident.core.follow_install().await);
     assert_eq!(resident.pids().len(), 2);
+    // The swap is reported first, with nothing that keeps the old process draining.
+    assert_eq!(
+        resident.reports.lock().unwrap().first(),
+        Some(&CoreReport::CoreSwapped {
+            generation: 2,
+            replaced: 1,
+            held: 0,
+            pinned: 0,
+            waiting: 0,
+        })
+    );
     assert_eq!(
         resident.exit().await,
         Exit {
@@ -204,6 +221,105 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
             in_flight: 0,
             cause: "released",
         }
+    );
+}
+
+#[tokio::test]
+async fn counts_the_turns_that_hold_a_swapped_process_and_not_their_requests() {
+    // Orin's review of #1317: `held` counted pins, and a decoder takes one for each request too,
+    // so a turn with a request on its way read as two turns.
+    let resident = Resident::new("held");
+    let Value::Object(arguments) = json!({"instruction": "go", "repository": "prj_1"}) else {
+        unreachable!()
+    };
+    let launch = resident
+        .core
+        .command("workspace.start", arguments)
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut decoder = resident.core.decoder(&launch);
+    let upgrade = || {
+        let mut text = std::fs::read_to_string(&resident.program).unwrap();
+        text.push_str("# upgraded\n");
+        replace(&resident.program, &text);
+    };
+    let swaps = || -> Vec<CoreReport> {
+        resident
+            .reports
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|report| matches!(report, CoreReport::CoreSwapped { .. }))
+            .cloned()
+            .collect()
+    };
+    let swapped = |generation, held| CoreReport::CoreSwapped {
+        generation,
+        replaced: generation - 1,
+        held,
+        pinned: 0,
+        waiting: 0,
+    };
+    // A turn runs on the first process when the installed CLI changes: one turn holds it.
+    decoder.send("hi").await;
+    upgrade();
+    assert!(!resident.core.follow_install().await);
+    assert_eq!(swaps(), [swapped(2, 1)]);
+    // Once the turn ends, the old process is let go, and a swap between turns finds none.
+    decoder.output(b"finish\n").await;
+    assert_eq!(resident.exit().await.cause, "released");
+    upgrade();
+    assert!(!resident.core.follow_install().await);
+    assert_eq!(swaps(), [swapped(2, 1), swapped(3, 0)]);
+}
+
+#[tokio::test]
+async fn counts_a_sent_request_that_waits_for_its_answer_across_a_swap() {
+    // Orin's review of #1317: every swap the tests made found no request waiting, so a `waiting`
+    // that always read 0 passed them all.
+    let resident = Resident::new("waiting");
+    let Value::Object(arguments) = json!({"instruction": "go", "repository": "prj_1"}) else {
+        unreachable!()
+    };
+    let launch = resident
+        .core
+        .command("workspace.start", arguments)
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut decoder = resident.core.decoder(&launch);
+    decoder.send("hi").await;
+    decoder.output(b"finish\n").await;
+    // Between turns, the decoder sends "slow", which the process answers a second late; the
+    // installed CLI changes while the request waits.
+    let swap = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut text = std::fs::read_to_string(&resident.program).unwrap();
+        text.push_str("# upgraded\n");
+        replace(&resident.program, &text);
+        assert!(!resident.core.follow_install().await);
+    };
+    tokio::join!(decoder.send("slow"), swap);
+    let swapped = resident
+        .reports
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|report| matches!(report, CoreReport::CoreSwapped { .. }))
+        .cloned();
+    // The request's pin holds the old process, and the request waits for its answer there.
+    assert_eq!(
+        swapped,
+        Some(CoreReport::CoreSwapped {
+            generation: 2,
+            replaced: 1,
+            held: 0,
+            pinned: 1,
+            waiting: 1,
+        })
     );
 }
 

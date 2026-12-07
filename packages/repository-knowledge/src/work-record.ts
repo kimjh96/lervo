@@ -11,8 +11,19 @@ export interface WorkAgent {
   /** The conversation that does the work, so two conversations of one agent never both do it. */
   readonly workspaceId: string;
 }
-export type WorkParty = WorkAgent | { readonly kind: "owner" };
+/**
+ * Who asks for work, holds it, or takes its result: an agent, the owner, or Lervo itself, for work
+ * one of its own checks opens and closes (ADR-0726 decision 4). Lervo is read before it is written:
+ * a release that reads it ships before one that opens work as it, so no reader keys it as an agent.
+ */
+export type WorkParty = WorkAgent | { readonly kind: "owner" } | { readonly kind: "lervo" };
 export const OWNER: WorkParty = Object.freeze({ kind: "owner" });
+export const LERVO: WorkParty = Object.freeze({ kind: "lervo" });
+
+/** How a party is named in a line: an agent by its ID. */
+export function partyName(party: WorkParty): string {
+  return party.kind === "owner" ? "the owner" : party.kind === "lervo" ? "Lervo" : party.agentId;
+}
 
 export type WorkVerdict = "approve" | "problem";
 
@@ -129,6 +140,8 @@ export interface WorkHold {
   readonly reason: "stopped" | "limited" | "gone";
   /** The reset time the provider named, for `limited` only; null when it named none. */
   readonly until: string | null;
+  /** The provider whose account met the limit, for `limited` only; absent when it was not known. */
+  readonly provider?: string;
   /** Which of the owner's messages came before this stop could not be kept. */
   readonly unordered?: true;
 }
@@ -229,6 +242,7 @@ export type WorkLedgerEvent =
         readonly reason: WorkHold["reason"] | null;
         readonly until: string | null;
         readonly unordered?: true;
+        readonly provider?: string;
       };
     }
   | {
@@ -385,7 +399,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
 });
 
 export function partyKey(party: WorkParty): string {
-  return party.kind === "owner" ? "owner" : `${party.agentId}\0${party.workspaceId}`;
+  return party.kind === "agent" ? `${party.agentId}\0${party.workspaceId}` : party.kind;
 }
 
 export function sameParty(left: WorkParty, right: WorkParty): boolean {
@@ -491,12 +505,13 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.held") {
-      const { agentId, workspaceId, reason, until, unordered } = event.payload;
+      const { agentId, workspaceId, reason, until, unordered, provider } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });
       if (reason === null) holds.delete(key);
       else {
         const order = unordered === true ? { unordered } : {};
-        holds.set(key, { agentId, workspaceId, reason, until, ...order });
+        const account = provider === undefined ? {} : { provider };
+        holds.set(key, { agentId, workspaceId, reason, until, ...order, ...account });
       }
       continue;
     }

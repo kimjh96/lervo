@@ -152,7 +152,6 @@ function trayFile(intl: IntlShape, key: string, file: AttachedFile): TrayFile {
     badge: extension(file.name).slice(0, 4).toUpperCase(),
     folder: file.directory,
     detail: intl.formatMessage({ id: "conversation.files.detail" }, { folder, kind }),
-    label: intl.formatMessage({ id: "conversation.files.label" }, { name: file.name, folder }),
     removeLabel: intl.formatMessage(
       { id: "conversation.files.remove" },
       { name: baseName(file.path) },

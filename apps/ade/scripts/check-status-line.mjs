@@ -5,13 +5,15 @@
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
 // that blinks, two contents of one place at once, a separator alone, or words that jump more than
-// 12 px in 16 ms (`status-line-judge.mjs`).
+// 12 px in 16 ms (`status-line-judge.mjs`). It plays every scene once more in light with the end of
+// every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
+// the next record never rests on the host's speed.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
 //
 // `--scene` plays one scene. `--shots` also saves a picture of the line at every frame, as
-// `<scene>/<scheme>-<ms>.png`, for a designer to read the frames by eye. Headless WebKit draws no
+// `<scene>/<pass>-<ms>.png`, for a designer to read the frames by eye. Headless WebKit draws no
 // blur, so the check reads what the line says and where, not its glass.
 /* global document -- handed to the page */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -26,7 +28,16 @@ const FRAME_MS = 16;
 /** How long the cleared line and then a scene's first records settle, in virtual milliseconds. */
 const CLEAR_MS = 1200;
 const SETTLE_MS = 2000;
-const SCHEMES = ["light", "dark"];
+/**
+ * Each pass: a color scheme, and how many frames late the line hears that a move ended. Timing does
+ * not depend on the scheme, so one late pass covers both. Three frames put a move's end after the
+ * next record in `replay-solo`, where CI's WebKit once heard it (main f7d24e1ab, run 47683844233).
+ */
+const PASSES = [
+  { scheme: "light", late: 0 },
+  { scheme: "dark", late: 0 },
+  { scheme: "light", late: 3 },
+];
 
 const { values: options } = parseArgs({
   options: { scene: { type: "string" }, shots: { type: "string" } },
@@ -38,7 +49,7 @@ if (options.shots?.startsWith("-") === true)
 const shots = options.shots === undefined ? null : resolve(options.shots);
 
 /** Plays one scene on a page and returns its frames, each at its time from the first change. */
-async function play(page, name, scene, scheme) {
+async function play(page, name, scene, pass) {
   let now = 0;
   const step = async () => {
     await page.clock.runFor(FRAME_MS);
@@ -67,7 +78,7 @@ async function play(page, name, scene, scheme) {
       const box = await page.locator("[data-place]").boundingBox();
       await page.screenshot({
         clip: { x: box.x - 8, y: box.y - 6, width: box.width + 16, height: 34 },
-        path: join(folder, `${scheme}-${String(t).padStart(4, "0")}.png`),
+        path: join(folder, `${pass}-${String(t).padStart(4, "0")}.png`),
       });
     }
     await step();
@@ -83,7 +94,8 @@ try {
   const site = await serve(directory);
   const browser = await (await webkit()).launch();
   try {
-    for (const scheme of SCHEMES) {
+    for (const { scheme, late } of PASSES) {
+      const pass = late === 0 ? scheme : `${scheme}-late-${late}`;
       const page = await browser.newPage({
         viewport: { width: 760, height: 720 },
         deviceScaleFactor: 2,
@@ -98,16 +110,17 @@ try {
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
         await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), scheme);
+        await page.evaluate((frames) => globalThis.__line.late(frames), late);
         const scenes = await page.evaluate(() => globalThis.__line.scenes);
         if (options.scene !== undefined && scenes[options.scene] === undefined)
           throw new Error(`no scene ${options.scene}`);
         for (const [name, scene] of Object.entries(scenes)) {
           if (options.scene !== undefined && name !== options.scene) continue;
-          const findings = findingsOf(judge(await play(page, name, scene, scheme)));
+          const findings = findingsOf(judge(await play(page, name, scene, pass)));
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(
-            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${scheme}${findings.map((each) => `\n        ${each}`).join("")}\n`,
+            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${pass}${findings.map((each) => `\n        ${each}`).join("")}\n`,
           );
         }
         if (errors.length > 0) throw new Error(errors.join("; "));

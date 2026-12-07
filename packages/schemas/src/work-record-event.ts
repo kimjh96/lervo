@@ -40,6 +40,13 @@ const party = {
       properties: { kind: { const: "owner" } },
       required: ["kind"],
     },
+    // Lervo itself, for work one of its checks opens (ADR-0726 decision 4).
+    {
+      type: "object",
+      additionalProperties: false,
+      properties: { kind: { const: "lervo" } },
+      required: ["kind"],
+    },
   ],
 } as const;
 
@@ -211,6 +218,8 @@ export const planWorkHeldEventPayloadSchema = {
     until: { anyOf: [timestampSchema, { type: "null" }] },
     /** Which of the owner's messages came before this stop could not be kept. */
     unordered: { const: true },
+    /** The provider whose account met the limit: a normal answer on it ends every limited hold. */
+    provider: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,63}$" },
     occurredAt: timestampSchema,
   },
   required: ["agentId", "workspaceId", "reason", "until", "occurredAt"],

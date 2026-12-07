@@ -38,9 +38,10 @@ pub(crate) struct Process {
     pending: Pending,
     /// Cleared by the reader when the process ends, before it fails the waiting requests.
     alive: Arc<AtomicBool>,
-    /// Stream decoders in the middle of a turn on this process, whose state another
-    /// process would lack.
+    /// Pins that keep the process running: a stream decoder's request on its way, or its turn.
     holders: AtomicUsize,
+    /// The pins among `holders` that hold a turn, whose state another process would lack.
+    turns: AtomicUsize,
     /// Tells the process's watch that the session host let it go.
     released: Option<oneshot::Sender<bool>>,
 }
@@ -108,6 +109,7 @@ impl Process {
             pending,
             alive,
             holders: AtomicUsize::new(0),
+            turns: AtomicUsize::new(0),
             released: Some(released),
         })
     }
@@ -121,16 +123,41 @@ impl Process {
         self.holders.load(Ordering::Acquire) == 0 && lock(&self.pending).is_empty()
     }
 
+    /// What keeps the process from being idle: the stream decoders in a turn on it, the pins that
+    /// carry only a decoder's request, and the requests that wait for its answer. A request pin
+    /// holds the process from before its request is sent until its answer is read, so a sent one
+    /// also counts as waiting. All three are 0 exactly when the process is idle.
+    pub(crate) fn load(&self) -> (u64, u64, u64) {
+        let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+        let turns = self.turns.load(Ordering::Acquire);
+        let holders = self.holders.load(Ordering::Acquire);
+        (
+            count(turns),
+            count(holders.saturating_sub(turns)),
+            count(lock(&self.pending).len()),
+        )
+    }
+
     pub(crate) fn hold(&self) {
         self.holders.fetch_add(1, Ordering::AcqRel);
     }
 
-    pub(crate) fn release(&self) {
+    /// A held pin now holds a turn.
+    pub(crate) fn hold_turn(&self) {
+        self.turns.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// A pin dropped; `turn` says whether it held a turn.
+    pub(crate) fn release(&self, turn: bool) {
+        let less = |held: usize| held.checked_sub(1);
+        if turn {
+            let _ = self
+                .turns
+                .try_update(Ordering::AcqRel, Ordering::Acquire, less);
+        }
         let _ = self
             .holders
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
-                held.checked_sub(1)
-            });
+            .try_update(Ordering::AcqRel, Ordering::Acquire, less);
     }
 
     /// Sends `line` as request `id` and returns where its answer arrives, or `None` when the

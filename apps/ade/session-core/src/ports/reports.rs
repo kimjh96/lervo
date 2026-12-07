@@ -27,6 +27,21 @@ pub enum CoreReport {
         /// The process the decoder is routed on.
         generation: u64,
     },
+    /// A process from a newly installed `lervo` answered and became current, and the one it
+    /// replaced drains: it ends once the turns that hold it and the requests that pin it or wait on it end.
+    CoreSwapped {
+        /// The process that became current.
+        generation: u64,
+        /// The process it replaced.
+        replaced: u64,
+        /// Stream decoders in a turn on the replaced process, each keeping it until its turn ends.
+        held: u64,
+        /// Stream decoder requests that keep the replaced process, from before each is sent
+        /// until its answer is read. One already sent also counts in `waiting`.
+        pinned: u64,
+        /// Requests that waited for the replaced process's answer.
+        waiting: u64,
+    },
     /// The core's own process ended.
     CoreExited {
         /// The process's ID on this host, when the system gave one.

@@ -6,8 +6,17 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { inspectDocumentProposals } from "../src/knowledge-proposal-lifecycle.js";
-import { waitingLinkProposals } from "../src/knowledge-store-migration-link-proposals.js";
+import { sha256 } from "@lervo/repository-knowledge";
+
+import {
+  declineDocumentProposal,
+  inspectDocumentProposals,
+} from "../src/knowledge-proposal-lifecycle.js";
+import {
+  proposeLinkRewrites,
+  waitingLinkProposals,
+} from "../src/knowledge-store-migration-link-proposals.js";
+import { readKnowledgeStoreMigrationPlan } from "../src/knowledge-store-migration-records.js";
 import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
 import {
   applyKnowledgeStoreMigration,
@@ -114,6 +123,26 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
       documents: ["docs/guide.md"],
       since: expect.any(String),
     });
+    // Declined, the rewrite is not proposed again while the document keeps these bytes, even by
+    // a later plan with the same links, whose write is a new request the store has not applied.
+    expect(
+      await declineDocumentProposal(storage, {
+        proposal: inspected.proposals[0]!,
+        sessionDigest: sha256("claude\0owner-session"),
+        reasonCode: "out_of_scope",
+        now: new Date(),
+      }),
+    ).toBe("settled");
+    const record = readKnowledgeStore(storage).migrations.get(applied.planId)!;
+    const migrated = await readKnowledgeStoreMigrationPlan(storage, record);
+    expect(await proposeLinkRewrites(context, migrated)).toEqual(["docs/guide.md"]);
+    const later = { ...migrated, planId: `${migrated.planId}-later` };
+    expect(await proposeLinkRewrites(context, later)).toEqual(["docs/guide.md"]);
+    expect(
+      [...readKnowledgeStore(storage).items.values()].filter(
+        (item) => item.kind === "document_proposal",
+      ),
+    ).toEqual([]);
 
     // Applied again, it finds its commit and changes nothing.
     const again = await applyKnowledgeStoreMigration(context);

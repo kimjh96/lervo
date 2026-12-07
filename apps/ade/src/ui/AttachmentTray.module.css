@@ -21,6 +21,7 @@
 
 .file {
   display: flex;
+  max-width: calc(100% - var(--space-8));
   margin-inline-end: var(--space-8);
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }

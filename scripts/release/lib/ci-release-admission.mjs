@@ -2,6 +2,23 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
 // The always-run step of the build job that names how the run verified the committed release
 // metadata (ADR-0572). Only an exact run may admit a tag.
 const exactReleaseMetadataStep = "Release metadata mode: exact";
+// The verification job's step that runs only when the gate cancelled a `main` push run because a
+// newer `main` commit exists; that run's receipt says `superseded` (ADR-0741, decision 2).
+export const supersededStep = "Superseded: a newer main commit runs the tests";
+const verificationJob = "CI verification (lervo-ci-v1)";
+
+/** Whether a cancelled `main` push run is superseded, as its verification job recorded. */
+function superseded(run, jobs) {
+  return (
+    run.event === "push" &&
+    run.conclusion === "cancelled" &&
+    jobs.some(
+      (job) =>
+        job.name === verificationJob &&
+        job.steps?.some((step) => step.name === supersededStep && step.conclusion === "success"),
+    )
+  );
+}
 
 /**
  * Whether one Code quality run admits a release effect for `revision`. A run on `main` admits it.
@@ -27,16 +44,17 @@ export function evaluateReleaseCi({
     run.head_repository?.full_name !== repository ||
     run.workflow_id !== workflowId ||
     !["push", "workflow_dispatch"].includes(run.event) ||
-    run.status !== "completed" ||
-    run.conclusion !== "success"
+    run.status !== "completed"
   )
+    return { status: "blocked", reason: "release_ci_identity_or_result_invalid" };
+  // A superseded run is no verdict: its tests never ran (ADR-0741).
+  if (superseded(run, jobs)) return { status: "blocked", reason: "release_tests_superseded" };
+  if (run.conclusion !== "success")
     return { status: "blocked", reason: "release_ci_identity_or_result_invalid" };
   const successful = new Set(
     jobs.filter((job) => job.conclusion === "success").map((job) => job.name),
   );
-  if (
-    !["ESLint and Prettier", "CI verification (lervo-ci-v1)"].every((name) => successful.has(name))
-  )
+  if (!["ESLint and Prettier", verificationJob].every((name) => successful.has(name)))
     return { status: "blocked", reason: "release_ci_aggregate_missing" };
   if (
     requireFull &&

@@ -66,6 +66,41 @@ function render(records: Records, width: number) {
   );
 }
 
+/**
+ * How many frames late a component hears that an animation finished. WebKit settles `finished` on a
+ * rendering frame, which a loaded host reaches after newer records came, so the check also plays
+ * every scene with the end of every move heard late, instead of leaving that order to the host.
+ */
+let lateFrames = 0;
+const heard: { left: number; release: () => void }[] = [];
+const animate = Element.prototype.animate;
+const finishedOf = Object.getOwnPropertyDescriptor(Animation.prototype, "finished")?.get;
+Element.prototype.animate = function (this: Element, ...args: Parameters<Element["animate"]>) {
+  const run = animate.apply(this, args);
+  if (lateFrames === 0 || finishedOf === undefined) return run;
+  const left = lateFrames;
+  // Made only for a component that asks, so a cancelled move nobody waits on rejects nothing.
+  let late: Promise<Animation> | undefined;
+  Object.defineProperty(run, "finished", {
+    get: () =>
+      (late ??= (finishedOf.call(run) as Promise<Animation>).then(
+        (value) =>
+          new Promise<Animation>((resolve) => heard.push({ left, release: () => resolve(value) })),
+      )),
+  });
+  return run;
+};
+
+/** Moves the line's clock to `now` and tells the components of each move that ended in time. */
+function step(now: number) {
+  tick(now);
+  for (const each of heard.splice(0)) {
+    each.left -= 1;
+    if (each.left > 0) heard.push(each);
+    else each.release();
+  }
+}
+
 /** An element's painted opacity: its own times its ancestors', 0 when hidden. */
 function seen(element: Element): number {
   if (getComputedStyle(element).visibility === "hidden") return 0;
@@ -131,6 +166,10 @@ function read() {
   clear() {
     render(none, 640);
   },
-  tick,
+  /** Hears the end of every move `frames` frames late from now on. */
+  late(frames: number) {
+    lateFrames = frames;
+  },
+  tick: step,
   read,
 };

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7bfbc86b850c819842fabffd"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A file chip reads aloud as the words it shows, and an attached file in a narrow window narrows with its name ending in an ellipsis instead of running past the edge"

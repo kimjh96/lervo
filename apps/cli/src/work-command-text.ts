@@ -1,12 +1,13 @@
 // What `lervo work` says (ADR-0700): what a change did, why a change was refused and what can be
 // done instead, and an agent's own records.
-import type {
-  WorkAgent,
-  WorkHold,
-  WorkLedgerEvent,
-  WorkParty,
-  WorkRecord,
-  WorkRefusalCode,
+import {
+  partyName,
+  type WorkAgent,
+  type WorkHold,
+  type WorkLedgerEvent,
+  type WorkParty,
+  type WorkRecord,
+  type WorkRefusalCode,
 } from "@lervo/repository-knowledge";
 
 import type { WorkAction } from "./work-command-arguments.js";
@@ -46,7 +47,7 @@ export function movedUpTo(events: readonly WorkLedgerEvent[], itemId: string): W
 }
 
 const where = (party: WorkParty): string =>
-  party.kind === "owner" ? "the owner" : `${party.agentId} in ${party.workspaceId}`;
+  party.kind === "agent" ? `${party.agentId} in ${party.workspaceId}` : partyName(party);
 
 /** Where rule 2 sent the record, why, and what keeps the next one with its worker. */
 function upText(action: WorkAction, record: WorkRecord, to: WorkParty): string {
@@ -135,7 +136,7 @@ export function refusalText(code: WorkRefusalCode, involves: readonly string[]):
   return involves.length === 0 ? text : `${text} (${involves.join(", ")})`;
 }
 
-const who = (party: WorkParty): string => (party.kind === "owner" ? "the owner" : party.agentId);
+const who = (party: WorkParty): string => partyName(party);
 
 /** One line for a record. */
 export function workLine(record: WorkRecord, what: string): string {

@@ -3,6 +3,7 @@
 # Usage:
 #   wait-release.sh pr <number> [timeout-seconds]   PR release preparation, then verification of the
 #                                                   current head, which must contain current main
+#                                                   only when it carries a release preparation
 #   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
 #                                                   with its verified release subjects attached; a matrix
@@ -84,13 +85,41 @@ never_started() {
 }
 
 pr_checks() {
-  # gh exits non-zero when a check failed, so judge what it printed rather than its status.
-  local summary total pending failed
-  summary=$(gh_query --output-decides pr checks "$1" --json name,bucket --jq '"\(length) \([.[]|select(.bucket=="pending")]|length) \([.[]|select(.bucket=="fail" or .bucket=="cancel")]|length) \([.[]|select(.bucket!="skipping")|"\(.name)=\(.bucket)"]|join(", "))"')
-  read -r total pending failed last <<<"$summary"
-  [[ "${total:-}" =~ ^[0-9]+$ ]] || return 3
+  # gh exits non-zero when a check failed, so judge what it printed rather than its status. A check
+  # the base branch requires counts only once it reported and passed: early in a run the list holds
+  # only the checks that started, and each of them can have passed. On 2026-12-06 #1307 passed with
+  # Conventional Commits and GitGuardian alone, before Code quality had started.
+  local checks bucket name total=0 pending=0 failed=0 base required settled="" context missing=""
+  base=$(gh_query pr view "$1" --json baseRefName --jq .baseRefName) || return 3
+  # Branch protection and rulesets can each require checks; both are read, and an unreadable one
+  # concludes nothing.
+  required=$(gh_query api "repos/{owner}/{repo}/branches/$base" \
+    --jq '.protection.required_status_checks.contexts[]?') || return 3
+  required="$required"$'\n'$(gh_query api "repos/{owner}/{repo}/rules/branches/$base" \
+    --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || return 3
+  # One read decides the round, so the counts and the required checks judge the same moment.
+  checks=$(gh_query --output-decides pr checks "$1" --json name,bucket --jq '.[] | "\(.bucket)\t\(.name)"') || return 3
+  last=""
+  while IFS=$'\t' read -r bucket name; do
+    [ -n "$bucket" ] || continue
+    total=$((total + 1))
+    case "$bucket" in
+      pending) pending=$((pending + 1)) ;;
+      fail | cancel) failed=$((failed + 1)) ;;
+    esac
+    # GitHub lets a required check that its condition skipped count as passed, so a merge is not
+    # refused for it, and the wait does not hold out for it either.
+    case "$bucket" in pass | skipping) settled="$settled$name"$'\n' ;; esac
+    [ "$bucket" = skipping ] || last="$last${last:+, }$name=$bucket"
+  done <<<"$checks"
   [ "$total" -gt 0 ] && [ "$pending" -eq 0 ] || return 3
-  [ "$failed" -eq 0 ] && return 0 || return 1
+  [ "$failed" -eq 0 ] || return 1
+  while IFS= read -r context; do
+    [ -z "$context" ] || grep -Fxq -- "$context" <<<"$settled" || missing="$missing${missing:+, }$context"
+  done <<<"$required"
+  [ -z "$missing" ] && return 0
+  last="$last; waiting for required check(s) on $base: $missing"
+  return 3
 }
 
 pr_preparation() {
@@ -101,14 +130,25 @@ pr_preparation() {
 }
 
 pr_fresh() {
-  # Main reuses PR verification only when the merged tree equals the PR head tree. A head on
-  # current main also ran the exact release metadata check that main runs after a release merge
-  # (ADR-0572). The caller passes the head it observed so freshness and verification judge the
-  # same commit.
-  local base status
+  # Whether the observed head may be judged against its base: 0 yes, 1 it is stale, 3 unknown. The
+  # caller passes the head it observed so freshness and verification judge the same commit.
+  # A head that carries a CLI or ADE release preparation, and with `all` every head, must contain
+  # current main: the preparation was verified on its base, and main checks the release metadata
+  # exactly after a release merge (ADR-0572, ADR-0725 decision 3). Any other head is judged on the
+  # base it has (ADR-0725 decision 2): main's own full check decides after the merge, and the guard
+  # marks a red main. Requiring current main there starved pull requests while main moved, and main
+  # gained nothing for it: a pull request run that tests only what it affects publishes no tests
+  # receipt for main to reuse (ADR-0746).
+  local base compared status releases
   base=$(gh_query pr view "$1" --json baseRefName --jq .baseRefName) || return 3
-  status=$(gh_query api "repos/{owner}/{repo}/compare/$base...$2" --jq .status) || return 3
-  case "$status" in ahead|identical) return 0;; behind|diverged) return 1;; *) return 3;; esac
+  compared=$(gh_query api "repos/{owner}/{repo}/compare/$base...$2" \
+    --jq '"\(.status) \([.commits[] | select(.commit.message | test("^chore\\((cli|ade)\\): prepare release"))] | length)"') \
+    || return 3
+  read -r status releases <<<"$compared"
+  case "$status" in ahead|identical) return 0;; behind|diverged) ;; *) return 3;; esac
+  [ "${3:-all}" = all ] && return 1
+  [[ "${releases:-}" =~ ^[0-9]+$ ]] || return 3
+  [ "$releases" -gt 0 ] && return 1 || return 0
 }
 
 pr_prepared() {
@@ -219,8 +259,8 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       esac
       head=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [[ "$head" =~ ^[a-f0-9]{40}$ ]] || { last="head unknown"; pause; continue; }
-      pr_fresh "$target" "$head"; code=$?
-      [ $code -eq 1 ] && finish "PR #$target head does not contain current main: run 'gh pr update-branch $target', or rerun its release preparation if it is prepared, then wait again" 3
+      pr_fresh "$target" "$head" release; code=$?
+      [ $code -eq 1 ] && finish "PR #$target head carries a release preparation but does not contain current main: rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$target), or run 'gh pr update-branch $target' for an ADE preparation, then wait again" 3
       [ $code -eq 3 ] && { last="freshness unknown"; pause; continue; }
       pr_verified "$target" "$head"; code=$?
       # A head that moved during the checks was not the one judged: judge the new head next round.

@@ -216,6 +216,7 @@ The interface and the documentation use these words with these meanings, and no 
 ### Accessible names
 
 - **Controls** without visible text carry an accessible name from the catalog, such as "Start" on the send button.
+- **Controls with visible text** take that text as their name, so what a person reads is what they can say to it. A file chip's name is its file name and the line under it, such as "report.pdf Downloads · 1.2 MB" or "report.pdf Moved or deleted"; its type badge repeats the name's extension and is hidden. A chip once carried "report.pdf, in Downloads", which its visible words did not contain, and axe's label-content-name-mismatch failed it in both modes (pli_aecee9a7).
 - **Regions.** The workspace list is a navigation landmark and the content is the main landmark.
 - **Live updates.**
   - The conversation is a polite log.

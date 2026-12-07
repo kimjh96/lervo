@@ -8,14 +8,10 @@
 // surface the window's body holds (`position: fixed`) also takes its layer from the stacking tokens:
 // a window over the app stacks as a dialog, the launch view in front of all, and any other as an
 // overlay, so the order never rests on which surface mounted last (ADE design system, "Layers").
-import { access, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-const exists = (path) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
+import { missingFiles } from "./named-files.mjs";
 
 /** The stylesheets of the surfaces that are windows over the app; every other one is a menu's kind. */
 const WINDOWS = new Set(["src/ui/Sheet.module.css", "src/ui/ImageViewer.module.css"]);
@@ -227,13 +223,10 @@ async function* stylesheets(directory) {
 
 /** Every violation in the interface's stylesheets. */
 export async function checkElevation(root) {
-  const violations = [];
   // A named stylesheet that is gone would let its surface pass unseen, as when the design system
   // moves (ADR-0742), so each one the check names must be found.
-  const named = new Set([...WINDOWS, ...FLOATING_CARDS, ...LAYERS.keys(), KEYBOARD_FOCUS.file]);
-  for (const file of named)
-    if (!(await exists(join(root, file))))
-      violations.push(`${file}: named by the elevation check but missing; move the check with it`);
+  const named = [...WINDOWS, ...FLOATING_CARDS, ...LAYERS.keys(), KEYBOARD_FOCUS.file];
+  const violations = await missingFiles(root, named, "elevation");
   for await (const path of stylesheets(join(root, "src")))
     violations.push(...elevationViolations(await readFile(path, "utf8"), relative(root, path)));
   return violations;

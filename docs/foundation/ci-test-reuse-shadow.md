@@ -76,7 +76,7 @@ Loading fails closed. Each of the following makes the history incomplete and eve
 
 A cancelled shard has a partial ledger, salvaged after its tests from the results it recorded so far ([ADR-0691](../decisions/execution/verification/0691-salvage-partial-test-ledgers-from-cancelled-shards.md)). Its failures revoke reuse like any other, and none of its passes is a reuse candidate, whatever the run's trust.
 
-Loading reads eight runs at a time and tries a GitHub server error or rate limit twice more, after 5 and 20 seconds. It first lists what every run published. When that already makes the history incomplete, it downloads nothing, because an incomplete history reruns every file whatever the other runs hold. On 2026-11-30, serial loading of 118 runs took 19 minutes of the 25-minute step deadline and ended incomplete; the same window now loads in about a minute.
+Loading reads eight runs at a time and tries a GitHub server error or rate limit twice more, after 5 and 20 seconds. It loads only while the Actions token, less the 250 requests kept for releases, pays for its runs and those of every other shadow in progress, and it reads that budget again before every eight runs ([ADR-0718](../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md)). It first lists what every run published. When that already makes the history incomplete, it downloads nothing, because an incomplete history reruns every file whatever the other runs hold. On 2026-11-30, serial loading of 118 runs took 19 minutes of the 25-minute step deadline and ended incomplete; the same window now loads in about a minute.
 
 ## Rerun reasons
 

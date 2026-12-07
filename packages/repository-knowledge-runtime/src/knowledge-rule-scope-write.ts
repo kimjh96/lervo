@@ -45,6 +45,7 @@ export function knowledgeRuleScopeWrite(
   const record = {
     basedOn: rule.contentHash,
     reachScheme: 2 as const,
+    mapScheme: 2 as const,
     evidenceRefs: derived.evidenceRefs,
     inputsDigest: derived.inputsDigest,
     by: "lervo" as const,
@@ -75,7 +76,8 @@ export function knowledgeRuleScopeWrite(
 /**
  * Whether a decision changes nothing delivery reads or the notice says: the same scope, documents,
  * outcome, reasons, reach, and conversation language for the same text. A decision under the new reaches
- * (ADR-0729) always differs from one made before them, so a re-derivation is stored. A version for it would only ask every session to
+ * (ADR-0729), or on a map that lists each area's files, always differs from one made before them,
+ * so a re-derivation is stored and is not due at once again. A version for it would only ask every session to
  * acknowledge again, so none is published (Bora's review of #1060, B2).
  */
 function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScopeWrite): boolean {
@@ -85,6 +87,7 @@ function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScop
     before.basedOn === write.derivation.basedOn &&
     before.outcome === write.derivation.outcome &&
     before.reachScheme === write.derivation.reachScheme &&
+    before.mapScheme === write.derivation.mapScheme &&
     before.reach === write.derivation.reach &&
     canonicalJson(languageGrounds(before)) === canonicalJson(languageGrounds(write.derivation)) &&
     canonicalJson(before.reasonIds) === canonicalJson(write.derivation.reasonIds) &&

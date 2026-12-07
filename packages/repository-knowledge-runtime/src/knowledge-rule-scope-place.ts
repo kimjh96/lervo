@@ -48,6 +48,7 @@ export type KnowledgeRuleScopeDueReason = NonNullable<ReturnType<typeof knowledg
 const DUE_AT_ONCE: ReadonlySet<KnowledgeRuleScopeDueReason> = new Set([
   "derive",
   "reach_scheme",
+  "map_scheme",
   "stale",
 ]);
 

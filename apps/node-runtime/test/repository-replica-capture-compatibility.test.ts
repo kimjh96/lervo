@@ -14,6 +14,7 @@ import { runRepositoryReplicaCli } from "../src/repository-replica-cli.js";
 import { RepositoryReplicaCoordinator } from "../src/repository-replica-coordinator.js";
 import { LocalRepositoryReplicaPeer } from "../src/repository-replica-local-peer.js";
 import { SshRepositoryReplicaPeer } from "../src/repository-replica-ssh-peer.js";
+import { initFixtureRepository, cloneFixtureRepository } from "./replica-git.fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -41,7 +42,7 @@ async function git(root: string, ...args: string[]): Promise<string> {
 /** A Mac and WSL checkout of a repository whose HEAD tracks the delegation, as plen does. */
 async function trackedDelegationPair(): Promise<{ mac: string; wsl: string; state: string }> {
   const mac = await temporary("lervo-capture-mac-");
-  await git(mac, "init", "-b", "main");
+  await initFixtureRepository(mac);
   await mkdir(join(mac, ".lervo/knowledge"), { recursive: true });
   await writeFile(
     join(mac, ".lervo/.gitignore"),
@@ -53,7 +54,7 @@ async function trackedDelegationPair(): Promise<{ mac: string; wsl: string; stat
   await git(mac, "add", "-f", delegationPath);
   await git(mac, "commit", "--quiet", "-m", "fixture with a tracked delegation");
   const wsl = join(await temporary("lervo-capture-wsl-parent-"), "wsl");
-  await execute("git", ["clone", "--quiet", mac, wsl]);
+  await cloneFixtureRepository(mac, wsl);
   return { mac, wsl, state: join(await temporary("lervo-capture-state-"), "replicas.json") };
 }
 

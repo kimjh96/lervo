@@ -104,8 +104,8 @@ Before the move, a convention document records the folder structure, the barrels
 ADR-0616's quality gates stand, with their paths moved:
 
 - The literal-value check, the motion check, the catalog coverage test, and the generated-output test run with every ADE check.
-- Each change to `packages/ui/`, the token file, or a screen's layout reruns the accessibility pass locally and compares the catalog with `main` in headless WebKit. The pull request records both. CI does not run them, for the reason ADR-0616 gives.
-- If a regression the local pass should have caught reaches `main`, these checks join the ADE workflow, filtered to both packages and the catalog.
+- Each change to `packages/ui/`, the token file, or a screen's layout reruns the accessibility pass locally and compares the catalog with `main` in headless WebKit. The pull request records both.
+- The accessibility pass also runs in the ADE workflow's layout job. Twelve of its findings reached `main` on 2026-12-06: ten file chips named by words they did not show, and two catalog demos wider than the smallest window at 200% zoom (pli_aecee9a7). That is the case in which this decision said the checks join CI. ADR-0616 kept them out because a WebKit download on every run cost too much; the layout job already downloads WebKit, so the pass adds only its own run time. The catalog comparison stays local: no regression it should have caught has reached `main`.
 
 ## Consequences
 

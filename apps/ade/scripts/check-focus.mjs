@@ -5,6 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { controls, stylesheetsOf } from "./jsx-controls.mjs";
+import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /**
  * Scrolling regions that need no focus of their own, each with why: every row in the workspace
@@ -159,7 +160,8 @@ export async function checkFocus(root) {
   for await (const path of files(join(root, "src"), /\.tsx$/u))
     components.push({ path, file: relative(root, path), source: await readFile(path, "utf8") });
   const sourcesByPath = new Map(components.map(({ path, source }) => [path, source]));
-  const violations = [];
+  const named = [...filesOfClasses(SCROLLS_THROUGH_ITS_CONTROLS), ...INPUT_CARDS];
+  const violations = await missingFiles(root, named, "focus");
   for (const { path, file, source } of components) {
     violations.push(...overlayViolations(source, file));
     violations.push(

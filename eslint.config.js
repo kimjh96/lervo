@@ -4,12 +4,30 @@ import eslintConfigPrettier from "eslint-config-prettier/flat";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
+import ts from "typescript";
 import tseslint from "typescript-eslint";
 
 import { errorCausePlugin } from "./scripts/quality/lib/eslint-error-cause-rule.mjs";
 import { adeMotionPlugin } from "./scripts/quality/lib/eslint-ade-motion-rule.mjs";
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
+
+/** The production source ADR-0608's typed rule reads. */
+const PROVIDER_SOURCE = "{apps,packages}/*/src/**/*.ts";
+
+/**
+ * What the root `tsconfig.json` program leaves out. A file it leaves out cannot be linted against
+ * it, so these globs decide which source the rule reads through the root program and which through
+ * the file's own tsconfig; a glob added to the exclude moves its files with it.
+ */
+const rootProgramExcludes =
+  ts.readConfigFile(`${import.meta.dirname}/tsconfig.json`, ts.sys.readFile).config.exclude ?? [];
+
+/** ADR-0608's typed rule, the same wherever its program comes from. */
+const providerSchemaRule = {
+  plugins: { "lervo-provider-schema": providerSchemaPlugin },
+  rules: { "lervo-provider-schema/no-any-provider-schema": "error" },
+};
 
 /** Only `@lervo/session-host-contract` among the Lervo packages reaches the ADE interface. */
 const adeLervoImports = {
@@ -225,6 +243,14 @@ export default defineConfig(
         },
       ],
       "prefer-const": ["error", { destructuring: "all", ignoreReadBeforeAssign: true }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[object.type='MetaProperty'][property.name='main']",
+          message:
+            "import.meta.main is undefined on Node 22.13, the engine floor; compare realpathSync(process.argv[1]) with fileURLToPath(import.meta.url).",
+        },
+      ],
     },
   },
   {
@@ -280,16 +306,31 @@ export default defineConfig(
   },
   {
     // ADR-0608: an `any` value may not stand where a provider output schema is expected. The rule
-    // reads types, so only production source pays for the project service.
+    // reads types, so only production source pays for a TypeScript program. It is the root
+    // `tsconfig.json` program, whose `paths` resolve every `@lervo/*` import to its source as
+    // `pnpm typecheck` does: a package's own tsconfig resolves them to built `dist` types, which
+    // CI's lint never builds and a local lint may hold stale, so the brand went unseen.
     name: "lervo/provider-schema-any",
-    files: ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts"],
+    files: [PROVIDER_SOURCE],
+    ignores: rootProgramExcludes,
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: "./tsconfig.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    ...providerSchemaRule,
+  },
+  {
+    // Source the root program leaves out, such as the ADE, reads through its own tsconfig, which
+    // maps the few Lervo imports it has to source.
+    name: "lervo/provider-schema-any-own-program",
+    files: rootProgramExcludes.map((glob) => [glob, PROVIDER_SOURCE]),
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
-    plugins: { "lervo-provider-schema": providerSchemaPlugin },
-    rules: {
-      "lervo-provider-schema/no-any-provider-schema": "error",
-    },
+    ...providerSchemaRule,
   },
   {
     // A connection must install its busy handler before any statement that can need a lock.
