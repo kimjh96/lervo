@@ -160,7 +160,36 @@ function read() {
     );
     overlap = Math.max(overlap, shown.length);
   }
-  return { ink, texts, overlap, stalled: stalledOf(place) };
+  // Animations a script started that ended and still hold the line, past CSS ones such as the sweep.
+  const held = place
+    .getAnimations({ subtree: true })
+    .filter(
+      (animation) =>
+        animation.playState === "finished" &&
+        !("animationName" in animation) &&
+        !("transitionProperty" in animation),
+    )
+    .map((animation) => {
+      const effect = animation.effect as KeyframeEffect | null;
+      const target = effect?.target ?? null;
+      const name =
+        target === null
+          ? "none"
+          : `${target.tagName.toLowerCase()}${[...target.attributes].map((each) => `[${each.name}]`).join("")}`;
+      const moves = [
+        ...new Set(
+          effect
+            ?.getKeyframes()
+            .flatMap((frame) =>
+              Object.keys(frame).filter(
+                (key) => !["offset", "easing", "composite", "computedOffset"].includes(key),
+              ),
+            ) ?? [],
+        ),
+      ];
+      return `${name}:${moves.join("+")}`;
+    });
+  return { ink, texts, overlap, stalled: stalledOf(place), held };
 }
 
 (globalThis as { __line?: unknown }).__line = {

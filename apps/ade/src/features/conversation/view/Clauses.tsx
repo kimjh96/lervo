@@ -27,6 +27,7 @@ import {
   same,
   unseenAfterOf,
 } from "./clause-change";
+import { cancelStarted } from "./started-animations";
 import styles from "./StatusLine.module.css";
 
 /** The elements under `root` that carry `attribute`, by its value. */
@@ -43,20 +44,6 @@ const fadeOf = (part: HTMLElement, from: string, to: number, duration: number) =
     easing: motion.fadeEasing,
     fill: "forwards",
   });
-
-/**
- * Cancels the animations of `started` that run inside `root` or on an element no longer shown, and
- * forgets them. Only these: a working label's sweep is a CSS animation of the label's own, and a
- * cancelled CSS animation stays off for as long as its element stays, so the band would stop.
- */
-function cancelStarted(started: Set<Animation>, root: Element) {
-  for (const animation of started) {
-    const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
-    if (target !== null && target.isConnected && !root.contains(target)) continue;
-    animation.cancel();
-    started.delete(animation);
-  }
-}
 
 /** The sentence's clauses, changing to `form` on the line's one clock. */
 export function Clauses(props: { form: readonly SentencePart[] }) {
