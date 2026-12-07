@@ -90,9 +90,15 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
     git,
     /**
      * ADR-0716: queues one suspicion for the last commit, as the resident does for a commit no
-     * turn end checked; the freshness stage reads findings only from this queue.
+     * turn end checked; the freshness stage reads findings only from this queue. Each target is
+     * one `path_changed` reason at `line`; line 0 puts the evidence in another document.
      */
-    async queueSuspicion(documentPath: string, target: string, via: string | null = null) {
+    async queueSuspicion(
+      documentPath: string,
+      target: string | readonly string[],
+      via: string | null = null,
+      line = 3,
+    ) {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const baseRevision = (await git(["rev-parse", "HEAD^"])).trim();
       const occurredAt = new Date().toISOString();
@@ -112,7 +118,12 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
             {
               documentPath,
               summary: false,
-              reasons: [{ reason: "path_changed", target: `path:${target}`, line: 3, via }],
+              reasons: (typeof target === "string" ? [target] : target).map((path) => ({
+                reason: "path_changed",
+                target: `path:${path}`,
+                line,
+                via,
+              })),
               settlement: { settlement: "queued", documentHash: null, occurredAt },
             },
           ],
@@ -131,6 +142,7 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
         document: string | null;
         regeneration?: string | null;
         offersIdentifiers?: boolean;
+        sourceFields?: string[];
       }>
     > {
       try {
@@ -147,6 +159,7 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
                 document: string | null;
                 regeneration?: string | null;
                 offersIdentifiers?: boolean;
+                sourceFields?: string[];
               },
           );
       } catch {

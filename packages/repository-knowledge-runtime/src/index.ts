@@ -122,6 +122,7 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
 export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationGate,

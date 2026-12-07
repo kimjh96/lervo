@@ -12,6 +12,7 @@ import {
   reviewIntervalOnlyFreshnessCandidate,
   stableId,
   type DocumentFreshnessCandidateV1,
+  type DocumentFreshnessDependencyWitness,
   type DocumentFreshnessOwnership,
   type DocumentFreshnessPolicy,
   type PrioritizedDocumentFreshnessFinding,
@@ -24,8 +25,8 @@ import {
   runFreshnessCrossCheck,
 } from "./freshness-cross-check.js";
 import {
-  buildFreshnessEvidenceBundle,
   freshnessBundleBytes,
+  type FreshnessEvidenceBundleV1,
   type FreshnessRegenerationEvidence,
 } from "./freshness-evidence-bundle.js";
 import { recordFreshnessCandidateOutcome } from "./freshness-events.js";
@@ -40,14 +41,27 @@ import {
   freshnessDependenciesCurrent,
 } from "./freshness-dependencies.js";
 import { settleFreshnessAssessment } from "./freshness-assessment.js";
+import { buildBoundedFreshnessBundle } from "./freshness-request-bound.js";
 
 const MAXIMUM_INBOUND_DOCUMENTS = 8_192;
+
+/**
+ * ADR-0751: a request no call is made for. `freshness_request_over_budget`: the request, with its
+ * document windowed and its evidence shrunk, is still estimated over the candidate's budget.
+ * `freshness_evidence_truncated`: the evidence was cut to fit, and the finding has no missing
+ * reference, so the call could answer `no_change_needed`, which truncated evidence never settles.
+ */
+export type FreshnessRequestDeferral =
+  "freshness_request_over_budget" | "freshness_evidence_truncated";
 
 export type FreshnessFindingOutcome =
   | { status: "deferred"; reason: string; tokensObserved?: number }
   | {
       status: "evidence_deferred";
-      reason: "freshness_evidence_unavailable" | "freshness_evidence_incomplete";
+      reason:
+        | "freshness_evidence_unavailable"
+        | "freshness_evidence_incomplete"
+        | FreshnessRequestDeferral;
       receiptHash: string;
       nextCursor: string | null;
     }
@@ -73,6 +87,78 @@ function inboundMarkdown(
       return [];
     }
   });
+}
+
+/** Why a built request is not sent (ADR-0751), or null when every answer it may get can settle. */
+function freshnessRequestDeferral(
+  bundle: FreshnessEvidenceBundleV1,
+  estimatedTokens: number,
+  maximumTokens: number,
+): FreshnessRequestDeferral | null {
+  if (estimatedTokens > maximumTokens) return "freshness_request_over_budget";
+  if (bundle.evidenceTruncated && bundle.unresolvedReferences.length === 0)
+    return "freshness_evidence_truncated";
+  return null;
+}
+
+/**
+ * The deferral of a stored bundle no call is made for, or the dependency witness to send it with:
+ * no call is made when its evidence is not ready, its dependencies are not witnessed as current, or
+ * no answer to it could settle.
+ */
+async function admitRequest(input: {
+  root: string;
+  bundle: FreshnessEvidenceBundleV1;
+  dependencyWitness: DocumentFreshnessDependencyWitness | null;
+  receiptHash: string;
+  estimatedTokens: number;
+  maximumTokens: number;
+}): Promise<
+  { withheld: FreshnessFindingOutcome } | { dependencyWitness: DocumentFreshnessDependencyWitness }
+> {
+  const { bundle, dependencyWitness, receiptHash } = input;
+  const withheld = (
+    reason: Extract<FreshnessFindingOutcome, { status: "evidence_deferred" }>["reason"],
+    nextCursor: string | null = null,
+  ) => ({ withheld: { status: "evidence_deferred", reason, receiptHash, nextCursor } as const });
+  if (bundle.coverage.status !== "ready")
+    return withheld(
+      bundle.coverage.status === "unavailable"
+        ? "freshness_evidence_unavailable"
+        : "freshness_evidence_incomplete",
+      bundle.coverage.nextCursor,
+    );
+  if (
+    dependencyWitness === null ||
+    !(await freshnessDependenciesCurrent(input.root, dependencyWitness))
+  )
+    return withheld("freshness_evidence_unavailable");
+  const unsent = freshnessRequestDeferral(bundle, input.estimatedTokens, input.maximumTokens);
+  return unsent === null ? { dependencyWitness } : withheld(unsent);
+}
+
+/** Runs the generation call and reports what it spent. */
+async function proposeWithinBudget(input: {
+  context: FreshnessGenerationContext;
+  bundle: FreshnessEvidenceBundleV1;
+  generationId: string;
+  maximumTokens: number;
+}) {
+  const generated = await generateFreshnessProposal({
+    context: input.context,
+    source: input.bundle,
+    generationId: input.generationId,
+  });
+  if (generated.status === "deferred")
+    return {
+      deferred: {
+        status: "deferred",
+        reason: generated.reason,
+        ...(freshnessCallAbandoned(generated) ? { tokensObserved: input.maximumTokens } : {}),
+      } satisfies FreshnessFindingOutcome,
+    };
+  // Unobserved usage is charged at the per-candidate bound so the daily budget stays a ceiling.
+  return { generated, tokensObserved: generated.usage?.totalTokens ?? input.maximumTokens };
 }
 
 /**
@@ -137,58 +223,45 @@ export async function generateFreshnessCandidate(input: {
       });
     }
   } else {
-    const { bundle, evidence } = await buildFreshnessEvidenceBundle({
+    const { bundle, evidence, estimatedTokens } = await buildBoundedFreshnessBundle({
       repositoryRoot: root,
       finding: entry.finding,
       content: input.content,
+      maximumTokens: input.policy.maximumTokensPerCandidate,
       ...(input.evidenceCursor === undefined ? {} : { cursor: input.evidenceCursor }),
       ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
     });
-    const dependencyWitness = await captureFreshnessDependencies({
+    const captured = await captureFreshnessDependencies({
       root,
       finding: entry.finding,
       evidence: bundle.evidence,
     });
-    if (dependencyWitness !== null) bundle.dependencyWitness = dependencyWitness;
+    if (captured !== null) bundle.dependencyWitness = captured;
     const stored = await storage.artifacts.put(freshnessBundleBytes(bundle));
-    if (bundle.coverage.status !== "ready")
-      return {
-        status: "evidence_deferred",
-        reason:
-          bundle.coverage.status === "unavailable"
-            ? "freshness_evidence_unavailable"
-            : "freshness_evidence_incomplete",
-        receiptHash: stored.contentHash,
-        nextCursor: bundle.coverage.nextCursor,
-      };
-    if (
-      dependencyWitness === null ||
-      !(await freshnessDependenciesCurrent(root, dependencyWitness))
-    )
-      return {
-        status: "evidence_deferred",
-        reason: "freshness_evidence_unavailable",
-        receiptHash: stored.contentHash,
-        nextCursor: null,
-      };
+    const admission = await admitRequest({
+      root,
+      bundle,
+      dependencyWitness: captured,
+      receiptHash: stored.contentHash,
+      estimatedTokens,
+      maximumTokens: input.policy.maximumTokensPerCandidate,
+    });
+    if ("withheld" in admission) return admission.withheld;
+    const { dependencyWitness } = admission;
     const generationId = stableId("kfg", {
       finding: entry.finding.findingDigest,
       bundle: stored.contentHash,
       attempt: input.attempt,
     });
-    const generated = await generateFreshnessProposal({ context, source: bundle, generationId });
-    if (generated.status === "deferred")
-      return {
-        status: "deferred",
-        reason: generated.reason,
-        ...(freshnessCallAbandoned(generated)
-          ? { tokensObserved: input.policy.maximumTokensPerCandidate }
-          : {}),
-      };
-    tokensObserved =
-      generated.usage?.totalTokens ??
-      // Unobserved usage is charged at the per-candidate bound so the daily budget stays a ceiling.
-      input.policy.maximumTokensPerCandidate;
+    const proposed = await proposeWithinBudget({
+      context,
+      bundle,
+      generationId,
+      maximumTokens: input.policy.maximumTokensPerCandidate,
+    });
+    if ("deferred" in proposed) return proposed.deferred;
+    const { generated } = proposed;
+    tokensObserved = proposed.tokensObserved;
     candidate = buildDocumentFreshnessCandidate({
       ...shared,
       generationId,
