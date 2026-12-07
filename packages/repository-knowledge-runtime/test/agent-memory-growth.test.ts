@@ -22,8 +22,11 @@ import {
   grewEveryWeek,
   growthReason,
   weekOf,
+  withWeek,
+  type WeekHistory,
 } from "../src/agent-memory-growth.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
+import { writePrivate } from "../src/instruction-capture-private-file.js";
 import { readWorkLedger } from "../src/work-record-store.js";
 
 // The after-the-fact notice, counted: work that cannot be opened is said there.
@@ -93,17 +96,62 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
       week("2026-11-23", 40),
       week("2026-11-30", 50),
     ];
-    expect(grewEveryWeek(run)).toBe(true);
-    expect(grewEveryWeek(run.slice(1))).toBe(false);
-    expect(grewEveryWeek([...run.slice(0, 4), week("2026-11-30", 40)])).toBe(false);
+    // A dropped week of 5 bytes came before these five.
+    const grew = (weeks: typeof run, peak = 5) => grewEveryWeek({ weeks, peak });
+    expect(grew(run)).toBe(true);
+    // With no week before the run, it is the memory first filling, not growth.
+    expect(grew(run, 0)).toBe(false);
+    expect(grew(run.slice(1))).toBe(false);
+    expect(grew([...run.slice(0, 4), week("2026-11-30", 40)])).toBe(false);
     // A missing week breaks the run.
-    expect(grewEveryWeek([...run.slice(0, 4), week("2026-12-07", 60)])).toBe(false);
+    expect(grew([...run.slice(0, 4), week("2026-12-07", 60)])).toBe(false);
+    // A level memory that rose four weeks running but stays under its earlier peak is not growing;
+    // the first growing week must pass every week before it.
+    expect(grew(run, 20)).toBe(false);
+    expect(grew(run, 19)).toBe(true);
+  });
+
+  it("keeps the peak of the weeks it drops, so a rise back to an earlier size is not growth", () => {
+    const week = (day: string, bytes: number) => ({ week: day, entries: 1, bytes });
+    let history: WeekHistory = { weeks: [], peak: 0 };
+    const days = ["2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02"];
+    const sizes = [90, 80, 30, 20, 10];
+    for (const [at, day] of days.entries()) history = withWeek(history, week(day, sizes[at]!));
+    expect(history.peak).toBe(0);
+    // A later sample of the same week replaces it, so the week's last size is the one kept.
+    history = withWeek(history, week("2026-11-02", 12));
+    expect(history.weeks.map((kept) => kept.bytes)).toEqual([90, 80, 30, 20, 12]);
+    // Four weeks of recovery: each rises, none passes the 90 the dropped weeks held.
+    for (const [day, bytes] of [
+      ["2026-11-09", 30],
+      ["2026-11-16", 50],
+      ["2026-11-23", 70],
+      ["2026-11-30", 85],
+    ] as const)
+      history = withWeek(history, week(day, bytes));
+    expect(history.peak).toBe(90);
+    expect(history.weeks.map((kept) => kept.bytes)).toEqual([12, 30, 50, 70, 85]);
+    expect(grewEveryWeek(history)).toBe(false);
+    // Memory that keeps growing passes the peak, and from then every week is a new one.
+    for (const [day, bytes] of [
+      ["2026-12-07", 95],
+      ["2026-12-14", 100],
+      ["2026-12-21", 105],
+    ] as const) {
+      history = withWeek(history, week(day, bytes));
+      expect(grewEveryWeek(history), day).toBe(false);
+    }
+    history = withWeek(history, week("2026-12-28", 110));
+    expect(grewEveryWeek(history)).toBe(true);
   });
 
   const weeks = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"];
   const lastWeek = new Date("2026-11-30T12:00:00Z");
 
-  /** Five weeks of one agent's memory growing, each checked; the last week is not checked yet. */
+  /**
+   * Five weeks of one agent's memory growing, each checked, after a week it held the first lesson
+   * alone; the last week is not checked yet.
+   */
   async function grow(storage: ProjectStorage) {
     const root = storage.paths.repositoryRoot;
     for (const [at, day] of weeks.entries()) {
@@ -115,6 +163,11 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
         ),
         checkEvidence: async () => ({ verdict: "verified" }),
       });
+      if (at === 0)
+        expect(
+          (await checkMemoryGrowth({ root, store: storage, now: new Date("2026-10-26T12:00:00Z") }))
+            .told,
+        ).toEqual([]);
       if (at < weeks.length - 1)
         expect(
           (await checkMemoryGrowth({ root, store: storage, now: new Date(`${day}T12:00:00Z`) }))
@@ -126,6 +179,8 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
 
   const growthState = async (root: string) =>
     JSON.parse(await readFile(resolve(root, AGENT_MEMORY_STATE_ROOT, "growth.json"), "utf8")) as {
+      agents: Record<string, { week: string; bytes: number }[]>;
+      peaks: Record<string, number>;
       told: Record<string, string>;
       reports: Record<string, { week: string; top: Record<string, unknown>[] }>;
       unsent: Record<string, { week: string; code: string }>;
@@ -177,6 +232,53 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     );
     // No work record is opened in this release: the readers of a Lervo-requested record ship first.
     expect(readWorkLedger(storage).records.size).toBe(0);
+  });
+
+  it("reads the peak of dropped weeks from growth.json and keeps it there, so rises under it tell nothing", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    // Four kept weeks that rose, after weeks no longer kept that held far more.
+    const seed = (peaks: Record<string, number>) =>
+      writePrivate(root, AGENT_MEMORY_STATE_ROOT, "growth.json", {
+        schemaVersion: 1,
+        agents: {
+          [agentId]: weeks
+            .slice(0, 4)
+            .map((week, at) => ({ week, entries: 1, bytes: 10 * (at + 1) })),
+        },
+        peaks,
+        told: {},
+        reports: {},
+        unsent: {},
+      });
+    await recordAgentMemory(storage, {
+      entry: lesson("apps/area/one", "Lesson: a level memory stays under its peak.", [
+        "apps/area/1.ts",
+      ]),
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    await seed({ [agentId]: 1_000_000 });
+    expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
+      told: [],
+      unsent: [],
+    });
+    const state = await growthState(root);
+    expect(state.agents[agentId]!.map((week) => week.bytes).slice(0, 4)).toEqual([10, 20, 30, 40]);
+    expect(state.agents[agentId]![4]!.bytes).toBeGreaterThan(40);
+    expect(state.peaks).toEqual({ [agentId]: 1_000_000 });
+    // With no week before them, the same five weeks are the memory first filling, and tell nothing.
+    await seed({});
+    expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
+      told: [],
+      unsent: [],
+    });
+    expect((await growthState(root)).peaks).toEqual({});
+    // After a dropped week below them they are growth, so the peak's size alone kept them untold.
+    await seed({ [agentId]: 5 });
+    expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
+      told: [agentId],
+      unsent: [],
+    });
   });
 
   it("names whole subjects only, and counts the ones the notice has no room for", () => {

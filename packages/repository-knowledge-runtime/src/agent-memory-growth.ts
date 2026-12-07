@@ -32,8 +32,16 @@ interface WeekSize {
   readonly bytes: number;
 }
 
+/** An agent's kept weeks, and the most bytes of any earlier week, which have since been dropped. */
+export interface WeekHistory {
+  readonly weeks: readonly WeekSize[];
+  readonly peak: number;
+}
+
 interface GrowthState {
-  readonly agents: Record<string, WeekSize[]>;
+  readonly agents: Record<string, readonly WeekSize[]>;
+  /** Each agent's most bytes in a week no longer kept, so growth is measured against its peak. */
+  readonly peaks: Record<string, number>;
   /** The week each agent's growth was last told, so it is told once a week. */
   readonly told: Record<string, string>;
   /** Each told agent's largest subjects with why each stayed, which the notice only summarizes. */
@@ -75,10 +83,18 @@ export function weekOf(at: Date): string {
     .slice(0, 10);
 }
 
-/** Whether `weeks`, oldest first, end in `GROWING_WEEKS` weeks that each grew, back to back. */
-export function grewEveryWeek(weeks: readonly WeekSize[]): boolean {
-  if (weeks.length < WEEKS_KEPT) return false;
+/**
+ * Whether the kept weeks, oldest first, end in `GROWING_WEEKS` back-to-back weeks that each held
+ * more bytes than every week before it. A level memory goes up and down as texts are rewritten, and
+ * by chance rises some weeks running, but stays under its own earlier peak; a way out that stopped
+ * working makes every week a new peak. The run is judged only once a week before it has been
+ * dropped (a peak above 0, since a kept week holds live entries): an agent's memory starts empty,
+ * and the weeks it first fills in rise without being growth.
+ */
+export function grewEveryWeek({ weeks, peak }: WeekHistory): boolean {
+  if (weeks.length < WEEKS_KEPT || peak <= 0) return false;
   const run = weeks.slice(-WEEKS_KEPT);
+  if (run[1]!.bytes <= Math.max(peak, run[0]!.bytes)) return false;
   return run.every(
     (week, at) =>
       at === 0 ||
@@ -87,11 +103,18 @@ export function grewEveryWeek(weeks: readonly WeekSize[]): boolean {
   );
 }
 
-/** Adds this week's size, replacing an earlier sample of the same week. */
-export function withWeek(weeks: readonly WeekSize[], size: WeekSize): WeekSize[] {
-  return [...weeks.filter((week) => week.week !== size.week), size]
-    .sort((left, right) => left.week.localeCompare(right.week))
-    .slice(-WEEKS_KEPT);
+/**
+ * Adds this week's size, replacing an earlier sample of the same week. A week that falls out of the
+ * kept run leaves its bytes in the peak.
+ */
+export function withWeek(history: WeekHistory, size: WeekSize): WeekHistory {
+  const all = [...history.weeks.filter((week) => week.week !== size.week), size].sort(
+    (left, right) => left.week.localeCompare(right.week),
+  );
+  return {
+    weeks: all.slice(-WEEKS_KEPT),
+    peak: Math.max(history.peak, ...all.slice(0, -WEEKS_KEPT).map((week) => week.bytes)),
+  };
 }
 
 const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
@@ -169,6 +192,7 @@ export function growthReason(growth: MemoryGrowth): string {
 async function readState(root: string): Promise<GrowthState> {
   const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
     agents?: unknown;
+    peaks?: unknown;
     told?: unknown;
     reports?: unknown;
     unsent?: unknown;
@@ -176,6 +200,7 @@ async function readState(root: string): Promise<GrowthState> {
   const record = (value: unknown) => (typeof value === "object" && value !== null ? value : {});
   return {
     agents: record(state?.agents) as GrowthState["agents"],
+    peaks: record(state?.peaks) as GrowthState["peaks"],
     told: record(state?.told) as GrowthState["told"],
     reports: record(state?.reports) as GrowthState["reports"],
     unsent: record(state?.unsent) as GrowthState["unsent"],
@@ -211,7 +236,8 @@ export async function checkMemoryGrowth(input: {
   const byAgent = new Map<string, StoredAgentMemory[]>();
   for (const stored of all)
     byAgent.set(stored.entry.agentId, [...(byAgent.get(stored.entry.agentId) ?? []), stored]);
-  const agents: Record<string, WeekSize[]> = {};
+  const agents: Record<string, readonly WeekSize[]> = {};
+  const peaks: Record<string, number> = {};
   const told: Record<string, string> = { ...state.told };
   const reports: Record<string, GrowthState["reports"][string]> = {};
   const unsent: Record<string, GrowthState["unsent"][string]> = {};
@@ -222,10 +248,15 @@ export async function checkMemoryGrowth(input: {
       (sum, { entry }) => sum + serializeAgentMemoryEntry(entry).byteLength,
       0,
     );
-    const weeks = withWeek(state.agents[agentId] ?? [], { week, entries: entries.length, bytes });
+    const history = withWeek(
+      { weeks: state.agents[agentId] ?? [], peak: state.peaks[agentId] ?? 0 },
+      { week, entries: entries.length, bytes },
+    );
+    const { weeks } = history;
     agents[agentId] = weeks;
+    if (history.peak > 0) peaks[agentId] = history.peak;
     if (state.reports[agentId] !== undefined) reports[agentId] = state.reports[agentId];
-    if (!grewEveryWeek(weeks) || told[agentId] === week) continue;
+    if (!grewEveryWeek(history) || told[agentId] === week) continue;
     const top = [...entries]
       .map((stored) => ({ stored, bytes: serializeAgentMemoryEntry(stored.entry).byteLength }))
       .sort((left, right) => right.bytes - left.bytes)
@@ -256,6 +287,7 @@ export async function checkMemoryGrowth(input: {
   await writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
     schemaVersion: 1,
     agents,
+    peaks,
     told,
     reports,
     unsent,

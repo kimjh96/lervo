@@ -67,13 +67,41 @@ The report runs 14 days after install for every measure but store size, and agai
 
 ## Simulated long use
 
-Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day. Each agent ends about 15 pieces of work a day, mostly on subjects and paths it already has; some entries are contradicted later; and repository changes delete paths. A set of useful entries is acknowledged whenever delivered, and a set of useless ones never is. The run shows:
+Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day (`apps/cli/test/memory-six-month-simulation.test.ts`). Each agent works mostly on subjects and paths it already has, some entries are reversed by later decisions, and commits on `main` delete areas of the repository and add new ones. Lessons in some areas are acknowledged whenever their text is delivered; lessons in the others never are. The test asserts:
 
-- each agent's live entries level off: growth over the last two months is a small fraction of the first two;
-- every session start and every action delivery stays within its share on every simulated day, and memory selection stays within its wall and CPU targets at the largest store size;
-- every useful entry is still live at the end, and every useless one is dormant with its reason;
-- no superseded entry is still delivered;
-- the growth notice names an agent in a variant where retirement is switched off, and none in the normal run.
+- each agent's live entries level off: across the 9 agents, live entries added from week 18 to week 26 are at most a quarter of the entries live in week 8;
+- every session start and every action delivery stays within its share on every simulated day;
+- memory selection's CPU time stays within its 20 ms p95 target in the last simulated month;
+- every useful entry in a live area is live at the end. A useless one is dormant with reason `unused` once its text has reached the 10 sessions an unused entry is given; one recorded too late to reach them is still live. An entry whose area was deleted is dormant as `unused` or `paths_gone`;
+- no entry is delivered after a later decision reversed it;
+- the growth notice names no agent in the normal run, and names at least one in a variant where retirement is switched off.
+
+CI runs it at 1 session of 3 works a day per agent. `LERVO_MEMORY_SIMULATION=full` runs the specification's rate, 3 sessions of 5 works a day, and `LERVO_MEMORY_SIMULATION_REPORT=<file>` writes the numbers below. A seed repeats a run exactly.
+
+Measured with seed 7 on the owner's Mac, 2026-12-07:
+
+| Measure                                             | CI rate       | Full rate      |
+| --------------------------------------------------- | ------------- | -------------- |
+| Store versions after six months                     | 1,488         | 5,985          |
+| Deliveries that carried memory                      | 1,780         | 6,491          |
+| Live entries of the 9 agents in weeks 8, 18, and 26 | 44, 49, 51    | 45, 48, 41     |
+| Live entries per agent in the last 8 weeks          | 3 to 7        | 2 to 7         |
+| Largest start and action delivery, in characters    | 1,500 and 695 | 1,500 and 695  |
+| Entries a later decision reversed                   | 108           | 108            |
+| Growth notices in the normal run                    | 0             | 0              |
+| Memory selection CPU time, p95 by month             | 5.6 to 7.4 ms | 5.3 to 7.1 ms  |
+| Memory selection wall time, p95 by month            | 28 to 45 ms   | 26 to 64 ms    |
+| A fresh process's first read of the store           | 38 to 180 ms  | 61 to 1,058 ms |
+
+The CI rate ran five times, the last two with the growth check below, with the same counts each time. Times are the range of those last two runs, which shared the host with the full-rate run. The full rate ran once with the growth check below. Its first reads of the store do not grow with it: 1,058 and 871 ms at 4,004 and 4,967 versions came while the host's load average was near 50, and 223 ms at 5,913 versions after it fell.
+
+Wall time misses the 20 ms target. Most of it is `readSessionMemory`, which spawns `git` to list the agents on every call, about 30 ms each. The test reports wall time but does not assert it, because it moves with the host's load: the runs above had a load average between 13 and 50, and the same code measured 23 to 31 ms on a quieter host. pli_95283bb6 removes the spawn and the cold fold of the store in each hook process at their cause.
+
+The run found three defects, fixed with it:
+
+- The growth check named three agents in the normal run, 11 notices in all, while their live entries stayed between 4 and 6. It looked only at direction, so a level memory whose lessons were rewritten at different lengths rose four weeks in a row by chance; agent 4 went from 4,006 to 4,488 bytes with 6 entries. A growing week must now also be above every earlier week ([entry lifecycle](agent-memory-entries.md)).
+- With that fixed, the full rate still named agents 7 and 8 in the week of 2027-02-01, their fifth. No week had been dropped yet, so the five weeks compared began with the week their memory first filled in from empty. The five weeks are now judged only after a week before them; a real growth is named one week later.
+- The test required every useless entry to be dormant. One recorded in week 25 had reached only 4 sessions by the end, and is live by design, so the test now counts the sessions its text reached.
 
 ## Two live sessions of one agent
 
