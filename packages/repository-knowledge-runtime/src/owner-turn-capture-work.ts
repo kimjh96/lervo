@@ -115,9 +115,9 @@ export async function runOwnerTurnCaptureWork(input: {
 /**
  * One agent memory cycle. ADR-0542: transcript reading is the resident's, so the hook bundle never
  * loads the cycle's module. A cycle that throws, from its import or from a part outside its own
- * steps such as opening the store or reading a queued turn, is kept as the `cycle` step until a
- * cycle runs through (owner rule rule_71ba2fb3). Only a storage with no repository root, which has
- * nowhere to keep it, throws to the caller.
+ * steps (opening the store, reading or settling a queued turn, or checking entries against the
+ * owner rules), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
+ * Only a storage with no repository root, which has nowhere to keep it, throws to the caller.
  */
 async function runAgentMemoryUpkeep(
   context: Parameters<typeof runAgentMemoryCycle>[0],
