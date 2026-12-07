@@ -84,6 +84,33 @@ describe("the motion rules", () => {
       loops: ["ring"],
     }));
     expect(broken(rest, runs)).toEqual([3]);
+    // A ring that brightens by less than a person sees in each frame, and more over many, goes
+    // back against its way all the same (Orin, 2026-12-07).
+    const creeps = frames(480, (t) => ({
+      values: {
+        ring:
+          t < 160
+            ? 0.52
+            : t < 320
+              ? 0.52 + 0.0045 * ((t - 160) / 16)
+              : 0.565 - (0.565 - 0.45) * ramp(t, 320, 160),
+      },
+    }));
+    expect(broken(rest, creeps)).toEqual([3]);
+  });
+
+  it("rule 3 holds a value at rest to the strength and time it names", () => {
+    const rest = { rules: [3], rests: [{ value: "ring", from: 160, to: 0.45, by: 392 }] };
+    const going = (length: number) =>
+      frames(480, (t) => ({ values: { ring: 0.52 + (0.45 - 0.52) * ramp(t, 160, length) } }));
+    expect(broken(rest, going(200))).toEqual([]);
+    // A motion slower than its token still moves one way, but stands short of its strength late.
+    expect(broken(rest, going(1000))).toEqual([3]);
+    // One that ends anywhere else never rests at its strength.
+    const short = frames(480, (t) => ({ values: { ring: 0.52 - 0.04 * ramp(t, 160) } }));
+    expect(broken(rest, short)).toEqual([3]);
+    // A scene read only until before its time tests no rest.
+    expect(broken(rest, going(200).slice(0, 20))).toEqual([3]);
   });
 
   it("rule 3 lets a value leave only at the strength it had", () => {
