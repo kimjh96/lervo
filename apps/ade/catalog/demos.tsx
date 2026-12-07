@@ -201,27 +201,24 @@ export function ImageViewerDemo() {
 
 /** "Add Project" with its menu, which opens below the button at the button's width. */
 export function PopoverMenuDemo() {
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  // The control's own bounds: WebKit does not focus a button a click presses.
+  const [control, setControl] = useState<HTMLSpanElement | null>(null);
+  // The control's own element: WebKit does not focus a button a click presses.
   const trigger = useRef<HTMLSpanElement>(null);
   return (
     <span ref={trigger}>
-      <Button
-        variant="secondary"
-        onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
-      >
+      <Button variant="secondary" onClick={() => setControl(trigger.current)}>
         Add Project
       </Button>
-      {anchor === null ? null : (
+      {control === null ? null : (
         <PopoverMenu
-          anchor={anchor}
+          control={control}
           label="Add Project"
           items={[
             { text: "Open Folder", shortcut: "⌘O", run: () => undefined },
             { text: "Clone Repository", run: () => undefined },
             { text: "New Project", run: () => undefined },
           ]}
-          onClose={() => setAnchor(null)}
+          onClose={() => setControl(null)}
         />
       )}
     </span>
@@ -253,8 +250,8 @@ const OTHER_ROLES = [
 
 /** The hire menu with every role, grouped, taller than the smallest window: its rows scroll. */
 export function LongMenuDemo() {
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  // The control's own bounds: WebKit does not focus a button a click presses.
+  const [control, setControl] = useState<HTMLSpanElement | null>(null);
+  // The control's own element: WebKit does not focus a button a click presses.
   const trigger = useRef<HTMLSpanElement>(null);
   const role = ([text, detail]: string[]) => ({
     text: text ?? "",
@@ -263,15 +260,12 @@ export function LongMenuDemo() {
   });
   return (
     <span ref={trigger}>
-      <Button
-        variant="secondary"
-        onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
-      >
+      <Button variant="secondary" onClick={() => setControl(trigger.current)}>
         Hire
       </Button>
-      {anchor === null ? null : (
+      {control === null ? null : (
         <PopoverMenu
-          anchor={anchor}
+          control={control}
           label="Hire"
           wide
           items={[
@@ -280,7 +274,7 @@ export function LongMenuDemo() {
             { heading: "Other roles" },
             ...OTHER_ROLES.map(role),
           ]}
-          onClose={() => setAnchor(null)}
+          onClose={() => setControl(null)}
         />
       )}
     </span>

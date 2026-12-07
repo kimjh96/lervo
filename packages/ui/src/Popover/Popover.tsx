@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 
 import { useDismiss } from "./dismiss";
 import { useFocusReturn } from "../focus";
+import { useOpenerAway } from "../placement";
 import styles from "./Popover.module.css";
 import { type PopoverHang, usePopoverPlace } from "./popover-place";
 import { Presence } from "../Presence";
@@ -40,7 +41,9 @@ export function usePopover(open: boolean, how?: PopoverHang): PopoverHandle {
  * It hangs on its side of the opener inside the window, placed before its first frame, and rises
  * from 0.98 at the edge it hangs from with its glass whole while what it holds fades in; it leaves
  * by its glass where it was (ADE motion, principle 13). Escape or a press outside the opener and
- * the popover calls `onDismiss`, and a scroll calls `onScrollAway`, since the opener moved. A
+ * the popover calls `onDismiss`. When the opener is no longer there to hang from, because a scroll
+ * moved it, it went inert, or it left the page, the popover calls `onAway` (`useOpenerAway`), so
+ * the list over the working line closes as the line fades while the person reads back. A
  * `focusable` popover, such as one holding a link, takes the focus as it opens and gives it back
  * to its opener as it closes (`useFocusReturn`).
  *
@@ -51,7 +54,8 @@ export function Popover(props: {
   popover: PopoverHandle;
   opener: RefObject<HTMLElement | null>;
   onDismiss: () => void;
-  onScrollAway?: (() => void) | undefined;
+  /** The opener moved under a scroll, went inert, or left: closing gives no focus back to it. */
+  onAway: () => void;
   id?: string | undefined;
   role?: "tooltip" | "dialog" | undefined;
   label?: string | undefined;
@@ -67,17 +71,7 @@ export function Popover(props: {
   const { open, at, place, surface } = popover;
   const places = useMemo(() => [opener, surface], [opener, surface]);
   useDismiss(places, open, props.onDismiss);
-  const scrollAway = useRef(props.onScrollAway);
-  useEffect(() => {
-    scrollAway.current = props.onScrollAway;
-  });
-  const closesOnScroll = props.onScrollAway !== undefined;
-  useEffect(() => {
-    if (!open || !closesOnScroll) return;
-    const onScroll = () => scrollAway.current?.();
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [open, closesOnScroll]);
+  useOpenerAway(() => opener.current, open, props.onAway);
   // The portal comes with the first opening and stays, so the popover fades out where it was.
   if (at === null) return null;
   return createPortal(

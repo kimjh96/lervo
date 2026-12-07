@@ -35,7 +35,7 @@ export function ProfileMark(props: {
     files: useFiles(),
     choosers: useChoosers(),
   };
-  const [menu, setMenu] = useState<{ rect: DOMRect; byKey: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ control: HTMLElement; byKey: boolean } | null>(null);
   const { agent, projectId, run } = props;
   const label = intl.formatMessage(
     { id: "agents.profile.image.label" },
@@ -56,7 +56,7 @@ export function ProfileMark(props: {
       return;
     }
     // A click a key made has no pointer detail.
-    setMenu({ rect: event.currentTarget.getBoundingClientRect(), byKey: event.detail === 0 });
+    setMenu({ control: event.currentTarget, byKey: event.detail === 0 });
   };
   if (!props.editable) return <AgentMark agent={agent} size="lg" />;
   return (
@@ -67,7 +67,7 @@ export function ProfileMark(props: {
       {/* motion: Overlays: command palette, menus, popovers */}
       {menu === null ? null : (
         <PopoverMenu
-          anchor={menu.rect}
+          control={menu.control}
           openedByKey={menu.byKey}
           label={label}
           items={[
