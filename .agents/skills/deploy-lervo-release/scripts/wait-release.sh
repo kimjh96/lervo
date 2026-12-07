@@ -4,7 +4,9 @@
 #   wait-release.sh pr <number> [timeout-seconds]   PR release preparation, then verification of the
 #                                                   current head, which must contain current main
 #                                                   only when it carries a release preparation
-#   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI
+#   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI; a
+#                                                   candidate that lacks current main is refreshed by one
+#                                                   release preparation dispatch once main's head passed
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
 #                                                   with its verified release subjects attached; a matrix
 #                                                   whose jobs GitHub cancelled before any runner took
@@ -13,7 +15,7 @@
 # A gh or git query that fails is reported as unavailable, never read as an empty answer: the round
 # concludes nothing, repeated failures print `gh_unavailable: <first stderr line>` to stderr and back
 # off up to 8 poll intervals, and a timeout names a failure of its last round.
-# Only gh with its built-in --jq and, for the pr and tag stages, `git ls-remote origin` are needed,
+# Only gh with its built-in --jq and `git ls-remote origin` are needed,
 # so the script behaves the same on every host. Run it from the repository directory.
 set -u
 stage="${1:?stage}"; shift
@@ -151,6 +153,10 @@ pr_fresh() {
   [ "$releases" -gt 0 ] && return 1 || return 0
 }
 
+# The release-pr stage lives beside this file; it shares the helpers above.
+# shellcheck source=wait-release-candidate.sh
+source "$(dirname "${BASH_SOURCE[0]}")/wait-release-candidate.sh" || { echo "cannot load wait-release-candidate.sh"; exit 1; }
+
 pr_prepared() {
   # The release-in-pull-request workflow's own commit; its verification is a dispatched run.
   local who; who=$(gh_query api "repos/{owner}/{repo}/commits/$1" \
@@ -269,37 +275,7 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       [ $code -eq 0 ] && finish "PR #$target passed at $head (merge with: gh pr merge $target --merge --match-head-commit $head): $last" 0
       [ $code -eq 1 ] && finish "PR #$target failed: $last" 1
       ;;
-    release-pr)
-      # A failed query concludes nothing: an unreadable list is not "no release PR yet".
-      number=$(gh_query pr list --head lervo/release-cli --state open --json number --jq '.[0].number // empty') \
-        || { pause; continue; }
-      if [ -n "$number" ]; then
-        sha=$(gh_query pr view "$number" --json headRefOid --jq .headRefOid) || { pause; continue; }
-        # A candidate that lacks current main is stale: wait for preparation to refresh it rather
-        # than judging (and merging) an older tree. 2026-11-28: #674 passed without #676.
-        fresh=0; pr_fresh "$number" "$sha" || fresh=$?
-        if [ "$fresh" -eq 3 ]; then last="PR #$number $sha: freshness unknown"; pause; continue; fi
-        if [ "$fresh" -ne 0 ]; then
-          last="PR #$number $sha: lacks current main; waiting for refresh"
-          pause; continue
-        fi
-        # Only the newest dispatch of each workflow counts; a retried candidate supersedes a failure.
-        summary=$(gh_query run list --commit "$sha" --event workflow_dispatch --json name,status,conclusion,createdAt \
-          --jq '[group_by(.name)[] | max_by(.createdAt)]
-            | "\(length) \([.[]|select(.status!="completed")]|length) \([.[]|select(.conclusion!="success")]|length) \([.[]|"\(.name)=\(.status)/\(.conclusion)"]|join(", "))"') \
-          || { last="PR #$number $sha: runs unknown"; pause; continue; }
-        read -r total pending bad runs <<<"${summary:-0 0 0}"
-        last="PR #$number $sha: ${runs:-}"
-        if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then
-          [ "$bad" -eq 0 ] && finish "candidate passed: $last" 0 || finish "candidate failed: $last" 1
-        fi
-      else
-        prep=$(gh_query run list --workflow "CLI release preparation" --limit 1 --json status,conclusion --jq '.[0]|"\(.status)/\(.conclusion)"') \
-          || { pause; continue; }
-        last="no release PR yet; preparation $prep"
-        case "$prep" in completed/failure|completed/cancelled) finish "preparation failed: $prep" 1;; esac
-      fi
-      ;;
+    release-pr) release_pr_round;;
     tag)
       tag="v$target"
       # ls-remote --exit-code exits 2 only when origin answered without the tag.

@@ -2,6 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-06
+Amended by: [ADR-0750](0750-refresh-a-kept-release-candidate-once-from-the-release-wait.md) (the strict release candidate wait refreshes the candidate once)
 Amends: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: the release wait asks the same of the same pull requests), [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md) (exit 3 `stale` only for a head that carries a release preparation), [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the guard against `release_artifact_mismatch` after an untagged release merge)
 Related: [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0588](../../../release/packaging/0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md), [fleet release deployment](../../../../distribution/fleet-release-deployment.md), `pli_d4dcd18a`
 
@@ -20,7 +21,7 @@ ADR-0725 turned the `strict` branch protection setting off because `main` moved 
 - **Reading it.** One compare request (`repos/{owner}/{repo}/compare/<base>...<head>`) returns the comparison status and the number of the head's commits whose message starts with either subject. `ahead` or `identical` passes. `behind` or `diverged` ends with exit 3 when that number is above zero, and passes when it is zero.
 - **By subject, not author.** ADE preparation commits are made by the owner's account, and CLI ones by `lervo-release[bot]`. A lookalike subject by anyone else makes the wait stricter, never looser.
 - **Every other head is judged on its base.** Its own pull request checks decide, then main's full check decides after the merge.
-- **The release candidate stays strict.** `wait-release.sh release-pr` still requires the candidate to contain current `main`, because it is a release by definition.
+- **The release candidate stays strict.** `wait-release.sh release-pr` still requires the candidate to contain current `main`, because it is a release by definition. ADR-0750 has it refresh a candidate that lacks `main` once.
 - **Failure meaning.** A comparison whose status or count cannot be read is not judged: the wait keeps waiting and ends with exit 2 at its time limit, reporting freshness as unknown.
 - **The way back.** On exit 3, rerun the preparation of a pull request that carries a CLI preparation (`gh workflow run release-pull-request.yml -f pull_request=<number>`), or run `gh pr update-branch <number>` for an ADE preparation, then wait again.
 
