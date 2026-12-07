@@ -71,7 +71,9 @@ case "$1 $2" in
   api\\ */jobs*)
     [ -n "\${FAKE_JOBS_STATUS:-}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit "$FAKE_JOBS_STATUS"; }
     echo "$FAKE_JOBS" ;;
-  api\\ *commits*) echo "$FAKE_AUTHOR" ;;
+  api\\ *commits*)
+    [ -n "\${FAKE_COMMITS_STATUS:-}" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit "$FAKE_COMMITS_STATUS"; }
+    echo "$FAKE_AUTHOR" ;;
   api\\ *contents/apps/cli/package.json*) echo "\${FAKE_MAIN_VERSION:-1.2.3}" ;;
   api\\ *contents/.changes*) echo "\${FAKE_INTENTS:-0}" ;;
   *) exit 2 ;;
@@ -215,7 +217,21 @@ describe("deploy-lervo-release pull-request wait", () => {
     });
     assert.equal(byHand.status, 3);
     assert.match(byHand.stdout, /gh pr update-branch 7/u);
-    assert.doesNotMatch(byHand.stdout, /ade-release-pull-request\.yml/u);
+    assert.doesNotMatch(byHand.stdout, /gh workflow run/u);
+    // A review fix pushed on the bot's preparation also sits on a consumed intent: either workflow
+    // would stop on the missing intent, so only updating the branch is named.
+    const reviewFix = await wait({
+      FAKE_AUTHOR: "Owner|fix: address review",
+      FAKE_COMPARE: "behind 1",
+    });
+    assert.equal(reviewFix.status, 3);
+    assert.match(reviewFix.stdout, /gh pr update-branch 7/u);
+    assert.doesNotMatch(reviewFix.stdout, /gh workflow run/u);
+    // Only a tip that could not be read names both ways.
+    const unread = await wait({ FAKE_COMMITS_STATUS: "1", FAKE_COMPARE: "behind 1" });
+    assert.equal(unread.status, 3);
+    assert.match(unread.stdout, /gh workflow run release-pull-request\.yml -f pull_request=7/u);
+    assert.match(unread.stdout, /gh pr update-branch 7/u);
   });
 
   it("judges the head once before reporting a deadline that already passed", async () => {

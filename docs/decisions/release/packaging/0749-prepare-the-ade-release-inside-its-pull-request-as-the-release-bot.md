@@ -41,7 +41,7 @@ That leaves three gaps:
 - waits while either preparation workflow runs for the pull request and fails when the newest run of either failed;
 - treats a head whose tip is the bot's ADE preparation as prepared: it waits for the dispatched Code quality run, and that run decides without a CLI release matrix;
 - like any head without a CLI preparation, holds a passed ADE-prepared head until `main`'s CLI version is tagged ([ADR-0588](0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md));
-- names the way back for a stale prepared head by its tip: rerun `release-pull-request.yml` for the CLI preparation, rerun `ade-release-pull-request.yml` for the bot's ADE preparation, and run `gh pr update-branch` for a preparation committed by hand. Each workflow replaces only its own bot tip, and a preparation by hand has already consumed its intent, so the ADE workflow would stop on it with `ade_release_intent_missing`. The `release_pr_behind` merge refusal in `lervo` names the same three ways.
+- names the way back for a stale prepared head by its tip: rerun `release-pull-request.yml` for the CLI preparation, rerun `ade-release-pull-request.yml` for the bot's ADE preparation, and run `gh pr update-branch` for any other tip, such as a preparation committed by hand or a review fix pushed on the bot's preparation. Each workflow replaces only its own bot tip, and under any other tip the intent is already consumed, so a workflow would stop on it with `release_intent_missing` or `ade_release_intent_missing`. Only a tip the wait could not read names both a rerun and `gh pr update-branch`. The `release_pr_behind` merge refusal in `lervo` names the same three ways.
 
 ### Unchanged
 

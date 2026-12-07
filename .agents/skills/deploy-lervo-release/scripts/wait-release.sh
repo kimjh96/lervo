@@ -176,14 +176,16 @@ pr_prepared() {
 }
 
 stale_instruction() {
-  # What refreshes a stale head depends on its tip: each workflow re-prepares only its own bot tip,
-  # and a preparation committed by hand has no workflow tip to replace, its intent already consumed
-  # (ADR-0749). An unreadable tip names both ways.
+  # What refreshes a stale head depends on its tip: each workflow re-prepares only its own bot tip.
+  # Any other tip, such as a preparation committed by hand or a review fix pushed on the bot's
+  # preparation, sits on an intent already consumed, so a workflow would stop on the missing intent
+  # and only updating the branch refreshes it (ADR-0749). Only an unreadable tip names both ways.
   pr_prepared "$2"
   case $? in
     0) echo "rerun its CLI release preparation (gh workflow run release-pull-request.yml -f pull_request=$1)";;
     4) echo "rerun its ADE release preparation (gh workflow run ade-release-pull-request.yml -f pull_request=$1)";;
-    *) echo "rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$1), or run 'gh pr update-branch $1' for a preparation committed by hand";;
+    1) echo "run 'gh pr update-branch $1', since its tip is no release preparation of the bot";;
+    *) echo "rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$1) if its unread tip is the bot's, or run 'gh pr update-branch $1'";;
   esac
 }
 
