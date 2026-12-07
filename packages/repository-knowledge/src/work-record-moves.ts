@@ -36,6 +36,7 @@ import {
   inParties,
   partiesAbove,
   partiesWaitingAbove,
+  oneStepUp,
   receiverAbove,
 } from "./work-record-links.js";
 
@@ -312,13 +313,16 @@ function notAskedFrom(
   return parties.find((party, at) => at >= from && !inParties(before, party));
 }
 
-/** Asks an agent above, or the owner, on the same record. */
+/**
+ * Asks an agent above, or the owner, on the same record. With nobody named, it asks one step up:
+ * the next above who still waits for the record, never past a closed one (pli_3ca9b3ba).
+ */
 export function askWork(
   ledger: WorkLedger,
   input: {
     readonly itemId: string;
     readonly by: WorkAgent;
-    readonly to: WorkParty;
+    readonly to?: WorkParty;
     readonly changedFiles?: boolean;
   },
 ): WorkMove {
@@ -329,7 +333,8 @@ export function askWork(
     return refuseWork("work_not_yours", record.itemId);
   // Only who still waits for the record is asked: above a closed record nobody does.
   const parties = partiesWaitingAbove(ledger, record);
-  const asked = parties.find((party) => sameParty(party, input.to) || sameAgent(party, input.to));
+  const named = input.to ?? oneStepUp(ledger, record, input.by);
+  const asked = parties.find((party) => sameParty(party, named) || sameAgent(party, named));
   const from = parties.findIndex((party) => sameParty(party, input.by));
   if (asked === undefined || parties.indexOf(asked) <= from)
     return refuseWork("work_not_above", record.itemId);

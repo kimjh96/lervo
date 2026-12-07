@@ -220,6 +220,23 @@ describe("where new work goes (ADR-0700)", () => {
     expect(room.record(follow)).toMatchObject({ state: "open", with: OWNER });
   });
 
+  it("asks one step up past a closed record when nobody is named (Orin's #1389 K2)", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    const work = room.given(juno, orin, root, "P");
+    room.done(orin, work);
+    expect(room.done(juno, work, null, null, root)).toMatchObject({ ok: true });
+    const step = room.given(orin, orin, work, "a step under the closed P");
+    // Juno took P's result and waits for nothing under it, so the question goes to the owner.
+    expect(room.ask(orin, step)).toMatchObject({ ok: true });
+    expect(room.record(step)).toMatchObject({ state: "open", with: OWNER, askedOf: [OWNER] });
+    // Below an open record, the same default asks its requester.
+    const open = room.given(yuna, haru, room.owner(yuna), "Yuna's work");
+    const below = room.given(haru, orin, open, "a step");
+    expect(room.ask(orin, below)).toMatchObject({ ok: true });
+    expect(room.record(below)).toMatchObject({ with: haru, askedOf: [haru] });
+  });
+
   it("stops the walk up at any closed record, done, set aside, or cancelled", () => {
     const { room, parent, follow } = followUp();
     room.hand(haru, follow, orin);
