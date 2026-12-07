@@ -124,7 +124,7 @@ const sameViolation = (
 
 /**
  * Writes entries within what the hook has left: the turn keys written, or null when the record
- * could not be written. `only` and `readAs` are `writeTurnJudgments`'s.
+ * could not be written. `only`, `readAs`, and `shape` are `writeTurnJudgments`'s.
  */
 export async function record(
   input: TurnJudgmentStopInput,
@@ -134,6 +134,7 @@ export async function record(
     waitMs?: number;
     only?: "afterHold";
     readAs?: readonly TurnJudgmentEntry[];
+    shape?: (taken: readonly TurnJudgmentEntry[]) => readonly TurnJudgmentEntry[];
   } = {},
 ): Promise<readonly string[] | null> {
   const { waitMs, ...guard } = options;
@@ -340,9 +341,9 @@ export async function judgeWholeTurn(
 }
 
 /**
- * Records a first `Stop`'s judgments and returns its hold, or null. Earlier entries are written
- * first, each only while the record holds the copy read before the calls, so a judgment the
- * resident recorded meanwhile stays; the hold names only what the record then holds.
+ * Records a first `Stop`'s judgments in one write and returns its hold, or null. An earlier entry
+ * is written only while the record holds the copy read before the calls, so a resident judgment
+ * recorded meanwhile stays; the hold names and marks only what is written, with the own entry.
  */
 async function recordAndHold(
   input: TurnJudgmentStopInput,
@@ -356,42 +357,42 @@ async function recordAndHold(
   },
 ): Promise<string | null> {
   const { jobs, entries, earlier, ruleText, hold } = judged;
-  // The turn this `Stop` ends is the last job.
-  const own = entries.at(-1)!;
+  const own = entries.at(-1)!; // The turn this `Stop` ends is the last job.
   // An earlier turn already held for a violation is not held for it again.
-  const fresh = entries.map((item, at) =>
-    jobs[at]!.entry.held === true
-      ? item.violations.filter(
-          (violation) => !jobs[at]!.entry.violations.some((held) => sameViolation(held, violation)),
-        )
-      : item.violations,
+  const fresh = new Map(
+    entries.map((item, at) => [
+      item.turnKey,
+      jobs[at]!.entry.held === true
+        ? item.violations.filter(
+            (violation) =>
+              !jobs[at]!.entry.violations.some((held) => sameViolation(held, violation)),
+          )
+        : item.violations,
+    ]),
   );
-  // Each earlier entry the hold names records the turn that held for it.
-  const others = entries
-    .slice(0, -1)
-    .map((item, at) =>
-      hold && fresh[at]!.length > 0 ? { ...item, held: true as const, heldBy: own.turnKey } : item,
-    );
-  const kept = new Set(
-    others.length === 0 ? [] : ((await record(input, ports, others, { readAs: earlier })) ?? []),
-  );
-  const reason = hold
-    ? turnJudgmentHoldText(
-        entries.flatMap((item, at) =>
-          item === own || kept.has(item.turnKey)
-            ? [
-                {
-                  earlierTurnEndedAt: item === own ? null : item.at,
-                  violations: fresh[at]!,
-                  ruleText,
-                },
-              ]
-            : [],
-        ),
-      )
-    : null;
-  // The held turn's own entry is marked even when only earlier turns broke a rule, so its second
-  // `Stop` finds it.
-  await record(input, ports, [reason === null ? own : { ...own, held: true as const }]);
-  return reason;
+  const given: { reason: string | null } = { reason: null };
+  const written = await record(input, ports, entries, {
+    readAs: earlier,
+    shape: (taken) => {
+      if (!hold) return taken;
+      given.reason = turnJudgmentHoldText(
+        taken.map((item) => ({
+          earlierTurnEndedAt: item.turnKey === own.turnKey ? null : item.at,
+          violations: fresh.get(item.turnKey)!,
+          ruleText,
+        })),
+      );
+      if (given.reason === null) return taken;
+      // The held turn's own entry is marked even when only earlier turns broke a rule, so its
+      // second `Stop` finds it; each earlier entry the hold names records the turn that held it.
+      return taken.map((item) =>
+        item.turnKey === own.turnKey
+          ? { ...item, held: true as const }
+          : fresh.get(item.turnKey)!.length > 0
+            ? { ...item, held: true as const, heldBy: own.turnKey }
+            : item,
+      );
+    },
+  });
+  return written?.includes(own.turnKey) === true ? given.reason : null;
 }

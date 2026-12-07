@@ -237,7 +237,9 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
  * `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
  * is written: a second `Stop` read its named entries before its calls, and a judgment the
  * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
- * lock's contention error, and nothing was written.
+ * lock's contention error, and nothing was written. `shape`, under the lock, gets the entries the
+ * record will take and returns them as they are written, so a writer marks only those, such as the
+ * entries a hold names; an entry of another turn key it returns is not written.
  * Returns the turn keys of the entries written, so a writer acts only on what the record holds.
  */
 export async function writeTurnJudgments(
@@ -249,6 +251,7 @@ export async function writeTurnJudgments(
     /** The copies the writer read before its calls; see above. */
     readAs?: readonly TurnJudgmentEntry[];
     only?: "afterHold";
+    shape?: (taken: readonly TurnJudgmentEntry[]) => readonly TurnJudgmentEntry[];
   },
 ): Promise<string[]> {
   if (own.length === 0) return [];
@@ -274,9 +277,12 @@ export async function writeTurnJudgments(
           });
       }
       if (replaced.size === 0) return [];
+      const written = (options.shape?.([...replaced.values()]) ?? [...replaced.values()]).filter(
+        (entry) => replaced.has(entry.turnKey),
+      );
       const latest = current.filter((entry) => !replaced.has(entry.turnKey));
-      await writeRecord(root, kept([...latest, ...replaced.values()], options.now));
-      return [...replaced.keys()];
+      await writeRecord(root, kept([...latest, ...written], options.now));
+      return written.map((entry) => entry.turnKey);
     },
     { waitMs: Math.max(0, options.waitMs) },
   );

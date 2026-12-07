@@ -62,6 +62,7 @@ export interface TurnJudgmentStopPorts {
       waitMs: number;
       only?: "afterHold";
       readAs?: readonly TurnJudgmentEntry[];
+      shape?: (taken: readonly TurnJudgmentEntry[]) => readonly TurnJudgmentEntry[];
     },
   ): Promise<readonly string[]>;
   noteUnrecorded(
