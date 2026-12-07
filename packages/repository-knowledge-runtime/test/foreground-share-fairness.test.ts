@@ -12,7 +12,7 @@ import {
   type ForegroundShareClass,
 } from "../src/foreground-share-fairness.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
-import { convergenceStageAdmitted } from "../src/stage-admission-wait.js";
+import { admissionWaitHolds, convergenceStageAdmitted } from "../src/stage-admission-wait.js";
 
 const start = Date.parse("2026-12-07T09:00:00.000Z");
 
@@ -110,4 +110,71 @@ it("counts no wait for a stage scheduled later or a turn that still holds its ca
     convergenceStageAdmitted({ ...spent, providerQuantum: { remaining: 1 } }, queue(now)),
   ).resolves.toBe(true);
   expect(await ask("owner_turns", now + FOREGROUND_SHARE_SPACING_MS)).toBe("granted");
+});
+
+/** Asks for admission and holds it, or returns the code it was refused with. */
+async function hold(
+  directory: string,
+  shareClass: ForegroundShareClass,
+  time: number,
+  live: boolean,
+) {
+  try {
+    return await acquireKnowledgeProviderAdmission({
+      repositoryRoot: "/repo/held",
+      provider: "claude",
+      shareClass,
+      liveWorkPending: async () => live,
+      directory,
+      now: () => new Date(time),
+    });
+  } catch (error) {
+    return (error as { code?: string }).code ?? String(error);
+  }
+}
+
+it("counts a class refused by a running call as waiting for the next open share", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lervo-share-fairness-"));
+  const ask = await host(directory);
+  // A call admitted while no live work ran still runs when live work starts.
+  const running = await hold(directory, "maintenance", start, false);
+  if (running === null || typeof running === "string") throw new Error(String(running));
+  expect(await ask("convergence", start + 60_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  await running.release();
+  // The share is open, and convergence asked for it first.
+  expect(await ask("owner_turns", start + 120_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  expect(await ask("convergence", start + 120_001)).toBe("granted");
+});
+
+it("counts a stage the running turn's share holds as convergence waiting", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lervo-share-fairness-"));
+  const ask = await host(directory);
+  const now = Date.now();
+  expect(await ask("owner_turns", now)).toBe("granted");
+  const context = {
+    provider: "claude" as const,
+    admissionDirectory: directory,
+    liveWorkPending: async () => true,
+  };
+  await expect(admissionWaitHolds(context, KNOWLEDGE_FOREGROUND_YIELD)).resolves.toBe(true);
+  const open = now + FOREGROUND_SHARE_SPACING_MS;
+  expect(await ask("owner_turns", open)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  expect(await ask("convergence", open + 1)).toBe("granted");
+});
+
+it("ignores a refusal dated ahead of now, as after a clock step back", async () => {
+  const ask = await host();
+  const ahead = start + 10 * FOREGROUND_SHARE_SPACING_MS;
+  expect(await ask("maintenance", ahead)).toBe("granted");
+  expect(await ask("convergence", ahead + 60_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  expect(await ask("owner_turns", start)).toBe("granted");
+});
+
+it("gives a share neither class held to the one that waited for it", async () => {
+  const ask = await host();
+  expect(await ask("maintenance", start)).toBe("granted");
+  expect(await ask("convergence", start + 60_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  const open = start + FOREGROUND_SHARE_SPACING_MS;
+  expect(await ask("owner_turns", open)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  expect(await ask("convergence", open + 1)).toBe("granted");
 });

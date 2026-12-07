@@ -29,6 +29,12 @@ import { readRuleSource } from "../src/instruction-capture-rule-source.js";
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
+  FOREGROUND_SHARE_SPACING_MS,
+  KNOWLEDGE_FOREGROUND_YIELD,
+} from "../src/foreground-share.js";
+import type { ForegroundShareClass } from "../src/foreground-share-fairness.js";
+import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
+import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
   readInstructionCaptureState,
   writeInstructionCaptureState,
@@ -1344,6 +1350,76 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ]);
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     expect(await readdir(resolve(f.root, KEPT_ROOT))).toEqual([]);
+    // The kept assessment was counted once, when it was made.
+    const { budget } = await readInstructionCaptureState(f.root);
+    expect(budget.assessmentsToday).toBe(1);
+  });
+
+  /** A queued turn whose assessment the turn's one call made, so its cross-check waits. */
+  async function keptCapture() {
+    const f = await captureFixture();
+    await f.plan([
+      {
+        ownerTurn: ENGLISH_RULE,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ENGLISH_RULE),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const turn = (live: boolean) =>
+      runInstructionCaptureCycle({
+        storage: f.storage,
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        signal: new AbortController().signal,
+        liveWorkPending: async () => live,
+        providerQuantum: { remaining: 1 },
+        now: () => new Date(),
+      });
+    await turn(false);
+    expect(await readdir(resolve(f.root, KEPT_ROOT))).toHaveLength(1);
+    return { f, turn };
+  }
+
+  it("drops a kept assessment once its turn left the queue (ADR-0755)", async () => {
+    const { f, turn } = await keptCapture();
+    await rm(resolve(f.root, INSTRUCTION_CAPTURE_QUEUE_ROOT), { recursive: true, force: true });
+    await turn(false);
+    expect(await readdir(resolve(f.root, KEPT_ROOT))).toEqual([]);
+  });
+
+  it("counts a cross-check the running share held as owner-turn work waiting (ADR-0755)", async () => {
+    const { f, turn } = await keptCapture();
+    const ask = async (shareClass: ForegroundShareClass, time: number) => {
+      try {
+        const admission = await acquireKnowledgeProviderAdmission({
+          repositoryRoot: "/repo/convergence",
+          provider: "claude",
+          shareClass,
+          liveWorkPending: async () => true,
+          directory: f.admissionDirectory,
+          now: () => new Date(time),
+        });
+        await admission?.release();
+        return admission === null ? "none" : "granted";
+      } catch (error) {
+        return (error as { code?: string }).code;
+      }
+    };
+    const now = Date.now();
+    expect(await ask("convergence", now)).toBe("granted");
+    expect(await turn(true)).toMatchObject({ deferred: KNOWLEDGE_FOREGROUND_YIELD });
+    expect((await f.calls()).map((call) => call.task)).toEqual(["instruction_capture_assessment"]);
+    const open = now + FOREGROUND_SHARE_SPACING_MS;
+    expect(await ask("convergence", open)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+    expect(await ask("owner_turns", open + 1)).toBe("granted");
   });
 
   it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {

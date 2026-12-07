@@ -31,7 +31,7 @@ function convergenceShareWait(context: ShareWaitContext): Promise<void> {
  * stage the running turn's share holds counts as convergence waiting for it (ADR-0755).
  */
 export async function admissionWaitHolds(
-  context: ConvergenceRuntimeContext,
+  context: Pick<ConvergenceRuntimeContext, "provider" | "admissionDirectory" | "liveWorkPending">,
   code: string | null | undefined,
 ): Promise<boolean | undefined> {
   if (code === KNOWLEDGE_TURN_QUANTUM_SPENT) return false;
