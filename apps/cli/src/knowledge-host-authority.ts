@@ -16,25 +16,44 @@ export interface HostKnowledgeAuthority {
   storeCreated: boolean;
 }
 
-/** Reads the authority; it throws when neither the store nor the policy can be read. */
-export async function hostKnowledgeAuthority(root: string): Promise<HostKnowledgeAuthority> {
-  // Without a project there is no store to find; the policy alone names the authority.
+/** The project's ID when this host has created its store, or null. */
+async function createdStoreProject(root: string): Promise<string | null> {
+  // Without a project there is no store to find.
   const projectId = await loadProjectManifest(root).then(
     (manifest) => manifest.projectId,
     () => null,
   );
-  const storeCreated =
-    projectId !== null &&
-    (await access(join(knowledgeStoreDirectory(projectId), "events.sqlite")).then(
-      () => true,
-      () => false,
-    ));
-  if (!storeCreated)
-    return { authority: await loadRepositoryKnowledgeAuthority(root), storeCreated };
+  if (projectId === null) return null;
+  return access(join(knowledgeStoreDirectory(projectId), "events.sqlite")).then(
+    () => projectId,
+    () => null,
+  );
+}
+
+async function storeLedgerAuthority(root: string, projectId: string) {
   const storage = await openReadOnlyKnowledgeStoreStorage(root);
   try {
-    return { authority: knowledgeAuthority(readKnowledgeStore(storage), projectId!), storeCreated };
+    return knowledgeAuthority(readKnowledgeStore(storage), projectId);
   } finally {
     await storage.close();
   }
+}
+
+/** Reads the authority; it throws when neither the store nor the policy can be read. */
+export async function hostKnowledgeAuthority(root: string): Promise<HostKnowledgeAuthority> {
+  const projectId = await createdStoreProject(root);
+  // Without a store the policy alone names the authority.
+  if (projectId === null)
+    return { authority: await loadRepositoryKnowledgeAuthority(root), storeCreated: false };
+  return { authority: await storeLedgerAuthority(root, projectId), storeCreated: true };
+}
+
+/**
+ * The authority the store's own ledger records, never the policy's: what a writer of the store's
+ * rules acts on, such as ADR-0744's resident cycle. A host with no store has recorded no move, so
+ * it reads `repository`. It throws when the store is there and cannot be read.
+ */
+export async function storeRecordedAuthority(root: string): Promise<"repository" | "store"> {
+  const projectId = await createdStoreProject(root);
+  return projectId === null ? "repository" : storeLedgerAuthority(root, projectId);
 }

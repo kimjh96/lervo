@@ -1,29 +1,45 @@
-import type { StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { readAgentMemory, type StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NOTHING_SEEN, writeBase } from "../src/agent-memory-seen.js";
 import { checkWorkArguments, parseWorkArguments } from "../src/work-command-arguments.js";
 import {
   chooseLearnedSubject,
-  commonDirectory,
   existingLesson,
   keepLearned,
+  learnedEntry,
   learnedFillerReason,
-  lessonPaths,
   notKeptAfterChangeText,
+  prepareLearned,
   refusedFirstText,
 } from "../src/work-learned.js";
+import { lessonPaths } from "../src/work-learned-paths.js";
+
+vi.mock("@lervo/repository-knowledge-runtime", async (actual) => {
+  const runtime = await actual<typeof import("@lervo/repository-knowledge-runtime")>();
+  return { ...runtime, readAgentMemory: vi.fn(runtime.readAgentMemory) };
+});
 
 const record = {
   title: "Bound memory by flow",
   doneWhen: "Merge, supersede, and retire keep it level",
 };
-const lesson = (subject: string, paths: string[]): StoredAgentMemory =>
+const lesson = (subject: string, paths: string[], subjectFrom?: "paths"): StoredAgentMemory =>
   ({
     itemId: `memory_${subject}`,
     contentHash: `sha256:${subject}`,
     version: 1,
-    entry: { subject, kind: "decision", text: "x", scope: { paths, actions: [] } },
+    entry: {
+      subject,
+      kind: "decision",
+      text: "x",
+      scope: { paths, actions: [] },
+      ...(subjectFrom === undefined ? {} : { subjectFrom }),
+    },
   }) as unknown as StoredAgentMemory;
 
 describe("what an agent learned, kept with its work command (ADR-0726 decision 1)", () => {
@@ -46,25 +62,24 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     ).toBeNull();
   });
 
-  it("names a new subject from the paths' shared directory", () => {
-    expect(commonDirectory(["apps/cli/src/work-words-store.ts", "apps/cli/src/work-room.ts"])).toBe(
-      "apps/cli/src",
-    );
-    expect(commonDirectory(["apps/cli/src/a.ts", "packages/x/src/b.ts"])).toBe("apps/cli/src");
-    expect(commonDirectory(["README.md"])).toBe(".");
-  });
-
-  it("joins the lesson whose paths overlap most, and otherwise starts one Lervo names", () => {
+  it("joins the lesson Lervo named whose paths overlap most, and otherwise starts one", () => {
     const entries = [
-      lesson("apps/cli/src", ["apps/cli/src/work-*"]),
+      lesson("apps/cli/src", ["apps/cli/src/work-words-store.ts"], "paths"),
       lesson("release/ci", [".github/workflows/ci.yml"]),
     ];
     expect(
       chooseLearnedSubject({ paths: ["apps/cli/src/work-words-store.ts"], entries }),
     ).toMatchObject({ subject: "apps/cli/src", joins: { itemId: "memory_apps/cli/src" } });
+    // No overlap, but the paths name the same directory: the same lesson, by its subject.
+    expect(chooseLearnedSubject({ paths: ["apps/cli/src/work-room.ts"], entries })).toMatchObject({
+      subject: "apps/cli/src",
+      joins: { itemId: "memory_apps/cli/src" },
+      fromPaths: true,
+    });
     expect(chooseLearnedSubject({ paths: ["packages/schemas/src/a.ts"], entries })).toEqual({
       subject: "packages/schemas/src",
       joins: null,
+      fromPaths: true,
     });
     // With no path, an existing subject or a new one is named; a near miss is listed.
     expect(chooseLearnedSubject({ paths: [], entries })).toMatchObject({
@@ -77,6 +92,263 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       subject: "host/hooks",
       joins: null,
     });
+  });
+
+  it("never joins a topic the agent named by paths alone, however its globs overlap (pli_16fa3fdf)", () => {
+    // 2026-12-07 08:13Z: a lesson on the memory report joined "plan/where-verdicts-live", recorded
+    // with globs on both agent-memory packages, and replaced its text whole.
+    const topic = lesson("plan/where-verdicts-live", [
+      "apps/cli/src/agent-memory*",
+      "packages/repository-knowledge/src/agent-memory*",
+    ]);
+    const paths = [
+      "apps/cli/src/agent-memory-report-command.ts",
+      "packages/repository-knowledge/src/agent-memory-targets.ts",
+    ];
+    expect(chooseLearnedSubject({ paths, entries: [topic] })).toEqual({
+      subject: "apps/cli/src",
+      joins: null,
+      fromPaths: true,
+    });
+    // A lesson Lervo named from paths still takes the new text.
+    const directory = lesson(
+      "apps/cli/src",
+      ["apps/cli/src/agent-memory-report-command.ts"],
+      "paths",
+    );
+    expect(chooseLearnedSubject({ paths, entries: [topic, directory] })).toMatchObject({
+      subject: "apps/cli/src",
+      joins: { itemId: "memory_apps/cli/src" },
+    });
+    // Named, the topic takes it.
+    expect(
+      chooseLearnedSubject({ paths, entries: [topic], subject: "plan/where-verdicts-live" }),
+    ).toMatchObject({ subject: "plan/where-verdicts-live", joins: topic });
+  });
+
+  it("reads who named a subject from the entry, never from its shape (Orin, #1381)", () => {
+    // Repro 1: a topic the agent named "apps/ade", with globs on its sources, is a directory's name
+    // that holds the path, and still never takes a lesson by paths alone.
+    const ade = lesson("apps/ade", ["apps/ade/src/**"]);
+    expect(chooseLearnedSubject({ paths: ["apps/ade/src/features/a.ts"], entries: [ade] })).toEqual(
+      { subject: "apps/ade/src/features", joins: null, fromPaths: true },
+    );
+    // The same subject, named by Lervo, takes it.
+    const adeFromPaths = lesson("apps/ade", ["apps/ade/src/**"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/ade/src/features/a.ts"], entries: [adeFromPaths] }),
+    ).toMatchObject({ subject: "apps/ade", joins: adeFromPaths });
+
+    // Repro 2 (memory_edaf123f): a named topic with no paths is the subject the paths would name.
+    // It is refused, not joined, and the refusal says how to name either.
+    const src = lesson("apps/ade/src", []);
+    const refused = chooseLearnedSubject({ paths: ["apps/ade/src/a.ts"], entries: [src] });
+    expect(refused).toMatchObject({
+      refusal: expect.stringContaining('"apps/ade/src" is a topic you named'),
+    });
+    expect(refused).toMatchObject({
+      refusal: expect.stringContaining("--learned-subject apps/ade/src"),
+    });
+    expect(refused).toMatchObject({ refusal: expect.stringContaining("--learned-new-subject") });
+    // A resting topic of the agent's counts too: the store has one item per subject.
+    expect(
+      chooseLearnedSubject({ paths: ["apps/ade/src/a.ts"], entries: [], named: [src] }),
+    ).toMatchObject({ refusal: expect.stringContaining("is a topic you named") });
+    // Named by Lervo, the same subject is joined.
+    const srcFromPaths = lesson("apps/ade/src", [], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/ade/src/a.ts"], entries: [srcFromPaths] }),
+    ).toMatchObject({ subject: "apps/ade/src", joins: srcFromPaths });
+  });
+
+  it("joins a lesson Lervo named only on overlapping paths, by Orin's mutant inputs (#1381)", () => {
+    // A subject that is a prefix of a file name is no directory of it.
+    const memory = lesson("apps/cli/src/agent-memory", ["apps/cli/src/agent-memory/a.ts"], "paths");
+    expect(
+      chooseLearnedSubject({
+        paths: ["apps/cli/src/agent-memory-report-command.ts"],
+        entries: [memory],
+      }),
+    ).toEqual({ subject: "apps/cli/src", joins: null, fromPaths: true });
+    // A path kept without its directory's `/` (before pli_9d9575ab) holds only what is under it.
+    const sibling = lesson(
+      "packages/repository-knowledge",
+      ["packages/repository-knowledge"],
+      "paths",
+    );
+    for (const path of [
+      "packages/repository-knowledge-runtime/src/a.ts",
+      "packages/repository-knowledge.ts",
+    ])
+      expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).not.toMatchObject({
+        joins: sibling,
+      });
+    for (const path of ["packages/repository-knowledge", "packages/repository-knowledge/src/a.ts"])
+      expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).toMatchObject({
+        subject: "packages/repository-knowledge",
+        joins: sibling,
+      });
+    // A directory kept with its `/` holds the files under it.
+    const kept = lesson("x-lesson", ["packages/x/"], "paths");
+    expect(chooseLearnedSubject({ paths: ["packages/x/a.ts"], entries: [kept] })).toMatchObject({
+      joins: kept,
+    });
+    // A glob still matches any text from its first `*`; a lone `*` names no prefix.
+    const glob = lesson("apps/cli/src/work-*", ["apps/cli/src/work-*.ts"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-learned.ts"], entries: [glob] }),
+    ).toMatchObject({ joins: glob });
+    const lone = lesson("anything", ["**"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-learned.ts"], entries: [lone] }),
+    ).not.toMatchObject({ joins: lone });
+    // The repository root's lesson takes a lesson one of whose paths it holds.
+    const root = lesson(".", ["README.md"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/x/a.ts", "README.md"], entries: [root] }),
+    ).toMatchObject({ subject: ".", joins: root });
+    // One overlapping path of several is enough.
+    const work = lesson("apps/cli/src/work", ["apps/cli/src/work/a.ts"], "paths");
+    expect(
+      chooseLearnedSubject({
+        paths: ["packages/x/b.ts", "apps/cli/src/work/a.ts"],
+        entries: [work],
+      }),
+    ).toMatchObject({ subject: "apps/cli/src/work", joins: work });
+    // A directory, as a large change names it, joins the lesson on that directory.
+    const host = lesson("apps/ade/session-host/src", ["apps/ade/session-host/src/"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/ade/session-host/src/"], entries: [host] }),
+    ).toMatchObject({ subject: "apps/ade/session-host/src", joins: host });
+    expect(
+      chooseLearnedSubject({ paths: ["apps/ade/session-host/src/"], entries: [] }),
+    ).toMatchObject({ subject: "apps/ade/session-host/src", joins: null });
+  });
+
+  it("records that Lervo named the subject only when it named it from paths (#1381)", async () => {
+    const request = {
+      text: "A subject's shape says nothing of who named it; the entry records it.",
+      paths: ["apps/ade/src/a.ts"],
+      commit: null,
+      record: { itemId: "pli_0123456789abcdef01234567", ...record },
+      agent: { agentId: "agt_juno", workspaceId: "wsp_room" },
+      sessionDigest: "sha256:s",
+      seen: NOTHING_SEEN,
+      repositoryRoot: "/repo",
+      storage: null as never,
+      readPlanLedger: null as never,
+      now: new Date(),
+    };
+    const fromPaths = await learnedEntry(
+      request,
+      { subject: "apps/ade/src", joins: null, fromPaths: true },
+      "decision",
+      request.paths,
+    );
+    expect(fromPaths.subjectFrom).toBe("paths");
+    const named = await learnedEntry(
+      request,
+      { subject: "plan/topic", joins: null },
+      "decision",
+      request.paths,
+    );
+    // Said either way, so a later backfill never reads the agent's directory-shaped name as Lervo's.
+    expect(named.subjectFrom).toBe("agent");
+  });
+
+  it("names a subject a key spells, or refuses up front, for .changes and root files (pli_cb221ec2)", async () => {
+    // The agent has no lesson yet; nothing is read but its own entries.
+    vi.mocked(readAgentMemory).mockResolvedValue({ entries: [], unreadable: [] });
+    const request = (paths: string[]) => ({
+      text: "A release intent beside two packages names the lesson from the packages.",
+      paths,
+      commit: null,
+      record: { itemId: "pli_0123456789abcdef01234567", ...record },
+      agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
+      sessionDigest: `sha256:${"c".repeat(64)}`,
+      seen: NOTHING_SEEN,
+      repositoryRoot: "/repo",
+      storage: null as never,
+      readPlanLedger: null as never,
+      now: new Date("2026-12-07T10:00:00.000Z"),
+    });
+    // Git lists `.changes/` first; before, that named ".changes", which the validator refused.
+    const kept = await prepareLearned(
+      request([
+        ".changes/relint_c7797300f1ecb1f33969ac66.yaml",
+        "apps/cli/src/work-learned.ts",
+        "packages/repository-knowledge/src/agent-memory-subject.ts",
+      ]),
+    );
+    expect(kept).toMatchObject({
+      entry: { subject: "apps/cli/src", subjectFrom: "paths" },
+      base: null,
+      existing: null,
+    });
+    const sameTree = await prepareLearned(
+      request([
+        ".changes/relint_c7797300f1ecb1f33969ac66.yaml",
+        "packages/repository-knowledge/src/agent-memory-subject.ts",
+        "packages/repository-knowledge/test/agent-memory-subject.test.ts",
+      ]),
+    );
+    expect(sameTree).toMatchObject({ entry: { subject: "packages/repository-knowledge" } });
+    // Root files alone name nothing: refused before the work changes, naming the way out.
+    for (const paths of [
+      ["README.md", "AGENTS.md"],
+      ["./"],
+      [".changes/a.yaml", "pnpm-lock.yaml"],
+    ]) {
+      const refused = await prepareLearned(request(paths));
+      expect(refused, paths.join(" ")).toMatchObject({
+        refusal: expect.stringContaining("its paths name no subject"),
+      });
+      expect(refused).toMatchObject({ refusal: expect.stringContaining("--learned-new-subject") });
+    }
+    // Named, a root lesson is kept.
+    expect(
+      await prepareLearned({ ...request(["README.md"]), newSubject: "repository/readme" }),
+    ).toMatchObject({ entry: { subject: "repository/readme" } });
+    vi.mocked(readAgentMemory).mockReset();
+  });
+
+  it("reads a --learned-path the checkout has as a directory as that directory, slash or not (pli_9d9575ab)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-learned-path-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, "apps/cli/src/work"), { recursive: true });
+    await writeFile(join(root, "apps/cli/src/work-learned.ts"), "");
+    vi.mocked(readAgentMemory).mockResolvedValue({ entries: [], unreadable: [] });
+    onTestFinished(() => {
+      vi.mocked(readAgentMemory).mockReset();
+    });
+    const prepared = (paths: string[]) =>
+      prepareLearned({
+        text: "A directory given without its slash names that directory, not its parent.",
+        paths,
+        commit: null,
+        record: { itemId: "pli_0123456789abcdef01234567", ...record },
+        agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
+        sessionDigest: `sha256:${"c".repeat(64)}`,
+        seen: NOTHING_SEEN,
+        repositoryRoot: root,
+        storage: null as never,
+        readPlanLedger: null as never,
+        now: new Date("2026-12-07T11:00:00.000Z"),
+      });
+    // Before, `apps/cli/src/work` was read as a file and named its parent, `apps/cli/src`.
+    for (const given of ["apps/cli/src/work", "apps/cli/src/work/"])
+      expect(await prepared([given]), given).toMatchObject({
+        entry: { subject: "apps/cli/src/work", scope: { paths: ["apps/cli/src/work/"] } },
+      });
+    // A file, a path the checkout lacks, and a glob stay as given.
+    for (const [given, subject] of [
+      ["apps/cli/src/work-learned.ts", "apps/cli/src"],
+      ["apps/cli/src/gone", "apps/cli/src"],
+      ["apps/cli/src/work/**", "apps/cli/src/work"],
+    ] as const)
+      expect(await prepared([given]), given).toMatchObject({
+        entry: { subject, scope: { paths: [given] } },
+      });
   });
 
   it("keeps nothing for `none`, and says why filler or an unknown kind is not kept", async () => {

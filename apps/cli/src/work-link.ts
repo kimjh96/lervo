@@ -9,6 +9,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { answerEnded, followTurn, takeTurnWords } from "./room-turn.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import type { WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
+import { WorkPassing } from "./work-link-pass.js";
 import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
 import { callOf } from "./work-room-deliveries.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
@@ -32,13 +33,14 @@ export class WorkLink {
   private readonly messages: OwnerMessages;
   /** This app numbers the owner's messages, so a text without a number is not the owner's. */
   private numbered = false;
-  private readonly toldInactive = new Set<string>();
+  private readonly passing: WorkPassing;
 
   constructor(
     private readonly room: WorkLinkRoom,
     private readonly contextOf: (sessionId: string) => Promise<RoomContext | null>,
     private readonly ports: WorkLinkPorts,
   ) {
+    this.passing = new WorkPassing(contextOf, ports);
     this.messages = new OwnerMessages({
       arrivals: ports.arrivals,
       newItemId: () => ports.newItemId(),
@@ -78,39 +80,7 @@ export class WorkLink {
     unsaved: WorkNotice,
     work: (context: RoomContext) => Promise<void>,
   ): Promise<boolean> {
-    return this.inOrder(() => this.pass(sessionId, unsaved, work)).catch(() => false);
-  }
-
-  private async pass(
-    sessionId: string,
-    unsaved: WorkNotice,
-    work: (context: RoomContext) => Promise<void>,
-  ): Promise<boolean> {
-    let context: RoomContext | null = null;
-    for (let tries = 1; ; tries += 1)
-      try {
-        context = await this.contextOf(sessionId);
-        if (context !== null) await work(context);
-        return true;
-      } catch (error) {
-        if (isInactive(error)) {
-          this.tellInactive(sessionId, context);
-          return false;
-        }
-        this.ports.failed?.(unsaved, tries, error);
-        if (tries === 1) continue;
-        this.ports.notice(sessionId, unsaved);
-        return false;
-      }
-  }
-
-  /** Once in a conversation: until the next start of the core nothing changes it. */
-  private tellInactive(sessionId: string, context: RoomContext | null): void {
-    if (this.toldInactive.has(sessionId)) return;
-    this.toldInactive.add(sessionId);
-    const root = context?.repositoryRoot;
-    const reason = root === undefined ? null : (this.ports.notRaised?.(root) ?? null);
-    this.ports.notice(sessionId, "work_inactive", reason === null ? undefined : { reason });
+    return this.inOrder(() => this.passing.pass(sessionId, unsaved, work)).catch(() => false);
   }
 
   /** The owner's message gets its record, and stays kept until a turn ended after it. */
@@ -121,16 +91,20 @@ export class WorkLink {
     const { sessionId, busy, itemId } = arrival;
     let inactive = false;
     this.unsaved.delete(sessionId);
-    const passed = await this.pass(sessionId, "work_message_unrecorded", async (context) => {
-      this.unsaved.delete(keyOf(context));
-      await this.messages.later(before, keyOf(context), "message");
-      try {
-        await this.room.ownerWrote(context, sessionId, busy, { itemId });
-      } catch (error) {
-        inactive = isInactive(error);
-        throw error;
-      }
-    });
+    const passed = await this.passing.pass(
+      sessionId,
+      "work_message_unrecorded",
+      async (context) => {
+        this.unsaved.delete(keyOf(context));
+        await this.messages.later(before, keyOf(context), "message");
+        try {
+          await this.room.ownerWrote(context, sessionId, busy, { itemId });
+        } catch (error) {
+          inactive = isInactive(error);
+          throw error;
+        }
+      },
+    );
     if (passed) this.messages.recorded(arrival);
     // A repository whose records are not active has none to write, now or later.
     else if (inactive) await this.messages.dropped(arrival);
@@ -283,7 +257,7 @@ export class WorkLink {
     return this.inOrder(() => {
       // Held by its session too, for a conversation that cannot be read.
       this.unsaved.add(sessionId);
-      return this.pass(sessionId, "work_stop_unsaved", async (context) => {
+      return this.passing.pass(sessionId, "work_stop_unsaved", async (context) => {
         this.unsaved.add(keyOf(context));
         // A stop is saved although its order could not be kept beside the messages: it says so then.
         const ordered = await this.messages.later(before, keyOf(context), "stop");
@@ -320,6 +294,20 @@ export class WorkLink {
     })
       .then((due) => this.given(due))
       .catch(() => undefined);
+  }
+
+  /**
+   * A turn of the session ended on a core this one replaced (`turns.ended`, pli_18bc49f9). This
+   * process counted it as running only because `turns.watch` named it, and the core that followed
+   * the turn judged its end, so this one judges nothing: the session is free, and what waited for
+   * it may go. Without this, calls to its agent waited until its process ended, and that exit was
+   * judged a second time, as cut off.
+   */
+  async endedElsewhere(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session?.endedElsewhere() !== true) return;
+    takeTurnWords(session.turn);
+    await this.look();
   }
 
   /** The app asks for the turns the core starts by itself. */

@@ -232,6 +232,8 @@ export async function deliverPromptMemory(input: {
       input.provider,
       input.providerSessionId,
     );
+    // ADR-0726: the recall runs beside the prompt hook's other work, which the process's clocks
+    // would count too, so its delivery records its size and no selection time.
     const memory = await readSessionMemory({ ...input, storage, delivered: session.delivered });
     const others = (await readAgentMemory(storage, null)).entries.filter(
       (stored) => stored.entry.level === "agent" && stored.entry.agentId !== input.agentId,
@@ -291,6 +293,7 @@ export async function deliverPromptMemory(input: {
           loadedMemory: recalled.loadedMemory,
           omittedMemory: recalled.omittedMemory,
         },
+        memoryCharacters: recalled.text.length,
       },
       input.now,
     );

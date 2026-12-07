@@ -30,6 +30,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
+import { markMemoryShown } from "../src/agent-memory-seen.js";
 import { runPlanCommand } from "../src/plan-command.js";
 import { branchRefs, callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
@@ -476,6 +477,10 @@ describe("lervo work (ADR-0700)", () => {
       code: 1,
       error: { code: "work_not_approved", involves: [review.record!.itemId] },
     });
+    // pli_b62c4560: the refusal names the reviewer that holds it, and what it said.
+    expect(early.error!.message).toContain(
+      `${at.orin} has not given a verdict on review ${review.record!.itemId} yet.`,
+    );
     await at.turn(at.orin, review.record!);
     const silent = await at.run(at.orin, "done", "--commit", made);
     expect(silent).toMatchObject({ code: 1, error: { code: "work_verdict_needed" } });
@@ -483,9 +488,16 @@ describe("lervo work (ADR-0700)", () => {
     expect(both.code).toBe(1);
     expect((await at.run(at.orin, "done", "--approve", "--commit", made)).code).toBe(0);
     const other = await at.committed("not reviewed");
-    expect(await at.run(at.juno, "done", "--commit", other)).toMatchObject({
-      error: { code: "work_not_approved" },
+    const unreviewed = await at.run(at.juno, "done", "--commit", other);
+    expect(unreviewed).toMatchObject({
+      error: {
+        code: "work_not_approved",
+        holding: [{ itemId: review.record!.itemId, holds: "other", commit: made, with: null }],
+      },
     });
+    expect(unreviewed.error!.message).toContain(
+      `${at.orin} last approved ${made}, not this commit (review ${review.record!.itemId}).`,
+    );
     expect(await at.run(at.juno, "done", "--commit", made)).toMatchObject({
       code: 0,
       record: { state: "done" },
@@ -759,6 +771,19 @@ describe("lervo work (ADR-0700)", () => {
     // Nothing new since: the second question goes one step up, to the owner.
     const second = await at.run(at.orin, "ask");
     expect(second).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+  });
+
+  it("asks only whom --to names, and refuses one not above (Orin's #1389 J3)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Unnamed, the question would go to Juno; named, it goes nowhere else.
+    const self = await at.run(at.orin, "ask", "--to", at.orin);
+    expect(self).toMatchObject({ code: 1, error: { code: "work_not_above" } });
+    const unknown = await at.run(at.orin, "ask", "--to", `agt_${"0".repeat(24)}`);
+    expect(unknown).toMatchObject({ code: 1, error: { code: "work_not_above" } });
+    expect(
+      (await at.store((storage) => readWorkLedger(storage).records)).get(record.itemId),
+    ).toMatchObject({ with: party(at.orin), question: false });
   });
 
   it("asks the same agent again after a commit in the agent's own worktree, wherever it runs", async () => {
@@ -1195,6 +1220,74 @@ describe("lervo work (ADR-0700)", () => {
     expect(await memory(at.root, at.orin)).toMatchObject([
       { subject: "core-link/notices", text: lesson },
     ]);
+  });
+
+  // #1243's real run (2026-12-06): eight lessons at `work done` replaced a version that kept another
+  // session's text beside its own, and each such text was lost.
+  it("keeps the texts kept beside a lesson it replaces, and names its session as the store does (#1243)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const other = "Another session's lesson on notices, kept beside and not yet merged.";
+    const storage = await openKnowledgeStoreStorage(at.root, { home: sessionStateDirectory() });
+    try {
+      const shown = await recordAgentMemory(storage, {
+        entry: {
+          schemaVersion: 1,
+          agentId: at.orin,
+          workspaceId: CONVERSATION,
+          subject: "core-link/notices",
+          kind: "decision",
+          text: "The lesson on notices this session replaces.",
+          scope: { paths: [], actions: [] },
+          // This session wrote the version's own text; a text of unknown session stays beside.
+          source: {
+            origin: "agent_record",
+            sessionDigest: sha256(sessionOf(at.orin)),
+            workDigest: null,
+            evidence: [],
+          },
+          anchors: [],
+          closesOn: [],
+          level: "agent",
+          recordedAt: "2026-12-06T07:00:00.000Z",
+          unmerged: [
+            {
+              text: other,
+              kind: "decision",
+              sessionDigest: `sha256:${"2".repeat(64)}`,
+              recordedAt: "2026-12-06T06:59:00.000Z",
+            },
+          ],
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+      // This session was shown the version with both texts, so it is the lesson's base.
+      await markMemoryShown(
+        at.root,
+        { provider: "claude", providerSessionId: sessionOf(at.orin) },
+        shown.itemId,
+        shown.contentHash,
+      );
+    } finally {
+      await storage.close();
+    }
+    const lesson =
+      "Gate a new notice code behind a capability, since the installed app shows unknown codes as warnings.";
+    const kept = await at.run(
+      at.orin,
+      "done",
+      "--learned",
+      lesson,
+      "--learned-subject",
+      "core-link/notices",
+    );
+    expect(kept, kept.text).toMatchObject({ code: 0, record: { itemId: record.itemId } });
+    expect(kept.text).toContain(other);
+    const [entry] = await memory(at.root, at.orin);
+    // The replaced text goes to history; the text kept beside it stays, still unmerged.
+    expect(entry).toMatchObject({ text: lesson });
+    expect(entry!.unmerged?.map(({ text }) => text)).toEqual([other]);
+    expect(entry!.source.sessionDigest).toBe(sha256(sessionOf(at.orin)));
   });
 
   it("says to keep a lesson by itself, not to run the command again, when it became unkeepable after the change (Bora, #1276)", async () => {

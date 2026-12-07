@@ -7,6 +7,7 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
+  readTurnJudgmentRecord,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   writeTurnJudgments,
@@ -134,6 +135,11 @@ export async function setUp(options: {
   /** Where the marker's own prompt is, and where a marker it replaced had started. */
   markerOffset?: number;
   judgeFrom?: number;
+  /**
+   * As at a session's first prompt: the transcript did not exist yet, so the marker names its path
+   * as absent and records no position, and the `Stop` names the path (default false).
+   */
+  transcriptAbsent?: boolean;
   /** The rules the turn selects; RULE alone by default. */
   rules?: (typeof RULE)[];
 }) {
@@ -155,24 +161,42 @@ export async function setUp(options: {
             providerTurnDigest: null,
             contextEventId: options.contextEventId ?? "evt_turn000001",
             openedAt: now.toISOString(),
-            transcript: position(resolve(root, "session.jsonl"), options.markerOffset ?? 0),
+            ...(options.transcriptAbsent === true
+              ? { transcript: null, transcriptAbsent: resolve(root, "session.jsonl") }
+              : {
+                  transcript: position(resolve(root, "session.jsonl"), options.markerOffset ?? 0),
+                }),
             ...(options.judgeFrom === undefined
               ? {}
               : { judgeFrom: position(resolve(root, "session.jsonl"), options.judgeFrom) }),
           },
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
     openWork: options.openWork ?? (async () => null),
-    rules: async () => {
+    // The turn's rules, and the text of each rule `include` names, as the store gives an earlier
+    // turn's rules with them.
+    rules: async ({ include }) => {
       const selected = options.rules ?? [RULE];
-      return { selected, byId: new Map(selected.map((rule) => [rule.ruleId, rule])) };
+      const byId = new Map(selected.map((rule) => [rule.ruleId, rule]));
+      for (const rule of [RULE, OTHER])
+        if (include?.includes(rule.ruleId) === true && !byId.has(rule.ruleId))
+          byId.set(rule.ruleId, rule);
+      return { selected, byId };
     },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];
       return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
     },
     transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
+    turnPrompt: async (path, end, turnPrompt) => {
+      const lines = (transcripts.get(path) ?? []).slice(0, end);
+      for (let at = lines.length - 1; at >= 0; at -= 1) {
+        const id = turnPrompt(lines[at]!);
+        if (id !== null) return { id, offset: at };
+      }
+      return null;
+    },
     reading: () => options.reading ?? claudeKnowledge,
-    readRecord: readTurnJudgments,
+    readRecord: readTurnJudgmentRecord,
     writeRecord: options.writeRecord ?? writeTurnJudgments,
     noteUnrecorded: noteUnrecordedTurnJudgment,
     readUnrecorded: readUnrecordedTurnJudgments,
@@ -193,6 +217,9 @@ export async function setUp(options: {
     providerSessionId: "session-1",
     lastAssistantMessage: options.lastAssistantMessage ?? null,
     startedAt: 0,
+    ...(options.transcriptAbsent === true
+      ? { transcriptPath: resolve(root, "session.jsonl") }
+      : {}),
   };
   const closeMarker = () => {
     markerClosed = true;

@@ -32,6 +32,70 @@ export function Colors() {
   );
 }
 
+/** A fill that takes a step of the primary text color by `opacity.tint.<tint>`, as controls do. */
+const step = (tint: "hover" | "pressed", fill: string) =>
+  `color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-${tint}) * 100%), ${fill})`;
+
+/**
+ * Each kind of control fill at rest, under the pointer, and held down, by the rule the components
+ * follow (ADE design system, "States"): a quiet control takes the hover surface of what it sits
+ * on, a control with its own fill takes `opacity.tint.hover`, and pressing any of them takes
+ * `opacity.tint.pressed` over its fill under the pointer.
+ */
+const STATES = [
+  {
+    name: "Quiet, window",
+    rest: "transparent",
+    hover: "var(--color-surface-hover)",
+  },
+  {
+    name: "Quiet, filled",
+    rest: "transparent",
+    hover: "var(--color-surface-hover-filled)",
+  },
+  {
+    name: "Secondary",
+    rest: "var(--color-surface-hover-filled)",
+    hover: "var(--color-surface-selected-filled)",
+  },
+  {
+    name: "Accent",
+    rest: "var(--color-accent)",
+    hover: step("hover", "var(--color-accent)"),
+  },
+  {
+    name: "Floating glass",
+    rest: "var(--color-surface-floating)",
+    hover: step("hover", "var(--color-surface-floating)"),
+  },
+] as const;
+
+export function States() {
+  return (
+    <div className={styles.stack}>
+      {STATES.map((row) => (
+        <div key={row.name} className={styles.spaceRow}>
+          <span className={styles.label}>{row.name}</span>
+          <div className={styles.swatches}>
+            {(
+              [
+                ["rest", row.rest],
+                ["hover", row.hover],
+                ["pressed", step("pressed", row.hover)],
+              ] as const
+            ).map(([state, fill]) => (
+              <figure key={state} className={styles.swatch}>
+                <span className={styles.chip} style={{ background: fill }} />
+                <figcaption>{state}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Type() {
   return (
     <div className={styles.stack}>

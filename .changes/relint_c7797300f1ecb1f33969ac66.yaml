@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c7797300f1ecb1f33969ac66"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A lesson kept with --learned and paths alone joins only a lesson whose subject Lervo named from its paths, now recorded on each lesson and backfilled once for older ones, and never replaces a topic the agent named."

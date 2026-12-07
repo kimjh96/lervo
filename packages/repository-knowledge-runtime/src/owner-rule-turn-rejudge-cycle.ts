@@ -31,7 +31,7 @@ import {
   type OwnerRuleTurnAsk,
 } from "./owner-rule-turn-judge.js";
 import {
-  readTurnJudgments,
+  readTurnJudgmentRecord,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "./owner-rule-turn-judgments.js";
@@ -52,8 +52,10 @@ const readings: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
   ["codex", codexKnowledge],
 ]);
 
+/** `judgments_unreadable`: the record exists and cannot be read, so no turn is judged or written. */
 export type OwnerRuleTurnRejudgeResult =
-  { status: "idle" | "unavailable" } | { status: "judged" | "deferred"; turnKey: string };
+  | { status: "idle" | "unavailable" | "judgments_unreadable" }
+  | { status: "judged" | "deferred"; turnKey: string };
 
 /** One resident call's answer: `deferred` when the host held it back, `attempted` when it ran. */
 export type OwnerRuleTurnResidentAnswer =
@@ -139,7 +141,9 @@ export async function runOwnerRuleTurnRejudgeCycle(
 ): Promise<OwnerRuleTurnRejudgeResult> {
   const root = context.storage.paths.repositoryRoot;
   const now = context.now();
-  const entry = (await readTurnJudgments(root, now)).find(
+  const record = await readTurnJudgmentRecord(root, now);
+  if (record.status === "unreadable") return { status: "judgments_unreadable" };
+  const entry = record.entries.find(
     (item) =>
       item.status === "unchecked" &&
       item.transcript !== null &&

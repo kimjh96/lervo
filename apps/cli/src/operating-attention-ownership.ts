@@ -4,6 +4,7 @@ import type {
 } from "@lervo/application-contract";
 
 import { checkSlotStep } from "./check-slot-attention.js";
+import { conversationCleanupStep } from "./conversation-cleanup-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { everyReplyStep } from "./every-reply-attention.js";
@@ -11,7 +12,7 @@ import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
 import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
-import { instructionNoticeStep } from "./instruction-capture-attention.js";
+import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { sessionBlockStep } from "./session-block-attention.js";
 import { workStep } from "./work-attention-items.js";
@@ -55,32 +56,14 @@ export function attributeOperatingAttention(
       break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
-      actor = "knowledge resident";
-      waitingSince = item.createdAt ?? null;
-      recommendation = "Apply the stored owner rule in the next cycle";
-      inspectCommand = `lervo knowledge instruction status ${item.candidateId}`;
-      break;
     case "captured_decision":
-      actor = "knowledge resident";
-      waitingSince = item.capturedAt;
-      recommendation =
-        item.heldKind === "decision"
-          ? "Document the owner decision once it can be grounded as a canonical rule"
-          : "Keep the rejected rule as debt until the owner states it again";
-      inspectCommand = "lervo knowledge instruction capture";
-      break;
+    case "instruction_capture_blocked":
     case "terminal_texts_unread":
     case "owner_words_dropped":
-      ({ actor, waitingSince, recommendation } = instructionNoticeStep(item));
+      ({ actor, waitingSince, recommendation, inspectCommand } = instructionCaptureStep(item));
       break;
     case "heavy_check_queue":
       ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
-      break;
-    case "instruction_capture_blocked":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "Assess queued owner turns once a convergence delegation is active";
-      inspectCommand = "lervo knowledge convergence doctor --json";
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
@@ -101,10 +84,14 @@ export function attributeOperatingAttention(
     case "every_reply_rules_large":
       ({ actor, waitingSince, recommendation, inspectCommand } = everyReplyStep(item));
       break;
-    // ADR-0738: the agent keeps the rule; unfinished judgments finish on their own.
+    // ADR-0738, ADR-0744: the agent keeps the rule; the owner reads a third repeat. ADR-0757: the
+    // owner repairs a judgment record Lervo could not read.
     case "owner_rule_violated":
     case "rule_compliance_unchecked":
-      ({ actor, waitingSince, recommendation, inspectCommand } = ownerRuleTurnStep(item));
+    case "owner_rule_repeated":
+    case "turn_judgments_unreadable":
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
+        ownerRuleTurnStep(item));
       break;
     // ADR-0743: the owner reads which rules no point checks; nothing waits on an answer.
     case "owner_rule_unenforced":
@@ -227,43 +214,6 @@ function attributed(
       requiresUserAction || item.state === "stale"
         ? item.instruction
         : `${actor}: ${recommendation}. Inspect with ${inspectCommand}.`,
-  };
-}
-
-/** ADR-0700: who acts on what the closing of finished conversations left, and what they do. */
-function conversationCleanupStep(
-  item: Extract<
-    OperatingAttentionItemV1,
-    {
-      kind:
-        "conversations_cleaned" | "conversations_unrecoverable" | "conversation_cleanup_degraded";
-    }
-  >,
-) {
-  const actor = "conversation cleanup";
-  if (item.kind === "conversations_cleaned")
-    return {
-      actor,
-      consequence: null,
-      waitingSince: item.since,
-      recommendation: `Mention the ${[
-        ...(item.count === 0 ? [] : [`${item.count} closed conversations`]),
-        ...(item.prunedBranches === undefined ? [] : [`${item.prunedBranches} deleted branches`]),
-      ].join(" and ")} in the turn report; lervo workspace sweep acknowledge marks them seen`,
-    };
-  if (item.kind === "conversations_unrecoverable")
-    return {
-      actor,
-      consequence: null,
-      waitingSince: item.since,
-      recommendation: `${item.closed ? "Left" : "Open"}: ${item.path} (${item.reason})`,
-    };
-  return {
-    // The file holds the commands that bring conversations back, so only the owner moves it.
-    actor: "owner",
-    consequence: "owner_host_file" as const,
-    waitingSince: item.since,
-    recommendation: "Move conversation-cleanup.json aside, keeping its restore commands",
   };
 }
 

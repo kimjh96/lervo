@@ -1,5 +1,9 @@
 // Which event schema the knowledge store writes at, and whether a repository's writer lets it
 // write yet. A store never holds an event a reader of the repository cannot read.
+import {
+  memoryDeliveryMeasureEventSchemaVersion,
+  turnRulesCheckedEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
 /**
@@ -19,13 +23,19 @@ export const AGENT_MEMORY_EVENT_SCHEMA_VERSION = 21;
  * once a repository's writer selects 23, and not at all below it; every other store event keeps
  * its version.
  */
-export const TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION = 23;
+export const TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION = turnRulesCheckedEventSchemaVersion;
 /**
  * The `launch` trigger of `knowledge.delivery.recorded` (ADR-0728) rides on the same schema 23 and
  * under the same rule: such a delivery is written at 23 once a repository's writer selects 23, and
  * below it keeps `session_start` at the store's own version.
  */
-export const LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION = 23;
+export const LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION = turnRulesCheckedEventSchemaVersion;
+/**
+ * How many characters of agent memory a delivery carried and how long choosing them took
+ * (ADR-0726, pli_e0986999) are schema 24's only addition. A delivery that carries them is written
+ * at 24 once a repository's writer selects 24; below it the delivery is written without them.
+ */
+export const MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION = memoryDeliveryMeasureEventSchemaVersion;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -66,6 +76,11 @@ export function turnRulesCheckedWritable(storage: KnowledgeStoreStorage): boolea
 /** Whether this repository's writer records the `launch` delivery trigger (schema 23) yet. */
 export function launchDeliveryWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION;
+}
+
+/** Whether this repository's writer records a delivery's memory measures (schema 24) yet. */
+export function memoryDeliveryMeasureWritable(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION;
 }
 
 /** The schema the store's events are written at: 21 once the writer selects it, else 20. */

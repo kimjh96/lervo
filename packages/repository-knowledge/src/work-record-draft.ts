@@ -1,6 +1,5 @@
 import {
   foldWorkLedger,
-  OWNER,
   partyKey,
   sameParty,
   type WorkAgent,
@@ -11,7 +10,8 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
-import { waitingFor, partiesAbove } from "./work-record-links.js";
+import type { HoldingWord } from "./work-record-approval.js";
+import { oneStepUp, waitingFor } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**
@@ -52,14 +52,19 @@ export type WorkMove =
       readonly itemId: string | null;
       /** The circle, or what the record waits for, for those codes. */
       readonly involves: readonly string[];
+      /** The reviewers' words that hold an unapproved result, for the approval codes. */
+      readonly holding?: readonly HoldingWord[];
     };
 
 export function refuseWork(
   code: WorkRefusalCode,
   itemId: string | null,
   involves: readonly string[] = [],
+  holding: readonly HoldingWord[] = [],
 ): WorkMove {
-  return { ok: false, code, itemId, involves };
+  return holding.length === 0
+    ? { ok: false, code, itemId, involves }
+    : { ok: false, code, itemId, involves, holding };
 }
 
 /** The changes of one move, each decided on the ledger as the changes before it left it. */
@@ -131,12 +136,6 @@ export const FRESH = {
   handedBy: [],
   sentBack: null,
 } as const;
-
-/** The next party above the one that has the move; the owner above everyone. */
-function oneStepUp(ledger: WorkLedger, record: WorkRecord, from: WorkParty): WorkParty {
-  const above = partiesAbove(ledger, record);
-  return above[above.findIndex((party) => sameParty(party, from)) + 1] ?? OWNER;
-}
 
 /** Moves the record one step up, with its result or its question; at the top it calls nobody. */
 export function moveUp(draft: WorkDraft, record: WorkRecord, from: WorkParty): void {

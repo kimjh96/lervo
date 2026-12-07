@@ -14,7 +14,11 @@ import {
   runOwnerRuleDayReportCycle,
   type ReportedRule,
 } from "../src/owner-rule-day-report.js";
-import { writeTurnJudgments, type TurnJudgmentEntry } from "../src/owner-rule-turn-judgments.js";
+import {
+  TURN_JUDGMENT_RECORD_PATH,
+  writeTurnJudgments,
+  type TurnJudgmentEntry,
+} from "../src/owner-rule-turn-judgments.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -121,7 +125,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
       to: "2026-12-07T00:00:00.000Z",
       turns: { judged: 3, unchecked: 1, pending: 0, unjudged: 0 },
       unreadable: ["rule_broken"],
-      escalation: null,
+      escalation: [],
     });
     const row = (ruleId: string) => report.rules.find((item) => item.ruleId === ruleId);
     expect(row("rule_language")).toMatchObject({
@@ -203,6 +207,31 @@ describe("the daily owner rule report (ADR-0743)", () => {
       }),
     ).rejects.toThrow("store unreadable");
     expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+  });
+
+  it("writes no report over a judgment record it cannot read, and writes it once the record reads (ADR-0757)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, "{torn");
+    const read = async () => ({ rules, unreadable: [] });
+    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read })).toEqual({
+      status: "judgments_unreadable",
+      day: "2026-12-06",
+    });
+    expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+    await rm(file);
+    await writeTurnJudgments(
+      root,
+      [entry("t1", "2026-12-06T10:00:00.000Z", [result("rule_language", "kept")])],
+      { now, waitMs: 1000 },
+    );
+    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read })).toMatchObject({
+      status: "written",
+    });
+    const written = await readOwnerRuleDayReport(root, "2026-12-06");
+    expect(written?.rules.find((row) => row.ruleId === "rule_language")?.turnJudge.kept).toBe(1);
   });
 
   it("keeps the last 90 days of reports and leaves other files alone", async () => {

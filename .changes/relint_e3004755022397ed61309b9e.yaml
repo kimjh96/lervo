@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e3004755022397ed61309b9e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo upgrade --knowledge-store resumes a local knowledge store move whose cleanup commit was held, such as by a stale Git index lock, instead of reporting the verified move as current; unasked, the stage reports knowledge_store_cleanup_pending."

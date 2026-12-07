@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d15dc61b03dc74ac425d3413"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge maintenance recovers when the owner deletes the verification suite its delegation binds: the delegation rebinds to the suite seeding selects now, or to Lervo's default suite, and a missing suite directory is reported as a missing suite."

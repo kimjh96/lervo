@@ -87,9 +87,16 @@ async function serve(
       return sessionId !== "s9";
     },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
+    endedElsewhere: async (sessionId: string) => void did.push(`ended elsewhere ${sessionId}`),
     reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
       Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
     message: async (id: string) => (id.startsWith("msg_a") ? "The whole." : null),
+    // Every delivered turn asks who sent it and how its conversation relates (ADR-0763).
+    records: {
+      senderOf: () => null,
+      sentBy: async (texts: readonly (string | null)[]) => texts.map(() => null),
+      lastWorked: async () => null,
+    },
     watch: () => {
       // What cannot be saved while no session says anything.
       setTimeout(() => {
@@ -276,6 +283,12 @@ describe("the core link and work records (ADR-0700)", () => {
       kind: "core.failed",
       code: "work_stop_unsaved",
     });
+  });
+
+  it("passes on a turn that ended on the core it replaced, and answers once it is passed on (pli_18bc49f9)", async () => {
+    const { did, written } = await serve([{ kind: "turns.ended", sessionId: "s1" }]);
+    expect(did).toEqual(["ended elsewhere s1"]);
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
   });
 
   it("shows once, in the conversation, what could not be saved", async () => {

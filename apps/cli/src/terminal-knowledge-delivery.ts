@@ -21,7 +21,12 @@ import {
   enforceBeforeToolCall,
   withSessionEnforcementState,
 } from "./terminal-knowledge-enforcement.js";
-import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
+import {
+  memoryForTrigger,
+  readSessionMemory,
+  type SessionMemory,
+} from "./terminal-memory-delivery.js";
+import { measured, type MemorySelectionMeter } from "./terminal-memory-meter.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
@@ -106,6 +111,39 @@ export interface TerminalKnowledgeDeliveryInput {
    * (ADR-0728); the process's own by default.
    */
   environment?: NodeJS.ProcessEnv;
+  /**
+   * Times the agent's memory selection for the hook's first recorded delivery (ADR-0726). Only a
+   * hook whose selection runs alone in its process passes one: the tool hook. A session start and
+   * a prompt choose memory beside other work, which the process's clocks would count too.
+   */
+  memoryMeter?: MemorySelectionMeter;
+}
+
+/**
+ * The agent's own memory for the calls (ADR-0693), read under the meter; null for a session
+ * without an agent's memory or a failed read, which delivers rules alone. A prompt carries none
+ * here (its recall is `deliverPromptMemory`), so calls that are all prompts read none.
+ */
+async function callsMemory(
+  input: TerminalKnowledgeDeliveryInput,
+  storage: KnowledgeStoreStorage,
+  delivered: TerminalKnowledgeSession["delivered"],
+  meter: MemorySelectionMeter | undefined,
+): Promise<SessionMemory | null> {
+  if (input.calls.every((call) => call.kind === "prompt")) return null;
+  return measured(meter, () =>
+    readSessionMemory({
+      storage,
+      evidenceRoot: input.evidenceRoot,
+      executionRoot: input.executionRoot,
+      agentId: input.agentId,
+      delivered,
+      ...(input.calls.some((call) => call.kind === "session_start")
+        ? { workPaths: sessionWorkPaths }
+        : {}),
+      now: input.now,
+    }).catch(() => null),
+  );
 }
 
 /**
@@ -144,7 +182,9 @@ export async function deliverTerminalKnowledge(
     );
     const adjusted = input.session?.(stored) ?? stored;
     let session = withSessionEnforcementState(adjusted, rules, triggers);
-    const record = knowledgeDeliveryRecorder(storage, rules, input, answering);
+    // ADR-0726: a session without an agent selects no memory, so it has none to time.
+    const meter = input.agentId === null ? undefined : input.memoryMeter;
+    const record = knowledgeDeliveryRecorder(storage, rules, input, answering, meter);
     if (!input.calls.some((call) => call.kind === "session_start"))
       session = await recordCarriedRuleParts({ ...input, rules, session, record });
     // ADR-0728: the rules the launch put in the system prompt, and those that no longer apply.
@@ -175,20 +215,10 @@ export async function deliverTerminalKnowledge(
       denied = enforced.held;
     }
     const versionLine = knowledgeVersionLine(rules);
-    // ADR-0693: an agent session also receives its own memory; a failed read delivers rules alone.
-    const memory = denied
-      ? null
-      : await readSessionMemory({
-          storage,
-          evidenceRoot: input.evidenceRoot,
-          executionRoot: input.executionRoot,
-          agentId: input.agentId,
-          delivered: session.delivered,
-          ...(input.calls.some((call) => call.kind === "session_start")
-            ? { workPaths: sessionWorkPaths }
-            : {}),
-          now: input.now,
-        }).catch(() => null);
+    const memory = denied ? null : await callsMemory(input, storage, session.delivered, meter);
+    // Recorded once every call has chosen, so the first delivery recorded here carries the selection
+    // time of all of them (one recorded above, before memory was read, carries none), a later call's that records nothing included (ADR-0726).
+    const chosen: Omit<TerminalDeliveryRecord, "session">[] = [];
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     for (const [index, call] of (denied ? [] : input.calls).entries()) {
@@ -213,11 +243,13 @@ export async function deliverTerminalKnowledge(
       const remembered =
         memory === null || selection.decision === "deny"
           ? null
-          : memoryForTrigger(memory, callTrigger, {
-              delivered: session.delivered,
-              conversationId: input.conversationId ?? null,
-              characterLimit: input.characterLimit - selection.text.length - 2,
-            });
+          : measured(meter, () =>
+              memoryForTrigger(memory, callTrigger, {
+                delivered: session.delivered,
+                conversationId: input.conversationId ?? null,
+                characterLimit: input.characterLimit - selection.text.length - 2,
+              }),
+            );
       if (remembered !== null)
         session = { ...session, delivered: { ...session.delivered, ...remembered.deliveredText } };
       const memoryText = remembered?.text ?? "";
@@ -232,8 +264,9 @@ export async function deliverTerminalKnowledge(
             : selection.text.slice(versionLine.length).trim();
       texts.push([ruleText, memoryText].filter((text) => text !== "").join("\n\n"));
       const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
-      if (delivery !== null) session = await record({ session, ...delivery });
+      if (delivery !== null) chosen.push(delivery);
     }
+    for (const delivery of chosen) session = await record({ session, ...delivery });
     // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead.
     if (input.enforcement !== undefined && !denied && answering())
       await appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered });

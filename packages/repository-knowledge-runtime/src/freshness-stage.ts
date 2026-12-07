@@ -109,12 +109,8 @@ export async function runDocumentFreshnessCycle(input: {
   if (
     key !== null &&
     key === state.observationKey &&
-    !(
-      reviewAffordable &&
-      candidates.some(
-        (candidate) =>
-          candidate.state === "generated" && candidate.operation === "no_change_needed",
-      )
+    !candidates.some((candidate) =>
+      freshnessReviewDue(candidate, state.budget.tokensUsed, policy),
     ) &&
     !(
       input.effects !== "prepare" &&
@@ -151,13 +147,11 @@ export async function runDocumentFreshnessCycle(input: {
     autoApply: input.effects !== "prepare",
   });
   state.budget.verified += crossChecks.verifiedCount;
-  const pendingAssessment = candidates.find(
-    (candidate) => candidate.state === "generated" && candidate.operation === "no_change_needed",
+  // ADR-0754: a no-change asked over pages is reviewed over as many, one budget each.
+  const pendingAssessment = candidates.find((candidate) =>
+    freshnessReviewDue(candidate, state.budget.tokensUsed, policy),
   );
-  if (
-    pendingAssessment !== undefined &&
-    state.budget.tokensUsed + policy.maximumTokensPerCandidate <= policy.maximumTokensPerDay
-  ) {
+  if (pendingAssessment !== undefined) {
     const review = await reviewUnlessUsagePaused(context, state, pendingAssessment, {
       now,
       maximumTokens: policy.maximumTokensPerCandidate,
@@ -315,7 +309,7 @@ export async function runDocumentFreshnessCycle(input: {
     candidateCount,
     verifiedCount,
     appliedCount,
-    skippedForBudget: admission.skippedForBudget,
+    skippedForBudget: admission.skippedForBudget + findingWork.skippedForBudget,
     skippedForHold: admission.skippedForHold,
     usageObserved: tokensObserved,
     occurredAt: now.toISOString(),
@@ -395,4 +389,5 @@ import {
 } from "./freshness-cycle-observation.js";
 
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
+import { freshnessReviewDue } from "./freshness-request-pages.js";
 import { applyReverseHeaderEdits } from "./freshness-reverse-headers.js";

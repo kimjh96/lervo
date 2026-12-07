@@ -25,6 +25,7 @@ export const lervoCommandIds = [
   "agent memory promote",
   "agent memory recall",
   "agent memory record",
+  "agent memory report",
   "agent memory retire",
   "agent memory show",
   "agent memory usage",

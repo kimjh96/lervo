@@ -256,7 +256,7 @@ describe("lervo upgrade when event writer backup retention fails (ADR-0651)", ()
     const root = await repositoryWithInstalledTerminalHooks();
     await writeFile(resolve(root, runtimePath), "#!/usr/bin/env node\n// stale runtime\n");
     vi.spyOn(terminalRuntime, "hostTerminalHookReaderCurrent").mockResolvedValue(true);
-    // The activation writes the rollback point, schema-22, and selects 22.
+    // The activation writes the rollback point, schema-24, and selects 24.
     expect(
       await activateLocalEventWriter(root, {
         collectEvidence: collectEventReaderActivationEvidence,
@@ -264,7 +264,7 @@ describe("lervo upgrade when event writer backup retention fails (ADR-0651)", ()
         now: () => new Date(),
       }),
     ).toMatchObject({ status: "activated" });
-    // schema-8 superseded schema-5 30 days ago; schema-22 superseded schema-8 just now.
+    // schema-8 superseded schema-5 30 days ago; schema-24 superseded schema-8 just now.
     const superseded = await eventWriterBackup(root, 5, 60);
     await eventWriterBackup(root, 8, 30);
     // Without write permission inside it, the rename aside succeeds and the removal fails.
@@ -308,7 +308,7 @@ describe("lervo upgrade when event writer backup retention fails (ADR-0651)", ()
     lockedDirectories.push(leftover);
 
     // Once the removal can proceed, the next upgrade finishes the leftover, and with no grace
-    // period also schema-8, which schema-22 superseded.
+    // period also schema-8, which schema-24 superseded.
     await chmod(leftover, 0o700);
     output.length = 0;
     await runCli(["upgrade", "--apply", "--json"], io(root, output, errors), isolatedAdmission);
