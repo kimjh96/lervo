@@ -1,13 +1,14 @@
 // The accessibility pass (ADE design system, "Accessibility"; ADE review checklist, A13). It builds
 // the component catalog, opens it in a headless WebKit on the opaque material, and runs four checks
 // in light and dark: axe-core's WCAG 2.2 A and AA rules, the contrast of every text as rendered, a
-// keyboard walk through every control, and the catalog in the smallest window at 200% zoom. It
+// keyboard walk through every control, and the catalog in the smallest window at 200% zoom. Under
+// the reduced motion it opens with, it also closes the sheet by Cancel and by Escape. It
 // compares builds, so a pull request runs it on its branch and on `main`; it never replaces the
 // real-window check (ADE craft rules, 17).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-accessibility.mjs
-/* global document, getComputedStyle, innerWidth, NodeFilter -- handed to the page */
+/* global document, getComputedStyle, innerWidth, NodeFilter, requestAnimationFrame -- handed to the page */
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -22,6 +23,8 @@ const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"]
 const ZOOMED = { width: 960 / 2, height: 600 / 2 };
 /** How many Tab presses the keyboard walk takes at most before it calls the order a trap. */
 const MAX_STEPS = 600;
+/** How many frames a sheet may take to leave under reduced motion, where its closing lasts none. */
+const SHEET_FRAMES = 3;
 
 /** axe-core's violations of WCAG 2.2 A and AA, one line per rule with its first element. */
 async function axeViolations(page) {
@@ -134,6 +137,34 @@ async function keyboardFailures(page) {
 }
 
 /**
+ * Under reduced motion a sheet's closing lasts no time, so Cancel and Escape take it away within a
+ * few frames, through the same ending its full closing has (ADE motion, principle 9).
+ */
+async function sheetFailures(page) {
+  const failures = [];
+  const demo = page.locator("section#Sheet");
+  for (const how of ["Cancel", "Escape"]) {
+    await demo.getByRole("button", { name: "Hire an Agent", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    if (how === "Cancel") await dialog.getByRole("button", { name: "Cancel" }).click();
+    else await page.keyboard.press("Escape");
+    const gone = await page.evaluate(async (most) => {
+      for (let frame = 0; frame <= most; frame += 1) {
+        if (document.querySelector("[role='dialog']") === null) return true;
+        await new Promise(requestAnimationFrame);
+      }
+      return false;
+    }, SHEET_FRAMES);
+    if (!gone) {
+      failures.push(`sheet: ${how} leaves it open ${SHEET_FRAMES} frames under reduced motion`);
+      return failures;
+    }
+  }
+  return failures;
+}
+
+/**
  * At 200% of the smallest window, every demo has the window's whole width, without the catalog's
  * index, and neither runs past it nor cuts a word: a text that a box clips without an ellipsis.
  */
@@ -214,6 +245,7 @@ try {
       if (mode === "light") await contrastSelfCheck(page);
       for (const line of await contrastFailures(page)) failures.push(`${mode} ${line}`);
       if (mode === "light") failures.push(...(await keyboardFailures(page)));
+      if (mode === "light") failures.push(...(await sheetFailures(page)));
       await page.close();
       const zoomed = await open(browser, site, mode, ZOOMED);
       for (const line of await zoomFailures(zoomed)) failures.push(`${mode} ${line}`);
