@@ -11,6 +11,7 @@ import {
   ruleViolationsReport,
   violationsSince,
 } from "../src/knowledge-rule-violations-command.js";
+import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
 const now = new Date("2026-12-06T12:00:00.000Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -196,6 +197,33 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
     expect(
       ruleComplianceUncheckedItems(entries, [], new Date(now.getTime() + 2 * 86_400_000)),
     ).toEqual([]);
+  });
+
+  it("waits for the second Stop of the turn that held an earlier entry", () => {
+    // Turn B's first Stop held for A's violation; B's second Stop writes both `afterHold`s.
+    const a = held({ turnKey: "turn:a", at: minutesAgo(8), heldBy: "turn:b" });
+    const b = held({ turnKey: "turn:b", at: minutesAgo(3) });
+    // B ended more than a minute after A, but B's second Stop may still be running.
+    expect(uncheckedCorrections([a, b], now)).toEqual(new Map());
+    // A later turn C ended more than a minute ago, so B's second Stop is over.
+    const c = entry({ at: minutesAgo(2) });
+    expect(uncheckedCorrections([a, b, c], now)).toEqual(
+      new Map([
+        [a, "after_hold_missed"],
+        [b, "after_hold_missed"],
+      ]),
+    );
+    // B's second Stop recorded B's `afterHold` and not A's.
+    const judged = { ...b, afterHold: { status: "judged" as const, violations: [] } };
+    expect(uncheckedCorrections([a, judged], now)).toEqual(new Map([[a, "after_hold_missed"]]));
+    expect(
+      uncheckedCorrections(
+        [{ ...a, afterHold: { status: "judged", violations: [] } }, judged],
+        now,
+      ),
+    ).toEqual(new Map());
+    // A holding turn the record no longer holds leaves A's own end to go by.
+    expect(uncheckedCorrections([a, c], now)).toEqual(new Map([[a, "after_hold_missed"]]));
   });
 
   it("names the reason beside each held violation in the violations report", () => {

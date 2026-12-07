@@ -17,9 +17,12 @@ export type UncheckedCorrectionReason =
   TurnJudgmentUncheckedReason | "after_hold_missed" | "unknown";
 
 /**
- * Each held entry whose correction no judgment reached, with its reason. An entry without
- * `afterHold` counts only once a later turn of the same session first ended more than a handler's
- * life ago: that `Stop` is over, and nothing else judges what the held turn wrote after.
+ * Each held entry whose correction no judgment reached, with its reason. An entry's `afterHold` is
+ * written by the second `Stop` of the turn that held it: the turn its `heldBy` names, or its own.
+ * Without one, it counts only once that `Stop` is over: a later turn of the session than the
+ * holding turn first ended more than a handler's life ago, or the holding turn recorded its own
+ * `afterHold` without this one. Nothing else judges what the holding turn wrote after. A holding
+ * turn the record no longer holds leaves the entry's own end to go by.
  */
 export function uncheckedCorrections(
   entries: readonly TurnJudgmentEntry[],
@@ -32,14 +35,19 @@ export function uncheckedCorrections(
     if (at <= settledBefore && at > (latestEnded.get(entry.sessionDigest) ?? -Infinity))
       latestEnded.set(entry.sessionDigest, at);
   }
+  const byTurn = new Map(entries.map((entry) => [entry.turnKey, entry]));
   const found = new Map<TurnJudgmentEntry, UncheckedCorrectionReason>();
   for (const entry of entries) {
     if (entry.held !== true) continue;
-    if (entry.afterHold?.status === "unchecked")
+    if (entry.afterHold?.status === "unchecked") {
       found.set(entry, entry.afterHold.reason ?? "unknown");
-    else if (
-      entry.afterHold === undefined &&
-      (latestEnded.get(entry.sessionDigest) ?? -Infinity) > Date.parse(entry.at)
+      continue;
+    }
+    if (entry.afterHold !== undefined) continue;
+    const holder = (entry.heldBy === undefined ? undefined : byTurn.get(entry.heldBy)) ?? entry;
+    if (
+      holder.afterHold !== undefined ||
+      (latestEnded.get(holder.sessionDigest) ?? -Infinity) > Date.parse(holder.at)
     )
       found.set(entry, "after_hold_missed");
   }

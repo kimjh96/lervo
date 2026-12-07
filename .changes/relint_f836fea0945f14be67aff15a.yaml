@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f836fea0945f14be67aff15a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Attention and the violations report wait for the second Stop of the turn that held an earlier entry before naming its correction not judged."
