@@ -66,7 +66,8 @@ export async function identify(
   ]);
   const opened = marker?.contextEventId ?? `unmarked:${now.toISOString()}`;
   const path = input.transcriptPath ?? marker?.transcript?.path;
-  const start = marker?.transcript?.offset;
+  // A prompt queued inside the turn replaced its marker; the judgment reads from the turn's start.
+  const start = (marker?.judgeFrom ?? marker?.transcript ?? undefined)?.offset;
   const end =
     path === undefined || start === undefined
       ? null
@@ -120,18 +121,27 @@ const sameViolation = (
   left.index === right.index &&
   left.quote === right.quote;
 
-/** Writes entries within what the hook has left; false when the record could not be written. */
+/**
+ * Writes entries within what the hook has left; false when the record could not be written.
+ * `only` and `readAs` are `writeTurnJudgments`'s.
+ */
 export async function record(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   entries: readonly TurnJudgmentEntry[],
-  waitMs?: number,
+  options: {
+    waitMs?: number;
+    only?: "afterHold";
+    readAs?: readonly TurnJudgmentEntry[];
+  } = {},
 ): Promise<boolean> {
+  const { waitMs, ...guard } = options;
   const left = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - 1_000 - ports.clock();
   try {
     await ports.writeRecord(input.evidenceRoot, entries, {
       now: ports.now(),
       waitMs: Math.max(0, Math.min(waitMs ?? SQLITE_FILE_LOCK_WAIT_MS, left)),
+      ...guard,
     });
     return true;
   } catch {
@@ -225,7 +235,7 @@ export async function judgeWholeTurn(
   }
   // Written before any call. Its lock wait comes out of the time left and never leaves less than
   // the minimum; a turn the record cannot hold gets no call.
-  if (!(await record(input, ports, [entry], left - TURN_JUDGMENT_MINIMUM_MS))) {
+  if (!(await record(input, ports, [entry], { waitMs: left - TURN_JUDGMENT_MINIMUM_MS }))) {
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }
@@ -331,11 +341,19 @@ export async function judgeWholeTurn(
         })),
       )
     : null;
+  // The held turn's own entry is marked even when only earlier turns broke a rule, so its second
+  // `Stop` finds it, and each earlier entry the hold named records the turn that held for it.
   await record(
     input,
     ports,
     entries.map((item, at) =>
-      reason !== null && fresh[at]!.length > 0 ? { ...item, held: true as const } : item,
+      reason === null
+        ? item
+        : item.turnKey === entry.turnKey
+          ? { ...item, held: true as const }
+          : fresh[at]!.length > 0
+            ? { ...item, held: true as const, heldBy: entry.turnKey }
+            : item,
     ),
   );
   return reason;

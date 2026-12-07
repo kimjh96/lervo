@@ -116,20 +116,111 @@ describe("the turn judgment record (ADR-0738)", () => {
     );
   });
 
-  it("replaces an entry only as the writer's guard allows", async () => {
+  it("writes an entry it read only while the record still holds the copy it read", async () => {
     const root = await temporaryRoot();
-    await writeTurnJudgments(root, [entry("turn", { status: "judged" })], { now, waitMs: 1_000 });
+    const transcript = { path: resolve(root, "session.jsonl"), start: 0, end: 10 };
+    const unchecked = { status: "unchecked" as const, reason: "timeout" as const, transcript };
+    await writeTurnJudgments(root, [entry("raced", unchecked), entry("kept", unchecked)], {
+      now,
+      waitMs: 1_000,
+    });
+    const [kept, read] = await readTurnJudgments(root, now);
+    // Another writer judged the turn after this writer read it.
+    const other = entry("raced", { status: "judged", residentJudgeCalls: 1 });
+    await writeTurnJudgments(root, [other], { now, waitMs: 1_000 });
+    const written = await writeTurnJudgments(
+      root,
+      [
+        entry("raced", { status: "unchecked", reason: "check_unfinished", transcript }),
+        entry("kept", { status: "judged" }),
+        entry("gone", { status: "judged" }),
+        entry("free", { status: "judged" }),
+      ],
+      { now, waitMs: 1_000, readAs: [read!, kept!, entry("gone", unchecked)] },
+    );
+    expect(written).toBe(2);
+    const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
+      left.turnKey.localeCompare(right.turnKey);
+    expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
+      entry("free", { status: "judged" }),
+      entry("kept", { status: "judged" }),
+      other,
+    ]);
+  });
+
+  it("writes an entry it read when only time has settled the record's copy since", async () => {
+    const root = await temporaryRoot();
+    const at = (ms: number) => new Date(now.getTime() + ms);
     const transcript = { path: resolve(root, "session.jsonl"), start: 0, end: 10 };
     await writeTurnJudgments(
       root,
-      [entry("turn", { status: "unchecked", reason: "timeout", transcript })],
-      {
-        now,
-        waitMs: 1_000,
-        replaces: (latest) => latest?.status === "unchecked",
-      },
+      [
+        // Pending for 55 seconds when read, so abandoned (`hook_ended`) 10 seconds later.
+        entry("pending", { status: "pending", updatedAt: at(-55_000).toISOString() }),
+        // Unchecked for a day less 5 seconds when read, so unjudged 10 seconds later.
+        entry("day", {
+          status: "unchecked",
+          reason: "timeout",
+          transcript,
+          at: at(-86_395_000).toISOString(),
+        }),
+      ],
+      { now: at(-55_000), waitMs: 1_000 },
     );
-    expect((await readTurnJudgments(root, now))[0]).toMatchObject({ status: "judged" });
+    const read = await readTurnJudgments(root, now);
+    expect(read.map((item) => [item.turnKey, item.status])).toEqual([
+      ["day", "unchecked"],
+      ["pending", "pending"],
+    ]);
+    const written = await writeTurnJudgments(
+      root,
+      read.map((item) => ({
+        ...item,
+        status: "judged" as const,
+        updatedAt: at(10_000).toISOString(),
+      })),
+      { now: at(10_000), waitMs: 1_000, readAs: read },
+    );
+    expect(written).toBe(2);
+    expect((await readTurnJudgments(root, at(10_000))).map((item) => item.status)).toEqual([
+      "judged",
+      "judged",
+    ]);
+  });
+
+  it("adds only afterHold onto the entry as it is now, and only where it has none", async () => {
+    const root = await temporaryRoot();
+    const afterHold = { status: "judged" as const, violations: [] };
+    const earlier = { status: "unchecked" as const, violations: [] };
+    await writeTurnJudgments(
+      root,
+      [
+        entry("judged", { judge: { provider: "claude", model: "resident" }, heldBy: "t9" }),
+        entry("corrected", { heldBy: "t9", afterHold: earlier }),
+      ],
+      { now, waitMs: 1_000 },
+    );
+    // The second Stop's copies were read before the resident judged and before an earlier write.
+    const written = await writeTurnJudgments(
+      root,
+      [
+        entry("judged", { status: "unchecked", reason: "check_unfinished", afterHold }),
+        entry("corrected", { afterHold }),
+        entry("gone", { afterHold }),
+      ],
+      { now, waitMs: 1_000, only: "afterHold" },
+    );
+    expect(written).toBe(1);
+    const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
+      left.turnKey.localeCompare(right.turnKey);
+    expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
+      entry("corrected", { heldBy: "t9", afterHold: earlier }),
+      entry("judged", {
+        judge: { provider: "claude", model: "resident" },
+        heldBy: "t9",
+        afterHold,
+      }),
+    ]);
   });
 
   it("notes a judgment it could not record, without the record's lock", async () => {
