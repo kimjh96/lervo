@@ -54,6 +54,7 @@ export async function withKnowledgeProviderAdmission<T>(input: {
   const admission = await acquireKnowledgeProviderAdmission({
     repositoryRoot: context.storage.paths.repositoryRoot,
     provider: context.provider,
+    shareClass: "convergence",
     liveWorkPending: context.liveWorkPending,
     ...(context.admissionDirectory === undefined ? {} : { directory: context.admissionDirectory }),
   });
