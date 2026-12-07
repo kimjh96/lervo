@@ -31,6 +31,17 @@
   background: var(--color-surface-hover);
 }
 
+/* Held down, a line with the hover room takes a step of the primary text color over its hover tint
+   (ADE design system, "States"). A flush line draws no press, as it draws no hover: the surface
+   around it shows both, as a notice's tint does. */
+.line[data-room="hover"]:active {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover)
+  );
+}
+
 /* A flush line's one child lays out its parts across the whole line. */
 .line[data-room="flush"] {
   display: grid;

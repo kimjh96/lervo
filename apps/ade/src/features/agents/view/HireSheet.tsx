@@ -9,6 +9,7 @@ import {
   SheetField,
   SheetHeading,
   sheetStyles,
+  TextField,
   Waiting,
 } from "@lervo/ui";
 
@@ -90,18 +91,16 @@ export function HireSheet(props: {
             subtitle={<FormattedMessage id="agents.sheet.hire.subtitle" />}
           />
           <SheetField label={<FormattedMessage id="agents.sheet.name" />}>
-            <input
+            <TextField
               ref={field}
-              className={sheetStyles.input}
+              look="boxed"
               value={name}
               maxLength={40}
               spellCheck={false}
               placeholder={intl.formatMessage({ id: "agents.sheet.name.placeholder" })}
               disabled={hiring}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
-              }}
+              onChange={setName}
+              onEnter={submit}
             />
           </SheetField>
           <div>

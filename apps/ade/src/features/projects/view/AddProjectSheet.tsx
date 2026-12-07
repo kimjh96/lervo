@@ -11,6 +11,7 @@ import {
   SheetField,
   SheetHeading,
   sheetStyles,
+  TextField,
   Waiting,
 } from "@lervo/ui";
 
@@ -123,16 +124,14 @@ function ProjectSheet(props: {
                 )
               }
             >
-              <input
+              <TextField
                 ref={field}
-                className={sheetStyles.input}
+                look="boxed"
                 value={value}
                 spellCheck={false}
                 disabled={adding !== null}
-                onChange={(event) => setValue(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
-                }}
+                onChange={setValue}
+                onEnter={submit}
               />
             </SheetField>
             {/* The location shows once it is read, opening its space, rather than as an empty

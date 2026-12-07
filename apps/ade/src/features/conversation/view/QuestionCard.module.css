@@ -127,8 +127,7 @@
 }
 
 .option:disabled,
-.otherChoice:disabled,
-.field:disabled {
+.otherChoice:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;
 }
@@ -205,31 +204,6 @@
   border-radius: var(--radius-full);
   background: transparent;
   cursor: pointer;
-}
-
-/* The owner's own words read as one more line until focused: no box, the accent edge on focus
-   (ADE craft rules, 2). */
-.field {
-  flex: 1;
-  min-width: 0;
-  height: var(--size-control-md);
-  padding-inline: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--type-list-size);
-  background: transparent;
-}
-
-/* The focus ring sits inside the field, at the ring's width, in place of its faint edge. */
-.field:focus {
-  outline: none;
-  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
-}
-
-.field::placeholder {
-  color: var(--color-text-tertiary);
 }
 
 /* "Back" as quiet text, how long the questions have waited, and the action: on the quiet fill, and

@@ -29,6 +29,16 @@
   background: var(--color-surface-hover);
 }
 
+/* Held down, the line its button fills takes a step of the primary text color over the hover
+   (ADE design system, "States"); the flush button draws nothing itself. */
+.line[data-pressable]:active {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover)
+  );
+}
+
 /* The part of the line that opens its details: everything but the action. It asks for its whole
    sentence, so an action that does not fit beside it wraps. Its parts sit on the sentence's first
    line, so the dot, "+N", and the caret stay there when the sentence wraps in the narrowest

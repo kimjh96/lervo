@@ -66,6 +66,34 @@
   background: var(--color-surface-selected-filled);
 }
 
+/* Held down, the chip's fill takes a step of the primary text color over what it shows under the
+   pointer (ADE design system, "States"): nothing for a small chip, the filled hover for a chip
+   that has one or is on, and the selected fill while its menu is open. */
+.chip:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    transparent
+  );
+}
+
+.chip[data-size="md"]:active:not(:disabled),
+.chip[data-on]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover-filled)
+  );
+}
+
+.chip[aria-expanded="true"]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-selected-filled)
+  );
+}
+
 .chip:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;

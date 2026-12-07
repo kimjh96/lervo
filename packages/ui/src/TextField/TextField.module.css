@@ -1,0 +1,72 @@
+/* A field for words. A boxed field shares a sheet's controls' height and corner and reads as a
+   surface on the glass, not as a drawn box; a bare one reads as a line of what holds it. Either
+   takes the focus ring inside its edge, at the ring's width, in place of its faint edge. */
+.field {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-list-size);
+  font-weight: var(--font-weight-regular);
+  /* The hover fill changes as a control's colors do; the focus ring comes at once. */
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.field::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.field[data-look="boxed"] {
+  height: var(--size-control-lg);
+  padding-inline: var(--space-12);
+  background: var(--color-surface-input);
+  box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+}
+
+/* Under the pointer the fill takes a step of the primary text color, as a control's fill does
+   (ADE design system, "States"); the faint edge stays the edge. */
+.field[data-look="boxed"]:hover:not(:disabled, :focus) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+    var(--color-surface-input)
+  );
+}
+
+/* A description takes its lines, at the list's line height, and keeps its size. */
+.field[data-multiline] {
+  display: block;
+  height: auto;
+  padding-block: var(--space-8);
+  line-height: var(--type-list-line-height);
+  resize: none;
+}
+
+/* The words start where the line's text would; the padding is only the focus ring's room, so the
+   ring never touches the first letter. */
+.field[data-look="bare"] {
+  flex: 1;
+  height: var(--size-control-md);
+  margin-inline: calc(var(--space-8) * -1);
+  padding-inline: var(--space-8);
+  background: transparent;
+}
+
+.field:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
+}
+
+/* While what holds it acts, the field cannot change, and dims with its buttons. */
+.field:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field {
+    transition: none;
+  }
+}

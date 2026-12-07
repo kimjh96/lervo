@@ -19,8 +19,8 @@ import {
   SheetButton,
   SheetField,
   SheetHeading,
-  sheetStyles,
   SuggestionList,
+  TextField,
 } from "@lervo/ui";
 
 export function SegmentedDemo(props: { disabled?: boolean }) {
@@ -333,6 +333,7 @@ export function SuggestionListDemo() {
 export function SheetDemo() {
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [name, setName] = useState("");
   return (
     <span>
       <Button
@@ -359,7 +360,7 @@ export function SheetDemo() {
                 subtitle="Name them like a person, such as Bora. Their role says what they do."
               />
               <SheetField label="Name">
-                <input className={sheetStyles.input} placeholder="Bora" />
+                <TextField look="boxed" value={name} placeholder="Bora" onChange={setName} />
               </SheetField>
               <SheetActions>
                 <SheetButton variant="secondary" onClick={close}>

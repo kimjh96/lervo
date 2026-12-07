@@ -26,6 +26,7 @@ export * from "./StatusDot";
 export * from "./StatusRing";
 export * from "./SuggestionList";
 export * from "./TextButton";
+export * from "./TextField";
 export * from "./ViewPresence";
 export * from "./Waiting";
 export * from "./WorkingLine";

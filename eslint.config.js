@@ -415,6 +415,36 @@ export default defineConfig(
     rules: { "lervo-design-system/no-raw-control": "error" },
   },
   {
+    // The views that still draw a control the package lacks, each with the component it waits for
+    // (Lervo ADE design system plan, "Composition audit", work pli_e4256ddc). The list only
+    // shrinks: a view leaves it in the change that moves its last control.
+    name: "lervo/ade-controls-pending",
+    files: [
+      // An inline field that renames in place.
+      "apps/ade/src/features/agents/view/AgentProfile.tsx",
+      "apps/ade/src/features/projects/view/RenameField.tsx",
+      "apps/ade/src/features/workspaces/view/TitleField.tsx",
+      // A select field with a visible label.
+      "apps/ade/src/features/agents/view/RoleFields.tsx",
+      // A pressable mark that opens a popover.
+      "apps/ade/src/features/agents/view/ProfileMark.tsx",
+      "apps/ade/src/features/conversation/view/OriginMarker.tsx",
+      // An image thumbnail button, shared with the attachment tray.
+      "apps/ade/src/features/conversation/view/MessageImages.tsx",
+      // A question's option rows.
+      "apps/ade/src/features/conversation/view/QuestionOptions.tsx",
+      // The disclosure row (pli_a62f7f35).
+      "apps/ade/src/features/conversation/view/StatusLine.tsx",
+      // A location chooser that opens the system folder panel.
+      "apps/ade/src/features/projects/view/AddProjectSheet.tsx",
+      // A choice card.
+      "apps/ade/src/features/start/view/FirstRunWelcome.tsx",
+      // A chip that opens something.
+      "apps/ade/src/features/workspace-header/view/ConversationTitle.tsx",
+    ],
+    rules: { "lervo-design-system/no-raw-control": "off" },
+  },
+  {
     // The catalog documents components with example text; it is not shipped interface copy.
     name: "lervo/ade-catalog",
     files: ["apps/ade/catalog/**/*.tsx"],
