@@ -6,7 +6,8 @@
 
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, Decoded, DeliveredTurn, FailureCode, ListChange, StreamDecoder,
+    ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, FailureCode, ListChange, Running,
+    StreamDecoder,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
@@ -32,6 +33,9 @@ fn reporting(release: &str, reports: &std::path::Path) -> CoreLink {
     )
     .unwrap()
 }
+
+/// The session the stand-in's launches name.
+const SESSION: &str = "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c";
 
 fn none() -> Map<String, Value> {
     Map::new()
@@ -575,13 +579,26 @@ fn traced(
     std::path::PathBuf,
     std::path::PathBuf,
 ) {
+    traced_as(name, "current")
+}
+
+/// A traced copy of the stand-in of `release`.
+fn traced_as(
+    name: &str,
+    release: &str,
+) -> (
+    CoreLink,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
     let (program, starts) = installed(name);
     let trace = program.with_file_name("trace");
     let _ = std::fs::remove_file(&trace);
     let core = CoreLink::new(
         program.display().to_string(),
         vec![
-            "current".to_owned(),
+            release.to_owned(),
             String::new(),
             starts.display().to_string(),
             trace.display().to_string(),
@@ -699,6 +716,99 @@ async fn swaps_at_once_and_lets_the_old_process_finish_the_turn_and_line_it_hold
         .count();
     assert_eq!(opens, 2);
     assert_turns_stayed(&trace);
+}
+
+/// The processes that were told a session's turn ended, by pid, within `wait`.
+async fn told_ended(trace: &std::path::Path, wait: std::time::Duration) -> Vec<(String, String)> {
+    let told = || -> Vec<(String, String)> {
+        trace_lines(trace)
+            .into_iter()
+            .filter(|(_, kind, _)| kind == "turns.ended")
+            .map(|(pid, _, session)| (pid, session))
+            .collect()
+    };
+    let _ = tokio::time::timeout(wait, async {
+        while told().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    told()
+}
+
+/// Waits up to ten seconds for the `count`th process to send its turns.
+async fn watching(calls: &mut tokio::sync::mpsc::UnboundedReceiver<CoreCall>, count: usize) {
+    let mut seen = 0;
+    while seen < count {
+        match tokio::time::timeout(std::time::Duration::from_secs(10), calls.recv()).await {
+            Ok(Some(CoreCall::Watching)) => seen += 1,
+            Ok(Some(_)) => {}
+            _ => panic!("only {seen} of {count} processes sent their turns"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn tells_the_process_that_replaced_another_of_a_turn_that_ended_on_the_old_one() {
+    // pli_18bc49f9: on 2026-12-07 a core swap at 07:59:05 left Noel's turn on the old process. The
+    // new one, told by `turns.watch` that the turn ran, held every call for Noel until the
+    // session's process ended ten minutes after the turn did.
+    let (core, program, starts, trace) = traced_as("turns-ended", "ending");
+    let (sender, mut calls) = tokio::sync::mpsc::unbounded_channel();
+    let runs = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let running = runs.clone();
+    core.report_calls(
+        Box::new(move |call| {
+            let _ = sender.send(call);
+        }),
+        Box::new(move || Running {
+            turns: if running.load(std::sync::atomic::Ordering::SeqCst) {
+                vec![SESSION.to_owned()]
+            } else {
+                Vec::new()
+            },
+            ..Running::default()
+        }),
+    );
+    core.command("workspace.list", none()).await.unwrap();
+    watching(&mut calls, 1).await;
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut held = core.decoder(&launch);
+    // A turn that ends on the process that sends turns tells nobody: that process saw it end.
+    held.send("hi").await;
+    held.output(b"finish\n").await;
+    held.turn_ended();
+    assert_eq!(
+        told_ended(&trace, std::time::Duration::from_millis(500)).await,
+        []
+    );
+    runs.store(true, std::sync::atomic::Ordering::SeqCst);
+    held.send("again").await;
+    upgrade(&program);
+    assert!(!core.follow_install().await, "the installed CLI started");
+    watching(&mut calls, 1).await;
+    // The session host counts the turn as ended before it tells the decoder so.
+    held.output(b"finish\n").await;
+    runs.store(false, std::sync::atomic::Ordering::SeqCst);
+    held.turn_ended();
+    let told = told_ended(&trace, std::time::Duration::from_secs(5)).await;
+    let current = std::fs::read_to_string(&starts)
+        .unwrap()
+        .lines()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    assert_eq!(told, [(current, SESSION.to_owned())]);
+    assert_ne!(opened_on(&trace, "dec_1"), told[0].0, "not the old process");
+    // Once is enough: a second word of the same end tells nothing more.
+    held.turn_ended();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(told_ended(&trace, std::time::Duration::ZERO).await.len(), 1);
 }
 
 #[tokio::test]
