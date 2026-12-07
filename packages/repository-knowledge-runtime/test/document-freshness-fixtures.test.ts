@@ -357,6 +357,57 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   );
 
   it(
+    "settles a safety edit's second round before its call when the first left under 7,500 tokens (ADR-0756)",
+    { timeout: 120_000 },
+    async () => {
+      const f = await setup();
+      ownership.managed.add("AGENTS.md");
+      await argoHistory(f, { "AGENTS.md": AGENTS_V2 });
+      // Each call is charged its input and 300 output tokens: generation 11,150, the fitted line's
+      // cost of a 20,000-byte request, and round one 13,750, so 5,100 of 30,000 remain.
+      await f.plan({
+        "AGENTS.md": {
+          operation: "edit",
+          hunks: [
+            {
+              before: "Hard risk limits live in `v2/argo_v2/live/engine.py: Limits`.",
+              after: "Hard risk limits live in `v4/argo4/live/engine.py: Limits`.",
+              evidencePaths: ["v4/argo4/live/engine.py"],
+            },
+            {
+              before: "The live engine starts from `v2/argo_v2/live/engine.py`.",
+              after: "The live engine starts from `v4/argo4/live/engine.py`.",
+              evidencePaths: ["v4/argo4/live/engine.py"],
+            },
+          ],
+          inputTokens: 10_850,
+          crossCheckInputTokens: 13_450,
+        },
+      });
+      await f.cycle();
+      expect((await f.providerCalls()).map((call) => call.task)).toEqual([
+        "document_freshness_candidate",
+        "document_freshness_cross_check",
+      ]);
+      const [candidate] = await listFreshnessCandidates(f.root);
+      // An edit is cross-checked, never assessed: the budget paid generation and one round.
+      expect(candidate).toMatchObject({
+        priorityClass: "safety",
+        state: "rejected",
+        crossCheck: "unavailable",
+        rejection: { reasonCode: "freshness_budget_exhausted", rejectorKind: "budget" },
+        tokensObserved: 11_150 + 13_750,
+      });
+      const usage = f
+        .eventsOf("resource.usage.recorded")
+        .map((event) => event.payload as Record<string, unknown>)
+        .filter((payload) => payload.stage === "document_freshness");
+      expect(usage).toHaveLength(2);
+      expect(await f.read("AGENTS.md")).toBe(AGENTS_V2);
+    },
+  );
+
+  it(
     "asks a malformed no-change review again instead of reading it as a disagreement (ADR-0604)",
     { timeout: 120_000 },
     async () => {
