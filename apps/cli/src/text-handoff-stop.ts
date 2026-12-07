@@ -121,21 +121,40 @@ async function check(
 }
 
 /**
+ * The turn's earlier messages, or none. They only add to the last message, so a read that fails or
+ * outlasts half the check's time is the last message alone (names spec), never a block: the turn
+ * end still judges them all, and the rest of the time stays with the work ledger.
+ */
+async function earlierTexts(
+  input: TextHandoffInput,
+  ports: TextHandoffPorts,
+): Promise<readonly string[]> {
+  const now = performance.now();
+  const until = now + (input.deadline - now) / 2;
+  const read = await withinTerminalDeadline(until, "turn_texts", () =>
+    ports.turnTexts(input),
+  ).catch(() => null);
+  return read ?? [];
+}
+
+/**
  * The block reason of a turn's first `Stop` when a message of the turn names an agent no work change
- * of the turn reached, or null. Messages without `@` read nothing more. Where the turn's earlier
- * messages cannot be read, the last one alone is checked, and the turn end still judges them all.
- * It never throws.
+ * of the turn reached, or null. A turn none of whose messages has `@` reads nothing more. Where the
+ * turn's earlier messages cannot be read, the last one alone is checked, and the turn end still
+ * judges them all. Only the check of a name against the work says it could not check. It never
+ * throws.
  */
 export async function textHandoffAtStop(
   input: TextHandoffInput,
   ports: TextHandoffPorts = defaultTextHandoffPorts,
 ): Promise<string | null> {
+  const texts = await earlierTexts(input, ports);
+  const named = typeof input.text === "string" && input.text.includes("@");
+  if (!named && !texts.some((text) => text.includes("@"))) return null;
   try {
-    return await withinTerminalDeadline(input.deadline, "text_handoff_check", async () => {
-      const texts = (await ports.turnTexts(input).catch(() => null)) ?? [];
-      const named = typeof input.text === "string" && input.text.includes("@");
-      return named || texts.some((text) => text.includes("@")) ? check(input, texts, ports) : null;
-    });
+    return await withinTerminalDeadline(input.deadline, "text_handoff_check", () =>
+      check(input, texts, ports),
+    );
   } catch (error) {
     const code =
       (error as { code?: unknown }).code === "hook_deadline_exceeded"

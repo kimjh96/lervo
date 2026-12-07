@@ -44,6 +44,8 @@ export type TerminalWorkName =
   | "next_steps_check"
   | "text_handoff_check"
   | "turn_freshness"
+  /** The turn's earlier messages, read for the hand-off check at `Stop`. */
+  | "turn_texts"
   /** A turn's judgment against the owner rules (ADR-0738), bounded by the handler's time left. */
   | "turn_judgment"
   | "turn_rules_end"
