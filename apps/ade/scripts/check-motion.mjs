@@ -55,14 +55,34 @@ function fadeViolations(property, value, file) {
 /** Fades that start from nothing: the shared arrivals, and keyframes whose start sets opacity. */
 const SHARED_FADE_INS = new Set(["lervo-appear", "lervo-arrive"]);
 
-function fadeInKeyframes(source) {
-  const names = new Set(SHARED_FADE_INS);
-  for (const match of source.matchAll(
-    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
-  )) {
-    const [, name, body] = match;
-    if (/(?:from|0%)\s*\{[^}]*\bopacity\s*:/u.test(body)) names.add(name);
+const KEYFRAMES = /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu;
+
+/**
+ * The properties that move an opacity when a keyframe sets them: opacity itself, the registered
+ * numbers an opacity is made of (`parts`), and every number an opacity in `source` reads. A fade
+ * made of a number fades the element as much as one made of opacity (Orin, 2026-12-07).
+ */
+function opacityMovers(source, parts) {
+  const movers = new Set(["opacity", ...parts]);
+  for (const [, value] of source.matchAll(/(?:^|[;{\s])opacity\s*:\s*([^;{}]+)/gu))
+    for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu)) movers.add(name);
+  return movers;
+}
+
+/** Whether the keyframe `body` sets one of `movers` at the stop `stop` matches. */
+function stopMoves(body, stop, movers) {
+  for (const [, stops, declarations] of body.matchAll(/([^{}]*)\{([^{}]*)\}/gu)) {
+    if (!stop.test(stops.trim())) continue;
+    for (const [, property] of declarations.matchAll(/(--[\w-]+|[a-z-]+)\s*:/gu))
+      if (movers.has(property)) return true;
   }
+  return false;
+}
+
+function fadeInKeyframes(source, movers) {
+  const names = new Set(SHARED_FADE_INS);
+  for (const [, name, body] of source.matchAll(KEYFRAMES))
+    if (stopMoves(body, /(?:^|,)\s*(?:from|0%)\s*(?:,|$)/u, movers)) names.add(name);
   return names;
 }
 
@@ -71,8 +91,8 @@ function fadeInKeyframes(source) {
  * blur on an element whose opacity animates, so its glass would show unblurred and then snap. It
  * keeps its glass from the first frame and fades its content instead.
  */
-function blurFadeViolations(source, file) {
-  const fadeIns = fadeInKeyframes(source);
+function blurFadeViolations(source, file, movers) {
+  const fadeIns = fadeInKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     if (!/backdrop-filter\s*:\s*(?!none)/u.test(body)) continue;
@@ -84,13 +104,11 @@ function blurFadeViolations(source, file) {
   return violations;
 }
 
-/** Keyframes that end faded out: the shared leaving, and keyframes whose end sets opacity. */
-function fadeOutKeyframes(source) {
+/** Keyframes that end faded out: the shared leaving, and keyframes whose end moves an opacity. */
+function fadeOutKeyframes(source, movers) {
   const names = new Set(["lervo-leave"]);
-  for (const [, name, body] of source.matchAll(
-    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
-  ))
-    if (/(?:to|100%)\s*\{[^}]*\bopacity\s*:/u.test(body)) names.add(name);
+  for (const [, name, body] of source.matchAll(KEYFRAMES))
+    if (stopMoves(body, /(?:^|,)\s*(?:to|100%)\s*(?:,|$)/u, movers)) names.add(name);
   return names;
 }
 
@@ -101,12 +119,12 @@ function fadeOutKeyframes(source) {
  * `lervo-glass-close` instead, while what it holds fades. On 2026-12-04 menus and sheets still sank
  * by their opacity.
  */
-function glassClosingViolations(source, file) {
+function glassClosingViolations(source, file, movers) {
   const glass = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
     if (/backdrop-filter\s*:\s*(?!none)/u.test(body))
       for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
-  const fadeOuts = fadeOutKeyframes(source);
+  const fadeOuts = fadeOutKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     for (const part of selector.split(",")) {
@@ -185,8 +203,9 @@ export function motionViolations(css, file, parts = new Set()) {
       violations.push(`${file}: @keyframes ${name} animates ${animated}`);
     }
   }
-  violations.push(...blurFadeViolations(source, file));
-  violations.push(...glassClosingViolations(source, file));
+  const movers = opacityMovers(source, parts);
+  violations.push(...blurFadeViolations(source, file, movers));
+  violations.push(...glassClosingViolations(source, file, movers));
   return violations;
 }
 

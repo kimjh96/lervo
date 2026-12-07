@@ -10,6 +10,31 @@ import {
   motionViolations,
   opacityParts,
 } from "../scripts/check-motion.mjs";
+// @ts-expect-error The frame cut is a plain build script without type declarations.
+import { isCut } from "../scripts/frame-cut.mjs";
+
+/** The indexes of `values`, one a frame, whose change from the frame before is a cut. */
+const cutsOf = (values: readonly number[]) =>
+  values.flatMap((value, at) => {
+    if (at === 0) return [];
+    const earlier = at < 2 ? 0 : Math.abs(values[at - 1]! - values[at - 2]!);
+    return isCut(Math.abs(value - values[at - 1]!), earlier) ? [at] : [];
+  });
+
+describe("the frame cut", () => {
+  it("passes a fade whose change grows from frame to frame", () => {
+    expect(cutsOf([1, 0.995, 0.975, 0.935, 0.86, 0.76, 0.66, 0.58, 0.52, 0.5])).toEqual([]);
+  });
+
+  it("catches a small cut out of a still value", () => {
+    expect(cutsOf([1, 1, 1, 0.9, 0.9])).toEqual([3]);
+  });
+
+  it("catches a large cut partway through a fade that already moves", () => {
+    // Each frame before it moves more than a third of the cut (Orin, 2026-12-07).
+    expect(cutsOf([1, 0.995, 0.975, 0.935, 0.86, 0.75, 0.45, 0.45])).toEqual([6]);
+  });
+});
 
 describe("the motion check", () => {
   it("finds no violation in the interface's stylesheets", async () => {
@@ -109,6 +134,22 @@ describe("the motion check", () => {
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: .panel fades in an element with a backdrop blur",
       "x.css: .pill fades in an element with a backdrop blur",
+    ]);
+  });
+
+  it("counts a number an opacity reads as the opacity, for glass that fades in or closes", () => {
+    const css = `
+      .menu { backdrop-filter: blur(var(--glass-overlay-blur)); opacity: var(--q); animation: fadeq var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes fadeq { from { --q: 0; } to { --q: 1; } }
+      .sheet { backdrop-filter: blur(var(--glass-overlay-blur)); opacity: var(--s); }
+      .sheet[data-closing] { animation: sinks var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes sinks { to { --s: 0; } }
+      .glow { backdrop-filter: blur(var(--glass-overlay-blur)); opacity: var(--s); animation: drift var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes drift { to { --s: 1; } }
+    `;
+    expect(motionViolations(css, "x.css", new Set(["--q", "--s"]))).toEqual([
+      "x.css: .menu fades in an element with a backdrop blur",
+      "x.css: .sheet[data-closing] closes a glass surface by its opacity",
     ]);
   });
 

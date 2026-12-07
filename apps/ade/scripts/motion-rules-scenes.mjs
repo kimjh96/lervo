@@ -324,12 +324,16 @@ export const SCENES = [
     rules: [3],
   })),
   {
-    // The ring starts breathing again from the strength it rests at.
+    // The ring stops in the middle of its breath and starts again from there: its breath rests at
+    // the strength it reached, so the return reads a wave that is not at its start. A ring that set
+    // its depth at once on its return would cut there, which a ring that never breathed hides.
     name: "ring",
-    label: "ring-from-background",
-    start: 2,
-    events: [[0, 0]],
-    until: 400,
+    label: "ring-back-to-working",
+    events: [
+      [600, 2],
+      [1400, 0],
+    ],
+    until: 1800,
     reading: { marks: { ring: "[data-tone]::after" } },
     continuous: ["ring"],
     rules: [3],
