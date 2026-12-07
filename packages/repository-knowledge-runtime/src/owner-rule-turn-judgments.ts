@@ -238,7 +238,7 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
  * is written: a second `Stop` read its named entries before its calls, and a judgment the
  * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
  * lock's contention error, and nothing was written.
- * Returns how many entries were written.
+ * Returns the turn keys of the entries written, so a writer acts only on what the record holds.
  */
 export async function writeTurnJudgments(
   root: string,
@@ -250,8 +250,8 @@ export async function writeTurnJudgments(
     readAs?: readonly TurnJudgmentEntry[];
     only?: "afterHold";
   },
-): Promise<number> {
-  if (own.length === 0) return 0;
+): Promise<string[]> {
+  if (own.length === 0) return [];
   return withSqliteFileLock(
     resolve(root, LOCK_PATH),
     async () => {
@@ -273,10 +273,10 @@ export async function writeTurnJudgments(
             afterHold: entry.afterHold,
           });
       }
-      if (replaced.size === 0) return 0;
+      if (replaced.size === 0) return [];
       const latest = current.filter((entry) => !replaced.has(entry.turnKey));
       await writeRecord(root, kept([...latest, ...replaced.values()], options.now));
-      return replaced.size;
+      return [...replaced.keys()];
     },
     { waitMs: Math.max(0, options.waitMs) },
   );

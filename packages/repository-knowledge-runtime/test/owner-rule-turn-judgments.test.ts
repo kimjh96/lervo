@@ -138,7 +138,7 @@ describe("the turn judgment record (ADR-0738)", () => {
       ],
       { now, waitMs: 1_000, readAs: [read!, kept!, entry("gone", unchecked)] },
     );
-    expect(written).toBe(2);
+    expect(written).toHaveLength(2);
     const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
       left.turnKey.localeCompare(right.turnKey);
     expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
@@ -181,7 +181,7 @@ describe("the turn judgment record (ADR-0738)", () => {
       })),
       { now: at(10_000), waitMs: 1_000, readAs: read },
     );
-    expect(written).toBe(2);
+    expect(written).toHaveLength(2);
     expect((await readTurnJudgments(root, at(10_000))).map((item) => item.status)).toEqual([
       "judged",
       "judged",
@@ -210,7 +210,7 @@ describe("the turn judgment record (ADR-0738)", () => {
       ],
       { now, waitMs: 1_000, only: "afterHold" },
     );
-    expect(written).toBe(1);
+    expect(written).toHaveLength(1);
     const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
       left.turnKey.localeCompare(right.turnKey);
     expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([

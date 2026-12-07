@@ -232,7 +232,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
           residentJudgeCalls: judgeCalls,
         };
   const written = await write(attempted);
-  return written === 1 && settled.status === "judged"
+  return written.length === 1 && settled.status === "judged"
     ? { status: "judged", turnKey: entry.turnKey }
     : { status: "deferred", turnKey: entry.turnKey };
 }

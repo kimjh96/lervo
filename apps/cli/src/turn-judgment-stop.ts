@@ -13,7 +13,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
-import { turnJudgmentHoldText } from "./turn-judgment-hold-text.js";
+import { turnJudgmentHoldText, type HeldTurnViolations } from "./turn-judgment-hold-text.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnJudgmentJob } from "./turn-judgment-run.js";
@@ -123,8 +123,8 @@ const sameViolation = (
   left.quote === right.quote;
 
 /**
- * Writes entries within what the hook has left; false when the record could not be written.
- * `only` and `readAs` are `writeTurnJudgments`'s.
+ * Writes entries within what the hook has left: the turn keys written, or null when the record
+ * could not be written. `only` and `readAs` are `writeTurnJudgments`'s.
  */
 export async function record(
   input: TurnJudgmentStopInput,
@@ -135,18 +135,17 @@ export async function record(
     only?: "afterHold";
     readAs?: readonly TurnJudgmentEntry[];
   } = {},
-): Promise<boolean> {
+): Promise<readonly string[] | null> {
   const { waitMs, ...guard } = options;
   const left = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - 1_000 - ports.clock();
   try {
-    await ports.writeRecord(input.evidenceRoot, entries, {
+    return await ports.writeRecord(input.evidenceRoot, entries, {
       now: ports.now(),
       waitMs: Math.max(0, Math.min(waitMs ?? SQLITE_FILE_LOCK_WAIT_MS, left)),
       ...guard,
     });
-    return true;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -329,9 +328,36 @@ export async function judgeWholeTurn(
     jobs.map((job) => judgeTurnRange(job, input.provider, input.executionRoot, ports, bound.ask)),
   );
   const finished = ports.now();
-  const entries = jobs.map((job, at) =>
-    judgedTurnEntry(job.entry, job.rules, results[at]!, bound.judge, finished),
-  );
+  return recordAndHold(input, ports, {
+    jobs,
+    entries: jobs.map((job, at) =>
+      judgedTurnEntry(job.entry, job.rules, results[at]!, bound.judge, finished),
+    ),
+    earlier,
+    ruleText: rules.byId,
+    hold,
+  });
+}
+
+/**
+ * Records a first `Stop`'s judgments and returns its hold, or null. Earlier entries are written
+ * first, each only while the record holds the copy read before the calls, so a judgment the
+ * resident recorded meanwhile stays; the hold names only what the record then holds.
+ */
+async function recordAndHold(
+  input: TurnJudgmentStopInput,
+  ports: TurnJudgmentStopPorts,
+  judged: {
+    jobs: readonly TurnJudgmentJob[];
+    entries: readonly TurnJudgmentEntry[];
+    earlier: readonly TurnJudgmentEntry[];
+    ruleText: HeldTurnViolations["ruleText"];
+    hold: boolean;
+  },
+): Promise<string | null> {
+  const { jobs, entries, earlier, ruleText, hold } = judged;
+  // The turn this `Stop` ends is the last job.
+  const own = entries.at(-1)!;
   // An earlier turn already held for a violation is not held for it again.
   const fresh = entries.map((item, at) =>
     jobs[at]!.entry.held === true
@@ -340,32 +366,32 @@ export async function judgeWholeTurn(
         )
       : item.violations,
   );
+  // Each earlier entry the hold names records the turn that held for it.
+  const others = entries
+    .slice(0, -1)
+    .map((item, at) =>
+      hold && fresh[at]!.length > 0 ? { ...item, held: true as const, heldBy: own.turnKey } : item,
+    );
+  const kept = new Set(
+    others.length === 0 ? [] : ((await record(input, ports, others, { readAs: earlier })) ?? []),
+  );
   const reason = hold
     ? turnJudgmentHoldText(
-        entries.map((item, at) => ({
-          earlierTurnEndedAt: item.turnKey === entry.turnKey ? null : item.at,
-          violations: fresh[at]!,
-          ruleText: rules.byId,
-        })),
+        entries.flatMap((item, at) =>
+          item === own || kept.has(item.turnKey)
+            ? [
+                {
+                  earlierTurnEndedAt: item === own ? null : item.at,
+                  violations: fresh[at]!,
+                  ruleText,
+                },
+              ]
+            : [],
+        ),
       )
     : null;
   // The held turn's own entry is marked even when only earlier turns broke a rule, so its second
-  // `Stop` finds it, and each earlier entry the hold named records the turn that held for it. An
-  // earlier entry is written only while the record still holds the copy read before the calls:
-  // the resident may have judged it meanwhile, and its judgment stays.
-  await record(
-    input,
-    ports,
-    entries.map((item, at) =>
-      reason === null
-        ? item
-        : item.turnKey === entry.turnKey
-          ? { ...item, held: true as const }
-          : fresh[at]!.length > 0
-            ? { ...item, held: true as const, heldBy: entry.turnKey }
-            : item,
-    ),
-    { readAs: earlier },
-  );
+  // `Stop` finds it.
+  await record(input, ports, [reason === null ? own : { ...own, held: true as const }]);
   return reason;
 }

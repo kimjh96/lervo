@@ -328,17 +328,17 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
         },
       };
     };
-    await turnJudgmentAtStop({ ...input, evidenceRoot: earlier.root }, ports);
+    // The Stop found "Earlier English." too, but the record holds the resident's judgment, so the
+    // turn is not held for a violation recorded nowhere.
+    expect(await turnJudgmentAtStop({ ...input, evidenceRoot: earlier.root }, ports)).toBeNull();
     const judged = await record(earlier.root);
     expect(judged).toHaveLength(2);
-    expect(judged.find((entry) => entry.turnKey === unchecked!.turnKey)).toMatchObject({
-      status: "judged",
-      violations: [],
-      residentJudgeCalls: 1,
-    });
-    expect(judged.find((entry) => entry.turnKey !== unchecked!.turnKey)).toMatchObject({
-      status: "judged",
-    });
+    const kept = judged.find((entry) => entry.turnKey === unchecked!.turnKey)!;
+    expect(kept).toMatchObject({ status: "judged", violations: [], residentJudgeCalls: 1 });
+    expect(kept.heldBy).toBeUndefined();
+    const own = judged.find((entry) => entry.turnKey !== unchecked!.turnKey)!;
+    expect(own).toMatchObject({ status: "judged", violations: [] });
+    expect(own.held).toBeUndefined();
   });
 
   it("judges an earlier turn that recorded no rules against the rules its own actions select", async () => {
