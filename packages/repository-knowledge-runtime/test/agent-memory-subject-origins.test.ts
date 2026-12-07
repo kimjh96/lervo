@@ -97,7 +97,7 @@ async function origins(storage: ProjectStorage): Promise<Record<string, string>>
   return Object.fromEntries(
     (await readAgentMemory(storage, agentId)).entries.map(({ entry }) => [
       entry.subject,
-      entry.subjectFrom ?? "named",
+      entry.subjectFrom ?? "unsaid",
     ]),
   );
 }
@@ -131,9 +131,9 @@ describe("backfilling who named a lesson's subject (#1381)", () => {
     expect(await origins(storage)).toEqual({
       "apps/cli/src/work": "paths",
       "apps/cli/src": "paths",
-      "apps/ade": "named",
-      "apps/ade/src": "named",
-      "plan/abc": "named",
+      "apps/ade": "unsaid",
+      "apps/ade/src": "unsaid",
+      "plan/abc": "unsaid",
     });
     // One version, which changed only the field: the text is the item's latest.
     const work = (await readAgentMemory(storage, agentId)).entries.find(
@@ -158,7 +158,7 @@ describe("backfilling who named a lesson's subject (#1381)", () => {
     expect(await backfillSubjectOrigins({ store: storage, root, now })).toEqual({
       status: "done_before",
     });
-    expect((await origins(storage))["apps/x"]).toBe("named");
+    expect((await origins(storage))["apps/x"]).toBe("unsaid");
   });
 
   it("leaves a lesson that already says who named its subject, writing no version", async () => {
@@ -178,6 +178,29 @@ describe("backfilling who named a lesson's subject (#1381)", () => {
     expect(readKnowledgeStore(storage).version).toBe(before);
     expect(await readEffectNotices(root)).toEqual([]);
     expect(await origins(storage)).toEqual({ "apps/cli/src": "paths" });
+  });
+
+  it("leaves, from a second checkout, a subject the agent named after the field existed", async () => {
+    const { root, storage } = await project();
+    expect(await backfillSubjectOrigins({ store: storage, root, now })).toMatchObject({
+      status: "completed",
+    });
+    // Directory-shaped, as its paths would have named it, but the writer says the agent named it.
+    await write(storage, {
+      ...lesson("apps/cli/src", ["apps/cli/src/a.ts"], "Typed with --learned-new-subject."),
+      subjectFrom: "agent",
+    });
+    // Another worktree of the project reads the same host store with its own state file.
+    const second = await mkdtemp(resolve(tmpdir(), "lervo-subject-origins-second-"));
+    roots.push(second);
+    const before = readKnowledgeStore(storage).version;
+    expect(await backfillSubjectOrigins({ store: storage, root: second, now })).toEqual({
+      status: "completed",
+      changed: 0,
+      version: null,
+    });
+    expect(readKnowledgeStore(storage).version).toBe(before);
+    expect(await origins(storage)).toEqual({ "apps/cli/src": "agent" });
   });
 
   it("judges an item recreated after its removal from its current life's first version", () => {
@@ -215,7 +238,7 @@ describe("backfilling who named a lesson's subject (#1381)", () => {
       status: "moved",
     });
     expect(await readEffectNotices(root)).toEqual([]);
-    expect((await origins(storage))["apps/cli/src/work"]).toBe("named");
+    expect((await origins(storage))["apps/cli/src/work"]).toBe("unsaid");
     expect(await backfillSubjectOrigins({ store: storage, root, now })).toMatchObject({
       status: "completed",
       changed: 1,

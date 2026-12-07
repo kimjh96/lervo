@@ -347,7 +347,7 @@ export async function learnedEntry(
     waitsOn: null,
     level: "agent",
     // Kept only when this lesson creates the item: the store carries an item's origin (#1381).
-    ...(fromPaths === true ? { subjectFrom: "paths" as const } : {}),
+    subjectFrom: fromPaths === true ? "paths" : "agent",
     recordedAt: request.now.toISOString(),
   };
 }

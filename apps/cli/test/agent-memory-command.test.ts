@@ -215,6 +215,8 @@ describe("lervo agent memory record (ADR-0693)", () => {
         workspaceId: environment.LERVO_CONVERSATION_ID,
         text: "Readers fold an unknown kind as an opaque item.",
         source: { origin: "agent_record" },
+        // The agent named the subject, so no checkout's backfill reads it as Lervo's (#1381).
+        subjectFrom: "agent",
       },
     });
   });

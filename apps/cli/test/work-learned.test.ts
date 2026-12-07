@@ -220,7 +220,8 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       "decision",
       request.paths,
     );
-    expect("subjectFrom" in named).toBe(false);
+    // Said either way, so a later backfill never reads the agent's directory-shaped name as Lervo's.
+    expect(named.subjectFrom).toBe("agent");
   });
 
   it("names a subject a key spells, or refuses up front, for .changes and root files (pli_cb221ec2)", async () => {

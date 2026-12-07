@@ -17,11 +17,14 @@ import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./know
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 /**
- * Entries written before `subjectFrom` existed do not say who named their subject (#1381). Once
- * per checkout, the knowledge resident judges each agent-level item without the field from its
- * first version (`agentMemorySubjectWasFromPaths`) and writes `subjectFrom: paths` on those Lervo
- * named, as one store version. Only the field changes, so every item's earlier content stays its
- * previous version, and the notice names the version and how many items it changed.
+ * Entries written before `subjectFrom` existed do not say who named their subject (#1381). The
+ * knowledge resident judges each agent-level item without the field from its first version
+ * (`agentMemorySubjectWasFromPaths`) and writes `subjectFrom: paths` on those Lervo named, as one
+ * store version. Only the field changes, so every item's earlier content stays its previous
+ * version, and the notice names the version and how many items it changed. Every writer of an
+ * agent's record names `paths` or `agent` when it creates the item, so the judgment depends only on
+ * the shared store: another checkout of the project, with its own state file, finds the same items
+ * and marks nothing new. The state file only spares a checkout the read.
  */
 const STATE_FILE = "subject-origins.json";
 

@@ -101,13 +101,16 @@ describe("who named an agent memory subject (#1381)", () => {
     expect(agentMemorySubjectWasFromPaths(first({ subject: "apps", scope: before }))).toBe(false);
   });
 
-  it("keeps subjectFrom only as paths, and round-trips it", () => {
+  it("keeps subjectFrom only as paths or agent, and round-trips it", () => {
     expect(agentMemoryEntryProblem(first({ subjectFrom: "paths" }))).toBeNull();
-    expect(agentMemoryEntryProblem(first({ subjectFrom: "agent" as unknown as "paths" }))).toMatch(
+    expect(agentMemoryEntryProblem(first({ subjectFrom: "agent" }))).toBeNull();
+    expect(agentMemoryEntryProblem(first({ subjectFrom: "owner" as unknown as "paths" }))).toMatch(
       /subjectFrom/u,
     );
     const marked = first({ subjectFrom: "paths" });
     expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(marked))).toEqual(marked);
+    const named = first({ subjectFrom: "agent" });
+    expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(named))).toEqual(named);
     expect(parseAgentMemoryEntry(serializeAgentMemoryEntry(first()))).not.toHaveProperty(
       "subjectFrom",
     );

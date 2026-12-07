@@ -176,10 +176,11 @@ export interface AgentMemoryEntry {
   unmerged?: AgentMemoryUnmergedText[] | null;
   /**
    * `paths` when Lervo named the subject from the entry's paths, because the agent named none;
-   * absent when the agent named it. Set when the item is created and kept by every later version,
-   * so only a subject Lervo named is joined by paths alone (`agent-memory-subject`).
+   * `agent` when the agent named it. Set when the item is created and kept by every later version,
+   * so only a subject Lervo named is joined by paths alone (`agent-memory-subject`). Absent only on
+   * an item no writer has said it of: written before the field, or captured rather than recorded.
    */
-  subjectFrom?: "paths";
+  subjectFrom?: "paths" | "agent";
   recordedAt: string;
 }
 
@@ -248,8 +249,8 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     return "Only a commitment names what closes it.";
   if (entry.turnEndedAt !== undefined && !Number.isFinite(Date.parse(entry.turnEndedAt)))
     return "turnEndedAt is a time.";
-  if (entry.subjectFrom !== undefined && entry.subjectFrom !== "paths")
-    return "subjectFrom is paths, or absent for a subject the agent named.";
+  if (entry.subjectFrom !== undefined && !["paths", "agent"].includes(entry.subjectFrom))
+    return "subjectFrom is paths or agent.";
   const waitProblem = agentMemoryWaitProblem(entry);
   if (waitProblem !== null) return waitProblem;
   const riseProblem = agentMemoryRiseProblem(entry);
