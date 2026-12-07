@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkMotion,
   glassMarkViolations,
+  mainThreadOpacityViolations,
   motionViolations,
   opacityParts,
 } from "../scripts/check-motion.mjs";
@@ -87,6 +88,27 @@ describe("the motion check", () => {
     ]);
     // An unregistered property cannot be interpolated, so it is no part either.
     expect(opacityParts([".d { opacity: var(--free); }"]).size).toBe(0);
+  });
+
+  it("lets only a status ring make its opacity of a registered number", () => {
+    // A wait's dot read the shared breath and repainted on the main thread (Bora, #1428).
+    const breath = `@property --lervo-breath { syntax: "<number>"; inherits: false; initial-value: 0; }`;
+    const dot = `.dot { opacity: calc(1 - 0.6 * var(--lervo-breath)); }`;
+    const parts = opacityParts([breath, dot]);
+    expect(mainThreadOpacityViolations(dot, "a/FooterNotices.module.css", parts)).toEqual([
+      "a/FooterNotices.module.css: opacity reads the registered --lervo-breath, which repaints on the main thread; breathe by opacity keyframes",
+    ]);
+    expect(
+      mainThreadOpacityViolations(dot, "packages/ui/src/StatusRing/StatusRing.module.css", parts),
+    ).toEqual([]);
+    // An opacity of tokens or literals is the compositor's.
+    expect(
+      mainThreadOpacityViolations(
+        ".dot { opacity: var(--motion-breathe-min-opacity); }",
+        "a.css",
+        parts,
+      ),
+    ).toEqual([]);
   });
 
   it("rejects literal durations and easings, layout transitions, and layout keyframes", () => {

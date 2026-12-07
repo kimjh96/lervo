@@ -197,6 +197,27 @@ export function opacityParts(sheets) {
   return parts;
 }
 
+/**
+ * The stylesheets whose opacity may read a registered number, which WebKit animates on the main
+ * thread: a status ring, whose strength changes state while it breathes (ADE motion,
+ * "Performance"). Any other opacity moves by its own keyframes on the compositor.
+ */
+export const MAIN_THREAD_OPACITY = new Set(["packages/ui/src/StatusRing/StatusRing.module.css"]);
+
+/** An opacity in `file` made of a registered number, outside the stylesheets allowed one. */
+export function mainThreadOpacityViolations(css, file, parts) {
+  if (MAIN_THREAD_OPACITY.has(file)) return [];
+  const source = css.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const violations = [];
+  for (const [, value] of source.matchAll(/(?:^|[;{\s])opacity\s*:\s*([^;}]+)/gmu))
+    for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
+      if (parts.has(name))
+        violations.push(
+          `${file}: opacity reads the registered ${name}, which repaints on the main thread; breathe by opacity keyframes`,
+        );
+  return violations;
+}
+
 /** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
 export function motionViolations(css, file, parts = new Set()) {
   const violations = [];
@@ -284,7 +305,10 @@ export async function checkMotion(root) {
     css.set(path, await readFile(path, "utf8"));
   const parts = opacityParts([...css.values()]);
   for (const [path, source] of css)
-    violations.push(...motionViolations(source, relative(root, path), parts));
+    violations.push(
+      ...motionViolations(source, relative(root, path), parts),
+      ...mainThreadOpacityViolations(source, relative(root, path), parts),
+    );
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)
     if (path.endsWith(".tsx"))
