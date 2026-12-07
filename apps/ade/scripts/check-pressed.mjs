@@ -9,6 +9,7 @@ import { relative } from "node:path";
 import { interfaceFiles, UI_SOURCE } from "./interface-sources.mjs";
 import { rulesOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
+import { argumentsOf, outranks, simplesOf, specificity, splitOutside } from "./selectors.mjs";
 
 /**
  * Pressable places that show a press another way, each with why: the image viewer's backdrop
@@ -21,29 +22,6 @@ const PRESSABLE_CURSOR = /(?:^|[;\s])cursor\s*:\s*(?:pointer|zoom-in|zoom-out)\b
 
 /** The tokens a press draws from. */
 const PRESSED_TOKEN = /--opacity-tint-pressed|--filter-image-pressed/u;
-
-/**
- * `text` split where `separator` matches a character outside brackets, parentheses, and quotes,
- * so `:not(:disabled, [aria-pressed="true"])` stays whole.
- */
-export function splitOutside(text, separator) {
-  const parts = [""];
-  let depth = 0;
-  let quote = null;
-  for (const character of text) {
-    if (quote !== null) {
-      if (character === quote) quote = null;
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === "(" || character === "[") depth += 1;
-    else if (character === ")" || character === "]") depth -= 1;
-    else if (depth === 0 && separator.test(character)) {
-      parts.push("");
-      continue;
-    }
-    parts[parts.length - 1] += character;
-  }
-  return parts.map((part) => part.trim()).filter((part) => part !== "");
-}
 
 /** The selectors of a selector list, each as `[selector, its last compound]`. */
 const selectorsOf = (selectorList) =>
@@ -86,23 +64,108 @@ export function pressableElements(css) {
   return elements;
 }
 
-/** The violations of one stylesheet: each element that answers the pointer but shows no press. */
+/**
+ * What a selector asks of the page besides the pointer: its classes, tags, attributes, and other
+ * states, without `:hover`, `:active`, the `[data-active]` highlight, or what `:not()` rules out.
+ */
+const conditionsOf = (selector) =>
+  simplesOf(selector).filter(
+    (simple) => !/^:(?:hover|active|not)\b/u.test(simple) && simple !== "[data-active]",
+  );
+
+/** What a selector rules out with `:not()`, as `[data-static]` in `.row:active:not([data-static])`. */
+const ruledOutBy = (selector) =>
+  simplesOf(selector)
+    .filter((simple) => simple.startsWith(":not("))
+    .flatMap((simple) => argumentsOf(simple).flatMap(simplesOf));
+
+/** The paints a press can show through: the fill, and a filter, which lies over any fill. */
+const PAINTS = { fill: /^background(?:-color)?$/u, filter: /^filter$/u };
+
+/**
+ * The paints a rule body sets, each mapped to whether its value reads a pressed token, directly or
+ * through a custom property the same body sets from one, as FileChip's `--pressed-tint`.
+ */
+function paintsOf(body) {
+  const declarations = splitOutside(body, /;/u).map((declaration) => {
+    const colon = declaration.indexOf(":");
+    return [declaration.slice(0, colon).trim(), declaration.slice(colon + 1)];
+  });
+  const carriers = declarations
+    .filter(([property, value]) => property.startsWith("--") && PRESSED_TOKEN.test(value))
+    .map(([property]) => new RegExp(`var\\(\\s*${property}\\s*[,)]`, "u"));
+  const reads = (value) =>
+    PRESSED_TOKEN.test(value) || carriers.some((carrier) => carrier.test(value));
+  const paints = new Map();
+  for (const [property, value] of declarations)
+    for (const [paint, pattern] of Object.entries(PAINTS))
+      if (pattern.test(property)) paints.set(paint, paints.get(paint) === true || reads(value));
+  return paints;
+}
+
+/**
+ * The selectors of a stylesheet that paint the element named in `subjectState`'s compound, each
+ * with its element, its specificity, its order, and its paints.
+ */
+const paintingSelectors = (rules, subjectState) =>
+  rules.flatMap(({ selector, body }, order) => {
+    const paints = paintsOf(body);
+    if (paints.size === 0) return [];
+    return selectorsOf(selector)
+      .filter(([, subject]) => subjectState.test(subject))
+      .map(([one]) => ({
+        selector: one,
+        element: elementOf(one),
+        weight: specificity(one),
+        order,
+        paints,
+      }));
+  });
+
+/**
+ * Whether a press shows over a state under the pointer: the press holds whenever the state does,
+ * and either it paints a pressed token on a paint the state leaves alone, or it outranks the state.
+ */
+function showsOver(press, state) {
+  const conditions = new Set(conditionsOf(state.selector));
+  if (!conditionsOf(press.selector).every((condition) => conditions.has(condition))) return false;
+  const wins = (outranks(press.weight, state.weight) || press.order - state.order) > 0;
+  return [...press.paints].some(
+    ([paint, pressed]) => pressed && (wins || !state.paints.has(paint)),
+  );
+}
+
+/**
+ * The violations of one stylesheet: each element that answers the pointer but shows no press, and
+ * each state under the pointer whose paint hides the press, as a variant's hover that outranks the
+ * base `:active`. A state every press rules out with `:not()`, as a static row, is not pressable.
+ */
 export function pressedViolations(css, stylesheet) {
   const rules = rulesOf(css);
+  const presses = paintingSelectors(rules, /:active/u).filter((press) =>
+    [...press.paints.values()].includes(true),
+  );
+  const states = paintingSelectors(rules, /:hover|\[data-active\]/u);
   const violations = [];
   for (const name of pressableElements(css)) {
     if (SHOWN_OTHERWISE.has(`${stylesheet} ${name}`)) continue;
-    const pressed = rules.some(
-      ({ selector, body }) =>
-        PRESSED_TOKEN.test(body) &&
-        selectorsOf(selector).some(
-          ([one, subject]) => elementOf(one) === name && /:active/u.test(subject),
-        ),
-    );
-    if (!pressed)
+    const own = presses.filter((press) => press.element === name);
+    if (own.length === 0) {
       violations.push(
         `${stylesheet}: ${name} answers the pointer but shows no press from opacity.tint.pressed or filter.imagePressed`,
       );
+      continue;
+    }
+    for (const state of states.filter((candidate) => candidate.element === name)) {
+      const conditions = new Set(conditionsOf(state.selector));
+      const open = own.filter(
+        (press) => !ruledOutBy(press.selector).some((out) => conditions.has(out)),
+      );
+      if (open.length > 0 && !open.some((press) => showsOver(press, state)))
+        violations.push(
+          `${stylesheet}: ${state.selector} hides the press of ${name}; no :active that holds with it paints a pressed token over it`,
+        );
+    }
   }
   return violations;
 }

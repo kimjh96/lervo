@@ -3,12 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The pressed check is a plain build script without type declarations.
-import {
-  checkPressed,
-  elementOf,
-  pressedViolations,
-  splitOutside,
-} from "../scripts/check-pressed.mjs";
+import { checkPressed, elementOf, pressedViolations } from "../scripts/check-pressed.mjs";
+// @ts-expect-error The selector reader is a plain build script without type declarations.
+import { specificity, splitOutside } from "../scripts/selectors.mjs";
 
 const violation = (name: string) =>
   `x.css: ${name} answers the pointer but shows no press from opacity.tint.pressed or filter.imagePressed`;
@@ -49,9 +46,63 @@ describe("the pressed control check", () => {
       .image { cursor: zoom-in; }
       .image:active:not(:disabled) { filter: brightness(var(--filter-image-pressed)); }
       .chip select:hover:not(:disabled) { background: var(--color-surface-hover-filled); }
-      .chip[data-open] select:active { filter: brightness(var(--filter-image-pressed)); }
+      .chip select:active { filter: brightness(var(--filter-image-pressed)); }
     `;
     expect(pressedViolations(css, "x.css")).toEqual([]);
+  });
+
+  it("rejects a state under the pointer that hides the press", () => {
+    const pressed =
+      "color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%), var(--color-surface-hover))";
+    const css = `
+      .v { cursor: pointer; }
+      .v[data-x]:hover { background: var(--color-surface-hover); }
+      .v:active { background: ${pressed}; }
+      .b:hover:not(:disabled) { background: var(--color-surface-hover); }
+      .b[data-variant="danger"]:hover:not(:disabled) { background: var(--color-surface-selected); }
+      .b:active:not(:disabled) { background: ${pressed}; }
+      .b[data-variant="secondary"]:active:not(:disabled) { background: ${pressed}; }
+      .late:active { background: ${pressed}; }
+      .late:hover { background: var(--color-surface-hover); }
+      .s select:hover { background: var(--color-surface-hover-filled); }
+      .s[data-open] select:active { filter: brightness(var(--filter-image-pressed)); }
+      .p[data-x]:hover { filter: brightness(1.1); }
+      .p:active { background: var(--color-surface-selected); filter: brightness(var(--filter-image-pressed)); }
+      .unused { cursor: pointer; }
+      .unused:active { --unused: ${pressed}; }
+    `;
+    expect(pressedViolations(css, "x.css")).toEqual([
+      "x.css: .v[data-x]:hover hides the press of .v; no :active that holds with it paints a pressed token over it",
+      'x.css: .b[data-variant="danger"]:hover:not(:disabled) hides the press of .b; no :active that holds with it paints a pressed token over it',
+      "x.css: .late:hover hides the press of .late; no :active that holds with it paints a pressed token over it",
+      "x.css: .s select:hover hides the press of .s select; no :active that holds with it paints a pressed token over it",
+      "x.css: .p[data-x]:hover hides the press of .p; no :active that holds with it paints a pressed token over it",
+      violation(".unused"),
+    ]);
+  });
+
+  it("accepts a press that outranks each state, comes after an equal one, lies over it, or rules it out", () => {
+    const css = `
+      .b:hover:not(:disabled) { background: var(--color-surface-hover); }
+      .b[data-variant="secondary"]:hover:not(:disabled) { background: var(--color-surface-selected); }
+      .b:active:not(:disabled) { background: color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%), var(--color-surface-hover)); }
+      .b[data-variant="secondary"]:active:not(:disabled) { --tint: color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%), var(--color-surface-selected)); background: var(--tint); }
+      .item[data-active] { background: var(--color-surface-selected); }
+      .item:active { background: color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%), var(--color-surface-selected)); }
+      .thumb[data-x]:hover { background: var(--color-surface-hover); }
+      .thumb:active { filter: brightness(var(--filter-image-pressed)); }
+      .row:hover { background: var(--color-surface-hover); }
+      .row:active:not([data-static]) { background: color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%), var(--color-surface-hover)); }
+      .row[data-static]:hover { background: transparent; }
+    `;
+    expect(pressedViolations(css, "x.css")).toEqual([]);
+  });
+
+  it("weighs a selector as the cascade does", () => {
+    expect(specificity('.segment:hover:not(:disabled, [aria-pressed="true"])')).toEqual([0, 3, 0]);
+    expect(specificity(".chip select:hover")).toEqual([0, 2, 1]);
+    expect(specificity(":where(.a) .b::before")).toEqual([0, 1, 1]);
+    expect(specificity("#a .b")).toEqual([1, 1, 0]);
   });
 
   it("names the element a selector styles by its class, or by its tag under its ancestors", () => {
