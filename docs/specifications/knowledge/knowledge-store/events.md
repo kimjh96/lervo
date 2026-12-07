@@ -68,7 +68,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.rule.violation_observed`
 
-- **Required fields:** `projectId`, `ruleId`, `source` (`check_failed`, `review_finding`, or `owner_restated`), and `evidenceRef` (the check result ID, the review finding ID, or the owner turn's `turnDigest`).
+- **Required fields:** `projectId`, `ruleId`, `source` (`check_failed`, `review_finding`, or `owner_restated`), and `evidenceRef` (the check result ID, the review finding ID, or the owner turn's `turnDigest`). For a turn the turn judge held, `source` is `check_failed` and `evidenceRef` is the SHA-256 of the turn key and that turn's first confirmed violation of the rule, so each turn is one observation ([ADR-0744](../../../decisions/knowledge/store/0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)).
 - **Where:** the host knowledge store, through `recordKnowledgeRuleViolation`, which refuses a rule the store does not hold. A `required` raise checks its evidence only there, so a violation written to a repository's event store never counts. One observation is one event: its ID comes from the rule, source, and evidence, not its time, and a raise counts distinct observations only, so seeing the same check result or finding again adds nothing.
 - **Failure meaning:** absence is no evidence that the rule was kept. Lervo counts only violations that it observed.
 
