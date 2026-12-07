@@ -171,6 +171,23 @@ Step 1 wrote the design language and the foundations in the [ADE design system s
 
   The disclosure row (`TurnSummaryLine`, `FailureLine`, `Notice`, `NoticeLine`, `StatusLine`) is already in progress as its own work (pli_a62f7f35).
 
+  At `20e282f6c`, the `.tsx` files under `apps/ade/src/features/` drew 35 buttons in 21 files, 7 inputs, a text area, and a select of their own, counted as opening tags. Of the 39 stylesheets there, 37 set shape, counted as declarations by property name with comments removed: 133 paddings (`padding` and its longhands), 83 backgrounds (`background` and `background-color`), 53 corners (`border-radius` and each corner's radius), 198 type settings (`font` and its longhands, `line-height`, and `letter-spacing`), and 138 colors (`color`). The stylesheet check starts from these numbers. These commands, run from the repository root, print them:
+
+  ```sh
+  rev=20e282f6c
+  shape='(padding(-[a-z-]+)?|background(-color)?|border(-[a-z]+-[a-z]+)?-radius|font(-[a-z-]+)?|line-height|letter-spacing|color)[[:space:]]*:'
+  git grep -ohE '<(button|input|textarea|select)([[:space:]>/]|$)' $rev -- 'apps/ade/src/features/*.tsx' | tr -d '<>/ ' | sort | uniq -c
+  git grep -lE '<button([[:space:]>/]|$)' $rev -- 'apps/ade/src/features/*.tsx' | wc -l
+  git ls-tree -r --name-only $rev apps/ade/src/features | grep -c '\.css$'
+  for f in $(git ls-tree -r --name-only $rev apps/ade/src/features | grep '\.css$'); do
+    git show "$rev:$f" | perl -0777 -pe 's{/\*.*?\*/}{}gs' | grep -qE "(^|[^a-z-])$shape" && echo "$f"
+  done | wc -l
+  git grep -h '' $rev -- 'apps/ade/src/features/*.css' | perl -0777 -pe 's{/\*.*?\*/}{}gs' \
+    | grep -oE "(^|[^a-z-])$shape" | sed -E 's/^[^a-z]//; s/[[:space:]]*:$//' \
+    | sed -E 's/^padding.*/padding/; s/^background.*/background/; s/.*-radius$/corner/; s/^(font.*|line-height|letter-spacing)$/type/' \
+    | sort | uniq -c
+  ```
+
 ## Completion
 
 The design system is complete when:
