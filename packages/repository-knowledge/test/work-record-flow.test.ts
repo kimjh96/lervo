@@ -275,6 +275,42 @@ describe("a problem stays until its reviewer approves (ADR-0700)", () => {
     });
   });
 
+  // Bora on db75358d5: while the agent the review was handed to has not judged it, the problem
+  // before the handover is named beside the open review, so the requester never asks only that one.
+  it("names the problem a handed review carries while it is still open", () => {
+    const { room, root, work } = found();
+    expect(room.done(haru, work, Y).ok).toBe(true);
+    // A review asked after the result: Orin finds a problem, Yuna sends it back, Orin hands it on.
+    const again = room.review(yuna, orin, root, work);
+    expect(room.done(orin, again, Y, "problem").ok).toBe(true);
+    expect(room.send(yuna, again, Y).ok).toBe(true);
+    expect(room.hand(orin, again, juno).ok).toBe(true);
+    expect(room.done(yuna, work, null, null, root)).toEqual({
+      ok: false,
+      code: "work_not_approved",
+      itemId: work,
+      involves: [again],
+      holding: [
+        { itemId: again, by: juno, holds: "open", commit: null, with: null },
+        { itemId: again, by: orin, holds: "problem", commit: Y, with: juno },
+      ],
+    });
+  });
+
+  it("refuses naming only the open review, while its words name the problem of another", () => {
+    const { room, root, work, review } = found();
+    expect(room.done(haru, work, Y).ok).toBe(true);
+    const second = room.review(yuna, juno, root, work);
+    expect(room.done(yuna, work, null, null, root)).toMatchObject({
+      code: "work_not_approved",
+      involves: [second],
+      holding: [
+        { itemId: second, by: juno, holds: "open" },
+        { itemId: review, by: orin, holds: "problem", commit: X, with: null },
+      ],
+    });
+  });
+
   it("until a reviewer that is gone is followed by another's approval of that commit", () => {
     const { room, work, closes } = found();
     room.gone(orin, yuna);

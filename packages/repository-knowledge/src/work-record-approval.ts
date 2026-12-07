@@ -109,7 +109,9 @@ function handedTo(ledger: WorkLedger, itemId: string, by: WorkAgent): WorkParty 
 }
 
 /**
- * The words that keep this record from closing with this commit; none when it may close.
+ * The words that keep this record from closing with this commit; none when it may close. A review
+ * still open holds it first, and the words beside it are named too: a review handed on before its
+ * new holder judged it still carries the problem of the one before (Bora on db75358d5).
  * `number` is the result judged: the current one, or the next one for a result not yet recorded.
  */
 export function unapprovedWords(
@@ -119,32 +121,37 @@ export function unapprovedWords(
   landed: WorkLanded = NOTHING_LANDED,
   number: number = currentResult(ledger, record),
 ): HoldingWord[] {
-  const pending = openReviews(ledger, record.itemId);
-  if (pending.length > 0)
-    return pending.map(({ itemId, worker }) => ({
-      itemId,
-      by: worker,
-      holds: "open",
-      commit: null,
-      with: null,
-    }));
+  const open = openReviews(ledger, record.itemId).map(({ itemId, worker }): HoldingWord => ({
+    itemId,
+    by: worker,
+    holds: "open",
+    commit: null,
+    with: null,
+  }));
   const all = words(ledger, record);
   const approves = (word: Word) => word.approves && covers(word, commit, number, landed);
   // Nobody approves its own work, and another may speak for a reviewer that is gone.
   const own = (word: Word) => word.by.agentId === record.worker.agentId;
   const approved = all.some((word) => approves(word) && !own(word));
-  return all
+  const held = all
     .filter((word) => (own(word) || word.gone ? !approved : !approves(word)))
-    .map((word) => ({
+    .map((word): HoldingWord => ({
       itemId: word.itemId,
       by: word.by,
       holds: own(word) ? "own" : word.gone ? "gone" : word.approves ? "other" : "problem",
       commit: word.commit,
       with: handedTo(ledger, word.itemId, word.by),
     }));
+  return [...open, ...held];
 }
 
-/** The reviews of {@link unapprovedWords}: those that keep this record from closing. */
+/** The reviews that hold: those still open, or else those of every holding word. */
+export function heldReviews(holding: readonly HoldingWord[]): string[] {
+  const open = holding.filter(({ holds }) => holds === "open");
+  return (open.length > 0 ? open : holding).map(({ itemId }) => itemId);
+}
+
+/** The reviews of {@link unapprovedWords} that keep this record from closing. */
 export function unapprovedBy(
   ledger: WorkLedger,
   record: WorkRecord,
@@ -152,17 +159,12 @@ export function unapprovedBy(
   landed: WorkLanded = NOTHING_LANDED,
   number: number = currentResult(ledger, record),
 ): string[] {
-  return unapprovedWords(ledger, record, commit, landed, number).map(({ itemId }) => itemId);
+  return heldReviews(unapprovedWords(ledger, record, commit, landed, number));
 }
 
 /** A result its reviewers' words hold, refused with the reviews and the words. */
 export const notApproved = (record: WorkRecord, holding: readonly HoldingWord[]): WorkMove =>
-  refuseWork(
-    "work_not_approved",
-    record.itemId,
-    holding.map(({ itemId }) => itemId),
-    holding,
-  );
+  refuseWork("work_not_approved", record.itemId, heldReviews(holding), holding);
 
 /**
  * The approvals that do not name the result's commit itself: none, one it lands, or another one.
