@@ -9,10 +9,15 @@ import type {
 
 import { freshnessNamedLines } from "../src/freshness-document-anchors.js";
 import { freshnessDocumentWindow } from "../src/freshness-document-window.js";
+import { freshnessAssessmentReviewPrompt } from "../src/freshness-assessment-review.js";
 import type { FreshnessEvidenceBundleV1 } from "../src/freshness-evidence-bundle.js";
 import { freshnessGenerationRequestBytes } from "../src/freshness-generation.js";
 import { freshnessRequestBytesBound } from "../src/freshness-request-bound.js";
-import { freshnessPagedExplanation, freshnessReviewDue } from "../src/freshness-request-pages.js";
+import {
+  freshnessPagedExplanation,
+  freshnessRequestPages,
+  freshnessReviewDue,
+} from "../src/freshness-request-pages.js";
 import {
   listFreshnessCandidates,
   readFreshnessCycleState,
@@ -153,7 +158,86 @@ describe("freshness named lines", () => {
   });
 });
 
+/** The sentence only a review of one page of a split request is told (ADR-0754). */
+const PAGE_SENTENCE = "This request is one page, named by untrustedSourceData.page";
+
 describe("freshness request pages", () => {
+  const hash = (path: string) => `sha256:${Buffer.from(path).toString("hex").padEnd(64, "0")}`;
+  const change = (path: string, diff: string, renamedTo: string | null = null) => ({
+    path,
+    beforeHash: hash(path),
+    afterHash: renamedTo === null ? hash(`${path}!`) : null,
+    disposition: renamedTo === null ? "modified" : "renamed",
+    renamedTo,
+    diff,
+    excerpts: [],
+  });
+  /** Three paths of one large diff each, and `src/old.ts` renamed with a replacement. */
+  function renamedBundle(): FreshnessEvidenceBundleV1 {
+    const big = (name: string) => change(`src/${name}.ts`, `+${name}\n`.repeat(1_500));
+    const evidence = ["src/a.ts", "src/b.ts", "src/c.ts", "src/new.ts", "src/old.ts", "lib/old.ts"];
+    return {
+      schemaVersion: 1,
+      kind: "document_freshness.evidence_bundle",
+      document: { path: "docs/specs/parts.md", hash: hash("doc"), text: "# Parts\n" },
+      reasons: [],
+      suspicions: [],
+      unresolvedReferences: [],
+      changedPaths: [big("a"), change("src/old.ts", "+moved\n", "src/new.ts"), big("b"), big("c")],
+      deletedPaths: [
+        {
+          path: "src/old.ts",
+          lastRevision: null,
+          deletedInCommit: null,
+          replacements: [
+            { path: "lib/old.ts", hash: hash("lib/old.ts"), reason: "basename", excerpt: "old" },
+          ],
+        },
+      ],
+      relatedDocuments: [],
+      evidence: evidence.map((path) => ({ path, hash: hash(path) })),
+      evidenceTruncated: false,
+      directories: [],
+      coverage: { status: "ready", selectedCount: 6, omittedCount: 0, nextCursor: null },
+      writingContract: { writingPolicyId: "writing_en-human", contractHash: hash("contract") },
+      instructions: "",
+    };
+  }
+
+  it("keeps a renamed path's changed and deleted entries and its replacement on one page", () => {
+    const bundle = renamedBundle();
+    // One large diff and the small entries fit a page; two large diffs do not.
+    const one = { ...bundle, changedPaths: bundle.changedPaths.slice(0, 2) };
+    const bound = freshnessGenerationRequestBytes(one) + 200;
+    const pages = freshnessRequestPages(bundle, bound)!;
+    expect(pages.map((page) => page.page)).toEqual([
+      { number: 1, count: 3 },
+      { number: 2, count: 3 },
+      { number: 3, count: 3 },
+    ]);
+    const moved = ["src/new.ts", "src/old.ts", "lib/old.ts"];
+    const [renamed, ...others] = [...pages].sort(
+      (left, right) => Number(right.deletedPaths.length > 0) - Number(left.deletedPaths.length > 0),
+    );
+    expect(renamed!.changedPaths.map((entry) => entry.path)).toContain("src/old.ts");
+    expect(renamed!.deletedPaths.map((entry) => entry.path)).toEqual(["src/old.ts"]);
+    expect(renamed!.evidence.map((item) => item.path)).toEqual(expect.arrayContaining(moved));
+    for (const page of others) {
+      expect(page.changedPaths.map((entry) => entry.path)).not.toContain("src/old.ts");
+      expect(page.deletedPaths).toEqual([]);
+      for (const path of moved) expect(page.evidence.map((item) => item.path)).not.toContain(path);
+    }
+    // Each page's coverage counts its own evidence.
+    for (const page of pages) {
+      expect(page.coverage).toMatchObject({ status: "ready" });
+      expect(page.coverage.selectedCount).toBe(page.evidence.length);
+    }
+    expect(bundle.coverage.selectedCount).toBe(6);
+    // Only a page's review is told it sees one page; a whole request's is not.
+    expect(freshnessAssessmentReviewPrompt(pages[0]!)).toContain(PAGE_SENTENCE);
+    expect(freshnessAssessmentReviewPrompt(bundle)).not.toContain(PAGE_SENTENCE);
+  });
+
   it("joins the pages' explanations while they fit, and keeps the first alone otherwise", () => {
     expect(freshnessPagedExplanation(["a", "b", "c"])).toBe("a\nb\nc");
     const long = "x".repeat(600);
@@ -437,6 +521,12 @@ describe("freshness request bound", () => {
         (call) => call.task === "document_freshness_assessment_review",
       );
       expect(reviews.map((call) => call.page)).toEqual(calls.map((call) => call.page));
+      // Each review is told it reads one page, whose coverage counts the page's own evidence.
+      for (const review of [...calls, ...reviews]) {
+        expect(review.selectedCount).toBe(review.evidenceCount);
+        expect(review.evidenceCount).toBeLessThan(pagedPaths.length);
+      }
+      for (const review of reviews) expect(review.systemPrompt).toContain(PAGE_SENTENCE);
       // The candidate names the whole bundle: every diff whole, nothing cut, over the bound.
       const bundle = await bundleOf(f, candidate!.bundleHash);
       expect(bundle.evidenceTruncated).toBe(false);

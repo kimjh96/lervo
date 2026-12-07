@@ -53,12 +53,39 @@ function pageOf(
     ...bundle.relatedDocuments.map((document) => document.path),
     ...units.flatMap((unit) => [...unit.evidencePaths]),
   ]);
+  const changedPaths = units.flatMap((unit) => unit.changed);
+  const evidence = bundle.evidence.filter((item) => paths.has(item.path));
   return {
     ...bundle,
-    changedPaths: units.flatMap((unit) => unit.changed),
+    changedPaths,
     deletedPaths: units.flatMap((unit) => unit.deleted),
-    evidence: bundle.evidence.filter((item) => paths.has(item.path)),
+    evidence,
+    coverage: pageCoverage(bundle.coverage, changedPaths, evidence),
     page,
+  };
+}
+
+/**
+ * A page's coverage, read as the bundle's is (`bundleCoverage`) over the page's own paths and
+ * evidence: the directories every page repeats keep their omitted count and cursor.
+ */
+function pageCoverage(
+  coverage: FreshnessEvidenceBundleV1["coverage"],
+  changedPaths: FreshnessEvidenceBundleV1["changedPaths"],
+  evidence: FreshnessEvidenceBundleV1["evidence"],
+): FreshnessEvidenceBundleV1["coverage"] {
+  const uncovered = changedPaths.some(
+    (change) => !evidence.some((item) => item.path === (change.renamedTo ?? change.path)),
+  );
+  return {
+    ...coverage,
+    status:
+      coverage.status === "unavailable"
+        ? "unavailable"
+        : evidence.length === 0 || uncovered || coverage.omittedCount > 0
+          ? "incomplete"
+          : "ready",
+    selectedCount: evidence.length,
   };
 }
 

@@ -72,6 +72,12 @@ appendFileSync(
       ...(request.untrustedSourceData?.changedPaths ?? []),
       ...(request.untrustedSourceData?.deletedPaths ?? []),
     ].map((change) => change.path),
+    // ADR-0754: what a page's coverage counts against its own evidence, and the system prompt.
+    selectedCount: request.untrustedSourceData?.coverage?.selectedCount ?? null,
+    evidenceCount: (request.untrustedSourceData?.evidence ?? []).length,
+    systemPrompt: process.argv.includes("--system-prompt")
+      ? process.argv[process.argv.indexOf("--system-prompt") + 1]
+      : null,
     // ADR-0604: whether the request offered an evidence hash or hunk id to copy back.
     offersIdentifiers:
       (request.untrustedSourceData?.evidence ?? []).some((item) => "hash" in item) ||
