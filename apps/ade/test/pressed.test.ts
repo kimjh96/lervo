@@ -8,7 +8,9 @@ import { checkPressed, elementOf, pressedViolations } from "../scripts/check-pre
 import { specificity, splitOutside } from "../scripts/selectors.mjs";
 
 const violation = (name: string) =>
-  `x.css: ${name} answers the pointer but shows no press from opacity.tint.pressed or filter.imagePressed`;
+  `x.css: ${name} answers the pointer but shows no press from opacity.tint.pressed, and only an image control darkens by filter.imagePressed`;
+
+const images = (...names: string[]) => new Set(names.map((name) => `x.css ${name}`));
 
 describe("the pressed control check", () => {
   it("finds no design-system control that looks the same held down as under the pointer", async () => {
@@ -45,10 +47,10 @@ describe("the pressed control check", () => {
       }
       .image { cursor: zoom-in; }
       .image:active:not(:disabled) { filter: brightness(var(--filter-image-pressed)); }
-      .chip select:hover:not(:disabled) { background: var(--color-surface-hover-filled); }
-      .chip select:active { filter: brightness(var(--filter-image-pressed)); }
+      .chip img:hover:not(:disabled) { background: var(--color-surface-hover-filled); }
+      .chip img:active { filter: brightness(var(--filter-image-pressed)); }
     `;
-    expect(pressedViolations(css, "x.css")).toEqual([]);
+    expect(pressedViolations(css, "x.css", images(".image", ".chip img"))).toEqual([]);
   });
 
   it("rejects a state under the pointer that hides the press", () => {
@@ -64,18 +66,18 @@ describe("the pressed control check", () => {
       .b[data-variant="secondary"]:active:not(:disabled) { background: ${pressed}; }
       .late:active { background: ${pressed}; }
       .late:hover { background: var(--color-surface-hover); }
-      .s select:hover { background: var(--color-surface-hover-filled); }
-      .s[data-open] select:active { filter: brightness(var(--filter-image-pressed)); }
+      .s img:hover { background: var(--color-surface-hover-filled); }
+      .s[data-open] img:active { filter: brightness(var(--filter-image-pressed)); }
       .p[data-x]:hover { filter: brightness(1.1); }
       .p:active { background: var(--color-surface-selected); filter: brightness(var(--filter-image-pressed)); }
       .unused { cursor: pointer; }
       .unused:active { --unused: ${pressed}; }
     `;
-    expect(pressedViolations(css, "x.css")).toEqual([
+    expect(pressedViolations(css, "x.css", images(".s img", ".p"))).toEqual([
       "x.css: .v[data-x]:hover hides the press of .v; no :active that holds with it paints a pressed token over it",
       'x.css: .b[data-variant="danger"]:hover:not(:disabled) hides the press of .b; no :active that holds with it paints a pressed token over it',
       "x.css: .late:hover hides the press of .late; no :active that holds with it paints a pressed token over it",
-      "x.css: .s select:hover hides the press of .s select; no :active that holds with it paints a pressed token over it",
+      "x.css: .s img:hover hides the press of .s img; no :active that holds with it paints a pressed token over it",
       "x.css: .p[data-x]:hover hides the press of .p; no :active that holds with it paints a pressed token over it",
       violation(".unused"),
     ]);
@@ -95,7 +97,22 @@ describe("the pressed control check", () => {
       .row:active:not([data-static]) { background: color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%), var(--color-surface-hover)); }
       .row[data-static]:hover { background: transparent; }
     `;
-    expect(pressedViolations(css, "x.css")).toEqual([]);
+    expect(pressedViolations(css, "x.css", images(".thumb"))).toEqual([]);
+  });
+
+  it("darkens by filter.imagePressed only an image control, and draws each paint from its own token", () => {
+    const css = `
+      .button:hover:not(:disabled) { background: var(--color-surface-hover); }
+      .button:active:not(:disabled) { filter: brightness(var(--filter-image-pressed)); }
+      .swapped { cursor: pointer; }
+      .swapped:active { background: var(--filter-image-pressed); filter: var(--opacity-tint-pressed); }
+      .open { cursor: zoom-in; }
+      .open:active:not(:disabled) { filter: brightness(var(--filter-image-pressed)); }
+    `;
+    expect(pressedViolations(css, "x.css", images(".open", ".swapped"))).toEqual([
+      violation(".button"),
+      "x.css: .swapped answers the pointer but shows no press from opacity.tint.pressed or filter.imagePressed",
+    ]);
   });
 
   it("weighs a selector as the cascade does", () => {
