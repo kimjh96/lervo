@@ -1,5 +1,8 @@
+import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { readEffectNotices } from "@lervo/project";
 import {
@@ -40,15 +43,14 @@ import { SimulationWorld, type SimulatedAgent, type Work } from "./memory-simula
 
 /** What the run shares with the mocks below, which vitest hoists above every import. */
 const shared = vi.hoisted(() => ({
-  /** One open store per repository for the whole run; a hook's `close` leaves it open. */
-  stores: new Map<string, Promise<unknown>>(),
   /** The files the current session's work touches, which its start ranks lessons by. */
   workPaths: [] as string[],
   /** The agent and session a `lervo agent memory record` runs as. */
   caller: null as unknown,
   /** Memory selection time of the current hook: its read and every call's choice. */
   current: null as null | { wall: number; cpu: number },
-  selections: [] as { day: number; wall: number; cpu: number }[],
+  /** Per hook: its memory selection's time, and the whole hook's wall time. */
+  selections: [] as { day: number; start: boolean; wall: number; cpu: number; hook: number }[],
   /** The provider session the current hook delivers to. */
   session: "",
   deliveries: [] as {
@@ -64,43 +66,16 @@ const shared = vi.hoisted(() => ({
   day: 0,
 }));
 
-// A hook opens the store and folds its ledger from the start in every process. Over six months
-// that alone would decide the run's length, so the run keeps one store open, as a resident does,
-// and measures a fresh process's open separately (`coldOpen`).
-vi.mock("@lervo/project-storage", async (original) => {
-  const actual = await original<typeof import("@lervo/project-storage")>();
-  return {
-    ...actual,
-    openKnowledgeStoreStorage: vi.fn(async (root: string) => {
-      if (!shared.stores.has(root))
-        shared.stores.set(
-          root,
-          actual.openKnowledgeStoreStorage(root).then(
-            (store) =>
-              new Proxy(store, {
-                get(target, key) {
-                  if (key === "close") return async () => undefined;
-                  const value = Reflect.get(target, key, target) as unknown;
-                  return typeof value === "function" ? value.bind(target) : value;
-                },
-              }),
-          ),
-        );
-      return shared.stores.get(root);
-    }),
-  };
-});
-
 // The session's own work paths stand in for its worktree's changes against `main`.
 vi.mock("../src/session-work-paths.js", async (original) => ({
   ...(await original<typeof import("../src/session-work-paths.js")>()),
-  sessionWorkPaths: vi.fn(async () => shared.workPaths),
+  sessionWorkPaths: async () => shared.workPaths,
 }));
 
 // A launched session's record names its agent; the simulated sessions are never launched.
 vi.mock("../src/agent-memory-caller.js", async (original) => ({
   ...(await original<typeof import("../src/agent-memory-caller.js")>()),
-  callerAgent: vi.fn(async () => shared.caller),
+  callerAgent: async () => shared.caller,
 }));
 
 // Memory selection as the report measures it: the hook's read of the session's memory and each
@@ -122,10 +97,9 @@ vi.mock("../src/terminal-memory-delivery.js", async (original) => {
   };
   return {
     ...actual,
-    readSessionMemory: vi.fn((input: Parameters<typeof actual.readSessionMemory>[0]) =>
+    readSessionMemory: (input: Parameters<typeof actual.readSessionMemory>[0]) =>
       timed(() => actual.readSessionMemory(input)),
-    ),
-    memoryForTrigger: vi.fn((...args: Parameters<typeof actual.memoryForTrigger>) => {
+    memoryForTrigger: (...args: Parameters<typeof actual.memoryForTrigger>) => {
       const chosen = timed(() => actual.memoryForTrigger(...args));
       if (chosen !== null && chosen.loadedMemory.length > 0)
         shared.deliveries.push({
@@ -140,7 +114,7 @@ vi.mock("../src/terminal-memory-delivery.js", async (original) => {
             .map((load) => load.itemId),
         });
       return chosen;
-    }),
+    },
   };
 });
 
@@ -239,6 +213,8 @@ async function learned(
   const caller = enter(work.agent, providerSessionId, now);
   const project = await openProjectStorage(root);
   let line: string;
+  // The paths of each entry before the lesson, to say why one is kept beside (pli_6e248d61).
+  const before = new Map<string, readonly string[]>();
   try {
     const context = { storage: project, caller, now };
     const roots = { evidenceRoot: root, executionRoot: root };
@@ -260,6 +236,8 @@ async function learned(
           return;
         }
       }
+    for (const { itemId, entry } of (await readAgentMemory(store, work.agent.agentId)).entries)
+      before.set(itemId, entry.scope.paths);
     line = await learnedLine(context, roots, record, values);
   } finally {
     await project.close();
@@ -271,6 +249,21 @@ async function learned(
   if (!first.startsWith("Kept")) run.refusals.push(line);
   if (kind !== "Kept what you learned in your lesson") return;
   const itemId = /\((memory_[0-9a-f]+)\)/u.exec(first)?.[1];
+  // A lesson is kept beside an earlier text only when its session never got that text (ADR-0726
+  // decision 5). The subject is the work's directory, but a text is delivered on a read of a path
+  // in its scope, so a session whose work read none of them writes the subject unseen
+  // (pli_6e248d61). Without retirement no hook runs, and no text reaches any session.
+  expect(
+    shared.deliveries.some(
+      (delivery) => delivery.session === providerSessionId && delivery.texts.includes(itemId!),
+    ),
+    first,
+  ).toBe(false);
+  if (shared.session === providerSessionId)
+    expect(
+      work.files.filter((file) => before.get(itemId!)?.includes(file)),
+      first,
+    ).toEqual([]);
   const stored = (await readAgentMemory(store, work.agent.agentId)).entries.find(
     (candidate) => candidate.itemId === itemId,
   );
@@ -339,6 +332,8 @@ async function deliver(
   vi.setSystemTime(now);
   startSelection();
   shared.session = providerSessionId;
+  // Every hook opens the store and closes it, as the context server's lanes do for each request.
+  const hook = performance.now();
   await deliverTerminalKnowledge({
     evidenceRoot: root,
     executionRoot: root,
@@ -354,7 +349,13 @@ async function deliver(
     conversationId: agent.workspaceId,
     now,
   });
-  if (shared.current !== null) shared.selections.push({ day: shared.day, ...shared.current });
+  if (shared.current !== null)
+    shared.selections.push({
+      day: shared.day,
+      start: calls[0]!.kind === "session_start",
+      ...shared.current,
+      hook: performance.now() - hook,
+    });
 }
 
 /**
@@ -399,19 +400,33 @@ async function acknowledge(
   });
 }
 
-/** A fresh process's open of the store and first read of its memory, as each hook pays it. */
+const executeFile = promisify(execFile);
+const CLI = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * A fresh process's open of the store and first read of its memory, as a command or a hook the
+ * context server did not serve pays it. It runs in a child process, since this process keeps each
+ * store's fold across opens as the context server does.
+ */
 async function coldOpen(root: string): Promise<{ versions: number; wall: number }> {
-  const actual =
-    await vi.importActual<typeof import("@lervo/project-storage")>("@lervo/project-storage");
-  const started = performance.now();
-  const store = await actual.openKnowledgeStoreStorage(root);
-  try {
+  const script = `
+    import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+    import { readAgentMemory, readKnowledgeStore } from "@lervo/repository-knowledge-runtime";
+    const started = performance.now();
+    const store = await openKnowledgeStoreStorage(process.argv[1]);
     const versions = readKnowledgeStore(store).version;
     await readAgentMemory(store, null);
-    return { versions, wall: performance.now() - started };
-  } finally {
+    const wall = performance.now() - started;
     await store.close();
-  }
+    process.stdout.write(JSON.stringify({ versions, wall }));`;
+  const { stdout } = await executeFile(
+    process.execPath,
+    ["--input-type=module", "-e", script, root],
+    {
+      cwd: CLI,
+    },
+  );
+  return JSON.parse(stdout) as { versions: number; wall: number };
 }
 
 /** Live entries and their bytes, per agent, at the end of a week. */
@@ -530,6 +545,16 @@ async function writeReport(run: Run, store: Store): Promise<void> {
           chosen.map(({ cpu }) => cpu),
           0.95,
         ),
+        // A session start's memory selection, and its whole hook: the store's open, the rules'
+        // read, and the delivery's record besides the selection.
+        startWallP95: percentile(
+          chosen.filter(({ start }) => start).map(({ wall }) => wall),
+          0.95,
+        ),
+        startHookWallP95: percentile(
+          chosen.filter(({ start }) => start).map(({ hook }) => hook),
+          0.95,
+        ),
       };
     }),
     coldOpens: run.coldOpens,
@@ -569,8 +594,7 @@ it(
       if (delivery.start) expect(delivery.characters).toBeLessThanOrEqual(AGENT_MEMORY_START_SHARE);
     }
     // Memory selection's CPU time stays within its 20 ms p95 target in the last month, at the
-    // largest store. Its wall time is reported, not asserted: it moves with the host's load, and
-    // the read's process spawns put it above its target today (pli_95283bb6).
+    // largest store. Its wall time is reported, not asserted: it moves with the host's load.
     const lastMonth = shared.selections.filter(({ day }) => day >= RATE.days - 30);
     expect(lastMonth.length).toBeGreaterThan(0);
     expect(
