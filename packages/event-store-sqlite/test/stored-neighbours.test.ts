@@ -157,8 +157,13 @@ describe("stored-neighbour checks on filtered pages (ADR-0602)", () => {
             )
             .all(projectId, "a", 0, 10, projectId, "b", 0, 10, 10),
         ).map((row) => String(row.detail));
+        // Both key columns: a join SQLite cannot match on seq searches the whole project's rows.
         for (const alias of ["earlier", "later"])
-          expect(plan.some((step) => step.startsWith(`SEARCH ${alias} USING`))).toBe(true);
+          expect(
+            plan.some((step) =>
+              new RegExp(`^SEARCH ${alias} USING .*\\(project_id=\\? AND seq=\\?\\)`).test(step),
+            ),
+          ).toBe(true);
         expect(plan.some((step) => /^SCAN (earlier|later)\b/.test(step))).toBe(false);
       }
     } finally {
