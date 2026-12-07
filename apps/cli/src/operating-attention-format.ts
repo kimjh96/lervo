@@ -50,6 +50,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
+  agent_memory_step_failed: (item) =>
+    `${item.step} · ${item.code} · failed ${item.failures} time${item.failures === 1 ? "" : "s"} · from ${item.firstAt} · latest ${item.since}`,
   workspace_worktree_foreign: (item) =>
     `${item.path} · not a worktree of the repository · ${item.workspaceId}`,
   git_hook_skipped_user_owned: (item) =>

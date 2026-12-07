@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1f7798ecd37a3c81cfb36309"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Show a failed step of the knowledge resident's memory upkeep as an agent_memory_step_failed attention item until the step succeeds again, and keep later steps running after it."

@@ -215,6 +215,18 @@ describe("attention authority at consequential effects", () => {
       captures: 2,
       deliveries: 5,
     },
+    agent_memory_step_failed: {
+      ...base,
+      kind: "agent_memory_step_failed",
+      state: "observed",
+      itemId: "agent_memory_step_failed:unused",
+      step: "unused",
+      code: "sessions unreadable",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -585,6 +597,8 @@ describe("attention authority at consequential effects", () => {
     ["work_records_unmoved", "room resident", false],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
+    // The resident runs a failed memory step again when it is next due; nobody waits on it.
+    ["agent_memory_step_failed", "knowledge resident", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

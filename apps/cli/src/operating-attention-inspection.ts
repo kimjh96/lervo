@@ -15,6 +15,7 @@ import {
   loadRepositoryKnowledgePolicy,
   workstreamFreshnessPolicy,
 } from "@lervo/repository-knowledge";
+import { readAgentMemoryStepFailures } from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
@@ -122,6 +123,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ownerRuleTurns,
       ownerRuleUnenforced,
       agentMemoryUnattributed,
+      agentMemoryStepFailures,
       conversationCleanup,
       knowledgeProposals,
       work,
@@ -160,6 +162,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readOwnerRuleTurnAttention(input.repositoryRoot, observedAt).catch(() => null),
       readOwnerRuleUnenforcedAttention(input.repositoryRoot).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
+      readAgentMemoryStepFailures(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
@@ -226,6 +229,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ownerRuleTurns,
       ownerRuleUnenforced,
       agentMemoryUnattributed,
+      agentMemoryStepFailures,
       conversationCleanup,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),

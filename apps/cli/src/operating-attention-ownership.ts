@@ -82,6 +82,12 @@ export function attributeOperatingAttention(
       recommendation = "Assess queued owner turns once a convergence delegation is active";
       inspectCommand = "lervo knowledge convergence doctor --json";
       break;
+    // Owner rule rule_71ba2fb3: the resident runs the step again; nobody waits on the item.
+    case "agent_memory_step_failed":
+      actor = "knowledge resident";
+      waitingSince = item.firstAt;
+      recommendation = `Run ${item.step} again when it is next due; if it keeps failing, fix the cause in its module`;
+      break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
       break;
