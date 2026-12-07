@@ -196,12 +196,21 @@ export interface DocumentNormalizationResponse {
   };
 }
 
+export interface DocumentNormalizationCallOptions {
+  /**
+   * ADR-0752: the call asks again, one document at a time, for a shard whose answer the contract
+   * rejected. A caller that meters provider calls per turn runs it outside that quantum.
+   */
+  readonly retry?: boolean;
+}
+
 export interface RepositoryDocumentNormalizationCompiler {
   readonly descriptor: DocumentNormalizationCompilerDescriptor;
   normalize(envelope: DocumentNormalizationEnvelope, signal: AbortSignal): Promise<unknown>;
   normalizeObserved?(
     envelope: DocumentNormalizationEnvelope,
     signal: AbortSignal,
+    options?: DocumentNormalizationCallOptions,
   ): Promise<DocumentNormalizationCompilerObservation>;
 }
 
@@ -1288,6 +1297,31 @@ export interface CompileDocumentNormalizationCandidateInput {
   reviewFeedback?: ReadonlyMap<string, DocumentNormalizationReviewFeedback>;
 }
 
+/** Records each document of an accepted answer as its own one-document shard response. */
+async function recordNormalizedDocuments(record: {
+  normalized: DocumentNormalizationResponse;
+  documents: readonly DocumentNormalizationEnvelopeDocument[];
+  envelope: DocumentNormalizationEnvelope;
+  responseByPath: Map<string, DocumentNormalizationResponse["documents"][number]>;
+  input: Pick<CompileDocumentNormalizationCandidateInput, "storeShardResponse">;
+}): Promise<void> {
+  for (const document of record.normalized.documents) {
+    const source = record.documents.find((item) => item.path === document.sourcePath);
+    if (source === undefined)
+      throw new RepositoryKnowledgeError(
+        "knowledge_compile_failed",
+        "A normalized document does not match the missing source set.",
+      );
+    const documentEnvelope = envelopeWithDocuments(record.envelope, [source]);
+    const documentResponse = requiredResponse(
+      { schemaVersion: 1, documents: [document], telemetry: emptyNormalizationTelemetry() },
+      documentEnvelope,
+    );
+    await record.input.storeShardResponse?.(documentEnvelope, documentResponse);
+    record.responseByPath.set(document.sourcePath, documentResponse.documents[0]!);
+  }
+}
+
 export async function compileDocumentNormalizationCandidateObserved(
   input: CompileDocumentNormalizationCandidateInput,
 ): Promise<DocumentNormalizationCompilationResult> {
@@ -1386,6 +1420,7 @@ export async function compileDocumentNormalizationCandidateObserved(
 
         const normalizeMissing = async (
           documents: DocumentNormalizationEnvelopeDocument[],
+          options: DocumentNormalizationCallOptions = {},
         ): Promise<DocumentNormalizationResponse["documents"]> => {
           const providerEnvelope = envelopeWithDocuments(envelope, documents);
           resourceTracker.startProviderCall();
@@ -1398,32 +1433,20 @@ export async function compileDocumentNormalizationCandidateObserved(
                     response: await input.compiler.normalize(providerEnvelope, input.signal),
                     tokenUsage: unavailableDocumentNormalizationTokenUsage(),
                   }
-                : await input.compiler.normalizeObserved(providerEnvelope, input.signal);
+                : await input.compiler.normalizeObserved(providerEnvelope, input.signal, options);
             callFinished = true;
             resourceTracker.finishProviderCall({
               elapsedMilliseconds: Math.ceil(performance.now() - startedAt),
               tokenUsage: observed.tokenUsage,
             });
             const normalized = requiredResponse(observed.response, providerEnvelope);
-            for (const document of normalized.documents) {
-              const source = documents.find((item) => item.path === document.sourcePath);
-              if (source === undefined)
-                throw new RepositoryKnowledgeError(
-                  "knowledge_compile_failed",
-                  "A normalized document does not match the missing source set.",
-                );
-              const documentEnvelope = envelopeWithDocuments(envelope, [source]);
-              const documentResponse = requiredResponse(
-                {
-                  schemaVersion: 1,
-                  documents: [document],
-                  telemetry: emptyNormalizationTelemetry(),
-                },
-                documentEnvelope,
-              );
-              await input.storeShardResponse?.(documentEnvelope, documentResponse);
-              responseByPath.set(document.sourcePath, documentResponse.documents[0]!);
-            }
+            await recordNormalizedDocuments({
+              normalized,
+              documents,
+              envelope,
+              responseByPath,
+              input,
+            });
             return normalized.documents;
           } catch (error) {
             if (!callFinished)
@@ -1441,7 +1464,8 @@ export async function compileDocumentNormalizationCandidateObserved(
               status: "split_retry",
             });
             const split: DocumentNormalizationResponse["documents"] = [];
-            for (const document of documents) split.push(...(await normalizeMissing([document])));
+            for (const document of documents)
+              split.push(...(await normalizeMissing([document], { retry: true })));
             return split;
           }
         };

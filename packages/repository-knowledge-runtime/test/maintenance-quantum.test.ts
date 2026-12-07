@@ -1,4 +1,5 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
@@ -135,5 +136,101 @@ it.each([
       .map((event) => (event.payload as { failureCode: string | null }).failureCode);
     expect(failures).not.toContain("knowledge_capacity_unavailable");
     expect(failures).not.toContain("knowledge_turn_quantum_spent");
+  },
+);
+
+/** Runs turns of one provider call each until convergence is current, keeping each turn's calls. */
+async function turnsToCurrency(f: Awaited<ReturnType<typeof fixture>>, workerId: string) {
+  const requests = async () =>
+    (await readFile(f.log, "utf8").catch(() => ""))
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (line) =>
+          JSON.parse(line).request as { task?: string; envelope?: { documents: unknown[] } },
+      );
+  const turns: { normalizations: number[]; calls: number }[] = [];
+  let result;
+  for (let turn = 0; turn < 32; turn++) {
+    const before = (await requests()).length;
+    result = await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: `${workerId}-${turn}`,
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      maximumProviderCallsPerTurn: 1,
+    });
+    const called = (await requests()).slice(before);
+    turns.push({
+      normalizations: called.flatMap((request) =>
+        request.envelope === undefined ? [] : [request.envelope.documents.length],
+      ),
+      calls: called.length,
+    });
+    if (
+      result.status === "processed" &&
+      result.convergence.state === "idle" &&
+      result.convergence.lastVerifiedCurrency !== null
+    )
+      break;
+  }
+  expect(result).toMatchObject({ status: "processed", convergence: { state: "idle" } });
+  const failures = (await f.storage.events.list({ limit: 1_000 }))
+    .filter((event) => event.type === "repository.knowledge.stage.recorded")
+    .map((event) => event.payload as { stage: string; failureCode: string | null });
+  return { turns, failures };
+}
+
+it(
+  "splits a rejected normalization shard in the same turn instead of spending the next turns on it (ADR-0752)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    // One shard holds both documents; its answer omits the second, so the contract rejects it.
+    await writeFile(resolve(f.root, "docs/specs/a.md"), "# A\n\nKeep this local contract.\n");
+    const reply = "console.log(JSON.stringify({is_error:false,result:";
+    const source = await readFile(f.executable, "utf8");
+    await writeFile(
+      f.executable,
+      source.replace(
+        reply,
+        `if(request.envelope&&request.envelope.documents.length===2)response.documents.pop();\n${reply}`,
+      ),
+    );
+    const { turns, failures } = await turnsToCurrency(f, "split");
+    // The rejected shard and both single-document retries share one turn.
+    expect(turns.filter((turn) => turn.normalizations.length > 0)).toEqual([
+      { normalizations: [2, 1, 1], calls: 3 },
+    ]);
+    const codes = failures.map((failure) => failure.failureCode);
+    expect(codes).not.toContain("knowledge_turn_quantum_spent");
+    expect(codes).not.toContain("normalization_budget_exceeded");
+    expect(codes).not.toContain("knowledge_capacity_unavailable");
+  },
+);
+
+it(
+  "keeps a shard that starts with one document inside the turn's call (ADR-0752)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    // At most two documents share a shard, so the third document's shard starts with one.
+    await writeFile(resolve(f.root, "docs/specs/a.md"), "# A\n\nKeep this local contract.\n");
+    await writeFile(resolve(f.root, "docs/specs/b.md"), "# B\n\nKeep this local contract.\n");
+    const { turns, failures } = await turnsToCurrency(f, "single");
+    expect(turns.every((turn) => turn.calls <= 1)).toBe(true);
+    expect(
+      turns.flatMap((turn) => (turn.normalizations.length > 0 ? [turn.normalizations] : [])),
+    ).toEqual([[2], [1]]);
+    expect(failures).toContainEqual(
+      expect.objectContaining({
+        stage: "normalization_generation",
+        failureCode: "knowledge_turn_quantum_spent",
+      }),
+    );
   },
 );

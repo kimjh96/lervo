@@ -113,7 +113,7 @@
     "packages/repository-knowledge-runtime/src/workforce.ts:withConvergenceAssignment": 272,
     "packages/repository-knowledge/src/compiler.ts:desiredOutputs": 245,
     "packages/repository-knowledge/src/document-lifecycle-evaluation.ts:evaluateDocumentLifecycle": 181,
-    "packages/repository-knowledge/src/document-normalization.ts:compileDocumentNormalizationCandidateObserved": 303,
+    "packages/repository-knowledge/src/document-normalization.ts:compileDocumentNormalizationCandidateObserved": 293,
     "packages/repository-knowledge/src/document-normalization.ts:requiredResponse": 223,
     "packages/repository-knowledge/src/document-normalization.ts:validateDocumentNormalizationCandidate": 214,
     "packages/repository-knowledge/src/document-staleness-evaluation.ts:evaluateRepositoryDocumentStaleness": 161,

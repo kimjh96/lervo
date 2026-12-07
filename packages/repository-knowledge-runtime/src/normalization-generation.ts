@@ -292,11 +292,13 @@ async function generate(
   const preemption = new AbortController();
   const normalize: NonNullable<
     RepositoryDocumentNormalizationCompiler["normalizeObserved"]
-  > = async (envelope, signal) => {
+  > = async (envelope, signal, options) => {
     try {
       // Reserve one of the total eight calls for the independent reviewer, including fallback calls.
       return await withKnowledgeProviderAdmission({
         budget: { batchId, maximumCalls: ceilings.maximumProviderCalls - 1 },
+        // ADR-0752: a split retry spends the batch budget, not the turn's call.
+        retry: options?.retry === true,
         context,
         state,
         authority,
