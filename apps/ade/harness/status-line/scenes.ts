@@ -223,7 +223,7 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Waiting for the release workflow to finish")], left("Haru"))]],
       watchMs: 760,
       settlesBy: motion.enterMs,
-      hollowUntil: "pli_ea6b0b25",
+      hollowUntil: "pli_e4f8928f",
     },
     "cross-short": {
       width: 640,
@@ -231,7 +231,7 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Waiting")], left("Haru"))]],
       watchMs: 760,
       settlesBy: motion.enterMs,
-      hollowUntil: "pli_ea6b0b25",
+      hollowUntil: "pli_e4f8928f",
     },
     stop: {
       width: 640,

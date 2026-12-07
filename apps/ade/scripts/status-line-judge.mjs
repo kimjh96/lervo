@@ -151,7 +151,7 @@ function lateMoves(frames, settlesBy) {
  * The times of frames in which both the words a scene starts with and the words it ends with show
  * less than 0.05: the place of a clause that changes stands empty between its old words and its new
  * ones. Words cross on one clock (ADE motion, "Working status"), so no such frame should come; until
- * pli_ea6b0b25 lands, `Clauses` still changes words in two halves, and a scene that shows the gap
+ * pli_e4f8928f lands, `Clauses` still changes words in two halves, and a scene that shows the gap
  * names that record in `hollowUntil`. A text counts at its most visible copy.
  */
 export function hollows(frames) {
