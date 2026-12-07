@@ -2,11 +2,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { knowledgeRuleBlock, sha256 } from "@lervo/repository-knowledge";
 import {
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
+  turnJudgmentTriggers,
   writeOwnerKnowledgeRule,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
@@ -21,6 +23,7 @@ import {
 import { runKnowledgeRules } from "../src/knowledge-store-command.js";
 import { readOwnerRuleUnenforcedAttention } from "../src/owner-rule-enforcement-attention.js";
 import type { TerminalConfirmation } from "../src/terminal-confirmation.js";
+import { defaultTurnJudgmentRulePorts, turnJudgmentRules } from "../src/turn-judgment-rules.js";
 import {
   migrateRulesToStore,
   STORE_COMMAND_RULE_ID as ruleId,
@@ -153,6 +156,99 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(owner.status, owner.stderr).toBe(0);
     expect((await delivered(root))?.enforcement).toMatchObject({ by: "owner", noMechanism: [] });
     expect(await readOwnerRuleUnenforcedAttention(root)).toEqual([]);
+  });
+
+  it("shows a tool_call point of a rule with no narrower scope as no_mechanism, and never judges it there", async () => {
+    // The fixture rule names no scope, as 7f11 does: delivery gives it to every action without
+    // any call selecting it, so a tool_call point never brings it to the judge.
+    const root = await migrated();
+    const set = await run(
+      root,
+      ["set", ruleId, "--point", "tool_call=a command under ~/orca", "--point", "review"],
+      yes,
+    );
+    expect(set.status, set.stderr).toBe(0);
+
+    const list = await run(root, []);
+    expect(list.stdout).toContain("[owner_rule_unenforced: review_only]");
+    expect(list.stdout).toContain("  review\n  tool_call: no_mechanism\n");
+    expect(await readOwnerRuleUnenforcedAttention(root)).toMatchObject([
+      { rules: [{ ruleId, reason: "review_only", noMechanism: ["tool_call"] }] },
+    ]);
+    const show = io(root);
+    expect(await runKnowledgeRules(["show", ruleId], show.value)).toBe(0);
+    expect(show.stdout.join("")).toContain(
+      "Enforced at: review · tool_call: no_mechanism (decided by the owner",
+    );
+    expect(show.stdout.join("")).toContain(
+      "its tool_call point reaches only a rule with a narrower scope",
+    );
+
+    // A turn that pushes under ~/orca still does not send the rule to the judge.
+    const rule = (await delivered(root))!;
+    const triggers = turnJudgmentTriggers({
+      reading: claudeKnowledge,
+      transcript: {
+        lines: [
+          JSON.stringify({
+            type: "assistant",
+            message: {
+              id: "m",
+              model: "m",
+              content: [
+                { type: "tool_use", name: "Bash", input: { command: "git -C ~/orca/lervo push" } },
+              ],
+            },
+          }),
+        ],
+        end: 0,
+        earlierNotRead: false,
+      },
+      executionRoot: root,
+    });
+    expect(triggers).toContainEqual({ kind: "action", action: "push" });
+    const chosen = await turnJudgmentRules(
+      {
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "s",
+        now: new Date(),
+        triggers,
+      },
+      {
+        ...defaultTurnJudgmentRulePorts,
+        repositoryWide: async () => [
+          { ruleId, contentHash: rule.contentHash, text: knowledgeRuleBlock(rule) },
+        ],
+        writesSelected: async () => [],
+      },
+    );
+    expect(chosen?.byId.has(ruleId)).toBe(true);
+    expect(chosen?.selected).toEqual([]);
+
+    // A rule with tool_call and turn_words is read for its words every turn instead.
+    expect(
+      (await run(root, ["set", ruleId, "--point", "tool_call", "--point", "turn_words"], yes))
+        .status,
+    ).toBe(0);
+    const words = await turnJudgmentRules(
+      {
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "s",
+        now: new Date(),
+      },
+      {
+        ...defaultTurnJudgmentRulePorts,
+        repositoryWide: async () => [
+          { ruleId, contentHash: rule.contentHash, text: knowledgeRuleBlock(rule) },
+        ],
+        writesSelected: async () => [],
+      },
+    );
+    expect(words?.selected.map((selected) => selected.ruleId)).toEqual([ruleId]);
   });
 
   it("refuses a profile that is not one, and stores nothing", async () => {

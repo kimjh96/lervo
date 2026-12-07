@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   currentKnowledgeRuleProfile,
+  knowledgeRuleEnforcementInEffect,
   knowledgeRuleEnforcementLines,
   knowledgeRuleEnforcementProblem,
   knowledgeRuleJudgedAtStop,
+  knowledgeRuleProfile,
   knowledgeRuleUnenforced,
   parseKnowledgeRuleProfile,
   serializeKnowledgeRuleProfile,
+  withStoredKnowledgeRuleProfile,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleProfile,
   type StoredKnowledgeRuleProfile,
@@ -136,6 +139,60 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
     expect(knowledgeRuleJudgedAtStop(enforcement({ points: [], none: "permission" }), true)).toBe(
       false,
     );
+  });
+
+  it("reads a tool_call point as no_mechanism for a rule with no narrower scope", () => {
+    const toolCall = { point: "tool_call" as const, check: "a command under ~/orca" };
+    const review = { point: "review" as const, check: "" };
+    const words = { point: "turn_words" as const, check: "" };
+    // 7f11: tool_call and review. Nothing selects an unscoped rule for a call, so review is left.
+    const orca = enforcement({ points: [review, toolCall], noMechanism: ["ci"] });
+    const inEffect = knowledgeRuleEnforcementInEffect(orca, true);
+    expect(inEffect).toEqual({ ...orca, points: [review], noMechanism: ["ci", "tool_call"] });
+    expect(knowledgeRuleUnenforced(inEffect)).toBe("review_only");
+    expect(knowledgeRuleJudgedAtStop(inEffect, true)).toBe(false);
+    // Only tool_call: no point is left, so the rule reads none (no_mechanism).
+    const only = knowledgeRuleEnforcementInEffect(enforcement({ points: [toolCall] }), true);
+    expect(only).toMatchObject({ points: [], none: "no_mechanism", noMechanism: ["tool_call"] });
+    expect(knowledgeRuleEnforcementProblem(only)).toBeNull();
+    expect(knowledgeRuleUnenforced(only)).toBe("no_mechanism");
+    // tool_call and turn_words: the judge reads its words every turn, as for a turn_words rule.
+    const both = knowledgeRuleEnforcementInEffect(enforcement({ points: [toolCall, words] }), true);
+    expect(knowledgeRuleJudgedAtStop(both, false)).toBe(true);
+    expect(knowledgeRuleUnenforced(both)).toBeNull();
+    // A rule with a narrower scope, one without the point, and one with no profile are unchanged.
+    expect(knowledgeRuleEnforcementInEffect(orca, false)).toBe(orca);
+    expect(knowledgeRuleEnforcementInEffect(enforcement(), true)).toEqual(enforcement());
+    expect(knowledgeRuleEnforcementInEffect(undefined, true)).toBeUndefined();
+    expect(knowledgeRuleEnforcementInEffect(null, true)).toBeNull();
+  });
+
+  it("gives delivery the profile as it works for the rule's current scope", () => {
+    const rule = knowledgeRuleProfile(
+      "rule_a",
+      "---\nlervo:\n  durableInstruction:\n    ruleId: rule_a\n---\n\n# Orca\n\nNothing under ~/orca.\n",
+      hash("a"),
+    )!;
+    const decided = enforcement({
+      points: [
+        { point: "review", check: "" },
+        { point: "tool_call", check: "" },
+      ],
+    });
+    const unscoped = withStoredKnowledgeRuleProfile(rule, stored({ enforcement: decided }));
+    expect(unscoped.enforcement).toMatchObject({
+      points: [{ point: "review" }],
+      noMechanism: ["tool_call"],
+    });
+    // A scope derived later lets calls select the rule, and the stored point works again.
+    const scoped = withStoredKnowledgeRuleProfile(
+      rule,
+      stored({
+        enforcement: decided,
+        scope: { paths: [], roles: [], phases: [], actions: ["push"] },
+      }),
+    );
+    expect(scoped.enforcement).toEqual(decided);
   });
 
   it("names each point, its gaps, and the reason a rule has none", () => {

@@ -108,7 +108,9 @@ describe("the rules the judge reads (ADR-0743)", () => {
     now: new Date(),
   };
   const ports = (delivered: string[]): TurnJudgmentRulePorts => ({
-    // Every rule here has no narrower scope, so each is in the set for every action.
+    // Every rule comes in one set here, so each port stands alone; the profiles are as delivery
+    // reads them, where an unscoped rule's tool_call point already reads no_mechanism, so a
+    // tool_call rule here stands for one whose scope a call selects.
     repositoryWide: async () =>
       [
         "rule_c57d",

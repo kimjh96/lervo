@@ -1,6 +1,7 @@
 import { canonicalJson } from "./integrity.js";
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import {
+  knowledgeRuleEnforcementInEffect,
   knowledgeRuleEnforcementProblem,
   type KnowledgeRuleEnforcement,
 } from "./knowledge-rule-enforcement.js";
@@ -350,7 +351,14 @@ export function withStoredKnowledgeRuleProfile(
     documents: current.documents ?? [],
     everyReply: knowledgeRuleEveryReply(current),
     fixedLanguage: knowledgeRuleFixedLanguage(current)?.tag ?? null,
-    enforcement: current.enforcement?.basedOn === rule.contentHash ? current.enforcement : null,
+    // A `tool_call` point cannot reach a rule with no narrower scope (ADR-0743).
+    enforcement:
+      current.enforcement?.basedOn === rule.contentHash
+        ? (knowledgeRuleEnforcementInEffect(
+            current.enforcement,
+            knowledgeRuleUnscoped(current.scope),
+          ) ?? null)
+        : null,
     dormantBecause: current.dormantBecause,
   };
 }
