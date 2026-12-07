@@ -13,42 +13,35 @@ import {
 } from "../src/Presence/presence-layers";
 
 const content = (key: string) => ({ key, node: key });
-/** The layers as `key+` for the shown one, `key-` for a leaving one, and `key~` while it waits. */
+/** The layers as `key+` for the shown one and `key-` for a leaving one. */
 const layersOf = (state: PresenceState) =>
-  state.layers
-    .map((layer) =>
-      layer.leaving !== false
-        ? `${layer.key}-`
-        : layer.delayed && state.layers.some((other) => other.leaving !== false)
-          ? `${layer.key}~`
-          : `${layer.key}+`,
-    )
-    .join(" ");
+  state.layers.map((layer) => `${layer.key}${layer.leaving === false ? "+" : "-"}`).join(" ");
 const settled = (key: string) => initialPresence(content(key), false);
 const wholeNow = (state: PresenceState) => whole(state, shownLayer(state)!.id);
 
 describe("a Presence place", () => {
-  it("lets the old content leave before the new arrives (rule 3)", () => {
+  it("lets the old content leave while the new arrives (rule 3)", () => {
     const state = want(settled("Saving"), content("Saved"), false);
-    expect(layersOf(state)).toBe("Saving- Saved~");
+    expect(layersOf(state)).toBe("Saving- Saved+");
     expect(state.layers[0]?.leaving).toBe("replaced");
     const gone = left(state, state.layers[0]!.id);
     expect(layersOf(gone)).toBe("Saved+");
   });
 
-  it("drops content that never showed when newer content comes (rule 1)", () => {
+  it("lets content cut off before it showed leave from as far as it came (rules 1 and 3)", () => {
     let state = want(settled("Reading"), content("Running"), false);
-    const waiting = shownLayer(state)!.id;
     state = want(state, content("Checking"), false);
     state = want(state, content("Waiting"), false);
-    expect(layersOf(state)).toBe("Reading- Waiting~");
-    // The newest content takes the element of the content it replaced, so it arrives on time.
-    expect(shownLayer(state)?.id).toBe(waiting);
+    expect(layersOf(state)).toBe("Reading- Running- Checking- Waiting+");
+    // Each arrival has its own element, so the newest starts from nothing.
+    expect(new Set(state.layers.map((layer) => layer.id)).size).toBe(4);
+    expect(shownLayer(state)?.still).toBe(false);
   });
 
-  it("removes content that never showed without a leaving of its own", () => {
+  it("removes content that never showed by its own leaving", () => {
     const state = want(want(settled("Reading"), content("Running"), false), null, false);
-    expect(layersOf(state)).toBe("Reading-");
+    expect(layersOf(state)).toBe("Reading- Running-");
+    expect(state.layers[1]?.leaving).toBe("removed");
   });
 
   it("holds seen content for its dwell, then shows only the latest change (rules 1 and 2)", () => {
@@ -58,7 +51,7 @@ describe("a Presence place", () => {
     state = want(state, content("Connected"), false);
     expect(layersOf(state)).toBe("Restarted+");
     state = dwelt(state, id);
-    expect(layersOf(state)).toBe("Restarted- Connected~");
+    expect(layersOf(state)).toBe("Restarted- Connected+");
   });
 
   it("drops a waiting change when the place returns to what it shows", () => {
@@ -78,7 +71,7 @@ describe("a Presence place", () => {
 
   it("lets a failure or the person's own change through at once", () => {
     const state = want(wholeNow(settled("Saving")), content("Could not save"), true);
-    expect(layersOf(state)).toBe("Saving- Could not save~");
+    expect(layersOf(state)).toBe("Saving- Could not save+");
   });
 
   it("lets an arrival that was cut off leave at once, since nobody saw it whole", () => {
@@ -86,11 +79,13 @@ describe("a Presence place", () => {
     expect(layersOf(want(arriving, null, false))).toBe("Restarted-");
   });
 
-  it("turns leaving content around when it comes back, dropping what waited for it", () => {
+  it("turns leaving content around when it comes back, and lets what replaced it leave", () => {
     let state = want(settled("Saving"), content("Saved"), false);
     state = want(state, content("Saving"), false);
-    expect(layersOf(state)).toBe("Saving+");
-    expect(shownLayer(state)?.returning).toBe(true);
+    // It keeps its place in the order, so its element is not put in again.
+    expect(layersOf(state)).toBe("Saving+ Saved-");
+    // It turns where it is, without an arrival of its own.
+    expect(shownLayer(state)).toMatchObject({ returning: true, still: true });
     state = returned(state, shownLayer(state)!.id);
     expect(shownLayer(state)).toMatchObject({ returning: false, still: true });
     // Whole again, it dwells again.

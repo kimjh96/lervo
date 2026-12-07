@@ -12,12 +12,21 @@ const CUT = 3;
 const FRAME_MS = 16;
 
 /**
+ * An ended animation that still holds the line in this many last frames was left behind: a host that
+ * hears a fade end three frames late keeps it that long before the next half cancels it.
+ */
+const REST_FRAMES = 6;
+
+/**
  * What a person would see go wrong on the line: a frame with nothing on it between two that both
  * say something (`empty`), a text that dims and comes back while it stays the same (`blink`), two
- * contents of one place at once (`overlap`), a separator with no words beside it (`orphan`), and
- * words whose place moves at once instead of easing (`jump`). Where the scene says when its places
- * settle, it also finds words that still move a frame after that (`late`). Each lists the times it
- * happens, the texts as `text@ms`.
+ * contents of one place at once (`overlap`), a separator with no words beside it (`orphan`),
+ * words whose place moves at once instead of easing (`jump`), words whose animation does not run,
+ * as a working clause's sweep that stopped (`stalled`), and an animation a change started that ended
+ * and still holds the line through its last frames (`leftover`), which would pin a place's width or
+ * a word's opacity after the change. Where the scene says when its places settle, it also finds
+ * words that still move a frame after that (`late`). Each lists the times it happens, the texts as
+ * `text@ms`.
  */
 export function judge(frames, settlesBy) {
   const inks = frames.map((frame) => frame.ink);
@@ -28,12 +37,20 @@ export function judge(frames, settlesBy) {
     .filter((frame, at) => at > first && at < last && frame.ink < 0.05)
     .map((frame) => frame.t);
   const overlap = frames.filter((frame) => frame.overlap > 1).map((frame) => frame.t);
+  const stalled = frames.flatMap((frame) => frame.stalled.map((text) => `${text}@${frame.t}`));
+  const end = frames.at(-1);
+  const resting = frames.slice(-REST_FRAMES);
+  const leftover = (end?.held ?? [])
+    .filter((animation) => resting.every((frame) => (frame.held ?? []).includes(animation)))
+    .map((animation) => `${animation}@${end?.t}`);
   return {
     empty,
     blink: blinks(frames),
     overlap,
     orphan: orphans(frames),
     jump: jumps(frames),
+    stalled,
+    leftover,
     late: settlesBy === undefined ? [] : lateMoves(frames, settlesBy),
   };
 }
