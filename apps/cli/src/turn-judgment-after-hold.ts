@@ -18,9 +18,9 @@ import {
 } from "./turn-judgment-stop.js";
 
 /**
- * The second `Stop` of a turn its first held: it judges what the turn wrote after the first, when
- * the first judged the turn, and the whole turn otherwise. It records what it finds and never
- * holds the turn again. It never throws.
+ * The second `Stop` of a turn its first held: it judges what the turn wrote after the first, and
+ * judges again what the first read when the first did not finish. It records what it finds and
+ * never holds the turn again. It never throws.
  */
 export async function turnJudgmentAtReenteredStop(
   input: TurnJudgmentStopInput,
@@ -38,8 +38,9 @@ export async function turnJudgmentAtReenteredStop(
  * recorded the turn, so a second `Stop` finds no marker. It takes the session's newest entry
  * instead, only when the judgment held that turn, its second `Stop` has not recorded yet, it reads
  * the same transcript (when it read one), and no note says a later first `Stop` of the session
- * could not record its judgment. Any other entry may be an earlier turn's, so it is never taken. `named` are the earlier
- * turns' entries the same hold named, still waiting for what the turn did about them.
+ * could not record its judgment. Any other entry may be an earlier turn's, so it is never taken.
+ * `named` are the earlier turns' entries the same hold named, still waiting for what the turn did
+ * about them.
  */
 async function firstStopEntry(
   input: TurnJudgmentStopInput,
@@ -109,13 +110,13 @@ async function judgeAfterHold(
   }
   const { first, named } = found;
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
-  // A first judgment that did not finish is the turn's own, done again over the whole turn.
+  // A first judgment that did not finish is the turn's own, done again over what the first read.
   const whole = first.status !== "judged";
-  // Every entry the hold named records what the turn wrote after it (ADR-0744). Only `afterHold`
-  // is written, onto each entry as the record holds it then: the resident may have judged a named
-  // entry while this `Stop` ran its calls.
+  // The held turn and every entry the hold named record what the turn wrote after it (ADR-0744).
+  // Only `afterHold` is written, onto each entry as the record holds it then: the resident may
+  // have judged one of them while this `Stop` ran its calls.
   const after = (
-    own: TurnJudgmentAfterHold | null,
+    own: TurnJudgmentAfterHold,
     each: (item: TurnJudgmentEntry) => TurnJudgmentAfterHold,
   ) => {
     const updatedAt = ports.now().toISOString();
@@ -123,7 +124,7 @@ async function judgeAfterHold(
       input,
       ports,
       [
-        ...(own === null ? [] : [{ ...first, updatedAt, afterHold: own }]),
+        { ...first, updatedAt, afterHold: own },
         ...named.map((item) => ({ ...item, updatedAt, afterHold: each(item) })),
       ],
       { only: "afterHold" },
@@ -131,7 +132,7 @@ async function judgeAfterHold(
   };
   const unchecked = (reason: NonNullable<TurnJudgmentAfterHold["reason"]>) => {
     const afterHold = { status: "unchecked" as const, reason, violations: [] };
-    return after(whole ? null : afterHold, () => afterHold);
+    return after(afterHold, () => afterHold);
   };
   // A first `Stop` that read no transcript, such as one that found no open-turn marker, left no
   // point to judge the turn's later words from, so the correction is recorded unchecked.
@@ -170,39 +171,38 @@ async function judgeAfterHold(
     ),
   ];
   const bound = await ports.openAsk(input.provider, deadline);
-  const judge = (start: number, against: typeof judged) =>
+  // The stretch after the hold ends with the message the provider just reported; the stretch the
+  // first `Stop` read ended before it.
+  const judge = (start: number, until: number, lastMessage: string | null) =>
     judgeTurnRange(
       {
         entry: first,
-        range: { path: transcript.path, start, end },
-        lastMessage: input.lastAssistantMessage,
+        range: { path: transcript.path, start, end: until },
+        lastMessage,
         openWork: [],
-        rules: against,
+        rules: judged,
       },
       input.provider,
       input.executionRoot,
       ports,
       bound.ask,
     );
+  const since = judge(transcript.end, end, input.lastAssistantMessage);
+  const correction = (result: TurnRangeJudgment) =>
+    after(afterHoldOf(result), (item) => afterHoldOf(result, violatedRules(item)));
   if (!whole) {
-    const result = await judge(transcript.end, judged);
-    await after(afterHoldOf(result), (item) => afterHoldOf(result, violatedRules(item)));
+    await correction(await since);
     return;
   }
-  // The whole turn is judged again; what it wrote after the hold is judged apart for the named.
-  const [result, since] = await Promise.all([
-    judge(transcript.start, judged),
-    named.length === 0
-      ? null
-      : judge(
-          transcript.end,
-          judged.filter((rule) => namedRules.includes(rule.ruleId)),
-        ),
-  ]);
+  // The turn's own judgment is done again over the stretch the first `Stop` read, as the resident
+  // judges it, and what the turn wrote after the hold is its correction as when the first judged
+  // it. So the resident judging the entry meanwhile leaves the stretch after the hold recorded.
+  const [result, later] = await Promise.all([judge(transcript.start, transcript.end, null), since]);
   // Written only onto the entry as this `Stop` read it: the resident judges an unchecked entry,
-  // held or not, while turns run, and a judgment it recorded meanwhile stays.
+  // held or not, while turns run, and a judgment it recorded meanwhile stays. The correction is
+  // written after it, as `afterHold` alone, so no race drops it.
   await record(input, ports, [judgedTurnEntry(first, judged, result, bound.judge, ports.now())], {
     readAs: [first],
   });
-  if (since !== null) await after(null, (item) => afterHoldOf(since, violatedRules(item)));
+  await correction(later);
 }
