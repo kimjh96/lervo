@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_05626e1bbffc9f4a19259b2e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The knowledge resident judges turns their Stop left unchecked while other turns run, one call at a time outside the foreground share, and a turn with no transcript range reads as unjudged at once."

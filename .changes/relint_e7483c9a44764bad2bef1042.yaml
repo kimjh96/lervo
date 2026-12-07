@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e7483c9a44764bad2bef1042"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A normal answer on a provider ends every usage-limit hold on that provider, of any agent, so agents held by a lifted limit are called again; a hold keeps the provider that met the limit."
