@@ -53,9 +53,16 @@ export function planPrePushChecks({ base, head, changedPaths, existing }) {
   const linted = changedPaths.filter((path) => LINTED.test(path) && existing(path));
   const onlyMarkdown =
     changedPaths.length > 0 && changedPaths.every((path) => path.endsWith(".md"));
-  const checks = [
-    { id: "commit-lint", command: ["pnpm", "exec", "commitlint", "--from", base, "--to", head] },
-  ];
+  // A branch with no commits beyond its base has none to lint, and commitlint refuses that range.
+  const checks =
+    base === head
+      ? []
+      : [
+          {
+            id: "commit-lint",
+            command: ["pnpm", "exec", "commitlint", "--from", base, "--to", head],
+          },
+        ];
   if (whole)
     checks.push({ id: "eslint", command: ["pnpm", "exec", "eslint", ".", ...ESLINT_CACHE] });
   else if (linted.length > 0)
