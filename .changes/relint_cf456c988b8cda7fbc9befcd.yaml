@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cf456c988b8cda7fbc9befcd"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Read event schema 24 and, once selected, record each delivery's memory characters and a tool hook's memory selection time; `lervo agent memory report` now judges delivery size, selection cost, weekly store size, and flatness."

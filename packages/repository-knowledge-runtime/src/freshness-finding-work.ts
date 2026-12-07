@@ -87,12 +87,16 @@ async function recordEvidenceDeferral(input: {
 }): Promise<EvidenceRecovery> {
   const { outcome, entry } = input;
   const attempts = Math.min(16, (input.prior?.attempts ?? 0) + 1);
+  // A request not sent (ADR-0751) keeps its reason once exhausted, so status still says why.
+  const unsent =
+    outcome.reason === "freshness_request_over_budget" ||
+    outcome.reason === "freshness_evidence_truncated";
   const record: EvidenceRecovery = {
     attempts,
     receiptHash: outcome.receiptHash,
     nextCursor: attempts >= 8 ? null : outcome.nextCursor,
     reason:
-      attempts >= 2 && outcome.nextCursor === null
+      attempts >= 2 && outcome.nextCursor === null && !unsent
         ? "freshness_evidence_recovery_exhausted"
         : outcome.reason,
   };

@@ -134,6 +134,9 @@ export class CoreLinkServer {
           if (interruptsTurns(decoder)) decoder.interrupt();
         this.respond(request.id, () => this.work.stopped(request.sessionId as string));
         return;
+      case "turns.ended":
+        this.respond(request.id, () => this.work.turnEnded(request.sessionId as string));
+        return;
       case "session.exited":
         this.decoders.sessionExited(request.sessionId as string);
         this.rooms.exited(request.sessionId as string);

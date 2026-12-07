@@ -33,6 +33,29 @@ export async function freshnessGit(root: string, args: string[]): Promise<string
   return stdout;
 }
 
+/**
+ * Git output for evidence that may be absent: any failure reads as no output. Unlike
+ * `freshnessGit`, pathspecs keep their glob meaning.
+ */
+export async function freshnessGitOrEmpty(
+  root: string,
+  args: string[],
+  maxBuffer = MAXIMUM_OBJECT_BYTES,
+): Promise<string> {
+  try {
+    const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
+      encoding: "utf8",
+      maxBuffer,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    return stdout;
+  } catch {
+    return "";
+  }
+}
+
 export async function freshnessBlob(
   root: string,
   revision: string,

@@ -241,6 +241,11 @@ impl StreamDecoder for LineDecoder {
         self.id.starts_with("dec_ses_call_") || self.id.starts_with("dec_ses_out_")
     }
 
+    /// Notes whether the session still counts as running once its host says the turn ended.
+    fn turn_ended(&mut self) {
+        self.note_running(&format!("ended_{}", self.id));
+    }
+
     async fn close(&mut self) -> Option<String> {
         ENDS.lock().unwrap().push(format!("close:{}", self.id));
         Some(self.id.clone())
@@ -2655,6 +2660,12 @@ async fn starts_a_turn_the_core_sends_while_no_session_runs() {
     assert_eq!(
         conversation_with(&mut client, "ses_call_rest", 2).await,
         ["peer:Elio:rest_1", "agent:rest_1"]
+    );
+    // The decoder hears that the turn ended once the session no longer counts it as running, so
+    // a core it tells of the end never finds it in a later list (pli_18bc49f9).
+    assert_eq!(
+        told_with("ended_dec_ses_call_rest", 1).await,
+        ["asked:ended_dec_ses_call_rest:false"]
     );
     // An agent that cannot join gets nothing, and the core hears why.
     says(&calls, call("rest_2", "wks_call_rest", "agt_tarin", None)).await;

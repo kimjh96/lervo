@@ -59,6 +59,12 @@ impl Calls {
         watched.asked.filter(|_| watched.armed)
     }
 
+    /// The process that sends turns, or that is asked to, by its generation. A `turns.watch` it
+    /// is asked comes before anything queued for it after the lists were made.
+    pub(crate) fn watching(&self) -> Option<u64> {
+        self.watched().asked
+    }
+
     /// Whether a process ever sent turns. It stays so while the next one starts, so a turn that
     /// goes back in between is not kept for an older core's sake.
     pub(crate) fn ever_armed(&self) -> bool {

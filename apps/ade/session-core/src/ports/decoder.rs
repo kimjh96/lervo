@@ -99,6 +99,11 @@ pub trait StreamDecoder: Send + 'static {
         None
     }
 
+    /// The session no longer counts its turn as running: the turn finished, or the provider ended.
+    /// It comes after the session recorded that, so a core that asks what runs from then on is not
+    /// told of the turn. A decoder whose core may have heard of the turn elsewhere tells it here.
+    fn turn_ended(&mut self) {}
+
     /// The bytes the decoder answered the provider with on its own while decoding output, such
     /// as allowing a tool; the session writes them at once. Empty when there are none.
     fn take_replies(&mut self) -> Vec<u8> {
