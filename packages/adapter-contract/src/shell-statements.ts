@@ -168,18 +168,35 @@ export function shellStatements(command: string): Words[] {
   return all;
 }
 
-/**
- * A statement's command and its words, without leading variable assignments or redirections:
- * a redirection's file is written or fed in, never an operand the command reads.
- */
-export function shellCommandWords(statement: readonly string[]): string[] {
+/** A statement's words without its redirections: a redirection's file is no operand. */
+function withoutRedirections(statement: readonly string[]): string[] {
   const words: string[] = [];
   for (let at = 0; at < statement.length; at += 1) {
     const redirect = /^\d*(?:&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<&|<)(.*)$/u.exec(statement[at]!);
     if (redirect === null) words.push(statement[at]!);
     else if (redirect[1] === "") at += 1;
   }
+  return words;
+}
+
+/** How many of `words` are leading variable assignments. */
+function assignmentsAhead(words: readonly string[]): number {
   let first = 0;
   while (first < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]!)) first += 1;
-  return words.slice(first);
+  return first;
+}
+
+/**
+ * A statement's command and its words, without leading variable assignments or redirections:
+ * a redirection's file is written or fed in, never an operand the command reads.
+ */
+export function shellCommandWords(statement: readonly string[]): string[] {
+  const words = withoutRedirections(statement);
+  return words.slice(assignmentsAhead(words));
+}
+
+/** A statement's leading variable assignments: `GIT_EDITOR=x git commit` sets `GIT_EDITOR`. */
+export function shellLeadingAssignments(statement: readonly string[]): string[] {
+  const words = withoutRedirections(statement);
+  return words.slice(0, assignmentsAhead(words));
 }

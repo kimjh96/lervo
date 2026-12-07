@@ -9,7 +9,7 @@ import { basename } from "node:path";
  * command may run later. Every other program's operands may be: `cp`, `ln`, `tee`, a compiler.
  */
 const READ_ONLY = new Set(
-  "echo printf which type whereis man grep egrep fgrep rg ag ack test [ cat head tail wc ls stat file chmod chown diff cmp basename dirname realpath readlink cd pushd popd".split(
+  "echo printf which type whereis man grep egrep fgrep rg ag ack git test [ cat head tail wc ls stat file chmod chown diff cmp basename dirname realpath readlink cd pushd popd".split(
     " ",
   ),
 );

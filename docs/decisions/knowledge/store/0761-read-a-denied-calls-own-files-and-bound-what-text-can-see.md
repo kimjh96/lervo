@@ -32,14 +32,31 @@ A GitHub denial refuses a call that runs a file it also writes. A statement writ
 
 ### Programs Lervo does not model
 
-A program the reading does not model is any program not in its list of programs that run no other code (`cat`, `grep`, `git`, `jq`, `cp`, and the like) and not read by a branch of its own. When its operands, its assignments, or its input name `gh` or `api.github.com`, its text is kept as unread, and a GitHub denial refuses it. `sed`, `tar`, `sort`, and `sqlite3` are not in the list, since each can run a command.
+A program the reading does not model is any program not in its list of programs whose operands are never commands (`cat`, `grep`, `jq`, `cp`, and the like) and not read by a branch of its own. When its operands, its assignments, or its input name `gh` or `api.github.com`, its text is kept as unread, and a GitHub denial refuses it. `sed`, `tar`, `sort`, and `sqlite3` are not in the list, since each can run a command.
+
+The list says only that a program's operands are not commands. A program on it can still run code through an option, a subcommand, a variable, or a file it runs by a fixed name, and the reading reads those for every program it models (`shell-program-code.ts`):
+
+- **git.** Past its global options (`-C`, `-c`, `--git-dir`, and the like), the code each command takes: `rebase -x`/`--exec`, `difftool -x`/`--extcmd`, the `filter-branch` filters, `send-email`'s `--*-cmd` and `--smtp-server`, `--upload-pack`, `--receive-pack`, `--exec`, `instaweb`'s `--httpd` and `--browser`, and `grep -O<pager>`; `bisect run <command>` and `submodule foreach <script>`; and a `git config alias.<name> '!<script>'`. Each is read as statements. A `git config` value or a `-c` value is unread when it names `gh` and hidden when an expansion sets it. A file `include.path` names is a script git runs. A command `x` runs the program `git-x`, and git runs the hooks in `.git/hooks` and reads `.git/config`.
+- **make**, **gmake**: the `Makefile`, `makefile`, or `GNUmakefile`, or the file `-f` names.
+- **npm**, **pnpm**, **yarn**, **bun**: the scripts in `package.json`.
+- **man** `-P`/`--pager` and `-H<browser>`, **ag** and **ack** `--pager`, and **rg** `--pre` and `--hostname-bin`. `rg` runs its preprocessor on a file it finds, so the command is read with that file as `${xargs}`.
+- **brew**: `bundle exec <command>`, `sh --cmd`, `ruby` and `irb` as another language's code, and the `Brewfile` `bundle` runs.
+
+A file run by a fixed name, such as a hook, a Makefile, or `package.json`, is the call's own code when another statement of the call writes a file of that name, as for any other file the call writes and runs. `.git/config` counts only when the call writes it by path, since `config` alone is too common a name.
+
+### Variables a program runs
+
+A program reads commands from its environment: git runs `GIT_EDITOR`, `GIT_SSH_COMMAND`, and `GIT_PAGER`, and `man` runs `MANPAGER`. The reading reads every variable a statement sets: its leading assignments, those `env` or `sudo` pass on, the operands of `export`, `declare`, `typeset`, `local`, and `readonly`, and the value `read`, `mapfile`, or `printf -v` sets.
+
+- A value that names `gh` is unread, whatever the variable.
+- A variable whose name ends in `EDITOR`, `VISUAL`, `PAGER`, `SHELL`, `COMMAND`, `CMD`, `SSH`, `ASKPASS`, `BROWSER`, `DIFF`, `PROGRAM`, `EXEC`, or `EXEC_PATH`, or is `LESSOPEN`, `LESSCLOSE`, or `PROMPT_COMMAND`, names a command. One set by an expansion is hidden, and its first word is a program the statement runs.
+- `GIT_CONFIG*`, `BASH_ENV`, `ENV`, `ZDOTDIR`, `LD_PRELOAD`, and `DYLD_*` name a file of code, which the statement runs as a script.
 
 ### Inputs a program runs
 
 - `xargs` places its input where `-I`, `-J`, `-i`, or `--replace` says, or at the end, as the word `${xargs}`. A program or a `gh` command at that place is hidden.
 - `at` and `batch` run their input, or the file `-f` names. `parallel` with no `:::` and no command, and `ssh` with no command, run their input. A here-document or here-string is read as shell code, `< file` is a file the statement runs, and a pipe is hidden.
 - `lervo … -- <command>` runs the words after `--`.
-- A `git -c` value other than an alias, such as `core.pager=gh`, is unread text.
 - A `gh` command whose command word, or subcommand outside `api`, is an expansion is hidden. A `gh api` request other than `GET` to an endpoint with an expansion is hidden, and so is a GraphQL request whose query is not written out: no `{`, a substitution, or `--input`. A query from `@file` is repository code.
 
 ### What text cannot show
@@ -55,6 +72,9 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 
 - `go build -o app && ./app` is refused under a GitHub denial, since the call writes `app` and runs it.
 - A call that writes a script and runs it in a later call passes the text check. The effect audit covers it.
+- A call that changes `package.json` and runs a package manager, as `sed -i … package.json && pnpm i` does, is refused under a GitHub denial, and so is one that writes a Makefile and runs `make`. Split into two calls, each passes the text check, and the effect audit covers the second.
+- A `git config` value or a `-c` value set by an expansion, such as `git -c user.name="$NAME"`, is refused under a GitHub denial, since the reading cannot tell which keys run a program.
+- `git`'s operands are not files it writes: `git add package.json && pnpm i` runs repository code.
 - Each new refusal branch has a test that fails when the branch is removed.
 
 ## Alternatives considered

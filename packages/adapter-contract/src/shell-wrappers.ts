@@ -93,8 +93,11 @@ function envSplit(word: string, next: string | undefined): string | undefined {
   return /^-S(.+)$/u.exec(word)?.[1];
 }
 
-/** The words after a wrapper's options, assignments, and operands: the command it runs. */
-function afterWrapper(program: string, words: readonly string[]): string[] {
+/**
+ * The words after a wrapper's options, assignments, and operands: the command it runs. The
+ * assignments it reads past go to `assignments`, as the command runs with them.
+ */
+function afterWrapper(program: string, words: readonly string[], assignments: string[]): string[] {
   const wrapper = WRAPPERS[program]!;
   let at = 1;
   const split: string[] = [];
@@ -115,7 +118,8 @@ function afterWrapper(program: string, words: readonly string[]): string[] {
     if (word === "-" && program === "env") continue;
     if (word.length > 1 && word.startsWith("-")) {
       if (wrapper.takesValue.has(word)) at += 1;
-    } else if (!(wrapper.assignments === true && ASSIGNMENT.test(word))) break;
+    } else if (wrapper.assignments === true && ASSIGNMENT.test(word)) assignments.push(word);
+    else break;
   }
   const command = [...split, ...words.slice(at + (wrapper.operands ?? 0))];
   return program === "xargs" && command.length > 0 ? xargsCommand(words, command) : command;
@@ -138,13 +142,10 @@ function ghOptionsLast(words: readonly string[]): string[] {
   return [words[0]!, ...words.slice(at), ...options];
 }
 
-/**
- * The words of the command a statement runs, its program by file name; empty when it runs none,
- * such as `command -v gh`, which only says where `gh` is. Leading assignments and redirections
- * are already gone (`shellCommandWords`).
- */
-export function shellRunWords(statement: readonly string[]): string[] {
+/** A statement's run: the words it runs, and the assignments a wrapper or a keyword reads past. */
+function readRun(statement: readonly string[]): { words: string[]; assignments: string[] } {
   let words = [...statement];
+  const assignments: string[] = [];
   for (let pass = 0; pass < 32 && words.length > 0; pass += 1) {
     const first = words[0]!;
     if (/^[({]/u.test(first)) {
@@ -153,6 +154,7 @@ export function shellRunWords(statement: readonly string[]): string[] {
       continue;
     }
     if (KEYWORDS.has(first) || ASSIGNMENT.test(first)) {
+      if (ASSIGNMENT.test(first)) assignments.push(first);
       words = words.slice(1);
       continue;
     }
@@ -160,15 +162,38 @@ export function shellRunWords(statement: readonly string[]): string[] {
     if (program === "command") {
       let at = 1;
       while (at < words.length && words[at]!.startsWith("-")) at += 1;
-      if (words.slice(1, at).some((option) => /^-[a-zA-Z]*[vV]/u.test(option))) return [];
+      if (words.slice(1, at).some((option) => /^-[a-zA-Z]*[vV]/u.test(option)))
+        return { words: [], assignments };
       words = words.slice(at);
       continue;
     }
     if (WRAPPERS[program] === undefined)
-      return program === "gh"
-        ? ghOptionsLast([program, ...words.slice(1)])
-        : [program, ...words.slice(1)];
-    words = afterWrapper(program, words);
+      return {
+        words:
+          program === "gh"
+            ? ghOptionsLast([program, ...words.slice(1)])
+            : [program, ...words.slice(1)],
+        assignments,
+      };
+    words = afterWrapper(program, words, assignments);
   }
-  return words;
+  return { words, assignments };
+}
+
+/**
+ * The words of the command a statement runs, its program by file name; empty when it runs none,
+ * such as `command -v gh`, which only says where `gh` is. Leading assignments and redirections
+ * are already gone (`shellCommandWords`).
+ */
+export function shellRunWords(statement: readonly string[]): string[] {
+  return readRun(statement).words;
+}
+
+/**
+ * The assignments the command a statement runs is given past its leading ones: those `env` or
+ * `sudo` reads past, or an `env -S` string holds. `env GIT_EDITOR=x git commit` gives `git` its
+ * editor.
+ */
+export function shellRunAssignments(statement: readonly string[]): string[] {
+  return readRun(statement).assignments;
 }
