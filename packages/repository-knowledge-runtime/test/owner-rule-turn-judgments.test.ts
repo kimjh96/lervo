@@ -138,13 +138,63 @@ describe("the turn judgment record (ADR-0738)", () => {
       ],
       { now, waitMs: 1_000, readAs: [read!, kept!, entry("gone", unchecked)] },
     );
-    expect(written).toBe(2);
+    expect(written).toHaveLength(2);
     const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
       left.turnKey.localeCompare(right.turnKey);
     expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
       entry("free", { status: "judged" }),
       entry("kept", { status: "judged" }),
       other,
+    ]);
+  });
+
+  it("shapes only the entries the record takes, and writes none of another turn key", async () => {
+    const root = await temporaryRoot();
+    const transcript = { path: resolve(root, "session.jsonl"), start: 0, end: 10 };
+    const unchecked = { status: "unchecked" as const, reason: "timeout" as const, transcript };
+    await writeTurnJudgments(root, [entry("raced", unchecked)], { now, waitMs: 1_000 });
+    const [read] = await readTurnJudgments(root, now);
+    const other = entry("raced", { status: "judged", residentJudgeCalls: 1 });
+    await writeTurnJudgments(root, [other], { now, waitMs: 1_000 });
+    const taken: string[] = [];
+    const written = await writeTurnJudgments(
+      root,
+      [entry("raced", { status: "judged" }), entry("own", { status: "judged" })],
+      {
+        now,
+        waitMs: 1_000,
+        readAs: [read!],
+        shape: (entries) => {
+          taken.push(...entries.map((item) => item.turnKey));
+          return [...entries.map((item) => ({ ...item, held: true as const })), entry("stray")];
+        },
+      },
+    );
+    expect(taken).toEqual(["own"]);
+    expect(written).toEqual(["own"]);
+    const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
+      left.turnKey.localeCompare(right.turnKey);
+    expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
+      entry("own", { status: "judged", held: true }),
+      other,
+    ]);
+  });
+
+  it("keeps an entry the shape leaves out as the record holds it", async () => {
+    const root = await temporaryRoot();
+    const first = [entry("a", { status: "judged" }), entry("b", { status: "judged" })];
+    await writeTurnJudgments(root, first, { now, waitMs: 1_000 });
+    const written = await writeTurnJudgments(
+      root,
+      [entry("a", { status: "judged", held: true }), entry("b", { status: "judged", held: true })],
+      { now, waitMs: 1_000, shape: (entries) => entries.filter((item) => item.turnKey === "b") },
+    );
+    expect(written).toEqual(["b"]);
+    const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
+      left.turnKey.localeCompare(right.turnKey);
+    expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
+      entry("a", { status: "judged" }),
+      entry("b", { status: "judged", held: true }),
     ]);
   });
 
@@ -181,7 +231,7 @@ describe("the turn judgment record (ADR-0738)", () => {
       })),
       { now: at(10_000), waitMs: 1_000, readAs: read },
     );
-    expect(written).toBe(2);
+    expect(written).toHaveLength(2);
     expect((await readTurnJudgments(root, at(10_000))).map((item) => item.status)).toEqual([
       "judged",
       "judged",
@@ -210,7 +260,7 @@ describe("the turn judgment record (ADR-0738)", () => {
       ],
       { now, waitMs: 1_000, only: "afterHold" },
     );
-    expect(written).toBe(1);
+    expect(written).toHaveLength(1);
     const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
       left.turnKey.localeCompare(right.turnKey);
     expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([

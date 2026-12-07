@@ -62,8 +62,9 @@ export interface TurnJudgmentStopPorts {
       waitMs: number;
       only?: "afterHold";
       readAs?: readonly TurnJudgmentEntry[];
+      shape?: (taken: readonly TurnJudgmentEntry[]) => readonly TurnJudgmentEntry[];
     },
-  ): Promise<unknown>;
+  ): Promise<readonly string[]>;
   noteUnrecorded(
     root: string,
     note: { at: string; sessionDigest: string; agentId: string | null },

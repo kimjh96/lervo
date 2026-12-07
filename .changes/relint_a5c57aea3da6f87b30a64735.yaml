@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a5c57aea3da6f87b30a64735"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the knowledge resident's judgment of an earlier turn that it recorded while a session's first Stop judged the same turn, instead of writing the Stop's result over it."
