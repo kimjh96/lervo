@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_225101af6146c8463d9b3862"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge a session's first turn from the start of the transcript its prompt found absent, so a check it leaves unfinished stays unchecked and a later Stop or the knowledge resident judges it, instead of reading as unjudged at once."
