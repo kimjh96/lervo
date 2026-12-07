@@ -40,6 +40,8 @@ const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
 const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
+const PROJECTS = "Projects";
+const PROJECT = "lervo";
 
 /** A scene: what its place shows in each state, how wide the place is, and what a state sets. */
 interface Scene {
@@ -286,6 +288,41 @@ const SCENES: Record<string, Scene> = {
           {waiting ? <Waiting label={REMOVING} justify="end" /> : <span>{REMOVE}</span>}
         </Presence>
       </span>
+    )),
+  },
+  // The project list's room arrives with the list inside it, as the top-left project switcher
+  // opens: the room's `Presence` holds the list's own `Presence` (pli_7361879e).
+  "nested-arrival": {
+    width: 320,
+    states: [false, true, false].map((open) => () => (
+      <Presence dwell={false}>
+        {open ? (
+          <div>
+            <span>{PROJECTS}</span>
+            <Presence>
+              <ul>
+                <li>{PROJECT}</li>
+              </ul>
+            </Presence>
+          </div>
+        ) : null}
+      </Presence>
+    )),
+  },
+  // A view arrives with a place of its own inside it, as a conversation arrives with its parts.
+  "nested-view-arrival": {
+    width: 600,
+    states: ["Fix the flaky test", "Ship the release"].map((words) => () => (
+      <div style={{ display: "flex", height: "200px" }}>
+        <ViewPresence view={words}>
+          <p style={{ margin: "var(--space-24)" }}>{words}</p>
+          {words === "Ship the release" ? (
+            <Presence>
+              <span>{PROJECT}</span>
+            </Presence>
+          ) : null}
+        </ViewPresence>
+      </div>
     )),
   },
 };

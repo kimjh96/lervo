@@ -4,6 +4,7 @@
 // not put right (owner rule rule_71ba2fb394f82b0827829cd2).
 import {
   TURN_JUDGMENT_PENDING_MS,
+  type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
   type TurnJudgmentUncheckedReason,
 } from "@lervo/repository-knowledge-runtime";
@@ -15,6 +16,27 @@ import {
  */
 export type UncheckedCorrectionReason =
   TurnJudgmentUncheckedReason | "after_hold_missed" | "unknown";
+
+/**
+ * The `afterHold` that says whether a held entry's violations were put right, or undefined while
+ * none does. It is the entry's own, unless a later turn held the entry after its own turn had
+ * recorded one (ADR-0753): that `afterHold` was written before the hold, marked held by the same
+ * turn, and the holding turn's own `afterHold` speaks for it. A holding turn the record no longer
+ * holds leaves none.
+ */
+export function heldCorrection(
+  entry: TurnJudgmentEntry,
+  byTurn: ReadonlyMap<string, TurnJudgmentEntry>,
+): TurnJudgmentAfterHold | undefined {
+  return entry.heldBy !== undefined && entry.afterHold?.heldBy === entry.heldBy
+    ? byTurn.get(entry.heldBy)?.afterHold
+    : entry.afterHold;
+}
+
+/** Whether `correction` says the rule was kept in what the turn wrote after the hold. */
+export const correctedRule = (correction: TurnJudgmentAfterHold | undefined, ruleId: string) =>
+  correction?.status === "judged" &&
+  !correction.violations.some((violation) => violation.ruleId === ruleId);
 
 /**
  * Each held entry whose correction no judgment reached, with its reason. An entry's `afterHold` is
@@ -39,11 +61,12 @@ export function uncheckedCorrections(
   const found = new Map<TurnJudgmentEntry, UncheckedCorrectionReason>();
   for (const entry of entries) {
     if (entry.held !== true) continue;
-    if (entry.afterHold?.status === "unchecked") {
-      found.set(entry, entry.afterHold.reason ?? "unknown");
+    const correction = heldCorrection(entry, byTurn);
+    if (correction?.status === "unchecked") {
+      found.set(entry, correction.reason ?? "unknown");
       continue;
     }
-    if (entry.afterHold !== undefined) continue;
+    if (correction !== undefined) continue;
     const holder = (entry.heldBy === undefined ? undefined : byTurn.get(entry.heldBy)) ?? entry;
     if (
       holder.afterHold !== undefined ||

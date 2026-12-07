@@ -13,6 +13,7 @@ import {
   type ProposedOwnerRule,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { IntakeEnforcementReport } from "./durable-instruction-enforcement.js";
 import { ownerSaidAt } from "./durable-instruction-fidelity.js";
 import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
 
@@ -46,6 +47,11 @@ export interface DurableInstructionIntakeResult {
    * null when intake stored no rule or could not place one here.
    */
   scope: KnowledgeRuleScopePlacementReport | null;
+  /**
+   * Where the stored rule's enforcement profile stands once intake returns (ADR-0743); null when
+   * intake stored no rule or could not place one here.
+   */
+  enforcement: IntakeEnforcementReport | null;
 }
 
 export const EMPTY_INTAKE_RESULT = {
@@ -60,6 +66,7 @@ export const EMPTY_INTAKE_RESULT = {
   captureId: null,
   candidate: null,
   scope: null,
+  enforcement: null,
 };
 
 /** Keeps a rule the owner's words do not confirm visible; nothing is stored or in force. */

@@ -50,6 +50,7 @@ import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withLintFailureStatus } from "./stage-lint-failure.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
+import { convergenceStageAdmitted } from "./stage-admission-wait.js";
 
 async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise<boolean> {
   let selected;
@@ -301,8 +302,8 @@ async function runKnowledgeWorkerCycle(
             input.maximumStages ?? 8,
             delegation?.delegation.resourceCeilings.maximumStages ?? 8,
           ),
-          // ADR-0752: earlier work may spend the turn's call; claim no stage without it.
-          stageAdmitted: () => context.providerQuantum!.remaining > 0,
+          // ADR-0752: claim no stage without the turn's call; ADR-0755 records a due one's wait.
+          stageAdmitted: () => convergenceStageAdmitted(context, input.storage.events),
           shouldYield: async () =>
             Date.now() - turnStartedAt >= 30_000 || ((await input.shouldYield?.()) ?? false),
         }),

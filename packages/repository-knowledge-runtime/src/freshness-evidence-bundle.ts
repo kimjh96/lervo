@@ -78,6 +78,11 @@ export interface FreshnessEvidenceBundleV1 {
   instructions: string;
   /** Additive (ADR-0561): why the previous candidate for this finding failed, for regeneration. */
   regeneration?: FreshnessRegenerationEvidence;
+  /**
+   * Additive (ADR-0754): present on one page of a request split by changed path. The page carries
+   * only its paths and their evidence; the bundle in CAS that the candidate names carries all.
+   */
+  page?: { number: number; count: number };
 }
 
 /**

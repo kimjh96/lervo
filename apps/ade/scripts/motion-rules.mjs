@@ -63,13 +63,24 @@ function leavesFirst(frames, scene) {
   // The frame where the fainter of the two strongest values shows most.
   // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
   const steady = new Set(scene.steady ?? []);
+  // What a scene names `together` is one content, a holder and what arrives inside it, so it counts
+  // once, by its holder.
+  const [holder, ...held] = scene.together ?? [];
   const second = (frame) =>
     Object.entries(frame.values)
-      .filter(([value]) => !steady.has(value))
+      .filter(([value]) => !steady.has(value) && !held.includes(value))
       .map(([, opacity]) => opacity)
       .sort((a, b) => b - a)[1] ?? 0;
   const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
   if (second(crossing) > SHOWS) return `at ${crossing.t} ms the place shows ${shown(crossing)}`;
+  // A place that arrives or leaves with its holder shows the holder's opacity in every frame: it
+  // never fades again on its own clock inside the holder's fade.
+  for (const value of held)
+    for (const frame of frames) {
+      const [own, its] = [frame.values[value] ?? 0, frame.values[holder] ?? 0];
+      if (Math.abs(own - its) > SHOWS)
+        return `at ${frame.t} ms "${value}" shows ${fixed(own)} inside "${holder}" at ${fixed(its)}`;
+    }
   // A control's state, such as the reply card's send or stop icon, changes in one frame: what a
   // scene names `steady` shows whole in every frame.
   for (const value of scene.steady ?? []) {
