@@ -55,7 +55,9 @@ describe("a failed agent memory step (rule_71ba2fb3)", () => {
         actionOwner: "agent",
         requiresUserAction: false,
         blocking: false,
-        recordedInstruction: expect.stringContaining("failed 2 times since 2026-12-08T09:00:00.000Z"),
+        recordedInstruction: expect.stringContaining(
+          "failed 2 times since 2026-12-08T09:00:00.000Z",
+        ),
         attribution: expect.objectContaining({
           actor: "knowledge resident",
           requiresUserAction: false,

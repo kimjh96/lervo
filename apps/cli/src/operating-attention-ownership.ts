@@ -4,7 +4,6 @@ import type {
 } from "@lervo/application-contract";
 
 import { checkSlotStep } from "./check-slot-attention.js";
-import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { everyReplyStep } from "./every-reply-attention.js";
 import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
@@ -12,8 +11,9 @@ import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
+import { ownerStep } from "./operating-attention-owner-step.js";
+import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
-import { sessionBlockStep } from "./session-block-attention.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -82,11 +82,8 @@ export function attributeOperatingAttention(
       recommendation = "Assess queued owner turns once a convergence delegation is active";
       inspectCommand = "lervo knowledge convergence doctor --json";
       break;
-    // Owner rule rule_71ba2fb3: the resident runs the step again; nobody waits on the item.
     case "agent_memory_step_failed":
-      actor = "knowledge resident";
-      waitingSince = item.firstAt;
-      recommendation = `Run ${item.step} again when it is next due; if it keeps failing, fix the cause in its module`;
+      ({ actor, waitingSince, recommendation } = agentMemoryStepStep(item));
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
@@ -305,77 +302,6 @@ function structuralConceptStep(
     waitingSince: null,
     recommendation: `Before the concept reaches ${item.boundBytes} bytes, rework ${item.documentPath ?? "its document"} or what its concept lists; at the bound the compile refuses it, naming it`,
   };
-}
-
-/**
- * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
- * file, stops the owner's process, or upgrades the owner's provider CLI. A session block that is
- * only long is the agents' to shorten, and one a probe could not check is asked again (ADR-0728).
- */
-function ownerStep(
-  item: Extract<
-    OperatingAttentionItemV1,
-    {
-      kind:
-        | "git_index_lock_stale"
-        | "agent_memory_unattributed"
-        | "workspace_worktree_foreign"
-        | "cli_resident_stale"
-        | "session_block_large"
-        | "session_block_unsupported"
-        | "session_block_unchecked";
-    }
-  >,
-) {
-  if (
-    item.kind === "session_block_large" ||
-    item.kind === "session_block_unsupported" ||
-    item.kind === "session_block_unchecked"
-  )
-    return sessionBlockStep(item);
-  if (item.kind === "workspace_worktree_foreign")
-    return {
-      // The directory may hold an agent's work, so Lervo neither removes it nor works around it.
-      actor: "owner",
-      consequence: "owner_host_file",
-      waitingSince: null,
-      recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
-      inspectCommand: ATTENTION,
-    };
-  // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.
-  if (item.kind === "agent_memory_unattributed")
-    return item.recoveredAt === null
-      ? {
-          actor: "owner",
-          consequence: "owner_host_file",
-          waitingSince: item.since,
-          recommendation: "Make the hosted launch records readable again",
-          inspectCommand: ATTENTION,
-        }
-      : {
-          // Recovered: nothing brings the lost memory back, so the item only tells what was lost.
-          actor: "agent memory",
-          consequence: null,
-          waitingSince: item.recoveredAt,
-          recommendation: `Name the ${item.captures} uncaptured turns in the turn report; their memory is not recovered`,
-          inspectCommand: ATTENTION,
-        };
-  return item.kind === "git_index_lock_stale"
-    ? {
-        actor: "owner",
-        consequence: "owner_repository_file",
-        waitingSince: item.since,
-        recommendation: `Remove the stale Git index lock ${item.path}`,
-        inspectCommand: "lervo upgrade",
-      }
-    : {
-        // ADR-0685: the resident hosts the owner's work, so only the owner chooses when it restarts.
-        actor: "owner",
-        consequence: "owner_process",
-        waitingSince: item.since,
-        recommendation: `Restart ${CLI_RESIDENT_LABEL[item.resident]} (pid ${item.processId}) when you choose`,
-        inspectCommand: ATTENTION,
-      };
 }
 
 /**

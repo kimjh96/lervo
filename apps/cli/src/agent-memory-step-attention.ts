@@ -34,3 +34,12 @@ export function agentMemoryStepAttentionItems(
       `defect of its module.`,
   }));
 }
+
+/** Owner rule rule_71ba2fb3: the resident runs the step again; nobody waits on the item. */
+export function agentMemoryStepStep(item: AgentMemoryStepFailedAttentionItemV1) {
+  return {
+    actor: "knowledge resident",
+    waitingSince: item.firstAt,
+    recommendation: `Run ${item.step} again when it is next due; if it keeps failing, fix the cause in its module`,
+  };
+}
