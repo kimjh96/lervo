@@ -11,6 +11,12 @@ import { adeMotionPlugin } from "./scripts/quality/lib/eslint-ade-motion-rule.mj
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
 
+/** ADR-0608's typed rule, the same wherever its program comes from. */
+const providerSchemaRule = {
+  plugins: { "lervo-provider-schema": providerSchemaPlugin },
+  rules: { "lervo-provider-schema/no-any-provider-schema": "error" },
+};
+
 /** Only `@lervo/session-host-contract` among the Lervo packages reaches the ADE interface. */
 const adeLervoImports = {
   group: ["@lervo/*", "!@lervo/session-host-contract"],
@@ -280,16 +286,30 @@ export default defineConfig(
   },
   {
     // ADR-0608: an `any` value may not stand where a provider output schema is expected. The rule
-    // reads types, so only production source pays for the project service.
+    // reads types, so only production source pays for a TypeScript program. It is the root
+    // `tsconfig.json` program, whose `paths` resolve every `@lervo/*` import to its source as
+    // `pnpm typecheck` does: a package's own tsconfig resolves them to built `dist` types, which
+    // CI's lint never builds and a local lint may hold stale, so the brand went unseen.
     name: "lervo/provider-schema-any",
     files: ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts"],
+    ignores: ["apps/ade/**"],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: "./tsconfig.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    ...providerSchemaRule,
+  },
+  {
+    // The root program leaves the ADE out; its own tsconfig maps its one Lervo import to source.
+    name: "lervo/provider-schema-any-ade",
+    files: ["apps/ade/src/**/*.ts"],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
-    plugins: { "lervo-provider-schema": providerSchemaPlugin },
-    rules: {
-      "lervo-provider-schema/no-any-provider-schema": "error",
-    },
+    ...providerSchemaRule,
   },
   {
     // A connection must install its busy handler before any statement that can need a lock.
