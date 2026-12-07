@@ -34,11 +34,21 @@ const use = (loaded: number, used: number, loadedUnacknowledged = 0): KnowledgeU
 
 const baselineRepeated = { corrected: 121, repeated: 82 };
 
+// The delivery and store targets have their own tests; these windows carry none of their data.
+const deliveries = {
+  since: "2026-12-06T00:00:00.000Z",
+  until: "2026-12-07T00:00:00.000Z",
+  deliveries: [],
+  sizes: [],
+  notices: 0,
+};
+
 describe("agent memory report targets (ADR-0726)", () => {
   it("judges nothing on a window with no data", () => {
     const targets = judgeAgentMemoryTargets({
       corrections: corrections(),
       baselineRepeated,
+      ...deliveries,
       byReceiver: {},
     });
     expect(targets.withLesson.verdict).toBe("too_few");
@@ -52,6 +62,7 @@ describe("agent memory report targets (ADR-0726)", () => {
       judgeAgentMemoryTargets({
         corrections: corrections({ repeated: { corrected, repeated } }),
         baselineRepeated: baseline,
+        ...deliveries,
         byReceiver: {},
       }).repeated;
     // 82 of 121 is 67.8%, so the target is 33.9%.
@@ -66,6 +77,7 @@ describe("agent memory report targets (ADR-0726)", () => {
       judgeAgentMemoryTargets({
         corrections: corrections({ withLesson, beforeLesson }),
         baselineRepeated,
+        ...deliveries,
         byReceiver: {},
       }).withLesson;
     expect(judge(rate(75, 34), rate(618, 175)).verdict).toBe("missed");
@@ -82,6 +94,7 @@ describe("agent memory report targets (ADR-0726)", () => {
     const targets = judgeAgentMemoryTargets({
       corrections: corrections(),
       baselineRepeated,
+      ...deliveries,
       byReceiver: {
         // Used 8 of 10 in acknowledged sessions, with 30 more delivered to sessions that never were.
         agt_juno: use(10, 8, 30),
@@ -102,6 +115,7 @@ describe("agent memory report targets (ADR-0726)", () => {
     const targets = judgeAgentMemoryTargets({
       corrections: corrections(),
       baselineRepeated,
+      ...deliveries,
       byReceiver: { agt_juno: use(1, 1) },
     });
     expect(targets.used).toMatchObject({ share: 1, verdict: "too_few" });
@@ -109,6 +123,7 @@ describe("agent memory report targets (ADR-0726)", () => {
     const enough = judgeAgentMemoryTargets({
       corrections: corrections(),
       baselineRepeated,
+      ...deliveries,
       byReceiver: { agt_juno: use(30, 8), agt_noel: use(5, 1) },
     });
     expect(enough.used.verdict).toBe("met");

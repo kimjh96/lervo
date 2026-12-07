@@ -277,7 +277,14 @@ describe("lervo agent memory report (ADR-0726)", () => {
       return new Map(commits.map((commit) => [commit, ["apps/cli/src/main.ts"]]));
     };
     const report = (since: string, until: string) =>
-      reportAgentMemory({ project: storage, knowledge: storage, changedPaths, since, until });
+      reportAgentMemory({
+        project: storage,
+        knowledge: storage,
+        root: storage.paths.repositoryRoot,
+        changedPaths,
+        since,
+        until,
+      });
 
     const all = await report(at(t0, -180), at(delivered, 60));
     expect(asked.at(-1)!.sort()).toEqual([A1, A2, B1].sort());
@@ -328,6 +335,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     const report = await reportAgentMemory({
       project: storage,
       knowledge: storage,
+      root: storage.paths.repositoryRoot,
       changedPaths: async () => new Map(),
       since: at(t0, -60),
       until: at(t0, 60),
@@ -370,6 +378,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     const report = await reportAgentMemory({
       project: storage,
       knowledge: storage,
+      root: storage.paths.repositoryRoot,
       changedPaths: async (commits) =>
         new Map(commits.filter((commit) => commit === A1).map((commit) => [commit, ["apps/a.ts"]])),
       since: at(t0, -60),
@@ -398,6 +407,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     const report = await reportAgentMemory({
       project: storage,
       knowledge: storage,
+      root: storage.paths.repositoryRoot,
       changedPaths: async (commits) => new Map(commits.map((commit) => [commit, ["apps/a.ts"]])),
       since: at(t0, -60),
       until: at(delivered, 60),
@@ -421,6 +431,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     const report = await reportAgentMemory({
       project: storage,
       knowledge: storage,
+      root: storage.paths.repositoryRoot,
       changedPaths: async () => new Map(),
       since: at(t0, -60),
       until: at(Date.now(), 60),
@@ -456,6 +467,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     const report = await reportAgentMemory({
       project: storage,
       knowledge: storage,
+      root: storage.paths.repositoryRoot,
       changedPaths: async (commits) => new Map(commits.map((commit) => [commit, ["apps/a.ts"]])),
       since: "2026-12-06T00:00:00.000Z",
       until: "2026-12-07T00:00:00.000Z",

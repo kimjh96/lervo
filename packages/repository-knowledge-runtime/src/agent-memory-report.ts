@@ -2,6 +2,7 @@ import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-stora
 import {
   AGENT_MEMORY_BASELINE_WINDOW,
   agentMemorySaidAt,
+  agentMemoryWeekEnds,
   judgeAgentMemoryTargets,
   measureAgentMemoryCorrections,
   type AgentMemoryCorrections,
@@ -11,6 +12,11 @@ import {
   type WorkChange,
 } from "@lervo/repository-knowledge";
 
+import {
+  countAgentMemoryGrowthNotices,
+  readAgentMemoryDeliveryMeasures,
+  readAgentMemoryStoreSizes,
+} from "./agent-memory-delivery-report.js";
 import { readAgentMemory } from "./agent-memory-store.js";
 import { measureAgentMemoryUse, type AgentMemoryUse } from "./agent-memory-use.js";
 
@@ -121,6 +127,8 @@ function firstTexts(storage: KnowledgeStoreStorage, until: string): Map<string, 
 export async function reportAgentMemory(input: {
   readonly project: Pick<ProjectStorage, "events">;
   readonly knowledge: KnowledgeStoreStorage;
+  /** The repository root whose effect notice journal holds the growth notices. */
+  readonly root: string;
   readonly changedPaths: ChangedPaths;
   readonly since: string;
   readonly until: string;
@@ -167,6 +175,14 @@ export async function reportAgentMemory(input: {
       corrections,
       baselineRepeated,
       byReceiver: use.byReceiver,
+      since,
+      until,
+      deliveries: readAgentMemoryDeliveryMeasures(input.knowledge, { since, until }),
+      sizes: await readAgentMemoryStoreSizes(input.knowledge, [
+        since,
+        ...agentMemoryWeekEnds(since, until),
+      ]),
+      notices: await countAgentMemoryGrowthNotices(input.root, { since, until }),
     }),
   };
 }
