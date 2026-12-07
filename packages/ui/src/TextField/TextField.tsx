@@ -1,12 +1,16 @@
-import type { KeyboardEvent, Ref } from "react";
+import { type KeyboardEvent, type Ref, useEffect, useState } from "react";
+
+import { focusFromKeyboard, watchFocusModality } from "../focus";
 
 import styles from "./TextField.module.css";
 
 interface Common {
   /**
-   * `boxed`: a field on a sheet's glass, with the input's fill and a faint edge. `bare`: a field
-   * that reads as one more line of what holds it until it takes the focus, such as a question's
-   * "Other" words.
+   * `boxed`: a field on a sheet's glass, with the input's fill and a faint edge; it draws its own
+   * ring. `bare`: words that read as one more line of what holds it, such as a question's "Other"
+   * row, with no fill, padding, or ring of their own: the row it sits in fills under the pointer
+   * and the focus, and draws the ring around itself while the field carries
+   * `data-keyboard-focus` (mockup ade-text-field).
    */
   look: "boxed" | "bare";
   value: string;
@@ -34,8 +38,9 @@ interface Multiline extends Common {
   lines: number;
 }
 
-/** What both forms set on their element from the common props. */
-const sharedOf = (props: Common) => ({
+/** What both forms set on their element from the common props and the keyboard's ring. */
+const sharedOf = (props: Common, ring: ReturnType<typeof useKeyboardRing>) => ({
+  ...ring,
   className: styles.field,
   "data-look": props.look,
   value: props.value,
@@ -47,17 +52,36 @@ const sharedOf = (props: Common) => ({
 });
 
 /**
- * A field for words: one line, or several. It answers the pointer by a step of its fill and takes
- * the focus ring inside its edge at once, so pressing it shows the ring rather than a fill.
+ * Whether the keyboard moved the focus into the field, until its first key or until it leaves: a
+ * text field matches `:focus-visible` on every press, so the field marks this with
+ * `data-keyboard-focus` instead, as an input card and a name edited in place do (ADE patterns,
+ * "Focus is always visible").
+ */
+function useKeyboardRing() {
+  const [ring, setRing] = useState(false);
+  useEffect(() => watchFocusModality(), []);
+  return {
+    "data-keyboard-focus": ring ? "" : undefined,
+    onFocus: () => setRing(focusFromKeyboard()),
+    onBlur: () => setRing(false),
+    onKeyDownCapture: () => setRing(false),
+  };
+}
+
+/**
+ * A field for words: one line, or several. A boxed field answers the pointer by a step of its fill
+ * and takes the focus ring inside its edge at once, so pressing it shows the ring rather than a
+ * fill; a bare one leaves both to the row that holds it.
  */
 export function TextField(props: SingleLine | Multiline) {
   return props.lines === undefined ? <LineField {...props} /> : <LinesField {...props} />;
 }
 
 function LinesField(props: Multiline) {
+  const ring = useKeyboardRing();
   return (
     <textarea
-      {...sharedOf(props)}
+      {...sharedOf(props, ring)}
       data-multiline=""
       rows={props.lines}
       onChange={(event) => props.onChange(event.target.value)}
@@ -66,6 +90,7 @@ function LinesField(props: Multiline) {
 }
 
 function LineField({ ref, onEnter, ...props }: SingleLine) {
+  const ring = useKeyboardRing();
   const enter =
     onEnter === undefined
       ? undefined
@@ -76,7 +101,7 @@ function LineField({ ref, onEnter, ...props }: SingleLine) {
         };
   return (
     <input
-      {...sharedOf(props)}
+      {...sharedOf(props, ring)}
       ref={ref}
       onChange={(event) => props.onChange(event.target.value)}
       onKeyDown={enter}

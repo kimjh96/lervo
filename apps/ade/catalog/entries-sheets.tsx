@@ -1,8 +1,9 @@
 // The catalog's entries for the small windows that hold a short form over Lervo, and the fields
 // they hold.
 import { useState } from "react";
-import { TextField } from "@lervo/ui";
+import { NameField, TextField } from "@lervo/ui";
 
+import styles from "./Catalog.module.css";
 import type { Entry } from "./entries";
 import { SheetDemo } from "./demos";
 
@@ -34,6 +35,35 @@ function FieldDemo(props: {
   );
 }
 
+/**
+ * A name that turns into its field when pressed, as a conversation's title does; a click with no
+ * pointer behind it, Return or Space on the name, opens it as the keyboard's.
+ */
+function NameDemo() {
+  const [name, setName] = useState("Release reviewer");
+  const [editing, setEditing] = useState<{ keyboard: boolean } | null>(null);
+  return editing === null ? (
+    <button
+      type="button"
+      className={styles.name}
+      onClick={(event) => setEditing({ keyboard: event.detail === 0 })}
+    >
+      {name}
+    </button>
+  ) : (
+    <NameField
+      name={name}
+      label="Name"
+      className={`${styles.name} ${styles.nameField}`}
+      keyboard={editing.keyboard}
+      onDone={(renamed) => {
+        setEditing(null);
+        if (renamed !== null) setName(renamed);
+      }}
+    />
+  );
+}
+
 export const sheetEntries: readonly Entry[] = [
   {
     module: "Sheet",
@@ -50,7 +80,7 @@ export const sheetEntries: readonly Entry[] = [
     module: "TextField",
     name: "Text field",
     purpose:
-      "A field for words: one line, or a few. Its edge steps under the pointer, and it takes the focus ring inside its edge as it is pressed.",
+      "A field for words: one line, or a few. Boxed, its fill steps under the pointer and it takes the focus ring inside its edge as it is pressed. Bare, it is only words: the line that holds it fills and draws the ring around itself, the ring only for focus the keyboard moved, until the first key.",
     use: [
       "A sheet's named value, boxed, under its label",
       "A description of a few lines, boxed and multiline",
@@ -90,6 +120,22 @@ export const sheetEntries: readonly Entry[] = [
         name: "Disabled",
         render: () => <FieldDemo look="boxed" start="Release reviewer" placeholder="" disabled />,
       },
+    ],
+  },
+  {
+    module: "NameField",
+    name: "Name field",
+    purpose:
+      "A name edited in place, in its own type: it opens with the whole name selected, Return or leaving keeps the new name, and Escape keeps the old one. Its place draws the quiet fill around the words, and the ring only when the keyboard opened it, until the first key.",
+    use: [
+      "Renaming what the name belongs to where it shows: a conversation's title, an agent's name, or a project's row",
+    ],
+    avoid: [
+      "A new thing's name, which a sheet's boxed text field asks for",
+      "Words a person writes, which a text field or the input card holds",
+    ],
+    variants: [
+      { name: "Press the name, or Tab to it and press Return", render: () => <NameDemo /> },
     ],
   },
 ];

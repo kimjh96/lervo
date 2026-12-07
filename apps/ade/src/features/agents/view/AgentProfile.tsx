@@ -1,9 +1,10 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import {
   InlineAlert,
   ListRow,
+  NameField,
   Presence,
   SectionHeading,
   useDepartingInPlace,
@@ -29,48 +30,42 @@ const failedMessage = (failure: { code: string; auto: boolean }): MessageDescrip
     : { id: "agents.profile.failed" };
 
 /**
- * The agent's name, renamed in place (ADE craft rules, 12): pressing it turns it into a field with
- * the same type; Return or leaving the field renames, and Escape keeps the name.
+ * The agent's name, renamed in place (ADE craft rules, 12), as a conversation's title is: pressing
+ * it turns it into a field with the same type; Return or leaving the field renames, and Escape
+ * keeps the name.
  */
 function Name(props: { agent: AgentSummary; onRename: ((name: string) => void) | undefined }) {
   const intl = useIntl();
   const { agent, onRename } = props;
-  const [editing, setEditing] = useState(false);
+  // Whether the name is being edited, and whether the keyboard pressed it, which a click with no
+  // pointer behind it, Return or Space on the focused name, tells.
+  const [editing, setEditing] = useState<{ keyboard: boolean } | null>(null);
   if (onRename === undefined) return <h1 className={styles.name}>{agent.displayName}</h1>;
-  const finish = (value: string) => {
-    setEditing(false);
-    const name = value.trim();
-    if (name !== "" && name !== agent.displayName) onRename(name);
-  };
-  const key = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter") finish(event.currentTarget.value);
-    if (event.key === "Escape") setEditing(false);
-  };
-  return editing ? (
-    <input
-      className={styles.name}
-      data-editing=""
-      aria-label={intl.formatMessage({ id: "agents.profile.rename" })}
-      defaultValue={agent.displayName}
-      maxLength={40}
-      // The field replaces the name the person just pressed, so it takes the focus at once.
-      // eslint-disable-next-line jsx-a11y/no-autofocus
-      autoFocus
-      onFocus={(event) => event.currentTarget.select()}
-      onKeyDown={key}
-      onBlur={(event) => finish(event.currentTarget.value)}
-    />
-  ) : (
+  return (
     <h1 className={styles.heading}>
-      <button
-        type="button"
-        className={styles.name}
-        title={intl.formatMessage({ id: "agents.profile.rename" })}
-        onClick={() => setEditing(true)}
-      >
-        {agent.displayName}
-      </button>
+      {/* motion: Renaming in place */}
+      {editing !== null ? (
+        <NameField
+          name={agent.displayName}
+          label={intl.formatMessage({ id: "agents.profile.rename" })}
+          className={`${styles.name} ${styles.field}`}
+          maxLength={40}
+          keyboard={editing.keyboard}
+          onDone={(name) => {
+            setEditing(null);
+            if (name !== null) onRename(name);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className={styles.name}
+          title={intl.formatMessage({ id: "agents.profile.rename" })}
+          onClick={(event) => setEditing({ keyboard: event.detail === 0 })}
+        >
+          {agent.displayName}
+        </button>
+      )}
     </h1>
   );
 }

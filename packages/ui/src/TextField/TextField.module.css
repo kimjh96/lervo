@@ -1,6 +1,7 @@
 /* A field for words. A boxed field shares a sheet's controls' height and corner and reads as a
-   surface on the glass, not as a drawn box; a bare one reads as a line of what holds it. Either
-   takes the focus ring inside its edge, at the ring's width, in place of its faint edge. */
+   surface on the glass, not as a drawn box, and takes the focus ring inside its edge, at the
+   ring's width, in place of its faint edge. A bare one is only words in a line of what holds it,
+   which draws the fill and the ring (mockup ade-text-field). */
 .field {
   box-sizing: border-box;
   width: 100%;
@@ -45,18 +46,21 @@
   resize: none;
 }
 
-/* The words start where the line's text would; the padding is only the focus ring's room, so the
-   ring never touches the first letter. */
+/* The words start where the line's text would and fill its height, so a press anywhere on the
+   line beside the mark lands in the field. */
 .field[data-look="bare"] {
   flex: 1;
-  height: var(--size-control-md);
-  margin-inline: calc(var(--space-8) * -1);
-  padding-inline: var(--space-8);
+  align-self: stretch;
+  padding: 0;
+  line-height: var(--type-list-line-height);
   background: transparent;
 }
 
 .field:focus {
   outline: none;
+}
+
+.field[data-look="boxed"]:focus {
   box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
 }
 

@@ -14,6 +14,7 @@ export * from "./LineButton";
 export * from "./ListRow";
 export * from "./Mark";
 export * from "./MiddleTruncate";
+export * from "./NameField";
 export * from "./PaneHeader";
 export * from "./Popover";
 export * from "./PopoverMenu";

@@ -34,10 +34,19 @@
   min-width: 0;
 }
 
+/* The keyboard's ring goes around the whole line, as the pointer's fill does: an option's, and
+   the "Other" line's while its mark or its field holds focus the keyboard moved (mockup
+   ade-text-field). A text field matches `:focus-visible` on every press, so the field marks the
+   keyboard's focus with `data-keyboard-focus`, until its first key. */
 .option:focus-visible,
-.otherChoice:focus-visible {
+.other:has(> .otherChoice:focus-visible),
+.other:has(> [data-keyboard-focus]:focus) {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
+}
+
+.otherChoice:focus-visible {
+  outline: none;
 }
 
 /* How many questions the agent asks, on the needs-you color its conversation's dot wears. */
@@ -178,15 +187,22 @@
   text-wrap: balance;
 }
 
-/* The owner's own words: the choice's mark, then a field that chooses it as they write. */
+/* The owner's own words: the choice's mark, then a field that chooses it as they write. The line
+   is an option's: the same padding, so its words start at the labels' edge, the same height, and
+   the same fills under the pointer, while its field holds the focus, and once chosen. */
 .other {
   display: flex;
   gap: var(--space-10);
   align-items: center;
-  padding-block: var(--space-2);
-  padding-inline: var(--space-6) 0;
+  padding: var(--space-6);
   border-radius: var(--radius-md);
+  cursor: text;
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.other:hover:not(:has(:disabled)),
+.other:has(> input:focus) {
+  background: var(--color-surface-hover-filled);
 }
 
 .other[data-checked] {

@@ -193,3 +193,40 @@
     animation: none;
   }
 }
+
+/* A name, and the field it turns into, as a conversation's title and its field are. */
+.name {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-title-size);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--type-title-line-height);
+  background: transparent;
+  cursor: text;
+}
+
+.name:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.nameField {
+  field-sizing: content;
+  line-height: 1;
+  margin-block: calc(var(--space-2) * -1);
+  margin-inline: calc(var(--space-8) * -1);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover-filled);
+  outline: none;
+}
+
+.nameField[data-keyboard-focus] {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
