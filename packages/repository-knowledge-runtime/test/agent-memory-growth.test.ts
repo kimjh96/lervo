@@ -361,17 +361,36 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     expect(await growthState(root)).toMatchObject({ agents: {}, peaks: { [agentId]: 5_000 } });
   });
 
+  // Five weeks that rose after a dropped week of 5 bytes: read as kept, they name a growing agent.
+  const rising = (
+    change: (week: Record<string, unknown>) => Record<string, unknown> = (week) => week,
+  ) =>
+    sized([10, 20, 30, 40, 50], "2026-10-26").map((week, at) => (at === 2 ? change(week) : week));
+
   it.each([
-    ["a peak that is not a number", { [agentId]: "x" }, [10, 20, 30, 40, 50]],
-    ["a negative peak", { [agentId]: -1 }, [10, 20, 30, 40, 50]],
-    ["a week whose bytes are not a number", { [agentId]: 5 }, [10, 20, "x", 40, 50]],
-  ])("reads %s as an unknown history, judged as a new agent's", async (_, peaks, bytes) => {
+    ["a peak that is not a number", { [agentId]: "x" }, rising()],
+    ["a negative peak", { [agentId]: -1 }, rising()],
+    [
+      "a week whose bytes are not a number",
+      { [agentId]: 5 },
+      rising((week) => ({ ...week, bytes: "x" })),
+    ],
+    // Orin's #1400 R4, R7, and R8: each guard of a kept week, removed alone, left every test green.
+    ["weeks that are not a list", { [agentId]: 5 }, rising()[0]],
+    [
+      "a week not named by its date",
+      { [agentId]: 5 },
+      rising((week) => ({ ...week, week: "week 3" })),
+    ],
+    [
+      "a week whose entries are not a count",
+      { [agentId]: 5 },
+      rising((week) => ({ ...week, entries: -1 })),
+    ],
+  ])("reads %s as an unknown history, judged as a new agent's", async (_, peaks, weeks) => {
     const storage = await project();
     const root = storage.paths.repositoryRoot;
-    await writeGrowth(root, {
-      agents: { [agentId]: sized(bytes as number[], "2026-10-26") },
-      peaks,
-    });
+    await writeGrowth(root, { agents: { [agentId]: weeks }, peaks });
     await recordAgentMemory(storage, {
       entry: lesson("apps/area/one", `One: ${"z".repeat(400)}`, ["apps/area/one.ts"]),
       checkEvidence: async () => ({ verdict: "verified" }),
