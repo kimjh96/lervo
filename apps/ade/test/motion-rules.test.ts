@@ -58,6 +58,15 @@ describe("the motion rules", () => {
     expect(broken({ rules: [3], interrupted: cut }, flashes)).toEqual([3]);
   });
 
+  it("rule 3 keeps a place that arrives with its holder on the holder's clock", () => {
+    const scene = { rules: [3], together: ["Room", "List"] };
+    const one = frames(400, (t) => ({ values: { Room: ramp(t, 0), List: ramp(t, 0) } }));
+    expect(broken(scene, one)).toEqual([]);
+    // The list's own fade inside the room's showed it at the square of the room's opacity.
+    const twice = frames(400, (t) => ({ values: { Room: ramp(t, 0), List: ramp(t, 0) ** 2 } }));
+    expect(broken(scene, twice)).toEqual([3]);
+  });
+
   it("rule 4 moves a space over frames, and never as an element joins or leaves", () => {
     const box = (width: number): [number, number, number, number] => [0, 0, width, 20];
     // The element joins at 16 ms, after a frame without it.
