@@ -10,6 +10,11 @@ import {
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
 import {
+  readReportedRules,
+  runOwnerRuleDayReportCycle,
+  type OwnerRuleDayReportCycleResult,
+} from "./owner-rule-day-report.js";
+import {
   runOwnerRuleTurnRejudgeCycle,
   type OwnerRuleTurnRejudgeResult,
 } from "./owner-rule-turn-rejudge-cycle.js";
@@ -20,6 +25,8 @@ export interface OwnerTurnCaptureWorkResult {
   ruleScope: KnowledgeRuleScopeCycleResult;
   /** ADR-0738, ADR-0745: a turn its `Stop` left unchecked, judged while turns run too. */
   turnJudgment: OwnerRuleTurnRejudgeResult;
+  /** ADR-0743: the previous UTC day's rule report, written once. */
+  ruleReport: OwnerRuleDayReportCycleResult | { status: "unavailable" };
 }
 
 /**
@@ -70,10 +77,19 @@ export async function runOwnerTurnCaptureWork(input: {
   const turnJudgment = await runOwnerRuleTurnRejudgeCycle(context).catch(
     (): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }),
   );
+  // ADR-0743: no provider call, so it runs whether or not a turn runs.
+  const ruleReport = await (async () => {
+    const root = input.storage.paths.repositoryRoot;
+    return runOwnerRuleDayReportCycle({
+      root,
+      now: context.now(),
+      rules: () => readReportedRules(root),
+    });
+  })().catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701). ADR-0542: transcript reading is the
   // resident's, so the hook bundle never loads this module.
   const agentMemory = await import("./agent-memory-cycle.js")
     .then(({ runAgentMemoryCycle }) => runAgentMemoryCycle(context))
     .catch((): AgentMemoryCycleResult => ({ status: "unavailable" }));
-  return { instructionCapture, agentMemory, ruleScope, turnJudgment };
+  return { instructionCapture, agentMemory, ruleScope, turnJudgment, ruleReport };
 }

@@ -6,6 +6,7 @@ import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
 import { readSessionBlockRecord } from "./session-block-size.js";
 import { readEveryReplyAttention } from "./every-reply-attention.js";
 import { readOwnerRuleTurnAttention } from "./turn-judgment-attention.js";
+import { readOwnerRuleUnenforcedAttention } from "./owner-rule-enforcement-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
@@ -119,6 +120,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       sessionBlock,
       everyReply,
       ownerRuleTurns,
+      ownerRuleUnenforced,
       agentMemoryUnattributed,
       conversationCleanup,
       knowledgeProposals,
@@ -156,6 +158,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readEveryReplyAttention(input.repositoryRoot, observedAt).catch(() => null),
       readOwnerRuleTurnAttention(input.repositoryRoot, observedAt).catch(() => null),
+      readOwnerRuleUnenforcedAttention(input.repositoryRoot).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
@@ -221,6 +224,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       sessionBlock,
       everyReply,
       ownerRuleTurns,
+      ownerRuleUnenforced,
       agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,

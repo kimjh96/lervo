@@ -540,3 +540,25 @@ export {
   repositoryRuleSetStale,
   type RepositoryRuleSetFile,
 } from "./repository-rule-set-file.js";
+export {
+  ownerRuleDayReport,
+  ownerRuleDayReportPath,
+  readOwnerRuleDayReport,
+  ownerRuleReportDay,
+  readReportedRules,
+  reportedRuleInForce,
+  runOwnerRuleDayReportCycle,
+  OWNER_RULE_REPORTS_DIRECTORY,
+  OWNER_RULE_REPORT_RETENTION_DAYS,
+  type OwnerRuleDayReport,
+  type OwnerRuleDayReportCycleResult,
+  type OwnerRuleDayReportPoint,
+  type OwnerRuleDayReportRow,
+  type OwnerRuleTurnJudgeCounts,
+  type ReportedRule,
+  type ReportedRules,
+} from "./owner-rule-day-report.js";
+export {
+  recordKnowledgeRuleEnforcement,
+  type KnowledgeRuleEnforcementInput,
+} from "./knowledge-rule-enforcement-write.js";

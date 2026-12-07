@@ -11,6 +11,7 @@ import type {
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
+  OwnerRuleUnenforcedAttentionItemV1,
 } from "@lervo/application-contract";
 import {
   canonicalJson,
@@ -234,6 +235,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
     | null;
   /** ADR-0738: turn judgments' confirmed violations and unfinished judgments; null when unread. */
   ownerRuleTurns?: readonly OwnerRuleTurnAttentionItem[] | null;
+  /** ADR-0743: owner rules in force that no machine point checks; null when the store is unread. */
+  ownerRuleUnenforced?: readonly OwnerRuleUnenforcedAttentionItemV1[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
@@ -291,6 +294,7 @@ export function createOperatingAttentionReport(
         ...sessionBlockAttentionItems(input.sessionBlock),
         ...(input.everyReply ?? []),
         ...(input.ownerRuleTurns ?? []),
+        ...(input.ownerRuleUnenforced ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_01bf2ab97313658f2189a822"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge an owner rule with a tool_call point and no narrower scope in every turn that made a call or a checked write, since delivery gives it to each call, instead of never."

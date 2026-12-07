@@ -134,7 +134,12 @@ export interface TurnRangeJudgment {
 /**
  * The entry a judgment leaves. A judgment whose check of some rule did not finish leaves the turn
  * `unchecked` (`check_unfinished`), keeping each finished rule's result and every confirmed
- * violation, so the turn is judged again and counted until then; it never reads as kept.
+ * violation, so the turn is judged again and counted until then; it never reads as kept. A
+ * violation an earlier judgment of the turn confirmed stays, with its rule's `violated` result,
+ * whatever this judgment answers for that rule: an independent check confirmed it, and judging the
+ * same words again does not undo that. So a held turn judged again never loses the violation it was
+ * held for. What this judgment confirms is added once for each message or action: the quote is the
+ * part of it the model chose, and may differ between judgments of the same words.
  */
 export function judgedTurnEntry(
   entry: TurnJudgmentEntry,
@@ -154,19 +159,32 @@ export function judgedTurnEntry(
     basis: result.basis,
     transcript,
   };
+  const confirmed = new Set(entry.violations.map((violation) => violation.ruleId));
+  const unlessConfirmed = (ruleId: string) =>
+    confirmed.has(ruleId) ? ("violated" as const) : ("unchecked" as const);
   if (result.judgment.status === "unchecked")
     return {
       ...base,
       status: "unchecked",
       reason: result.judgment.reason,
-      rules: rules.map(({ ruleId, contentHash }) => ({ ruleId, contentHash, result: "unchecked" })),
+      rules: rules.map(({ ruleId, contentHash }) => ({
+        ruleId,
+        contentHash,
+        result: unlessConfirmed(ruleId),
+      })),
     };
   const hashes = new Map(rules.map((rule) => [rule.ruleId, rule.contentHash]));
   const judged = result.judgment.rules.map(({ ruleId, result: outcome }) => ({
     ruleId,
     contentHash: hashes.get(ruleId) ?? "",
-    result: outcome,
+    result: confirmed.has(ruleId) ? ("violated" as const) : outcome,
   }));
+  // Every judgment of a turn reads the same stretch, from the start to the end its entry records:
+  // a judgment reads the last TURN_TRANSCRIPT_BYTES before the end, so a position names the same
+  // message or action in each only while the end stays the same.
+  const violationKey = (violation: TurnJudgmentEntry["violations"][number]) =>
+    `${violation.ruleId}\0${violation.kind}\0${violation.index}`;
+  const kept = new Set(entry.violations.map(violationKey));
   const unfinished = judged.some((rule) => rule.result === "unchecked");
   return {
     ...base,
@@ -174,6 +192,9 @@ export function judgedTurnEntry(
       ? { status: "unchecked" as const, reason: "check_unfinished" as const }
       : { status: "judged" as const }),
     rules: judged,
-    violations: result.judgment.violations,
+    violations: [
+      ...entry.violations,
+      ...result.judgment.violations.filter((violation) => !kept.has(violationKey(violation))),
+    ],
   };
 }

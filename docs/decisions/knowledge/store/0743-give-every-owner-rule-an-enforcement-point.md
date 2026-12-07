@@ -83,7 +83,7 @@ Intake derives the profile the way [ADR-0732](0732-place-an-owner-rules-scope-wh
 
 ### The turn judge reads only the rules it can see
 
-At `Stop`, the judge receives six rules in every turn: `c57d`, `f6e5`, `5a63`, `47f8`, `71ba`, and `5a3a`. Five more (`045d`, `3b62`, `7f11`, `4506`, `55bb`) go to it only in a turn where their `tool_call` point delivered them. The other 12 have only `work_record`, `review`, `ci`, or `none` points and are no longer sent. In the window above, 11 rules were `not_judgeable` in every turn that received them; 10 of those are among the 12, and `7f11` is now sent only after a command under `~/orca`. This answers the 660 empty answers: a rule the judge cannot see is checked at its own point or listed as unchecked below, instead of being asked about in every turn.
+At `Stop`, the judge receives six rules in every turn: `c57d`, `f6e5`, `5a63`, `47f8`, `71ba`, and `5a3a`. Five more (`045d`, `3b62`, `7f11`, `4506`, `55bb`) go to it only in a turn where their `tool_call` point delivered them. The other 12 have only `work_record`, `review`, `ci`, or `none` points and are no longer sent. In the window above, 11 rules were `not_judgeable` in every turn that received them; 10 of those are among the 12, and `7f11`, which names no narrower scope, is now sent only in a turn that made a call or a write. This answers the 660 empty answers: a rule the judge cannot see is checked at its own point or listed as unchecked below, instead of being asked about in every turn.
 
 ### Rules no point checks are shown to the owner
 

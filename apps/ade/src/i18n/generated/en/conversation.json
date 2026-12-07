@@ -3294,6 +3294,18 @@
       "value": "Read the owner's rules"
     }
   ],
+  "lervo.command.knowledge.rules.enforcement": [
+    {
+      "type": 0,
+      "value": "Read or set how the owner's rules are enforced"
+    }
+  ],
+  "lervo.command.knowledge.rules.report": [
+    {
+      "type": 0,
+      "value": "Read the owner rule report"
+    }
+  ],
   "lervo.command.knowledge.rules.violations": [
     {
       "type": 0,

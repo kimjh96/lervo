@@ -14,6 +14,7 @@ import type {
   OwnerRuleViolatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
 } from "./owner-rule-turn-attention.js";
+import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type { GhPrMergeReleaseHeldAttentionItemV1 } from "./merge-release-attention.js";
 import type {
@@ -490,6 +491,7 @@ export type OperatingAttentionItemV1 =
   | EveryReplyRulesLargeAttentionItemV1
   | OwnerRuleViolatedAttentionItemV1
   | RuleComplianceUncheckedAttentionItemV1
+  | OwnerRuleUnenforcedAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1

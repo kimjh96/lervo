@@ -1126,8 +1126,6 @@ apps/ade/src/i18n/generated/
 /docs/distribution/hub-runtime-distribution.md
 # sha256:ce622e7d4d9d57034187c4d2f8807f6a13b549c2d46e1e12ad5cebd8cc5955ed
 /docs/distribution/knowledge-cli-command-surface.md
-# sha256:01e2f1ac24fe844257a7aefa9fdb76158450149662b418fef2ded70fecf88cb6
-/docs/distribution/knowledge-cli-command-surface/advertised-commands.md
 # sha256:ffa052aec93c4a55dc9fc5ec8c925acfb204658981b8e64f0b24f21211760608
 /docs/distribution/knowledge-cli-command-surface/dispatch.md
 # sha256:6678aecafd3de97a0a8fd499d4879d6c76d4e4b8d9088af57787226ade6125f7

@@ -1,9 +1,11 @@
 // ADR-0738, "The attention report": one `owner_rule_violated` item per agent and rule while the
 // last day holds a confirmed violation, and `rule_compliance_unchecked` while turns wait for a
-// judgment, went unjudged, or could not be recorded. Both are observed and non-blocking.
+// judgment, went unjudged, could not be recorded, or were sent back and their correction went
+// unjudged. Both are observed and non-blocking.
 import type {
   OwnerRuleViolatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
+  UncheckedCorrectionV1,
 } from "@lervo/application-contract";
 import {
   readTurnJudgments,
@@ -11,6 +13,8 @@ import {
   turnJudgmentUnjudgedAt,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
+
+import { uncheckedCorrections } from "./turn-judgment-correction.js";
 
 export type OwnerRuleTurnAttentionItem =
   OwnerRuleViolatedAttentionItemV1 | RuleComplianceUncheckedAttentionItemV1;
@@ -25,6 +29,8 @@ const BASE = {
 } as const;
 
 const withinDay = (at: string, now: Date) => now.getTime() - Date.parse(at) <= DAY_MS;
+/** How many turns sent back for want of a judgment of their correction the item names. */
+const MAXIMUM_NAMED_CORRECTIONS = 16;
 
 /** `owner_rule_violated` per agent and rule with a confirmed violation in the last day. */
 export function ownerRuleViolatedItems(
@@ -40,8 +46,10 @@ export function ownerRuleViolatedItems(
       quote: string;
       sentBack: number;
       putRight: number;
+      correctionUnchecked: number;
     }
   >();
+  const unjudgedCorrections = uncheckedCorrections(entries, now);
   for (const entry of entries) {
     if (!withinDay(entry.at, now)) continue;
     // An earlier turn's after-hold violations are the holding turn's, counted on its entry.
@@ -58,6 +66,7 @@ export function ownerRuleViolatedItems(
         quote: "",
         sentBack: 0,
         putRight: 0,
+        correctionUnchecked: 0,
       };
       const ofRule = found.filter((violation) => violation.ruleId === ruleId);
       for (let count = 0; count < ofRule.length; count += 1) group.at.push(entry.at);
@@ -73,6 +82,7 @@ export function ownerRuleViolatedItems(
           !entry.afterHold.violations.some((violation) => violation.ruleId === ruleId)
         )
           group.putRight += 1;
+        else if (unjudgedCorrections.has(entry)) group.correctionUnchecked += 1;
       }
       groups.set(key, group);
     }
@@ -98,6 +108,7 @@ export function ownerRuleViolatedItems(
         newestQuote: group.quote,
         sentBack: group.sentBack,
         putRight: group.putRight,
+        correctionUnchecked: group.correctionUnchecked,
         instruction: `${who} broke owner rule ${group.ruleId} ${times.length} time${times.length === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest: "${group.quote}". Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with \`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\`.`,
       };
     });
@@ -114,13 +125,36 @@ export function ruleComplianceUncheckedItems(
     (entry) => entry.status === "unjudged" && withinDay(turnJudgmentUnjudgedAt(entry), now),
   );
   const recent = unrecorded.filter((note) => withinDay(note.at, now));
-  if (unchecked.length + unjudged.length + recent.length === 0) return [];
+  const corrections: UncheckedCorrectionV1[] = [...uncheckedCorrections(entries, now)]
+    .filter(([entry]) => withinDay(entry.at, now))
+    .map(([entry, reason]) => ({
+      at: entry.at,
+      agentId: entry.agentId,
+      ruleIds: [...new Set(entry.violations.map((violation) => violation.ruleId))].sort(),
+      reason,
+    }))
+    .sort((left, right) => right.at.localeCompare(left.at));
+  if (unchecked.length + unjudged.length + recent.length + corrections.length === 0) return [];
   const reasons: Record<string, number> = {};
   for (const entry of unchecked) {
     const reason = entry.reason ?? "unknown";
     reasons[reason] = (reasons[reason] ?? 0) + 1;
   }
-  const oldestAt = [...unchecked, ...unjudged, ...recent].map((item) => item.at).sort()[0]!;
+  const oldestAt = [...unchecked, ...unjudged, ...recent, ...corrections]
+    .map((item) => item.at)
+    .sort()[0]!;
+  const named = corrections.slice(0, MAXIMUM_NAMED_CORRECTIONS);
+  const correctionText =
+    corrections.length === 0
+      ? ""
+      : ` ${corrections.length} turn${corrections.length === 1 ? " was" : "s were"} sent back and no judgment reached the correction (${named
+          .map(
+            (correction) =>
+              `${correction.agentId ?? "no agent"} at ${correction.at} for ${correction.ruleIds.join(", ")}: ${correction.reason}`,
+          )
+          .join(
+            "; ",
+          )}${corrections.length > named.length ? "; and older ones" : ""}); none counts as put right.`;
   return [
     {
       ...BASE,
@@ -130,8 +164,10 @@ export function ruleComplianceUncheckedItems(
       unjudged: unjudged.length,
       unrecorded: recent.length,
       reasons,
+      correctionsUnchecked: corrections.length,
+      corrections: named,
       oldestAt,
-      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded. None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too. See \`lervo knowledge rules violations\`.`,
+      instruction: `${unchecked.length} turn${unchecked.length === 1 ? " is" : "s are"} not yet judged against the owner rules, ${unjudged.length} went unjudged in the last day, and ${recent.length} could not be recorded. None counts as kept: each session's next Stop and the knowledge resident's next cycles judge the unchecked ones, while turns run too.${correctionText} See \`lervo knowledge rules violations\`.`,
     },
   ];
 }

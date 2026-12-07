@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_15abb9ab0d21c2fdc7b50505"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Give each owner rule an enforcement profile and a daily per-rule report for CLI users."

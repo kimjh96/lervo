@@ -12,6 +12,7 @@ The usage string in `knowledge-usage.ts` advertises the following interface. Enf
 - Revert: `revert <effect-commit>` undoes one cross-checked layout, migration, bridge, bootstrap, normalization, or structure commit.
 - Freshness: status, review, apply with an after-hash approval and optional reviewer, revert, reject with `not_stale` or `incorrect`, and acknowledge.
 - Instructions: provider-backed intake from JSON or stdin, status, apply/reject review with reviewer and candidate-hash approval, and a Claude bridge with an optional plan ID and cross-check provider for apply.
+- Rules and skills: owner rules listed, or one shown, audited, its usage read, or restored by scope or from a backup plan; the violations the turn judge confirmed, by agent and since a time; each rule's enforcement profile, listed or set with points, gaps, or a reason and evidence ([ADR-0743](../../decisions/knowledge/store/0743-give-every-owner-rule-an-enforcement-point.md)); a day's rule report; and learned skills, listed or one shown.
 - Lint and query: read-only lint and recommended query with optional record, verification, path, artifact, action, and continuation inputs.
 
 [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed OKF export and import, `impact`, `refresh-candidate`, and the `find-replay` route.
