@@ -3,6 +3,7 @@
 // the names beside it, each probe's box, and how many elements joined or left the place. Each rule returns null when the frames keep it,
 // or one sentence that names the frame that breaks it.
 
+import { isCut } from "./frame-cut.mjs";
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
@@ -17,14 +18,6 @@ const WHOLE = 0.95;
 
 /** A text that passes in a burst may reach this opacity at most (rule 1). */
 const PASSING = 0.5;
-
-/**
- * A cut (rule 3): a change in one 16 ms frame of at least `CUT`, more than `SUDDEN` times the change
- * in the frame before it. A motion's change grows from frame to frame, so it never jumps like this;
- * a fixed largest change would let through a cut that lands where the breath is near its new value.
- */
-const CUT = 0.05;
-const SUDDEN = 3;
 
 /** How far a box may move in a frame without motion, in pixels: below what a person sees. */
 const STILL_PX = 1.5;
@@ -78,7 +71,7 @@ function changesOverTime(frames, scene) {
     for (let index = 1; index < frames.length; index += 1) {
       const step = Math.abs(at(index) - at(index - 1));
       const earlier = index < 2 ? 0 : Math.abs(at(index - 1) - at(index - 2));
-      if (step >= CUT && step > SUDDEN * earlier)
+      if (isCut(step, earlier))
         return `${value} goes from ${fixed(at(index - 1))} to ${fixed(at(index))} at ${frames[index].t} ms after a change of ${fixed(earlier)}, a cut`;
     }
   }
