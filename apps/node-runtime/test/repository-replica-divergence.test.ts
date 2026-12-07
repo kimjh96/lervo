@@ -19,6 +19,7 @@ import {
   ProjectRepositoryReplicaEvents,
   type RepositoryReplicaEventPort,
 } from "../src/repository-replica-events.js";
+import { initFixtureRepository, cloneFixtureRepository } from "./replica-git.fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -38,7 +39,7 @@ async function git(root: string, ...args: string[]): Promise<void> {
 async function repositories(): Promise<{ local: string; peer: string; stateFile: string }> {
   const local = await mkdtemp(join(tmpdir(), "lervo-replica-divergence-"));
   roots.push(local);
-  await git(local, "init", "-b", "main");
+  await initFixtureRepository(local);
   await writeFile(join(local, "source.ts"), "const initial = true;\n");
   await writeFile(join(local, ".gitignore"), ".lervo/\n");
   await git(local, "add", ".");
@@ -46,7 +47,7 @@ async function repositories(): Promise<{ local: string; peer: string; stateFile:
   const peer = await mkdtemp(join(tmpdir(), "lervo-replica-divergence-peer-"));
   await rm(peer, { recursive: true, force: true });
   roots.push(peer);
-  await execute("git", ["clone", "--quiet", local, peer]);
+  await cloneFixtureRepository(local, peer);
   const state = await mkdtemp(join(tmpdir(), "lervo-replica-divergence-state-"));
   roots.push(state);
   return { local, peer, stateFile: join(state, "replicas.json") };
