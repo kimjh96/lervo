@@ -12,6 +12,9 @@ import {
   parseOwnerRuleTurnCheck,
   parseOwnerRuleTurnJudgment,
   sha256,
+  TURN_PROMISE_REQUIREMENT_ID,
+  turnPromiseCheckInstruction,
+  turnPromiseCheckRequest,
   type OwnerRuleTurnAnswer,
   type OwnerRuleTurnEvidence,
   type OwnerRuleTurnRuleDecision,
@@ -77,15 +80,25 @@ export async function judgeOwnerRuleTurn(input: {
   const judgmentDigest = digest(judged.value);
   const suspects = ownerRuleTurnSuspects({ rules: input.rules, evidence: input.evidence, answers });
   const check = async (suspect: (typeof suspects)[number]) => {
-    const answer = await input.ask({
-      stage: "check",
-      systemPrompt: ownerRuleTurnCheckInstruction,
-      request: ownerRuleTurnCheckRequest({
-        rule: input.rules[suspect.rule]!,
-        kind: suspect.kind,
-        text: suspect.text,
-      }),
-    });
+    const rule = input.rules[suspect.rule]!;
+    // A promise is checked against the records it may be covered by, so its check reads them too.
+    const answer = await input.ask(
+      rule.ruleId === TURN_PROMISE_REQUIREMENT_ID
+        ? {
+            stage: "check",
+            systemPrompt: turnPromiseCheckInstruction,
+            request: turnPromiseCheckRequest({
+              lastMessage: suspect.text,
+              quote: suspect.quote,
+              openWork: input.evidence.openWork,
+            }),
+          }
+        : {
+            stage: "check",
+            systemPrompt: ownerRuleTurnCheckInstruction,
+            request: ownerRuleTurnCheckRequest({ rule, kind: suspect.kind, text: suspect.text }),
+          },
+    );
     if (answer.status !== "answered") return null;
     try {
       return { verdict: parseOwnerRuleTurnCheck(answer.value), digest: digest(answer.value) };

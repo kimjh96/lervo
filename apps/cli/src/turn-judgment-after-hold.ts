@@ -1,10 +1,12 @@
 // ADR-0738, "The second `Stop`": a turn its first `Stop` held ends at its second, which judges
 // what the turn wrote after the first and records it beside the first judgment, never holding the
 // turn again.
+import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import type { TurnJudgmentAfterHold, TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 import { judgedTurnEntry } from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
+import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
 import {
   identify,
@@ -147,22 +149,34 @@ async function judgeAfterHold(
     return;
   }
   const namedRules = [...new Set(named.flatMap((item) => [...violatedRules(item)]))];
-  const rules = await ports.rules({
-    evidenceRoot: input.evidenceRoot,
-    executionRoot: input.executionRoot,
-    provider: input.provider,
-    providerSessionId: input.providerSessionId,
-    now,
-    include: [...first.rules.map((rule) => rule.ruleId), ...namedRules],
-  });
+  const [rules, work] = await Promise.all([
+    ports.rules({
+      evidenceRoot: input.evidenceRoot,
+      executionRoot: input.executionRoot,
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      now,
+      include: [...first.rules.map((rule) => rule.ruleId), ...namedRules],
+    }),
+    turnPromiseWork(ports, input.evidenceRoot, turn.agent),
+  ]);
   if (rules === null) {
     await unchecked("rules_unreadable");
     return;
   }
-  const own =
+  // The requirement of ADR-0747 is no owner rule, so the store never holds it: the first judgment
+  // recorded it, a hold named an earlier turn's promise, or a turn judged whole for the first time
+  // is given it.
+  const promised = [...first.rules.map((rule) => rule.ruleId), ...namedRules].includes(
+    TURN_PROMISE_REQUIREMENT_ID,
+  );
+  const { rules: own, openWork } = promiseJudged(
     first.rules.length === 0
       ? rules.selected
-      : first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []);
+      : first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
+    work,
+    first.rules.length === 0 || promised,
+  );
   // What the turn wrote about the named rules is counted on its own entry, once.
   const judged = [
     ...own,
@@ -179,7 +193,7 @@ async function judgeAfterHold(
         entry: first,
         range: { path: transcript.path, start, end: until },
         lastMessage,
-        openWork: [],
+        openWork,
         rules: judged,
       },
       input.provider,

@@ -322,6 +322,7 @@ export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
 export * from "./owner-rule-turn-judgment-decision.js";
+export * from "./turn-promise-requirement.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
 export {

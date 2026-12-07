@@ -1,6 +1,7 @@
 // ADR-0738, "A violation is sent back in the same turn": the reason the first `Stop` gives when
 // it keeps a turn open for confirmed violations. It names each broken rule by ID, gives its full
 // text as delivered, and quotes what broke it.
+import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import type { TurnJudgmentViolation } from "@lervo/repository-knowledge-runtime";
 
 /** One turn's confirmed violations, with the full text of each rule they break. */
@@ -41,9 +42,25 @@ export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): stri
     }
   }
   if (parts.length === 0) return null;
+  const promised = turns.some((turn) =>
+    turn.violations.some((violation) => violation.ruleId === TURN_PROMISE_REQUIREMENT_ID),
+  );
+  const owner = turns.some((turn) =>
+    turn.violations.some((violation) => violation.ruleId !== TURN_PROMISE_REQUIREMENT_ID),
+  );
+  const broke = !promised
+    ? "owner rules"
+    : owner
+      ? "owner rules and Lervo's promise requirement"
+      : "Lervo's promise requirement";
   return [
-    "Lervo kept this turn open once: an independent check confirmed that it broke owner rules it was given.",
+    `Lervo kept this turn open once: an independent check confirmed that it broke ${broke} it was given.`,
     ...parts,
+    ...(promised
+      ? [
+          "For each promise with no record: give the work a record with `lervo work assign --to <agent ID> --title <text> --done-when <text>` (your own agent ID for your own work) and name it with `lervo work next <item-id>`, or write the message again without the promise.",
+        ]
+      : []),
     "Put it right before you end, for example by writing the message again as the rule asks, such as in the conversation's language, or by acting on the open work it left. Then end the turn; the next Stop lets it end.",
   ].join("\n\n");
 }

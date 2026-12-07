@@ -6,9 +6,10 @@ import { lstat } from "node:fs/promises";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
-import type {
-  OwnerRuleTurnEvidence,
-  TerminalIntegrationProvider,
+import {
+  sameParty,
+  turnPromiseDoneWhen,
+  type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
@@ -18,6 +19,8 @@ import {
   readWorkLedger,
   writeTurnJudgments,
   type TurnJudgmentEntry,
+  type TurnPromiseWorkItem,
+  workClosedSince,
   type TurnTranscript,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -34,10 +37,17 @@ export interface TurnJudgmentStopPorts {
     provider: TerminalIntegrationProvider,
     providerSessionId: string,
   ): Promise<{ agentId: string; conversationId: string | null } | null>;
+  /**
+   * The agent's open work records, each with its done-when (ADR-0747), and with `since` the records
+   * that closed after it, each with when it closed, for an earlier turn judged against the records
+   * open when it ended; null when the repository keeps no work records yet. A store that cannot be
+   * read rejects.
+   */
   openWork(
     root: string,
     agent: { agentId: string; conversationId: string },
-  ): Promise<OwnerRuleTurnEvidence["openWork"]>;
+    since: string | null,
+  ): Promise<TurnPromiseWorkItem[] | null>;
   rules: typeof turnJudgmentRules;
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
@@ -68,10 +78,11 @@ export interface TurnJudgmentStopPorts {
 async function agentOpenWork(
   root: string,
   agent: { agentId: string; conversationId: string },
-): Promise<OwnerRuleTurnEvidence["openWork"]> {
+  since: string | null,
+): Promise<TurnPromiseWorkItem[] | null> {
   const storage = await openProjectStorage(root);
   try {
-    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return [];
+    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return null;
     const ledger = readWorkLedger(storage);
     const party = {
       kind: "agent" as const,
@@ -90,7 +101,22 @@ async function agentOpenWork(
         record,
         state: record.worker.kind === "agent" ? `given to ${record.worker.agentId}` : "given out",
       })),
-    ].map(({ record, state }) => ({ itemId: record.itemId, title: record.title, state }));
+    ]
+      .map(({ record, state }): TurnPromiseWorkItem => ({
+        itemId: record.itemId,
+        title: record.title,
+        doneWhen: turnPromiseDoneWhen(record.doneWhen),
+        state,
+      }))
+      .concat(
+        since === null
+          ? []
+          : workClosedSince(
+              ledger,
+              (record) => sameParty(record.worker, party) || sameParty(record.requester, party),
+              since,
+            ),
+      );
   } finally {
     await storage.close();
   }
@@ -105,7 +131,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
       ? { agentId: found.agent.agentId, conversationId: found.agent.conversationId }
       : null;
   },
-  openWork: (root, agent) => agentOpenWork(root, agent),
+  openWork: (root, agent, since) => agentOpenWork(root, agent, since),
   rules: turnJudgmentRules,
   transcript: readTurnTranscript,
   transcriptEnd: async (path) => {

@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { TURN_PROMISE_REQUIREMENT, TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
+
 import type { InstructionCaptureContext } from "../src/instruction-capture-assessment.js";
 import {
   runOwnerRuleTurnRejudgeCycle,
@@ -47,7 +49,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     },
   ];
 
-  async function unchecked(live = false) {
+  async function unchecked(live = false, agentId: string | null = null) {
     const idle = await context(live);
     const root = idle.storage.paths.repositoryRoot;
     const path = resolve(root, "session.jsonl");
@@ -60,7 +62,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
           turnKey: "t1",
           at: now.toISOString(),
           updatedAt: now.toISOString(),
-          agentId: null,
+          agentId,
           sessionDigest: "s",
           turnDigest: "d",
           provider: "claude",
@@ -75,7 +77,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
           turnKey: "t2",
           at: new Date(now.getTime() + 1).toISOString(),
           updatedAt: now.toISOString(),
-          agentId: null,
+          agentId,
           sessionDigest: "s",
           turnDigest: "d2",
           provider: "claude",
@@ -276,6 +278,81 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     ).toMatchObject({
       status: "unchecked",
       residentAttempts: 2,
+    });
+  });
+
+  describe("an agent's promises (ADR-0747)", () => {
+    const work = {
+      itemId: "pli_a",
+      title: "Add the two-session write to the acceptance tests",
+      doneWhen: "A real run recorded",
+      state: "yours",
+    };
+    const promiseCheck = (calls: { stage: string; request: unknown }[]) =>
+      (async (_entry, call) => {
+        calls.push(call);
+        return {
+          status: "answered",
+          value: { schemaVersion: 1, kept: [0, 1], notJudgeable: [], violated: [] },
+        };
+      }) as OwnerRuleTurnResidentAsk;
+
+    it("judges an agent's unchecked turn for promises against its records open when the turn ended", async () => {
+      const { idle, root } = await unchecked(false, "agt_a");
+      const calls: { stage: string; request: unknown }[] = [];
+      const asked: [string, string][] = [];
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: promiseCheck(calls),
+        rules: async () => rules,
+        openWork: (agentId, endedAt) => {
+          asked.push([agentId, endedAt]);
+          return [work];
+        },
+      });
+      expect(result).toEqual({ status: "judged", turnKey: "t1" });
+      expect(asked).toEqual([["agt_a", now.toISOString()]]);
+      expect(calls[0]!.request).toMatchObject({
+        untrustedRules: [{ text: rules[0]!.text }, { text: TURN_PROMISE_REQUIREMENT.text }],
+        untrustedTurn: { openWork: [work] },
+      });
+      expect(
+        (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1")!.rules,
+      ).toEqual([
+        { ruleId: "rule_a", contentHash: "sha256:a", result: "kept" },
+        {
+          ruleId: TURN_PROMISE_REQUIREMENT_ID,
+          contentHash: TURN_PROMISE_REQUIREMENT.contentHash,
+          result: "kept",
+        },
+      ]);
+    });
+
+    it("makes no call while the agent's open records cannot be read", async () => {
+      const { idle, root } = await unchecked(false, "agt_a");
+      const calls: { stage: string; request: unknown }[] = [];
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: promiseCheck(calls),
+        rules: async () => rules,
+        openWork: () => {
+          throw new Error("store locked");
+        },
+      });
+      expect(result).toEqual({ status: "unavailable" });
+      expect(calls).toEqual([]);
+      expect(
+        (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+      ).toMatchObject({ status: "unchecked", reason: "timeout" });
+    });
+
+    it("gives no requirement where the repository keeps no work records", async () => {
+      const { idle } = await unchecked(false, "agt_a");
+      const calls: { stage: string; request: unknown }[] = [];
+      await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: promiseCheck(calls),
+        rules: async () => rules,
+        openWork: () => null,
+      });
+      expect((calls[0]!.request as { untrustedRules: unknown[] }).untrustedRules).toHaveLength(1);
     });
   });
 });

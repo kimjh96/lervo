@@ -8,6 +8,7 @@ import type {
   OwnerRuleTurnItemKind,
   OwnerRuleTurnSubject,
 } from "./owner-rule-turn-judgment-contract.js";
+import { turnPromiseItemAllowed } from "./turn-promise-requirement.js";
 
 /**
  * One rule's result for a turn. `violated`: at least one violation was confirmed. `cleared`: the
@@ -38,7 +39,8 @@ function itemText(
 
 /**
  * The violations worth a check: of a rule the judgment was given, naming a message or action the
- * turn has, whose quote appears in it whole. Every other named violation counts as none.
+ * turn has, whose quote appears in it whole. A promise without a record counts only in the last
+ * message (ADR-0747). Every other named violation counts as none.
  */
 export function ownerRuleTurnSuspects(input: {
   rules: readonly OwnerRuleTurnSubject[];
@@ -48,7 +50,10 @@ export function ownerRuleTurnSuspects(input: {
   const suspects: OwnerRuleTurnSuspect[] = [];
   for (const answer of input.answers) {
     if (answer.outcome !== "violated" || answer.rule >= input.rules.length) continue;
+    const ruleId = input.rules[answer.rule]!.ruleId;
     for (const violation of answer.violations) {
+      if (!turnPromiseItemAllowed(ruleId, input.evidence, violation.kind, violation.index))
+        continue;
       const text = itemText(input.evidence, violation.kind, violation.index);
       const quote = violation.quote.trim();
       if (text === undefined || quote === "" || !text.includes(quote)) continue;

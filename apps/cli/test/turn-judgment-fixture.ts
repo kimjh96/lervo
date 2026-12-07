@@ -1,0 +1,203 @@
+// The ports, transcript, and judge the turn judgment's `Stop` tests share (ADR-0738, ADR-0747).
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import { sha256 } from "@lervo/repository-knowledge";
+import {
+  noteUnrecordedTurnJudgment,
+  readTurnJudgments,
+  readUnrecordedTurnJudgments,
+  writeTurnJudgments,
+  type OwnerRuleTurnAsk,
+} from "@lervo/repository-knowledge-runtime";
+
+import type { TurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
+
+const roots: string[] = [];
+/** Removes the roots the tests made. */
+export async function removeRoots(): Promise<void> {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+}
+
+export const RULE = {
+  ruleId: "rule_c57d6e8be3fe72776cb83c26",
+  contentHash: `sha256:${"c".repeat(64)}`,
+  text: "Owner rule rule_c57d6e8be3fe72776cb83c26:\n# Conversation language is Korean without exception\n\nAll language in the conversation is Korean, without exception.",
+};
+/** A second rule, broken by a message that carries a TODO marker. */
+export const OTHER = {
+  ruleId: "rule_0a7e0a7e0a7e0a7e0a7e0a7e",
+  contentHash: `sha256:${"d".repeat(64)}`,
+  text: "Owner rule rule_0a7e0a7e0a7e0a7e0a7e0a7e:\n# Never leave a TODO marker in a message\n\nNo message carries a TODO marker.",
+};
+export const assistant = (id: string, text: string) =>
+  JSON.stringify({
+    type: "assistant",
+    message: { id, model: "m", content: [{ type: "text", text }] },
+  });
+export const now = new Date("2026-12-06T12:00:00.000Z");
+/** Each session transcript's lines by path, so a Stop reads an earlier turn's own words. */
+export const transcripts = new Map<string, string[]>();
+
+/** Answers that name each English message of the turn, and a check that agrees with them. */
+export function englishJudge(calls: string[]): OwnerRuleTurnAsk {
+  return async ({ stage, request }) => {
+    calls.push(stage);
+    if (stage === "check")
+      return { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+    const messages = (
+      request as unknown as { untrustedTurn: { messages: { position: number; text: string }[] } }
+    ).untrustedTurn.messages;
+    const english = messages.filter((message) => !/[가-힣]/u.test(message.text));
+    return {
+      status: "answered",
+      value: {
+        schemaVersion: 1,
+        kept: english.length === 0 ? [0] : [],
+        notJudgeable: [],
+        violated:
+          english.length === 0
+            ? []
+            : [
+                {
+                  rule: 0,
+                  violations: english.map((message) => ({
+                    kind: "message",
+                    index: message.position,
+                    quote: message.text,
+                  })),
+                },
+              ],
+      },
+    };
+  };
+}
+
+/**
+ * Answers for RULE and OTHER: a message without Korean breaks RULE, and one with a TODO marker
+ * breaks OTHER. Every check agrees, except a check of OTHER when `otherCheck` is `failed`.
+ */
+export function twoRuleJudge(otherCheck: "answered" | "failed" = "answered"): OwnerRuleTurnAsk {
+  return async ({ stage, request }) => {
+    if (stage === "check")
+      return (request as unknown as { untrustedRule: string }).untrustedRule === OTHER.text &&
+        otherCheck === "failed"
+        ? { status: "failed", reason: "timeout" }
+        : { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+    const { untrustedRules, untrustedTurn } = request as unknown as {
+      untrustedRules: { position: number; text: string }[];
+      untrustedTurn: { messages: { position: number; text: string }[] };
+    };
+    const breaks = (rule: string, message: string) =>
+      rule === OTHER.text ? message.includes("TODO") : !/[가-힣]/u.test(message);
+    const answers = untrustedRules.map((rule) => ({
+      rule: rule.position,
+      violations: untrustedTurn.messages
+        .filter((message) => breaks(rule.text, message.text))
+        .map((message) => ({ kind: "message", index: message.position, quote: message.text })),
+    }));
+    return {
+      status: "answered",
+      value: {
+        schemaVersion: 1,
+        kept: answers.filter((answer) => answer.violations.length === 0).map(({ rule }) => rule),
+        notJudgeable: [],
+        violated: answers.filter((answer) => answer.violations.length > 0),
+      },
+    };
+  };
+}
+
+/** A transcript position in the fake transcript, whose offsets count lines. */
+const position = (path: string, offset: number) => ({
+  path,
+  offset,
+  device: "1",
+  inode: "1",
+  prefixBytes: Math.min(offset, 4096),
+  prefixDigest: sha256(""),
+});
+
+export async function setUp(options: {
+  lines: string[];
+  ask?: OwnerRuleTurnAsk;
+  /** The `performance.now()` value the ports report, relative to the hook's start at 0. */
+  elapsedMs?: number;
+  reading?: typeof claudeKnowledge;
+  writeRecord?: TurnJudgmentStopPorts["writeRecord"];
+  contextEventId?: string;
+  /** The agent's open work; by default the repository keeps no work records (ADR-0747). */
+  openWork?: TurnJudgmentStopPorts["openWork"];
+  lastAssistantMessage?: string | null;
+  /** Where the marker's own prompt is, and where a marker it replaced had started. */
+  markerOffset?: number;
+  judgeFrom?: number;
+  /** The rules the turn selects; RULE alone by default. */
+  rules?: (typeof RULE)[];
+}) {
+  // The first Stop's records close the turn's open-turn marker, as recordObservedTerminalTurn does.
+  let markerClosed = false;
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-judgment-"));
+  roots.push(root);
+  const calls: string[] = [];
+  let opened = 0;
+  const transcript = { lines: options.lines };
+  transcripts.set(resolve(root, "session.jsonl"), transcript.lines);
+  const ports: TurnJudgmentStopPorts = {
+    marker: async (_root, digest) =>
+      markerClosed
+        ? null
+        : {
+            provider: "claude",
+            providerSessionDigest: digest,
+            providerTurnDigest: null,
+            contextEventId: options.contextEventId ?? "evt_turn000001",
+            openedAt: now.toISOString(),
+            transcript: position(resolve(root, "session.jsonl"), options.markerOffset ?? 0),
+            ...(options.judgeFrom === undefined
+              ? {}
+              : { judgeFrom: position(resolve(root, "session.jsonl"), options.judgeFrom) }),
+          },
+    agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
+    openWork: options.openWork ?? (async () => null),
+    rules: async () => {
+      const selected = options.rules ?? [RULE];
+      return { selected, byId: new Map(selected.map((rule) => [rule.ruleId, rule])) };
+    },
+    transcript: async (path, start, end) => {
+      const lines = transcripts.get(path) ?? [];
+      return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
+    },
+    transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
+    reading: () => options.reading ?? claudeKnowledge,
+    readRecord: readTurnJudgments,
+    writeRecord: options.writeRecord ?? writeTurnJudgments,
+    noteUnrecorded: noteUnrecordedTurnJudgment,
+    readUnrecorded: readUnrecordedTurnJudgments,
+    openAsk: async () => {
+      opened += 1;
+      return {
+        judge: { provider: "claude", model: "haiku" },
+        ask: options.ask ?? englishJudge(calls),
+      };
+    },
+    clock: () => options.elapsedMs ?? 1_000,
+    now: () => now,
+  };
+  const input = {
+    evidenceRoot: root,
+    executionRoot: root,
+    provider: "claude" as const,
+    providerSessionId: "session-1",
+    lastAssistantMessage: options.lastAssistantMessage ?? null,
+    startedAt: 0,
+  };
+  const closeMarker = () => {
+    markerClosed = true;
+  };
+  return { root, ports, input, calls, transcript, opened: () => opened, closeMarker };
+}
+
+export const record = async (root: string) => readTurnJudgments(root, now);

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (what a turn's end checks)
+Amended by: [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (promises in the last message)
 Related: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (a wait the agent hands Lervo), [work record names](../../../specifications/knowledge/work-records/names.md), [next steps](../../../specifications/knowledge/work-records/next-steps.md), pli_a0cabb24
 
 ## Context
@@ -34,7 +35,7 @@ ADR-0700 removed guessing promises with an AI call, so a check may not read the 
 
 ## Decision
 
-Every turn of a conversation's agent names its next steps as records, or names none. Lervo checks the records, never the words.
+Every turn of a conversation's agent names its next steps as records, or names none. Lervo checks the records, never the words. The words of the last message are read only by the turn judgment, for promises no open record covers ([ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md)).
 
 - **What counts as a next step.** A next step is an open record that brings the agent back:
   - work it holds;
@@ -82,7 +83,7 @@ Decided on 2026-12-07 for pli_f04ac257. Each hold above, and the hold of a `@Nam
 
 ## Limits
 
-An agent can name `none` and still promise in words. That is now its own recorded statement, and a report can count turns that named none.
+An agent can name `none` and still promise in words. That is now its own recorded statement, and a report can count turns that named none. Since [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), the turn judgment holds such a turn once for each promise in its last message that no open record covers, whatever steps it named.
 
 ## Consequences
 
