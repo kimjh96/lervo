@@ -55,15 +55,18 @@ const ROOM_TOLERANCE = 0.25;
 /**
  * The room from the conversation's last row to the working line's top, and the room a message and
  * a run of tool lines keep between them (`--space-20`), in px. Both are measured between row
- * content boxes, the way the conversation spaces its rows.
+ * content boxes, the way the conversation spaces its rows. A notice that goes once it is over keeps
+ * the row's room inside it (`data-row-room`), so its content box ends there: reading the row's
+ * padding alone left that 14 px uncounted (Bora on #1394).
  */
 const roomAboveLine = (page) =>
   page.evaluate(() => {
     // The conversation ends at its last row that shows something; a mark after it draws nothing.
     const rows = [...document.querySelectorAll("[data-index]:not([data-silent])")];
     const last = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
+    const box = last.querySelector("[data-row-room]") ?? last;
     const end =
-      last.getBoundingClientRect().bottom - parseFloat(getComputedStyle(last).paddingBottom);
+      box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom);
     const room = parseFloat(getComputedStyle(last).getPropertyValue("--space-20"));
     return {
       room,
