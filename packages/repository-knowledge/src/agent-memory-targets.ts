@@ -29,7 +29,7 @@ export const AGENT_MEMORY_USED_TARGET = 0.25;
 export type AgentMemoryVerdict = "met" | "missed" | "too_few" | "no_baseline";
 
 export interface AgentMemoryTargets {
-  /** At most half the rate on the same paths before their lessons. */
+  /** At most half the rate on the same paths before their lessons, over at least the minimum works. */
   readonly withLesson: { readonly target: number | null; readonly verdict: AgentMemoryVerdict };
   /** At most half the repeated share of the baseline window. */
   readonly repeated: {
@@ -90,7 +90,7 @@ export function judgeAgentMemoryTargets(input: {
       verdict:
         withLesson.works < AGENT_MEMORY_REPORT_MINIMUM || withLesson.share === null
           ? "too_few"
-          : lessonTarget === null
+          : beforeLesson.works < AGENT_MEMORY_REPORT_MINIMUM || lessonTarget === null
             ? "no_baseline"
             : verdict(withLesson.share <= lessonTarget),
     },

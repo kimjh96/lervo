@@ -411,6 +411,27 @@ describe("lervo agent memory report (ADR-0726)", () => {
     expect(report.targets.unusedAgents.verdict).toBe("too_few");
   });
 
+  it("names the agent whose sessions received the texts and never acknowledged, not the lesson's own", async () => {
+    const storage = await project();
+    const t0 = Date.now();
+    ownerMessage(storage, at(t0, -60));
+    const memoryId = await lesson(storage, at(t0, -30));
+    // Juno's lesson reaches five of Noel's sessions; none of them acknowledges it (Bora, #1372).
+    for (const session of ["4", "5", "6", "7", "8"]) deliver(storage, noel, memoryId, session);
+    const report = await reportAgentMemory({
+      project: storage,
+      knowledge: storage,
+      changedPaths: async () => new Map(),
+      since: at(t0, -60),
+      until: at(Date.now(), 60),
+    });
+    expect(report.targets.unusedAgents).toEqual({
+      received: 1,
+      agents: [{ agentId: noel.agentId, delivered: 5 }],
+      verdict: "missed",
+    });
+  });
+
   it("measures the baseline window's repeated corrections for the repeated target", async () => {
     const storage = await project();
     ownerMessage(storage, "2026-12-03T00:00:00.000Z");

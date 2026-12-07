@@ -97,7 +97,8 @@ function judged(
   return `${goal}: ${verdict}`;
 }
 
-function text(report: AgentMemoryReport): string {
+/** The report as lines of text; exported so each verdict's wording is tested on its own. */
+export function formatAgentMemoryReport(report: AgentMemoryReport): string {
   const { corrections, targets, baseline } = report;
   const minimum = AGENT_MEMORY_REPORT_MINIMUM;
   const { repeated, used, unusedAgents } = targets;
@@ -108,7 +109,7 @@ function text(report: AgentMemoryReport): string {
       `target at most half the rate before (${percent(targets.withLesson.target)})`,
       targets.withLesson.verdict,
       `fewer than ${minimum} works with a lesson`,
-      "no work on the same paths before the lessons",
+      `fewer than ${minimum} works on the same paths before the lessons`,
     )}.`,
     `- The same paths before their lessons: ${corrected(corrections.beforeLesson)}.`,
     `- Without a lesson: ${corrected(corrections.withoutLesson)}; reported beside the rate with a lesson, so a fall that is not memory's shows in both.`,
@@ -169,7 +170,7 @@ export async function runAgentMemoryReportCommand(args: string[], io: CliIo): Pr
         io.stdout(
           json
             ? `${JSON.stringify({ schemaVersion: 1, ...report, notMeasured: NOT_MEASURED }, null, 2)}\n`
-            : text(report),
+            : formatAgentMemoryReport(report),
         );
         return 0;
       } finally {

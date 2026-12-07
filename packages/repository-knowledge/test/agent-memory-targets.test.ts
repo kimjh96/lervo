@@ -72,6 +72,10 @@ describe("agent memory report targets (ADR-0726)", () => {
     expect(judge(rate(30, 3), rate(100, 30)).verdict).toBe("met");
     expect(judge(rate(29, 0), rate(100, 30)).verdict).toBe("too_few");
     expect(judge(rate(30, 0), rate(0, 0)).verdict).toBe("no_baseline");
+    // A rate before the lessons over fewer works than the minimum is no baseline (Bora, #1372).
+    expect(judge(rate(30, 12), rate(1, 1)).verdict).toBe("no_baseline");
+    expect(judge(rate(30, 0), rate(29, 0)).verdict).toBe("no_baseline");
+    expect(judge(rate(30, 0), rate(30, 0)).verdict).toBe("met");
   });
 
   it("counts every delivered text in the used share, and names an agent that never acknowledged", () => {

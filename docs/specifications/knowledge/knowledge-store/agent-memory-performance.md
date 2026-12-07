@@ -55,7 +55,7 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 - **Repeated** counts corrected works in the window whose worker had an earlier corrected work that changed one of the same files.
 - **Repeated** is judged against the same count over the baseline window, which the report computes from the same records each time it runs.
 - **Lessons used** counts delivery and acknowledgement events in the window only. Its denominator is every lesson text delivered, one per entry per session. A text in a session that never acknowledged counts as delivered and not used, because use is claimed only when an acknowledgement names the entry. Texts are counted by the agent whose session received them.
-- **A target is judged** only with at least 30 works with a lesson, 30 corrected works in the window and in the baseline window, or 30 delivered texts, and only when at least one agent received 5 texts. With fewer, or with no rate before the lessons, the line says why it is not judged, in text and in JSON. It never says `met` on data it does not have.
+- **A target is judged** only with at least 30 works with a lesson and 30 works on the same paths before the lessons, 30 corrected works in the window and in the baseline window, or 30 delivered texts, and only when at least one agent received 5 texts. With fewer, the line says why it is not judged, in text and in JSON. It never says `met` on data it does not have.
 
 The baseline window is `2026-12-03T00:00Z` to `2026-12-05T10:15Z`: `--since 2026-12-03 --until 2026-12-05T10:15Z` gives 121 of 504 corrected.
 

@@ -5,10 +5,12 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { judgeAgentMemoryTargets, type CorrectionRate } from "@lervo/repository-knowledge";
+import type { AgentMemoryReport } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
-import { gitChangedPaths } from "../src/agent-memory-report-command.js";
+import { formatAgentMemoryReport, gitChangedPaths } from "../src/agent-memory-report-command.js";
 import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
@@ -109,6 +111,51 @@ describe("lervo agent memory report (ADR-0726)", () => {
       "used none: none, of 0; target none; no agent was given 5 texts, so not judged.",
     );
     expect(lines).not.toMatch(/: met\./);
+  });
+
+  it("judges no lesson target over fewer than 30 works on the same paths before the lessons", () => {
+    const rate = (works: number, corrected: number): CorrectionRate => ({
+      works,
+      corrected,
+      share: works === 0 ? null : corrected / works,
+    });
+    const line = (beforeLesson: CorrectionRate) => {
+      const corrections = {
+        all: rate(31, 12),
+        pathsUnread: 0,
+        withLesson: rate(30, 12),
+        beforeLesson,
+        withoutLesson: rate(1, 0),
+        repeated: { corrected: 0, repeated: 0 },
+      };
+      const baseline = { corrected: 121, repeated: 82 };
+      const report: AgentMemoryReport = {
+        since: "2026-12-06T00:00:00.000Z",
+        until: "2026-12-07T00:00:00.000Z",
+        corrections,
+        baseline: {
+          since: "2026-12-03T00:00:00.000Z",
+          until: "2026-12-05T10:15:00.000Z",
+          repeated: baseline,
+        },
+        use: { byAgent: {}, bySubject: {}, byReceiver: {} },
+        targets: judgeAgentMemoryTargets({
+          corrections,
+          baselineRepeated: baseline,
+          byReceiver: {},
+        }),
+      };
+      return formatAgentMemoryReport(report)
+        .split("\n")
+        .find((text) => text.startsWith("- With a lesson on its paths:"));
+    };
+    // One work before the lessons, corrected, would make 40% look met against a 50% target.
+    expect(line(rate(1, 1))).toBe(
+      "- With a lesson on its paths: 12 of 30 (40.0%); target at most half the rate before (50.0%); fewer than 30 works on the same paths before the lessons, so not judged.",
+    );
+    expect(line(rate(30, 30))).toBe(
+      "- With a lesson on its paths: 12 of 30 (40.0%); target at most half the rate before (50.0%): met.",
+    );
   });
 
   it("refuses a window without a start, an unreadable time, or one that ends before it starts", async () => {
