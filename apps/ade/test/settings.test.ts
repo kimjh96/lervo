@@ -129,6 +129,20 @@ describe("the OS settings check", () => {
     ]);
   });
 
+  it("takes no class from :where, an attribute's value, a quoted bracket, or a list inside :not", () => {
+    const css = `
+      .g { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      :where(.g) { transition-property: transform; }
+      .h { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .k[data-x=".h"] { transition-property: transform; }
+      .t { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .u[data-x="a].t"] { transition-property: transform; }
+      .o { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .v:not(.l, .o) { transition-property: transform; }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([]);
+  });
+
   it("rejects script motion that would still wait or move under reduced motion", () => {
     const held = `
       const timer = setTimeout(() => {
