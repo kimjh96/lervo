@@ -13,12 +13,10 @@ export interface Layer extends Wanted {
   /** Shown at once with the place's first paint, or turned back whole, so it plays no arrival. */
   readonly still: boolean;
   /**
-   * Fades out: `replaced` when new content takes its place, which it leaves over
-   * `motion.duration.change` (rule 3), or `removed` when the place empties, over `leave`.
+   * Fades out over `motion.duration.leave`: `replaced` when new content takes its place and
+   * crosses it on one clock (rule 3), or `removed` when the place empties.
    */
   readonly leaving: false | "replaced" | "removed";
-  /** Arrives once the content leaving before it is gone (rule 3): its arrival starts late. */
-  readonly delayed: boolean;
   /** Came back while it was leaving: its leaving fade runs backward from where it was. */
   readonly returning: boolean;
 }
@@ -42,7 +40,7 @@ export function initialPresence(wanted: Wanted | null, arrives: boolean): Presen
     layers:
       wanted === null
         ? []
-        : [{ ...wanted, id: 0, still: !arrives, leaving: false, delayed: false, returning: false }],
+        : [{ ...wanted, id: 0, still: !arrives, leaving: false, returning: false }],
     pending: null,
     dwelling: null,
     nextId: 1,
@@ -68,17 +66,12 @@ export function differs(state: PresenceState, wanted: Wanted | null): boolean {
 }
 
 /**
- * A layer that has not shown yet: it waits for content that still leaves before it arrives. A
- * newer change drops it instead of showing it (rule 1).
- */
-const unseen = (state: PresenceState, layer: Layer) =>
-  layer.delayed && state.layers.some((other) => other.leaving !== false);
-
-/**
  * The place's next state when it is asked to show `wanted`, or nothing. A change of the content
  * that shows only renews it. While the shown content dwells, the change waits, and a newer one
  * replaces it (rules 1 and 2), unless `urgent`: a failure, or a change the person made. Otherwise
- * the shown content leaves from where it is, and the new content arrives once it is gone (rule 3).
+ * the shown content leaves from where it is while the new content arrives, on one clock (rule 3).
+ * Content cut off before it showed whole leaves the same way, from as far as it came, so of a burst
+ * only the latest ever shows whole (rule 1).
  */
 export function want(state: PresenceState, wanted: Wanted | null, urgent: boolean): PresenceState {
   const shown = shownLayer(state);
@@ -102,25 +95,19 @@ function admit(state: PresenceState, wanted: Wanted | null): PresenceState {
     wanted === null
       ? undefined
       : state.layers.find((layer) => layer.leaving !== false && layer.key === wanted.key);
-  const layers: Layer[] = state.layers.filter((layer) => layer.leaving !== false && layer !== back);
+  // Every layer keeps its place in the order: an element that moves is put in again, and its fade
+  // starts over from its first frame.
+  const layers: Layer[] = state.layers.map((layer) => {
+    if (layer === shown)
+      return { ...layer, leaving: wanted === null ? "removed" : "replaced", returning: false };
+    // Content that comes back while it leaves turns around where it is; it plays no arrival again.
+    if (layer === back && wanted !== null)
+      return { ...layer, node: wanted.node, still: true, leaving: false, returning: true };
+    return layer;
+  });
   let nextId = state.nextId;
-  if (shown !== undefined && !unseen(state, shown))
-    layers.push({ ...shown, leaving: wanted === null ? "removed" : "replaced", returning: false });
-  if (back !== undefined && wanted !== null)
-    layers.push({ ...back, node: wanted.node, leaving: false, returning: true });
-  else if (wanted !== null) {
-    // Content that never showed gives its element to the newer content, so the newer content
-    // arrives when it would have, once what leaves is gone.
-    const reused = shown !== undefined && unseen(state, shown) ? shown.id : nextId++;
-    layers.push({
-      ...wanted,
-      id: reused,
-      still: false,
-      leaving: false,
-      delayed: layers.some((layer) => layer.leaving !== false),
-      returning: false,
-    });
-  }
+  if (back === undefined && wanted !== null)
+    layers.push({ ...wanted, id: nextId++, still: false, leaving: false, returning: false });
   return { layers, pending: null, dwelling: null, nextId };
 }
 

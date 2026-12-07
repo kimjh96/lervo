@@ -7,6 +7,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
   ghKnowledgeStoreMigrationForge,
+  knowledgeLocalCleanupPending,
   knowledgeStoreMigrationGate,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
@@ -62,11 +63,14 @@ async function withContext<T>(
 /**
  * The stage of a moved repository, from its applied plan's current cycle. An apply that stopped
  * before its verify, such as one interrupted after `applied`, resumes when the step is asked for:
- * apply finishes the forge steps and verifies. Unasked, it waits as Lervo debt.
+ * apply finishes the forge steps and verifies. So does a local plan that verified but whose
+ * cleanup commit waited (`cleanupPending`): it verifies before it commits, so `verified` alone
+ * does not mean the moved files left the checkout. Unasked, each waits as Lervo debt.
  */
 function movedStage(
   status: ReturnType<typeof knowledgeStoreMigrationStatus>,
   requested: boolean,
+  cleanupPending: boolean,
 ): KnowledgeStoreStage {
   const plan = status.plans.find((record) => record.planId === status.appliedPlanId);
   const phases = plan?.phases ?? [];
@@ -95,6 +99,20 @@ function movedStage(
       reason: "knowledge_store_verification_failed",
       blockers: failed.map((check) => ({ code: `knowledge_store_check_${check.checkId}_failed` })),
     };
+  if (cleanupPending)
+    return requested
+      ? {
+          ...base,
+          disposition: "safe_apply",
+          reason: "knowledge_store_cleanup_resume",
+          blockers: [],
+        }
+      : {
+          ...base,
+          disposition: "lervo_debt",
+          reason: "knowledge_store_cleanup_pending",
+          blockers: [],
+        };
   return { ...base, disposition: "current", reason: "store_authority", blockers: [] };
 }
 
@@ -110,7 +128,12 @@ export async function inspectKnowledgeStoreStage(
   try {
     return await withContext(repositoryRoot, options, async (context) => {
       const status = knowledgeStoreMigrationStatus(context.storage);
-      if (status.authority === "store") return movedStage(status, requested);
+      if (status.authority === "store")
+        return movedStage(
+          status,
+          requested,
+          await knowledgeLocalCleanupPending(context.storage, context.repositoryRoot),
+        );
       const idle = { requested, authority: "repository" as const, planId: null, blockers: [] };
       if (!requested)
         return { ...idle, disposition: "current", reason: "knowledge_store_not_requested" };

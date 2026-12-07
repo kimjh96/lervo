@@ -5,6 +5,14 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { serializeAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
+import {
+  GROWING_WEEKS,
+  grewEveryWeek,
+  levelIn,
+  weekOf,
+  withWeek,
+  type WeekSize,
+} from "./agent-memory-growth-weeks.js";
 import { readAgentMemory, type StoredAgentMemory } from "./agent-memory-store.js";
 import { AGENT_MEMORY_UNUSED_SESSIONS } from "./agent-memory-unused.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
@@ -14,26 +22,18 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * out (merge by subject, supersede, retire) keep it level. An agent whose live memory grew four
  * weeks in a row has a way out that is not working. This release measures that and says it in the
  * after-the-fact notice, with the largest subjects; `growth.json` keeps why none of the three took
- * them. The next opens work for it with Lervo as requester, once every reader knows that party.
- * Nothing is refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent
- * and week in `growth.json`.
+ * them. The work Lervo opens for it, and closes once a week ends without growing, is moved by the
+ * `work` step the caller gives (`agent-memory-growth-work`), and its outcome is kept here too. Nothing is
+ * refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent and week
+ * in `growth.json`.
  */
-export const GROWING_WEEKS = 4;
 const STATE_FILE = "growth.json";
-/** Weeks kept per agent: the growing run, and the week before it. */
-const WEEKS_KEPT = GROWING_WEEKS + 1;
 const TOP_SUBJECTS = 3;
-const DAY_MS = 86_400_000;
-
-interface WeekSize {
-  /** The Monday the week starts on, UTC, as `YYYY-MM-DD`. */
-  readonly week: string;
-  readonly entries: number;
-  readonly bytes: number;
-}
 
 interface GrowthState {
-  readonly agents: Record<string, WeekSize[]>;
+  readonly agents: Record<string, readonly WeekSize[]>;
+  /** Each agent's most bytes in a week no longer kept, so growth is measured against its peak. */
+  readonly peaks: Record<string, number>;
   /** The week each agent's growth was last told, so it is told once a week. */
   readonly told: Record<string, string>;
   /** Each told agent's largest subjects with why each stayed, which the notice only summarizes. */
@@ -41,6 +41,16 @@ interface GrowthState {
   /** A week whose notice was not kept: why, so the next anchor step tries again (rule_71ba2fb3). */
   readonly unsent: Record<string, { readonly week: string; readonly code: string }>;
 }
+
+/** Who grew this week and who did not, for the step that opens and closes their work. */
+export interface GrowthJudged {
+  readonly week: string;
+  readonly growing: readonly string[];
+  readonly level: readonly string[];
+}
+
+/** Opens and closes the work of growth; each agent's outcome is kept in `growth.json`. */
+export type GrowthWorkStep = (judged: GrowthJudged) => Promise<Record<string, object>>;
 
 /** What kept a subject from each way out, read from its entry and the use counts. */
 export interface KeptFacts {
@@ -65,33 +75,6 @@ export interface MemoryGrowth {
   readonly agentId: string;
   readonly weeks: readonly WeekSize[];
   readonly top: readonly (SubjectGrowth & { readonly brief: string })[];
-}
-
-/** The Monday that starts `at`'s week, UTC. */
-export function weekOf(at: Date): string {
-  const day = (at.getUTCDay() + 6) % 7;
-  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()) - day * DAY_MS)
-    .toISOString()
-    .slice(0, 10);
-}
-
-/** Whether `weeks`, oldest first, end in `GROWING_WEEKS` weeks that each grew, back to back. */
-export function grewEveryWeek(weeks: readonly WeekSize[]): boolean {
-  if (weeks.length < WEEKS_KEPT) return false;
-  const run = weeks.slice(-WEEKS_KEPT);
-  return run.every(
-    (week, at) =>
-      at === 0 ||
-      (Date.parse(week.week) - Date.parse(run[at - 1]!.week) === 7 * DAY_MS &&
-        week.bytes > run[at - 1]!.bytes),
-  );
-}
-
-/** Adds this week's size, replacing an earlier sample of the same week. */
-export function withWeek(weeks: readonly WeekSize[], size: WeekSize): WeekSize[] {
-  return [...weeks.filter((week) => week.week !== size.week), size]
-    .sort((left, right) => left.week.localeCompare(right.week))
-    .slice(-WEEKS_KEPT);
 }
 
 const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
@@ -167,16 +150,54 @@ export function growthReason(growth: MemoryGrowth): string {
   }
 }
 
+const count = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+const isWeekSize = (value: unknown): value is WeekSize =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as WeekSize).week === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/u.test((value as WeekSize).week) &&
+  count((value as WeekSize).entries) &&
+  count((value as WeekSize).bytes);
+
+/**
+ * Each agent's kept weeks and peak, read as one history. A part this module would not have written,
+ * such as a peak that is not a whole number of bytes, leaves that agent's history unknown, so it is
+ * judged as a new agent is: only once a week before its run held bytes. A comparison with
+ * a value that is not a number would otherwise pass every guard.
+ */
+function readHistories(
+  agents: Record<string, unknown>,
+  peaks: Record<string, unknown>,
+): Pick<GrowthState, "agents" | "peaks"> {
+  const histories = {
+    agents: {} as Record<string, WeekSize[]>,
+    peaks: {} as Record<string, number>,
+  };
+  for (const agentId of new Set([...Object.keys(agents), ...Object.keys(peaks)])) {
+    const weeks = agents[agentId] ?? [];
+    const peak = peaks[agentId] ?? 0;
+    if (!Array.isArray(weeks) || !weeks.every(isWeekSize) || !count(peak)) continue;
+    // An agent known only by its peak gets an empty list too, so the check carries it on.
+    histories.agents[agentId] = weeks;
+    if (peak > 0) histories.peaks[agentId] = peak;
+  }
+  return histories;
+}
+
 async function readState(root: string): Promise<GrowthState> {
   const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
     agents?: unknown;
+    peaks?: unknown;
     told?: unknown;
     reports?: unknown;
     unsent?: unknown;
   } | null;
-  const record = (value: unknown) => (typeof value === "object" && value !== null ? value : {});
+  const record = (value: unknown): Record<string, unknown> =>
+    typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   return {
-    agents: record(state?.agents) as GrowthState["agents"],
+    ...readHistories(record(state?.agents), record(state?.peaks)),
     told: record(state?.told) as GrowthState["told"],
     reports: record(state?.reports) as GrowthState["reports"],
     unsent: record(state?.unsent) as GrowthState["unsent"],
@@ -205,28 +226,47 @@ export async function checkMemoryGrowth(input: {
   readonly root: string;
   readonly store: KnowledgeStoreStorage;
   readonly now: Date;
-}): Promise<{ told: string[]; unsent: string[] }> {
+  readonly work?: GrowthWorkStep;
+}): Promise<{ told: string[]; unsent: string[]; work: Record<string, object> }> {
   const state = await readState(input.root);
   const week = weekOf(input.now);
   const all = (await readAgentMemory(input.store, null)).entries.filter(({ entry }) => live(entry));
-  const byAgent = new Map<string, StoredAgentMemory[]>();
+  // An agent with no live entry this week still has a week, of 0 bytes: dropping it would drop its
+  // earlier weeks and peak too, and its next filling-in would be judged as growth from nothing.
+  // `readState` gives every agent it knows, one known only by its peak included, a list of weeks.
+  const byAgent = new Map<string, StoredAgentMemory[]>(
+    Object.keys(state.agents).map((agentId) => [agentId, []]),
+  );
   for (const stored of all)
     byAgent.set(stored.entry.agentId, [...(byAgent.get(stored.entry.agentId) ?? []), stored]);
-  const agents: Record<string, WeekSize[]> = {};
+  const agents: Record<string, readonly WeekSize[]> = {};
+  const peaks: Record<string, number> = {};
   const told: Record<string, string> = { ...state.told };
   const reports: Record<string, GrowthState["reports"][string]> = {};
   const unsent: Record<string, GrowthState["unsent"][string]> = {};
   const use = await readUse(input.root);
-  const result = { told: [] as string[], unsent: [] as string[] };
+  const result = { told: [] as string[], unsent: [] as string[], work: {} };
+  const judged = { week, growing: [] as string[], level: [] as string[] };
   for (const [agentId, entries] of byAgent) {
     const bytes = entries.reduce(
       (sum, { entry }) => sum + serializeAgentMemoryEntry(entry).byteLength,
       0,
     );
-    const weeks = withWeek(state.agents[agentId] ?? [], { week, entries: entries.length, bytes });
-    agents[agentId] = weeks;
-    if (state.reports[agentId] !== undefined) reports[agentId] = state.reports[agentId];
-    if (!grewEveryWeek(weeks) || told[agentId] === week) continue;
+    const history = withWeek(
+      { weeks: state.agents[agentId] ?? [], peak: state.peaks[agentId] ?? 0 },
+      { week, entries: entries.length, bytes },
+    );
+    const { weeks } = history;
+    // Kept weeks that all held nothing say no more than the peak, so an agent gone from memory
+    // leaves one number, and `growth.json` stays within the private file bound.
+    if (weeks.some((kept) => kept.bytes > 0)) agents[agentId] = weeks;
+    if (history.peak > 0) peaks[agentId] = history.peak;
+    if (entries.length > 0 && state.reports[agentId] !== undefined)
+      reports[agentId] = state.reports[agentId];
+    const grew = grewEveryWeek(history);
+    if (grew) judged.growing.push(agentId);
+    else if (levelIn(history, week)) judged.level.push(agentId);
+    if (!grew || told[agentId] === week) continue;
     const top = [...entries]
       .map((stored) => ({ stored, bytes: serializeAgentMemoryEntry(stored.entry).byteLength }))
       .sort((left, right) => right.bytes - left.bytes)
@@ -254,12 +294,20 @@ export async function checkMemoryGrowth(input: {
       result.unsent.push(agentId);
     }
   }
+  // The notice comes first: work is opened only for growth the journal already holds.
+  if (input.work !== undefined)
+    result.work = await input.work({
+      ...judged,
+      growing: judged.growing.filter((agentId) => told[agentId] === week),
+    });
   await writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
     schemaVersion: 1,
     agents,
+    peaks,
     told,
     reports,
     unsent,
+    work: result.work,
     at: input.now.toISOString(),
   });
   return result;

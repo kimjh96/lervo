@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6e0379b1c67b53bbe2ed37ea"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "lervo knowledge rules enforcement set --from <file> stores many owner rules' enforcement profiles as one knowledge version, so each session acknowledges the change once."

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_954083218f1f48bcf7566c95"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The working label keeps its sweep while the status line changes what it says"

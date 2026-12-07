@@ -1,6 +1,27 @@
-// Reading CSS selector text for the ADE's stylesheet checks: splitting a selector list or a
-// selector only outside brackets, parentheses, and quotes, naming its simple selectors, and
-// weighing it as the cascade does.
+// Reading CSS selector text for the ADE's stylesheet checks (check-pressed, check-settings): seeing
+// only its top level, splitting a selector list or a selector only outside brackets, parentheses,
+// and quotes, naming its simple selectors, and weighing it as the cascade does.
+
+/** `text` with what brackets, parentheses, and quotes hold blanked, so a pattern sees only the top level. */
+export function topLevel(text) {
+  let depth = 0;
+  let quote;
+  let out = "";
+  for (const char of text) {
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined;
+      out += quote === undefined ? char : "_";
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      out += char;
+    } else {
+      if (char === ")" || char === "]") depth -= 1;
+      out += depth > 0 ? "_" : char;
+      if (char === "(" || char === "[") depth += 1;
+    }
+  }
+  return out;
+}
 
 /**
  * `text` split where `separator` matches a character outside brackets, parentheses, and quotes,

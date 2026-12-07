@@ -93,6 +93,10 @@ class Host {
   readonly written: string[] = [];
   /** Every `plan.work.undelivered` payload the room wrote, in order. */
   readonly undelivered: unknown[] = [];
+  /** Every `plan.work.called` payload the room wrote, in order. */
+  readonly called: unknown[] = [];
+  /** The conversation each sub-conversation was started from (ADR-0666). */
+  readonly parents = new Map<string, string>();
   /** Why the core refused to start a session, as the resident core keeps it. */
   readonly joinFailures = new RoomJoinFailures();
   /** What each run wait's runner left, by record; alive and unended when absent. */
@@ -134,13 +138,20 @@ class Host {
         this.written.push(...events.map(({ type }) => type));
         for (const event of events)
           if (event.type === "plan.work.undelivered") this.undelivered.push(event.payload);
+          else if (event.type === "plan.work.called") this.called.push(event.payload);
         return move;
       },
-      contextOf: async (workspaceId) => ({
-        ...context("yuna"),
-        workspaceId,
-        agentSessions: this.agentSessions,
-      }),
+      contextOf: async (workspaceId) => {
+        const parent = this.parents.get(workspaceId);
+        return {
+          ...context("yuna"),
+          workspaceId,
+          agentSessions: this.agentSessions,
+          ...(parent === undefined
+            ? {}
+            : { parent: { workspaceId: parent, startedBy: "agt_yuna" } }),
+        };
+      },
       opening: async (workspaceId, agentId) =>
         this.openings.get(`${workspaceId}/${agentId}`) ?? null,
       runs: (sessionId) => this.running.has(sessionId),
@@ -344,7 +355,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     it("stays open, and says so, when the approval was of a commit before a fix", async () => {
       const { state, text } = await shownAfterOwner(APPROVED, FIX);
       expect(text).toContain(
-        `Orin approved ${APPROVED}; it does not close until review ${id(900)} approves this commit`,
+        `Orin approved ${APPROVED}; it does not close: Orin last approved ${APPROVED}, not this commit (review ${id(900)})`,
       );
       expect(state).toBe("open");
     });
@@ -1278,6 +1289,29 @@ describe("work in another conversation (ADR-0700)", () => {
       message: "Please port it.",
       origin: { workspaceId: "wsp_room" },
     });
+  });
+
+  it("names how the conversation it came from relates, from their links alone (ADR-0763)", async () => {
+    const relationOf = async (parents: Record<string, string>) => {
+      const host = new Host();
+      for (const [sub, parent] of Object.entries(parents)) host.parents.set(sub, parent);
+      await host.owner("yuna");
+      assignThere(host, [...host.ledger.records.keys()][0]!);
+      const turns = await host.end("yuna", "Please port it.");
+      const sent = host.room.senderOf(turns[0]!.deliveryId);
+      await host.deliver(turns);
+      // The relation stays with this core's turn, never with the record of the call.
+      expect(host.called.at(-1)).not.toHaveProperty("relation");
+      expect(host.called.at(-1)).toMatchObject({ fromAgentId: "agt_yuna" });
+      return sent?.relation;
+    };
+    // Juno's conversation was started from Yuna's: the words come from its parent.
+    expect(await relationOf({ wsp_new: "wsp_room" })).toBe("parent");
+    // Yuna's conversation was started from Juno's: the words come from its sub-conversation.
+    expect(await relationOf({ wsp_room: "wsp_new" })).toBe("sub");
+    // Two conversations of the same level, and one started from a third: no relation.
+    expect(await relationOf({})).toBeUndefined();
+    expect(await relationOf({ wsp_new: "wsp_other", wsp_room: "wsp_other" })).toBeUndefined();
   });
 
   it("opens a conversation that was started for it with what its starter wrote", async () => {

@@ -9,13 +9,9 @@ import {
   dropWork,
   finishWork,
   handWork,
-  OWNER,
-  partiesAbove,
   returnWork,
-  sameParty,
   type WorkLedger,
   type WorkMove,
-  type WorkParty,
 } from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
@@ -167,14 +163,9 @@ const ask: Action = async (context, ledger) => {
     };
     return (latest) => askOwner(latest, question);
   }
-  const asked = (latest: WorkLedger): WorkParty => {
-    if (to !== undefined) return { ...agent, agentId: to };
-    const record = latest.records.get(itemId);
-    if (record === undefined) return OWNER;
-    const above = partiesAbove(latest, record);
-    return above[above.findIndex((party) => sameParty(party, agent)) + 1] ?? OWNER;
-  };
-  return (latest) => askWork(latest, { itemId, by: agent, to: asked(latest), changedFiles });
+  // With no --to, `askWork` asks one step up, so the CLI keeps no rule of its own for it.
+  const asked = to === undefined ? {} : { to: { ...agent, agentId: to } };
+  return (latest) => askWork(latest, { itemId, by: agent, ...asked, changedFiles });
 };
 
 function namedItem(context: Context): string {

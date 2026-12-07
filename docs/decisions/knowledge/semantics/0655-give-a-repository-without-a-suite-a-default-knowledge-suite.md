@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-28
+Amended by: [ADR-0758](../../coordination/sync/knowledge-ownership/0758-rebind-a-delegation-whose-owner-suite-a-commit-deleted.md) (decision 2: a rebind also replaces a bound owner suite a commit deleted)
 Related: [ADR-0469](../../coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md) (template seeding, which this extends for a repository without a suite), [ADR-0477](../../coordination/sync/0477-carry-delegation-bound-definitions-across-hosts.md), [ADR-0536](../../execution/providers/admission/0536-admit-provider-clis-by-contract.md), [fleet continuity](../../../specs/background-knowledge-convergence/runtime/ownership-and-activation/continuity.md)
 
 ## Context

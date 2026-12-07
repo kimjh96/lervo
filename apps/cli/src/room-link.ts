@@ -7,6 +7,7 @@ import { ClaimLines } from "./claim-lines.js";
 import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import type { CrossedRelation } from "./room-crossed-relation.js";
 import { lervoTurn } from "./room-lervo-turn.js";
 import { peerReads, type PeerReads } from "./room-transcript-content.js";
 import { TurnCheckRetries, type TurnCheckRetryPorts } from "./turn-check-retry.js";
@@ -30,12 +31,21 @@ export type LastWorked = (
 ) => Promise<string | null>;
 
 /**
+ * A turn this process made, as it made it: the agent whose words it carries, and how the
+ * conversation it crossed from relates to the receiving one (ADR-0763).
+ */
+export interface LiveDelivery {
+  readonly fromAgentId: string;
+  readonly relation?: CrossedRelation;
+}
+
+/**
  * Who sent a delivered turn, from Lervo's own records only, never from a name a session gives
  * itself (pli_79b5ffe8); null when they do not say.
  */
 export interface DeliverySenders {
   /** Of a turn this process made, by its delivery. */
-  live(deliveryId: string): string | null;
+  live(deliveryId: string): LiveDelivery | null;
   /** Of turns read back from a transcript, by their texts; null for no text. */
   readBack(texts: readonly (string | null)[]): Promise<readonly (string | null)[]>;
 }
@@ -165,10 +175,12 @@ export class RoomLink {
     this.activity.began(sessionId);
     if (deliveryId === undefined) return events;
     const reads = this.peerReads.get(decoderId) ?? {};
-    const fromAgentId = reads.sender === true ? this.senders(deliveryId) : null;
+    const live = this.senders(deliveryId);
+    const fromAgentId = reads.sender === true ? (live?.fromAgentId ?? null) : null;
+    const relationOf = () => live?.relation;
     return events.flatMap((event) =>
       event.kind === "item" && event.content.kind === "user_message"
-        ? deliveredTurnEvents(event, event.content.text, { ...reads, fromAgentId })
+        ? deliveredTurnEvents(event, event.content.text, { ...reads, fromAgentId, relationOf })
         : [event],
     );
   }
