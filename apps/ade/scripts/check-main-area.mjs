@@ -7,9 +7,13 @@
 // grew to the list's height, so the header and the reply card left the window and the list no
 // longer scrolled. Short conversations fit the window, so no short fixture showed it.
 //
+// It also ends the conversation with tool lines and with a reply while an agent works, and the
+// working line must stand as far under each: on 2026-12-07 a reply's row kept its own room below
+// it, so the line stood 15 px under tool lines but 30 px under a reply (pli_ddb19275).
+//
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
-/* global document, innerHeight -- handed to the page */
+/* global document, innerHeight, NodeFilter -- handed to the page */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,10 +32,37 @@ const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notification
 /** Waits past the view's crossing and the conversation's placing at its end. */
 const settle = (page) => page.waitForTimeout(800);
 
-const show = async (page, view, theme) => {
-  await page.evaluate(([shown, mode]) => globalThis.__mainArea.show(shown, mode), [view, theme]);
+const show = async (page, view, theme, ending) => {
+  await page.evaluate(
+    ([shown, mode, end]) => globalThis.__mainArea.show(shown, mode, end ?? undefined),
+    [view, theme, ending ?? null],
+  );
   await settle(page);
 };
+
+/** A conversation short enough to show its end at once, and long enough to reach the dock. */
+const ENDED = 40;
+/** The most two rooms above the working line may differ: the leading of their lines' type. */
+const ROOM_TOLERANCE = 2;
+
+/**
+ * The room from the last line of words the conversation's last row shows to the working line's
+ * top, in px.
+ */
+const roomAboveLine = (page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll("[data-index]")];
+    const last = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
+    const words = document.createTreeWalker(last, NodeFilter.SHOW_TEXT);
+    let bottom = -Infinity;
+    for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+      if (node.textContent.trim() === "") continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      bottom = Math.max(bottom, range.getBoundingClientRect().bottom);
+    }
+    return document.querySelector("[data-working-line]").getBoundingClientRect().top - bottom;
+  });
 
 /**
  * Where the header, the conversation, and the reply card's field stand, whether the pointer reaches
@@ -135,6 +166,20 @@ const checks = Object.fromEntries(
         await show(page, MESSAGES, theme);
         await assertFits(page, `after a change, ${theme}`);
         await assertWorks(page, `after a change, ${theme}`);
+      },
+    ],
+    [
+      `the working line stands as far under a reply as under tool lines, in ${theme}`,
+      async (page) => {
+        await show(page, ENDED, theme, "tools");
+        const underTools = await roomAboveLine(page);
+        await show(page, ENDED, theme, "reply");
+        const underReply = await roomAboveLine(page);
+        assert.ok(underTools > 0, `${theme}: the tool lines run under the working line`);
+        assert.ok(
+          Math.abs(underReply - underTools) <= ROOM_TOLERANCE,
+          `${theme}: the line stands ${underReply.toFixed(1)} px under a reply but ${underTools.toFixed(1)} px under tool lines`,
+        );
       },
     ],
   ]),

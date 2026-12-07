@@ -252,6 +252,9 @@ export function Conversation(props: {
                   data-index={row.index}
                   {...rowMarks(window.items, row.index + behind, over)}
                   className={styles.row}
+                  // The conversation's last row leaves the room below it to the dock, so the
+                  // working line sits as far under a reply as under a tool line (pli_ddb19275).
+                  data-last={row.index === shown.length - 1 && !window.hasLater ? "" : undefined}
                   data-arrived={
                     arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
                   }

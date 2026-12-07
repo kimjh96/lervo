@@ -4,6 +4,8 @@
 // glass in its dock. A driver shows a conversation of thousands of messages and reads whether the
 // header, the list, and the reply card stay inside the window. Short fixtures cannot show a view
 // that grows to its content's height: on 2026-12-05 ADE 0.22.1 did, in a long conversation only.
+// It also ends a conversation with tool lines or with a reply while an agent works, so a driver
+// reads the room above the working line under each.
 // `scripts/check-main-area.mjs` drives it in WebKit through `__mainArea`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -22,6 +24,7 @@ import { MainView } from "../../src/app/MainView";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 
@@ -57,6 +60,50 @@ function itemsOf(count: number): ConversationItem[] {
   );
 }
 
+/** What can end a conversation: tool lines, or a reply after them (pli_ddb19275). */
+export type Ending = "tools" | "reply";
+
+/** The last items of a conversation that ends with `ending`. */
+function endingOf(ending: Ending, from: number): ConversationItem[] {
+  const tool = (index: number): ConversationItem => ({
+    kind: "tool_activity",
+    itemId: `item_${index}`,
+    createdAtMs: index,
+    state: "complete",
+    tool: {
+      name: "Read",
+      status: "succeeded",
+      calls: 1,
+      detail: { subject: { kind: "path", text: `file_${index}.ts` } },
+    },
+  });
+  const tools = [tool(from), tool(from + 1)];
+  if (ending === "tools") return tools;
+  return [
+    ...tools,
+    {
+      kind: "agent_message",
+      itemId: `item_${from + 2}`,
+      createdAtMs: from + 2,
+      state: "complete",
+      text: words(from + 2),
+    },
+  ];
+}
+
+/** The agent at work on the working line. */
+const AT_WORK = [
+  {
+    agentId: "agt_harness",
+    name: "Ada",
+    lead: true,
+    needsYou: false,
+    retrying: false,
+    activity: "Thinking",
+    startedAtMs: null,
+  },
+];
+
 /** The reply card, on glass in the dock, whose field takes typing as the real one does. */
 function ReplyCard() {
   const [text, setText] = useState("");
@@ -78,8 +125,11 @@ function ReplyCard() {
 
 const nothing = () => undefined;
 
-/** A workspace's view: its header, and under it the conversation with the reply card. */
-function Workspace() {
+/**
+ * A workspace's view: its header, and under it the conversation with the reply card, and the
+ * working line above the card while an agent works.
+ */
+function Workspace(props: { working: boolean }) {
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
@@ -89,7 +139,16 @@ function Workspace() {
             onLoadEarlier={nothing}
             onLoadLater={nothing}
             onJumpToLatest={nothing}
-            dock={() => <ReplyCard />}
+            dock={() => (
+              <>
+                {props.working ? (
+                  <div className={pane.working} data-working-line="">
+                    <StatusLine agents={AT_WORK} background={null} pause={null} />
+                  </div>
+                ) : null}
+                <ReplyCard />
+              </>
+            )}
           />
         </ToolLinesProvider>
       </div>
@@ -117,14 +176,19 @@ document.documentElement.dataset.material = "opaque";
 
 /**
  * Shows the start screen, or a conversation of `messages` items, in `theme`, as choosing a
- * workspace in the sidebar would: a change of view crosses as the app's does.
+ * workspace in the sidebar would: a change of view crosses as the app's does. With `ending`, the
+ * conversation ends with it while an agent works on the working line.
  */
-function show(view: "start" | number, theme: "light" | "dark"): void {
+function show(view: "start" | number, theme: "light" | "dark", ending?: Ending): void {
   document.documentElement.dataset.theme = theme;
   if (view !== "start")
     useConversationStore.setState({
       sessionId: `ses_${view}`,
-      window: { items: itemsOf(view), hasEarlier: false, hasLater: false },
+      window: {
+        items: [...itemsOf(view), ...(ending === undefined ? [] : endingOf(ending, view))],
+        hasEarlier: false,
+        hasLater: false,
+      },
       arrived: new Set(),
       grownAt: {},
     });
@@ -135,7 +199,7 @@ function show(view: "start" | number, theme: "light" | "dark"): void {
           <nav className={frame.sidebar} />
           <main className={frame.content}>
             <ViewPresence view={String(view)}>
-              {view === "start" ? <Start /> : <Workspace />}
+              {view === "start" ? <Start /> : <Workspace working={ending !== undefined} />}
             </ViewPresence>
           </main>
         </div>
