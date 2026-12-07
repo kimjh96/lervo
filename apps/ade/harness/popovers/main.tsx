@@ -230,7 +230,8 @@ type Surface = keyof typeof SURFACES;
 
 /**
  * One frame of a surface and its opener: where the surface's top-left stands from its opener's,
- * how much of it shows, whether it is on its way out, and whether the opener is inert.
+ * how much of it shows, whether it is on its way out, whether the opener is inert or holds the
+ * focus, and how far the sidebar is scrolled.
  */
 function frameOf(name: Surface) {
   const control = document.querySelector(SURFACES[name].opener);
@@ -238,7 +239,10 @@ function frameOf(name: Surface) {
   const shown = SURFACES[name].surface(control);
   const from = control.getBoundingClientRect();
   const inert = control.closest("[inert]") !== null;
-  if (shown === null) return { shows: false, opacity: 0, leaving: true, dx: 0, dy: 0, inert };
+  const focused = control.contains(document.activeElement);
+  const scrolled = Math.round(document.querySelector("[data-sidebar]")!.scrollTop * 100) / 100;
+  const around = { inert, focused, scrolled };
+  if (shown === null) return { shows: false, opacity: 0, leaving: true, dx: 0, dy: 0, ...around };
   const box = shown.getBoundingClientRect();
   return {
     shows: true,
@@ -247,7 +251,7 @@ function frameOf(name: Surface) {
     leaving: shown.hasAttribute("data-closing") || shown.closest("[data-leaving]") !== null,
     dx: Math.round((box.left - from.left) * 100) / 100,
     dy: Math.round((box.top - from.top) * 100) / 100,
-    inert,
+    ...around,
   };
 }
 

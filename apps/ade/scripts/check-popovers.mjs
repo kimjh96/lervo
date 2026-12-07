@@ -3,6 +3,8 @@
 // from its opener, and reads every frame while something scrolls. A surface fixed in the window
 // cannot follow its opener through a scroll in the frame the scroll paints, so it must close: in no
 // frame may it stand whole where its opener was. A scroll elsewhere must leave it open and still.
+// Closing gives the focus back to the opener without scrolling to it, so the view stays where the
+// person scrolled it (pli_1ec71566).
 // After 0.91.0 the list over the working line stayed open over the faded, inert line while the
 // owner read earlier turns, and a sidebar menu stayed where its control had been.
 //
@@ -56,6 +58,14 @@ const CASES = [
     surface: "menu",
     act: wheel("[data-sidebar]", 200),
     closes: true,
+    byKey: true,
+  },
+  {
+    name: "the menu as its control scrolls out of view",
+    surface: "menu",
+    act: wheel("[data-sidebar]", 600),
+    closes: true,
+    byKey: true,
   },
   {
     name: "the menu as the conversation scrolls",
@@ -77,19 +87,27 @@ const CASES = [
   },
 ];
 
-/** Shows a fresh window at the live end with the sidebar at its top, and opens `surface`. */
-async function open(page, surface, url) {
+/**
+ * Shows a fresh window at the live end with the sidebar at its top, and opens `surface` by a click,
+ * or by Return on its focused opener when `byKey`: WebKit never focuses a button a click presses, so
+ * only a surface a key opened has a control to give the focus back to.
+ */
+async function open(page, surface, url, byKey) {
   await page.goto(url);
   await page.waitForFunction(() => globalThis.__popovers !== undefined);
   await page.evaluate(() => globalThis.__popovers.show("light"));
   await page.waitForTimeout(800);
-  await page.locator(OPENERS[surface]).click();
+  const opener = page.locator(OPENERS[surface]);
+  if (byKey === true) {
+    await opener.focus();
+    await page.keyboard.press("Enter");
+  } else await opener.click();
   await page.waitForTimeout(400);
 }
 
 /** Plays a case and returns its frames, read from just before the scroll until the leave ends. */
-async function play(page, url, { surface, act }) {
-  await open(page, surface, url);
+async function play(page, url, { surface, act, byKey }) {
+  await open(page, surface, url, byKey);
   await page.evaluate((name) => globalThis.__popovers.record(name), surface);
   await page.waitForTimeout(100);
   await act(page);
@@ -98,7 +116,7 @@ async function play(page, url, { surface, act }) {
 }
 
 /** Why a case's frames fail, or null. */
-function judge(frames, closes) {
+function judge(frames, { closes, byKey }) {
   const [first] = frames;
   if (first === undefined || !first.shows || first.leaving) return "the surface did not show open";
   const moved = (frame) =>
@@ -113,6 +131,14 @@ function judge(frames, closes) {
       return `at ${frame.t} ms the surface stands open ${frame.dy - first.dy} px from its opener`;
   }
   if (closes && frames.at(-1).shows) return "the surface never closed";
+  // The sidebar only ever moves the way the wheel moved it: closing never scrolls it back.
+  let furthest = first.scrolled;
+  for (const frame of frames) {
+    if (frame.scrolled < furthest - STILL_PX)
+      return `at ${frame.t} ms the sidebar scrolled back ${furthest - frame.scrolled} px`;
+    furthest = Math.max(furthest, frame.scrolled);
+  }
+  if (byKey === true && !frames.at(-1).focused) return "closing gave the focus back to nothing";
   return null;
 }
 
@@ -126,7 +152,7 @@ async function main() {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const each of CASES) {
-      const failure = judge(await play(page, server.url, each), each.closes);
+      const failure = judge(await play(page, server.url, each), each);
       if (failure !== null) failures.push(`${each.name}: ${failure}`);
     }
     assert.deepEqual(errors, [], "the page threw");

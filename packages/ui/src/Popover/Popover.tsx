@@ -39,9 +39,9 @@ export function usePopover(open: boolean, how?: PopoverHang): PopoverHandle {
  * menu's close shadow and no drawn edge. The window's body draws it, so nothing clips it and no
  * fading ancestor takes its blur, since WebKit draws no backdrop blur under an opacity that animates.
  * It hangs on its side of the opener inside the window, placed before its first frame, and rises
- * from 0.98 at the edge it hangs from with its glass whole while what it holds fades in; it leaves
- * by its glass where it was (ADE motion, principle 13). Escape or a press outside the opener and
- * the popover calls `onDismiss`. When the opener is no longer there to hang from, because a scroll
+ * from 0.98 at the edge it hangs from as its glass rises from nothing and what it holds fades in;
+ * it leaves by its glass where it was (ADE motion, principle 13). Escape or a press outside the
+ * opener and the popover calls `onDismiss`. When the opener is no longer there to hang from, because a scroll
  * moved it, it went inert, or it left the page, the popover calls `onAway` (`useOpenerAway`), so
  * the list over the working line closes as the line fades while the person reads back. A
  * `focusable` popover, such as one holding a link, takes the focus as it opens and gives it back
@@ -54,7 +54,7 @@ export function Popover(props: {
   popover: PopoverHandle;
   opener: RefObject<HTMLElement | null>;
   onDismiss: () => void;
-  /** The opener moved under a scroll, went inert, or left: closing gives no focus back to it. */
+  /** The opener moved under a scroll, went inert, or left; closing never scrolls back to it. */
   onAway: () => void;
   id?: string | undefined;
   role?: "tooltip" | "dialog" | undefined;
