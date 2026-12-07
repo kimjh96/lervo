@@ -713,6 +713,8 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         agentId,
         workspaceId: `wsp_${"a".repeat(24)}`,
         subject: "apps/cli/src",
+        // Lervo named it from its paths, so a lesson on those files may reach it (#1381).
+        subjectFrom: "paths" as const,
         kind: "decision" as const,
         text: "An old lesson on these files that evidence put to rest, kept in its history.",
         scope: { paths: ["apps/cli/src/old.ts"], actions: [] },
