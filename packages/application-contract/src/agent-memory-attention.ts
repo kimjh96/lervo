@@ -26,15 +26,16 @@ export interface AgentMemoryUnattributedAttentionItemV1 extends OperatingAttenti
 
 /**
  * A step of the knowledge resident's memory upkeep that failed in its latest run (owner rule
- * rule_71ba2fb3): counting unused entries, judging growth, scanning reverts or deleted paths,
- * checking anchors, or a rise. The step's own schedule runs it again and the steps after it still
- * ran; a step that keeps failing is a defect of its module. One item per step, gone once the step
- * succeeds.
+ * rule_71ba2fb3): marking lessons' subject origins, counting unused entries, judging growth,
+ * scanning reverts or deleted paths, checking anchors, a rise, or the `cycle` around them, which
+ * opens the store and reads the queued turns. The step's own schedule runs it again and the steps
+ * after it still ran; a step that keeps failing is a defect of its module. One item per step, gone
+ * once the step succeeds.
  */
 export interface AgentMemoryStepFailedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "agent_memory_step_failed";
   state: "observed";
-  step: "reverts" | "paths_gone" | "unused" | "growth" | "anchors" | "rise";
+  step: "origins" | "reverts" | "paths_gone" | "unused" | "growth" | "anchors" | "rise" | "cycle";
   /** Why the latest run failed, at most 200 characters. */
   code: string;
   /** The first failed run since the step last succeeded, and the newest. */

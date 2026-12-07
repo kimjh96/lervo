@@ -208,6 +208,9 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
       subjectOrigins: 0,
       subjectOriginsFailure: "Error: store unreadable",
     });
+    expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([
+      expect.objectContaining({ step: "origins", code: "Error: store unreadable", failures: 1 }),
+    ]);
     // The next cycle runs it again and marks the lesson; the one after has nothing to do.
     expect(
       await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
@@ -217,6 +220,8 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
       status: "idle",
     });
     expect(backfillSubjectOrigins).toHaveBeenCalledTimes(3);
+    // The failure was kept as the origins step, and the backfill that finished removed it.
+    expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([]);
   });
 
   it("keeps a rise that throws where it is seen, and clears it once a rise runs", async () => {
