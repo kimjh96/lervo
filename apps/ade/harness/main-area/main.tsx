@@ -20,6 +20,7 @@ import { InputCard, InputField, PaneHeader, ViewPresence } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
+import { FrameBox } from "../../src/app/FrameBox";
 import { MainView } from "../../src/app/MainView";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
@@ -226,14 +227,14 @@ function show(view: "start" | number, theme: "light" | "dark", ending?: Ending):
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <div className={frame.frame}>
+        <FrameBox folded={false}>
           <nav className={frame.sidebar} />
           <main className={frame.content}>
             <ViewPresence view={String(view)}>
               {view === "start" ? <Start /> : <Workspace working={ending !== undefined} />}
             </ViewPresence>
           </main>
-        </div>
+        </FrameBox>
       </RawIntlProvider>,
     );
   });

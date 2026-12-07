@@ -49,11 +49,18 @@ export function useLaunched(): boolean {
     const timer = setTimeout(() => setBudgetPassed(true), launchLimitMs - performance.now());
     return () => clearTimeout(timer);
   }, [launched, budgetPassed]);
-  // Before the frame's first paint, so the mark starts leaving in the frame the frame starts in.
+  useLaunchViewLeaves(launched);
+  return launched;
+}
+
+/**
+ * Fades the launch view out once `launched`, before the frame's first paint, so the mark starts
+ * leaving in the frame the frame starts fading in and both cross on one clock.
+ */
+export function useLaunchViewLeaves(launched: boolean): void {
   useLayoutEffect(() => {
     if (launched) leaveLaunchView();
   }, [launched]);
-  return launched;
 }
 
 /** Fades the launch view out and removes it; a document without one is left as it is. */
