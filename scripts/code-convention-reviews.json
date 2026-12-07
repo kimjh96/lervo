@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:388c86bf2153383ec89a7d6edc6f4d83596b04dc21b7cb78e1e2c0c0b9c94428",
+      "contentHash": "sha256:db77983f92d8a1b898d5147abeccbda1613b0ea5910ba91b8fe566113f5d8924",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), the resident's enforcement placement (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its held local cleanup, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), the resident's enforcement placement (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738).",
       "disposition": "cohesive"
     },
     {
@@ -119,6 +119,13 @@
       "contentHash": "sha256:d952e617d0e91404f604cc42bddc5dc8257e3f4e843ccf2a54b0d1e265d414f3",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
+      "contentHash": "sha256:35410553e04761404ac1b0df6ce56600283b5227b4dfda0e251077ba86556a02",
+      "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
+      "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +165,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:0c3f0f5ae0d16c80b4837ee5aaf1d3107c1289f6e4ae23fc6cf85aaa9ff694e7",
+      "contentHash": "sha256:c082db8cf1e92f0ae4b9664094bc02853e248e4a23b26af4859e990857f8d9e8",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract, and the ledger fold one line.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, ADR-0726, and #1381 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract, and the ledger fold one line.",
       "disposition": "cohesive"
     },
     {

@@ -131,7 +131,8 @@ async function applyContinuation(
 
 /**
  * The owner keeps its delegation current: a rebind after a managed upgrade rewrote a bound suite
- * or role contract (ADR-0470), else a due same-scope renewal. Both derive every byte from the
+ * or role contract (ADR-0471), or a commit deleted a bound owner suite (ADR-0758), else a due
+ * same-scope renewal. Both derive every byte from the
  * previous delegation, the policy, and local definitions (ADR-0478).
  */
 async function continueAsOwner(
@@ -147,7 +148,7 @@ async function continueAsOwner(
     Date.parse(loaded.expiresAt) > now &&
     (renewal.kind === "current" || renewal.kind === "renew")
       ? await reboundConvergenceDelegation({
-          root: context.storage.paths.repositoryRoot,
+          storage: context.storage,
           current: loaded,
           now: context.now,
         })

@@ -40,7 +40,7 @@ routes:
   - id: knowledge.maintenance.admission
     path: knowledge/maintenance/admission
     priority: 98
-    description: "When a resident's cycle may claim maintenance work: which stage it claims only while the turn has a provider call, and what stays queued instead of settling as waiting."
+    description: "When a resident's cycle may claim maintenance work: which stage it claims only while the turn has a provider call, what stays queued instead of settling as waiting, and which kind of work gets an open foreground share."
   - id: knowledge.maintenance.wakes
     path: knowledge/maintenance/wakes
     priority: 98

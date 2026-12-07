@@ -18,7 +18,7 @@ import {
 
 import { storeRecordedAuthority } from "./knowledge-host-authority.js";
 import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
-import { uncheckedCorrections } from "./turn-judgment-correction.js";
+import { correctedRule, heldCorrection, uncheckedCorrections } from "./turn-judgment-correction.js";
 
 export type OwnerRuleTurnAttentionItem =
   | OwnerRuleViolatedAttentionItemV1
@@ -69,6 +69,7 @@ export function ownerRuleViolatedItems(
     }
   >();
   const unjudgedCorrections = uncheckedCorrections(entries, now);
+  const byTurn = new Map(entries.map((entry) => [entry.turnKey, entry]));
   for (const entry of entries) {
     if (!withinDay(entry.at, now)) continue;
     // An earlier turn's after-hold violations are the holding turn's, counted on its entry.
@@ -96,11 +97,7 @@ export function ownerRuleViolatedItems(
         entry.violations.some((violation) => violation.ruleId === ruleId)
       ) {
         group.sentBack += 1;
-        if (
-          entry.afterHold?.status === "judged" &&
-          !entry.afterHold.violations.some((violation) => violation.ruleId === ruleId)
-        )
-          group.putRight += 1;
+        if (correctedRule(heldCorrection(entry, byTurn), ruleId)) group.putRight += 1;
         else if (unjudgedCorrections.has(entry)) group.correctionUnchecked += 1;
       }
       groups.set(key, group);

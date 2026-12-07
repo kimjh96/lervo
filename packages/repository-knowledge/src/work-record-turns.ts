@@ -8,7 +8,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
-import { childrenOf, waitingFor, partyGone, partiesAbove } from "./work-record-links.js";
+import { childrenOf, waitingFor, partyGone, partiesWaitingAbove } from "./work-record-links.js";
 import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
@@ -362,7 +362,7 @@ export function retireParty(
   for (const { itemId } of records) {
     const item = draft.ledger.records.get(itemId)!;
     if (!sameParty(item.with, input.party)) continue;
-    const to = partiesAbove(draft.ledger, item)[0] ?? OWNER;
+    const to = partiesWaitingAbove(draft.ledger, item)[0] ?? OWNER;
     draft.change(itemId, "gone", { with: to, again: false }, to.kind === "agent");
   }
   return draft.move(input.party.workspaceId);
