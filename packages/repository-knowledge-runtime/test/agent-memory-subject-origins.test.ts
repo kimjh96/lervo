@@ -161,6 +161,25 @@ describe("backfilling who named a lesson's subject (#1381)", () => {
     expect((await origins(storage))["apps/x"]).toBe("named");
   });
 
+  it("leaves a lesson that already says who named its subject, writing no version", async () => {
+    const { root, storage } = await project();
+    // Written with the field: its first version would qualify, but it needs no mark.
+    await write(storage, {
+      ...lesson("apps/cli/src", ["apps/cli/src/a.ts"], "Written by a CLI that records the field."),
+      subjectFrom: "paths",
+    });
+    const before = readKnowledgeStore(storage).version;
+
+    expect(await backfillSubjectOrigins({ store: storage, root, now })).toEqual({
+      status: "completed",
+      changed: 0,
+      version: null,
+    });
+    expect(readKnowledgeStore(storage).version).toBe(before);
+    expect(await readEffectNotices(root)).toEqual([]);
+    expect(await origins(storage)).toEqual({ "apps/cli/src": "paths" });
+  });
+
   it("judges an item recreated after its removal from its current life's first version", () => {
     const ledger = {
       history: new Map([
