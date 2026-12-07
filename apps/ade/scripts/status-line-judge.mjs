@@ -25,10 +25,11 @@ const REST_FRAMES = 6;
  * as a working clause's sweep that stopped (`stalled`), and an animation a change started that ended
  * and still holds the line through its last frames (`leftover`), which would pin a place's width or
  * a word's opacity after the change. Where the scene says when its places settle, it also finds
- * words that still move a frame after that (`late`). Each lists the times it happens, the texts as
+ * words that still move a frame after that (`late`), and where it says each sentence's tone, a ring
+ * in another tone than the words that show (`tone`). Each lists the times it happens, the texts as
  * `text@ms`.
  */
-export function judge(frames, settlesBy) {
+export function judge(frames, settlesBy, tones) {
   const inks = frames.map((frame) => frame.ink);
   // Nothing on the line between two frames that both say something: the line folded and opened.
   const first = inks.findIndex((ink) => ink > 0.5);
@@ -52,7 +53,29 @@ export function judge(frames, settlesBy) {
     stalled,
     leftover,
     late: settlesBy === undefined ? [] : lateMoves(frames, settlesBy),
+    tone: tones === undefined ? [] : wrongTones(frames, tones),
   };
+}
+
+/**
+ * Frames whose ring shows in another tone than the sentence that shows, by `tones`: the ring takes
+ * the tone of the words a person reads, so it changes as the new words come in (ADE motion,
+ * "Working status"). A sentence shows above 0.5 at its most visible copy; a frame where none does,
+ * or where two of different tones do, says nothing about the ring.
+ */
+function wrongTones(frames, tones) {
+  const found = [];
+  for (const frame of frames) {
+    if (frame.ring === null || !frame.ring.shown) continue;
+    const showing = Object.entries(tones).filter(([text]) =>
+      frame.texts.some((each) => each.text === text && each.opacity > 0.5),
+    );
+    const expected = new Set(showing.map(([, tone]) => tone));
+    if (expected.size !== 1) continue;
+    const [text, tone] = showing[0];
+    if (frame.ring.tone !== tone) found.push(`${frame.ring.tone} beside ${text}@${frame.t}`);
+  }
+  return found;
 }
 
 /**

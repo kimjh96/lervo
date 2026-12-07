@@ -189,7 +189,19 @@ function read() {
       ];
       return `${name}:${moves.join("+")}`;
     });
-  return { ink, texts, overlap, stalled: stalledOf(place), held };
+  // The ring beside the marks: its tone, and whether it shows.
+  const ring = place.querySelector("[data-tone]");
+  return {
+    ink,
+    texts,
+    overlap,
+    stalled: stalledOf(place),
+    held,
+    ring:
+      ring === null
+        ? null
+        : { tone: ring.getAttribute("data-tone"), shown: ring.hasAttribute("data-shown") },
+  };
 }
 
 (globalThis as { __line?: unknown }).__line = {
@@ -201,6 +213,7 @@ function read() {
         watchMs: scene.watchMs,
         settlesBy: scene.settlesBy,
         hollowUntil: scene.hollowUntil,
+        tones: scene.tones,
       },
     ]),
   ),

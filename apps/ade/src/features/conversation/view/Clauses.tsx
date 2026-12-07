@@ -9,13 +9,14 @@
 // still unseen when newer ones come for their place never show (rule 1). While places move, each
 // separator rides at the end of the place before it, so a place that closes cuts its separator
 // before its words, and the separator between two clauses that stay rests against the earlier one
-// while the gap after it closes (rule 6).
+// while the gap after it closes (rule 6). The ring beside the line takes the tone of the words that
+// show, so it changes as new words come in, never beside the words they replace.
 import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
 import { reducedMotion, SweepingWords } from "@lervo/ui";
 
-import type { SentencePart } from "../model/line-content";
+import type { LineContent, SentencePart } from "../model/line-content";
 import {
   type After,
   type Item,
@@ -44,8 +45,18 @@ const fadeOf = (part: HTMLElement, from: string, to: number, duration: number) =
     fill: "forwards",
   });
 
-/** The sentence's clauses, changing to `form` on the line's one clock. */
-export function Clauses(props: { form: readonly SentencePart[] }) {
+type Tone = LineContent["tone"];
+
+/**
+ * The sentence's clauses, changing to `form` on the line's one clock, and telling `onTone` the
+ * `tone` of the words that show each time it changes.
+ */
+export function Clauses(props: {
+  form: readonly SentencePart[];
+  tone: Tone;
+  onTone: (tone: Tone) => void;
+}) {
+  const { onTone } = props;
   const target = itemsOf(props.form);
   const [phase, setPhase] = useState<Phase>({ kind: "still", items: target });
   const [dwelling, setDwelling] = useState(true);
@@ -54,9 +65,20 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
   const started = useRef(new Set<Animation>());
   // The latest form, which the first half reads as it ends.
   const latest = useRef(target);
+  const latestTone = useRef(props.tone);
+  // The tone of the words the change on its way shows when they come in.
+  const coming = useRef(props.tone);
   useEffect(() => {
     latest.current = target;
+    latestTone.current = props.tone;
   });
+
+  // A still line shows its words, so its tone is theirs once the records say those words; a tone
+  // that changes while the words stay comes at once.
+  const showsTarget = phase.kind === "still" && same(phase.items, target);
+  useEffect(() => {
+    if (showsTarget) onTone(props.tone);
+  }, [showsTarget, props.tone, onTone]);
 
   // What a person has seen whole stays for `dwell` before a change replaces it (rule 2).
   useEffect(() => {
@@ -68,6 +90,7 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
   // A change starts only from a still line; changes that come meanwhile wait, and only the latest
   // shows (rule 1). Under reduced motion it shows at once (principle 9).
   if (phase.kind === "still" && !dwelling && !same(phase.items, target)) {
+    coming.current = props.tone;
     if (reducedMotion()) {
       setDwelling(true);
       setPhase({ kind: "still", items: target });
@@ -130,20 +153,29 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
     // while nothing new shows, so only the latest ever does (rule 1). When they bring back words
     // that just faded, the change finishes first and the latest follows after `dwell`, so a slow
     // host that hears the fade end late shows what a fast one does (rule 3).
+    // Words that come in bring the tone the records give them now; words that wait for a later
+    // change keep the tone they came with.
     const go = () => {
       const now = latest.current;
-      if (same(next, now) || reducedMotion() || bringsBack(phase, now))
+      if (same(next, now)) {
+        coming.current = latestTone.current;
         setPhase({ kind: "in", items: next, words, commas });
-      else setPhase(outOf(next, now, words, unseenAfter));
+      } else if (reducedMotion() || bringsBack(phase, now))
+        setPhase({ kind: "in", items: next, words, commas });
+      else {
+        coming.current = latestTone.current;
+        setPhase(outOf(next, now, words, unseenAfter));
+      }
     };
     for (const run of runs) started.current.add(run);
     if (runs.length === 0) go();
     else void Promise.all(runs.map((run) => run.finished)).then(go, () => {});
   }, [phase]);
 
-  // Second half: the new words fade in, in places that no longer move.
+  // Second half: the new words fade in, in places that no longer move, and the ring takes their tone.
   useLayoutEffect(() => {
     if (phase.kind !== "in") return;
+    onTone(coming.current);
     const runs: Animation[] = [];
     const places = elementsOf(sentence.current, "data-place");
     for (const item of phase.items) {
@@ -164,7 +196,7 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
     for (const run of runs) started.current.add(run);
     if (runs.length === 0) end();
     else void Promise.all(runs.map((run) => run.finished)).then(end, () => {});
-  }, [phase]);
+  }, [phase, onTone]);
 
   // Once still, nothing the transition set stays behind.
   useLayoutEffect(() => {

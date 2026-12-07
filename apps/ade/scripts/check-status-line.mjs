@@ -123,7 +123,7 @@ try {
         for (const [name, scene] of Object.entries(scenes)) {
           if (options.scene !== undefined && name !== options.scene) continue;
           const frames = await play(page, name, scene, pass);
-          const findings = findingsOf(judge(frames, scene.settlesBy));
+          const findings = findingsOf(judge(frames, scene.settlesBy, scene.tones));
           const known = [];
           // A scene that names the record closing its gap still shows the gap until that lands.
           if (scene.hollowUntil !== undefined) {

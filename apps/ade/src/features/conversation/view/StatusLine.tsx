@@ -91,6 +91,8 @@ function Line(props: {
     content.forms.length,
   );
   const form = content.forms[Math.min(index, content.forms.length - 1)] ?? [];
+  // The ring takes the tone of the words that show, which the sentence tells as they come in.
+  const [tone, setTone] = useState(content.tone);
   const who = content.dot ? "dot" : marks.length > 0 ? "marks" : null;
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -120,10 +122,7 @@ function Line(props: {
           </span>
         ) : who === "marks" ? (
           <span className={styles.who}>
-            <StatusRing
-              tone={content.tone}
-              label={marks.map((mark) => mark.displayName).join(", ")}
-            >
+            <StatusRing tone={tone} label={marks.map((mark) => mark.displayName).join(", ")}>
               <MarkStack agents={marks} />
             </StatusRing>
           </span>
@@ -133,7 +132,7 @@ function Line(props: {
         {/* The sentence renders once its forms are measured, in the same commit, before the first
             frame paints, so its first paint is the form that fits (ADE motion, rule 5). */}
         {/* motion: Fixed parts */}
-        {ready ? <Clauses form={form} /> : null}
+        {ready ? <Clauses form={form} tone={content.tone} onTone={setTone} /> : null}
         <span ref={measured} className={styles.measure} aria-hidden="true">
           {content.forms.map((each) => (
             <span key={formKey(each)} className={styles.candidate}>
