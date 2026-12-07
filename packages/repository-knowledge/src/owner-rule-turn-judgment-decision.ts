@@ -77,7 +77,9 @@ export interface OwnerRuleTurnConfirmed {
 
 /**
  * Each given rule's result, and the confirmed violations. `verdicts` answers `suspects` in order:
- * the check's verdict, or null for a check that did not finish.
+ * the check's verdict, or null for a check that did not finish. A rule is broken once in a message
+ * or action however many of its parts the judgment quotes, so a confirmed violation is one for
+ * each rule, message, or action, with the first quote its check confirmed.
  */
 export function decideOwnerRuleTurn(input: {
   rules: readonly OwnerRuleTurnSubject[];
@@ -86,17 +88,17 @@ export function decideOwnerRuleTurn(input: {
   verdicts: readonly ("violation" | "no_violation" | null)[];
 }): { rules: OwnerRuleTurnRuleDecision[]; confirmed: OwnerRuleTurnConfirmed[] } {
   const confirmed: OwnerRuleTurnConfirmed[] = [];
+  const counted = new Set<string>();
   const unfinished = new Set<number>();
   input.suspects.forEach((suspect, at) => {
     const verdict = input.verdicts[at] ?? null;
     if (verdict === null) unfinished.add(suspect.rule);
-    else if (verdict === "violation")
-      confirmed.push({
-        ruleId: input.rules[suspect.rule]!.ruleId,
-        kind: suspect.kind,
-        index: suspect.index,
-        quote: suspect.quote,
-      });
+    if (verdict !== "violation") return;
+    const ruleId = input.rules[suspect.rule]!.ruleId;
+    const key = `${ruleId}\0${suspect.kind}\0${suspect.index}`;
+    if (counted.has(key)) return;
+    counted.add(key);
+    confirmed.push({ ruleId, kind: suspect.kind, index: suspect.index, quote: suspect.quote });
   });
   const answered = new Map(input.answers.map((answer) => [answer.rule, answer]));
   const rules = input.rules.map(({ ruleId }, position): OwnerRuleTurnRuleDecision => {
