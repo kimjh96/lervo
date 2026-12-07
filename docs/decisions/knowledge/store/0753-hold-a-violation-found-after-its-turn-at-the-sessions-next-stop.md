@@ -32,7 +32,7 @@ A line at the next prompt is read by the agent but keeps nothing open: the agent
 
 ### Visible
 
-`lervo knowledge rules violations` prints a violation of an entry not marked `held` as `not held yet` while it is less than a day old and no later turn of the session began after the entry was last written, and `not held` once either is no longer true. A violation written after a hold prints `held at a later turn` once a hold took it, and `not held yet` or `not held` the same way otherwise. Only `not held` counts as a missed hold; the JSON report gives the first kind as `holdAwaited`.
+`lervo knowledge rules violations` prints a violation of an entry not marked `held` as `not held yet` while it is less than a day old, since each later first `Stop` of the session takes the two oldest such entries until one holds it, and `not held` once it is a day old. A violation written after a hold prints `held at a later turn` once a hold took it, and `not held yet` or `not held` the same way otherwise. Only `not held` counts as a missed hold; the JSON report gives the first kind as `holdAwaited`.
 
 ## Consequences
 

@@ -76,16 +76,10 @@ export function ruleViolationsReport(input: {
   // every agent's and every time's entries.
   const unjudgedCorrections = uncheckedCorrections(input.entries, input.now);
   const byTurn = new Map(input.entries.map((entry) => [entry.turnKey, entry]));
-  const latestBegun = new Map<string, number>();
-  for (const entry of input.entries)
-    latestBegun.set(
-      entry.sessionDigest,
-      Math.max(latestBegun.get(entry.sessionDigest) ?? -Infinity, Date.parse(entry.at)),
-    );
-  // The session's next first `Stop` takes what no hold reached within a day (ADR-0753).
+  // Each later first `Stop` of the session takes what no hold reached, two at a time, while it is
+  // less than a day old (ADR-0753, `unheldTurns`); a later turn that took others leaves it awaited.
   const awaited = (entry: TurnJudgmentEntry) =>
-    input.now.getTime() - Date.parse(entry.at) < UNHELD_WITHIN_MS &&
-    latestBegun.get(entry.sessionDigest)! <= Date.parse(entry.updatedAt);
+    input.now.getTime() - Date.parse(entry.at) < UNHELD_WITHIN_MS;
   const entries = input.entries.filter(
     (entry) =>
       Date.parse(entry.at) >= input.since.getTime() &&

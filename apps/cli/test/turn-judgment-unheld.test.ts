@@ -10,6 +10,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
+import { unheldTurns } from "../src/turn-judgment-hold.js";
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
 import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
 import {
@@ -177,10 +178,16 @@ describe("a violation no hold reached (ADR-0753)", () => {
       expect(byKey(key).held).toBeUndefined();
       expect(byKey(key).heldBy).toBeUndefined();
     }
-    // A later turn began after the third was written, so it shows as missed until a Stop takes it;
-    // a day-old violation is never held.
-    const shown = report([old, third, own], now).violations;
-    expect(shown.map((item) => [item.quote, item.holdAwaited])).toEqual([["Third unheld.", false]]);
+    // A later turn began after the third was written and took two others, yet the session's next
+    // first Stop still takes the third, so it shows as awaited, not missed; a day-old one is never held.
+    const written = [old, byKey(third.turnKey), own];
+    const shown = report(written, now).violations;
+    expect(shown.map((item) => [item.quote, item.holdAwaited])).toEqual([["Third unheld.", true]]);
+    expect(formatRuleViolations(report(written, now))).toContain("(not held yet)");
+    const later = { turnKey: "turn-later", sessionDigest: own.sessionDigest };
+    expect(unheldTurns(written, later, [], now).map((entry) => entry.turnKey)).toEqual([
+      third.turnKey,
+    ]);
     expect(
       ruleViolationsReport({
         entries: [old],
