@@ -69,13 +69,21 @@ function opacityMovers(source, parts) {
   return movers;
 }
 
-/** The offsets of a keyframe selector list, in percent: `from` is 0 and `to` is 100. */
+/** A CSS percentage token: a sign, digits with or without a fraction, and an exponent. */
+const PERCENT = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)%$/iu;
+
+/**
+ * The offsets of a keyframe selector list, in percent: `from` is 0 and `to` is 100, in any case,
+ * and a percentage in any form CSS reads, such as `1e2%`. A stop this still cannot read is NaN, and
+ * every check counts it against the keyframes; `TO` and `1e2%` once read as NaN and let a glass
+ * close by its opacity (Orin, 2026-12-07).
+ */
 function stopOffsets(stops) {
   return stops.split(",").map((stop) => {
-    const text = stop.trim();
+    const text = stop.trim().toLowerCase();
     if (text === "from") return 0;
     if (text === "to") return 100;
-    const percent = /^(\d*\.?\d+)%$/u.exec(text);
+    const percent = PERCENT.exec(text);
     return percent === null ? Number.NaN : Number(percent[1]);
   });
 }
@@ -125,11 +133,14 @@ function blurFadeViolations(source, file, movers) {
   return violations;
 }
 
-/** Keyframes that end faded out: the shared leaving, and keyframes that set an opacity at their end. */
+/**
+ * Keyframes that end faded out: the shared leaving, and keyframes that set an opacity at their end.
+ * A stop this cannot read counts as the end, so it fails rather than passes, as for a fade in.
+ */
 function fadeOutKeyframes(source, movers) {
   const names = new Set(["lervo-leave"]);
   for (const [, name, body] of source.matchAll(KEYFRAMES))
-    if (moverOffsets(body, movers).includes(100)) names.add(name);
+    if (moverOffsets(body, movers).some((offset) => !(offset < 100))) names.add(name);
   return names;
 }
 

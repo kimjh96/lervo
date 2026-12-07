@@ -161,6 +161,27 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads a stop in any case or percentage form, and counts one it cannot read against the glass", () => {
+    const closing = (name: string, stops: string) => `
+      .${name} { backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .${name}[data-closing] { animation: ${name} var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes ${name} { FROM { opacity: 1; } ${stops} { opacity: 0; } }
+    `;
+    const css = [
+      closing("upper", "TO"),
+      closing("exponent", "1e2%"),
+      closing("signed", "+100%"),
+      closing("unread", "end"),
+      closing("middle", "5e1%"),
+    ].join("");
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: .upper[data-closing] closes a glass surface by its opacity",
+      "x.css: .exponent[data-closing] closes a glass surface by its opacity",
+      "x.css: .signed[data-closing] closes a glass surface by its opacity",
+      "x.css: .unread[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
   it("counts a number an opacity reads as the opacity, for glass that fades in or closes", () => {
     const css = `
       .menu { backdrop-filter: blur(var(--glass-overlay-blur)); opacity: var(--q); animation: fadeq var(--motion-duration-enter) var(--motion-easing-fade); }
