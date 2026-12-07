@@ -9,8 +9,21 @@
 // unless the same call writes the file and runs it (ADR-0761). What a program runs through an
 // option or a fixed file is in `shell-program-code.ts`; what a variable it is given runs is in
 // `shell-assignments.ts`.
-import { ASSIGNMENT, EXPANSION, NAMES_GH, shellAssignmentCode } from "./shell-assignments.js";
-import { findCommands, hereStrings, queuedCode, shellCode, textRun } from "./shell-code-sources.js";
+import {
+  ASSIGNMENT,
+  EXPANSION,
+  NAMES_GH,
+  shellAssignmentCode,
+  type AssignmentCode,
+} from "./shell-assignments.js";
+import {
+  findCommands,
+  hereStrings,
+  interpreterCode,
+  queuedCode,
+  shellCode,
+  textRun,
+} from "./shell-code-sources.js";
 import { apiTargetUnseen } from "./shell-github.js";
 import { gitExtCommand } from "./shell-git-code.js";
 import { programCode, type ProgramCode } from "./shell-program-code.js";
@@ -31,8 +44,6 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "fish"]);
 /** Programs that run code in a language other than the shell's. */
 const INTERPRETER =
   /^(?:python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|perl[\d.]*|ruby|php|osascript|pwsh|powershell|tsx|ts-node|lua|Rscript|awk|gawk|swift)$/u;
-/** An interpreter option whose value, or whose next word, is code rather than a script file. */
-const INLINE_CODE = /^-(?:-eval|-print|-command|[A-Za-z]*[ceEpr])$/u;
 /** `curl` and `wget` options that send a body or a method other than `GET`. */
 const SENDS =
   /^(?:-X|--request|-d|--data(?:-\w+)?|-F|--form(?:-string)?|--json|-T|--upload-file|--post-data|--post-file|--method|--body-data|--body-file)(?:=.*)?$|^-(?:X|d|F|T).+$/u;
@@ -44,10 +55,11 @@ const GH_COMMANDS = new Set(
 );
 /**
  * Words in another language's code that start a process, whose command Lervo cannot read from the
- * code: `node -e "execSync('g' + 'h pr review')"` runs `gh` without the word.
+ * code: `node -e "execSync('g' + 'h pr review')"` runs `gh` without the word, and Perl's and
+ * Ruby's `system q{g}.q{h}`, `exec "…"`, and `qx{…}` need no parentheses.
  */
 const STARTS_PROCESS =
-  /child_process|subprocess|popen|os\.system|\bsystem\s*\(|\bspawn|execSync|execFile|\bexec[lv]p?e?\s*\(|do shell script|Deno\.(?:run|Command)|Bun\.spawn|ProcessBuilder|Runtime\.getRuntime|Process\.run/u;
+  /child_process|subprocess|popen|os\.system|\bsystem\s*\(|\bspawn|execSync|execFile|\bexec[lv]p?e?\s*\(|\b(?:system|exec)\s+(?:q[qw]?\s*[^\w\s]|["'$@])|\bqx\s*[^\w\s]|do shell script|Deno\.(?:run|Command)|Bun\.spawn|ProcessBuilder|Runtime\.getRuntime|Process\.run/u;
 /**
  * Programs whose operands are never commands, so a `gh` among them is only a word. A program not
  * here and not read above may run them: `vim -c '!gh …'`, `tmux new 'gh …'`,
@@ -160,19 +172,31 @@ function readInterpreter(
   input: readonly string[],
   reading: Reading,
 ): void {
-  const code = [...words, ...input].join("\n");
+  const options = interpreterCode(words);
   const operand = words.slice(1).findIndex((word) => !word.startsWith("-"));
   const inline =
-    input.length > 0 ||
-    words.slice(1).some((word) => INLINE_CODE.test(word)) ||
-    (/awk$/u.test(words[0]!) && !words.includes("-f"));
+    input.length > 0 || options.inline || (/awk$/u.test(words[0]!) && !words.includes("-f"));
   if (inline) reading.inline = true;
   else if (operand !== -1) addRun(reading, words[operand + 1], true, words);
   // Code on standard input from a pipe is nowhere Lervo can read it.
   if (input.length === 0 && inputFile(written) === undefined && operand === -1)
     reading.hidden.push(reading.command);
-  else if (STARTS_PROCESS.test(code)) reading.hidden.push(code);
-  else reading.unread.push(code);
+  else readCode([...words, ...options.decoded, ...input].join("\n"), reading);
+}
+
+/**
+ * The options a variable gives every run of an interpreter, `NODE_OPTIONS`' or `PERL5OPT`'s, read
+ * as the same options on its command line are: the program they are set for may run it.
+ */
+function readInterpreterOptions(words: readonly string[], reading: Reading): void {
+  const options = interpreterCode(words);
+  if (options.inline) reading.inline = true;
+  readCode([...words, ...options.decoded].join("\n"), reading);
+}
+
+/** Another language's code: hidden where it starts a process, else text Lervo cannot read. */
+function readCode(code: string, reading: Reading): void {
+  (STARTS_PROCESS.test(code) ? reading.hidden : reading.unread).push(code);
 }
 
 /**
@@ -219,8 +243,9 @@ function readValue(value: string, text: string, depth: number, reading: Reading)
 }
 
 /**
- * What the variables a statement sets run: a value that names `gh`, a file of code, or a command,
- * whose text it returns to be read once the statement's own runs are noted.
+ * What the variables a statement sets run: a value that names `gh`, a file of code, or a command
+ * and an interpreter's options, which it returns to be read once the statement's own runs are
+ * noted: they run with its program, not before it.
  */
 function readAssignments(
   written: readonly string[],
@@ -228,12 +253,12 @@ function readAssignments(
   words: readonly string[],
   input: readonly string[],
   reading: Reading,
-): readonly string[] {
+): Pick<AssignmentCode, "commands" | "interpreters"> {
   const code = shellAssignmentCode(written, command, words, input);
   reading.unread.push(...code.unread);
   reading.hidden.push(...code.hidden);
   for (const file of code.files) addRun(reading, file, true, written);
-  return code.commands;
+  return code;
 }
 
 /**
@@ -260,8 +285,9 @@ function readWords(
   reading.statements.push({ words, written });
   const statement = reading.statements.length - 1;
   for (const file of shellWrittenFiles(words, written)) reading.writes.push({ ...file, statement });
-  const commands = readAssignments(written, command, words, input, reading);
+  const { commands, interpreters } = readAssignments(written, command, words, input, reading);
   if (words.length > 0) readProgram(words, written, input, depth, reading);
+  for (const options of interpreters) readInterpreterOptions(options, reading);
   // A command a variable names runs as the program it is set for runs a value.
   for (const value of commands) readValue(value, words.join(" "), depth, reading);
 }

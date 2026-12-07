@@ -1,9 +1,17 @@
 // Where a statement takes the code it runs from (ADR-0743): a shell's `-c` script or script file,
 // a here-document or here-string it feeds in, `git -c` values, `find -exec`, the text `watch` or
-// `ssh` runs, and whether a program runs the commands on its standard input.
+// `ssh` runs, whether a program runs the commands on its standard input, and the code an
+// interpreter's options carry (ADR-0761).
 
 /** Shell options whose value is the next word. */
 const SHELL_TAKES_VALUE = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
+/** An interpreter option whose value, or whose next word, is code rather than a script file. */
+const INLINE_CODE = /^-(?:-eval|-print|-command|[A-Za-z]*[ceEpr])$/u;
+/** Perl's `-M` or `-m` with more than a module and its imports, which Perl runs as `use <text>;`. */
+const PERL_USE_CODE = /^-[Mm]-?(?![\w:]+(?:=.*)?$)/su;
+/** A `data:` URL, which Node loads as a module: its media type and its encoded text. */
+const DATA_URL = /(?:^|=)data:([^,]*),(.*)$/su;
+
 /** `watch`'s and `ssh`'s options whose value is the next word, and the operands before the command. */
 const TEXT_RUNNERS: Readonly<
   Record<string, { takesValue: ReadonlySet<string>; operands: number }>
@@ -70,6 +78,33 @@ export function optionValues(
     }
   }
   return values;
+}
+
+/** The text a `data:` URL encodes: base64 or percent-encoding hides `child_process` from a pattern. */
+function dataUrlText(word: string): string | null {
+  const url = DATA_URL.exec(word);
+  if (url === null) return null;
+  if (/;base64$/iu.test(url[1]!)) return Buffer.from(url[2]!, "base64").toString("utf8");
+  try {
+    return decodeURIComponent(url[2]!);
+  } catch {
+    return url[2]!;
+  }
+}
+
+/**
+ * The code an interpreter's words carry besides its operands, whether on its command line or in a
+ * variable of its options such as `NODE_OPTIONS`: whether an option is code rather than a file,
+ * as `-e`, a `data:` URL, or Perl's `-M5;system …`, and the text the `data:` URLs encode.
+ */
+export function interpreterCode(words: readonly string[]): { inline: boolean; decoded: string[] } {
+  const options = words.slice(1);
+  const decoded = options.flatMap((word) => dataUrlText(word) ?? []);
+  const inline =
+    decoded.length > 0 ||
+    options.some((word) => INLINE_CODE.test(word)) ||
+    (/^perl/u.test(words[0]!) && options.some((word) => PERL_USE_CODE.test(word)));
+  return { inline, decoded };
 }
 
 /** The commands a `find` runs with `-exec`, `-execdir`, `-ok`, or `-okdir`, each to its `;` or `+`. */

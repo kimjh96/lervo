@@ -18,6 +18,8 @@ ADR-0743 refuses a call that a `deny` check names: `deny github_review`, `deny p
 
 Orin sent it back a second time with calls that pass a value git or another program runs as a command. `GIT_EDITOR='g""h pr review 1; true' git commit`, `git -c core.editor='g""h …'`, and `git config core.editor 'g""h …'` hid `gh` behind quotes that the shell git hands the value to removes. The reading matched the value against a pattern for `gh` and took its first word as the program, so `sh /tmp/e.sh` written by the same call ran too. `git ls-remote 'ext::gh …'`, `git filter-repo --commit-callback`, `brew bundle --file=<written file>`, `RIPGREP_CONFIG_PATH` naming a written `--pre=sh`, and `RUBYOPT=-r<written file>` ran code the reading never looked at.
 
+Orin sent it back a third time with code in an interpreter's options. `NODE_OPTIONS="--import=data:text/javascript,import('child_process')…" node -e 1`, the same on `pnpm -v`, and `PERL5OPT='-M5;system(q{g}.q{h},…)' perl -e 1` passed, though the same options on the command line were refused. The reading took those variables only for the file names their load options name, so the code a `data:` URL or a `-M` carries was never read.
+
 ## Decision
 
 ### A substitution is one word
@@ -54,7 +56,17 @@ A program reads commands from its environment: git runs `GIT_EDITOR`, `GIT_SSH_C
 - A value that names `gh` is unread, whatever the variable.
 - A variable whose name ends in `EDITOR`, `VISUAL`, `PAGER`, `SHELL`, `COMMAND`, `CMD`, `SSH`, `ASKPASS`, `BROWSER`, `DIFF`, `PROGRAM`, `EXEC`, or `EXEC_PATH`, or is `LESSOPEN`, `LESSCLOSE`, `PROMPT_COMMAND`, or a `GIT_CONFIG_VALUE_<n>`, names a command. One set by an expansion is hidden. Any other value is read as statements, as the shell the program hands it to reads it, so `g""h` is `gh` and `sh <file>` runs that file.
 - `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `BASH_ENV`, `ENV`, `ZDOTDIR`, `LD_PRELOAD`, `DYLD_*`, `RIPGREP_CONFIG_PATH`, and `HOMEBREW_BUNDLE_FILE` name a file of code, which the statement runs as a script. `GIT_CONFIG_PARAMETERS` is git's own quoted list of values, which the reading does not read, so it is hidden.
-- `RUBYOPT`'s `-r`, `NODE_OPTIONS`' `-r`, `--require`, `--import`, and `--loader`, and `PERL5OPT`'s `-M` and `-m` name a file every run of the interpreter loads, which the statement runs as a script: `-rx` is `x.rb`, a Node file with no extension is `.js`, and `-MA::B` is `A/B.pm`.
+- `RUBYOPT`, `NODE_OPTIONS`, and `PERL5OPT` are options every run of Ruby, Node, or Perl takes, whatever program the statement runs. They are read as the same options on that interpreter's command line, after the statement's own runs, since they run with its program. Their `-r`, `--require`, `--import`, `--loader`, `-M`, and `-m` also name a file the interpreter loads, which the statement runs as a script: `-rx` is `x.rb`, a Node file with no extension is `.js`, and `-MA::B` is `A/B.pm`.
+
+### An interpreter's options
+
+On the command line or in a variable, an interpreter's options are code when they carry it, not only a file to load:
+
+- `-e`, `-c`, `-p`, `-r`, `--eval`, and the like take code, as before.
+- A `data:` URL is a module Node loads. Its text is decoded, from base64 or percent-encoding, and read with the rest of the code, so `import(%22child%5Fprocess%22)` is `import("child_process")`.
+- Perl's `-M` or `-m` with more than a module name and its imports runs as `use <text>;`, so `-M5;system …` is code.
+- The code is hidden when it starts a process. Perl's and Ruby's `system q{…}`, `exec "…"`, and `qx{…}` start one without parentheses. Any other code is text Lervo cannot read, refused when it names GitHub.
+- Code in the options marks what the call runs after it as possibly written by it, as `-e` does, so `PERL5OPT='-M5;open(F,q{>x.sh})' perl a.pl && sh x.sh` is refused.
 
 ### Inputs a program runs
 
@@ -80,6 +92,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - A `git config` value or a `-c` value set by an expansion, such as `git -c user.name="$NAME"`, is refused under a GitHub denial, since the reading cannot tell which keys run a program.
 - `git`'s operands are not files it writes: `git add package.json && pnpm i` runs repository code.
 - `GIT_EDITOR="vim $X"` and `RUBYOPT=-r$F` are refused under a GitHub denial, since the expansion could name any program or file. `NODE_OPTIONS='--require ./setup' pnpm test` passes unless the same call writes `setup.js`.
+- `NODE_OPTIONS=--max-old-space-size=4096 pnpm test`, `PERL5OPT=-MList::Util=sum`, and a `data:` URL that starts no process pass. A `-e` script whose text says `system "…"` is refused under a GitHub denial, as one that calls `system(…)` already was.
 - `git <alias>` for an alias in the repository's configuration is read as the program `git-<alias>`, so its operands that name `gh` are refused under a GitHub denial.
 - Each new refusal branch has a test that fails when the branch is removed.
 

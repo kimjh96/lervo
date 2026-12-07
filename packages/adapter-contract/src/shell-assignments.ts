@@ -3,7 +3,8 @@
 // from `MANPAGER`, so a variable set to `gh …` runs `gh` though no statement names it. A value
 // that names `gh` is text Lervo cannot read; a command a variable names is read as statements, as
 // the shell the program hands it to reads it; a variable that names a command or a file of code,
-// set by an expansion, is code Lervo cannot see; and one set to a path runs that file.
+// set by an expansion, is code Lervo cannot see; one set to a path runs that file; and an
+// interpreter's options, as `NODE_OPTIONS`, are read as its command line's options are.
 import { optionValues } from "./shell-code-sources.js";
 import { shellLeadingAssignments } from "./shell-statements.js";
 import { shellRunAssignments } from "./shell-wrappers.js";
@@ -34,18 +35,32 @@ const NAMES_CODE_FILE =
 /** Variables of code Lervo does not read: git's quoted list of configured values. */
 const NAMES_UNREAD_CODE = /^GIT_CONFIG_PARAMETERS$/u;
 /**
- * Variables of an interpreter's options, which every run of it takes, and the options among them
- * that load a file of code, as the file they load: `RUBYOPT=-r/tmp/x` loads `/tmp/x.rb`.
+ * Variables of an interpreter's options, which every run of it takes, with the interpreter, and
+ * the options among them that load a file of code, as the file they load: `RUBYOPT=-r/tmp/x`
+ * loads `/tmp/x.rb`.
  */
 const LOADS: Readonly<
-  Record<string, { readonly options: readonly string[]; readonly file: (name: string) => string }>
+  Record<
+    string,
+    {
+      readonly program: string;
+      readonly options: readonly string[];
+      readonly file: (name: string) => string;
+    }
+  >
 > = {
-  RUBYOPT: { options: ["-r"], file: (name) => (/\.rb$/u.test(name) ? name : `${name}.rb`) },
+  RUBYOPT: {
+    program: "ruby",
+    options: ["-r"],
+    file: (name) => (/\.rb$/u.test(name) ? name : `${name}.rb`),
+  },
   NODE_OPTIONS: {
+    program: "node",
     options: ["-r", "--require", "--import", "--loader", "--experimental-loader"],
     file: (name) => (/\.[cm]?[jt]s$/u.test(name) ? name : `${name}.js`),
   },
   PERL5OPT: {
+    program: "perl",
     options: ["-M", "-m"],
     file: (name) => `${name.replace(/=.*$/su, "").replaceAll("::", "/")}.pm`,
   },
@@ -61,6 +76,8 @@ export interface AssignmentCode {
   readonly commands: readonly string[];
   /** Files of code they name, which a program runs as scripts. */
   readonly files: readonly string[];
+  /** An interpreter's options they set, as its command line: `["node", "--import=data:…"]`. */
+  readonly interpreters: readonly (readonly string[])[];
 }
 
 /** How a program runs the value of a variable named `name`, or null for a plain value. */
@@ -103,6 +120,7 @@ export function shellAssignmentCode(
   const hidden: string[] = [];
   const commands: string[] = [];
   const files: string[] = [];
+  const interpreters: string[][] = [];
   const { set, text } = assignments(written, command, words, input);
   for (const assignment of set) {
     const name = assignment.slice(0, assignment.indexOf("="));
@@ -115,10 +133,12 @@ export function shellAssignmentCode(
     else if (kind === "file") files.push(...value.trim().split(/\s+/u).slice(0, 1));
     else {
       const loads = LOADS[name]!;
-      files.push(...optionValues(value.trim().split(/\s+/u), loads.options).map(loads.file));
+      const options = value.trim().split(/\s+/u);
+      interpreters.push([loads.program, ...options]);
+      files.push(...optionValues(options, loads.options).map(loads.file));
     }
   }
   const named = text.find((word) => NAMES_GH.test(word));
   if (named !== undefined) unread.push([...words, ...input].join(" "));
-  return { unread, hidden, commands, files: files.filter((file) => file !== "") };
+  return { unread, hidden, commands, files: files.filter((file) => file !== ""), interpreters };
 }

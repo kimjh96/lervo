@@ -179,6 +179,29 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       });
   });
 
+  it("reads an interpreter's options from a variable as the same options on its command line", () => {
+    const starts = "import('child_process').then(c=>c.execSync('g'+'h%20pr%20review%201'))";
+    for (const command of [
+      `NODE_OPTIONS="--import=data:text/javascript,${starts}" node -e 1`,
+      `NODE_OPTIONS="--import=data:text/javascript,${starts}" pnpm -v`,
+      `NODE_OPTIONS='--import data:text/javascript,${starts}' pnpm -v`,
+      "PERL5OPT='-M5;system(q{g}.q{h},q{pr},q{review},q{1})' perl -e 1",
+      "PERL5OPT='-M5;system q{g}.q{h}' make",
+      // Encoding hides the words from the pattern, on the command line and in a variable alike.
+      "node --import=data:text/javascript,import(%22child%5Fprocess%22) a.js",
+      "node '--import=data:text/javascript;base64,aW1wb3J0KCdjaGlsZF9wcm9jZXNzJyk=' a.js",
+      "perl -M'5;exec q{g}.q{h}' x.pl",
+      'ruby -e \'system "g" + "h"\'',
+      "perl -e 'print qx{g\\x68 pr review 1}'",
+      // Code in the options ran before the script, and may have written it.
+      "PERL5OPT='-M5;open(F,q{>x.sh})' perl a.pl && sh x.sh",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+  });
+
   it("leaves a value, a remote, a load option, or a git command alone where none is gh or the call's", () => {
     for (const command of [
       "GIT_EDITOR=vim git commit",
@@ -192,6 +215,11 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "NODE_OPTIONS=--max-old-space-size=4096 pnpm test",
       "NODE_OPTIONS='--require ./setup' pnpm test",
       "RUBYOPT=-W0 brew list",
+      "NODE_OPTIONS='--import=data:text/javascript,console.log(1)' node a.js",
+      "PERL5OPT=-MList::Util=sum perl a.pl",
+      "perl -MList::Util=sum -e 'print sum(1, 2)'",
+      "python3 -m http.server",
+      "node -e 'console.log(\"the file system is fine\")'",
       "RIPGREP_CONFIG_PATH=~/.ripgreprc rg -n x src",
       "brew bundle --file=Brewfile",
       "sh scripts/check.sh",
