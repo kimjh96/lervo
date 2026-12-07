@@ -62,6 +62,7 @@ const drop = (room: Room, itemId: string, by: WorkAgent, ownerDelegate?: boolean
     dropWork(room.ledger, {
       itemId,
       by,
+      aside: false,
       ...(ownerDelegate === undefined ? {} : { ownerDelegate }),
     }),
   );

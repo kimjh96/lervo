@@ -50,7 +50,9 @@ const agent = (fields: Partial<WorkforceAgent>): WorkforceAgent =>
 describe("isOwnerDelegate (ADR-0765)", () => {
   it("is the active product owner the owner hired, and no other agent", () => {
     expect(isOwnerDelegate([agent({})], "agt_po")).toBe(true);
-    expect(isOwnerDelegate([agent({ origin: undefined })], "agt_po")).toBe(true);
+    // An agent hired before origins were recorded has none.
+    const { origin: _origin, ...unmarked } = agent({});
+    expect(isOwnerDelegate([unmarked as WorkforceAgent], "agt_po")).toBe(true);
     expect(isOwnerDelegate([agent({})], "agt_other")).toBe(false);
     expect(isOwnerDelegate([agent({ roleId: "developer" })], "agt_po")).toBe(false);
     expect(isOwnerDelegate([agent({ parentAgentId: "agt_lead" })], "agt_po")).toBe(false);
