@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The motion check is a plain build script without type declarations.
-import { checkMotion, glassMarkViolations, motionViolations } from "../scripts/check-motion.mjs";
+import {
+  checkMotion,
+  glassMarkViolations,
+  motionViolations,
+  opacityParts,
+} from "../scripts/check-motion.mjs";
 
 describe("the motion check", () => {
   it("finds no violation in the interface's stylesheets", async () => {
@@ -30,6 +35,28 @@ describe("the motion check", () => {
       .b { transition: --row-height var(--motion-duration-change) var(--motion-easing-fade); }
     `;
     expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
+  });
+
+  it("lets a registered number move only while every stylesheet reads it inside an opacity", () => {
+    const registered = (name: string) =>
+      `@property ${name} { syntax: "<number>"; inherits: false; initial-value: 0; }`;
+    const ring = `
+      ${registered("--base")} ${registered("--wave")} ${registered("--depth")}
+      .a { opacity: calc(var(--base) * (1 - var(--depth) * var(--wave)));
+        transition: --base var(--motion-duration-leave) var(--motion-easing-fade); }
+      @keyframes wave { from { --wave: 0; } to { --wave: 1; } }
+    `;
+    const parts = opacityParts([ring, ".b { --depth: 0.4; }"]);
+    expect([...parts].sort()).toEqual(["--base", "--depth", "--wave"]);
+    expect(motionViolations(ring, "x.css", parts)).toEqual([]);
+    // Once one stylesheet reads a number in a width, it moves layout, so it may not move.
+    const wide = opacityParts([ring, ".c { width: calc(var(--wave) * 1px); }"]);
+    expect(motionViolations(ring, "x.css", wide)).toEqual([
+      "x.css: @keyframes wave animates --wave",
+      "x.css: @keyframes wave animates --wave",
+    ]);
+    // An unregistered property cannot be interpolated, so it is no part either.
+    expect(opacityParts([".d { opacity: var(--free); }"]).size).toBe(0);
   });
 
   it("rejects literal durations and easings, layout transitions, and layout keyframes", () => {
