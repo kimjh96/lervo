@@ -1,10 +1,9 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { motion } from "@lervo/design-tokens";
+import { ArrowRightIcon, Popover, usePopover } from "@lervo/ui";
 
-import { motion } from "../../../design/generated/motion";
 import { failureCode } from "../../../ports";
-import { ArrowRightIcon } from "../../../ui/icons";
-import { Popover, usePopover } from "../../../ui/Popover";
 import { AgentMark, useAgentStore } from "../../agents";
 import {
   type BackedName,

@@ -1,11 +1,8 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { FormattedMessage, useIntl } from "react-intl";
+import { Button, Presence, SectionHeading, Select } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
-import { Button } from "../../../ui/Button";
-import { Presence } from "../../../ui/Presence";
-import { SectionHeading } from "../../../ui/SectionHeading";
-import { Select } from "../../../ui/Select";
 import { useWorkspaceStore } from "../../workspaces";
 import { moveAgentRole, openRoleSheet, ownRole } from "../model/roles";
 import { useAgentStore } from "../model/store";

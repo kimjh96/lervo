@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
+import { Mark } from "@lervo/ui";
 
-import { Mark } from "../../../ui/Mark";
 import { useMarkThumbnail } from "../../projects";
 
 /**

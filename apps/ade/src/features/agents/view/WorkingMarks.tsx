@@ -1,8 +1,7 @@
 import { useIntl } from "react-intl";
 import { useShallow } from "zustand/react/shallow";
+import { Presence, StatusRing } from "@lervo/ui";
 
-import { Presence } from "../../../ui/Presence";
-import { StatusRing } from "../../../ui/StatusRing";
 import { useWorkspaceStore, type Workspace } from "../../workspaces";
 import { rowBackgroundAgents, rowWorkingAgents } from "../model/decisions";
 import { useAgentStore } from "../model/store";

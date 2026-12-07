@@ -1,10 +1,11 @@
 // The component check for keyboard focus (ADE design system, "Accessibility"; ADE craft rules,
 // 19): every control a key can reach draws a focus ring, and every region that scrolls can take
 // the focus, so the arrow keys scroll it. WebKit never focuses a scrolling region by itself.
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
-import { controls, stylesheetsOf } from "./jsx-controls.mjs";
+import { interfaceFiles } from "./interface-sources.mjs";
+import { controls, interfaceModules, stylesheetsOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /**
@@ -13,8 +14,8 @@ import { filesOfClasses, missingFiles } from "./named-files.mjs";
  * its keys scroll the row they choose into view.
  */
 const SCROLLS_THROUGH_ITS_CONTROLS = new Set([
-  "src/features/workspaces/view/WorkspaceList.module.css .list",
-  "src/ui/PopoverMenu.module.css .rows",
+  "apps/ade/src/features/workspaces/view/WorkspaceList.module.css .list",
+  "packages/ui/src/PopoverMenu/PopoverMenu.module.css .rows",
 ]);
 
 /**
@@ -22,7 +23,7 @@ const SCROLLS_THROUGH_ITS_CONTROLS = new Set([
  * from the keyboard (`data-keyboard-focus`), since a text field matches `:focus-visible` on every
  * press of the pointer too (ADE patterns, "Focus is always visible"; owner, 2026-12-05).
  */
-const INPUT_CARDS = new Set(["src/ui/InputCard.module.css"]);
+const INPUT_CARDS = new Set(["packages/ui/src/InputCard/InputCard.module.css"]);
 
 const SCROLLS = /(?:^|[;{\s])overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b/u;
 
@@ -82,8 +83,9 @@ export function overlayViolations(source, file) {
     violations.push(`${file}: a dialog never takes the focus as it opens`);
   // A menu or a list of suggestions stays in the window: it places itself by the menu rule, which
   // caps its height at the window's edge so its rows scroll (the approved menu mockup, 2026-12-04;
-  // a 17-role hire menu ran past the window's bottom before it).
-  if ((menu || /role="listbox"/u.test(source)) && !source.includes('from "./menu-place"'))
+  // a 17-role hire menu ran past the window's bottom before it). The rule lives in `@lervo/ui`'s
+  // `placement/`, where only a shared component, the one kind that may portal, reaches it.
+  if ((menu || /role="listbox"/u.test(source)) && !source.includes('from "../placement"'))
     violations.push(
       `${file}: a menu places itself without the menu rule that keeps it in the window`,
     );
@@ -142,35 +144,23 @@ export function scrollViolations(css, stylesheet, components) {
   return violations;
 }
 
-async function* files(directory, extension) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "generated") yield* files(path, extension);
-    } else if (extension.test(entry.name)) yield path;
-  }
-}
-
 /** Every violation in the interface's components and stylesheets. */
 export async function checkFocus(root) {
   const stylesheets = new Map();
-  for await (const path of files(join(root, "src"), /\.css$/u))
+  for await (const path of interfaceFiles(root, /\.css$/u))
     stylesheets.set(path, await readFile(path, "utf8"));
-  const components = [];
-  for await (const path of files(join(root, "src"), /\.tsx$/u))
-    components.push({ path, file: relative(root, path), source: await readFile(path, "utf8") });
-  const sourcesByPath = new Map(components.map(({ path, source }) => [path, source]));
+  const { sources, sourceOf } = await interfaceModules(root);
+  const components = [...sources]
+    .filter(([path]) => path.endsWith(".tsx"))
+    .map(([path, source]) => ({ path, file: relative(root, path), source }));
   const named = [...filesOfClasses(SCROLLS_THROUGH_ITS_CONTROLS), ...INPUT_CARDS];
   const violations = await missingFiles(root, named, "focus");
   for (const { path, file, source } of components) {
     violations.push(...overlayViolations(source, file));
     violations.push(
-      ...ringViolations(
-        source,
-        path,
-        (css) => stylesheets.get(css) ?? "",
-        (module) => sourcesByPath.get(`${module}.tsx`) ?? sourcesByPath.get(`${module}.ts`),
-      ).map((violation) => violation.replace(path, file)),
+      ...ringViolations(source, path, (css) => stylesheets.get(css) ?? "", sourceOf).map(
+        (violation) => violation.replace(path, file),
+      ),
     );
   }
   for (const [path, css] of stylesheets) {

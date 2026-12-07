@@ -1,8 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useState } from "react";
+import { useDepartingInPlace, useItemSpace } from "@lervo/ui";
 
-import { useDepartingInPlace } from "../../../ui/departing";
-import { useItemSpace } from "../../../ui/space";
 import { AgentMark } from "./AgentMark";
 import styles from "./MarkStack.module.css";
 

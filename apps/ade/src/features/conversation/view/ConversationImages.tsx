@@ -7,8 +7,8 @@ import {
   useState,
 } from "react";
 import { useIntl } from "react-intl";
+import { ImageViewer, type ViewedImage } from "@lervo/ui";
 
-import { ImageViewer, type ViewedImage } from "../../../ui/ImageViewer";
 import { imageCache } from "../model/images";
 
 interface Images {

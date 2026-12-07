@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
+import { leavingMs } from "@lervo/ui";
 
 import { useConnectionStore } from "../features/connection";
 import { useWorkspaceStore } from "../features/workspaces";
 import type { ConnectionState } from "../ports";
-import { leavingMs } from "../ui/reduced-motion";
 
 /**
  * The cold-start budget (ADE performance, "Budgets"): the launch view never holds the first

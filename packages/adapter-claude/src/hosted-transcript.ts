@@ -91,8 +91,8 @@ export class ClaudeTranscriptDecoder {
   /** Calls whose result has not been read, by tool use ID. */
   private readonly tools = new Map<string, ClaudeToolCall>();
   /**
-   * The last message of a model answer that stopped with `end_turn`, held until the next lines
-   * say whether the turn ended there. Claude Code then runs its Stop hooks, and a hook may send
+   * The last message of a model answer that stopped with `end_turn`, marked as the answer's end
+   * and held until the next lines say whether the turn ended there. Claude Code then runs its Stop hooks, and a hook may send
    * the agent on, so the message alone does not end the turn.
    */
   private closing: HostedTranscriptItem | undefined;
@@ -128,7 +128,7 @@ export class ClaudeTranscriptDecoder {
       line?.type === "assistant" &&
       asRecord(line.message)?.stop_reason === "end_turn" &&
       last?.content.kind === "agent_message";
-    if (closes) this.closing = items.pop();
+    if (closes) this.closing = { ...items.pop()!, endsAnswer: true };
     return held === undefined ? items : [held, ...items];
   }
 

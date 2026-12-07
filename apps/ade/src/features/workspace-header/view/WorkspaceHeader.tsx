@@ -1,8 +1,7 @@
 import type { CSSProperties } from "react";
+import { PaneHeader, Presence } from "@lervo/ui";
 
 import { ParticipantMarks } from "../../agents";
-import { PaneHeader } from "../../../ui/PaneHeader";
-import { Presence } from "../../../ui/Presence";
 import { useWorkspaceStore } from "../../workspaces";
 import { ConversationTitle } from "./ConversationTitle";
 import { WorkspaceControls } from "./WorkspaceControls";

@@ -64,14 +64,14 @@ export function textHandoffMessage(names: Team): string {
     said.length < 3 ? said.join(" and ") : `${said.slice(0, -1).join(", ")}, and ${said.at(-1)}`;
   return [
     `Lervo kept this turn open once: your last message names ${list}, but none of this turn's work changes reached ${names.length === 1 ? "that agent" : "those agents"}, and a name calls nobody.`,
-    "Hand the work over on a record before you end: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, `lervo work ask` for a question, or `lervo work return <item-id>` for an answer or a result. Then end with the same message.",
-    "If you meant no hand-over, end again. The message is already shown, so writing the name again without `@` does not take it back: the name stays marked as one that called nobody, and your next turn is told so.",
+    "Hand the work over on a record before you end: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, `lervo work ask` for a question, or `lervo work return <item-id>` for an answer or a result.",
+    "If you meant no hand-over, record nothing and end. Writing the name again without `@` does not take it back: the name stays marked as one that called nobody, and your next turn is told so.",
   ].join("\n");
 }
 
 /** A check that could not finish: said, never passed as checked (rule_71ba2fb3). */
 export function uncheckedTextHandoffMessage(code: string): string {
-  return `Lervo could not check the names in your last message against this turn's work (${code}), so a name there may call nobody. If it hands work over, do that on a record with \`lervo work assign\`, \`ask\`, or \`return\`; otherwise end again.`;
+  return `Lervo could not check the names in your last message against this turn's work (${code}), so a name there may call nobody. If it hands work over, do that on a record with \`lervo work assign\`, \`ask\`, or \`return\`; otherwise end.`;
 }
 
 async function check(input: TextHandoffInput, ports: TextHandoffPorts): Promise<string | null> {

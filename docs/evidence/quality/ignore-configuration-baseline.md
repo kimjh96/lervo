@@ -50,10 +50,12 @@ apps/ade/target/
 apps/ade/src-tauri/gen/
 apps/ade/src-tauri/icons/
 packages/session-host-contract/generated/
-apps/ade/src/design/generated/
+packages/design-tokens/src/motion/motion.ts
+packages/design-tokens/src/sizes/sizes.ts
+packages/design-tokens/src/tokens.css
 apps/ade/src/i18n/generated/
 ```
 
-These exclusions configure formatting scope. They do not independently establish Git exclusions, generated-file ownership, validation exemptions, or publication authority. The supplied `.gitignore` does not list the four `.lervo` paths, release metadata files, lockfile, `eslint-suppressions.json`, ADE icons, or the generated session-host contract, design, and i18n directories above; it shares only `apps/ade/target/` and `apps/ade/src-tauri/gen/` among the ADE paths. Other ignore sources and actual repository tracking were not supplied.
+These exclusions configure formatting scope. They do not independently establish Git exclusions, generated-file ownership, validation exemptions, or publication authority. The supplied `.gitignore` does not list the four `.lervo` paths, release metadata files, lockfile, `eslint-suppressions.json`, ADE icons, the generated session-host contract and i18n directories, or the generated design token outputs above; it shares only `apps/ade/target/` and `apps/ade/src-tauri/gen/` among the ADE paths. Other ignore sources and actual repository tracking were not supplied.
 
 [CLI version and release management](../../distribution/cli-version-management.md) governs release metadata ownership and regeneration. A formatter exclusion does not establish that a manifest, SBOM, or lockfile is current or verified.

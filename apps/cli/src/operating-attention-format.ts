@@ -6,6 +6,7 @@ import type {
 import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-context-budget.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
 import { sessionBlockSummary } from "./session-block-attention.js";
+import { ownerRuleUnenforcedSummary } from "./owner-rule-enforcement-attention.js";
 
 type AttentionKind = OperatingAttentionItemV1["kind"];
 type AttentionOf<K extends AttentionKind> = Extract<OperatingAttentionItemV1, { kind: K }>;
@@ -67,7 +68,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversation_language_mismatch: (item) =>
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
   owner_rule_violated: (item) =>
-    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · sent back ${item.sentBack}, put right ${item.putRight}`,
+    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · sent back ${item.sentBack}, put right ${item.putRight}${item.correctionUnchecked === 0 ? "" : `, ${item.correctionUnchecked} not judged`}`,
   rule_compliance_unchecked: (item) =>
     `${item.unchecked} unchecked${
       Object.keys(item.reasons).length === 0
@@ -75,7 +76,14 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
         : ` (${Object.entries(item.reasons)
             .map(([reason, count]) => `${reason} ${count}`)
             .join(", ")})`
-    } · ${item.unjudged} unjudged · ${item.unrecorded} unrecorded · since ${item.oldestAt}`,
+    } · ${item.unjudged} unjudged · ${item.unrecorded} unrecorded${
+      item.correctionsUnchecked === 0
+        ? ""
+        : ` · ${item.correctionsUnchecked} sent back, correction not judged (${item.corrections
+            .map((correction) => `${correction.agentId ?? "no agent"} ${correction.reason}`)
+            .join(", ")})`
+    } · since ${item.oldestAt}`,
+  owner_rule_unenforced: ownerRuleUnenforcedSummary,
   every_reply_rules_large: (item) =>
     `${item.characters} of ${item.threshold} characters · ${item.rules} rules · largest ${item.largest.map((rule) => `${rule.ruleId} ${rule.characters}`).join(", ")} · ${item.unplaced} unplaced`,
   git_push_verify_skipped: (item) =>

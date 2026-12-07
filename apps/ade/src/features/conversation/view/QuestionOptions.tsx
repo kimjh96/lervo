@@ -1,8 +1,8 @@
 import type { Choices } from "@lervo/session-host-contract";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useIntl } from "react-intl";
+import { CheckIcon } from "@lervo/ui";
 
-import { CheckIcon } from "../../../ui/icons";
 import { chose, choseOther, type Pick } from "../model/questions";
 import { AgentLine } from "./agent-text";
 import type { InlineMark } from "./markdown";

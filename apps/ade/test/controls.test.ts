@@ -7,7 +7,7 @@ import { checkControls, disabledViolations } from "../scripts/check-controls.mjs
 
 describe("the disabled control check", () => {
   it("finds no disabled control that looks as if it could act", async () => {
-    expect(await checkControls(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkControls(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("rejects a disabled control that keeps its strength or lights up under the pointer", () => {

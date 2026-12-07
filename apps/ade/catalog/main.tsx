@@ -1,8 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import "../src/ui/base.css";
-import "../src/ui/motion.css";
+import "@lervo/ui/base.css";
+import "@lervo/ui/motion.css";
 import { Catalog } from "./Catalog";
 
 const container = document.getElementById("root");

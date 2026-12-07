@@ -1,8 +1,6 @@
 import { FormattedMessage, useIntl } from "react-intl";
+import { ChevronDownIcon, Presence, useResizeSpace } from "@lervo/ui";
 
-import { ChevronDownIcon } from "../../../ui/icons";
-import { Presence } from "../../../ui/Presence";
-import { useResizeSpace } from "../../../ui/space";
 import type { Notice, NoticeKind } from "../model/notices";
 import styles from "./FooterNotices.module.css";
 

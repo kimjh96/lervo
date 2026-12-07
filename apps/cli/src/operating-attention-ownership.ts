@@ -8,6 +8,7 @@ import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { everyReplyStep } from "./every-reply-attention.js";
 import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
+import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
@@ -16,6 +17,8 @@ import { sessionBlockStep } from "./session-block-attention.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
+/** Kinds the owner reads without being asked to act: `actionOwner` is the user, and nothing waits. */
+const OWNER_READS = new Set<OperatingAttentionItemV1["kind"]>(["owner_rule_unenforced"]);
 
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
 export function attributeOperatingAttention(
@@ -102,6 +105,10 @@ export function attributeOperatingAttention(
     case "owner_rule_violated":
     case "rule_compliance_unchecked":
       ({ actor, waitingSince, recommendation, inspectCommand } = ownerRuleTurnStep(item));
+      break;
+    // ADR-0743: the owner reads which rules no point checks; nothing waits on an answer.
+    case "owner_rule_unenforced":
+      ({ actor, waitingSince, recommendation, inspectCommand } = ownerRuleUnenforcedStep(item));
       break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
@@ -203,7 +210,12 @@ function attributed(
   };
   return {
     ...item,
-    actionOwner: requiresUserAction ? "user" : actor.includes("reviewer") ? "reviewer" : "agent",
+    actionOwner:
+      requiresUserAction || OWNER_READS.has(item.kind)
+        ? "user"
+        : actor.includes("reviewer")
+          ? "reviewer"
+          : "agent",
     requiresUserAction,
     blocking:
       item.state !== "stale" && (requiresUserAction || item.kind === "workstream_blocker")

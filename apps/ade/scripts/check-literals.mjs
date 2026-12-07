@@ -3,9 +3,10 @@
 // system, "Rules for values"). Allowed without a token: 0, 1px hairlines, 100% and 0%, auto,
 // opacity 0 and 1, transparent, currentColor, alpha-only mask colors, and the collapse breakpoint
 // in a media query, which CSS cannot read from a custom property.
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
+import { CATALOG, INTERFACE_SOURCES, interfaceFiles } from "./interface-sources.mjs";
 import { readTokens } from "./token-file.mjs";
 
 const COLOR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab)\(/iu;
@@ -120,27 +121,17 @@ export function componentViolations(source, file) {
   );
 }
 
-async function* files(directory, extension) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "generated") yield* files(path, extension);
-    } else if (extension.test(entry.name)) yield path;
-  }
-}
-
 /** Every violation in the interface's and the catalog's stylesheets and components. */
 export async function checkLiterals(root) {
   const tokens = await readTokens(root, "design value");
   const breakpoints = new Set([tokens.layout.collapseBelow.$value]);
   const violations = [];
-  for (const directory of ["src", "catalog"]) {
-    for await (const path of files(join(root, directory), /\.css$/u))
-      violations.push(
-        ...stylesheetViolations(await readFile(path, "utf8"), relative(root, path), breakpoints),
-      );
-    for await (const path of files(join(root, directory), /\.tsx$/u))
-      violations.push(...componentViolations(await readFile(path, "utf8"), relative(root, path)));
-  }
+  const directories = [...INTERFACE_SOURCES, CATALOG];
+  for await (const path of interfaceFiles(root, /\.css$/u, directories))
+    violations.push(
+      ...stylesheetViolations(await readFile(path, "utf8"), relative(root, path), breakpoints),
+    );
+  for await (const path of interfaceFiles(root, /\.tsx$/u, directories))
+    violations.push(...componentViolations(await readFile(path, "utf8"), relative(root, path)));
   return violations;
 }

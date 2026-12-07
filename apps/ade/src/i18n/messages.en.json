@@ -1335,6 +1335,14 @@
     "defaultMessage": "Read the owner's rules",
     "description": "What Lervo did when the agent ran `lervo knowledge rules`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.rules.enforcement": {
+    "defaultMessage": "Read or set how the owner's rules are enforced",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules enforcement`, reading or setting where each owner rule is enforced, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules.report": {
+    "defaultMessage": "Read the owner rule report",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules report`, reading one UTC day's report of how each owner rule was enforced and judged, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.rules.violations": {
     "defaultMessage": "Read the owner rule violations",
     "description": "What Lervo did when the agent ran `lervo knowledge rules violations`, reading the turn judgments and the owner rule violations they confirmed, as a quiet line in the conversation."

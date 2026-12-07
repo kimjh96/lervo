@@ -13,11 +13,11 @@ import {
 
 describe("the focus check", () => {
   it("finds no violation in the interface", async () => {
-    expect(await checkFocus(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkFocus(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("holds an input card's ring for its field to focus that came from the keyboard", () => {
-    const file = "src/ui/InputCard.module.css";
+    const file = "packages/ui/src/InputCard/InputCard.module.css";
     const ring = "outline: var(--focus-ring-width) solid var(--color-accent);";
     expect(
       keyboardRingViolations(`.card[data-keyboard-focus]:has(.field:focus) { ${ring} }`, file),
@@ -79,7 +79,7 @@ describe("the focus check", () => {
   });
 
   it("rejects an overlay that takes the focus and never gives it back", () => {
-    const placed = 'import { menuPlacement } from "./menu-place";\n';
+    const placed = 'import { menuPlacement } from "../placement";\n';
     const menu = 'createPortal(<div role="menu" tabIndex={-1} />, document.body)';
     expect(overlayViolations(`${placed}${menu}`, "Menu.tsx")).toEqual([
       "Menu.tsx: an overlay that takes the focus never gives it back",
@@ -97,7 +97,7 @@ describe("the focus check", () => {
       "Dialog.tsx: a dialog never takes the focus as it opens",
     ]);
     const menu =
-      'import { menuPlacement } from "./menu-place";\nuseFocusReturn(box); box.current?.focus(); createPortal(<div role="menu"><b data-active="" /></div>, document.body)';
+      'import { menuPlacement } from "../placement";\nuseFocusReturn(box); box.current?.focus(); createPortal(<div role="menu"><b data-active="" /></div>, document.body)';
     expect(overlayViolations(menu, "Menu.tsx")).toEqual([
       "Menu.tsx: a menu never names its chosen item as its active descendant",
     ]);

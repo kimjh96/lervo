@@ -1,14 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { ChevronDownIcon, InlineAlert, ListRow, Presence, StatusDot } from "@lervo/ui";
 
 import { withMessages } from "../../../i18n/catalog";
 import { isCommandKey } from "../../../platform/keyboard";
 import { useFiles, useMenus } from "../../../ports";
-import { ChevronDownIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { ListRow } from "../../../ui/ListRow";
-import { Presence } from "../../../ui/Presence";
-import { StatusDot } from "../../../ui/StatusDot";
 import { useWorkspaceStore } from "../../workspaces";
 import { selectProject } from "../model/controller";
 import {

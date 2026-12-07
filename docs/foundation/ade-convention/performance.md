@@ -22,7 +22,7 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 - The session host's async workers never block. Each conversation index reads and writes on its own thread, each PTY writes input on its own thread, and starting a session opens its index and spawns its process off the workers. No lock is held across such work, so one slow start or paste never stalls another connection.
 - Input-driven work, such as search and resize, is debounced or throttled.
 - React renders follow the data they read. Stores expose fine-grained selectors with stable references, and no context change re-renders a whole feature.
-- Animations use compositor-only properties (`transform` and `opacity`). They stop when the window is hidden, when the user prefers reduced motion, and when nothing is working. `platform/visibility` marks a hidden, minimized, or occluded window, and `ui/motion.css` pauses every animation while the mark is set.
+- Animations use compositor-only properties (`transform` and `opacity`). They stop when the window is hidden, when the user prefers reduced motion, and when nothing is working. `platform/visibility` marks a hidden, minimized, or occluded window, and `packages/ui/src/motion.css` pauses every animation while the mark is set.
 - The start screen opens with its input card focused, so a person can type at once. The window then redraws the field each time its caret blinks. That redraw is not the ADE's own work, so the visible idle budget applies with no field focused. With the input card focused, the ADE must run no animation and change no DOM while idle.
 
 ## Memory

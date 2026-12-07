@@ -1,0 +1,233 @@
+// ADR-0742, "Checks enforce the shape": the design system packages are reached only through their
+// `exports` maps, and inside them each component keeps one folder whose `index.ts` is its public
+// surface. Stylesheet and HTML paths are `apps/ade/scripts/check-design-paths.mjs`'s; this plugin
+// reads only the imports ESLint parses.
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+
+const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
+
+/** The design system packages by name, each with its folder under `packages/`. */
+export const DESIGN_PACKAGES = new Map([
+  ["@lervo/design-tokens", "design-tokens"],
+  ["@lervo/ui", "ui"],
+]);
+
+/** The subpaths each package's `exports` map lists, read from its manifest, `.` as `""`. */
+function exportedSubpaths(root) {
+  return new Map(
+    [...DESIGN_PACKAGES].map(([name, folder]) => {
+      const manifest = JSON.parse(
+        readFileSync(join(root, "packages", folder, "package.json"), "utf8"),
+      );
+      return [
+        name,
+        new Set(Object.keys(manifest.exports).map((key) => key.replace(/^\.\/?/u, ""))),
+      ];
+    }),
+  );
+}
+
+const sourcesOf = (node) => {
+  const source = node.source;
+  return source?.type === "Literal" && typeof source.value === "string" ? source : null;
+};
+
+/** The Vitest calls that load or replace a module by its path, as the test alias check reads them. */
+const MOCKS = new Set(["mock", "doMock", "unmock", "doUnmock", "importActual", "importMock"]);
+
+/**
+ * Calls `check` with every module path the file imports, re-exports, or mocks through Vitest, and
+ * the node naming it.
+ */
+function visitImports(check) {
+  const visit = (node) => {
+    const source = sourcesOf(node);
+    if (source !== null) check(source.value, source);
+  };
+  return {
+    ImportDeclaration: visit,
+    ExportNamedDeclaration: visit,
+    ExportAllDeclaration: visit,
+    ImportExpression: visit,
+    CallExpression(node) {
+      const { callee } = node;
+      const [path] = node.arguments;
+      if (
+        callee.type === "MemberExpression" &&
+        callee.object.type === "Identifier" &&
+        ["vi", "vitest"].includes(callee.object.name) &&
+        callee.property.type === "Identifier" &&
+        MOCKS.has(callee.property.name) &&
+        path?.type === "Literal" &&
+        typeof path.value === "string"
+      )
+        check(path.value, path);
+    },
+  };
+}
+
+/** The package a path lies in, as its folder under `packages/`, or null. */
+function packageAt(root, path) {
+  const [top, folder] = relative(root, path).split(sep);
+  return top === "packages" && [...DESIGN_PACKAGES.values()].includes(folder) ? folder : null;
+}
+
+/**
+ * A deep import, from any workspace: a path into a design system package other than one its
+ * `exports` map lists, or a relative path into its folder from outside it.
+ */
+export function noDeepImportRule(root = REPOSITORY_ROOT) {
+  let exported;
+  return {
+    meta: {
+      type: "problem",
+      docs: { description: "Reach a design system package only through its exports map." },
+      messages: {
+        deepName:
+          "{{source}} is not in {{name}}'s exports map; import {{name}} by its root or a stylesheet it exports (ADR-0742).",
+        deepPath:
+          "{{source}} reaches into packages/{{folder}}/; import it by its package name (ADR-0742).",
+      },
+      schema: [],
+    },
+    create(context) {
+      exported ??= exportedSubpaths(root);
+      const own = packageAt(root, context.filename);
+      return visitImports((source, node) => {
+        for (const [name] of DESIGN_PACKAGES) {
+          if (source !== name && !source.startsWith(`${name}/`)) continue;
+          const subpath = source.slice(name.length + 1);
+          if (!exported.get(name).has(subpath))
+            context.report({ node, messageId: "deepName", data: { source, name } });
+          return;
+        }
+        if (!source.startsWith(".")) return;
+        const folder = packageAt(root, resolve(dirname(context.filename), source));
+        if (folder !== null && folder !== own)
+          context.report({ node, messageId: "deepPath", data: { source, folder } });
+      });
+    },
+  };
+}
+
+const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/u;
+const TEST = /\.test\.tsx?$/u;
+const CSS_MODULE = ".module.css";
+/** The icon set, the one `.tsx` file a concern folder holds. */
+const ICON_SET = join("icons", "icons.tsx");
+
+/** The package's `src/` and the file's place in it, or null for a file outside one. */
+function placeOf(root, filename) {
+  const folder = packageAt(root, filename);
+  if (folder === null) return null;
+  const source = join(root, "packages", folder, "src");
+  const inside = relative(source, filename);
+  if (inside.startsWith("..")) return null;
+  const parts = inside.split(sep);
+  return { source, parts, folder: parts.length > 1 ? parts[0] : null };
+}
+
+/**
+ * The shape inside a package's `src/`: only the barrel sits directly in it; a component folder is
+ * flat and holds one component and its own stylesheet, and a concern folder no component but the
+ * icon set; a module reaches another folder through its `index.ts`, and a CSS module only from its
+ * own folder.
+ */
+export function packageShapeRule(root = REPOSITORY_ROOT) {
+  return {
+    meta: {
+      type: "problem",
+      docs: { description: "Keep each design system component in a folder of its own." },
+      messages: {
+        flatFile:
+          "{{file}} sits directly in src/; only the barrel does. Move it into a folder named for its component or concern (ADR-0742).",
+        foreignComponent:
+          "{{file}} is not named for its folder, {{folder}}/; a component folder holds one component (ADR-0742).",
+        nestedFile:
+          "{{file}} sits in a subfolder of {{folder}}/; a component folder is flat, with its helpers beside the component (ADR-0742).",
+        componentOutsideFolder:
+          "{{file}} renders outside a component folder; move it into a PascalCase folder of its name, or add an icon to icons/icons.tsx (ADR-0742).",
+        foreignStylesheet:
+          "{{file}} is not named for its folder, {{folder}}/; a component's stylesheet is {{folder}}.module.css (ADR-0742).",
+        throughIndex:
+          "{{source}} reaches into another folder's file; import the folder through its index.ts (ADR-0742).",
+        stylesheetOutside:
+          "{{source}} is a CSS module of another folder; only a file in its own folder imports it (ADR-0742).",
+      },
+      schema: [],
+    },
+    create(context) {
+      const place = placeOf(root, context.filename);
+      if (place === null) return {};
+      const { source, parts, folder } = place;
+      const file = basename(context.filename);
+      const here = dirname(context.filename);
+      const component = folder !== null && PASCAL_CASE.test(folder);
+      return {
+        Program(node) {
+          if (folder === null && file !== "index.ts")
+            context.report({ node, messageId: "flatFile", data: { file } });
+          if (
+            folder !== null &&
+            !component &&
+            extname(file) === ".tsx" &&
+            !TEST.test(file) &&
+            parts.join(sep) !== ICON_SET
+          )
+            context.report({ node, messageId: "componentOutsideFolder", data: { file } });
+          if (!component) return;
+          if (parts.length > 2) {
+            const nested = parts.slice(1).join("/");
+            context.report({ node, messageId: "nestedFile", data: { file: nested, folder } });
+            return;
+          }
+          if (extname(file) === ".tsx" && !TEST.test(file) && file !== `${folder}.tsx`)
+            context.report({ node, messageId: "foreignComponent", data: { file, folder } });
+          // The folder's index.ts answers for what ESLint never reads beside it: its stylesheets, and
+          // a subfolder holding only stylesheets.
+          if (file !== "index.ts") return;
+          for (const sibling of readdirSync(here, { withFileTypes: true }))
+            if (sibling.isDirectory())
+              context.report({
+                node,
+                messageId: "nestedFile",
+                data: { file: `${sibling.name}/`, folder },
+              });
+            else if (sibling.name.endsWith(CSS_MODULE) && sibling.name !== `${folder}${CSS_MODULE}`)
+              context.report({
+                node,
+                messageId: "foreignStylesheet",
+                data: { file: sibling.name, folder },
+              });
+        },
+        ...visitImports((specifier, node) => {
+          if (!specifier.startsWith(".")) return;
+          const target = resolve(here, specifier);
+          if (dirname(target) === here) {
+            const sheet = basename(target);
+            if (component && sheet.endsWith(CSS_MODULE) && sheet !== `${folder}${CSS_MODULE}`)
+              context.report({
+                node,
+                messageId: "foreignStylesheet",
+                data: { file: sheet, folder },
+              });
+            return;
+          }
+          if (specifier.endsWith(CSS_MODULE)) {
+            context.report({ node, messageId: "stylesheetOutside", data: { source: specifier } });
+            return;
+          }
+          const into = relative(source, target).split(sep);
+          if (into[0] !== ".." && into.length > 1 && into[0] !== folder)
+            context.report({ node, messageId: "throughIndex", data: { source: specifier } });
+        }),
+      };
+    },
+  };
+}
+
+export const designSystemPlugin = {
+  meta: { name: "lervo-design-system" },
+  rules: { "no-deep-import": noDeepImportRule(), "package-shape": packageShapeRule() },
+};

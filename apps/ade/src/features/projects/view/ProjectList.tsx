@@ -1,15 +1,17 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import {
+  Kbd,
+  ListRow,
+  PlusIcon,
+  PopoverMenu,
+  Presence,
+  StatusDot,
+  useDepartingInPlace,
+  useItemSpace,
+} from "@lervo/ui";
 
 import { commandModifier } from "../../../platform/keyboard";
-import { PlusIcon } from "../../../ui/icons";
-import { Kbd } from "../../../ui/Kbd";
-import { useDepartingInPlace } from "../../../ui/departing";
-import { ListRow } from "../../../ui/ListRow";
-import { PopoverMenu } from "../../../ui/PopoverMenu";
-import { Presence } from "../../../ui/Presence";
-import { useItemSpace } from "../../../ui/space";
-import { StatusDot } from "../../../ui/StatusDot";
 import { type Repository, useWorkspaceStore } from "../../workspaces";
 import { selectProject } from "../model/controller";
 import { otherProjects, projectName, projectsNeedingYou } from "../model/decisions";

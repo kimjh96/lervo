@@ -312,6 +312,7 @@ describe("attention authority at consequential effects", () => {
       newestQuote: "Now the diffs.",
       sentBack: 1,
       putRight: 1,
+      correctionUnchecked: 0,
     },
     rule_compliance_unchecked: {
       ...base,
@@ -324,7 +325,21 @@ describe("attention authority at consequential effects", () => {
       unjudged: 0,
       unrecorded: 0,
       reasons: { budget: 1 },
+      correctionsUnchecked: 0,
+      corrections: [],
       oldestAt: healthNow.toISOString(),
+    },
+    owner_rule_unenforced: {
+      ...base,
+      actionOwner: "user",
+      requiresUserAction: false,
+      kind: "owner_rule_unenforced",
+      state: "observed",
+      itemId: "owner_rule_unenforced",
+      rules: [
+        { ruleId: "rule_a", title: "A product rule", reason: "review_only", noMechanism: ["ci"] },
+      ],
+      unreadableStore: null,
     },
     repository_rule_set_missed: {
       ...base,
@@ -576,6 +591,8 @@ describe("attention authority at consequential effects", () => {
     // ADR-0738: the agent keeps the rule; unfinished judgments finish on their own.
     ["owner_rule_violated", "working agent", false],
     ["rule_compliance_unchecked", "working agent", false],
+    // ADR-0743: the owner reads which rules no point checks; nothing waits on an answer.
+    ["owner_rule_unenforced", "owner", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
@@ -596,6 +613,15 @@ describe("attention authority at consequential effects", () => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,
       attribution: { actor, requiresUserAction },
+    });
+  });
+
+  it("gives the owner the unenforced rules to read, asking for nothing (ADR-0743)", () => {
+    expect(attributeOperatingAttention(items.owner_rule_unenforced, healthNow)).toMatchObject({
+      actionOwner: "user",
+      requiresUserAction: false,
+      blocking: false,
+      attribution: { actor: "owner", consequence: null, requiresUserAction: false },
     });
   });
 

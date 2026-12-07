@@ -29,7 +29,7 @@
   outline-offset: var(--focus-ring-offset);
 }
 
-/* The popover (`ui/Popover`): the work's card at the popover's width, or one line as narrow as
+/* The popover (`Popover` in `@lervo/ui`): the work's card at the popover's width, or one line as narrow as
    its words. */
 .popover,
 .small {

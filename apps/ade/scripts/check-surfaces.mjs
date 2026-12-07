@@ -11,19 +11,20 @@
 // that only spreads into a ring. Two lines are no box: the faint inset edge in `border.subtle`,
 // which is the window's light on a surface's rim, and a line in a mark's color (the accent, a
 // status, a diff, a mark, a link), which shows focus, a choice, a drop, or a state.
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
+import { interfaceFiles, UI_SOURCE } from "./interface-sources.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /** The shared components' directory: the only one that may build a floating surface. */
-export const SHARED = "src/ui/";
+export const SHARED = UI_SOURCE;
 
 /**
  * The stylesheets outside the shared components that stand fixed over the window by design, each
  * with why: the launch view covers the window before the app mounts (ADE design system, "Layers").
  */
-const FIXED = new Set(["src/app/launch.css"]);
+const FIXED = new Set(["apps/ade/src/app/launch.css"]);
 
 /** A floating surface's material: its fill, its blur, or a floating layer's shadow. */
 const FLOATING_MATERIAL =
@@ -33,7 +34,7 @@ const FLOATING_MATERIAL =
  * The rings drawn on purpose, each with why: a radio option's ring is the glyph of a choice not yet
  * made, the size of an icon, and parts nothing from the window.
  */
-const GLYPHS = new Set(["src/features/conversation/view/QuestionCard.module.css .mark"]);
+const GLYPHS = new Set(["apps/ade/src/features/conversation/view/QuestionCard.module.css .mark"]);
 
 /** A mark's colors: a line in one shows focus, a choice, a drop, or a state, not a box. */
 const MARK = /--color-(?:accent|status-|diff-|mark-|text-link|text-highlight)/u;
@@ -273,21 +274,13 @@ export function scriptViolations(source, file) {
     : [];
 }
 
-async function* files(directory) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "generated") yield* files(path);
-    } else yield path;
-  }
-}
-
 /** Every violation in the interface's sources. */
 export async function checkSurfaces(root) {
-  // A path that names nothing would let every file pass, as when the design system moves.
-  const named = [SHARED, ...FIXED, ...filesOfClasses(GLYPHS)];
+  // A path that names nothing would let every file pass, as when the design system moves. The
+  // shared directory is a source the walk below reads, which rejects when it is gone.
+  const named = [...FIXED, ...filesOfClasses(GLYPHS)];
   const violations = await missingFiles(root, named, "surface");
-  for await (const path of files(join(root, "src"))) {
+  for await (const path of interfaceFiles(root, /\.(?:css|tsx?)$/u)) {
     const file = relative(root, path);
     if (file.endsWith(".css"))
       violations.push(...stylesheetViolations(await readFile(path, "utf8"), file));

@@ -1,6 +1,6 @@
 // The foundations as the token file defines them: color roles, type roles, the space scale, and
 // radii, rendered from the generated custom properties so they always match the interface.
-import tokens from "../src/design/tokens.json";
+import tokens from "@lervo/design-tokens/tokens.json";
 import styles from "./Catalog.module.css";
 
 type Group = Record<string, unknown>;

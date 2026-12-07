@@ -1,11 +1,8 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { CheckIcon, FloatingCard, InlineAlert, Presence } from "@lervo/ui";
 
 import { failureCode } from "../../../ports";
-import { FloatingCard } from "../../../ui/FloatingCard";
-import { CheckIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { Presence } from "../../../ui/Presence";
 import { AgentMark, useAgentStore } from "../../agents";
 import type { ChoiceQuestion } from "../model/question-fates";
 import { answerOf, answersOf, type Draft, EMPTY_DRAFT, EMPTY_PICK } from "../model/questions";

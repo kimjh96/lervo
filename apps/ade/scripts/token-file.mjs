@@ -1,24 +1,19 @@
-// The design token file and its generated outputs, named in one place for every ADE check and
-// generator that reads them, so the design system's move (ADR-0742) changes one path. A missing
-// file fails the reader with the same words a check uses for any file it names.
+// The design token file as the ADE checks read it: through `@lervo/design-tokens`'s exported
+// `tokens.json`, named in one place, so a move of the token file changes no check (ADR-0742). A
+// missing file fails the reader with the same words a check uses for any file it names.
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { join, relative } from "node:path";
 
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { missingNamed } from "./named-files.mjs";
 
-/** The ADE's root, which every path below is relative to. */
-export const ADE_ROOT = resolve(import.meta.dirname, "..");
-
-/** The token file, the one source of design values. */
-export const TOKEN_FILE = "src/design/tokens.json";
-
-/** The outputs generated from the token file, each by the renderer that writes it. */
-export const TOKEN_OUTPUTS = {
-  css: "src/design/generated/tokens.css",
-  motion: "src/design/generated/motion.ts",
-  sizes: "src/design/generated/sizes.ts",
-};
+/** The token file, the one source of design values, relative to the repository root. */
+export const TOKEN_FILE = relative(
+  REPOSITORY_ROOT,
+  createRequire(import.meta.url).resolve("@lervo/design-tokens/tokens.json"),
+);
 
 const missing = (error, file, check) => {
   if (error?.code !== "ENOENT") return error;

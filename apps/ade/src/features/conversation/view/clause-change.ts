@@ -2,7 +2,8 @@
 // clauses stay, change, leave, or arrive, where a clause that leaves keeps its place, what the
 // separator after each place does in the first half, and how long the places take to move.
 // `Clauses.tsx` plays the result on the line's one clock.
-import { motion } from "../../../design/generated/motion";
+import { motion } from "@lervo/design-tokens";
+
 import type { SentencePart } from "../model/line-content";
 
 export interface Item {

@@ -317,6 +317,7 @@ export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
+export * from "./knowledge-rule-enforcement.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";

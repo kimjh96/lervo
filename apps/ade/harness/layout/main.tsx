@@ -10,9 +10,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import "../../src/ui/base.css";
 import "../../src/app/global.css";
-import "../../src/ui/motion.css";
+import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";

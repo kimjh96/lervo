@@ -1,0 +1,225 @@
+/* Input cards (approved mockups "1" and "2a"; the reply card, composer mockup v4 B): a field and its
+   actions on one raised card. */
+/* Its height moves as a whole between layouts, measured with its padding (`motion/space.ts`). */
+.card {
+  display: flex;
+  box-sizing: border-box;
+  gap: var(--space-8);
+  border-radius: var(--radius-xl);
+}
+
+/* On the window, as the start card: the input surface and the low raised shadow, with no drawn edge;
+   in dark mode, where the shadow is none, the lighter surface alone sets it apart (composer mockup
+   v6, owner, 2026-12-05). */
+.card[data-surface="input"] {
+  border: 0;
+  background: var(--color-surface-start-card);
+  box-shadow: var(--shadow-raised);
+}
+
+/* A floating card lets the content under it show through, blurred, on the floating-card surface
+   and its shadow, with no drawn edge (ADE craft rules, 1). */
+.card[data-surface="floating"] {
+  border: 0;
+  background: var(--color-surface-floating-card);
+  box-shadow: var(--shadow-floating-card);
+  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+}
+
+/* Its first line starts 12 px below its top and its end inset is space.10, as the reply card's
+   are (mockup ade-owner-feedback-0606, item 1). */
+.card[data-layout="stacked"] {
+  flex-direction: column;
+  padding-block: var(--space-12) var(--space-10);
+  padding-inline: var(--space-16) var(--space-10);
+}
+
+/* One line: the field, and its action at the end of the field's last line, so the card grows only
+   as the text wraps or breaks (owner, 2026-12-06). */
+.card[data-layout="line"] {
+  flex-wrap: wrap;
+  row-gap: 0;
+  align-items: flex-end;
+  padding-block: var(--space-6);
+  padding-inline: var(--space-16) var(--space-10);
+}
+
+/* What waits takes its own line above the field's, from the card's top as the open card has it.
+   The space it adds above the card's own padding is its margin, not the card's padding, so it
+   opens and closes with the tray's place instead of switching in the frame the tray joins or
+   leaves (ADE motion, rule 4). */
+.card[data-layout="line"] > .attachments {
+  margin-block-start: calc(var(--space-12) - var(--space-6));
+}
+
+/* What waits to go with the text takes the card's whole first line, so it starts where the
+   field's text does. The place around it is the card's item: once that place came between them,
+   an inline card's tray sat on the field's line, left of the text (owner, 2026-11-29). */
+.attachments {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+/* Files dragged over the window: the card that takes them shows it with a faint accent tint, and
+   one line in place of what waits, with no edge (composer mockups v4 and v6). */
+.card[data-surface="input"][data-dropping] {
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
+    var(--color-surface-start-card)
+  );
+}
+
+.card[data-surface="floating"][data-dropping] {
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
+    var(--color-surface-floating-card)
+  );
+}
+
+.dropHint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding-block: var(--space-6) var(--space-10);
+  color: var(--color-accent);
+  font-size: var(--type-note-size);
+}
+
+/* The card shows the focus of its field, which draws no ring of its own: the focus ring's width
+   in the accent, over the card's edge, so the card keeps its size and its shadow. A text field
+   matches `:focus-visible` on every press, so the card draws it only while `data-keyboard-focus`
+   says the focus came from the keyboard and no key has been pressed since (ADE patterns, "Focus is
+   always visible"). */
+.card[data-keyboard-focus]:has(.field:focus) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* The field and the placeholder drawn over it. The field scrolls up to the card's edge: on an edge
+   it meets, the card's padding moves inside the field (`--field-bleed-*`), so its text scrolls to
+   the edge while the first and last lines keep the space they had. */
+.box {
+  --field-bleed-start: 0px;
+  --field-bleed-end: 0px;
+
+  position: relative;
+  display: flex;
+  min-width: 0;
+  margin-block: calc(var(--field-bleed-start) * -1) calc(var(--field-bleed-end) * -1);
+}
+
+/* A stacked or open field scrolls down to its actions: the card's gap above them moves inside it
+   too. */
+.card[data-layout="stacked"] > .box {
+  --field-bleed-end: var(--space-8);
+}
+
+/* Over the tray, the field's top meets the tray and not the card's edge. */
+.card[data-layout="stacked"]:not(:has(> .attachments)) > .box {
+  --field-bleed-start: var(--space-12);
+}
+
+.card[data-layout="line"] > .box {
+  --field-bleed-end: var(--space-6);
+}
+
+.card[data-layout="line"]:not(:has(> .attachments)) > .box {
+  --field-bleed-start: var(--space-6);
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  color: var(--color-text-primary);
+  font: inherit;
+  background: transparent;
+  resize: none;
+}
+
+.field:focus {
+  outline: none;
+}
+
+/* Words on their way: dimmed, still selectable (Mira, "Reply card while a message is sent"). A
+   decorated field shows its words in its backdrop. */
+.field:read-only,
+.backdrop[data-read-only] {
+  color: var(--color-text-secondary);
+}
+
+/* The native placeholder stays for assistive technology; the one drawn over the field shows. */
+.field::placeholder {
+  color: transparent;
+}
+
+/* A decorated field's text, drawn behind it with the same metrics so every glyph sits under the
+   field's own; the field's text turns transparent and keeps the caret and the selection. */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.field[data-decorated] {
+  position: relative;
+  color: transparent;
+  caret-color: var(--color-text-primary);
+}
+
+.field[data-decorated]::selection {
+  color: transparent;
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-selection) * 100%),
+    transparent
+  );
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+}
+
+.placeholder[hidden] {
+  display: none;
+}
+
+.field[data-size="input"],
+.backdrop[data-size="input"],
+.placeholder[data-size="input"] {
+  padding-block: var(--field-bleed-start) var(--field-bleed-end);
+  padding-inline: 0;
+  font-size: var(--type-input-size);
+  line-height: var(--type-input-line-height);
+}
+
+.field[data-size="body"],
+.backdrop[data-size="body"],
+.placeholder[data-size="body"] {
+  padding-block: calc(var(--space-6) + var(--field-bleed-start))
+    calc(var(--space-6) + var(--field-bleed-end));
+  padding-inline: 0;
+  font-size: var(--type-body-size);
+  line-height: var(--type-input-line-height);
+}
+
+.card[data-layout="line"] > .box {
+  flex: 1;
+}
+
+/* The decorated copy reaches a ring's width past the field on either side and pads it back, so a
+   mention's ring at the field's edge is never cut while every glyph stays under the field's. */
+.box > .backdrop {
+  inset-inline: calc(var(--border-width-strong) * -1);
+  padding-inline: var(--border-width-strong);
+}

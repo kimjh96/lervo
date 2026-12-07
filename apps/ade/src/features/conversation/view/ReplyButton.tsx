@@ -1,8 +1,6 @@
 import { useIntl } from "react-intl";
+import { ArrowUpIcon, IconButton, Presence, StopIcon } from "@lervo/ui";
 
-import { IconButton } from "../../../ui/IconButton";
-import { ArrowUpIcon, StopIcon } from "../../../ui/icons";
-import { Presence } from "../../../ui/Presence";
 import styles from "./ReplyButton.module.css";
 
 /**

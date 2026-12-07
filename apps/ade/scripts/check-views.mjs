@@ -20,10 +20,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
-import { ADE_ROOT, readTokensSync } from "./token-file.mjs";
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { readTokensSync } from "./token-file.mjs";
 
 /** The blur radius of opened floating glass, read from the token so the check follows its value. */
-const OPEN_BLUR = Number.parseFloat(readTokensSync(ADE_ROOT, "views").glass.overlay.blur.$value);
+const OPEN_BLUR = Number.parseFloat(
+  readTokensSync(REPOSITORY_ROOT, "views").glass.overlay.blur.$value,
+);
 const isOpenBlur = (blur) => Math.abs(blur - OPEN_BLUR) < 0.5;
 
 /** The times of a crossing to read, in milliseconds from the change. */

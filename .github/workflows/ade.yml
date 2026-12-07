@@ -8,6 +8,8 @@ on:
       - "apps/ade/**"
       - ".changes/ade/**"
       - "packages/session-host-contract/**"
+      - "packages/design-tokens/**"
+      - "packages/ui/**"
       - ".github/workflows/ade.yml"
   push:
     branches: [main]
@@ -15,6 +17,8 @@ on:
       - "apps/ade/**"
       - ".changes/ade/**"
       - "packages/session-host-contract/**"
+      - "packages/design-tokens/**"
+      - "packages/ui/**"
       - ".github/workflows/ade.yml"
   workflow_dispatch:
 

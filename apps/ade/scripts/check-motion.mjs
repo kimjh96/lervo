@@ -3,11 +3,11 @@
 // transform, the working line's background position, and backdrop blurs, and no element with a
 // backdrop blur fades in (ADE motion, "Verification"; ADE craft rules, 19). It also reads the
 // components, so glass drawn inside a view carries the mark the view's crossing keeps whole.
-import { existsSync } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
-import { openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { interfaceFiles } from "./interface-sources.mjs";
+import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 
 const MOVING = new Set([
   "opacity",
@@ -199,36 +199,25 @@ export function glassMarkViolations(source, file, cssOf, sourceOf = () => undefi
   return violations;
 }
 
-async function* files(directory, extension) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) yield* files(path, extension);
-    else if (extension.test(entry.name) && !path.includes("/generated/")) yield path;
-  }
-}
-
-const readIfThere = async (path) => (existsSync(path) ? await readFile(path, "utf8") : undefined);
-
 /** Every violation in the interface's stylesheets and in the glass its components draw. */
 export async function checkMotion(root) {
   const violations = [];
   const css = new Map();
-  for await (const path of files(join(root, "src"), /\.css$/u)) {
+  for await (const path of interfaceFiles(root, /\.css$/u)) {
     css.set(path, await readFile(path, "utf8"));
     violations.push(...motionViolations(css.get(path), relative(root, path)));
   }
-  const sources = new Map();
-  for await (const path of files(join(root, "src"), /\.tsx$/u))
-    sources.set(path.replace(/\.tsx$/u, ""), await readIfThere(path));
-  for (const [module, source] of sources)
-    violations.push(
-      ...glassMarkViolations(
-        source,
-        `${module}.tsx`,
-        (path) => css.get(path),
-        (other) => sources.get(other),
-        relative(root, `${module}.tsx`),
-      ),
-    );
+  const { sources, sourceOf } = await interfaceModules(root);
+  for (const [path, source] of sources)
+    if (path.endsWith(".tsx"))
+      violations.push(
+        ...glassMarkViolations(
+          source,
+          path,
+          (stylesheet) => css.get(stylesheet),
+          sourceOf,
+          relative(root, path),
+        ),
+      );
   return violations;
 }

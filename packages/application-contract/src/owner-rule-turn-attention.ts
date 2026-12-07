@@ -22,13 +22,26 @@ export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItem
   /** Turns whose first `Stop` kept them open for it, and of those, turns put right after. */
   sentBack: number;
   putRight: number;
+  /** Turns sent back whose correction no judgment reached, so neither put right nor not. */
+  correctionUnchecked: number;
+}
+
+/** A turn sent back whose correction no judgment reached, with why. */
+export interface UncheckedCorrectionV1 {
+  at: string;
+  agentId: string | null;
+  /** The rules it was sent back for. */
+  ruleIds: string[];
+  /** The second `Stop`'s unchecked reason, or `after_hold_missed`. */
+  reason: string;
 }
 
 /**
  * Turns whose judgment has not finished: still `unchecked`, to be judged by the session's next
  * `Stop` or the knowledge resident's next cycles; `unjudged` after a day, or at once when no
  * transcript range names the turn's words, never to be judged; or not recorded at all, because
- * the record's lock was not free in time.
+ * the record's lock was not free in time. Also turns sent back whose correction no judgment
+ * reached: nothing judges that text later.
  */
 export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "rule_compliance_unchecked";
@@ -40,5 +53,9 @@ export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttenti
   unrecorded: number;
   /** Each reason with its count of unchecked turns. */
   reasons: Record<string, number>;
+  /** Turns of the last day sent back whose correction no judgment reached. */
+  correctionsUnchecked: number;
+  /** The newest of them, at most 16, each with its reason. */
+  corrections: UncheckedCorrectionV1[];
   oldestAt: string;
 }

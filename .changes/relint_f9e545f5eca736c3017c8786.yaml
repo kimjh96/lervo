@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f9e545f5eca736c3017c8786"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Operating attention and `lervo knowledge rules violations` name each held turn whose correction no judgment reached, with the reason, instead of reading it as not put right."

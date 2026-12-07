@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { motion } from "@lervo/design-tokens";
+import { Popover, usePopover } from "@lervo/ui";
 
-import { motion } from "../../../design/generated/motion";
-import { Popover, usePopover } from "../../../ui/Popover";
 import { useAgentStore } from "../../agents";
 import styles from "./UnsentMention.module.css";
 

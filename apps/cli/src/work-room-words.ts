@@ -1,5 +1,5 @@
-// The words a call carries (ADR-0700): the last words of the turn that made a change that calls,
-// kept by that change, never by its agent. A call can wait while its agent is busy, and the agent
+// The words a call carries (ADR-0700): the words of the turn that made a change that calls
+// (`callWords`), kept by that change, never by its agent. A call can wait while its agent is busy, and the agent
 // that made the change says other things in later turns; kept by agent, a waiting answer went out
 // with those instead of the answer (pli_51776478). The ledger holds no words; the room keeps them
 // in memory for its calls, and hands each kept exchange to `persist`, which keeps it as host state
@@ -43,7 +43,7 @@ export class TurnWords {
   constructor(private readonly persist: PersistWords | null = null) {}
 
   /**
-   * Saves a turn's end with `save`, and keeps its last words with what the turn called: the records
+   * Saves a turn's end with `save`, and keeps its words with what the turn called: the records
    * its agent's own changes called since its last end, which the end clears, and the records the end
    * changed itself. A held part's names part read the first already.
    */

@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { appendFile, readdir, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import {
   readTurnJudgments,
+  readTurnTranscript,
   readUnrecordedTurnJudgments,
+  TURN_TRANSCRIPT_BYTES,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -15,6 +17,7 @@ import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js"
 import { turnJudgmentAtStop, TURN_JUDGMENT_HANDLER_LIMIT_MS } from "../src/turn-judgment-stop.js";
 import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
 import { ruleViolationsReport } from "../src/knowledge-rule-violations-command.js";
+import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
 import {
   assistant,
@@ -112,6 +115,75 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect(ownerRuleViolatedItems(entries, now)).toMatchObject([
       { count: 1, sentBack: 1, putRight: 0 },
     ]);
+  });
+
+  it("keeps the violation its check confirmed when the second Stop leaves another rule unchecked", async () => {
+    // A single rule with a confirmed violation reads violated, so only a second rule leaves the
+    // correction unchecked while it holds a confirmed violation.
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      rules: [RULE, OTHER],
+      ask: twoRuleJudge(),
+    });
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    closeMarker();
+    transcript.lines.push(assistant("m2", "Still English."), assistant("m3", "TODO 남았어요."));
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: twoRuleJudge("failed"),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    expect(entry!.afterHold).toMatchObject({
+      status: "unchecked",
+      reason: "check_unfinished",
+      violations: [{ ruleId: RULE.ruleId, quote: "Still English." }],
+    });
+    expect(entry!.afterHold!.violations).toHaveLength(1);
+  });
+
+  it("never names a correction unjudged once a second Stop judged a turn whose first check did not finish", async () => {
+    // The first Stop confirms RULE's violation and its check of OTHER's suspect does not finish:
+    // the turn is held and left `check_unfinished`, so its second Stop judges it again.
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs. TODO")],
+      rules: [RULE, OTHER],
+      ask: twoRuleJudge("failed"),
+    });
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    const [first] = await record(root);
+    expect(first).toMatchObject({ held: true, status: "unchecked", reason: "check_unfinished" });
+    closeMarker();
+    transcript.lines.push(assistant("m2", "고쳤어요."));
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: twoRuleJudge(),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    expect(entry).toMatchObject({ status: "judged" });
+    // The session's next turn ended more than a handler's life ago, so its second Stop is over.
+    const ended = Date.parse(entry!.at) + 1_000;
+    const { held: _held, afterHold: _afterHold, ...kept } = entry!;
+    const next = {
+      ...kept,
+      turnKey: "turn:next",
+      at: new Date(ended).toISOString(),
+      violations: [],
+    };
+    const at = new Date(ended + 61_000);
+    expect(uncheckedCorrections([entry!, next], at)).toEqual(new Map());
+    const report = ruleViolationsReport({
+      entries: [entry!, next],
+      unrecorded: 0,
+      since: now,
+      agentId: null,
+      now: at,
+    });
+    expect(report.violations.length).toBeGreaterThan(0);
+    expect(report.violations.map((item) => item.correctionUnchecked)).toEqual(
+      report.violations.map(() => null),
+    );
   });
 
   it("never takes an earlier turn's entry the judgment did not hold as the first Stop's", async () => {
@@ -481,6 +553,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       unrecorded: 0,
       since: now,
       agentId: null,
+      now: later,
     });
     expect(report.violations.map((item) => item.found)).toContain("after_hold");
   });
@@ -504,6 +577,49 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     expect(ownerRuleViolatedItems([named!, holding!], later)).toMatchObject([{ count: 2 }]);
   });
 
+  it("confirms a message again once when the turn is longer than a judgment reads", async () => {
+    // A judgment reads the last TURN_TRANSCRIPT_BYTES before the stretch's end, and a violation
+    // names its message by its place there. The turn ran past that bound, and the first Stop held
+    // it for its one English message with its check of OTHER unfinished.
+    const { root, ports, input, closeMarker } = await setUp({
+      lines: [],
+      rules: [RULE, OTHER],
+      ask: twoRuleJudge("failed"),
+    });
+    const path = resolve(root, "session.jsonl");
+    const korean = (id: string) =>
+      assistant(id, `변경을 확인했어요. ${"가".repeat(Math.ceil(TURN_TRANSCRIPT_BYTES / 21))}`);
+    const lines = [
+      ...[1, 2, 3, 4].map((at) => korean(`p${at}`)),
+      assistant("m1", "Now the diffs. TODO"),
+      ...[5, 6, 7, 8].map((at) => korean(`p${at}`)),
+    ];
+    await writeFile(path, `${lines.join("\n")}\n`);
+    ports.transcript = readTurnTranscript;
+    ports.transcriptEnd = async (file) => (await stat(file)).size;
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    const [first] = await record(root);
+    expect(first).toMatchObject({ held: true, status: "unchecked", reason: "check_unfinished" });
+    expect((await readTurnTranscript(path, 0, first!.transcript!.end))!.earlierNotRead).toBe(true);
+    const held = first!.violations.filter((violation) => violation.ruleId === RULE.ruleId);
+    expect(held).toHaveLength(1);
+    // The turn writes one more message, as long as the others, before its second Stop judges the
+    // turn again: a stretch to the new end would start one message later.
+    closeMarker();
+    await appendFile(path, `${korean("m2")}\n`);
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: twoRuleJudge(),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    expect(entry).toMatchObject({ status: "judged", transcript: first!.transcript });
+    expect(entry!.violations.filter((violation) => violation.ruleId === RULE.ruleId)).toEqual(held);
+    expect(entry!.violations.filter((violation) => violation.ruleId === OTHER.ruleId)).toEqual([
+      { ...held[0]!, ruleId: OTHER.ruleId },
+    ]);
+  });
+
   it("counts a violation after the hold once, on the holding turn, as for Eren's at 14:22", async () => {
     const { ports, input, transcript, root, later } = await heldForEarlierTurn();
     transcript.lines.push(assistant("m2", "Still English."));
@@ -525,6 +641,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       unrecorded: 0,
       since: now,
       agentId: null,
+      now: later,
     });
     expect(report.violations.map((item) => [item.found, item.held, item.putRight])).toEqual([
       ["first_stop", true, false],

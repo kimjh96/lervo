@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { FormattedMessage } from "react-intl";
+import { ChevronDownIcon, Presence } from "@lervo/ui";
 
-import { ChevronDownIcon } from "../../../ui/icons";
-import { Presence } from "../../../ui/Presence";
 import styles from "./FailureLine.module.css";
 
 /** A failed command's line: the sentence for the person, and the code it opens to. */

@@ -15,7 +15,9 @@ apps/ade/target/
 apps/ade/src-tauri/gen/
 apps/ade/src-tauri/icons/
 packages/session-host-contract/generated/
-apps/ade/src/design/generated/
+packages/design-tokens/src/motion/motion.ts
+packages/design-tokens/src/sizes/sizes.ts
+packages/design-tokens/src/tokens.css
 apps/ade/src/i18n/generated/
 
 # lervo:begin knowledge-format-frozen schema=2
@@ -1124,8 +1126,6 @@ apps/ade/src/i18n/generated/
 /docs/distribution/hub-runtime-distribution.md
 # sha256:ce622e7d4d9d57034187c4d2f8807f6a13b549c2d46e1e12ad5cebd8cc5955ed
 /docs/distribution/knowledge-cli-command-surface.md
-# sha256:01e2f1ac24fe844257a7aefa9fdb76158450149662b418fef2ded70fecf88cb6
-/docs/distribution/knowledge-cli-command-surface/advertised-commands.md
 # sha256:ffa052aec93c4a55dc9fc5ec8c925acfb204658981b8e64f0b24f21211760608
 /docs/distribution/knowledge-cli-command-surface/dispatch.md
 # sha256:6678aecafd3de97a0a8fd499d4879d6c76d4e4b8d9088af57787226ade6125f7
@@ -1402,8 +1402,6 @@ apps/ade/src/i18n/generated/
 /docs/evidence/quality/background-knowledge-convergence-implementation/verification-v9-r160/r159.md
 # sha256:a15dc747b017020432cd7e1e435bef6bfb9e0849e48fe44ab225cbe5ec234a29
 /docs/evidence/quality/background-knowledge-convergence-implementation/wsl-2026-10-01-recovery.md
-# sha256:56dc5df23f03d9dd241cb3b3d978e65e6d52164e99f30c879400740c90689f26
-/docs/evidence/quality/ignore-configuration-baseline.md
 # sha256:a9bca00ca8d4223adc34cff748070f9663e583da22b00957f744314f185d0350
 /docs/evidence/quality/repository-code-convention-audit.md
 # sha256:c316531f97dc445362121cd90bb6e6acad12c7deb8e2ecbbbfb986de3ca2c576

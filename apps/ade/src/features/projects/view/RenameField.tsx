@@ -1,8 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
+import { focusFromKeyboard, RowLeading, watchFocusModality } from "@lervo/ui";
 
-import { focusFromKeyboard, watchFocusModality } from "../../../ui/focus-modality";
-import { RowLeading } from "../../../ui/ListRow";
 import type { Repository } from "../../workspaces";
 import { renameProject } from "../model/changes";
 import type { ProjectDependencies } from "../model/controller";

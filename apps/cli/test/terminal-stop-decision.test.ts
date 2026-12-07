@@ -4,6 +4,7 @@ import { moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { runCli } from "../src/main.js";
+import { HELD_MESSAGE_SHOWN, recordBlocks } from "../src/terminal-stop-decision.js";
 import { teamAgents } from "../src/workspace-participants.js";
 import {
   CONVERSATION,
@@ -66,6 +67,11 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
     const first = await stop(false);
     expect(first.decision).toBe("block");
     expect(first.reason).toContain(`names \`@${name}\` (${orin})`);
+    // pli_f04ac257: the name and the missing next step hold the turn together. The message is shown
+    // already, so the hold says that once and asks for no repeat.
+    expect(first.reason).toContain("named no next step");
+    expect(first.reason!.split(HELD_MESSAGE_SHOWN)).toHaveLength(2);
+    expect(first.reason).not.toContain("same message");
     expect(await stop(true)).toEqual({});
 
     await hook({ hook_event_name: "UserPromptSubmit", prompt: "Give it to Orin." });
@@ -104,5 +110,13 @@ describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
       await storage.close();
     }
     expect(await stop(false)).toEqual({});
+  });
+});
+
+describe("a turn the checks of its records hold (pli_f04ac257)", () => {
+  it("says once that the message is shown, and nothing when no check holds", () => {
+    expect(recordBlocks(null, null)).toBeNull();
+    expect(recordBlocks("names", null)).toBe(`names\n\n${HELD_MESSAGE_SHOWN}`);
+    expect(recordBlocks("names", "steps")).toBe(`names\n\nsteps\n\n${HELD_MESSAGE_SHOWN}`);
   });
 });

@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { createElement, Fragment } from "react";
 import { renderToString } from "react-dom/server";
@@ -9,9 +9,12 @@ import { entries } from "../catalog/entries";
 
 describe("the design system catalog", () => {
   it("shows every shared component", async () => {
-    const modules = (await readdir(join(import.meta.dirname, "../src/ui")))
-      .filter((name) => name.endsWith(".tsx"))
-      .map((name) => name.replace(/\.tsx$/u, ""))
+    // Each component sits in its own folder of `@lervo/ui`, beside the helpers only it uses.
+    const ui = join(import.meta.dirname, "../../../packages/ui/src");
+    const modules = (await readdir(ui, { recursive: true }))
+      .map(String)
+      .filter((path) => path.endsWith(".tsx") && !/\.test\.tsx$/u.test(path))
+      .map((path) => basename(path, ".tsx"))
       .toSorted();
     expect(entries.map((entry) => entry.module).toSorted()).toEqual(modules);
   });

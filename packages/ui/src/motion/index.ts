@@ -1,0 +1,15 @@
+export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
+export { fadeOnFromFrozen, fadesOf, LAYER, markLeaving } from "./leaving";
+export { useMoved, usePlaceKeys } from "./moving";
+export { changingMs, enteringMs, leavingMs, reducedMotion } from "./reduced-motion";
+export {
+  closedMargins,
+  holdSpace,
+  marginsOf,
+  moveSpace,
+  sizeOf,
+  type SpaceAxis,
+  spaceStep,
+  useItemSpace,
+  useResizeSpace,
+} from "./space";

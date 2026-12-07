@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { FormattedMessage, FormattedTime } from "react-intl";
+import { Presence } from "@lervo/ui";
 
-import { Presence } from "../../../ui/Presence";
 import { CORE_FAILED_CODE, type Notice } from "../model/notices";
 import styles from "./FooterNotices.module.css";
 

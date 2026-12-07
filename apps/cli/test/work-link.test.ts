@@ -55,6 +55,7 @@ function link(
   const notices: string[] = [];
   const failures: string[] = [];
   const turnMessages: (readonly string[])[] = [];
+  const turnAnswers: (readonly string[])[] = [];
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
@@ -70,8 +71,9 @@ function link(
       }
     },
     began: async (_c, sessionId, deliveryId) => void did.push(`began ${sessionId} ${deliveryId}`),
-    ended: async (_c, sessionId, { end, text, said: messages, background }) => {
+    ended: async (_c, sessionId, { end, text, said: messages, shown, background }) => {
       turnMessages.push(messages);
+      turnAnswers.push(shown);
       const saving = firstSaved;
       firstSaved = undefined;
       await saving;
@@ -141,13 +143,15 @@ function link(
     ends: HostedTurnEnd[],
     events: HostedDecodedEvent[],
     tasks: number | null = null,
-  ) => made.output(sessionId, events, ends, tasks);
+    answers: readonly string[] = [],
+  ) => made.output(sessionId, events, ends, tasks, answers);
   return {
     made,
     did,
     notices,
     failures,
     turnMessages,
+    turnAnswers,
     timers,
     end,
     change: () => records(),
@@ -320,6 +324,21 @@ describe("what cannot be read or saved (ADR-0700)", () => {
     expect(turnMessages).toEqual([["@Orin, please review #1279."]]);
     await end("juno", [{ kind: "normal" }], [said("@Noel, yours."), finished]);
     expect(turnMessages.at(-1)).toEqual(["@Noel, yours."]);
+  });
+
+  it("keeps a held answer without `@` for the turn's calls, in order, and none in the next turn (pli_f04ac257)", async () => {
+    // Juno asked Noel without `@`; the provider said the answer ended there. A Stop hook held the
+    // turn, Juno assigned the work, and ended with one short line.
+    const { end, did, turnMessages, turnAnswers } = link();
+    const asked = "Noel, please review #1353: the held message reaches the call.";
+    await end("juno", [], [said("Reading the diff first."), said(asked)], null, [asked]);
+    await end("juno", [{ kind: "normal" }], [said("Recorded."), finished], null, ["Recorded."]);
+    expect(did).toEqual(["ended juno normal Recorded. done"]);
+    expect(turnMessages).toEqual([[asked, "Recorded."]]);
+    expect(turnAnswers).toEqual([[asked, "Recorded."]]);
+    await end("juno", [{ kind: "normal" }], [said("Next."), finished]);
+    expect(turnMessages.at(-1)).toEqual([]);
+    expect(turnAnswers.at(-1)).toEqual([]);
   });
 
   it("reads a conversation once more before it gives anything up", async () => {

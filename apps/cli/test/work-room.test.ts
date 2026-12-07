@@ -206,18 +206,23 @@ class Host {
       }),
     );
   }
-  /** `earlier`: the turn's messages before its last words, as the link keeps them. */
+  /**
+   * `earlier`: the turn's messages before its last words, as the link keeps them; `shown`: those
+   * that ended a model answer.
+   */
   async end(
     name: Name,
     text = `${name} says`,
     kind: "normal" | "stopped" | "failed" = "normal",
     earlier: readonly string[] = [],
+    shown: readonly string[] = [],
   ): Promise<RoomDelivery[]> {
     this.running.delete(session(name));
     return this.room.ended(context(name), session(name), {
       end: { kind },
       text,
       said: [...earlier, ...(text.includes("@") ? [text] : [])],
+      shown,
       background: this.background.has(session(name)),
     });
   }
@@ -917,6 +922,7 @@ describe("a usage limit (ADR-0700)", () => {
       end: { kind: "limited", until },
       text: null,
       said: [],
+      shown: [],
       background: false,
     });
     expect(await host.room.due()).toEqual([]);
@@ -937,6 +943,7 @@ describe("a usage limit (ADR-0700)", () => {
       end: { kind: "limited", until },
       text: null,
       said: [],
+      shown: [],
       background: false,
     });
     expect([...host.ledger.holds.values()]).toMatchObject([
@@ -1114,6 +1121,7 @@ describe("which session a call goes to (ADR-0700)", () => {
       end: { kind: "normal" },
       text: null,
       said: [],
+      shown: [],
       background: false,
     });
     host.restart();
@@ -1620,6 +1628,57 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     ]);
     expect(host.mentions).toEqual([[session("juno"), [{ agentId: "agt_noel", itemId: review }]]]);
     expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
+  });
+
+  it("gives a held turn's call its shown message, not only the line it ended with (pli_f04ac257)", async () => {
+    // A Stop hook held Juno's turn after its hand-over was shown. Juno assigned the work and ended
+    // with one short line instead of the same message again, which the conversation showed twice.
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("juno", "noel", root);
+    const turns = await host.end("juno", "Recorded as Noel's work.", "normal", [
+      "Reading the diff; `@Noel` in code names nobody.",
+      "@Noel, please review #1279: both texts stay.",
+      "@Juno, a note to myself.",
+    ]);
+    expect(of(turns)).toEqual(["noel"]);
+    const text = turns[0]!.text;
+    expect(text).toContain(
+      "@Noel, please review #1279: both texts stay.\n\nRecorded as Noel's work.",
+    );
+    expect(text).not.toContain("names nobody");
+    expect(text).not.toContain("a note to myself");
+  });
+
+  it("gives a held turn's call its answer that named nobody, before the line it ended with (Bora, #1353)", async () => {
+    // Juno asked Noel without `@`; a Stop hook held the turn after the answer was shown. Juno
+    // assigned the work and ended with one short line. Without `@`, a name would not keep the ask.
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("juno", "noel", root);
+    const asked = "Noel, please review #1353: the held message reaches the call.";
+    const turns = await host.end(
+      "juno",
+      "Recorded as Noel's work.",
+      "normal",
+      ["Reading the diff first.", asked],
+      [asked],
+    );
+    expect(of(turns)).toEqual(["noel"]);
+    expect(turns[0]!.text).toContain(`${asked}\n\nRecorded as Noel's work.`);
+    expect(turns[0]!.text).not.toContain("Reading the diff first.");
+  });
+
+  it("carries a repeated last message once (pli_f04ac257)", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("juno", "noel", root);
+    const words = "@Noel, please review #1279.";
+    const turns = await host.end("juno", words, "normal", [words]);
+    expect(turns[0]!.text.split(words)).toHaveLength(2);
   });
 
   it("keeps a shown name unbacked when a later message of the turn says it without `@` (Orin, #1313)", async () => {

@@ -9,6 +9,7 @@ import tseslint from "typescript-eslint";
 
 import { errorCausePlugin } from "./scripts/quality/lib/eslint-error-cause-rule.mjs";
 import { adeMotionPlugin } from "./scripts/quality/lib/eslint-ade-motion-rule.mjs";
+import { designSystemPlugin } from "./scripts/quality/lib/eslint-design-system-rule.mjs";
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
 
@@ -29,33 +30,36 @@ const providerSchemaRule = {
   rules: { "lervo-provider-schema/no-any-provider-schema": "error" },
 };
 
-/** Only `@lervo/session-host-contract` among the Lervo packages reaches the ADE interface. */
+/**
+ * Only `@lervo/session-host-contract` among the Lervo packages reaches the ADE interface, beside
+ * its design system, `@lervo/ui` and `@lervo/design-tokens` (ADR-0742).
+ */
 const adeLervoImports = {
-  group: ["@lervo/*", "!@lervo/session-host-contract"],
-  message: "The ADE interface reaches Lervo only through @lervo/session-host-contract.",
+  group: ["@lervo/*", "!@lervo/session-host-contract", "!@lervo/ui", "!@lervo/design-tokens"],
+  message:
+    "The ADE interface reaches Lervo only through @lervo/session-host-contract, and its design system through @lervo/ui and @lervo/design-tokens.",
 };
 
 /**
  * ADE convention, "Layers": dependencies point inward. Models depend on ports and the contract,
  * views reach other features through their `index.ts`, only the composition root builds I/O
- * adapters, and `ui/`, `ports/`, and `platform/` know no feature. Tests import the module they
- * test, so these rules cover `src/` only.
+ * adapters, and `ports/`, `platform/`, and the design system packages know no feature. Tests
+ * import the module they test, so these rules cover `src/` only.
  */
 function adeLayerRules() {
   // A group is a list of gitignore-style paths, or a regular expression for a shape the paths
   // cannot express.
   const restriction = ([match, message]) =>
     match instanceof RegExp ? { regex: match.source, message } : { group: match, message };
-  const layer = (name, files, groups, paths = []) => ({
+  const layer = (name, files, groups, paths = [], lervo = adeLervoImports) => ({
     name: `lervo/ade-layer-${name}`,
     files,
     rules: {
-      "no-restricted-imports": [
-        "error",
-        { patterns: [adeLervoImports, ...groups.map(restriction)], paths },
-      ],
+      "no-restricted-imports": ["error", { patterns: [lervo, ...groups.map(restriction)], paths }],
     },
   });
+  // A package's source stays in its `src/`; the shape rule keeps the rest of its paths.
+  const outsideSource = [/^(?:\.\.\/){2,}/u, "A design system module stays in its package's src/."];
   const otherFeatureInternals = [
     ["../../*/model", "../../*/model/**", "../../*/view", "../../*/view/**"],
     "Import another feature through its index.ts.",
@@ -109,7 +113,7 @@ function adeLayerRules() {
         otherFeatureIndex,
         composition,
         [
-          ["**/platform", "**/platform/**", "**/ui", "**/ui/**", "**/view", "**/view/**"],
+          ["**/platform", "**/platform/**", "@lervo/ui", "**/view", "**/view/**"],
           "Models perform no I/O and render nothing; effects enter through ports.",
         ],
         [["react-intl", "react-dom", "@tauri-apps/*"], "Models perform no I/O and render nothing."],
@@ -142,8 +146,7 @@ function adeLayerRules() {
             "**/app/**",
             "**/platform",
             "**/platform/**",
-            "**/ui",
-            "**/ui/**",
+            "@lervo/ui",
           ],
           "Ports depend only on the contract.",
         ],
@@ -154,7 +157,7 @@ function adeLayerRules() {
       ["apps/ade/src/platform/**/*.{ts,tsx}"],
       [
         [
-          ["**/features", "**/features/**", "**/app", "**/app/**", "**/ui", "**/ui/**"],
+          ["**/features", "**/features/**", "**/app", "**/app/**", "@lervo/ui"],
           "Adapters implement ports and know no feature.",
         ],
       ],
@@ -178,25 +181,15 @@ function adeLayerRules() {
         ],
       ],
     ),
-    layer(
-      "ui",
-      ["apps/ade/src/ui/**/*.{ts,tsx}"],
-      [
-        [
-          [
-            "**/features",
-            "**/features/**",
-            "**/app",
-            "**/app/**",
-            "**/platform",
-            "**/platform/**",
-            "**/ports",
-            "**/ports/**",
-          ],
-          "Shared primitives know nothing about Lervo concepts.",
-        ],
-      ],
-    ),
+    layer("ui", ["packages/ui/src/**/*.{ts,tsx}"], [outsideSource], [], {
+      group: ["@lervo/*", "!@lervo/design-tokens"],
+      message:
+        "Shared primitives know nothing about Lervo concepts; @lervo/ui imports only @lervo/design-tokens among the Lervo packages.",
+    }),
+    layer("design-tokens", ["packages/design-tokens/src/**/*.ts"], [outsideSource], [], {
+      group: ["@lervo/*"],
+      message: "The tokens depend on no workspace package.",
+    }),
   ];
 }
 
@@ -366,10 +359,23 @@ export default defineConfig(
     },
   },
   {
+    // ADR-0742: any workspace reaches a design system package only through its exports map.
+    name: "lervo/design-system-imports",
+    files: ["**/*.{js,mjs,cjs,ts,tsx}"],
+    plugins: { "lervo-design-system": designSystemPlugin },
+    rules: { "lervo-design-system/no-deep-import": "error" },
+  },
+  {
+    // ADR-0742: one folder per component, reached through its index.ts.
+    name: "lervo/design-system-shape",
+    files: ["packages/ui/src/**/*.{ts,tsx}", "packages/design-tokens/src/**/*.ts"],
+    rules: { "lervo-design-system/package-shape": "error" },
+  },
+  {
     // ADE convention: the React interface runs in a webview, keeps interface text in message
     // catalogs, uses accessible native controls, and never imports Lervo packages directly.
     name: "lervo/ade-interface",
-    files: ["apps/ade/**/*.{ts,tsx}"],
+    files: ["apps/ade/**/*.{ts,tsx}", "packages/ui/**/*.{ts,tsx}"],
     extends: [
       js.configs.recommended,
       ...tseslint.configs.recommended,
@@ -412,7 +418,7 @@ export default defineConfig(
     files: [
       "apps/ade/src/features/**/view/**/*.tsx",
       "apps/ade/src/app/**/*.tsx",
-      "apps/ade/src/ui/**/*.tsx",
+      "packages/ui/src/**/*.tsx",
     ],
     plugins: { "lervo-ade-motion": adeMotionPlugin },
     rules: { "lervo-ade-motion/declared-motion": "error" },

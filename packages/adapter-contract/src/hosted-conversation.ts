@@ -200,6 +200,23 @@ export function reportsTurnEnds(
 }
 
 /**
+ * A decoder that says which agent messages ended a model answer: the model stopped there, whether
+ * its turn ended or a hook then held it and sent the agent on. The conversation showed each one
+ * as its answer, so what is carried from the turn keeps them, with or without a name in them.
+ */
+export interface HostedAnswerEndReporting {
+  /** The texts of the messages that ended an answer since the last call, oldest first. */
+  takeAnswerEnds(): readonly string[];
+}
+
+/** Whether `decoder` says which messages ended a model answer. */
+export function reportsAnswerEnds(
+  decoder: HostedStreamDecoder,
+): decoder is HostedStreamDecoder & HostedAnswerEndReporting {
+  return typeof (decoder as Partial<HostedAnswerEndReporting>).takeAnswerEnds === "function";
+}
+
+/**
  * A decoder whose provider repeats each message it receives, which proves that the message reached
  * it. A provider that repeats nothing does not implement it, and proves nothing.
  */
@@ -230,6 +247,11 @@ export interface HostedTranscriptItem {
    * cannot tell omits it, so its absence never means the turn still runs.
    */
   readonly endsTurn?: true;
+  /**
+   * The agent message a model answer ended with ({@link HostedAnswerEndReporting}), set on a turn's
+   * end too. A reader that cannot tell omits it.
+   */
+  readonly endsAnswer?: true;
 }
 
 /**

@@ -1,8 +1,8 @@
 import { useIntl } from "react-intl";
+import { Presence } from "@lervo/ui";
 
 import { MarkStack } from "./MarkStack";
 import { useAgentStore } from "../model/store";
-import { Presence } from "../../../ui/Presence";
 
 /**
  * A conversation's participants in its header (Lervo ADE agents, "Participants and sessions"):

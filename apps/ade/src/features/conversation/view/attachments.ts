@@ -2,9 +2,9 @@ import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
 import { type ClipboardEvent, useEffect, useState } from "react";
 import { type IntlShape, type MessageDescriptor } from "react-intl";
 import { useStore } from "zustand";
+import type { TrayFile, TrayImage } from "@lervo/ui";
 
 import { type AttachedFile, type PreparedImage, useFiles, useImages } from "../../../ports";
-import type { TrayFile, TrayImage } from "../../../ui/AttachmentTray";
 import {
   type AttachmentNotice,
   type AttachmentPorts,

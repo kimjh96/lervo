@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { Button, InlineAlert, Presence, TrashIcon, Waiting } from "@lervo/ui";
 
 import {
   RequestFailure,
@@ -7,11 +8,6 @@ import {
   useListCache,
   useSessionHost,
 } from "../../../ports";
-import { Button } from "../../../ui/Button";
-import { TrashIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { Waiting } from "../../../ui/Waiting";
-import { Presence } from "../../../ui/Presence";
 import { type RetireStep, retireWorkspace } from "../../workspaces";
 import styles from "./WorkspaceControls.module.css";
 

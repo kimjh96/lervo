@@ -1,5 +1,9 @@
 import { canonicalJson } from "./integrity.js";
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
+import {
+  knowledgeRuleEnforcementProblem,
+  type KnowledgeRuleEnforcement,
+} from "./knowledge-rule-enforcement.js";
 import type { KnowledgeRuleLifecycle } from "./knowledge-rule-lifecycle.js";
 import {
   knowledgeRuleUnscoped,
@@ -22,6 +26,8 @@ export interface StoredKnowledgeRuleProfile extends KnowledgeRuleLifecycle {
   documents?: string[];
   /** How Lervo last derived the scope and documents (rule lifecycle, "Deriving scope"). */
   scopeDerivation?: KnowledgeRuleScopeDerivation;
+  /** Where the rule is enforced (ADR-0743); absent until a profile is decided for its text. */
+  enforcement?: KnowledgeRuleEnforcement;
 }
 
 /**
@@ -138,7 +144,8 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
     scope === undefined ||
     !(["paths", "roles", "phases", "actions"] as const).every((key) => Array.isArray(scope[key])) ||
     (value.documents !== undefined && !strings(value.documents)) ||
-    (value.scopeDerivation !== undefined && !derivationReads(value.scopeDerivation))
+    (value.scopeDerivation !== undefined && !derivationReads(value.scopeDerivation)) ||
+    (value.enforcement !== undefined && knowledgeRuleEnforcementProblem(value.enforcement) !== null)
   )
     return null;
   return value as StoredKnowledgeRuleProfile;
@@ -175,8 +182,14 @@ export function currentKnowledgeRuleProfile(
 ): StoredKnowledgeRuleProfile {
   if (stored === null || stored.ruleId !== rule.ruleId) return initialKnowledgeRuleProfile(rule);
   if (stored.basedOn === rule.contentHash) return stored;
-  // A derivation was decided on the earlier text, so the new text is derived again.
-  const { documents: _documents, scopeDerivation: _derivation, ...kept } = stored;
+  // A derivation and an enforcement profile were decided on the earlier text, so the new text is
+  // decided again.
+  const {
+    documents: _documents,
+    scopeDerivation: _derivation,
+    enforcement: _enforcement,
+    ...kept
+  } = stored;
   return { ...kept, basedOn: rule.contentHash, scope: rule.scope };
 }
 
@@ -318,6 +331,12 @@ export function ownerStatedKnowledgeRuleProfile(
           scopeDerivation: previous.scopeDerivation!,
         }
       : {}),
+    // The same text stated again keeps where it is enforced (ADR-0743).
+    ...(previous !== null &&
+    previous.basedOn === rule.contentHash &&
+    previous.enforcement !== undefined
+      ? { enforcement: previous.enforcement }
+      : {}),
   };
   return {
     profile,
@@ -347,6 +366,7 @@ export function withStoredKnowledgeRuleProfile(
     documents: current.documents ?? [],
     everyReply: knowledgeRuleEveryReply(current),
     fixedLanguage: knowledgeRuleFixedLanguage(current)?.tag ?? null,
+    enforcement: current.enforcement?.basedOn === rule.contentHash ? current.enforcement : null,
     dormantBecause: current.dormantBecause,
   };
 }
