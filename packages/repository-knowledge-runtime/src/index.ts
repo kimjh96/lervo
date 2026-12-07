@@ -170,9 +170,11 @@ export {
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
 export {
+  findTurnPrompt,
   readTurnTranscript,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
+  TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentTriggers,

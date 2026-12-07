@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { describeKnowledgeTurnMessagesContract } from "../../adapter-contract/test/knowledge-turn-messages.contract.js";
 import { claudeKnowledge } from "../src/knowledge-reading.js";
-import { claudeTurnMessages } from "../src/transcript-turn-messages.js";
+import { claudeTurnMessages, claudeTurnPrompt } from "../src/transcript-turn-messages.js";
 
 const line = (value: unknown) => JSON.stringify(value);
 const assistant = (id: string, block: unknown, extra: Record<string, unknown> = {}) =>
@@ -66,5 +66,52 @@ describe("Claude Code turn messages (ADR-0738)", () => {
         assistant("msg_d", { type: "text", text: "   " }),
       ]),
     ).toEqual([]);
+  });
+
+  describe("the prompt that starts a turn", () => {
+    // As Claude Code 2.1.330 recorded them in a session on 2026-12-07: a prompt, the hook feedback
+    // of a held Stop and a tool result with the prompt's `promptId`, and a compaction summary.
+    const prompt = {
+      type: "user",
+      uuid: "u-1",
+      promptId: "p-1",
+      turnPromptId: "p-1",
+      promptSource: "sdk",
+      message: {
+        content: [{ type: "text", text: "[Lervo room] From Yuna: @Noel 확인해 주세요." }],
+      },
+    };
+
+    it("names a prompt by its turnPromptId, then promptId, then uuid", () => {
+      expect(claudeTurnPrompt(line(prompt))).toBe("p-1");
+      expect(claudeTurnPrompt(line({ ...prompt, turnPromptId: undefined, promptId: "p-2" }))).toBe(
+        "p-2",
+      );
+      expect(
+        claudeTurnPrompt(
+          line({ type: "user", uuid: "u-3", message: { content: "Fix the build" } }),
+        ),
+      ).toBe("u-3");
+    });
+
+    it("names no prompt for a tool result, hook feedback, summary, subagent, or other line", () => {
+      for (const other of [
+        {
+          type: "user",
+          promptId: "p-1",
+          message: { content: [{ type: "tool_result", content: "x" }] },
+        },
+        { ...prompt, isMeta: true, message: { content: "Stop hook feedback:\nEnglish." } },
+        { ...prompt, turnPromptId: "p-9", isCompactSummary: true, message: { content: "Summary" } },
+        { ...prompt, isSidechain: true },
+        { ...prompt, message: { content: "   " } },
+        { ...prompt, turnPromptId: "", promptId: "", uuid: "" },
+        { type: "assistant", promptId: "p-1", message: { content: "user" } },
+      ])
+        expect(claudeTurnPrompt(line(other))).toBeNull();
+      expect(claudeTurnPrompt('{"type":"user"')).toBeNull();
+      expect(claudeTurnPrompt('"user"')).toBeNull();
+      expect(claudeKnowledge.turnPrompt).toBe(claudeTurnPrompt);
+    });
   });
 });
