@@ -50,11 +50,14 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
   return readLedgerFold(storage).ledger;
 }
 
-/** A fold of a store's ledger events up to the one at `seq`, whose ID it names. */
+/**
+ * A fold of a store's ledger events up to the one at `seq`. Its hash chains every event before it,
+ * so the store holds that event with that hash only while it holds the history the fold read.
+ */
 interface LedgerFold {
   ledger: KnowledgeStoreLedger;
   seq: number;
-  eventId: string | null;
+  eventHash: string | null;
 }
 
 /**
@@ -70,17 +73,19 @@ function readLedgerFold(storage: KnowledgeStoreStorage): LedgerFold {
   const known = folded.get(storage);
   const read =
     (known === undefined ? null : foldOn(storage, known)) ??
-    foldOn(storage, { ledger: foldKnowledgeStore([]), seq: 0, eventId: null })!;
+    foldOn(storage, { ledger: foldKnowledgeStore([]), seq: 0, eventHash: null })!;
   folded.set(storage, read);
   return read;
 }
 
 /**
  * `from` with the ledger events after it folded on, `from` itself when there are none, or `null`
- * when the store no longer holds the event `from` ends at. A transaction rolled back after a read
- * loses an event a fold may already hold, and the next write takes its sequence; a fold that read
- * on past it would keep the lost event, so it reads from the start again. The first page starts at
- * that event, so the check costs no query of its own.
+ * when the store no longer holds the event `from` ends at with its hash: the history `from` read is
+ * then gone, and the fold reads from the start again. A read inside a transaction folds its appends,
+ * and a rollback removes them. A later write can then append an event with the lost one's content,
+ * and so its content-derived ID, at its sequence, after a different event in the place of another
+ * lost one; only the hash, which chains that different event, tells them apart (Orin, #1392). The
+ * first page starts at the event `from` ends at, so the check costs no query of its own.
  */
 function foldOn(storage: KnowledgeStoreStorage, from: LedgerFold): LedgerFold | null {
   const list = (afterSeq: number) =>
@@ -89,22 +94,22 @@ function foldOn(storage: KnowledgeStoreStorage, from: LedgerFold): LedgerFold | 
   let full = page.length === PAGE;
   if (from.seq > 0) {
     const last = page.shift();
-    if (last?.seq !== from.seq || last.eventId !== from.eventId) return null;
+    if (last?.seq !== from.seq || last.eventHash !== from.eventHash) return null;
   }
   const events: KnowledgeStoreEvent[] = [];
-  let { seq, eventId } = from;
+  let { seq, eventHash } = from;
   for (;;) {
     for (const event of page) {
       events.push({ type: event.type, payload: event.payload } as KnowledgeStoreEvent);
       seq = event.seq;
-      eventId = event.eventId;
+      eventHash = event.eventHash;
     }
     if (!full) break;
     page = list(seq);
     full = page.length === PAGE;
   }
   if (events.length === 0) return from;
-  return { ledger: foldKnowledgeStoreOnto(from.ledger, events), seq, eventId };
+  return { ledger: foldKnowledgeStoreOnto(from.ledger, events), seq, eventHash };
 }
 
 /**

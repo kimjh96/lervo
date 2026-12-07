@@ -14,7 +14,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
-import { recordAgentMemory } from "../src/agent-memory-store.js";
+import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
 import { readKnowledgeStore } from "../src/knowledge-store.js";
 import { draft } from "../src/knowledge-store-events.js";
@@ -137,34 +137,129 @@ it("folds a read after a write on from its last fold, to the ledger a fresh read
   expect(ledger).toEqual(readKnowledgeStore(other));
 });
 
-// A transaction rolled back after a read in it loses an event the fold already holds, and the next
-// write takes the lost event's sequence. A read that only looked past that sequence would keep the
-// lost event and miss the new one.
-it("folds from the start again when the event its last fold ends at was rolled back", async () => {
-  const [storage, other] = await twoHandles();
-  acknowledge(storage, 1);
-  const lost = draft(storage, "knowledge.delivery.acknowledged", {
-    sessionDigest: `sha256:${"e".repeat(64)}`,
+/** A delivery acknowledgement for `session`, whose event ID its content alone decides. */
+const acknowledgement = (storage: ProjectStorage, session: number) =>
+  draft(storage, "knowledge.delivery.acknowledged", {
+    sessionDigest: `sha256:${session.toString(16).padStart(64, "0")}`,
     agentId: `agt_${"a".repeat(24)}`,
     version: 0,
     ruleSetDigest: `sha256:${"c".repeat(64)}`,
     appliedRuleIds: [],
     occurredAt: "2026-12-07T10:00:00.000Z",
   });
+
+const sessions = (storage: ProjectStorage) =>
+  [...readKnowledgeStore(storage).acknowledgements.keys()].map((digest) =>
+    Number.parseInt(digest.slice("sha256:".length), 16),
+  );
+
+// A read inside a transaction folds its appends. Once rolled back, a later write can append the same
+// event, with the same content-derived ID, at the same sequence, after a different one in the lost
+// one's place, so the fold's last event has its ID and only the events before it differ (Orin,
+// #1392). Its hash chains them, so the read after the write folds from the start again.
+it("tells a rolled-back fold from writes that reappend its last event at its sequence", async () => {
+  const [storage, other] = await twoHandles();
+  acknowledge(storage, 1);
+  readKnowledgeStore(storage);
+  let lostAt = 0;
   expect(() =>
     storage.events.transact((transaction) => {
-      transaction.append(lost);
-      expect(readKnowledgeStore(storage).acknowledgements.has(`sha256:${"e".repeat(64)}`)).toBe(
-        true,
-      );
+      transaction.append(acknowledgement(storage, 0xa));
+      lostAt = transaction.append(acknowledgement(storage, 0xb)).event.seq;
+      expect(sessions(storage)).toEqual([1, 0xa, 0xb]);
       throw new Error("rolled back");
     }),
   ).toThrow("rolled back");
-  acknowledge(other, 2);
-  const ledger = readKnowledgeStore(storage);
-  expect([...ledger.acknowledgements.keys()].sort()).toEqual([
-    `sha256:${"1".padStart(64, "0")}`,
-    `sha256:${"2".padStart(64, "0")}`,
-  ]);
-  expect(ledger).toEqual(readKnowledgeStore(other));
+  other.events.transact((transaction) => {
+    transaction.append(acknowledgement(other, 0xc));
+    transaction.append(acknowledgement(other, 0xb));
+  });
+  expect(storage.events.get(acknowledgement(other, 0xb).eventId)?.seq).toBe(lostAt);
+  expect(sessions(storage)).toEqual([1, 0xc, 0xb]);
+  acknowledge(other, 9);
+  expect(sessions(storage)).toEqual([1, 0xc, 0xb, 9]);
+  expect(readKnowledgeStore(storage)).toEqual(readKnowledgeStore(other));
+});
+
+// The first page of a read on starts at the event the fold ends at, which is not new. A reader 500
+// events behind gets a full page of 499 new ones, and must still read the next page.
+it("reads on past a full first page when 500 events came since its fold", async () => {
+  const [storage, other] = await twoHandles();
+  acknowledge(storage, 1);
+  expect(sessions(storage)).toEqual([1]);
+  other.events.transact((transaction) => {
+    for (let session = 2; session <= 501; session += 1)
+      transaction.append(acknowledgement(other, session));
+  });
+  expect(sessions(storage)).toHaveLength(501);
+  expect(readKnowledgeStore(storage)).toEqual(readKnowledgeStore(other));
+});
+
+// A store with another history holds no event with the hash the fold ends at, even where it holds
+// one with that sequence, and the read starts over.
+it("folds from the start again when the event its last fold ends at is no longer the store's", async () => {
+  const [first] = await twoHandles();
+  const [second] = await twoHandles();
+  acknowledge(first, 1);
+  acknowledge(first, 2);
+  acknowledge(second, 1);
+  acknowledge(second, 3);
+  acknowledge(second, 4);
+  let events = first.events;
+  const storage = {
+    ...first,
+    get events() {
+      return events;
+    },
+  } as ProjectStorage;
+  expect(sessions(storage)).toEqual([1, 2]);
+  events = second.events;
+  expect(sessions(storage)).toEqual([1, 3, 4]);
+  expect(readKnowledgeStore(storage)).toEqual(readKnowledgeStore(second));
+});
+
+// Readers of one store share its parsed memory entries (pli_1592bd40): each is read from disk once,
+// handed out frozen so no reader changes another's, and dropped once the store no longer names it.
+it("reads each memory entry once per store, shares it frozen, and keeps only what the store names", async () => {
+  const [handle] = await twoHandles();
+  let reads = 0;
+  const artifacts = new Proxy(handle.artifacts, {
+    get(target, property) {
+      if (property === "get")
+        return (uri: string) => {
+          reads += 1;
+          return target.get(uri);
+        };
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+    },
+  });
+  const storage = { ...handle, artifacts };
+  const record = (text: string) =>
+    recordAgentMemory(storage, {
+      entry: { ...entry("merge/style"), text },
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+  const read = async () => {
+    const before = reads;
+    const { entries } = await readAgentMemory(storage, null);
+    expect(entries).toHaveLength(1);
+    return { entry: entries[0]!.entry, reads: reads - before };
+  };
+  await record("Merge in order.");
+  const first = await read();
+  expect(first.reads).toBe(1);
+  expect(Object.isFrozen(first.entry)).toBe(true);
+  expect(Object.isFrozen(first.entry.scope.actions)).toBe(true);
+  const again = await read();
+  expect(again).toEqual({ entry: first.entry, reads: 0 });
+  expect(again.entry).toBe(first.entry);
+  await record("Merge the oldest first.");
+  expect((await read()).reads).toBe(1);
+  // The first text returns under its old hash, which the store stopped naming, so it is read again.
+  await record("Merge in order.");
+  const back = await read();
+  expect(back.reads).toBe(1);
+  expect(back.entry).not.toBe(first.entry);
+  expect(back.entry).toEqual(first.entry);
 });
