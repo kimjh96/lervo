@@ -5,16 +5,25 @@ import { resolve } from "node:path";
 import { applyInitPlan, createInitPlan, resolveProjectPaths } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  assignWork,
   EMPTY_WORK_LEDGER,
+  finishWork,
   foldWorkLedger,
   ownersWork,
   ownerWrote,
+  pendingWorkCalls,
+  type WorkLedger,
+  type WorkMove,
 } from "@lervo/repository-knowledge";
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { recordHostedLaunch, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
-import { closedConversations, readWorkAttention } from "../src/work-attention.js";
+import {
+  closedConversations,
+  readWorkAttention,
+  staleResultCommits,
+} from "../src/work-attention.js";
 import { workAttentionItems } from "../src/work-attention-items.js";
 
 const directories: string[] = [];
@@ -59,7 +68,75 @@ async function host(...names: string[]) {
   return { registryPath, roots };
 }
 
+function applied(ledger: WorkLedger, move: WorkMove): WorkLedger {
+  if (!move.ok) throw new Error(move.code);
+  return foldWorkLedger(move.events, ledger);
+}
+
+/** Juno's result names a commit; its call to the requester was delivered at `now`. */
+function resultLedger(commit: string) {
+  const work = "pli_1123456789abcdef01234567";
+  const yuna = { kind: "agent", agentId: "agt_yuna", workspaceId: "wsp_room" } as const;
+  const at = now.toISOString();
+  let ledger = applied(
+    EMPTY_WORK_LEDGER,
+    ownerWrote(EMPTY_WORK_LEDGER, {
+      agent: yuna,
+      itemId,
+      title: "Owner",
+      startsTurn: false,
+      now: at,
+    }),
+  );
+  ledger = applied(
+    ledger,
+    assignWork(ledger, {
+      itemId: work,
+      by: yuna,
+      to: juno,
+      parentId: itemId,
+      title: "Merge it",
+      doneWhen: "it is merged",
+      after: [],
+      now: at,
+    }),
+  );
+  ledger = applied(
+    ledger,
+    finishWork(ledger, {
+      itemId: work,
+      by: juno,
+      turnItemId: work,
+      result: { commit, branch: null, verdict: null, messageDigest: null },
+      now: at,
+    }),
+  );
+  const calls = pendingWorkCalls(ledger, at).map(({ itemId: called, revision }) => ({
+    type: "plan.work.called" as const,
+    payload: { itemId: called, revision },
+  }));
+  return { ledger: foldWorkLedger(calls, ledger), work };
+}
+
 describe("work records in the owner's list (ADR-0700)", () => {
+  it("asks Git only of results unchanged for a day, and says a landing wait is not on main", () => {
+    const commit = "d".repeat(40);
+    const { ledger, work } = resultLedger(commit);
+    const nextDay = new Date(now.getTime() + 24 * 3_600_000);
+    expect(staleResultCommits(ledger, now)).toEqual([]);
+    expect(staleResultCommits(ledger, nextDay)).toEqual([commit]);
+    const [item] = workAttentionItems({
+      work: ownersWork(ledger, nextDay.toISOString(), new Set(), new Set()),
+    });
+    expect(item).toMatchObject({
+      workItemId: work,
+      reason: "waiting_too_long",
+      code: "landing",
+      requiresUserAction: true,
+    });
+    expect(item!.instruction).toMatch(/default branch has not held/);
+  });
+
   it("names the work whose turn did not start, with why and where to write", () => {
     const work = ownersWork(ledgerWith("unknown"), now.toISOString());
     expect(workAttentionItems({ work })).toEqual([
