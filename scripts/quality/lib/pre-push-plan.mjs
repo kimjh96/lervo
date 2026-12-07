@@ -30,7 +30,9 @@ const ADE_RELEASE_INPUT =
   /^(?:\.changes\/ade\/|apps\/ade\/(?:.*\/)?(?:package\.json|Cargo\.toml|Cargo\.lock|tauri\.conf\.json)$|scripts\/release\/(?:lib\/[^/]+|commands\/check-ade-release)\.mjs$)/u;
 
 const LINTED = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
-const ESLINT_CACHE = ["--cache", "--cache-location", "node_modules/.cache/lervo/eslint"];
+// No ESLint cache: it reuses a file's result while that file and the config are unchanged, but the
+// typed ADR-0608 rule reads the types of every file it imports, so a cached verdict can outlive
+// the change that would alter it. Only the changed files are linted, so the cache saved seconds.
 
 /**
  * Git's pre-push input, one `<local ref> <local sha> <remote ref> <remote sha>` line per ref. A
@@ -73,12 +75,11 @@ export function planPrePushChecks({ base, head, changedPaths, existing }) {
             command: ["pnpm", "exec", "commitlint", "--from", base, "--to", head],
           },
         ];
-  if (whole)
-    checks.push({ id: "eslint", command: ["pnpm", "exec", "eslint", ".", ...ESLINT_CACHE] });
+  if (whole) checks.push({ id: "eslint", command: ["pnpm", "exec", "eslint", "."] });
   else if (linted.length > 0)
     checks.push({
       id: "eslint",
-      command: ["pnpm", "exec", "eslint", ...ESLINT_CACHE, "--no-warn-ignored", "--", ...linted],
+      command: ["pnpm", "exec", "eslint", "--no-warn-ignored", "--", ...linted],
     });
   checks.push(
     {
