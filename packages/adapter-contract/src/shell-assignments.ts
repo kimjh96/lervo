@@ -142,11 +142,15 @@ export interface AssignmentCode {
   readonly interpreters: readonly (readonly string[])[];
 }
 
-/** How a program runs the value of a variable named `name`, or null for a plain value. */
+/**
+ * How a program runs the value of a variable named `name`, or null for a plain value. A package
+ * manager's configuration is read first: `NPM_CONFIG_SCRIPT_SHELL` ends as a shell's variable
+ * does, but npm takes it in any case as its `script-shell` key, not as a command.
+ */
 function codeKind(name: string): "command" | "file" | "unread" | "loads" | null {
+  if (NAMES_UNREAD_CODE.test(name)) return "unread";
   if (NAMES_COMMAND.test(name)) return "command";
   if (NAMES_CODE_FILE.test(name)) return "file";
-  if (NAMES_UNREAD_CODE.test(name)) return "unread";
   return Object.hasOwn(LOADS, name) ? "loads" : null;
 }
 

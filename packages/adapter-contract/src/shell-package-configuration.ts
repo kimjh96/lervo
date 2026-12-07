@@ -1,0 +1,147 @@
+// What a package manager's own words set or write before it runs anything (ADR-0761): options of
+// a configuration key that runs code, and subcommands that write a package's scripts or its
+// configuration though no word names the file. npm resolves both before it reads them, an option
+// by nopt and a subcommand by its command list, so each is read by the name npm resolves it to,
+// never by its spelling alone. npm's own names here are those of npm 11.17.0.
+
+/**
+ * A package manager's configuration keys whose value is code it runs, or a file it reads more keys
+ * or code from: npm's, pnpm's, and Yarn 1's, each with the shortest beginning of its name npm
+ * 11.17.0 expands to it. npm takes each as `--key` or `--key=value` anywhere before `--`, pnpm as
+ * `--config.key=value`, and both take any key from the environment too. pnpm 11.18.0 expands no
+ * beginning, and npm has no `onload-script` or pnpm's or Yarn's keys, so those are whole.
+ */
+const CODE_KEYS: readonly (readonly [key: string, shortest: string])[] = [
+  ["node-options", "node-o"],
+  ["script-shell", "scr"],
+  ["shell", "she"],
+  ["editor", "ed"],
+  ["viewer", "vi"],
+  ["browser", "br"],
+  ["git", "git"],
+  ["node-gyp", "node-g"],
+  ["init-module", "init-m"],
+  ["onload-script", "onload-script"],
+  ["userconfig", "userc"],
+  ["globalconfig", "globalc"],
+  ["pnpmfile", "pnpmfile"],
+  ["global-pnpmfile", "global-pnpmfile"],
+  ["yarn-path", "yarn-path"],
+  ["use-yarnrc", "use-yarnrc"],
+];
+
+/**
+ * Whether `word` sets a key that runs code, read as nopt reads it: after one dash or more, up to
+ * `=`, past any `no-`, and by any beginning of the key's name from the shortest npm expands. No
+ * shorthand, run of them, or other name of npm's begins so. Any case, and `_` for `-`, is read as
+ * the key though npm does not fold them, since pnpm or Yarn may.
+ */
+function setsCodeKey(word: string): boolean {
+  const name = /^-+([^=]+)/u.exec(word)?.[1];
+  if (name === undefined) return false;
+  const key = name
+    .toLowerCase()
+    .replaceAll("_", "-")
+    .replace(/^config\./u, "")
+    .replace(/^(?:no-)+/u, "");
+  return CODE_KEYS.some(([code, shortest]) => code.startsWith(key) && key.startsWith(shortest));
+}
+
+/** Subcommands that write a package's scripts, each word after the one before it: `pkg set`. */
+const WRITES_PACKAGE = [
+  ["pkg", "set"],
+  ["pkg", "delete"],
+  ["pkg", "fix"],
+  ["pm", "pkg", "set"],
+  ["pm", "pkg", "delete"],
+  ["pm", "pkg", "fix"],
+  ["set-script"],
+  ["init"],
+  ["create"],
+];
+/** Subcommands that write the configuration of the directory they run in: `config set`. */
+const WRITES_CONFIGURATION = [
+  ["config", "set"],
+  ["config", "delete"],
+  ["config", "del"],
+  ["config", "rm"],
+  ["config", "edit"],
+  ["config", "fix"],
+  ["config", "unset"],
+  ["set"],
+  ["plugin", "import"],
+];
+/**
+ * The first words of the subcommands above, and npm's alias `c` of `config` and `innit` of `init`,
+ * each with the shortest beginning of it npm 11.17.0 takes for it: `npm conf` is `npm config`, but
+ * `npm co` runs nothing and `npm in` installs. Bun's and Yarn's are whole.
+ */
+const SUBCOMMANDS: readonly (readonly [name: string, shortest: string, means: string])[] = [
+  ["config", "con", "config"],
+  ["c", "c", "config"],
+  ["set", "set", "set"],
+  ["pkg", "pk", "pkg"],
+  ["init", "ini", "init"],
+  ["innit", "inn", "init"],
+  ["create", "cr", "create"],
+  ["set-script", "set-script", "set-script"],
+  ["pm", "pm", "pm"],
+  ["plugin", "plugin", "plugin"],
+];
+
+/**
+ * The subcommands above that `word` names, read as npm reads a command: camelCase as words joined
+ * by `-`, then the name or its alias by any beginning from the shortest npm takes.
+ */
+function subcommandNames(word: string): string[] {
+  const name = word.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`);
+  return SUBCOMMANDS.filter(
+    ([known, shortest]) => known.startsWith(name) && name.startsWith(shortest),
+  ).map(([, , means]) => means);
+}
+
+/**
+ * Where a package manager's subcommand may be among its own words: the first operand, and each
+ * later one while the word before is an option written without `=`, whose value it may be, as
+ * `warn` is in `npm --loglevel warn pkg set …`.
+ */
+function subcommandPositions(own: readonly string[]): number[] {
+  const positions: number[] = [];
+  for (let at = 0; at < own.length; at += 1) {
+    if (own[at]!.startsWith("-")) continue;
+    positions.push(at);
+    if (!/^-[^=]*$/u.test(own[at - 1] ?? "")) break;
+  }
+  return positions;
+}
+
+/**
+ * What a package manager's own words, those after its name and before `--` or a command it runs,
+ * set or write: options of a key that runs code, and the files a subcommand writes though no word
+ * names them. The words after the subcommand's are exact, as npm's `config` and `pkg` read them.
+ */
+export function packageConfiguration(own: readonly string[]): {
+  readonly hidden: readonly string[];
+  readonly writes: readonly string[];
+} {
+  const positions = subcommandPositions(own);
+  const writes = (subcommands: readonly (readonly string[])[]): boolean =>
+    subcommands.some(([first, ...then]) =>
+      positions.some((at) => {
+        if (!subcommandNames(own[at]!).includes(first!)) return false;
+        let from = at + 1;
+        for (const word of then) {
+          from = own.indexOf(word, from) + 1;
+          if (from === 0) return false;
+        }
+        return true;
+      }),
+    );
+  return {
+    hidden: own.filter(setsCodeKey),
+    writes: [
+      ...(writes(WRITES_PACKAGE) ? ["package.json"] : []),
+      ...(writes(WRITES_CONFIGURATION) ? [".npmrc", ".yarnrc", ".yarnrc.yml"] : []),
+    ],
+  };
+}

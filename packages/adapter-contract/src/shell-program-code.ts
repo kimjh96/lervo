@@ -2,9 +2,11 @@
 // subcommand, or a configured value hands a shell, as `git rebase -x`, `git bisect run`, a
 // `git config` alias, `man -P`, and `rg --pre` do; and the files it runs by a fixed name, such as
 // a Makefile, a git hook, or a package's scripts, which are the call's own code when the call
-// writes them. What git runs is in `shell-git-code.ts`.
+// writes them. What git runs is in `shell-git-code.ts`, and what a package manager's own words set
+// or write is in `shell-package-configuration.ts`.
 import { optionValues } from "./shell-code-sources.js";
 import { gitCode } from "./shell-git-code.js";
+import { packageConfiguration } from "./shell-package-configuration.js";
 
 /** What a program runs besides its operands. Every list may be empty. */
 export interface ProgramCode {
@@ -74,51 +76,6 @@ const JAVASCRIPT_CONFIGURATION = [
   "deno.jsonc",
 ].map((name) => ({ name, path: false }));
 const JAVASCRIPT_RUNTIMES = new Set(["node", "nodejs", "deno"]);
-/**
- * A package manager's configuration keys whose value is code it runs, or a file it reads more keys
- * or code from: npm's, pnpm's, and Yarn 1's. npm takes each as `--key` or `--key=value` anywhere
- * before `--`, pnpm as `--config.key=value`, and both take any key from the environment too.
- */
-const CODE_KEYS = new Set([
-  "node-options",
-  "script-shell",
-  "shell",
-  "editor",
-  "viewer",
-  "browser",
-  "git",
-  "node-gyp",
-  "init-module",
-  "onload-script",
-  "userconfig",
-  "globalconfig",
-  "pnpmfile",
-  "global-pnpmfile",
-  "yarn-path",
-  "use-yarnrc",
-]);
-/** Subcommands that write a package's scripts, each word after the one before it: `pkg set`. */
-const WRITES_PACKAGE = [
-  ["pkg", "set"],
-  ["pkg", "delete"],
-  ["pkg", "fix"],
-  ["pm", "pkg", "set"],
-  ["pm", "pkg", "delete"],
-  ["pm", "pkg", "fix"],
-  ["set-script"],
-  ["init"],
-  ["create"],
-];
-/** Subcommands that write the configuration of the directory they run in: `config set`. */
-const WRITES_CONFIGURATION = [
-  ["config", "set"],
-  ["config", "delete"],
-  ["config", "edit"],
-  ["config", "rm"],
-  ["config", "unset"],
-  ["set"],
-  ["plugin", "import"],
-];
 /** `git filter-repo`'s options whose value is Python code it runs on each object. */
 const FILTER_REPO_CALLBACKS = [
   "--filename-callback",
@@ -187,63 +144,6 @@ function packageRun(
   return { commands: [], scripts: [], at: words.length };
 }
 
-/** The configuration key `word` sets as an option, read as npm and pnpm read it, or null. */
-function configurationKey(word: string): string | null {
-  const key = /^--([^=]+)/u.exec(word)?.[1];
-  return key === undefined
-    ? null
-    : key
-        .toLowerCase()
-        .replaceAll("_", "-")
-        .replace(/^config\./u, "");
-}
-
-/**
- * Where a package manager's subcommand may be among its own words: the first operand, and each
- * later one while the word before is an option written without `=`, whose value it may be, as
- * `warn` is in `npm --loglevel warn pkg set …`.
- */
-function subcommandPositions(own: readonly string[]): number[] {
-  const positions: number[] = [];
-  for (let at = 0; at < own.length; at += 1) {
-    if (own[at]!.startsWith("-")) continue;
-    positions.push(at);
-    if (!/^-[^=]*$/u.test(own[at - 1] ?? "")) break;
-  }
-  return positions;
-}
-
-/**
- * What a package manager's own words, those before `--` and before a command it runs, set or
- * write: options of a key that runs code, and the files a subcommand writes though no word names
- * them.
- */
-function packageConfiguration(words: readonly string[]): Pick<ProgramCode, "hidden" | "writes"> {
-  const run = packageRun(words);
-  const end = words.indexOf("--");
-  const own = words.slice(1, end === -1 ? run.at : Math.min(end, run.at));
-  const positions = subcommandPositions(own);
-  const writes = (subcommands: readonly (readonly string[])[]): boolean =>
-    subcommands.some(([first, ...then]) =>
-      positions.some((at) => {
-        if (own[at] !== first) return false;
-        let from = at + 1;
-        for (const word of then) {
-          from = own.indexOf(word, from) + 1;
-          if (from === 0) return false;
-        }
-        return true;
-      }),
-    );
-  return {
-    hidden: own.filter((word) => CODE_KEYS.has(configurationKey(word) ?? "")),
-    writes: [
-      ...(writes(WRITES_PACKAGE) ? ["package.json"] : []),
-      ...(writes(WRITES_CONFIGURATION) ? [".npmrc", ".yarnrc", ".yarnrc.yml"] : []),
-    ],
-  };
-}
-
 /**
  * What `words` runs besides its operands, for a program that runs code that way; null for any
  * other program.
@@ -280,13 +180,16 @@ export function programCode(words: readonly string[]): ProgramCode | null {
       fixed: MAKEFILES,
     };
   if (program === undefined) return null;
-  if (PACKAGE_MANAGERS.has(program) || PACKAGE_RUNNERS.has(program))
+  if (PACKAGE_MANAGERS.has(program) || PACKAGE_RUNNERS.has(program)) {
+    const run = packageRun(words);
+    const end = words.indexOf("--");
     return {
       ...NONE,
-      commands: packageRun(words).commands,
-      scripts: packageRun(words).scripts,
-      ...packageConfiguration(words),
+      commands: run.commands,
+      scripts: run.scripts,
+      ...packageConfiguration(words.slice(1, end === -1 ? run.at : Math.min(end, run.at))),
       fixed: JAVASCRIPT_CONFIGURATION,
     };
+  }
   return JAVASCRIPT_RUNTIMES.has(program) ? { ...NONE, fixed: JAVASCRIPT_CONFIGURATION } : null;
 }

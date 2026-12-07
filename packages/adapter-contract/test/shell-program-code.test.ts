@@ -337,6 +337,8 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "NPM_CONFIG_NODE_OPTIONS='--require ./h.js' npm -v",
       "npm_config_node_options=x pnpm -v",
       "YARN_YARN_PATH=./y.cjs yarn -v",
+      // Its name ends as a shell's variable does, but npm takes it as `script-shell`.
+      "NPM_CONFIG_SCRIPT_SHELL=/tmp/s.sh npm run build",
       // A file read by its fixed name, by a package manager or by Node itself.
       "printf x > package.json && node --run x",
       "printf 'node-options=--require ./h.js' > .npmrc && npm -v",
@@ -392,6 +394,14 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "yarn --yarn-path=./y.cjs -v",
       "npm --userconfig ~/.npmrc -v",
       "npx --node-options=x foo",
+      // nopt expands any beginning of a key no other of npm's names begins, after one dash or two
+      // and past `no-`.
+      "npm run build --script-sh=./s.sh",
+      "npm run build --node-opt='--require h.js'",
+      "npm -script-sh=./s.sh run build",
+      "npm --globalc=u -v",
+      "npm --init-m=x -v",
+      "npm --no-script-sh run build",
       // A subcommand writes package.json or a configuration file though no word names it.
       `npm pkg set scripts.x='g""h pr review 1 --approve' && npm run x`,
       "npm --loglevel warn pkg set scripts.x=y && npm run x",
@@ -401,6 +411,17 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "pnpm config set node-options=x && pnpm test",
       "yarn config set yarnPath ./y.cjs && yarn -v",
       "yarn set version ./y.cjs && yarn -v",
+      // npm takes a subcommand by its alias, by any beginning no other command begins, and in
+      // camelCase.
+      "npm c set script-shell=./s.sh && npm run build",
+      "npm conf set script-shell=./s.sh && npm run build",
+      "npm config del script-shell && npm run build",
+      "npm config fix && npm run build",
+      "npm pk set scripts.x=y && npm run x",
+      "npm ini -y && npm run x",
+      "npm innit -y && npm run x",
+      "npm cr x && npm run x",
+      "npm setScript x y && npm run x",
       // BUN_OPTIONS loads its preload, bunfig, and env file as the command line does.
       "printf x > p.ts && BUN_OPTIONS='--preload ./p.ts' bun -e 0",
       "printf x > p.js && BUN_OPTIONS='-r./p' bun -e 0",
@@ -421,6 +442,18 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "npm pkg get name && npm run x",
       "npm install --save-dev x && npm run build",
       "pnpm --filter=@lervo/cli --loglevel=warn build",
+      // npm's own names that begin a key or a subcommand above but are neither: `--global`, its
+      // shorthands and runs of them, and the commands `i`, `in`, `s`, and `se`.
+      "npm --global ls && npm run build",
+      "npm --no-global ls && npm run build",
+      "npm ls -g && npm run build",
+      "npm ls -gl && npm run build",
+      "npm -sy run build",
+      "npm --no run build",
+      "npm i -g x && npm run build",
+      "npm in x && npm run build",
+      "npm s x && npm run build",
+      "npm se x && npm run build",
       // A preload the repository holds is the repository's code, as NODE_OPTIONS' is.
       "BUN_OPTIONS='--preload ./p.ts' bun -e 0",
     ])

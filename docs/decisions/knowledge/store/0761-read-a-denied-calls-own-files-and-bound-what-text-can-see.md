@@ -26,6 +26,8 @@ Orin sent it back again on 2026-12-07 with files and variables Node and npm read
 
 Orin sent it back once more on 2026-12-08 with a package manager's command line. npm takes a configuration key as `--key=value` anywhere before `--`, and pnpm as `--config.key=value`, so `npm run build --node-options='--require h.js'` and `npm run build --script-shell=s.sh` set what the environment variable would; the reading read only `--userconfig` and `--globalconfig`. `npm pkg set scripts.x=… && npm run x` writes `package.json` without naming it. `BUN_OPTIONS` was not read as Bun's options. Each again belonged to a set: the keys whose value is code or a file of code, set on the command line as in the environment, and the subcommands that write a package's scripts or configuration.
 
+Orin sent that fix back on 2026-12-08 with names npm resolves before it reads them. `npm run build --script-sh=./s.sh` and `--node-opt=…` set the same keys, since npm's option parser expands a unique beginning of a key's name; `npm c set script-shell=…` and `npm conf set …` write `.npmrc`, since npm takes an alias or a unique beginning of a command; and `NPM_CONFIG_SCRIPT_SHELL=…` was read as a command named by its `SHELL` ending, though npm reads it in any case as its `script-shell` key. All three are one set: the reading compared a package manager's words by their spelling, and npm compares them by the name it resolves them to. The fix reads each option, command, and variable by that name, bounded below by the shortest beginning npm 11.17.0 expands, so that npm's other names, such as `-g` or `npm in`, stay what they are.
+
 ## Decision
 
 ### A substitution is one word
@@ -57,6 +59,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 
 - `go build -o app && ./app` is refused under a GitHub denial, since the call writes `app` and runs it.
 - `printf … > .env && node a.js`, `printf … > e.env && node --env-file=e.env a.js`, and `npm_config_registry=… pnpm i` are refused under a GitHub denial. `pnpm run build && pnpm run test`, `mkdir -p d && pnpm exec vitest run`, `pnpm test | tee log`, and `printf … > out.txt && node a.js out.txt` pass, since nothing the call writes is a file those runs read by name or option.
+- `npm -scr=./s.sh run build`, `npm --no-node-o run build`, `npm setScript x y && npm run x`, and `npm config del script-shell && npm run build` are refused under a GitHub denial. `npm -g ls && npm run build` and `npm in x && npm run build` pass, since npm reads `-g` as `--global` and `in` as `install`.
 - A call that writes a script and runs it in a later call passes the text check. The effect audit covers it.
 - A call that changes `package.json` and runs a package manager, as `sed -i … package.json && pnpm i` does, is refused under a GitHub denial, and so is one that writes a Makefile and runs `make`. Split into two calls, each passes the text check, and the effect audit covers the second.
 - A `git config` value or a `-c` value set by an expansion, such as `git -c user.name="$NAME"`, is refused under a GitHub denial, since the reading cannot tell which keys run a program.
