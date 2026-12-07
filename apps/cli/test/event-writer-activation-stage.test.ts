@@ -60,7 +60,7 @@ function ports(overrides: Partial<EventWriterStagePorts> = {}): EventWriterStage
 describe("event writer activation stage", () => {
   it("converges on the newest schema this release reads, so new readers raise the target", () => {
     // ADR-0759: bound to work records' 22, the target left 23 and 24 unwritten after their
-    // readers shipped in 0.91.1 and 0.93.0.
+    // readers shipped in 0.87.0 and 0.93.0.
     expect(TARGET_EVENT_SCHEMA_VERSION).toBe(Math.max(...readableEventSchemaVersions));
   });
 

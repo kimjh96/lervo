@@ -9,7 +9,7 @@ Related: [ADR-0650](0650-raise-the-event-writer-target-to-schema-16-after-its-re
 
 `lervo upgrade`, the host resident, and onboarding converge on `TARGET_EVENT_SCHEMA_VERSION`. That constant named one schema at a time: `knowledgeStoreWriteEventSchemaVersion` (20), then agent memory's 21, then `workRecordEventSchemaVersion` (22). Each raise needed a release that remembered to change it.
 
-Schema 23 (`knowledge.turn.rules_checked` and the `launch` delivery trigger, readers in 0.91.0) and schema 24 (`memoryCharacters` and `memorySelection` on deliveries, readers in 0.93.0) shipped their readers, but no release raised the target. No repository writes either version. Each writer checks the version its repository selected, so the turn rule check, launch deliveries, and the memory measures of ADR-0726's report record nothing. The report cannot start its four weeks.
+Schema 23 (`knowledge.turn.rules_checked` and the `launch` delivery trigger, readers in 0.87.0) and schema 24 (`memoryCharacters` and `memorySelection` on deliveries, readers in 0.93.0) shipped their readers, but no release raised the target. No repository writes either version. Each writer checks the version its repository selected, so the turn rule check, launch deliveries, and the memory measures of ADR-0726's report record nothing. The report cannot start its four weeks.
 
 ## Decision
 
@@ -25,9 +25,10 @@ Schema 23 (`knowledge.turn.rules_checked` and the `launch` delivery trigger, rea
 
 The rollback floor is now 0.93.0. Once anything writes 24, a 0.92.0 reader refuses that history as `event_schema_unsupported`, and a running process of an older release refuses the store, so the host resident and every session of an older release must restart after activation.
 
-- **Stop writing 23 and 24 and stay on 0.93.0 or later.** Follow ADR-0692's procedure with `schema-24/` in place of `schema-20/`. Its `event-contract.json` selects 22. History written at 23 and 24 stays, and every 0.93.0 reader reads it.
+- **Stop writing 23 and 24 and stay on 0.93.0 or later.** Follow ADR-0692's procedure with `schema-24/` in place of `schema-20/`. The backup copies `event-contract.json` only when the repository had one before activation, so the restored file selects the version the repository wrote before, 22 for a repository an earlier release raised. History written at 23 and 24 stays, and every 0.93.0 reader reads it.
+- **A repository that 0.93 activated from writer 1** has `coordinate: absent` in its `schema-24/backup.json`, so no saved coordinate selects a version below 24. It cannot stay on 0.93.x with writing stopped; follow ADR-0692's procedure for a repository activated from writer 1, with `schema-24/`, which goes below 0.93.0.
 - **Go below 0.93.0.** First stop writing as above. Then replace each repository's `events.sqlite` from its `schema-24/` copy, which drops every event recorded after activation, and move the host's knowledge store directory aside. Lower the CLI last.
-- **Never use `lervo event-contract rollback` for this.** It returns the writer to version 1, and the host resident's next scan activates 24 again with a fresh backup that replaces the copy that selects 22.
+- **Never use `lervo event-contract rollback` for this.** It returns the writer to version 1, and the host resident's next scan activates 24 again with a fresh backup that replaces the saved coordinate.
 
 ## Consequences
 
