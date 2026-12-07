@@ -98,6 +98,7 @@ describe("the OS settings check", () => {
   });
 
   it("weighs ids, classes, and elements, then order, and reads selectors the way the cascade does", () => {
+    // A :not() list weighs its heaviest selector, so .f.y comes after an equal weight and wins.
     const css = `
       .c:hover { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
       .c[data-on] { transition-property: transform; }
@@ -117,6 +118,8 @@ describe("the OS settings check", () => {
       .p[data-x="a b"] { transition-property: transform; }
       .n[data-x="a,b"] { transition-property: transform; }
       .n { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .f:not(.a, .b) { transition-property: transform; }
+      .f.y { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
     `;
     expect(motionSettingViolations(css, "x.css", instant)).toEqual([
       "x.css: .c[data-on] moves transform on the color duration",
