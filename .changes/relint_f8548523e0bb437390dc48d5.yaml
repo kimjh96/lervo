@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f8548523e0bb437390dc48d5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The Stop check now reads every message of a Claude turn, so a name in an earlier message that no work reached keeps the turn open once, instead of only the last message being checked."
