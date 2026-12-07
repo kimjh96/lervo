@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f5d2210c339be41a6d91baa3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When another agent starts working right after one agent's tool steps, its name line keeps the same room above it as every other change of speaker, instead of sitting close as if one agent ran both."

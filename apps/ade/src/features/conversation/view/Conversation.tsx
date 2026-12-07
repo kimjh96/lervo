@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
 import { FloatingButton, Presence } from "@lervo/ui";
 
-import { goesWhenOver, noticesOver } from "../model/notices-over";
+import { noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";
 import { mentionJudgments } from "../model/mention-judgments";
@@ -23,7 +23,6 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { followedKind, showsNothing } from "../model/shown-items";
 import { useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
 import { useShowsTurnSummaries } from "./TurnSummariesProvider";
@@ -33,6 +32,7 @@ import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
+import { rowMarks } from "./row-marks";
 
 /**
  * The items a window shows. A row depends on the items before it: its spacing and speaker line on
@@ -109,9 +109,11 @@ function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
  * item lands between others. A row that mounts with it shows it at once, since the row arrives or
  * was already read, and so does a page of history that adds one: the place starts again with each
- * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28).
+ * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28). The
+ * room a change of speaker keeps above the line is the line's own (`.speakerRoom`), so it comes and
+ * goes with the line. The layout harness lays out a room with it.
  */
-function SpeakerPlace(props: {
+export function SpeakerPlace(props: {
   history: string | undefined;
   /** Whether the speaker changes at this item. */
   speaks: boolean;
@@ -127,7 +129,9 @@ function SpeakerPlace(props: {
   return (
     <Presence key={props.history} enterOnMount={false}>
       {props.speaks ? (
-        <SpeakerLine agentId={props.agentId} reportedName={peer?.from} origin={origin} />
+        <div className={styles.speakerRoom}>
+          <SpeakerLine agentId={props.agentId} reportedName={peer?.from} origin={origin} />
+        </div>
       ) : null}
     </Presence>
   );
@@ -246,10 +250,7 @@ export function Conversation(props: {
                   key={row.key}
                   ref={virtualizer.measureElement}
                   data-index={row.index}
-                  data-kind={item.kind}
-                  data-silent={showsNothing(item, over) ? "true" : undefined}
-                  data-ends={goesWhenOver(item) ? "true" : undefined}
-                  data-follows={followedKind(window.items, row.index + behind, over)}
+                  {...rowMarks(window.items, row.index + behind, over)}
                   className={styles.row}
                   data-arrived={
                     arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined

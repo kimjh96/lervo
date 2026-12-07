@@ -1,6 +1,7 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
-// agents do, and it shows an unsure message to open and fold and tool lines at a given width.
+// agents do, and it shows an unsure message to open and fold, tool lines at a given width, and a
+// room's changes of speaker (`speakers.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -21,6 +22,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
+import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
 const DOING: readonly (readonly [name: string, activity: string])[] = [
@@ -208,6 +210,11 @@ function tools(width: number): void {
 
 (
   globalThis as {
-    __layout?: { show: typeof show; unsure: typeof unsure; tools: typeof tools };
+    __layout?: {
+      show: typeof show;
+      unsure: typeof unsure;
+      tools: typeof tools;
+      speakers: () => void;
+    };
   }
-).__layout = { show, unsure, tools };
+).__layout = { show, unsure, tools, speakers: () => speakers(root, intl) };
