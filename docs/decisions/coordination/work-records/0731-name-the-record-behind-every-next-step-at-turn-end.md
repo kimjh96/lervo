@@ -68,9 +68,16 @@ Decided on 2026-12-06 for pli_42fc216b, from the event store:
 A record named as it stood is only earlier work. It cannot carry a new ask of the agent that holds it.
 
 - **The rule.** A named step whose open record another agent holds passes only when a change of the same turn reached that agent: work assigned, asked of, returned, or handed to it. This is the same `reached` reading that backs a turn's `@Name`s ([names](../../../specifications/knowledge/work-records/names.md)). A change on any of that agent's records backs every step it holds.
-- **The turn's end.** Otherwise the first `Stop` holds the turn once and names each such record with its holder. The agent puts the new ask on a record, or, when it only waits for that work as it stands, ends again with the same message.
+- **The turn's end.** Otherwise the first `Stop` holds the turn once and names each such record with its holder. The agent puts the new ask on a record, or, when it only waits for that work as it stands, records nothing and ends.
 - **What passes as before.** Steps the agent holds itself, and waits it handed Lervo, pass without this check.
 - **The cost.** A turn that waits on another agent's work and changes nothing for that agent costs one more round. No word is read, so a wait and a new ask in words look alike here. The second `Stop` keeps the wait open.
+
+## Amendment: a held turn does not write its message again
+
+Decided on 2026-12-07 for pli_f04ac257. Each hold above, and the hold of a `@Name` no work backs ([names](../../../specifications/knowledge/work-records/names.md)), told the agent to end again with the same message. The conversation already shows every message of the turn, so the room showed the message twice. The repeat was asked for because a call carried only the message the turn ended with: without it, the agent called after the hold would get the short line that ended the turn.
+
+- **The hold.** A hold from these record checks says once that the last message is already shown, and asks for nothing more, or for one short line on what was recorded. It never asks for the message again. A hold for an owner rule the turn broke (ADR-0738) may still ask for a message to be rewritten; that is a different message, not a repeat.
+- **The words a call carries.** A call now carries each earlier message of the turn that names another team agent with `@`, then the message the turn ended with, each once ([work records](../../../specifications/knowledge/work-records.md)). So the agent called after the hold gets the message that named it, and a turn that ends on the same words carries them once.
 
 ## Limits
 

@@ -127,6 +127,20 @@ describe("what a turn needs besides (ADR-0700)", () => {
       item("agent_message", "After the hook.", 32),
     );
     expect(await lastAgentMessage(marked as never, 25)).toBe("Accepted.");
+    // pli_f04ac257: a Stop hook held the turn after its hand-over was shown, and it ended with one
+    // short line; the words read back carry the hand-over too, as the room keeps them.
+    const held = () =>
+      transcript(
+        item("agent_message", "Let me check.", 20),
+        item("agent_message", "@Noel, please review #1279.", 30),
+        item("agent_message", "Recorded as Noel's work.", 40, true),
+        item("agent_message", "@Noel, a later turn.", 50),
+      );
+    const addressed = (text: string) => text.startsWith("@Noel");
+    expect(await lastAgentMessage(held() as never, 25, addressed)).toBe(
+      "@Noel, please review #1279.\n\nRecorded as Noel's work.",
+    );
+    expect(await lastAgentMessage(held() as never)).toBe("@Noel, a later turn.");
     // The owner's words that join the turn end it early here, as the function says.
     const joined = transcript(
       item("agent_message", "Working.", 30),

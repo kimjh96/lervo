@@ -1,6 +1,9 @@
-// One session's running turn, as the core follows it: the last message the agent published, and the
-// messages of the turn that may name an agent.
+// One session's running turn, as the core follows it: the last message the agent published, the
+// messages of the turn that may name an agent, and the words a call carries from them.
 import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-contract";
+
+import { mentionedAgents } from "./room-mentions.js";
+import type { TeamAgent } from "./workspace-participants.js";
 
 export interface SessionTurn {
   /** The agent message the turn ended with: the last one it published. */
@@ -48,4 +51,31 @@ export function takeTurnWords(turn: SessionTurn): {
   turn.last = null;
   turn.said = [];
   return words;
+}
+
+/** Whether a message holds words meant for another agent. */
+export type Addressed = (text: string) => boolean;
+
+/** Whether a message names a team agent other than `self`: words meant for that agent. */
+export function addressedBy(
+  team: readonly Pick<TeamAgent, "agentId" | "displayName">[],
+  self: string | null,
+): Addressed {
+  return (text) => mentionedAgents(text, team).some((agentId) => agentId !== self);
+}
+
+/**
+ * The words a call carries from a turn: each earlier message that names another agent, then the
+ * message the turn ended with. A Stop hook holds a turn after its message is shown, and the agent
+ * then ends without saying it again, often with one short line; that line alone would leave the
+ * called agent without the words (pli_f04ac257). Null when the turn said nothing.
+ */
+export function callWords(
+  last: string | null,
+  said: readonly string[],
+  addressed: Addressed,
+): string | null {
+  const words = said.filter((text) => text !== last && addressed(text));
+  if (last !== null) words.push(last);
+  return words.length === 0 ? null : words.join("\n\n");
 }

@@ -19,6 +19,7 @@ import type { JoinFailure } from "./room-join-failures.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { addressedBy, type Addressed } from "./room-turn.js";
 import { deliveredTextDigest } from "./room-envelope.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
@@ -70,10 +71,10 @@ export interface WorkRoomPorts {
    */
   onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
   /**
-   * The last message of the session's agent, from its transcript: of the turn that ran at `since`,
-   * or of its last turn when `since` is null.
+   * The last message of the session's agent, from its transcript: the words of the turn that ran at
+   * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.
    */
-  lastMessage(sessionId: string, since: string | null): Promise<string | null>;
+  lastMessage(sessionId: string, since: string | null, named: Addressed): Promise<string | null>;
   /**
    * What a saved turn's end said of its names: the backed ones with their records; the rest it named
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
@@ -304,8 +305,8 @@ export class WorkDeliveries {
           [record, ...shown].map(({ itemId }) => itemId),
         ),
       ),
-      message: await this.messageOf(by, call, opening, kept?.text ?? null, () =>
-        causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
+      message: await this.messageOf(by, call, opening, kept?.text ?? null, (addressed) =>
+        causing === null ? null : this.ports.lastMessage(causing, since, addressed),
       ),
       nameOf: (party) => nameOf(context, party),
       waitOutput: runWaitOutput(root, ledger, call.itemId),
@@ -372,16 +373,16 @@ export class WorkDeliveries {
     call: WorkCall,
     opening: string | null,
     kept: string | null,
-    readBack: () => Promise<string | null>,
+    readBack: (addressed: Addressed) => Promise<string | null> | null,
   ): Promise<WorkCallMessage> {
     if (by === undefined || by.kind === "owner" || sameParty(by, call.agent))
       return { from: null, text: "Lervo gives you this work again." };
+    const context = await this.ports.contextOf(by.workspaceId);
     const text =
       opening ??
       kept ??
-      (await readBack()) ??
+      (await readBack(addressedBy(context?.team ?? [], by.agentId))) ??
       "Lervo could not read the message back. Ask for it on this record if you need it.";
-    const context = await this.ports.contextOf(by.workspaceId);
     const member = context?.team.find(({ agentId }) => agentId === by.agentId);
     return {
       from: { name: member?.displayName ?? by.agentId, role: member?.roleName ?? "Agent" },

@@ -49,6 +49,16 @@ const ports = (ledger = EMPTY_WORK_LEDGER, found: "agent" | "none" | "unreadable
 });
 
 describe("a turn that names no next step is held once (pli_a0cabb24)", () => {
+  it("asks for no repeat of the message the conversation already shows (pli_f04ac257)", () => {
+    for (const reason of [
+      NEXT_STEPS_MESSAGE,
+      unreachedNextStepsMessage([{ itemId: "pli_1", agentId: "agt_haru" }]),
+      uncheckedNextStepsMessage("next_steps_deadline"),
+    ]) {
+      expect(reason).not.toMatch(/same message|end again/u);
+    }
+  });
+
   it("holds a conversation agent's turn that named none since it began, whatever its words", async () => {
     expect(await nextStepsAtStop(input("2026-12-06T06:00:00.000Z"), ports())).toBe(
       NEXT_STEPS_MESSAGE,

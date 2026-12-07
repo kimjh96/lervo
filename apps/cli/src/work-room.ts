@@ -1,7 +1,7 @@
 // Between a conversation's turns and the work records (ADR-0700): an owner's message becomes a
 // record, a turn's end is judged for the record it was for, and the records that call agents become
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
-// only what a turn is for, what it was shown, and the last words of the turns that made changes.
+// only what a turn is for, what it was shown, and the words of the turns that made changes.
 import {
   ownerStopped,
   ownerTookBack,
@@ -14,6 +14,7 @@ import {
 
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { addressedBy, callWords } from "./room-turn.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
@@ -282,7 +283,8 @@ export class WorkRoom {
     const provider = context.provider === undefined ? {} : { provider: context.provider };
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn, ...provider };
     const input = this.held.inputOf(sessionId, part);
-    const { said, waited } = await this.words.saved(this.ports, at, ended.text, part, () =>
+    const words = callWords(ended.text, ended.said, addressedBy(context.team, at.agent.agentId));
+    const { said, waited } = await this.words.saved(this.ports, at, words, part, () =>
       saveTurnEnd(this.ports, at, ended, part, input),
     );
     if (part === "names") this.held.namesSaved(sessionId, said, waited);

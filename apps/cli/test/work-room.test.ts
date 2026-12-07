@@ -1622,6 +1622,37 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
   });
 
+  it("gives a held turn's call its shown message, not only the line it ended with (pli_f04ac257)", async () => {
+    // A Stop hook held Juno's turn after its hand-over was shown. Juno assigned the work and ended
+    // with one short line instead of the same message again, which the conversation showed twice.
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("juno", "noel", root);
+    const turns = await host.end("juno", "Recorded as Noel's work.", "normal", [
+      "Reading the diff; `@Noel` in code names nobody.",
+      "@Noel, please review #1279: both texts stay.",
+      "@Juno, a note to myself.",
+    ]);
+    expect(of(turns)).toEqual(["noel"]);
+    const text = turns[0]!.text;
+    expect(text).toContain(
+      "@Noel, please review #1279: both texts stay.\n\nRecorded as Noel's work.",
+    );
+    expect(text).not.toContain("names nobody");
+    expect(text).not.toContain("a note to myself");
+  });
+
+  it("carries a repeated last message once (pli_f04ac257)", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("juno", "noel", root);
+    const words = "@Noel, please review #1279.";
+    const turns = await host.end("juno", words, "normal", [words]);
+    expect(turns[0]!.text.split(words)).toHaveLength(2);
+  });
+
   it("keeps a shown name unbacked when a later message of the turn says it without `@` (Orin, #1313)", async () => {
     // The Stop block named `@Yuna`; the agent wrote the name again without `@`. The first message was
     // already shown, so its name still called nobody.

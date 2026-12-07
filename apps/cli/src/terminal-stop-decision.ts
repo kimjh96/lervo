@@ -49,6 +49,22 @@ export async function answerStopWithoutContext(
   return 0;
 }
 
+/**
+ * Said once when a check of the turn's records holds it: the message the agent ended with is
+ * already shown, and the calls it records now carry it (`callWords` in room-turn.ts). Until
+ * pli_f04ac257 each check told the agent to end with the same message, so the conversation showed
+ * it twice. A rule the turn broke may still ask for the message written again
+ * (turn-judgment-hold-text.ts).
+ */
+export const HELD_MESSAGE_SHOWN =
+  "Your last message is already shown, and work you hand over now carries each message of this turn that names its agent with `@`, so do not write it again: end with nothing more, or with one short line on what you recorded.";
+
+/** The blocks of the checks of the turn's records, with {@link HELD_MESSAGE_SHOWN} once. */
+export function recordBlocks(...reasons: readonly (string | null)[]): string | null {
+  const blocks = joinStopBlocks(...reasons);
+  return blocks === null ? null : `${blocks}\n\n${HELD_MESSAGE_SHOWN}`;
+}
+
 /** The reasons of the turn-end checks that keep the turn open, in one answer; null when none. */
 export function joinStopBlocks(...reasons: readonly (string | null)[]): string | null {
   const blocks = reasons.filter((reason) => reason !== null);
@@ -114,7 +130,7 @@ export async function stopBlockReason(
     since: expectation?.preparedAt ?? null,
     deadline: performance.now() + NEXT_STEPS_CHECK_MS,
   });
-  return joinStopBlocks(reconciliationBlock, handoffBlock, nextBlock, freshnessBlock);
+  return joinStopBlocks(reconciliationBlock, recordBlocks(handoffBlock, nextBlock), freshnessBlock);
 }
 
 /**
