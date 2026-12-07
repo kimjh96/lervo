@@ -160,7 +160,7 @@ describe("delegation continuity", () => {
     expect(continuedEvents(f)).toHaveLength(1);
   });
 
-  it("rebinds a delegation whose suite a managed upgrade rewrote, keeping every scope identifier (ADR-0470)", async () => {
+  it("rebinds a delegation whose suite a managed upgrade rewrote, keeping every scope identifier (ADR-0471)", async () => {
     const f = await tracked(true);
     const path = await policyFile(f);
     await standaloneOwner(f);
@@ -398,7 +398,11 @@ describe("default onboarding of a new repository", () => {
       DEFAULT_KNOWLEDGE_SUITE_CONTENT.replace(DEFAULT_KNOWLEDGE_SUITE_ID, "repository.default.v1"),
     );
     const current = (await loadConvergenceDelegation(f.root))!.delegation;
-    const rebound = await reboundConvergenceDelegation({ root: f.root, current, now: new Date() });
+    const rebound = await reboundConvergenceDelegation({
+      storage: f.storage,
+      current,
+      now: new Date(),
+    });
     expect(rebound?.delegation.verification.map((suite) => suite.suiteId)).toEqual([
       "repository.default.v1",
     ]);

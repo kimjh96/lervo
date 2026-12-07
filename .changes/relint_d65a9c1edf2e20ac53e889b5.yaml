@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d65a9c1edf2e20ac53e889b5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-turn capture reads the instruction catalog and practice state only after its provider call is admitted, so a cycle deferred while a turn runs no longer scans the repository."

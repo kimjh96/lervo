@@ -2,10 +2,11 @@ import { useState } from "react";
 
 import styles from "./Catalog.module.css";
 import { entries } from "./entries";
-import { Colors, Radii, Space, Type } from "./foundations";
+import { Colors, Radii, Space, States, Type } from "./foundations";
 
 const foundations = [
   { id: "color", name: "Color roles", render: Colors },
+  { id: "states", name: "States", render: States },
   { id: "type", name: "Type roles", render: Type },
   { id: "space", name: "Space", render: Space },
   { id: "radius", name: "Radii", render: Radii },

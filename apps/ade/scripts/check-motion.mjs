@@ -34,9 +34,10 @@ const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezi
 
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
- * and every leaving over `leave`, or over `change` when new content replaces it in one place (rule
- * 3), all on the fade easing, which starts and ends slowly, so no fade pops in during its first
- * frames or drops out in its last.
+ * and every leaving over `leave`, all on the fade easing, which starts and ends slowly, so no fade
+ * pops in during its first frames or drops out in its last. `ViewPresence` still fades a view that
+ * another replaces over `change` until it crosses on one clock (rule 3; pli_ea6b0b25), so a leaving
+ * may run over `change` too.
  */
 const ARRIVALS = /\blervo-(?:appear|arrive)\b/u;
 const LEAVINGS = /\blervo-leave\b/u;

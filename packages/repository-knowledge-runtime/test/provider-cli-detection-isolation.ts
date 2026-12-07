@@ -16,7 +16,7 @@ export function isolateProviderCliDetection(home: string) {
     shell: process.execPath,
     prefixes: [],
     command: async (executable, args, timeoutMs, environment) => {
-      if (args[0] === "-lc")
+      if (args[0] === "-ilc" || args[0] === "-lc")
         return { status: "completed", stdout: `\0${dirname(process.execPath)}:/usr/bin:/bin\0` };
       return runProviderCliCommand(executable, args, timeoutMs, environment);
     },

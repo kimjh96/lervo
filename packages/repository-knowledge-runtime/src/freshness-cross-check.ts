@@ -16,10 +16,12 @@ import {
 } from "@lervo/repository-knowledge";
 import type { ProjectStorage } from "@lervo/project-storage";
 
+import { freshnessEstimatedRequestTokens } from "./freshness-call-estimate.js";
 import { recordFreshnessCandidateOutcome } from "./freshness-events.js";
 import {
   freshnessCallRunId,
   generateFreshnessProposal,
+  type FreshnessCallSource,
   type FreshnessGenerationContext,
 } from "./freshness-generation.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
@@ -27,7 +29,6 @@ import { writeFreshnessCandidate } from "./freshness-state-store.js";
 export const DOCUMENT_FRESHNESS_CROSS_CHECK_TASK = "document_freshness_cross_check";
 /** Turn-capacity deferrals a pending cross-check survives before it settles as unavailable. */
 const MAXIMUM_CAPACITY_DEFERRALS = 8;
-export const ESTIMATED_BYTES_PER_TOKEN = 4;
 
 export interface FreshnessCrossCheckResult {
   candidate: DocumentFreshnessCandidateV1;
@@ -75,7 +76,7 @@ export function freshnessCrossCheckPending(candidate: DocumentFreshnessCandidate
 async function readCrossCheckInput(
   storage: Pick<ProjectStorage, "artifacts">,
   inputHash: string | null,
-): Promise<{ value: DocumentFreshnessCrossCheckInputV1; bytes: number } | null> {
+): Promise<DocumentFreshnessCrossCheckInputV1 | null> {
   if (inputHash === null || !/^sha256:[a-f0-9]{64}$/u.test(inputHash)) return null;
   try {
     const bytes = await storage.artifacts.get(`lervo-cas://sha256/${inputHash.slice(7)}`);
@@ -83,9 +84,7 @@ async function readCrossCheckInput(
     const value = JSON.parse(
       new TextDecoder("utf8", { fatal: true }).decode(bytes),
     ) as DocumentFreshnessCrossCheckInputV1;
-    return value.kind === "document_freshness.cross_check_input"
-      ? { value, bytes: bytes.byteLength }
-      : null;
+    return value.kind === "document_freshness.cross_check_input" ? value : null;
   } catch {
     return null;
   }
@@ -163,14 +162,28 @@ async function runFreshnessCrossCheckRound(input: {
   const stored = await readCrossCheckInput(context.storage, review.inputHash);
   if (stored === null) return unavailable("cross_check_input_unavailable");
   // ADR-0604: the reviewer cites hunks by reference; the parser maps them to exact hunk ids.
-  const contract = documentFreshnessCrossCheckContract(stored.value);
+  const contract = documentFreshnessCrossCheckContract(stored);
+  const source: FreshnessCallSource = {
+    sourceData: contract.view,
+    documents: [
+      {
+        path: stored.document.path,
+        hash: stored.document.hash,
+        text: stored.hunks
+          .map((hunk) => `${hunk.contextBefore}${hunk.before}${hunk.contextAfter}`)
+          .join("\n"),
+      },
+    ],
+    sourceRevision: stored.document.hash,
+  };
   const remaining = Math.max(0, input.maximumTokens - candidate.tokensObserved);
-  const estimated = Math.ceil(
-    (stored.bytes +
-      Buffer.byteLength(documentFreshnessCrossCheckInstruction, "utf8") +
-      Buffer.byteLength(JSON.stringify(contract.schema), "utf8")) /
-      ESTIMATED_BYTES_PER_TOKEN,
-  );
+  // ADR-0756: the round is estimated as it is sent, with the fixed cost every call is charged.
+  const estimated = freshnessEstimatedRequestTokens({
+    source,
+    task: DOCUMENT_FRESHNESS_CROSS_CHECK_TASK,
+    schema: contract.schema,
+    prompt: documentFreshnessCrossCheckInstruction,
+  });
   if (estimated > remaining) return unavailable("freshness_budget_exhausted");
   // A call can be charged up to the whole remaining candidate budget, so the daily budget must
   // afford that bound. It resets; until then the cross-check waits without counting a deferral.
@@ -188,19 +201,7 @@ async function runFreshnessCrossCheckRound(input: {
   const runId = freshnessCallRunId(generationId);
   const result = await generateFreshnessProposal({
     context: roundContext(context, candidate),
-    source: {
-      sourceData: contract.view,
-      documents: [
-        {
-          path: stored.value.document.path,
-          hash: stored.value.document.hash,
-          text: stored.value.hunks
-            .map((hunk) => `${hunk.contextBefore}${hunk.before}${hunk.contextAfter}`)
-            .join("\n"),
-        },
-      ],
-      sourceRevision: stored.value.document.hash,
-    },
+    source,
     generationId,
     task: DOCUMENT_FRESHNESS_CROSS_CHECK_TASK,
     responseSchema: contract.schema,

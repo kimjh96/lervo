@@ -1,7 +1,8 @@
 // A turn's own words and tool calls from Claude Code's transcript (ADR-0738). Claude Code writes
 // each content block of an assistant message as its own line, all with the message's ID; the
 // text blocks of one message are one message here. Lines of a subagent (`isSidechain`), API error
-// notices, and messages Claude Code made itself (`<synthetic>`) are not the agent's words.
+// notices, and messages Claude Code made itself (`<synthetic>`) are not the agent's words. The
+// prompt that started a turn names it when no open-turn marker does.
 import type { KnowledgeTurnEntry } from "@lervo/adapter-contract";
 
 interface AssistantLine {
@@ -55,4 +56,49 @@ export function claudeTurnMessages(transcriptLines: readonly string[]): Knowledg
     }
   }
   return entries;
+}
+
+interface UserLine {
+  type?: unknown;
+  isSidechain?: unknown;
+  isMeta?: unknown;
+  isCompactSummary?: unknown;
+  turnPromptId?: unknown;
+  promptId?: unknown;
+  uuid?: unknown;
+  message?: { content?: unknown };
+}
+
+/**
+ * The prompt ID of a line that starts a turn. Claude Code records a prompt as a `user` line with
+ * `turnPromptId`, equal to its `promptId`; a tool result, a hook's feedback (`isMeta`), and a
+ * compaction summary are `user` lines too, and the summary carries a `turnPromptId` of its own. A
+ * transcript older than `turnPromptId` names the prompt by `promptId`, or by the line's `uuid`.
+ */
+export function claudeTurnPrompt(line: string): string | null {
+  if (!line.includes('"user"')) return null;
+  let record: UserLine;
+  try {
+    record = JSON.parse(line) as UserLine;
+  } catch {
+    return null;
+  }
+  if (record === null || typeof record !== "object" || record.type !== "user") return null;
+  if (record.isSidechain === true || record.isMeta === true || record.isCompactSummary === true)
+    return null;
+  const content = record.message?.content;
+  const blocks: unknown[] = Array.isArray(content) ? content : [content];
+  if (
+    !blocks.some(
+      (block) =>
+        (typeof block === "string" && block.trim() !== "") ||
+        (typeof block === "object" &&
+          block !== null &&
+          (block as { type?: unknown }).type !== "tool_result"),
+    )
+  )
+    return null;
+  for (const id of [record.turnPromptId, record.promptId, record.uuid])
+    if (typeof id === "string" && id !== "") return id;
+  return null;
 }
