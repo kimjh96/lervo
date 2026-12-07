@@ -15,8 +15,8 @@ describe("lervo agent memory's usage (pli_8398ad8b)", () => {
       const { value, err } = io();
       expect(await runAgentCommand(args, value)).toBe(1);
       const text = err.join("");
-      expect(text).toContain("record, show, recall, usage, promote, or retire");
-      for (const action of ["record", "show", "usage", "recall", "promote", "retire"])
+      expect(text).toContain("record, show, recall, usage, report, promote, or retire");
+      for (const action of ["record", "show", "usage", "recall", "report", "promote", "retire"])
         expect(text).toContain(`lervo agent memory ${action} `);
     }
   });

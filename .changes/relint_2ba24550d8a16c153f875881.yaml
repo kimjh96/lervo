@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2ba24550d8a16c153f875881"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The owner's list shows an approved result whose commit has not reached main for a day, as waiting_too_long with code landing."

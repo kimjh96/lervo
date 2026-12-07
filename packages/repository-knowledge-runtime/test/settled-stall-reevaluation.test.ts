@@ -5,6 +5,7 @@ import { afterEach, expect, it } from "vitest";
 import { canonicalJson } from "@lervo/repository-knowledge";
 
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
+import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { createConvergenceRuntimeHost } from "../src/host.js";
 import { convergenceEvaluationContract } from "../src/evaluation-contract.js";
 import { evaluationFingerprint } from "../src/resident-ownership.js";
@@ -193,4 +194,49 @@ it("parks a rejected exact lifecycle plan and explains only its pending currency
   expect(lifecyclePlanParked(parked, "repository_layout", `sha256:${"3".repeat(64)}`)).toBe(false);
   expect([...parkedLifecycleCurrencyReasons(parked)]).toEqual(["layout_migration_pending"]);
   expect(lifecyclePlanRejection(new Error("other"))).toBeNull();
+});
+
+it("queues a stage whose turn spent its call again while host admission still holds (ADR-0752)", async () => {
+  const f = await fixture(true);
+  cleanups.push(async () => {
+    await f.storage.close();
+    await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  });
+  // A running turn and a share granted moments ago: admission holds for fifteen minutes.
+  const live = async () => true;
+  const grant = await acquireKnowledgeProviderAdmission({
+    repositoryRoot: f.root,
+    provider: "claude",
+    liveWorkPending: live,
+    directory: f.admissionDirectory,
+  });
+  await grant!.release();
+  const host = createConvergenceRuntimeHost({
+    storage: f.storage,
+    provider: "claude",
+    executable: f.executable,
+    admissionDirectory: f.admissionDirectory,
+    signal: new AbortController().signal,
+    liveWorkPending: live,
+    assertSourceExact: () => {},
+    assertSourceCurrent: () => {},
+  });
+  const baseline = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  const settled = async (code: string) =>
+    (
+      await f.artifacts.put(
+        canonicalJson({
+          schemaVersion: 1,
+          kind: "stage_failure",
+          code,
+          evaluationContract: convergenceEvaluationContract(),
+          snapshotHash: baseline.sourceSnapshotHash,
+          delegationHash: baseline.delegationHash,
+          evidenceHash: null,
+        }),
+      )
+    ).contentHash;
+  // A refusal by the host waits for admission; a spent turn quantum refused nothing.
+  expect(await host.dependencyCurrent(await settled("knowledge_capacity_unavailable"))).toBe(true);
+  expect(await host.dependencyCurrent(await settled("knowledge_turn_quantum_spent"))).toBe(false);
 });

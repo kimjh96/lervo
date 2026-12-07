@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:dacf8d9e9c40be2335d31167e044ba53dc0144be832035e36f8cd5e488217c44",
+      "contentHash": "sha256:aa1983215fc3e59beec7025a760512a40b586bdc3a0a901bc29c2f61de5f1912",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738), and owner_rule_unenforced (ADR-0743), live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:3a9522bf5a276625af775bdff1505fac8f7983c841b4c0f5044ffdf8ec667420",
+      "contentHash": "sha256:e2f38cca426aa0c1e9a9423eebdf42f00e59f5935959eccfd3c80e4bd677b91b",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738).",
       "disposition": "cohesive"
@@ -123,9 +123,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:fd8c5c9970c43a76e5f79050b19dddc489457fd0acfb8379e92034e87ac13cb2",
+      "contentHash": "sha256:7ef5b8f196a92691d71874713887ba5734e387df4b87c24dab7afe3308e49630",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, and protected Markdown fragments are separate modules. The compiler uses the shared coverage guard before provider calls; preparation and apply use the complete scanner. ADR-0604 reclassifies a same-snapshot lifecycle mismatch as a stale candidate; ADR-0653 asks the split layout whether an oversized document is splittable.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, and protected Markdown fragments are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot lifecycle mismatch as stale, ADR-0653 asks the split layout about oversized documents, and ADR-0752 marks a failed shard's one-document split as a retry; its split rule is a module.",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +158,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:827826222e431c8ee5767c209178e215aadbfcb8fc46903c80cd201c71dff1bc",
+      "contentHash": "sha256:e049113f9ccb44113cd38df8ba4ae61e0742bca016700488bbe542138c781ac2",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else. The turn judgment contract and decision of ADR-0738 each add one line, the promise requirement of ADR-0747 one more, and the merge hold of ADR-0748 one more.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark.",
       "disposition": "cohesive"
     },
     {
@@ -221,14 +221,14 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:337a85c9b01815c843cf0e59f641eb8c0b17afc6ddfd8190432ae9caeefee4cc",
+      "contentHash": "sha256:26bc41ce2789aa9a3a2f9da33b30b7782e88c17fc269636dd24146e1ec43cfcf",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:2485303b0d1aaa35ca13bb52077a501a92e8f2e639fe671be55bfa55bfc7fe7e",
+      "contentHash": "sha256:f41dee9a9cc8009b35030c7beb1870188b99183fa1e5dcdb9a37544012fd01e6",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event's payload schema (ADR-0687, ADR-0693), including the schema 21 `knowledge_path` item kind and `canonicalization` proposal kind,, the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

@@ -301,10 +301,10 @@ async function runKnowledgeWorkerCycle(
             input.maximumStages ?? 8,
             delegation?.delegation.resourceCeilings.maximumStages ?? 8,
           ),
+          // ADR-0752: earlier work may spend the turn's call; claim no stage without it.
+          stageAdmitted: () => context.providerQuantum!.remaining > 0,
           shouldYield: async () =>
-            context.providerQuantum!.remaining <= 0 ||
-            Date.now() - turnStartedAt >= 30_000 ||
-            ((await input.shouldYield?.()) ?? false),
+            Date.now() - turnStartedAt >= 30_000 || ((await input.shouldYield?.()) ?? false),
         }),
       );
     } catch (error) {

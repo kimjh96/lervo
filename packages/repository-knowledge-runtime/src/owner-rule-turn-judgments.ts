@@ -159,37 +159,66 @@ export function turnJudgmentUnjudgedAt(entry: TurnJudgmentEntry): string {
     : new Date(Date.parse(entry.at) + TURN_JUDGMENT_UNJUDGED_MS).toISOString();
 }
 
-async function readFileBounded(path: string): Promise<string | null> {
+type BoundedFile =
+  { status: "missing" } | { status: "unreadable" } | { status: "read"; text: string };
+
+async function readFileState(path: string): Promise<BoundedFile> {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const stats = await handle.stat();
-    if (!stats.isFile() || stats.size > MAXIMUM_FILE_BYTES) return null;
-    return await handle.readFile("utf8");
-  } catch {
-    return null;
+    if (!stats.isFile() || stats.size > MAXIMUM_FILE_BYTES) return { status: "unreadable" };
+    return { status: "read", text: await handle.readFile("utf8") };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { status: "missing" }
+      : { status: "unreadable" };
   } finally {
     await handle?.close();
   }
 }
 
-/** Every kept judgment as it reads at `now`, oldest first; a missing or unreadable record is empty. */
-export async function readTurnJudgments(root: string, now: Date): Promise<TurnJudgmentEntry[]> {
-  const text = await readFileBounded(resolve(root, STATE_ROOT, STATE_FILE));
+async function readFileBounded(path: string): Promise<string | null> {
+  const file = await readFileState(path);
+  return file.status === "read" ? file.text : null;
+}
+
+/**
+ * Every kept judgment as it reads at `now`, oldest first, or `unreadable` when a record exists but
+ * cannot be read or parsed; a missing record holds no judgments. A reader that must not pass over a
+ * record it could not read (ADR-0744) uses this.
+ */
+export async function readTurnJudgmentRecord(
+  root: string,
+  now: Date,
+): Promise<{ status: "read"; entries: TurnJudgmentEntry[] } | { status: "unreadable" }> {
+  const file = await readFileState(resolve(root, STATE_ROOT, STATE_FILE));
+  if (file.status === "missing") return { status: "read", entries: [] };
+  if (file.status === "unreadable") return { status: "unreadable" };
   let value: unknown;
   try {
-    value = text === null ? null : JSON.parse(text);
+    value = JSON.parse(file.text);
   } catch {
-    value = null;
+    return { status: "unreadable" };
   }
-  if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.entries)) return [];
-  return kept(
-    value.entries.flatMap((item) => {
-      const entry = entryOf(item);
-      return entry === null ? [] : [settledTurnJudgment(entry, now)];
-    }),
-    now,
-  );
+  if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.entries))
+    return { status: "unreadable" };
+  return {
+    status: "read",
+    entries: kept(
+      value.entries.flatMap((item) => {
+        const entry = entryOf(item);
+        return entry === null ? [] : [settledTurnJudgment(entry, now)];
+      }),
+      now,
+    ),
+  };
+}
+
+/** Every kept judgment as it reads at `now`, oldest first; a missing or unreadable record is empty. */
+export async function readTurnJudgments(root: string, now: Date): Promise<TurnJudgmentEntry[]> {
+  const record = await readTurnJudgmentRecord(root, now);
+  return record.status === "read" ? record.entries : [];
 }
 
 /** The newest 7 days, at most 4,000, oldest first. */

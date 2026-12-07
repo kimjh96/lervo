@@ -91,8 +91,8 @@ export function reconcileStop(
 }
 
 /**
- * The first `Stop`'s block: the reconciliation's reason, the names in the turn's last message
- * that no work change of the turn reached (pli_e3e1ed02), and the living documents the turn's own
+ * The first `Stop`'s block: the reconciliation's reason, the names in the turn's messages that
+ * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), and the living documents the turn's own
  * change left suspect (ADR-0716), in one answer; null to let the turn end. The turn starts when
  * its prompt's context was prepared; a turn without one, or a call without the session's
  * checkout, is not checked for documents.
@@ -114,6 +114,7 @@ export async function stopBlockReason(
     provider,
     providerSessionId: input.providerSessionId,
     text: input.lastAssistantMessage,
+    transcriptPath: input.transcriptPath,
     since: expectation?.preparedAt ?? null,
     deadline: performance.now() + TEXT_HANDOFF_CHECK_MS,
   });
