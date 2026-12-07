@@ -20,6 +20,7 @@ When the candidate lacks current `main`, `wait-release.sh release-pr` refreshes 
 - **What follows.**
   - The run is unfinished: the wait keeps waiting.
   - The run fails: exit 1.
+  - The run is cancelled: exit 3. The `cli-release-preparation` concurrency group keeps one pending run, so GitHub cancels the dispatched run when another preparation, such as the `workflow_run` one for a newer `main` head, queues behind it. `main` outran the refresh, and running the wait again refreshes the candidate once more.
   - The run succeeds and the candidate head moves: the new head is judged as before, on its freshness and then on its dispatched runs.
   - The run succeeds but the head stays unchanged: exit 3 (`stale`), telling the operator to read that run's admission step. The wait reads the head once more before it decides, because the run may have pushed after the round's first read.
   - The new head still lacks `main`: exit 3. In this case `main` moved during preparation. Running the wait again refreshes the candidate once more.
@@ -47,10 +48,12 @@ When the candidate lacks current `main`, `wait-release.sh release-pr` refreshes 
 - It keeps waiting on an unstarted or running dispatch without dispatching again.
 - A dispatched run that succeeds without refreshing the candidate ends with exit 3.
 - A failed run ends with exit 1.
+- A cancelled run ends with exit 3 and asks for the wait again.
 - A refreshed head that still lacks `main` ends with exit 3.
 - A run that pushed between the round's head read and its run read is judged on the new head.
+- Among dispatched runs newest first, 7 failed, 6 running, 5 passed, and 4 failed, with 5 the newest before the dispatch, the wait follows run 6 and keeps waiting. The fake `gh` evaluates the script's own `jq` filter on that list.
 
-Removing the passed-check condition, the one-dispatch limit, or the second head read each makes at least one test fail.
+Removing the passed-check condition, the one-dispatch limit, the second head read, or the cancelled case, or making the run filter pick any run, the newest run, or the run before the dispatch, each makes at least one test fail.
 
 ## Rollout
 

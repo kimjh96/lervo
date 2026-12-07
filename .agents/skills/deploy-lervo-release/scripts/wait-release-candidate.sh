@@ -58,7 +58,13 @@ refresh_candidate() {
       last="PR #$number $sha: lacks current main; release preparation dispatched from main $refresh_main: $run"
       return
     fi
-    [ "$conclusion" = success ] || finish "release preparation run $id, dispatched to refresh PR #$number, failed: $status/${conclusion:-}" 1
+    case "$conclusion" in
+      success) ;;
+      # Its concurrency group keeps one pending run, so a preparation queued after it, such as
+      # the workflow_run one for a newer main head, cancels it: main outran the refresh.
+      cancelled) finish "release preparation run $id, dispatched to refresh PR #$number, was cancelled, as a newer preparation queued behind it does: run wait-release.sh release-pr again, which refreshes it once more" 3 ;;
+      *) finish "release preparation run $id, dispatched to refresh PR #$number, failed: $status/${conclusion:-}" 1 ;;
+    esac
     # The run may have pushed after this round read the head.
     now=$(gh_query pr view "$number" --json headRefOid --jq .headRefOid) || return
     [ "$now" = "$sha" ] || return

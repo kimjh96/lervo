@@ -36,8 +36,12 @@ case "$1 $2" in
       # The release-pr refresh reads main's head check and the dispatched preparation runs.
       *code-quality.yml*"--event push"*) echo "\${FAKE_MAIN_CHECK:-none}" ;;
       *release-preparation.yml*"--limit 1 "*) echo "\${FAKE_PREPARATION_NEWEST:-5}" ;;
+      # FAKE_REFRESH_RUNS lists the dispatched runs once the wait dispatched; jq then evaluates the
+      # script's own filter on it, so the run the wait follows is the one that filter picks.
       *release-preparation.yml*)
-        if [ -e "$FAKE_TRACE.dispatched" ]; then echo "\${FAKE_REFRESH_RUN:-none}"; else echo none; fi ;;
+        runs='[]'; [ -e "$FAKE_TRACE.dispatched" ] && runs="\${FAKE_REFRESH_RUNS:-[]}"
+        while [ "$1" != --jq ]; do shift; done
+        printf '%s' "$runs" | jq -r "$2" ;;
       *code-quality.yml*) echo "$FAKE_DISPATCH" ;;
       *cli-release-matrix.yml*) echo "$FAKE_MATRIX" ;;
       # A rerun replaces the matrix state the next poll reads.
@@ -542,6 +546,12 @@ describe("deploy-lervo-release candidate refresh", () => {
   };
   const dispatches = (trace) =>
     trace.match(/^workflow run release-preparation\.yml --ref main$/gmu)?.length ?? 0;
+  // Dispatched release preparation runs, newest first, as gh lists them; 5 is the newest before
+  // the wait dispatched (FAKE_PREPARATION_NEWEST), and an unfinished run has no conclusion.
+  const runs = (...rows) =>
+    JSON.stringify(
+      rows.map(([databaseId, status, conclusion = ""]) => ({ databaseId, status, conclusion })),
+    );
 
   it("dispatches preparation only after main's head check passed", async () => {
     for (const check of ["none", "12 in_progress ", "12 completed failure"]) {
@@ -571,9 +581,9 @@ describe("deploy-lervo-release candidate refresh", () => {
   });
 
   it("keeps waiting on a dispatched preparation without dispatching again", async () => {
-    for (const run of ["none", "6 in_progress "]) {
+    for (const run of [runs(), runs([6, "in_progress"])]) {
       const result = await wait(
-        { ...stale, FAKE_MAIN_CHECK: "12 completed success", FAKE_REFRESH_RUN: run },
+        { ...stale, FAKE_MAIN_CHECK: "12 completed success", FAKE_REFRESH_RUNS: run },
         "2",
         ["release-pr"],
       );
@@ -587,21 +597,25 @@ describe("deploy-lervo-release candidate refresh", () => {
 
   it("ends with the reason when the refresh did not bring current main", async () => {
     const success = { ...stale, FAKE_MAIN_CHECK: "12 completed success" };
-    const refused = await wait({ ...success, FAKE_REFRESH_RUN: "6 completed success" }, "10", [
-      "release-pr",
-    ]);
+    const refused = await wait(
+      { ...success, FAKE_REFRESH_RUNS: runs([6, "completed", "success"]) },
+      "10",
+      ["release-pr"],
+    );
     assert.equal(refused.status, 3, refused.stdout);
     assert.match(refused.stdout, /run 6 finished without refreshing it/u);
-    const failed = await wait({ ...success, FAKE_REFRESH_RUN: "6 completed failure" }, "10", [
-      "release-pr",
-    ]);
+    const failed = await wait(
+      { ...success, FAKE_REFRESH_RUNS: runs([6, "completed", "failure"]) },
+      "10",
+      ["release-pr"],
+    );
     assert.equal(failed.status, 1, failed.stdout);
     assert.match(failed.stdout, /release preparation run 6, dispatched to refresh PR #41, failed/u);
     // The run finished and pushed between this round's head read and its check of the run.
     const late = await wait(
       {
         ...success,
-        FAKE_REFRESH_RUN: "6 completed success",
+        FAKE_REFRESH_RUNS: runs([6, "completed", "success"]),
         FAKE_REFRESHED_HEAD: refreshed,
         FAKE_REFRESHED_AFTER: "1",
         FAKE_COMPARE_REFRESHED: "ahead",
@@ -615,5 +629,44 @@ describe("deploy-lervo-release candidate refresh", () => {
     assert.equal(moved.status, 3, moved.stdout);
     assert.match(moved.stdout, /refreshed to c{40}, but main moved past a{40} again/u);
     for (const result of [refused, failed, late, moved]) assert.equal(dispatches(result.trace), 1);
+  });
+
+  it("ends as outrun when a newer preparation cancelled the dispatched run", async () => {
+    // The concurrency group keeps one pending run, so a workflow_run preparation for a newer main
+    // head that queues behind the dispatched run cancels it.
+    const result = await wait(
+      {
+        ...stale,
+        FAKE_MAIN_CHECK: "12 completed success",
+        FAKE_REFRESH_RUNS: runs([6, "completed", "cancelled"]),
+      },
+      "10",
+      ["release-pr"],
+    );
+    assert.equal(result.status, 3, result.stdout);
+    assert.match(result.stdout, /run 6, dispatched to refresh PR #41, was cancelled/u);
+    assert.match(result.stdout, /run wait-release\.sh release-pr again/u);
+    assert.equal(dispatches(result.trace), 1);
+  });
+
+  it("follows the first dispatched run after the newest one before its dispatch", async () => {
+    // Run 6 is the wait's own; 7 came later, and 5 and 4 came before it.
+    const result = await wait(
+      {
+        ...stale,
+        FAKE_MAIN_CHECK: "12 completed success",
+        FAKE_REFRESH_RUNS: runs(
+          [7, "completed", "failure"],
+          [6, "in_progress"],
+          [5, "completed", "success"],
+          [4, "completed", "failure"],
+        ),
+      },
+      "2",
+      ["release-pr"],
+    );
+    assert.equal(result.status, 2, result.stdout);
+    assert.match(result.stdout, /dispatched from main a{40}: run 6 in_progress\//u);
+    assert.equal(dispatches(result.trace), 1);
   });
 });
