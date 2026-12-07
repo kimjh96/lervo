@@ -67,12 +67,20 @@ const CROSSING = 0.1;
 function crossesOnOneClock(frames, scene) {
   // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
   const steady = new Set(scene.steady ?? []);
+  const sumOf = (frame) =>
+    Object.entries(frame.values)
+      .filter(([value]) => !steady.has(value))
+      .reduce((total, [, opacity]) => total + opacity, 0);
+  // No place shows its old and its new content both whole, whether it crosses, empties, or fills:
+  // a scene without `crosses` once passed two values whole at once (Bora, pli_ef1f16ab).
+  const both = frames.find((frame) => sumOf(frame) > 1 + CROSSING);
+  if (both !== undefined)
+    return `at ${both.t} ms the place shows ${shown(both)}, more than one content whole`;
+  // A place that crosses also never empties between them.
   if (scene.crosses === true)
     for (const frame of frames) {
-      const sum = Object.entries(frame.values)
-        .filter(([value]) => !steady.has(value))
-        .reduce((total, [, opacity]) => total + opacity, 0);
-      if (Math.abs(sum - 1) > CROSSING)
+      const sum = sumOf(frame);
+      if (sum < 1 - CROSSING)
         return `at ${frame.t} ms the place's values sum to ${fixed(sum)}, not 1: ${shown(frame) || "nothing shows"}`;
     }
   // A control's state, such as the reply card's send or stop icon, changes in one frame: what a

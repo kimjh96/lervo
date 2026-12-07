@@ -53,6 +53,10 @@ describe("the motion rules", () => {
     expect(broken({ rules: [3], crosses: true }, late)).toEqual([3]);
     // A place that empties or fills crosses nothing.
     expect(broken({ rules: [3] }, sequential)).toEqual([]);
+    // But no place shows two contents whole, whether or not its scene crosses.
+    const both = frames(200, () => ({ values: { "is running": 1, "3 calls": 1 } }));
+    expect(broken({ rules: [3] }, both)).toEqual([3]);
+    expect(broken({ rules: [3] }, late)).toEqual([3]);
     const cut = { value: "A", at: 64 };
     const continues = frames(400, (t) => ({
       values: { A: t < 64 ? ramp(t, 0) : Math.max(0, 0.32 - ramp(t, 64)) },
