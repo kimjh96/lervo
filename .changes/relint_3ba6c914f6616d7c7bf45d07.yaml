@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3ba6c914f6616d7c7bf45d07"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Estimate a document freshness cross-check round and an assessment without usage at the measured per-call cost, 7,500 tokens plus 0.375 per request byte, instead of four bytes per token."
