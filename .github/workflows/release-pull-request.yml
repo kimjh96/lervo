@@ -23,8 +23,10 @@ permissions:
   contents: write
   pull-requests: read
 
+# One group per pull request for the CLI and the ADE preparation (ADR-0749), so their pushes to the
+# same head branch run one after the other.
 concurrency:
-  group: cli-release-pull-request-${{ github.event.pull_request.number || inputs.pull_request }}
+  group: release-pull-request-${{ github.event.pull_request.number || inputs.pull_request }}
   cancel-in-progress: false
 
 env:

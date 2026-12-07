@@ -122,11 +122,23 @@ pr_checks() {
   return 3
 }
 
-pr_preparation() {
-  # The newest non-skipped "CLI release in pull request" run for this PR; other labels skip.
-  gh_query run list --workflow release-pull-request.yml --limit 50 --json displayTitle,status,conclusion,createdAt \
-    --jq "[.[] | select(.displayTitle == \"Prepare release in PR #$1\" and .conclusion != \"skipped\")]
+preparation_run() {
+  # The newest non-skipped run of one release-in-pull-request workflow for this PR; other labels skip.
+  gh_query run list --workflow "$1" --limit 50 --json displayTitle,status,conclusion,createdAt \
+    --jq "[.[] | select(.displayTitle == \"$2\" and .conclusion != \"skipped\")]
       | max_by(.createdAt) | if . == null then \"none\" else \"\(.status)/\(.conclusion)\" end"
+}
+
+pr_preparation() {
+  # The CLI and the ADE prepare inside the PR with separate workflows (ADR-0749). A running one is
+  # reported first, then a failed one; otherwise both passed or never ran for this PR.
+  local cli ade
+  cli=$(preparation_run release-pull-request.yml "Prepare release in PR #$1") || return 1
+  ade=$(preparation_run ade-release-pull-request.yml "Prepare ADE release in PR #$1") || return 1
+  case "$cli" in completed/*|none) ;; *) echo "$cli"; return 0;; esac
+  case "$ade" in completed/*|none) ;; *) echo "ADE $ade"; return 0;; esac
+  case "$cli" in completed/success|none) ;; *) echo "$cli"; return 0;; esac
+  case "$ade" in completed/success|none) echo "$cli";; *) echo "ADE $ade";; esac
 }
 
 pr_fresh() {
@@ -152,10 +164,15 @@ pr_fresh() {
 }
 
 pr_prepared() {
-  # The release-in-pull-request workflow's own commit; its verification is a dispatched run.
+  # A release-in-pull-request workflow's own commit; its verification is a dispatched run. 0 the CLI
+  # preparation, 4 the ADE preparation (ADR-0749), 1 neither, 3 unknown.
   local who; who=$(gh_query api "repos/{owner}/{repo}/commits/$1" \
     --jq '"\(.commit.author.name)|\(.commit.message | split("\n")[0])"') || return 3
-  [ "$who" = "lervo-release[bot]|chore(cli): prepare release" ]
+  case "$who" in
+    "lervo-release[bot]|chore(cli): prepare release") return 0;;
+    "lervo-release[bot]|chore(ade): prepare release") return 4;;
+    *) return 1;;
+  esac
 }
 
 pr_dispatched() {
@@ -217,14 +234,16 @@ main_released() {
 }
 
 pr_verified() {
-  # A dispatch for the exact head decides; a prepared head waits for one and for its release matrix;
-  # otherwise PR checks decide, and a passed unprepared head also waits for main's release tag.
+  # A dispatch for the exact head decides; a prepared head waits for one, and a CLI-prepared head also
+  # for its release matrix; otherwise PR checks decide. A passed head without a CLI preparation also
+  # waits for main's release tag. The ADE preparation publishes no CLI release subjects, so it needs
+  # no matrix (ADR-0749).
   local head="$2" code matrix
   pr_dispatched "$head"; code=$?
   if [ $code -eq 4 ]; then
     pr_prepared "$head"; code=$?
     case $code in
-      0) last="prepared head $head: waiting for its dispatched Code quality run"; return 3;;
+      0|4) last="prepared head $head: waiting for its dispatched Code quality run"; return 3;;
       1) pr_checks "$1"; code=$?
         # ADR-0690: these checks ran the tests even when the head adds release intent.
         [ $code -eq 0 ] && { main_released "$1"; return $?; }
@@ -235,7 +254,7 @@ pr_verified() {
   pr_prepared "$head"
   case $? in
     0) ;;
-    1) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
+    1|4) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
     *) last="head $head author unknown"; return 3;;
   esac
   pr_matrix "$head"; matrix=$?
@@ -254,13 +273,13 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       prep=$(pr_preparation "$target") || prep="unknown"
       case "$prep" in
         completed/success|none) ;;
-        completed/*) finish "PR #$target release preparation failed: $prep" 1;;
+        completed/*|"ADE completed/"*) finish "PR #$target release preparation failed: $prep" 1;;
         *) last="release preparation ${prep:-unknown}"; pause; continue;;
       esac
       head=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [[ "$head" =~ ^[a-f0-9]{40}$ ]] || { last="head unknown"; pause; continue; }
       pr_fresh "$target" "$head" release; code=$?
-      [ $code -eq 1 ] && finish "PR #$target head carries a release preparation but does not contain current main: rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$target), or run 'gh pr update-branch $target' for an ADE preparation, then wait again" 3
+      [ $code -eq 1 ] && finish "PR #$target head carries a release preparation but does not contain current main: rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$target when it carries a CLI preparation, otherwise gh workflow run ade-release-pull-request.yml -f pull_request=$target), then wait again" 3
       [ $code -eq 3 ] && { last="freshness unknown"; pause; continue; }
       pr_verified "$target" "$head"; code=$?
       # A head that moved during the checks was not the one judged: judge the new head next round.

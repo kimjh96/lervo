@@ -31,6 +31,8 @@ fi
 case "$1 $2" in
   'run list')
     case "$*" in
+      # The ADE workflow's name also ends in release-pull-request.yml, so it is matched first.
+      *ade-release-pull-request.yml*) echo "\${FAKE_ADE_PREPARATION:-none}" ;;
       *release-pull-request.yml*) echo "$FAKE_PREPARATION" ;;
       *code-quality.yml*) echo "$FAKE_DISPATCH" ;;
       *cli-release-matrix.yml*) echo "$FAKE_MATRIX" ;;
@@ -150,6 +152,60 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.match(missing.stdout, /waiting for its dispatched Code quality run/u);
     assert.doesNotMatch(missing.trace, /pr checks/u);
     assert.equal((await wait({ FAKE_DISPATCH: "11 in_progress " }, "0")).status, 2);
+  });
+
+  // ADR-0749: the ADE preparation is the release bot's own commit too, but it publishes no CLI
+  // release subjects, so its dispatched Code quality run decides without a release matrix.
+  it("passes an ADE-prepared head on its dispatched verification without a release matrix", async () => {
+    const ade = {
+      FAKE_AUTHOR: "lervo-release[bot]|chore(ade): prepare release",
+      FAKE_MATRIX: "none",
+    };
+    const missing = await wait(ade, "0");
+    assert.equal(missing.status, 2);
+    assert.match(
+      missing.stdout,
+      /prepared head b{40}: waiting for its dispatched Code quality run/u,
+    );
+    assert.doesNotMatch(missing.trace, /pr checks/u);
+
+    const passed = await wait({ ...ade, FAKE_DISPATCH: "11 completed success" });
+    assert.equal(passed.status, 0, passed.stdout);
+    assert.doesNotMatch(passed.trace, /cli-release-matrix/u);
+    assert.doesNotMatch(passed.trace, /pr checks/u);
+    assert.equal((await wait({ ...ade, FAKE_DISPATCH: "11 completed failure" })).status, 1);
+    // Like any head without a CLI preparation, it waits for main's CLI release tag.
+    const untagged = await wait(
+      { ...ade, FAKE_DISPATCH: "11 completed success", FAKE_GIT_STATUS: "2" },
+      "0",
+    );
+    assert.equal(untagged.status, 2);
+    assert.match(untagged.stdout, /waiting for v1\.2\.3/u);
+  });
+
+  it("waits for or fails on the ADE preparation run and names it for a stale head", async () => {
+    const ade = { FAKE_AUTHOR: "lervo-release[bot]|chore(ade): prepare release" };
+    const running = await wait({ ...ade, FAKE_ADE_PREPARATION: "in_progress/" }, "0");
+    assert.equal(running.status, 2);
+    assert.match(running.stdout, /release preparation ADE in_progress/u);
+    assert.match(running.trace, /ade-release-pull-request\.yml/u);
+    const failed = await wait({ ...ade, FAKE_ADE_PREPARATION: "completed/failure" });
+    assert.equal(failed.status, 1);
+    assert.match(failed.stdout, /release preparation failed: ADE completed\/failure/u);
+    // A running CLI preparation is reported before a finished ADE one.
+    const both = await wait(
+      { FAKE_PREPARATION: "queued/", FAKE_ADE_PREPARATION: "completed/failure" },
+      "0",
+    );
+    assert.equal(both.status, 2);
+    assert.match(both.stdout, /release preparation queued\//u);
+    const stale = await wait({
+      ...ade,
+      FAKE_COMPARE: "behind 1",
+      FAKE_ADE_PREPARATION: "completed/success",
+    });
+    assert.equal(stale.status, 3);
+    assert.match(stale.stdout, /ade-release-pull-request\.yml -f pull_request=7/u);
   });
 
   it("judges the head once before reporting a deadline that already passed", async () => {
