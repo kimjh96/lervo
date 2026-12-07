@@ -47,10 +47,13 @@ export {
   type KnowledgeVersionEvent,
   type KnowledgeDeliveryObservation,
   type KnowledgeDeliveryRecord,
+  type KnowledgeMemorySelectionTime,
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
 export {
+  MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION,
+  memoryDeliveryMeasureWritable,
   TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION,
   turnRulesCheckedWritable,
 } from "./knowledge-store-writability.js";

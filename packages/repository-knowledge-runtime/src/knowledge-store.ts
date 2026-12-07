@@ -296,4 +296,5 @@ export {
   recordKnowledgeDeliveryObservation,
   type KnowledgeDeliveryObservation,
   type KnowledgeDeliveryRecord,
+  type KnowledgeMemorySelectionTime,
 } from "./knowledge-store-delivery.js";
