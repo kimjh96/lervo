@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { foldWorkLedger } from "../src/work-record.js";
-import { ownerTookBack, ownerWrote } from "../src/work-record-turns.js";
+import { ownerMessageUnsure, ownerTookBack, ownerWrote } from "../src/work-record-turns.js";
 import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
@@ -67,6 +67,39 @@ describe("a message no agent got (ADR-0700)", () => {
     expect(other.ledger).toEqual(before);
     back(other, other.newId());
     expect(other.ledger).toEqual(before);
+  });
+});
+
+describe("a message no agent is known to have got (pli_9f7f2dc2)", () => {
+  const unsure = (room: Room, messageId: string) =>
+    room.apply(ownerMessageUnsure(room.ledger, messageId));
+
+  it("marks the revision a later message joined, and calls nobody for it", () => {
+    const room = new Room();
+    const first = room.owner(juno);
+    unsure(room, first);
+    expect(room.ledger.undelivered.get(first)).toMatchObject({ revision: 1, final: true });
+    // The owner's next message joins the record without a turn, and is unsure as well.
+    const second = room.newId();
+    wrote(room, second, { startsTurn: false });
+    expect(room.record(first).revision).toBe(2);
+    unsure(room, second);
+    expect(room.ledger.undelivered.get(first)).toMatchObject({
+      revision: 2,
+      code: "unknown",
+      final: true,
+    });
+    expect(room.pending()).toEqual([]);
+  });
+
+  it("marks nothing once the record's work went on after the message", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.hand(juno, root, orin);
+    expect(room.record(root)).toMatchObject({ state: "open", revision: 2 });
+    const before = room.ledger;
+    unsure(room, root);
+    expect(room.ledger).toEqual(before);
   });
 });
 

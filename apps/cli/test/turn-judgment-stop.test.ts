@@ -1,4 +1,4 @@
-import { appendFile, readdir, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import {
   readTurnJudgments,
   readTurnTranscript,
   readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_RECORD_PATH,
   TURN_TRANSCRIPT_BYTES,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
@@ -533,6 +534,49 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       ".lervo/state/knowledge/turn-judgments.json",
       ".lervo/state/knowledge/turn-judgments.json.lock",
     ]);
+  });
+});
+
+describe("a turn judgment record that exists and cannot be read (ADR-0757)", () => {
+  const tear = async (root: string) => {
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, "{torn");
+    return file;
+  };
+
+  it("makes no call at the first Stop, writes nothing over it, and notes the turn", async () => {
+    const { root, ports, input, opened } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const file = await tear(root);
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    expect(opened()).toBe(0);
+    expect(await readFile(file, "utf8")).toBe("{torn");
+    expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
+  });
+
+  it("makes no call when the record cannot be read after the pending entry is written", async () => {
+    const { root, ports, input, opened } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const unreadable = async () => ({ status: "unreadable" as const, reason: "json" as const });
+    expect(await turnJudgmentAtStop(input, { ...ports, readRecord: unreadable })).toBeNull();
+    expect(opened()).toBe(0);
+    expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
+  });
+
+  it("makes no call at a second Stop, writes nothing over it, and notes the turn", async () => {
+    const { root, ports, input, opened, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    const file = await tear(root);
+    // As at a real second Stop: the first closed the marker, so only the record names the turn.
+    closeMarker();
+    await turnJudgmentAtReenteredStop(input, ports);
+    expect(opened()).toBe(0);
+    expect(await readFile(file, "utf8")).toBe("{torn");
+    expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
   });
 });
 

@@ -40,13 +40,23 @@ describe("the motion rules", () => {
     expect(broken({ rules: [2], seen: "A" }, leaves)).toEqual([2]);
   });
 
-  it("rule 3 shows one value at a time and continues a cut-off fade", () => {
+  it("rule 3 crosses the old and the new on one clock and continues a cut-off fade", () => {
+    const crossing = frames(400, (t) => ({ values: { A: 1 - ramp(t, 0), B: ramp(t, 0) } }));
+    expect(broken({ rules: [3], crosses: true }, crossing)).toEqual([]);
+    // The old leaving before the new arrives empties the place between them.
     const sequential = frames(400, (t) => ({
       values: { A: 1 - ramp(t, 0, 120), B: ramp(t, 120) },
     }));
+    expect(broken({ rules: [3], crosses: true }, sequential)).toEqual([3]);
+    // The new arriving on its own clock shows both nearly whole.
+    const late = frames(400, (t) => ({ values: { A: 1 - ramp(t, 100), B: ramp(t, 0) } }));
+    expect(broken({ rules: [3], crosses: true }, late)).toEqual([3]);
+    // A place that empties or fills crosses nothing.
     expect(broken({ rules: [3] }, sequential)).toEqual([]);
-    const crossing = frames(400, (t) => ({ values: { A: 1 - ramp(t, 0), B: ramp(t, 100) } }));
-    expect(broken({ rules: [3] }, crossing)).toEqual([3]);
+    // But no place shows two contents whole, whether or not its scene crosses.
+    const both = frames(200, () => ({ values: { "is running": 1, "3 calls": 1 } }));
+    expect(broken({ rules: [3] }, both)).toEqual([3]);
+    expect(broken({ rules: [3] }, late)).toEqual([3]);
     const cut = { value: "A", at: 64 };
     const continues = frames(400, (t) => ({
       values: { A: t < 64 ? ramp(t, 0) : Math.max(0, 0.32 - ramp(t, 64)) },
@@ -56,6 +66,15 @@ describe("the motion rules", () => {
       values: { A: t < 64 ? ramp(t, 0) : 1 - ramp(t, 64) },
     }));
     expect(broken({ rules: [3], interrupted: cut }, flashes)).toEqual([3]);
+  });
+
+  it("rule 3 keeps a place that arrives with its holder on the holder's clock", () => {
+    const scene = { rules: [3], together: ["Room", "List"] };
+    const one = frames(400, (t) => ({ values: { Room: ramp(t, 0), List: ramp(t, 0) } }));
+    expect(broken(scene, one)).toEqual([]);
+    // The list's own fade inside the room's showed it at the square of the room's opacity.
+    const twice = frames(400, (t) => ({ values: { Room: ramp(t, 0), List: ramp(t, 0) ** 2 } }));
+    expect(broken(scene, twice)).toEqual([3]);
   });
 
   it("rule 4 moves a space over frames, and never as an element joins or leaves", () => {

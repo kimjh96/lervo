@@ -65,17 +65,8 @@ export async function staleGitIndexLock(
   };
 }
 
-/**
- * The exact owner step for a stale lock; Lervo itself never runs it. `withAge: false` leaves the
- * changing age out, for text that feeds a stable identifier such as an upgrade plan ID.
- */
-export function staleGitIndexLockInstruction(
-  lock: StaleGitIndexLock,
-  options: { withAge?: boolean } = {},
-): string {
-  const age =
-    options.withAge === false
-      ? `last modified ${lock.modifiedAt}`
-      : `${Math.floor(lock.ageSeconds / 60)} minutes old (since ${lock.modifiedAt})`;
+/** The exact owner step for a stale lock; Lervo itself never runs it. */
+export function staleGitIndexLockInstruction(lock: StaleGitIndexLock): string {
+  const age = `${Math.floor(lock.ageSeconds / 60)} minutes old (since ${lock.modifiedAt})`;
   return `Git index lock ${lock.path} is empty, ${age}, and no Git process is visible on this host, so every Git commit in this repository fails. Lervo never deletes it. First close any IDE, container, or other host that may be using this repository, then remove it from the repository root with rm ${shellWord(lock.path)}.`;
 }
