@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { relative, resolve } from "node:path";
 
@@ -10,7 +10,9 @@ import { sha256 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
   readTurnJudgments,
+  readTurnTranscript,
   readUnrecordedTurnJudgments,
+  TURN_TRANSCRIPT_BYTES,
   writeTurnJudgments,
   type OwnerRuleTurnAsk,
 } from "@lervo/repository-knowledge-runtime";
@@ -747,6 +749,49 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       violations: [{ quote: "Still English." }],
     });
     expect(ownerRuleViolatedItems([named!, holding!], later)).toMatchObject([{ count: 2 }]);
+  });
+
+  it("confirms a message again once when the turn is longer than a judgment reads", async () => {
+    // A judgment reads the last TURN_TRANSCRIPT_BYTES before the stretch's end, and a violation
+    // names its message by its place there. The turn ran past that bound, and the first Stop held
+    // it for its one English message with its check of OTHER unfinished.
+    const { root, ports, input, closeMarker } = await setUp({
+      lines: [],
+      rules: [RULE, OTHER],
+      ask: twoRuleJudge("failed"),
+    });
+    const path = resolve(root, "session.jsonl");
+    const korean = (id: string) =>
+      assistant(id, `변경을 확인했어요. ${"가".repeat(Math.ceil(TURN_TRANSCRIPT_BYTES / 21))}`);
+    const lines = [
+      ...[1, 2, 3, 4].map((at) => korean(`p${at}`)),
+      assistant("m1", "Now the diffs. TODO"),
+      ...[5, 6, 7, 8].map((at) => korean(`p${at}`)),
+    ];
+    await writeFile(path, `${lines.join("\n")}\n`);
+    ports.transcript = readTurnTranscript;
+    ports.transcriptEnd = async (file) => (await stat(file)).size;
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    const [first] = await record(root);
+    expect(first).toMatchObject({ held: true, status: "unchecked", reason: "check_unfinished" });
+    expect((await readTurnTranscript(path, 0, first!.transcript!.end))!.earlierNotRead).toBe(true);
+    const held = first!.violations.filter((violation) => violation.ruleId === RULE.ruleId);
+    expect(held).toHaveLength(1);
+    // The turn writes one more message, as long as the others, before its second Stop judges the
+    // turn again: a stretch to the new end would start one message later.
+    closeMarker();
+    await appendFile(path, `${korean("m2")}\n`);
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: twoRuleJudge(),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    expect(entry).toMatchObject({ status: "judged", transcript: first!.transcript });
+    expect(entry!.violations.filter((violation) => violation.ruleId === RULE.ruleId)).toEqual(held);
+    expect(entry!.violations.filter((violation) => violation.ruleId === OTHER.ruleId)).toEqual([
+      { ...held[0]!, ruleId: OTHER.ruleId },
+    ]);
   });
 
   it("counts a violation after the hold once, on the holding turn, as for Eren's at 14:22", async () => {
