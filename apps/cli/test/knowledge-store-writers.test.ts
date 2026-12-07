@@ -729,6 +729,43 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     expect(scopeCalls).toEqual([]);
   });
 
+  it("stores no profile, and asks for none, when a workflow Git tracks cannot be read (ADR-0743)", async () => {
+    const root = await clone();
+    await mkdir(resolve(root, ".github/workflows"), { recursive: true });
+    await writeFile(
+      resolve(root, ".github/workflows/rules.yml"),
+      "name: Rules\non: pull_request\njobs:\n  rules:\n    runs-on: ubuntu-latest\n    steps: []\n",
+    );
+    const git = (...args: string[]) =>
+      execute("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@lervo.invalid",
+        ...args,
+      ]);
+    await git("add", "-A");
+    await git("commit", "-q", "-m", "workflow");
+    // Git still lists the workflow; read as empty, its job would be gone from every ci point.
+    await rm(resolve(root, ".github/workflows/rules.yml"));
+    await migrate(root);
+    scopeCalls.length = 0;
+    const result = await intake(root);
+    expect(result).toMatchObject({
+      status: "applied",
+      enforcement: { status: "not_placed", reasonIds: ["checks_unreadable"] },
+    });
+    expect(scopeCalls).toEqual(["derive", "check"]);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(
+        (await readKnowledgeRuleProfile(storage, ledger, result.ruleId)).enforcement,
+      ).toBeUndefined();
+    });
+  });
+
   it("shows a rule whose profile intake could not derive as no_profile, never as checked (ADR-0743)", async () => {
     const root = await clone();
     await migrate(root);

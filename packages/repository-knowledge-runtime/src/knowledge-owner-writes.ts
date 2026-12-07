@@ -148,6 +148,12 @@ async function supersededRules(
   return { changes, events };
 }
 
+/**
+ * An owner statement's write. `enforcementCarried`: the version it published stored the
+ * enforcement profile the statement brought, so intake reports only a profile a version holds.
+ */
+export type OwnerKnowledgeRuleWritten = KnowledgeWriteDecision & { enforcementCarried: boolean };
+
 /** How often a statement is decided again when another write changed a profile under it. */
 const OWNER_WRITE_ATTEMPTS = 3;
 
@@ -160,7 +166,7 @@ const OWNER_WRITE_ATTEMPTS = 3;
 export async function writeOwnerKnowledgeRule(
   storage: KnowledgeStoreStorage,
   input: OwnerKnowledgeRuleWrite,
-): Promise<KnowledgeWriteDecision> {
+): Promise<OwnerKnowledgeRuleWritten> {
   // A profile another write changed first is decided again on the new one, so the statement's
   // events always name the state it really changed (rule lifecycle).
   for (let attempt = 1; ; attempt += 1) {
@@ -182,7 +188,7 @@ export async function writeOwnerKnowledgeRule(
 async function attemptOwnerKnowledgeRule(
   storage: KnowledgeStoreStorage,
   input: OwnerKnowledgeRuleWrite,
-): Promise<KnowledgeWriteDecision> {
+): Promise<OwnerKnowledgeRuleWritten> {
   const ledger = readKnowledgeStore(storage);
   const bytes = new TextEncoder().encode(input.text);
   const contentHash = sha256(bytes);
@@ -265,5 +271,9 @@ async function attemptOwnerKnowledgeRule(
       ...replaced.events.map((event) => event(version)),
     ],
   });
-  return decision;
+  const enforcementCarried =
+    decision.outcome === "publish" &&
+    input.enforcement !== undefined &&
+    profile.enforcement === input.enforcement;
+  return { ...decision, enforcementCarried };
 }

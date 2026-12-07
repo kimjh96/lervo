@@ -110,7 +110,7 @@ export async function applyDurableInstructionByRoute(input: {
     replacedPaths: plan.replacedPaths,
     heldReplacementPaths: plan.heldReplacementPaths,
     scopePlaced,
-    enforcementPlaced: input.enforcement?.basedOn === contentHash && decision.outcome === "publish",
+    enforcementPlaced: decision.enforcementCarried,
   };
 }
 

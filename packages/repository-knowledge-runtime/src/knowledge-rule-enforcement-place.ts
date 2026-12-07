@@ -38,7 +38,11 @@ import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 const run = promisify(execFile);
 const WORKFLOWS = ".github/workflows/";
 
-/** The jobs of the workflows Git tracks; Git failing is an error, never an empty list. */
+/**
+ * The jobs of the workflows Git tracks. Git failing, or a workflow it lists that cannot be read
+ * (deleted from the checkout, or not readable), is an error, never an empty list: a workflow read
+ * as empty would drop its jobs, and with them every `ci` point a profile could name.
+ */
 export async function readKnowledgeRuleCiChecks(root: string): Promise<KnowledgeRuleCiCheck[]> {
   const listed = await run("git", ["-C", root, "ls-files", "-z", "--", WORKFLOWS], {
     encoding: "utf8",
@@ -47,10 +51,7 @@ export async function readKnowledgeRuleCiChecks(root: string): Promise<Knowledge
     .split("\0")
     .filter((path) => /^\.github\/workflows\/[^/]+\.ya?ml$/u.test(path));
   const workflows = await Promise.all(
-    paths.map(async (path) => ({
-      path,
-      text: await readFile(resolve(root, path), "utf8").catch(() => ""),
-    })),
+    paths.map(async (path) => ({ path, text: await readFile(resolve(root, path), "utf8") })),
   );
   return knowledgeRuleCiChecks(workflows);
 }
@@ -60,9 +61,9 @@ export async function readKnowledgeRuleCiChecks(root: string): Promise<Knowledge
  * ready to store with the text. `kept`: the stored profile was decided on this same text.
  * `not_placed`: no profile is stored, so the rule shows as `no_profile` in `owner_rule_unenforced`;
  * `no_answer` when a call gave none, `response_invalid` when an answer broke its contract,
- * `checks_unreadable` when Git could not list the workflows, `rule_changed` when the text has no
- * title, and `not_applied` when intake could not store the
- * rule with its profile.
+ * `checks_unreadable` when Git could not list the workflows or one it lists could not be read,
+ * `rule_changed` when the text has no title or the version did not store the profile with it, and
+ * `not_applied` when intake could not store the rule with its profile.
  */
 export type KnowledgeRuleEnforcementPlacement =
   | { status: "placed"; enforcement: KnowledgeRuleEnforcement }
