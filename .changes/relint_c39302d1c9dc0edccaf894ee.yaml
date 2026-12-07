@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c39302d1c9dc0edccaf894ee"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show owner rule scope derivation the files each repository area holds, so a rule about a mechanism is placed from where its code lives instead of left unsure for low confidence, and derive rules left unsure on the old map again at once."

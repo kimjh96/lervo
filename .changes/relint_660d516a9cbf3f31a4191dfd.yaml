@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_660d516a9cbf3f31a4191dfd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Hold a turn once when its last message promises work that no open work record covers, judged and checked by the turn judgment against the agent's open records and their done-when."

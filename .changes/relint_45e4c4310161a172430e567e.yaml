@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_45e4c4310161a172430e567e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo work counts a merge an agent commits itself as new for what it wrote there, such as a resolved conflict, so a send-back that names it is no longer refused as not new."
