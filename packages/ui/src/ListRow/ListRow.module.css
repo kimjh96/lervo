@@ -40,6 +40,23 @@
   box-shadow: var(--shadow-selected);
 }
 
+/* Held down, a row's fill takes a step of the primary text color (ADE design system, "States"). */
+.row:active:not([data-static]) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover)
+  );
+}
+
+.row[aria-current="page"]:active:not([data-static]) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-selected)
+  );
+}
+
 .row:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
