@@ -47,6 +47,8 @@ class Host {
   /** What the conversation shows: the same message is one line. */
   readonly lines = new Map<string, string>();
   readonly reports: string[] = [];
+  /** The marks of calls no session took, as written: one per record and revision. */
+  readonly undelivered: string[] = [];
   /** How the next writes of records go. */
   write: "works" | "fails" | "hangs" | "inactive" | "writes, then the core stops" = "works";
   /** The Mac's clock, which can go back. */
@@ -68,6 +70,10 @@ class Host {
     if (this.write === "inactive") throw new WorkRecordsInactiveError();
     if (this.write === "hangs") return new Promise<never>(() => undefined);
     const move = decide(this.ledger);
+    if (move.ok)
+      for (const { type, payload } of move.events)
+        if (type === "plan.work.undelivered")
+          this.undelivered.push(`${payload.itemId}@${payload.revision} ${payload.code}`);
     if (move.ok)
       this.ledger = foldWorkLedger(
         move.events.map(
@@ -460,6 +466,8 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     }
     expect([...host.lines.values()]).toEqual(["never given"]);
     expect([...host.lines.keys()][0]).toMatch(/^msg_[a-f0-9]{24}$/u);
+    // Each start finds the message unsure again, and its record unchanged: the mark is written once.
+    expect(host.undelivered).toEqual([`${host.records[0]!.itemId}@1 unknown`]);
     expect(await host.kept()).toEqual(["never given (unsure)"]);
     // The owner's list has it too, and the owner's next word takes it up.
     expect(host.ledger.undelivered.get(host.records[0]!.itemId)).toMatchObject({
@@ -483,6 +491,33 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     const { turns } = await host.restart();
     expect(turns).toEqual([]);
     expect(host.shown).toEqual(["work_message_unsure: recorded, not given"]);
+  });
+
+  it("marks an unsure message final once when only a mark offered again stands for its revision", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    await say(first, "recorded, not given");
+    await first.settled();
+    const { itemId, revision } = host.records[0]!;
+    // A start of its agent's conversation failed: that call is offered again by itself.
+    host.ledger = foldWorkLedger(
+      [
+        {
+          type: "plan.work.undelivered",
+          payload: {
+            itemId,
+            revision,
+            code: "room_session_unavailable",
+            occurredAt: "2026-12-02T10:00:00.500Z",
+          },
+        } as never,
+      ],
+      host.ledger,
+    );
+    await host.restart();
+    await host.restart();
+    expect(host.undelivered).toEqual([`${itemId}@${revision} unknown`]);
+    expect(host.ledger.undelivered.get(itemId)).toMatchObject({ code: "unknown", final: true });
   });
 
   it("starts the turn again that was cut off while its agent had the words", async () => {
