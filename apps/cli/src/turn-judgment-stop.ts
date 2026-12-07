@@ -160,7 +160,7 @@ export async function record(
 }
 
 /** A turn the record could not hold: noted where the attention report reads it (rule_71ba2fb3). */
-async function noteUnrecorded(
+export async function noteUnrecorded(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   turn: TurnIdentity,
@@ -237,14 +237,13 @@ export async function judgeWholeTurn(
   const now = ports.now();
   const turn = await identify(input, ports, now);
   // No first `Stop` closes a prompt as it closes a marker, so another `Stop` of the same prompt
-  // that is no second `Stop` finds the turn recorded: it was judged, and is never judged twice.
-  if (
-    turn.namedBy === "prompt" &&
-    (await ports.readRecord(input.evidenceRoot, now).catch(() => [])).some(
-      (item) => item.turnKey === turn.turnKey,
-    )
-  )
-    return null;
+  // that is no second `Stop` finds the turn recorded: it was judged, and is never judged twice. A
+  // record that cannot be read names no turn; the `pending` write below refuses it (ADR-0757).
+  if (turn.namedBy === "prompt") {
+    const judged = await ports.readRecord(input.evidenceRoot, now).catch(() => null);
+    if (judged?.status === "read" && judged.entries.some((item) => item.turnKey === turn.turnKey))
+      return null;
+  }
   const entry = pendingEntry(input, turn, now);
   const left = deadline - ports.clock();
   if (left < TURN_JUDGMENT_MINIMUM_MS) {
@@ -258,7 +257,13 @@ export async function judgeWholeTurn(
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }
-  const recorded = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
+  const held = await ports.readRecord(input.evidenceRoot, now);
+  // Unreadable since the write: no judgment of it could be recorded, so no call is made (ADR-0757).
+  if (held.status === "unreadable") {
+    await noteUnrecorded(input, ports, turn, now);
+    return null;
+  }
+  const recorded = held.entries;
   const earlier = recorded
     .filter(
       (item) =>
