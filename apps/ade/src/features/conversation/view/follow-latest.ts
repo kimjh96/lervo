@@ -20,6 +20,8 @@ const FIRST_ROW = "first-row";
 const PREFETCH_VIEWPORTS = 1.5;
 /** The most frames a list stays hidden while its measured height settles. */
 const PLACE_FRAMES = 12;
+/** How close to its end the virtualizer keeps the end in place, its own default. */
+const END_THRESHOLD_PX = 1;
 /** How close to the bottom counts as the live end, so a bounce at the bottom stays there. */
 const LIVE_END_PX = 4;
 /** How long after a wheel, key, or drag a scroll counts as the user's. */
@@ -42,7 +44,7 @@ export function useFollowLatest(input: {
   continues: boolean;
   /** The floating dock's height, which the list keeps room for below its last item. */
   dockHeight: number;
-  /** Counts the tool lines the user opened or closed, which must not move the view. */
+  /** Counts the lines the user opened or closed in the list, which must not move the view. */
   toggles: number;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
@@ -53,6 +55,7 @@ export function useFollowLatest(input: {
   follow: () => void;
 } {
   const { scroller } = input;
+  const { holding, settled, judge } = useToggledLines(input.toggles, scroller);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -70,6 +73,11 @@ export function useFollowLatest(input: {
     // the same step that tracks its own scroll offset. The view's own correction of an earlier
     // page, run after the virtualizer's, moved the view against it (2026-11-28).
     anchorTo: "end",
+    // At the end, the virtualizer also keeps the end in place as any row's height changes. A line
+    // the user opens or closes stays under the pointer instead, so the end is not kept until the
+    // view judges where that line left it. Kept, a line opened at the end slid up as its space
+    // opened (2026-12-07).
+    scrollEndThreshold: holding ? Number.NEGATIVE_INFINITY : END_THRESHOLD_PX,
   });
   /** The position the view last scrolled to itself, whose scroll event is not the user's. */
   const selfScrolled = useRef<number | null>(null);
@@ -86,34 +94,37 @@ export function useFollowLatest(input: {
   const last = input.items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();
-  /** The list's height when the user last opened or closed a tool line, until it is measured. */
-  const toggledAt = useRef<number | null>(null);
-
-  // A tool line the user opens or closes stays under the pointer, so the next measured height
-  // does not move the view to the end.
-  useLayoutEffect(() => {
-    if (input.toggles > 0) toggledAt.current = virtualizer.getTotalSize();
-  }, [input.toggles, virtualizer]);
-
   // While following, the newest text stays in view as items arrive and heights are measured.
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (!live || element === null) return;
-    if (toggledAt.current !== null) {
-      if (totalSize === toggledAt.current) return;
-      toggledAt.current = null;
+    if (element === null) return;
+    if (holding) {
+      if (!settled) return;
+      judge(input.toggles);
       // The opened line leaves the end below the view: the user is reading, and the view stops
       // following until they return to the end. A line closed at the end stays at the end.
-      if (element.scrollHeight - element.scrollTop - element.clientHeight > LIVE_END_PX)
+      if (live && element.scrollHeight - element.scrollTop - element.clientHeight > LIVE_END_PX)
         setFollowing(false);
       return;
     }
+    if (!live) return;
     element.scrollTop = element.scrollHeight;
     selfScrolled.current = element.scrollTop;
     // Until the list is placed, the virtualizer reads the end now rather than from the next
     // frame's scroll event, so the end's rows mount and are measured before the first paint.
     if (placedNow.current === null) element.dispatchEvent(new Event("scroll"));
-  }, [scroller, live, input.items.length, lastLength, totalSize, input.dockHeight]);
+  }, [
+    scroller,
+    live,
+    input.items.length,
+    lastLength,
+    totalSize,
+    input.dockHeight,
+    holding,
+    settled,
+    judge,
+    input.toggles,
+  ]);
 
   // The list shows once its items are measured and it rests at its end, so the estimated first
   // layout and the scroll to the end never show; it then arrives with the view. A list that
@@ -152,6 +163,59 @@ export function useFollowLatest(input: {
   useUserScroll({ scroller, selfScrolled, loaders, setFollowing });
 
   return { virtualizer, live, placed, follow: () => setFollowing(true) };
+}
+
+/**
+ * The lines the user opened or closed in the list (`toggles`), which must not move the view: a
+ * line is `holding` from its toggle until the view `judge`s where it left the end, which it does
+ * once the line's space has `settled`.
+ */
+function useToggledLines(
+  toggles: number,
+  scroller: RefObject<HTMLDivElement | null>,
+): { holding: boolean; settled: boolean; judge: (toggles: number) => void } {
+  /** The count of opened or closed lines the view last judged. */
+  const [judged, setJudged] = useState(0);
+  /** The count of opened or closed lines whose spaces last settled. */
+  const [settled, setSettled] = useState(0);
+
+  // A line the user opens or closes stays under the pointer. Its space opens over the `enter`
+  // duration, and its first frames grow less than the live end's 4 px, so the view judges where
+  // the line left the end only once that space settles. Judging on the first frame kept a line
+  // opened at the end following it, so the line slid up the whole way (2026-12-07). Without a
+  // moving space, as under reduced motion, the line's height is measured within two frames.
+  useLayoutEffect(() => {
+    if (toggles === 0) return;
+    let current = true;
+    const settle = () => {
+      if (current) setSettled(toggles);
+    };
+    const spaces = movingSpaces(scroller.current);
+    let frame = 0;
+    if (spaces.length > 0)
+      void Promise.all(spaces.map((space) => space.finished.catch(() => undefined))).then(settle);
+    else frame = requestAnimationFrame(() => (frame = requestAnimationFrame(settle)));
+    return () => {
+      current = false;
+      cancelAnimationFrame(frame);
+    };
+  }, [toggles, scroller]);
+
+  return { holding: toggles !== judged, settled: settled === toggles, judge: setJudged };
+}
+
+/**
+ * The spaces moving in the list as this commit lays out: each element whose height a Web Animation
+ * moves (`moveSpace`), such as a tool line's details opening. A runtime without Web Animations has
+ * none.
+ */
+function movingSpaces(element: HTMLElement | null): readonly Animation[] {
+  if (element === null || typeof element.getAnimations !== "function") return [];
+  return element.getAnimations({ subtree: true }).filter((animation) => {
+    if (animation.playState !== "running" || !(animation.effect instanceof KeyframeEffect))
+      return false;
+    return animation.effect.getKeyframes().some((frame) => "height" in frame);
+  });
 }
 
 /**

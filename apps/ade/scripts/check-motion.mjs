@@ -29,6 +29,13 @@ const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backd
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
 // opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
 const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
+/**
+ * A view's stylesheet turns nothing: the one thing in a view that turns is a disclosure's caret,
+ * and `DisclosureCaret` in `@lervo/ui` turns it on the clock of what it opens (ADE motion,
+ * "Disclosure"). On 2026-12-07 seven views each turned their own caret over `change`, ahead of
+ * the space they opened.
+ */
+const VIEW_STYLESHEET = /(?:^|\/)apps\/ade\/src\//u;
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/u;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/u;
 
@@ -143,6 +150,8 @@ export function motionViolations(css, file) {
         const name = part.trim().split(/\s+/u)[0];
         if (name === "none" || name === undefined || name.length === 0) continue;
         if (!MOVING.has(name)) violations.push(`${file}: transition moves ${name}`);
+        else if (name === "transform" && VIEW_STYLESHEET.test(file))
+          violations.push(`${file}: a view turns its own transform; use DisclosureCaret`);
       }
     }
   }

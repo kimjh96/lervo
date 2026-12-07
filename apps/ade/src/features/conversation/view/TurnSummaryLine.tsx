@@ -1,7 +1,7 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useEffect } from "react";
 import { FormattedMessage, FormattedNumber, type MessageDescriptor } from "react-intl";
-import { ChevronDownIcon, MiddleTruncate, Presence } from "@lervo/ui";
+import { DisclosureCaret, MiddleTruncate, Presence } from "@lervo/ui";
 
 import { elapsedOf } from "../model/elapsed";
 import styles from "./TurnSummaryLine.module.css";
@@ -307,8 +307,8 @@ export function TurnSummaryLine(props: {
       ) : (
         <div className={styles.summary}>
           <button type="button" className={styles.line} aria-expanded={opened} onClick={toggle}>
-            <span className={styles.caret} data-open={opened ? "true" : undefined}>
-              <ChevronDownIcon size="sm" />
+            <span className={styles.caret}>
+              <DisclosureCaret open={opened} closed="end" />
             </span>
             <span className={styles.facts}>
               {shown.map((fact) => (

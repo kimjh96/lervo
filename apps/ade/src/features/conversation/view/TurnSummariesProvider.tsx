@@ -1,5 +1,12 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
-import { createContext, type PropsWithChildren, useCallback, useContext, useState } from "react";
+import {
+  createContext,
+  type PropsWithChildren,
+  useCallback,
+  useContext,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useStore } from "zustand";
 
 import {
@@ -48,6 +55,15 @@ export function TurnSummariesProvider(
 /** Whether this conversation shows turn summaries. */
 export function useShowsTurnSummaries(): boolean {
   return useContext(TurnSummariesContext) !== null;
+}
+
+const NO_TOGGLES = () => () => undefined;
+
+/** How many times the user opened or closed a turn's summary card in this conversation. */
+export function useTurnSummaryToggles(): number {
+  const store = useContext(TurnSummariesContext);
+  const read = () => store?.getState().toggles ?? 0;
+  return useSyncExternalStore(store?.subscribe ?? NO_TOGGLES, read, read);
 }
 
 /** A turn's summary entry, whether its card is open, and how to load it and open it. */
