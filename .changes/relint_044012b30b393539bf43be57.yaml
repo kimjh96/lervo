@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_044012b30b393539bf43be57"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent's calls now go out in the order they fell due, so a new assignment reaches a busy agent whose older records keep changing."
