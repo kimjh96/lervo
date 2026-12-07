@@ -10,7 +10,7 @@ import { haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 // pli_3a8cf156: a check of Lervo's opens one record per finding, and closes it.
 
 const title = "Fix the way out that let memory grow";
-const ask = (room: Room, itemId: string, to = orin) =>
+const ask = (room: Room, itemId: string, to = orin, since = "2026-12-06T00:00:00.000Z") =>
   room.apply(
     lervoAsks(room.ledger, {
       itemId,
@@ -18,6 +18,7 @@ const ask = (room: Room, itemId: string, to = orin) =>
       title,
       doneWhen: "The next week does not grow",
       now: "2026-12-06T10:00:00.000Z",
+      since,
     }),
   );
 
@@ -88,8 +89,44 @@ describe("Lervo as a party of work records", () => {
         title: "Another finding",
         doneWhen: "Gone",
         now: "2026-12-06T10:00:00.000Z",
+        since: "2026-12-06T00:00:00.000Z",
       }),
     ).toMatchObject({ ok: false, code: "work_worker_gone" });
+  });
+
+  it("sends a result given before the span the check judged back to its worker, and keeps one given within it", () => {
+    const room = new Room();
+    const itemId = room.newId();
+    ask(room, itemId);
+    const commit = "c".repeat(40);
+    room.apply(
+      finishWork(room.ledger, {
+        itemId,
+        by: orin,
+        turnItemId: itemId,
+        result: { commit, branch: null, verdict: null, messageDigest: null },
+        now: "2026-12-06T11:00:00.000Z",
+      }),
+    );
+    expect(room.record(itemId)).toMatchObject({ state: "open", with: LERVO });
+    // The check judged a span the result came within: it may yet be what stops the growth.
+    expect(ask(room, room.newId(), haru)).toEqual({ ok: true, itemId, events: [] });
+    expect(room.record(itemId).with).toEqual(LERVO);
+    // A later span still finds the same thing: the result did not fix it, so its worker gets the
+    // record back, as a requester sends back a result that falls short, and nobody else does.
+    const later = "2026-12-14T00:00:00.000Z";
+    expect(ask(room, room.newId(), haru, later)).toMatchObject({ ok: true, itemId });
+    expect(room.record(itemId)).toMatchObject({
+      state: "open",
+      requester: LERVO,
+      worker: orin,
+      with: orin,
+      result: null,
+      sentBack: { commit, by: [LERVO] },
+    });
+    expect(room.ledger.causes.get(itemId)).toBe("returned");
+    // With its worker again, the record is kept as it is.
+    expect(ask(room, room.newId(), haru, later)).toEqual({ ok: true, itemId, events: [] });
   });
 
   it("closes the open record, held by its worker or given back, and reopens no ended id", () => {

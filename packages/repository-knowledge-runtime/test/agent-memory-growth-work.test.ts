@@ -54,7 +54,7 @@ function run(root: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 }
 
-async function project(writableEventSchemaVersion: 22 | 24 = 24): Promise<ProjectStorage> {
+async function project(writableEventSchemaVersion: 22 | 23 | 24 = 24): Promise<ProjectStorage> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-growth-work-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_growth_work1" }));
@@ -243,6 +243,66 @@ describe("growth work with Lervo as requester (ADR-0726 decision 4)", () => {
     expect(lervoRecords(storage).filter(({ state }) => state === "open")).toHaveLength(1);
   });
 
+  it("sends a result given before the week judged back to its worker while the memory still grows", async () => {
+    const storage = await project();
+    await maintained(storage);
+    const first = await step(storage, "2026-11-30", [grown]);
+    const itemId = (first[grown] as { itemId: string }).itemId;
+    const at = "2026-12-01T10:00:00.000Z";
+    const commit = "b".repeat(40);
+    const done = moveWork(
+      storage,
+      (ledger) =>
+        finishWork(ledger, {
+          itemId,
+          by: maintainer,
+          turnItemId: itemId,
+          result: { commit, branch: null, verdict: null, messageDigest: null },
+          now: at,
+        }),
+      { now: at },
+    );
+    expect(done.ok).toBe(true);
+    // The week of 2026-12-07 began after the result and still grew: the result did not fix it.
+    expect(await step(storage, "2026-12-07", [grown])).toEqual({
+      [grown]: { status: "returned", itemId },
+    });
+    expect(readWorkLedger(storage).records.get(itemId)).toMatchObject({
+      state: "open",
+      requester: LERVO,
+      worker: maintainer,
+      with: maintainer,
+      result: null,
+      sentBack: { commit, by: [LERVO] },
+    });
+    // Checked again that week, it stays with its worker; no second record is opened.
+    expect(await step(storage, "2026-12-07", [grown])).toEqual({
+      [grown]: { status: "open", itemId },
+    });
+    // A result given within the week judged, before the check, may yet be what stops the growth:
+    // it waits for Lervo.
+    const again = "2026-12-14T09:00:00.000Z";
+    expect(
+      moveWork(
+        storage,
+        (ledger) =>
+          finishWork(ledger, {
+            itemId,
+            by: maintainer,
+            turnItemId: itemId,
+            result: { commit, branch: null, verdict: null, messageDigest: null },
+            now: again,
+          }),
+        { now: again },
+      ).ok,
+    ).toBe(true);
+    expect(await step(storage, "2026-12-14", [grown])).toEqual({
+      [grown]: { status: "open", itemId },
+    });
+    expect(readWorkLedger(storage).records.get(itemId)).toMatchObject({ with: LERVO });
+    expect(lervoRecords(storage)).toHaveLength(1);
+  });
+
   it("asks the agent whose finished work last changed a way out, passing over reviews, gone agents, and work that changed none", async () => {
     const storage = await project();
     const earlier: WorkAgent = { ...maintainer, agentId: other };
@@ -328,12 +388,15 @@ describe("growth work with Lervo as requester (ADR-0726 decision 4)", () => {
   });
 
   it("opens nothing while readers older than the Lervo party may read the events", async () => {
-    const storage = await project(22);
-    await maintained(storage);
-    expect(await step(storage, "2026-11-30", [grown], [other])).toEqual({
-      [grown]: { status: "readers_behind" },
-    });
-    expect(lervoRecords(storage)).toEqual([]);
+    // 23 is the last schema a release without Lervo party readers may still read (ADR-0759).
+    for (const schema of [22, 23] as const) {
+      const storage = await project(schema);
+      await maintained(storage);
+      expect(await step(storage, "2026-11-30", [grown], [other])).toEqual({
+        [grown]: { status: "readers_behind" },
+      });
+      expect(lervoRecords(storage)).toEqual([]);
+    }
   });
 
   it("leaves the notice the only record when no finished work changed a way out", async () => {

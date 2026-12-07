@@ -5,6 +5,14 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { serializeAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
 import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
+import {
+  GROWING_WEEKS,
+  grewEveryWeek,
+  levelIn,
+  weekOf,
+  withWeek,
+  type WeekSize,
+} from "./agent-memory-growth-weeks.js";
 import { readAgentMemory, type StoredAgentMemory } from "./agent-memory-store.js";
 import { AGENT_MEMORY_UNUSED_SESSIONS } from "./agent-memory-unused.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
@@ -14,30 +22,13 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * out (merge by subject, supersede, retire) keep it level. An agent whose live memory grew four
  * weeks in a row has a way out that is not working. This release measures that and says it in the
  * after-the-fact notice, with the largest subjects; `growth.json` keeps why none of the three took
- * them. The work Lervo opens for it, and closes once a week does not grow, is moved by the `work`
- * step the caller gives (`agent-memory-growth-work`), and its outcome is kept here too. Nothing is
+ * them. The work Lervo opens for it, and closes once a week ends without growing, is moved by the
+ * `work` step the caller gives (`agent-memory-growth-work`), and its outcome is kept here too. Nothing is
  * refused, evicted, or held back, and nothing here calls an AI. Sizes are kept per agent and week
  * in `growth.json`.
  */
-export const GROWING_WEEKS = 4;
 const STATE_FILE = "growth.json";
-/** Weeks kept per agent: the growing run, and the week before it. */
-const WEEKS_KEPT = GROWING_WEEKS + 1;
 const TOP_SUBJECTS = 3;
-const DAY_MS = 86_400_000;
-
-interface WeekSize {
-  /** The Monday the week starts on, UTC, as `YYYY-MM-DD`. */
-  readonly week: string;
-  readonly entries: number;
-  readonly bytes: number;
-}
-
-/** An agent's kept weeks, and the most bytes of any earlier week, which have since been dropped. */
-export interface WeekHistory {
-  readonly weeks: readonly WeekSize[];
-  readonly peak: number;
-}
 
 interface GrowthState {
   readonly agents: Record<string, readonly WeekSize[]>;
@@ -84,48 +75,6 @@ export interface MemoryGrowth {
   readonly agentId: string;
   readonly weeks: readonly WeekSize[];
   readonly top: readonly (SubjectGrowth & { readonly brief: string })[];
-}
-
-/** The Monday that starts `at`'s week, UTC. */
-export function weekOf(at: Date): string {
-  const day = (at.getUTCDay() + 6) % 7;
-  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()) - day * DAY_MS)
-    .toISOString()
-    .slice(0, 10);
-}
-
-/**
- * Whether the kept weeks, oldest first, end in `GROWING_WEEKS` back-to-back weeks that each held
- * more bytes than every week before it. A level memory goes up and down as texts are rewritten, and
- * by chance rises some weeks running, but stays under its own earlier peak; a way out that stopped
- * working makes every week a new peak. The run is judged only once a week before it has been
- * dropped (a peak above 0, since a kept week holds live entries): an agent's memory starts empty,
- * and the weeks it first fills in rise without being growth.
- */
-export function grewEveryWeek({ weeks, peak }: WeekHistory): boolean {
-  if (weeks.length < WEEKS_KEPT || peak <= 0) return false;
-  const run = weeks.slice(-WEEKS_KEPT);
-  if (run[1]!.bytes <= Math.max(peak, run[0]!.bytes)) return false;
-  return run.every(
-    (week, at) =>
-      at === 0 ||
-      (Date.parse(week.week) - Date.parse(run[at - 1]!.week) === 7 * DAY_MS &&
-        week.bytes > run[at - 1]!.bytes),
-  );
-}
-
-/**
- * Adds this week's size, replacing an earlier sample of the same week. A week that falls out of the
- * kept run leaves its bytes in the peak.
- */
-export function withWeek(history: WeekHistory, size: WeekSize): WeekHistory {
-  const all = [...history.weeks.filter((week) => week.week !== size.week), size].sort(
-    (left, right) => left.week.localeCompare(right.week),
-  );
-  return {
-    weeks: all.slice(-WEEKS_KEPT),
-    peak: Math.max(history.peak, ...all.slice(0, -WEEKS_KEPT).map((week) => week.bytes)),
-  };
 }
 
 const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
@@ -215,7 +164,7 @@ const isWeekSize = (value: unknown): value is WeekSize =>
 /**
  * Each agent's kept weeks and peak, read as one history. A part this module would not have written,
  * such as a peak that is not a whole number of bytes, leaves that agent's history unknown, so it is
- * judged as a new agent is: only once a week of its new history has been dropped. A comparison with
+ * judged as a new agent is: only once a week before its run held bytes. A comparison with
  * a value that is not a number would otherwise pass every guard.
  */
 function readHistories(
@@ -315,7 +264,8 @@ export async function checkMemoryGrowth(input: {
     if (entries.length > 0 && state.reports[agentId] !== undefined)
       reports[agentId] = state.reports[agentId];
     const grew = grewEveryWeek(history);
-    (grew ? judged.growing : judged.level).push(agentId);
+    if (grew) judged.growing.push(agentId);
+    else if (levelIn(history, week)) judged.level.push(agentId);
     if (!grew || told[agentId] === week) continue;
     const top = [...entries]
       .map((stored) => ({ stored, bytes: serializeAgentMemoryEntry(stored.entry).byteLength }))

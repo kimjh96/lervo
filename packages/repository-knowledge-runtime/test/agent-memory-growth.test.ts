@@ -18,13 +18,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AGENT_MEMORY_STATE_ROOT } from "../src/agent-memory-git.js";
 import {
-  checkMemoryGrowth,
   grewEveryWeek,
-  growthReason,
+  levelIn,
   weekOf,
   withWeek,
   type WeekHistory,
-} from "../src/agent-memory-growth.js";
+} from "../src/agent-memory-growth-weeks.js";
+import { checkMemoryGrowth, growthReason } from "../src/agent-memory-growth.js";
 import { recordAgentMemory } from "../src/agent-memory-store.js";
 import { writePrivate } from "../src/instruction-capture-private-file.js";
 import { readWorkLedger } from "../src/work-record-store.js";
@@ -111,6 +111,30 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     expect(grew(run, 19)).toBe(true);
   });
 
+  it("says a memory is level only once a week that ended did not grow", () => {
+    const week = (day: string, bytes: number) => ({ week: day, entries: 1, bytes });
+    const grown = [
+      week("2026-11-02", 10),
+      week("2026-11-09", 20),
+      week("2026-11-16", 30),
+      week("2026-11-23", 40),
+      week("2026-11-30", 50),
+    ];
+    const level = (weeks: typeof grown, now: string) => levelIn({ weeks, peak: 5 }, now);
+    // A week just begun with the bytes the last one ended with: the weeks that ended grew.
+    expect(level([...grown, week("2026-12-07", 50)], "2026-12-07")).toBe(false);
+    // Growing this week too is growth, not level.
+    expect(level([...grown.slice(1), week("2026-12-07", 60)], "2026-12-07")).toBe(false);
+    // A week that ended without growing makes it level.
+    expect(
+      level([...grown.slice(1), week("2026-12-07", 50), week("2026-12-14", 50)], "2026-12-14"),
+    ).toBe(true);
+    // A run that ended before weeks no check sampled does not hold the memory open.
+    expect(level([...grown, week("2026-12-21", 50)], "2026-12-21")).toBe(true);
+    // Nothing kept before this week: nothing grew.
+    expect(level([week("2026-12-07", 50)], "2026-12-07")).toBe(true);
+  });
+
   it("keeps the peak of the weeks it drops, so a rise back to an earlier size is not growth", () => {
     const week = (day: string, bytes: number) => ({ week: day, entries: 1, bytes });
     let history: WeekHistory = { weeks: [], peak: 0 };
@@ -129,8 +153,9 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
       ["2026-11-30", 85],
     ] as const)
       history = withWeek(history, week(day, bytes));
+    // Six weeks are kept: a run, the week before it, and the week now under way.
     expect(history.peak).toBe(90);
-    expect(history.weeks.map((kept) => kept.bytes)).toEqual([12, 30, 50, 70, 85]);
+    expect(history.weeks.map((kept) => kept.bytes)).toEqual([20, 12, 30, 50, 70, 85]);
     expect(grewEveryWeek(history)).toBe(false);
     // Memory that keeps growing passes the peak, and from then every week is a new one.
     for (const [day, bytes] of [
@@ -469,8 +494,12 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     // A told week checked again still reaches the step, which keeps its record open.
     await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:20:00Z"), work });
     expect(work).toHaveBeenLastCalledWith({ week: "2026-11-30", growing: [agentId], level: [] });
-    // The next week, level, goes to the step as level, so it closes the record.
-    await checkMemoryGrowth({ root, store: storage, now: new Date("2026-12-07T12:00:00Z"), work });
-    expect(work).toHaveBeenLastCalledWith({ week: "2026-12-07", growing: [], level: [agentId] });
+    // The next week begins with the bytes the last one ended with. It has not grown yet, but the
+    // weeks that ended did, so it is neither growth nor level, and the record stays open.
+    await checkMemoryGrowth({ root, store: storage, now: new Date("2026-12-07T00:30:00Z"), work });
+    expect(work).toHaveBeenLastCalledWith({ week: "2026-12-07", growing: [], level: [] });
+    // Once that week has ended without growing, the memory is level, and the step closes it.
+    await checkMemoryGrowth({ root, store: storage, now: new Date("2026-12-14T00:30:00Z"), work });
+    expect(work).toHaveBeenLastCalledWith({ week: "2026-12-14", growing: [], level: [agentId] });
   });
 });

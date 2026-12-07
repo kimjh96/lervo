@@ -17,7 +17,9 @@ export function lervoOpenRecord(ledger: WorkLedger, title: string): WorkRecord |
 
 /**
  * Opens the work a check found, or keeps the record already open for it. An open record whose
- * worker is gone has nobody to fix it, so it goes to the agent the check names now.
+ * worker is gone has nobody to fix it, so it goes to the agent the check names now. A worker that
+ * gave its result to Lervo before `since`, while the check still finds the same thing, did not fix
+ * it: the record goes back to that worker, as a requester sends back a result that falls short.
  */
 export function lervoAsks(
   ledger: WorkLedger,
@@ -27,11 +29,28 @@ export function lervoAsks(
     readonly title: string;
     readonly doneWhen: string;
     readonly now: string;
+    /** The start of the span the check judged, as an ISO time. */
+    readonly since: string;
   },
 ): WorkMove {
   const open = lervoOpenRecord(ledger, input.title);
-  if (open !== undefined && !partyGone(ledger, open.worker))
-    return { ok: true, itemId: open.itemId, events: [] };
+  if (open !== undefined && !partyGone(ledger, open.worker)) {
+    if (open.with.kind !== "lervo" || (ledger.changedAt.get(open.itemId) ?? "") >= input.since)
+      return { ok: true, itemId: open.itemId, events: [] };
+    const draft = new WorkDraft(ledger, LERVO);
+    draft.change(
+      open.itemId,
+      "returned",
+      {
+        with: open.worker,
+        result: null,
+        again: false,
+        sentBack: { commit: open.result?.commit ?? null, by: [LERVO] },
+      },
+      true,
+    );
+    return draft.move(open.itemId);
+  }
   if (partyGone(ledger, input.to)) return refuseWork("work_worker_gone", open?.itemId ?? null);
   if (open !== undefined) {
     const draft = new WorkDraft(ledger, LERVO);

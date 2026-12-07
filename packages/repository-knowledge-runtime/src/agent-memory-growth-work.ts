@@ -7,17 +7,18 @@ import {
   planItemId,
   type WorkAgent,
   type WorkLedger,
+  type WorkMove,
 } from "@lervo/repository-knowledge";
 
 import { baseRef, git } from "./agent-memory-git.js";
-import { GROWING_WEEKS } from "./agent-memory-growth.js";
+import { GROWING_WEEKS } from "./agent-memory-growth-weeks.js";
 import { moveWork, readWorkLedger } from "./work-record-store.js";
 
 /**
  * ADR-0726 decision 4, as amended: memory that grew four weeks in a row means a way out stopped
  * working, so Lervo asks the agent that maintains the ways out to fix it, with Lervo as requester
- * and no product owner or lead in between, and closes that work in the first later week that does
- * not grow. The growth check judges; this module only opens and closes the records.
+ * and no product owner or lead in between, and closes that work once a later week ends without
+ * growing. The growth check judges; this module only opens and closes the records.
  */
 
 /**
@@ -43,8 +44,15 @@ const COMMITS_SEARCHED = 200;
 
 /** What happened to one agent's growth work this step, as `growth.json` keeps it. */
 export type GrowthWorkOutcome =
-  /** `handed`: the open record's worker was gone, so it went to the maintainer named now. */
-  | { readonly status: "opened" | "open" | "handed" | "closed"; readonly itemId: string }
+  /**
+   * `handed`: the open record's worker was gone, so it went to the maintainer named now.
+   * `returned`: its worker gave a result before this week, and the memory still grew, so the record
+   * went back to that worker.
+   */
+  | {
+      readonly status: "opened" | "open" | "handed" | "returned" | "closed";
+      readonly itemId: string;
+    }
   /** Readers older than the Lervo party may still read this repository's events. */
   | { readonly status: "readers_behind" }
   /** No finished work on the base branch changed a way out: the notice stays the only record. */
@@ -95,6 +103,14 @@ export async function wayOutMaintainer(
   return { agent: null };
 }
 
+/** Whether a move on a record already open sent it back to its worker or handed it over. */
+const changedBy = (move: Extract<WorkMove, { ok: true }>): "returned" | "handed" =>
+  move.events.some(
+    (event) => event.type === "plan.work.changed" && event.payload.cause === "returned",
+  )
+    ? "returned"
+    : "handed";
+
 const failure = (error: unknown): GrowthWorkOutcome => ({
   status: "failed",
   code: (error instanceof Error ? error.message : String(error)).slice(0, 200),
@@ -102,7 +118,7 @@ const failure = (error: unknown): GrowthWorkOutcome => ({
 
 /**
  * Opens a record for each growing agent that has none open, and closes the open record of each
- * agent whose memory did not grow this week. Each agent's outcome is returned; a failure for one
+ * agent whose memory the growth check found level. Each agent's outcome is returned; a failure for one
  * leaves the others to go on, and the next step tries it again.
  */
 export async function moveGrowthWork(input: {
@@ -160,6 +176,7 @@ export async function moveGrowthWork(input: {
             title,
             doneWhen: growthDoneWhen(agentId, input.week),
             now,
+            since: `${input.week}T00:00:00.000Z`,
           });
         },
         { now },
@@ -167,7 +184,7 @@ export async function moveGrowthWork(input: {
       outcomes[agentId] = !move.ok
         ? { status: "failed", code: move.code }
         : {
-            status: move.events.length === 0 ? "open" : held ? "handed" : "opened",
+            status: move.events.length === 0 ? "open" : !held ? "opened" : changedBy(move),
             itemId: move.itemId,
           };
     } catch (error) {
