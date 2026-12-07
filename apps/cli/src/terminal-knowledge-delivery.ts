@@ -216,8 +216,8 @@ export async function deliverTerminalKnowledge(
     }
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied ? null : await callsMemory(input, storage, session.delivered, meter);
-    // Recorded once every call has chosen, so the first recorded delivery carries the selection
-    // time of all of them, a later call's that records nothing included (ADR-0726).
+    // Recorded once every call has chosen, so the first delivery recorded here carries the selection
+    // time of all of them (one recorded above, before memory was read, carries none), a later call's that records nothing included (ADR-0726).
     const chosen: Omit<TerminalDeliveryRecord, "session">[] = [];
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.

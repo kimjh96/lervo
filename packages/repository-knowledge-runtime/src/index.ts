@@ -189,19 +189,25 @@ export {
   type OwnerRuleTurnJudgment,
 } from "./owner-rule-turn-judge.js";
 export {
-  MAXIMUM_TURN_JUDGMENTS,
   noteUnrecordedTurnJudgment,
+  readUnrecordedTurnJudgments,
+} from "./owner-rule-turn-judgment-misses.js";
+export {
+  MAXIMUM_TURN_JUDGMENTS,
   readTurnJudgmentRecord,
   readTurnJudgments,
-  readUnrecordedTurnJudgments,
   settledTurnJudgment,
   TURN_JUDGMENT_PENDING_MS,
+  TURN_JUDGMENT_RECORD_PATH,
   TURN_JUDGMENT_RETENTION_MS,
   TURN_JUDGMENT_UNJUDGED_MS,
+  TurnJudgmentRecordUnreadableError,
   turnJudgmentUnjudgedAt,
   writeTurnJudgments,
   type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
+  type TurnJudgmentRecord,
+  type TurnJudgmentRecordUnreadableReason,
   type TurnJudgmentStatus,
   type TurnJudgmentUncheckedReason,
   type TurnJudgmentViolation,

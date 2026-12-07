@@ -343,6 +343,16 @@ describe("attention authority at consequential effects", () => {
       newestAt: healthNow.toISOString(),
       newestQuote: "Merging.",
     },
+    turn_judgments_unreadable: {
+      ...base,
+      actionOwner: "user",
+      requiresUserAction: true,
+      kind: "turn_judgments_unreadable",
+      state: "action_required",
+      itemId: "turn_judgments_unreadable",
+      path: ".lervo/state/knowledge/turn-judgments.json",
+      reason: "json",
+    },
     owner_rule_unenforced: {
       ...base,
       actionOwner: "user",
@@ -609,6 +619,8 @@ describe("attention authority at consequential effects", () => {
     ["owner_rule_unenforced", "owner", false],
     // ADR-0744: the owner reads a third repeat; nothing waits on an answer.
     ["owner_rule_repeated", "owner", false],
+    // ADR-0757: Lervo writes nothing over a record it could not read, so the owner repairs it.
+    ["turn_judgments_unreadable", "owner", true],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
