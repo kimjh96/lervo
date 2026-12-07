@@ -1,52 +1,65 @@
 // The statements of a shell command a provider session runs, as claims and knowledge delivery
-// read them: split at shell operators outside quotes, with here-document bodies skipped.
+// read them: split at shell operators outside quotes, with here-document bodies kept apart.
 
-/** The words of one shell statement, with quotes removed. */
-export type Words = { readonly words: readonly string[] };
+/**
+ * The words of one shell statement, with quotes removed, and the bodies of the here-documents it
+ * opens, in order: text it feeds in, never words of its own.
+ */
+export type Words = { readonly words: readonly string[]; readonly bodies?: readonly string[] };
 
 /**
  * The here-document delimiters a line's statements open, in order: `<<EOF`, `<< 'EOF'`, and
  * `<<-EOF`, whose body may indent its lines with tabs. `<<<` is a here-string and opens none.
  */
-function hereDocuments(line: readonly Words[]): { delimiter: string; tabs: boolean }[] {
-  const opened: { delimiter: string; tabs: boolean }[] = [];
-  for (const { words } of line)
+function hereDocuments(line: readonly Words[]): HereDocument[] {
+  const opened: HereDocument[] = [];
+  line.forEach(({ words }, statement) =>
     words.forEach((word, at) => {
       const operator = /^<<(?!<)(-?)(.*)$/u.exec(word);
       if (operator === null) return;
       const delimiter = operator[2] !== "" ? operator[2]! : words[at + 1];
       if (delimiter !== undefined && delimiter !== "")
-        opened.push({ delimiter, tabs: operator[1] === "-" });
-    });
+        opened.push({ delimiter, tabs: operator[1] === "-", statement });
+    }),
+  );
   return opened;
 }
 
+/** A here-document a line opens, and which of the line's statements opened it. */
+type HereDocument = { delimiter: string; tabs: boolean; statement: number };
+
 /**
- * Where the line after `newline` starts once the bodies of `opened` are skipped: each body runs
- * to the line that is exactly its delimiter. A body is text the command writes or reads, never
- * a statement, so a conflict marker such as `>>>>>>> main` in it is not a redirection.
+ * The bodies of `opened`, in order, and where the line after `newline` starts once they are
+ * skipped: each body runs to the line that is exactly its delimiter. A body is text the command
+ * writes or reads, never a statement, so a conflict marker such as `>>>>>>> main` in it is not a
+ * redirection.
  */
-function afterHereDocuments(
+function hereDocumentBodies(
   command: string,
   newline: number,
-  opened: readonly { delimiter: string; tabs: boolean }[],
-): number {
+  opened: readonly HereDocument[],
+): { bodies: string[]; next: number } {
   let at = newline + 1;
+  const bodies: string[] = [];
   for (const { delimiter, tabs } of opened) {
+    const lines: string[] = [];
     while (at < command.length) {
       const end = command.indexOf("\n", at);
       const line = command.slice(at, end === -1 ? command.length : end);
       at = end === -1 ? command.length : end + 1;
       if ((tabs ? line.replace(/^\t+/u, "") : line) === delimiter) break;
+      lines.push(line);
     }
+    bodies.push(lines.join("\n"));
   }
-  return at;
+  return { bodies, next: at };
 }
 
 /**
- * Splits a command into statements at `;`, `&&`, `||`, `|`, and line ends, outside quotes, and
- * skips here-document bodies. The `|` of `>|`, which writes over a file the shell would protect,
- * stays in its word.
+ * Splits a command into statements at `;`, `&&`, `||`, `|`, `&`, and line ends, outside quotes,
+ * and keeps each here-document body with the statement that opened it. The `|` of `>|`, which
+ * writes over a file the shell would protect, and the `&` of `&>`, `2>&1`, and `<&0`, which
+ * redirect, stay in their words.
  */
 export function shellStatements(command: string): Words[] {
   const all: Words[] = [];
@@ -82,13 +95,24 @@ export function shellStatements(command: string): Words[] {
     else if (char === "\n") {
       endStatement();
       const opened = hereDocuments(all.slice(lineStart));
+      if (opened.length > 0) {
+        const { bodies, next } = hereDocumentBodies(command, at, opened);
+        opened.forEach(({ statement }, index) => {
+          const opener = all[lineStart + statement]!;
+          all[lineStart + statement] = {
+            words: opener.words,
+            bodies: [...(opener.bodies ?? []), bodies[index]!],
+          };
+        });
+        at = next - 1;
+      }
       lineStart = all.length;
-      if (opened.length > 0) at = afterHereDocuments(command, at, opened) - 1;
     } else if (char === ";") endStatement();
     else if (char === "&" && command[at + 1] === "&") {
       endStatement();
       at += 1;
-    } else if (char === "|" && !word.endsWith(">")) {
+    } else if (char === "&" && command[at + 1] !== ">" && !/[<>]$/u.test(word)) endStatement();
+    else if (char === "|" && !word.endsWith(">")) {
       endStatement();
       if (command[at + 1] === "|") at += 1;
     } else {
@@ -98,4 +122,20 @@ export function shellStatements(command: string): Words[] {
   }
   endStatement();
   return all;
+}
+
+/**
+ * A statement's command and its words, without leading variable assignments or redirections:
+ * a redirection's file is written or fed in, never an operand the command reads.
+ */
+export function shellCommandWords(statement: readonly string[]): string[] {
+  const words: string[] = [];
+  for (let at = 0; at < statement.length; at += 1) {
+    const redirect = /^\d*(?:&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<&|<)(.*)$/u.exec(statement[at]!);
+    if (redirect === null) words.push(statement[at]!);
+    else if (redirect[1] === "") at += 1;
+  }
+  let first = 0;
+  while (first < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]!)) first += 1;
+  return words.slice(first);
 }

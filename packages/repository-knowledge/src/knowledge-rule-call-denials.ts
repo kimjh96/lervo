@@ -35,7 +35,14 @@ export function knowledgeRuleCallDenial(check: string): KnowledgeRuleCallDenial 
 /** What the hook knows of one tool call: its classified actions and every path it reaches. */
 export interface KnowledgeRuleCallFacts {
   /** The call's actions, or null when the provider's reading could not classify the call. */
-  actions: readonly { action: string; githubPost?: true; title?: string }[] | null;
+  actions:
+    readonly { action: string; githubPost?: true; title?: string; titleUnknown?: true }[] | null;
+  /**
+   * Text the call runs that the provider's reading cannot read as statements and that names
+   * GitHub (`githubUnread`), or null: a GitHub denial refuses it, since it cannot tell what the
+   * text sends there.
+   */
+  githubUnread: string | null;
   /**
    * Absolute paths, from the provider's reading (`namedPaths`), or null when that reading failed:
    * a `path` denial then refuses the call, since it cannot tell the call stays out.
@@ -80,9 +87,19 @@ export function conventionalTitleProblem(title: string): string | null {
   return null;
 }
 
+/**
+ * Whether `path` is `directory` or inside it, with names compared without regard to case: Lervo
+ * runs on one Mac (owner rule `rule_d7e1`), whose file system takes `~/ORCA` as `~/orca`.
+ */
 function under(path: string, directory: string): boolean {
-  const within = relative(directory, path);
+  const within = relative(directory.toLowerCase(), path.toLowerCase());
   return within === "" || (!within.startsWith("..") && !isAbsolute(within));
+}
+
+/** The unread text a refusal quotes: on one line, cut to 120 characters. */
+function excerpt(text: string): string {
+  const line = text.replace(/\s+/gu, " ").trim();
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }
 
 type CallActions = NonNullable<KnowledgeRuleCallFacts["actions"]>;
@@ -95,7 +112,10 @@ function githubReviewBreach(actions: CallActions): string | null {
 
 function pullRequestTitleBreach(actions: CallActions): string | null {
   for (const action of actions) {
-    if (action.action !== "pull_request" || action.title === undefined) continue;
+    if (action.action !== "pull_request") continue;
+    if (action.titleUnknown === true)
+      return "it sets a pull request title Lervo cannot read, such as one from `--fill`, a file, or an expansion; pass the title with `--title`";
+    if (action.title === undefined) continue;
     const problem = conventionalTitleProblem(action.title);
     if (problem !== null)
       return `the pull request title is not a Conventional Commits header: ${problem}`;
@@ -114,9 +134,12 @@ export function knowledgeRuleCallBreach(
   if (denial.name !== "path") {
     if (facts.actions === null)
       return "Lervo could not classify the call, so it cannot tell what it sends to GitHub";
-    return denial.name === "github_review"
-      ? githubReviewBreach(facts.actions)
-      : pullRequestTitleBreach(facts.actions);
+    const breach =
+      denial.name === "github_review"
+        ? githubReviewBreach(facts.actions)
+        : pullRequestTitleBreach(facts.actions);
+    if (breach !== null || facts.githubUnread === null) return breach;
+    return `it runs code Lervo cannot read that names GitHub (\`${excerpt(facts.githubUnread)}\`), so Lervo cannot tell what it sends there; run the \`gh\` command itself`;
   }
   if (facts.namedPaths === null)
     return `Lervo could not read which paths it reaches, so it cannot tell it stays out of ${denial.under}`;

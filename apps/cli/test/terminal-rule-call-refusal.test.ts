@@ -2,12 +2,13 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   OWNER_RULE_POINT_RESULTS_DIRECTORY,
   readOwnerRulePointResults,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
@@ -22,6 +23,7 @@ import {
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
@@ -47,6 +49,7 @@ async function refuse(input: {
   calls?: Parameters<typeof refuseRuleDeniedCall>[0]["calls"];
   namedPaths?: readonly string[] | null;
   classified?: boolean;
+  githubUnread?: string | null;
   root?: string;
 }) {
   const root = input.root ?? (await mkdtemp(resolve(tmpdir(), "lervo-rule-call-")));
@@ -61,6 +64,7 @@ async function refuse(input: {
     call: {
       namedPaths: input.namedPaths === undefined ? ["/repo"] : input.namedPaths,
       classified: input.classified ?? true,
+      githubUnread: input.githubUnread ?? null,
       home: "/Users/noel",
     },
     now,
@@ -113,6 +117,9 @@ describe("refusing a call an owner rule's profile denies (ADR-0743)", () => {
     expect((await refuse({ calls: [], namedPaths: null })).text).toMatch(
       /^Refused by owner rule rule_orca: Lervo could not read which paths it reaches/u,
     );
+    expect((await refuse({ calls: [], githubUnread: "node -e gh" })).text).toMatch(
+      /^Refused by owner rule rule_reviews .*: it runs code Lervo cannot read that names GitHub \(`node -e gh`\)/u,
+    );
   });
 
   it("still refuses when the record cannot be written, and says so", async () => {
@@ -131,8 +138,14 @@ describe("refusing a call an owner rule's profile denies (ADR-0743)", () => {
 describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
   const text = `---\nlervo:\n  durableInstruction:\n    ruleId: x\n---\n\n# Leave the retired folder alone\n\nNothing reads or writes /retired.\n`;
 
-  /** A store whose one rule denies any call reaching `/retired`, and, when `agent`, a launch record. */
-  async function denying(agent: boolean): Promise<string> {
+  /**
+   * A store whose one rule denies any call reaching `/retired`, or the `check` given for the
+   * checkout's root, and, when `agent`, a launch record.
+   */
+  async function denying(
+    agent: boolean,
+    check: (root: string) => string = () => "deny path /retired",
+  ): Promise<string> {
     const root = await storeCommandRepository(roots, text);
     await migrateRulesToStore(
       root,
@@ -140,7 +153,7 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
       process.env.LERVO_USER_STATE_DIRECTORY!,
     );
     const set = io(root);
-    const args = ["set", STORE_COMMAND_RULE_ID, "--point", "tool_call=deny path /retired"];
+    const args = ["set", STORE_COMMAND_RULE_ID, "--point", `tool_call=${check(root)}`];
     expect(
       await runKnowledgeRuleEnforcement(
         [...args, "--evidence", sha256("owner turn")],
@@ -183,6 +196,53 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
     });
     const allowed = await tool(root, "Read", { file_path: resolve(root, "README.md") });
     expect(allowed.hookSpecificOutput?.permissionDecision).toBeUndefined();
+  });
+
+  it("refuses a call whose reading throws, for the denial that reading serves", async () => {
+    const reviews = await denying(true, () => "deny github_review");
+    const unclassified = vi.spyOn(claudeKnowledge, "toolCalls").mockImplementation(() => {
+      throw new Error("unreadable");
+    });
+    const refused = await tool(reviews, "Bash", { command: "ls" });
+    expect(refused.hookSpecificOutput?.permissionDecisionReason).toContain(
+      "could not classify the call",
+    );
+    unclassified.mockRestore();
+    vi.spyOn(claudeKnowledge, "githubUnread").mockImplementation(() => {
+      throw new Error("unreadable");
+    });
+    expect(
+      (await tool(reviews, "Bash", { command: "ls" })).hookSpecificOutput?.permissionDecisionReason,
+    ).toContain("could not classify the call");
+    vi.restoreAllMocks();
+    const retired = await denying(true);
+    vi.spyOn(claudeKnowledge, "namedPaths").mockImplementation(() => {
+      throw new Error("unreadable");
+    });
+    expect(
+      (await tool(retired, "Bash", { command: "ls" })).hookSpecificOutput?.permissionDecisionReason,
+    ).toContain("could not read which paths it reaches");
+  });
+
+  it("refuses code it cannot read that names GitHub, and a call run from a denied directory", async () => {
+    const reviews = await denying(true, () => "deny github_review");
+    expect(
+      (await tool(reviews, "Bash", { command: "bash -lc 'gh pr review 1 --approve'" }))
+        .hookSpecificOutput?.permissionDecisionReason,
+    ).toContain("posts a review or comment to GitHub");
+    expect(
+      (
+        await tool(reviews, "Bash", {
+          command: "python3 -c \"import os; os.system('gh pr review 1')\"",
+        })
+      ).hookSpecificOutput?.permissionDecisionReason,
+    ).toContain("it runs code Lervo cannot read that names GitHub");
+    const old = await denying(true, (root) => `deny path ${resolve(root, "old")}`);
+    await mkdir(resolve(old, "old"));
+    const inside = await tool(old, "Bash", { command: "ls" }, { cwd: resolve(old, "old") });
+    expect(inside.hookSpecificOutput?.permissionDecisionReason).toContain(
+      `it reaches ${resolve(old, "old")}, under ${resolve(old, "old")}`,
+    );
   });
 
   it("never refuses a session no launch record names as an agent's", async () => {

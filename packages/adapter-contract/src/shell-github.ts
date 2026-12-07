@@ -1,6 +1,6 @@
 // What a `gh` command sends to GitHub, read from its words alone: the pull request a `gh api` call
-// merges (ADR-0725), whether it posts a review or a comment, and the title a `gh pr create` or
-// `gh pr edit` sets (ADR-0743). Nothing here runs `gh` or reads the network.
+// merges (ADR-0725), whether it posts a review or a comment, and the title a `gh pr create`,
+// `gh pr edit`, or `gh api` call sets (ADR-0743). Nothing here runs `gh` or reads the network.
 
 /** `gh api`'s options whose value is the next word. */
 const API_TAKES_VALUE = new Set([
@@ -40,6 +40,17 @@ const REVIEW_OR_COMMENT = new RegExp(
 /** The GraphQL mutations that add or submit a review, a review comment, or a comment. */
 const REVIEW_OR_COMMENT_MUTATION =
   /\b(?:addPullRequestReview|addPullRequestReviewComment|addPullRequestReviewThread|addPullRequestReviewThreadReply|submitPullRequestReview|updatePullRequestReview|updatePullRequestReviewComment|addComment|updateIssueComment)\b/u;
+
+/**
+ * The REST endpoints that create or edit a pull request, and an issue, whose title GitHub also
+ * keeps as the title of the pull request with the same number.
+ */
+const PULL_OR_ISSUE = new RegExp(
+  String.raw`^${API_HOST}(?:repos\/[^/]+\/[^/]+\/)?(pulls|issues)(?:\/(\d{1,9}))?\/?(?:[?#].*)?$`,
+  "u",
+);
+/** The GraphQL mutations that set a pull request's title, or an issue's. */
+const TITLE_MUTATION = /\b(?:createPullRequest|updatePullRequest|updateIssue)\b/u;
 
 /** A `gh api` request: its endpoint and method. `gh api` sends `GET` unless a method is named or a field is given. */
 function apiRequest(words: readonly string[]): { endpoint: string | undefined; method: string } {
@@ -94,8 +105,59 @@ export function apiPostsReview(words: readonly string[]): boolean {
 }
 
 /**
- * The title a `gh pr create` or `gh pr edit` sets with `--title`, `-t`, or `--title=`, the last
- * one when it is given twice, or null when it sets none. Words after `--` are not read.
+ * The `title` field a `gh api` call sends, and whether it is read from a file (`-F title=@file`);
+ * `input` when the body comes from `--input`, whose fields Lervo does not read.
+ */
+function apiTitleField(
+  words: readonly string[],
+): { value: string; fromFile: boolean } | "input" | undefined {
+  let title: { value: string; fromFile: boolean } | undefined;
+  for (let at = 2; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (word === "--input" || word.startsWith("--input=")) return "input";
+    const typed = /^(?:-F|--field)(?:=|$)|^-F./u.test(word);
+    let field: string | undefined;
+    if (["-f", "--raw-field", "-F", "--field"].includes(word)) field = words[(at += 1)];
+    else if (/^--(?:raw-)?field=/u.test(word)) field = word.slice(word.indexOf("=") + 1);
+    else if (/^-[fF]./u.test(word)) field = word.slice(2);
+    else if (API_TAKES_VALUE.has(word)) at += 1;
+    if (field?.startsWith("title=") === true) {
+      const value = field.slice("title=".length);
+      title = { value, fromFile: typed && value.startsWith("@") };
+    }
+  }
+  return title;
+}
+
+/**
+ * The title a `gh api` call sets on a pull request (ADR-0743, `045d`): the `title` field of a
+ * request other than `GET` or `DELETE` that creates or edits a pull request, or edits an issue,
+ * which may be one. Unknown when Lervo cannot read it: a body from `--input` or a file, a value
+ * with an expansion, a GraphQL mutation that sets one, or a pull request created without the
+ * field, which takes its title from elsewhere. Null when the call sets no title.
+ */
+export function apiPullRequestTitle(
+  words: readonly string[],
+): { title: string } | { titleUnknown: true } | null {
+  const { endpoint, method } = apiRequest(words);
+  if (endpoint === "graphql")
+    return words.some((word) => TITLE_MUTATION.test(word)) ? { titleUnknown: true } : null;
+  const target = PULL_OR_ISSUE.exec(endpoint ?? "");
+  if (target === null || method === "GET" || method === "DELETE") return null;
+  const creates = target[2] === undefined;
+  if (target[1] === "issues" && creates) return null;
+  const field = apiTitleField(words);
+  if (field === "input") return { titleUnknown: true };
+  if (field === undefined) return target[1] === "pulls" && creates ? { titleUnknown: true } : null;
+  return field.fromFile || /[$`]/u.test(field.value)
+    ? { titleUnknown: true }
+    : { title: field.value };
+}
+
+/**
+ * The title a `gh pr create` or `gh pr edit` sets with `--title`, `-t`, `-t<title>`, or
+ * `--title=`, the last one when it is given twice, or null when it sets none. Words after `--`
+ * are not read.
  */
 export function pullRequestTitle(words: readonly string[]): string | null {
   let title: string | null = null;
@@ -106,6 +168,7 @@ export function pullRequestTitle(words: readonly string[]): string | null {
       title = words[at + 1]!;
       at += 1;
     } else if (word.startsWith("--title=")) title = word.slice("--title=".length);
+    else if (/^-t./u.test(word)) title = word.slice(2);
   }
   return title;
 }

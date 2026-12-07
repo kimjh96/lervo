@@ -164,6 +164,17 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
     ]);
     expect(claudeKnowledge.namedPaths("Bash", { command: "ls" }, cwd, home)).toEqual(["/repo"]);
   });
+
+  it("reads actions every statement runs, and the code it cannot read that names GitHub", () => {
+    expect(claudeKnowledgeToolCalls("Bash", { command: "bash -lc 'gh pr review 1'" }, cwd)).toEqual(
+      [{ kind: "action", action: "review", githubPost: true }],
+    );
+    expect(
+      claudeKnowledge.githubUnread("Bash", { command: "node -e \"x('gh pr review 1')\"" }),
+    ).toBe("node\n-e\nx('gh pr review 1')");
+    expect(claudeKnowledge.githubUnread("Bash", { command: "gh pr view 1" })).toBeNull();
+    expect(claudeKnowledge.githubUnread("Write", { file_path: "gh", content: "gh" })).toBeNull();
+  });
 });
 
 describe("Claude Code shell rewrite (ADR-0717)", () => {

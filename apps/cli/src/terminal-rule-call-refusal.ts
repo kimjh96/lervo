@@ -24,6 +24,8 @@ export interface TerminalRuleCallInput {
   namedPaths: readonly string[] | null;
   /** Whether the provider's reading classified the call; one it could not is refused by a denial. */
   classified: boolean;
+  /** Text the call runs that the reading cannot read and that names GitHub, or null (ADR-0743). */
+  githubUnread: string | null;
   home: string;
 }
 
@@ -48,6 +50,7 @@ export async function refuseRuleDeniedCall(input: {
     actions: input.call.classified
       ? input.calls.flatMap((call) => (call.kind === "action" ? [call] : []))
       : null,
+    githubUnread: input.call.githubUnread,
     namedPaths: input.call.namedPaths,
     home: input.call.home,
   });

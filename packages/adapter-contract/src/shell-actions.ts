@@ -1,23 +1,7 @@
 // What a shell statement does for knowledge delivery, the same for every provider whose session
 // runs POSIX shell commands: the command's own words, and the consequential action it runs.
 import type { KnowledgeToolAction, KnowledgeToolCall } from "./knowledge-delivery-reading.js";
-import { apiMerge, apiPostsReview, pullRequestTitle } from "./shell-github.js";
-
-/**
- * A statement's command and its words, without leading variable assignments or redirections:
- * a redirection's file is written or fed in, never an operand the command reads.
- */
-export function shellCommandWords(statement: readonly string[]): string[] {
-  const words: string[] = [];
-  for (let at = 0; at < statement.length; at += 1) {
-    const redirect = /^\d*(?:&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<)(.*)$/u.exec(statement[at]!);
-    if (redirect === null) words.push(statement[at]!);
-    else if (redirect[1] === "") at += 1;
-  }
-  let first = 0;
-  while (first < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]!)) first += 1;
-  return words.slice(first);
-}
+import { apiMerge, apiPostsReview, apiPullRequestTitle, pullRequestTitle } from "./shell-github.js";
 
 /** `git`'s global options whose value is the next word. */
 const TAKES_VALUE = new Set(["-C", "-c", "--config-env", "--git-dir", "--work-tree"]);
@@ -218,8 +202,25 @@ const GITHUB_REVIEW: ShellConsequentialAction = {
 };
 
 /**
+ * The pull request a `gh pr create` or `gh pr edit` opens or edits, with the title it sets. A
+ * create without `--title` takes its title from commits or a prompt, and a title with an
+ * expansion is set by the shell, so Lervo cannot read either.
+ */
+function pullRequestAction(words: readonly string[], subcommand: string): ShellConsequentialAction {
+  const title = pullRequestTitle(words);
+  if (title === null)
+    return subcommand === "create"
+      ? { kind: "action", action: "pull_request", titleUnknown: true }
+      : action("pull_request");
+  return /[$`]/u.test(title)
+    ? { kind: "action", action: "pull_request", titleUnknown: true }
+    : { kind: "action", action: "pull_request", title };
+}
+
+/**
  * The consequential actions a statement runs, in the order delivery brings their rules (ADR-0729):
- * `git commit`, `git push`, `gh pr merge`, a claim, a pull request opened or edited, a review, a
+ * `git commit`, `git push`, `gh pr merge`, a claim, a pull request opened or edited, a review or
+ * a GitHub comment, a
  * release started, and work handed to another agent. One statement can run two: a pull request
  * opened with the `release` label is both `pull_request` and `release`. Commands that only read,
  * such as `gh pr view`, `git tag -l`, or a package script named after a release, run none.
@@ -244,15 +245,17 @@ export function shellConsequentialActions(words: readonly string[]): ShellConseq
     if (first === "api") {
       const merged = apiMerge(words);
       if (merged !== null) return [{ kind: "action", action: "merge", ...merged }];
-      return apiPostsReview(words) ? [GITHUB_REVIEW] : [];
+      if (apiPostsReview(words)) return [GITHUB_REVIEW];
+      const titled = apiPullRequestTitle(words);
+      return titled === null ? [] : [{ kind: "action", action: "pull_request", ...titled }];
     }
     if (first === "pr" && (second === "create" || second === "edit")) {
-      const title = pullRequestTitle(words);
-      const opened: ShellConsequentialAction =
-        title === null ? action("pull_request") : { kind: "action", action: "pull_request", title };
+      const opened = pullRequestAction(words, second);
       return addsReleaseLabel(words, second) ? [opened, action("release")] : [opened];
     }
     if (first === "pr" && (second === "review" || second === "comment")) return [GITHUB_REVIEW];
+    // A pull request's conversation comment is an issue comment, by the same number.
+    if (first === "issue" && second === "comment") return [GITHUB_REVIEW];
     if (first === "release" && second === "create") return [action("release")];
     if (first === "workflow" && second === "run" && runsReleaseWorkflow(words))
       return [action("release")];

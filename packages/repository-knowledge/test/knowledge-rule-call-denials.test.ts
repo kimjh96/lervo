@@ -12,6 +12,7 @@ import {
 const home = "/Users/noel";
 const facts = (extra: Partial<KnowledgeRuleCallFacts>): KnowledgeRuleCallFacts => ({
   actions: [],
+  githubUnread: null,
   namedPaths: ["/repo"],
   home,
   ...extra,
@@ -68,6 +69,13 @@ describe("owner rule tool_call denials (ADR-0743)", () => {
     expect(knowledgeRuleCallBreach(denial, facts({ actions: [{ action: "pull_request" }] }))).toBe(
       null,
     );
+    // A title Lervo cannot read is refused, not let pass as if it were a header.
+    expect(
+      knowledgeRuleCallBreach(
+        denial,
+        facts({ actions: [{ action: "pull_request", titleUnknown: true }] }),
+      ),
+    ).toContain("it sets a pull request title Lervo cannot read");
     expect(conventionalTitleProblem("feature: x")).toContain("`feature` is not a type");
     expect(conventionalTitleProblem("fix(Cli): x")).toContain("is not `type(scope)");
     expect(conventionalTitleProblem("fix: Refuse x")).toBe(
@@ -95,6 +103,23 @@ describe("owner rule tool_call denials (ADR-0743)", () => {
         facts({ namedPaths: ["/srv/old/a"] }),
       ),
     ).toContain("under /srv/old");
+    // The Mac Lervo runs on takes `~/ORCA` as `~/orca`.
+    expect(knowledgeRuleCallBreach(orca, facts({ namedPaths: ["/Users/Noel/ORCA/x"] }))).toBe(
+      "it reaches /Users/Noel/ORCA/x, under ~/orca",
+    );
+  });
+
+  it("refuses code it cannot read that names GitHub, for either GitHub denial", () => {
+    const unread = facts({ githubUnread: "python3 -c\nimport os; os.system('gh pr review 1')" });
+    for (const name of ["github_review", "pull_request_title"] as const)
+      expect(knowledgeRuleCallBreach({ name }, unread)).toBe(
+        "it runs code Lervo cannot read that names GitHub (`python3 -c import os; os.system('gh pr review 1')`), so Lervo cannot tell what it sends there; run the `gh` command itself",
+      );
+    expect(
+      knowledgeRuleCallBreach({ name: "github_review" }, facts({ githubUnread: "x".repeat(200) })),
+    ).toContain(`(\`${"x".repeat(119)}…\`)`);
+    // A path denial reads paths alone.
+    expect(knowledgeRuleCallBreach({ name: "path", under: "~/orca" }, unread)).toBeNull();
   });
 
   it("refuses a call it could not read rather than let it pass unchecked", () => {

@@ -1,18 +1,21 @@
 // Where a tool call reaches, for a rule that keeps agents out of a directory (ADR-0743, `7f11`):
-// the directory each shell statement runs in and every absolute or home path its words name.
-// Unlike knowledge delivery's reads and writes, a path here need not be inside the checkout, and
-// `~` and `$HOME` are expanded, since a rule about a directory outside it is written that way.
+// the directory each statement the command runs runs in, and every path its words name, written
+// absolute, from `~` or `$HOME`, relative to that directory, or as a variable's assigned value,
+// in every statement Lervo can read (`shellExecution`), and every path written in the text it
+// cannot. Unlike knowledge delivery's reads and writes, a path here need not be inside the
+// checkout, and `~` and `$HOME` are expanded, since a rule about a directory outside it is
+// written that way. A word that is not a path reads as one too: only a rule's directory reads
+// these, so one too many refuses at most a call that names a file of that directory's name.
 import { isAbsolute, resolve } from "node:path";
 
-import { shellCommandWords } from "./shell-actions.js";
-import { shellStatements } from "./shell-statements.js";
+import { shellExecution } from "./shell-execution.js";
 
 const HOME = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
 
 /**
  * The absolute path `word` names: an absolute path, or one under the home directory written as
- * `~`, `$HOME`, or `${HOME}`. A relative word, or one with another expansion, names none here; the
- * statement's own directory covers a relative path.
+ * `~`, `$HOME`, or `${HOME}`, alone or as an option's `--name=` value. A relative word, or one
+ * with another expansion, names none here.
  */
 export function namedPath(word: string, home: string): string | null {
   const value = /^--?[A-Za-z][\w-]*=(.+)$/u.exec(word)?.[1] ?? word;
@@ -21,25 +24,50 @@ export function namedPath(word: string, home: string): string | null {
   return resolve(expanded);
 }
 
+/** A word read as a path from `directory`, or null for an option or one with another expansion. */
+function reachedPath(word: string, directory: string, home: string): string | null {
+  const named = namedPath(word, home);
+  if (named !== null) return named;
+  if (word === "" || /^[-~]|[`$]/u.test(word)) return null;
+  return resolve(directory, word);
+}
+
+/** A path written in text Lervo cannot read as statements, such as `open("../orca/x")`. */
+const PATH_IN_TEXT = /(?:~|\$HOME|\$\{HOME\}|\.\.?)?\/[^\s'"`;|&()<>,]*/gu;
+const ASSIGNED = /^[A-Za-z_][A-Za-z0-9_]*=(.+)$/u;
+
 /**
- * The absolute paths a shell command reaches: the directory each statement runs in, after any
- * `cd` before it, and each absolute or home path its words name, in order without repeats.
+ * The absolute paths a shell command reaches, in order without repeats: the directory each
+ * statement runs in, after any `cd` before it (`cd` alone goes home), and each path its words
+ * name; then each path written in the text it runs that Lervo cannot read.
  */
 export function shellNamedPaths(command: string, workingDirectory: string, home: string): string[] {
   const paths = new Set<string>();
   let directory = resolve(workingDirectory);
-  for (const statement of shellStatements(command)) {
-    const words = shellCommandWords(statement.words);
-    if (words[0] === "cd" && words[1] !== undefined) {
-      const target = namedPath(words[1], home);
-      directory = target ?? (/[`$~]/u.test(words[1]) ? directory : resolve(directory, words[1]));
+  const add = (path: string | null) => {
+    if (path !== null) paths.add(path);
+  };
+  const { statements, unread } = shellExecution(command);
+  for (const { words, written } of statements) {
+    const changes = words[0] === "cd" || words[0] === "pushd";
+    if (changes) {
+      const target = words.slice(1).find((word) => !word.startsWith("-"));
+      if (target === undefined) directory = words[0] === "cd" ? resolve(home) : directory;
+      else directory = reachedPath(target, directory, home) ?? directory;
     }
     paths.add(directory);
-    for (const word of statement.words) {
-      const path = namedPath(word, home);
-      if (path !== null) paths.add(path);
+    if (!changes) for (const word of words.slice(1)) add(reachedPath(word, directory, home));
+    for (const word of written) {
+      add(namedPath(word, home));
+      const assigned = ASSIGNED.exec(word)?.[1];
+      if (assigned !== undefined) add(reachedPath(assigned, directory, home));
+      // A redirection's file, such as `> ../orca/x`, is written but not among the run words.
+      else if (word.includes("/"))
+        add(reachedPath(word.replace(/^\d*[<>&|]+/u, ""), directory, home));
     }
   }
+  for (const text of unread)
+    for (const [word] of text.matchAll(PATH_IN_TEXT)) add(reachedPath(word, directory, home));
   if (paths.size === 0) paths.add(directory);
   return [...paths];
 }

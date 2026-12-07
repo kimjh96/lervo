@@ -18,9 +18,16 @@ describe("where a shell command reaches (ADR-0743)", () => {
   });
 
   it("follows cd between statements and keeps each path once, in order", () => {
+    // Every word reads as a path from the directory it runs in, `status` too: a word that is not
+    // a path costs only a refusal of a call naming a file of a denied directory's name.
     expect(
       shellNamedPaths("cd ~/orca/repo && git status; cp a.txt /tmp/b.txt", "/work", home),
-    ).toEqual(["/Users/noel/orca/repo", "/tmp/b.txt"]);
+    ).toEqual([
+      "/Users/noel/orca/repo",
+      "/Users/noel/orca/repo/status",
+      "/Users/noel/orca/repo/a.txt",
+      "/tmp/b.txt",
+    ]);
     expect(shellNamedPaths("cd sub && ls ~/orca", "/work", home)).toEqual([
       "/work/sub",
       "/Users/noel/orca",
@@ -28,5 +35,24 @@ describe("where a shell command reaches (ADR-0743)", () => {
     // A cd whose target cannot be read leaves the directory as it was.
     expect(shellNamedPaths("cd $TARGET && ls", "/work", home)).toEqual(["/work"]);
     expect(shellNamedPaths("", "/work", home)).toEqual(["/work"]);
+  });
+
+  it("reads relative paths, a variable's value, nested scripts, and text it cannot read", () => {
+    const reaches = (command: string, path: string) =>
+      expect({ command, paths: shellNamedPaths(command, "/work/a/b", home) }).toEqual({
+        command,
+        paths: expect.arrayContaining([path]),
+      });
+    reaches("cat ../../orca/x", "/work/orca/x");
+    reaches("D=~/orca; ls $D", "/Users/noel/orca");
+    reaches("ls ~/ORCA/x", "/Users/noel/ORCA/x");
+    reaches("cd; ls orca", "/Users/noel/orca");
+    reaches("echo x > ../orca/y", "/work/a/orca/y");
+    reaches("bash -c 'cd ~/orca && ls'", "/Users/noel/orca");
+    reaches("echo $(cat ~/orca/x)", "/Users/noel/orca/x");
+    reaches("python3 -c \"open('../orca/x')\"", "/work/a/orca/x");
+    reaches("python3 -c \"open('~/orca/x')\"", "/Users/noel/orca/x");
+    // A cd's target is the directory it runs in, not read again from there.
+    expect(shellNamedPaths("cd sub && ls", "/work", home)).toEqual(["/work/sub"]);
   });
 });

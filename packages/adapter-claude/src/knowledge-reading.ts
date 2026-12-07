@@ -7,10 +7,10 @@ import { isAbsolute, resolve } from "node:path";
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
   namedPath,
-  shellCommandWords,
   shellConsequentialActions,
+  shellExecution,
+  shellGitHubUnread,
   shellNamedPaths,
-  shellStatements,
 } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
@@ -56,12 +56,14 @@ function shellReadPaths(words: readonly string[], directory: string): string[] {
     .filter((path): path is string => path !== null);
 }
 
-/** What one `Bash` command does: its reads, writes, and consequential actions, in order. */
+/**
+ * What one `Bash` command does: its reads, writes, and consequential actions, in order, in every
+ * statement it runs, a `bash -c` script or a `$(…)` included (ADR-0743).
+ */
 function shellCalls(command: string, workingDirectory: string): KnowledgeToolCall[] {
   const calls: KnowledgeToolCall[] = [];
   let directory = workingDirectory;
-  for (const statement of shellStatements(command)) {
-    const words = shellCommandWords(statement.words);
+  for (const { words } of shellExecution(command).statements) {
     if (words[0] === "cd" && words[1] !== undefined) {
       directory = absolute(words[1], directory) ?? directory;
       continue;
@@ -168,6 +170,10 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
   namedPaths: claudeNamedPaths,
+  githubUnread: (toolName, input) => {
+    const command = toolName === "Bash" ? stringField(input, "command") : null;
+    return command === null ? null : shellGitHubUnread(command);
+  },
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
   contextAnswer: (context) =>

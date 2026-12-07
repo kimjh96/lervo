@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { shellConsequentialActions } from "../src/shell-actions.js";
-import { apiMerge, apiPostsReview, pullRequestTitle } from "../src/shell-github.js";
+import {
+  apiMerge,
+  apiPostsReview,
+  apiPullRequestTitle,
+  pullRequestTitle,
+} from "../src/shell-github.js";
 import { shellCommandWords, shellStatements } from "../src/shell.js";
 
 const words = (command: string) => shellCommandWords(shellStatements(command)[0]!.words);
@@ -69,6 +74,53 @@ describe("what a gh command sends to GitHub (ADR-0743)", () => {
     ]);
     expect(calls("gh pr edit 12 --add-label docs")).toEqual([
       { kind: "action", action: "pull_request" },
+    ]);
+    expect(pullRequestTitle(words("gh pr create -t'feat: x'"))).toBe("feat: x");
+    // A create without `--title` takes its title from commits or a prompt.
+    expect(calls("gh pr create --fill")).toEqual([
+      { kind: "action", action: "pull_request", titleUnknown: true },
+    ]);
+    expect(calls('gh pr create -t "$T"')).toEqual([
+      { kind: "action", action: "pull_request", titleUnknown: true },
+    ]);
+    expect(calls("gh issue comment 12 -b x")).toEqual([
+      { kind: "action", action: "review", githubPost: true },
+    ]);
+  });
+
+  it("reads the title a gh api call sets on a pull request, or an issue that may be one", () => {
+    const title = (command: string) => apiPullRequestTitle(words(command));
+    expect(title("gh api -X PATCH repos/o/r/pulls/1 -f title='Bad title'")).toEqual({
+      title: "Bad title",
+    });
+    expect(title("gh api repos/o/r/issues/1 --method=PATCH --raw-field=title=x")).toEqual({
+      title: "x",
+    });
+    expect(title("gh api repos/o/r/pulls -ftitle=y -f head=b -f base=main")).toEqual({
+      title: "y",
+    });
+    for (const unknown of [
+      "gh api repos/o/r/pulls -f head=b -f base=main",
+      "gh api -X PATCH repos/o/r/pulls/1 --input body.json",
+      "gh api -X PATCH repos/o/r/pulls/1 -F title=@title.txt",
+      "gh api -X PATCH repos/o/r/pulls/1 -f title=$T",
+      "gh api graphql -f query='mutation { updatePullRequest(input: {}) { clientMutationId } }'",
+    ])
+      expect({ unknown, title: title(unknown) }).toEqual({
+        unknown,
+        title: { titleUnknown: true },
+      });
+    for (const none of [
+      "gh api repos/o/r/pulls/1",
+      "gh api -X DELETE repos/o/r/issues/1",
+      "gh api repos/o/r/issues -f title=x",
+      "gh api -X PATCH repos/o/r/pulls/1 -f body=x",
+      "gh api -X PATCH repos/o/r/pulls/1/reviews/2 -f title=x",
+      "gh api graphql -f query='query { viewer { login } }'",
+    ])
+      expect({ none, title: title(none) }).toEqual({ none, title: null });
+    expect(calls("gh api -X PATCH repos/o/r/pulls/1 -f title=x")).toEqual([
+      { kind: "action", action: "pull_request", title: "x" },
     ]);
   });
 });
