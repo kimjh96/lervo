@@ -4,6 +4,7 @@ import {
   agentMemoryEntryProblem,
   agentMemoryEntryItemId,
   canonicalJson,
+  carryUnmerged,
   parseAgentMemoryEntry,
   keepBesideCurrent,
   serializeAgentMemoryEntry,
@@ -162,6 +163,13 @@ export interface AgentMemoryRecordInput {
    * one version keeps its text and the current ones, marked unmerged (ADR-0726 decision 5).
    */
   ifBaseMoved?: "refuse" | "keep_both";
+  /**
+   * What the write replaces in its base. `every_text`, the default: the version, every text kept
+   * beside it included, as the merge the unmerged lines ask for with `lervo agent memory record`.
+   * `own_text`, for a lesson written at the end of other work (`lervo work done --learned`): only
+   * its text, so the texts its base kept beside stay unmerged until a merge.
+   */
+  replaces?: "every_text" | "own_text";
 }
 
 const superseded = (subject: string) =>
@@ -264,13 +272,11 @@ async function writeOnBase(
   const ledger = readKnowledgeStore(storage);
   const currentHash = ledger.items.get(itemId)?.contentHash ?? null;
   const stored = await storedEntry(storage, currentHash ?? undefined);
-  let entry = input.entry;
+  const baseEntry = currentHash === base ? stored : await storedEntry(storage, base ?? undefined);
+  let entry = input.replaces === "own_text" ? carryUnmerged(input.entry, baseEntry) : input.entry;
   if (currentHash !== base) {
     if ((input.ifBaseMoved ?? "refuse") === "keep_both")
-      entry =
-        stored === null
-          ? entry
-          : keepBesideCurrent(stored, entry, await storedEntry(storage, base ?? undefined));
+      entry = stored === null ? entry : keepBesideCurrent(stored, entry, baseEntry);
     else if (input.expectedContentHash !== undefined) throw superseded(entry.subject);
   }
   entry = withSubjectOrigin(entry, stored);
