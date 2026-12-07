@@ -45,8 +45,9 @@ function useClosing(dismissed: boolean, onClose: () => void, onGone: () => void)
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [close]);
+  // Under reduced motion the closing above already ended it; its instant animation still reports.
   const ended = (event: AnimationEvent<HTMLElement>) => {
-    if (!leaving || event.target !== event.currentTarget) return;
+    if (!leaving || event.target !== event.currentTarget || reducedMotion()) return;
     onClose();
     onGone();
   };

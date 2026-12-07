@@ -105,14 +105,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .layer[data-enter]:not([data-leaving]),
-  .layer[data-enter][data-arrival="rise"]:not([data-leaving]),
-  .layer[data-enter][data-arrival="rise"]:not([data-leaving]) > * > * {
-    animation: none;
-  }
-
   .layer[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }
