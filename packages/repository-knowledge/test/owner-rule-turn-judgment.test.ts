@@ -151,6 +151,35 @@ describe("what a turn judgment counts (ADR-0738, the decision in code)", () => {
     });
   });
 
+  it("counts a rule broken once in a message however many of its parts are quoted", () => {
+    const answers = [
+      {
+        rule: 0,
+        outcome: "violated" as const,
+        violations: [
+          { kind: "message" as const, index: 0, quote: "Now" },
+          { kind: "message" as const, index: 0, quote: "the diffs." },
+          { kind: "message" as const, index: 0, quote: "diffs" },
+          { kind: "action" as const, index: 0, quote: "read" },
+        ],
+      },
+    ];
+    const suspects = ownerRuleTurnSuspects({ rules, evidence, answers });
+    expect(suspects).toHaveLength(4);
+    // The first quote's check disagrees; the message counts once, with the first quote confirmed.
+    expect(
+      decideOwnerRuleTurn({
+        rules,
+        answers,
+        suspects,
+        verdicts: ["no_violation", "violation", "violation", "violation"],
+      }).confirmed,
+    ).toEqual([
+      { ruleId: rules[0]!.ruleId, kind: "message", index: 0, quote: "the diffs." },
+      { ruleId: rules[0]!.ruleId, kind: "action", index: 0, quote: "read" },
+    ]);
+  });
+
   it("clears a violation whose quote is not in its message without any check", () => {
     const answers = [violated(1, "act on nothing")];
     const suspects = ownerRuleTurnSuspects({ rules, evidence, answers });

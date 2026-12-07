@@ -486,6 +486,38 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect((await record(root))[0]).toMatchObject({ status: "judged", basis: "last_message" });
   });
 
+  it("records and counts one violation for a message the judgment quotes twice for one rule", async () => {
+    const { root, input, ports } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      ask: async ({ stage }) =>
+        stage === "check"
+          ? { status: "answered", value: { schemaVersion: 1, verdict: "violation" } }
+          : {
+              status: "answered",
+              value: {
+                schemaVersion: 1,
+                kept: [],
+                notJudgeable: [],
+                violated: [
+                  {
+                    rule: 0,
+                    violations: [
+                      { kind: "message", index: 0, quote: "Now" },
+                      { kind: "message", index: 0, quote: "the diffs." },
+                    ],
+                  },
+                ],
+              },
+            },
+    });
+    await turnJudgmentAtStop(input, ports);
+    const entries = await record(root);
+    expect(entries[0]!.violations).toMatchObject([
+      { ruleId: RULE.ruleId, kind: "message", index: 0, quote: "Now" },
+    ]);
+    expect(ownerRuleViolatedItems(entries, now)).toMatchObject([{ ruleId: RULE.ruleId, count: 1 }]);
+  });
+
   it("writes no event: a confirmed violation raises no rule's weight", async () => {
     const { root, ports, input } = await setUp({ lines: [assistant("m1", "Now the diffs.")] });
     await turnJudgmentAtStop(input, ports);
