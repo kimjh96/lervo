@@ -4,8 +4,8 @@
 // glass in its dock. A driver shows a conversation of thousands of messages and reads whether the
 // header, the list, and the reply card stay inside the window. Short fixtures cannot show a view
 // that grows to its content's height: on 2026-12-05 ADE 0.22.1 did, in a long conversation only.
-// It also ends a conversation with tool lines or with a reply while an agent works, so a driver
-// reads the room above the working line under each.
+// It also ends a conversation with tool lines, a reply, or a notice while an agent works, so a
+// driver reads the room above the working line under each.
 // `scripts/check-main-area.mjs` drives it in WebKit through `__mainArea`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -61,12 +61,18 @@ function itemsOf(count: number): ConversationItem[] {
 }
 
 /**
- * What can end a conversation: tool lines, a reply after them (pli_ddb19275), or a reply and the
- * mark where its turn ended, which shows nothing (Orin on #1394).
+ * What can end a conversation: tool lines, a reply after them (pli_ddb19275), a reply and the mark
+ * where its turn ended, which shows nothing, and a notice that is over (Orin on #1394): the line
+ * that turns wait, then its end, and a stop not saved yet, then the same line again, which the
+ * first one says. Each pair runs in the order the core sends it, the later ending adding one item.
  */
-export type Ending = "tools" | "reply" | "ended";
+export type Ending = "tools" | "reply" | "ended" | "waiting" | "waited" | "stopping" | "stopped";
 
-/** The last items of a conversation that ends with `ending`. */
+/**
+ * The last items of a conversation that ends with `ending`. An item keeps one id for one role in
+ * every ending, as an item does in the app; an id that changed kind between endings kept the
+ * virtualizer's measure of the earlier row and laid out a room the app never shows.
+ */
 function endingOf(ending: Ending, from: number): ConversationItem[] {
   const tool = (index: number): ConversationItem => ({
     kind: "tool_activity",
@@ -80,8 +86,15 @@ function endingOf(ending: Ending, from: number): ConversationItem[] {
       detail: { subject: { kind: "path", text: `file_${index}.ts` } },
     },
   });
+  const notice = (role: string, at: number, code: string): ConversationItem => ({
+    kind: "lervo_notice",
+    itemId: `${role}_${from}`,
+    createdAtMs: from + at,
+    state: "complete",
+    code,
+    parameters: {},
+  });
   const tools = [tool(from), tool(from + 1)];
-  if (ending === "tools") return tools;
   const reply: ConversationItem = {
     kind: "agent_message",
     itemId: `item_${from + 2}`,
@@ -89,19 +102,24 @@ function endingOf(ending: Ending, from: number): ConversationItem[] {
     state: "complete",
     text: words(from + 2),
   };
-  if (ending === "reply") return [...tools, reply];
-  return [
-    ...tools,
-    reply,
-    {
-      kind: "lervo_notice",
-      itemId: `item_${from + 3}`,
-      createdAtMs: from + 3,
-      state: "complete",
-      code: "turn_ended",
-      parameters: {},
-    },
-  ];
+  const waiting = [...tools, reply, notice("waiting", 3, "turns_waiting")];
+  const stopping = [...tools, notice("stop", 2, "stop_unsaved"), reply];
+  switch (ending) {
+    case "tools":
+      return tools;
+    case "reply":
+      return [...tools, reply];
+    case "ended":
+      return [...tools, reply, notice("ended", 3, "turn_ended")];
+    case "waiting":
+      return waiting;
+    case "waited":
+      return [...waiting, notice("waitingOver", 4, "turns_waiting_over")];
+    case "stopping":
+      return stopping;
+    case "stopped":
+      return [...stopping, notice("stopAgain", 3, "stop_unsaved")];
+  }
 }
 
 /** The agent at work on the working line. */

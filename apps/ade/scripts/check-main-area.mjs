@@ -44,6 +44,11 @@ const show = async (page, view, theme, ending) => {
 
 /** A conversation short enough to show its end at once, and long enough to reach the dock. */
 const ENDED = 40;
+/**
+ * The endings the harness lays out (`Ending` in its page): a notice that is over ends two of them,
+ * so the end must skip it as it skips a silent mark (Orin on #1394).
+ */
+const ENDINGS = ["tools", "reply", "ended", "waiting", "waited", "stopping", "stopped"];
 /** Half a device pixel at 2x, the step the compositor places a layer on. */
 const ROOM_TOLERANCE = 0.25;
 
@@ -171,9 +176,10 @@ const checks = Object.fromEntries(
       },
     ],
     [
-      `the working line stands where the next item would, under tool lines, a reply, and a reply whose turn ended, in ${theme}`,
+      `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
       async (page) => {
-        for (const ending of ["tools", "reply", "ended"]) {
+        // Each notice ending follows the one it grows from, on one page, as the core sends them.
+        for (const ending of ENDINGS) {
           await show(page, ENDED, theme, ending);
           const { room, above } = await roomAboveLine(page);
           assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
