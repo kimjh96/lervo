@@ -189,6 +189,42 @@ export function growthReason(growth: MemoryGrowth): string {
   }
 }
 
+const count = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+const isWeekSize = (value: unknown): value is WeekSize =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as WeekSize).week === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/u.test((value as WeekSize).week) &&
+  count((value as WeekSize).entries) &&
+  count((value as WeekSize).bytes);
+
+/**
+ * Each agent's kept weeks and peak, read as one history. A part this module would not have written,
+ * such as a peak that is not a whole number of bytes, leaves that agent's history unknown, so it is
+ * judged as a new agent is: only once a week of its new history has been dropped. A comparison with
+ * a value that is not a number would otherwise pass every guard.
+ */
+function readHistories(
+  agents: Record<string, unknown>,
+  peaks: Record<string, unknown>,
+): Pick<GrowthState, "agents" | "peaks"> {
+  const histories = {
+    agents: {} as Record<string, WeekSize[]>,
+    peaks: {} as Record<string, number>,
+  };
+  for (const agentId of new Set([...Object.keys(agents), ...Object.keys(peaks)])) {
+    const weeks = agents[agentId] ?? [];
+    const peak = peaks[agentId] ?? 0;
+    if (!Array.isArray(weeks) || !weeks.every(isWeekSize) || !count(peak)) continue;
+    // An agent known only by its peak gets an empty list too, so the check carries it on.
+    histories.agents[agentId] = weeks;
+    if (peak > 0) histories.peaks[agentId] = peak;
+  }
+  return histories;
+}
+
 async function readState(root: string): Promise<GrowthState> {
   const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
     agents?: unknown;
@@ -197,10 +233,10 @@ async function readState(root: string): Promise<GrowthState> {
     reports?: unknown;
     unsent?: unknown;
   } | null;
-  const record = (value: unknown) => (typeof value === "object" && value !== null ? value : {});
+  const record = (value: unknown): Record<string, unknown> =>
+    typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   return {
-    agents: record(state?.agents) as GrowthState["agents"],
-    peaks: record(state?.peaks) as GrowthState["peaks"],
+    ...readHistories(record(state?.agents), record(state?.peaks)),
     told: record(state?.told) as GrowthState["told"],
     reports: record(state?.reports) as GrowthState["reports"],
     unsent: record(state?.unsent) as GrowthState["unsent"],
@@ -233,7 +269,12 @@ export async function checkMemoryGrowth(input: {
   const state = await readState(input.root);
   const week = weekOf(input.now);
   const all = (await readAgentMemory(input.store, null)).entries.filter(({ entry }) => live(entry));
-  const byAgent = new Map<string, StoredAgentMemory[]>();
+  // An agent with no live entry this week still has a week, of 0 bytes: dropping it would drop its
+  // earlier weeks and peak too, and its next filling-in would be judged as growth from nothing.
+  // `readState` gives every agent it knows, one known only by its peak included, a list of weeks.
+  const byAgent = new Map<string, StoredAgentMemory[]>(
+    Object.keys(state.agents).map((agentId) => [agentId, []]),
+  );
   for (const stored of all)
     byAgent.set(stored.entry.agentId, [...(byAgent.get(stored.entry.agentId) ?? []), stored]);
   const agents: Record<string, readonly WeekSize[]> = {};
@@ -253,9 +294,12 @@ export async function checkMemoryGrowth(input: {
       { week, entries: entries.length, bytes },
     );
     const { weeks } = history;
-    agents[agentId] = weeks;
+    // Kept weeks that all held nothing say no more than the peak, so an agent gone from memory
+    // leaves one number, and `growth.json` stays within the private file bound.
+    if (weeks.some((kept) => kept.bytes > 0)) agents[agentId] = weeks;
     if (history.peak > 0) peaks[agentId] = history.peak;
-    if (state.reports[agentId] !== undefined) reports[agentId] = state.reports[agentId];
+    if (entries.length > 0 && state.reports[agentId] !== undefined)
+      reports[agentId] = state.reports[agentId];
     if (!grewEveryWeek(history) || told[agentId] === week) continue;
     const top = [...entries]
       .map((stored) => ({ stored, bytes: serializeAgentMemoryEntry(stored.entry).byteLength }))

@@ -301,6 +301,93 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     );
   });
 
+  const writeGrowth = (root: string, state: Record<string, unknown>) =>
+    writePrivate(root, AGENT_MEMORY_STATE_ROOT, "growth.json", { schemaVersion: 1, ...state });
+  const sized = (bytes: readonly number[], from: string) =>
+    bytes.map((size, at) => ({
+      week: new Date(Date.parse(from) + at * 7 * 86_400_000).toISOString().slice(0, 10),
+      entries: 1,
+      bytes: size,
+    }));
+
+  it("keeps an agent's weeks and peak through a week with no live memory (Orin, S4)", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await writeGrowth(root, {
+      agents: { [agentId]: sized([200_000, 400_000, 600_000, 800_000, 1_000_000], "2026-09-14") },
+      peaks: { [agentId]: 900_000 },
+    });
+    // A week with no live entry is a week of 0 bytes, not the end of the agent's history.
+    expect(
+      await checkMemoryGrowth({ root, store: storage, now: new Date("2026-10-19T12:00:00Z") }),
+    ).toEqual({ told: [], unsent: [] });
+    const emptied = await growthState(root);
+    expect(emptied.agents[agentId]!.at(-1)).toEqual({ week: "2026-10-19", entries: 0, bytes: 0 });
+    expect(emptied.peaks[agentId]).toBe(900_000);
+    // Six weeks of refilling, every week above the last, stay far under the earlier weeks.
+    for (const [at, day] of ["2026-10-26", ...weeks].entries()) {
+      await recordAgentMemory(storage, {
+        entry: lesson(`apps/refill/topic-${at}`, `Refill ${at}: ${"y".repeat(80 * (at + 1))}`, [
+          `apps/refill/${at}.ts`,
+        ]),
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+      expect(
+        await checkMemoryGrowth({ root, store: storage, now: new Date(`${day}T12:00:00Z`) }),
+      ).toEqual({ told: [], unsent: [] });
+    }
+    expect((await growthState(root)).peaks[agentId]).toBe(1_000_000);
+    expect(await readEffectNotices(root)).toEqual([]);
+  });
+
+  it("keeps only the peak of an agent whose kept weeks all held nothing", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await writeGrowth(root, {
+      agents: {
+        [agentId]: sized([0, 0, 0, 0, 0], "2026-10-20").map((week) => ({ ...week, entries: 0 })),
+      },
+      peaks: { [agentId]: 5_000 },
+      reports: { [agentId]: { week: "2026-10-13", top: [] } },
+    });
+    await checkMemoryGrowth({ root, store: storage, now: lastWeek });
+    const state = await growthState(root);
+    expect(state.agents).toEqual({});
+    expect(state.peaks).toEqual({ [agentId]: 5_000 });
+    // A report is kept only while the agent has live memory it speaks of.
+    expect(state.reports).toEqual({});
+    // The peak alone carries the agent on, week after week, until it has live memory again.
+    await checkMemoryGrowth({ root, store: storage, now: new Date("2026-12-07T12:00:00Z") });
+    expect(await growthState(root)).toMatchObject({ agents: {}, peaks: { [agentId]: 5_000 } });
+  });
+
+  it.each([
+    ["a peak that is not a number", { [agentId]: "x" }, [10, 20, 30, 40, 50]],
+    ["a negative peak", { [agentId]: -1 }, [10, 20, 30, 40, 50]],
+    ["a week whose bytes are not a number", { [agentId]: 5 }, [10, 20, "x", 40, 50]],
+  ])("reads %s as an unknown history, judged as a new agent's", async (_, peaks, bytes) => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await writeGrowth(root, {
+      agents: { [agentId]: sized(bytes as number[], "2026-10-26") },
+      peaks,
+    });
+    await recordAgentMemory(storage, {
+      entry: lesson("apps/area/one", `One: ${"z".repeat(400)}`, ["apps/area/one.ts"]),
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    // A value that is not a byte count passed every comparison and named a growing agent.
+    expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
+      told: [],
+      unsent: [],
+    });
+    const state = await growthState(root);
+    expect(state.agents[agentId]).toEqual([
+      expect.objectContaining({ week: "2026-11-30", entries: 1 }),
+    ]);
+    expect(state.peaks).toEqual({});
+  });
+
   it("leaves a week untold when its notice was not kept, and tells it on the next check", async () => {
     const storage = await project();
     const root = await grow(storage);
