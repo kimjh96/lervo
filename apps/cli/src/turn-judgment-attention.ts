@@ -16,7 +16,7 @@ import {
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
-import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
+import { storeRecordedAuthority } from "./knowledge-host-authority.js";
 import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
 import { uncheckedCorrections } from "./turn-judgment-correction.js";
 
@@ -199,10 +199,9 @@ export async function readOwnerRuleTurnAttention(
   const [entries, unrecorded, authority] = await Promise.all([
     readTurnJudgments(repositoryRoot, now),
     readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
-    hostKnowledgeAuthority(repositoryRoot).then(
-      (read) => read.authority,
-      () => null,
-    ),
+    // The ledger the third step's cycle reads, so the report never promises a raise it does not
+    // make, as on a fresh clone whose policy names the store before this host created one.
+    storeRecordedAuthority(repositoryRoot).catch(() => null),
   ]);
   return [
     ...ownerRuleViolatedItems(entries, now),

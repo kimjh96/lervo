@@ -1,8 +1,12 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  knowledgeStoreDirectory,
+  openKnowledgeStoreStorage,
+  type KnowledgeStoreStorage,
+} from "@lervo/project-storage";
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import {
   changeKnowledgeRule,
@@ -372,5 +376,47 @@ describe("the third step of a repeated owner rule (ADR-0744)", () => {
     const [said] = await reported(root, RULE);
     expect(said).toContain("still in the repository");
     expect(said).not.toContain("raises a normal rule");
+  });
+
+  it("says what the cycle does on a host with no store whose policy names the store", async () => {
+    const root = await repository(false);
+    // A fresh clone of a moved repository: its policy names the store, and no store is here yet.
+    const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+    await writeFile(
+      policy,
+      `${(await readFile(policy, "utf8")).replace(/\nknowledge:\n(?: {2}.*\n)*/u, "\n")}knowledge:\n  authority: store\n`,
+    );
+    await expect(
+      access(
+        resolve(knowledgeStoreDirectory("prj_knowledgecmd01", stateDirectory), "events.sqlite"),
+      ),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    await judgments(root, [
+      turn(JUNO, "2026-12-06T13:50:53.902Z", [RULE]),
+      turn(JUNO, "2026-12-06T13:52:04.569Z", [RULE]),
+      turn(JUNO, "2026-12-06T14:16:15.385Z", [RULE]),
+    ]);
+    const [said] = await reported(root, RULE);
+    expect(said).toContain("still in the repository");
+    expect(said).not.toContain("raises a normal rule");
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toEqual({
+      status: "repository_authority",
+    });
+  });
+
+  it("says it cannot tell whether the rule is raised when the store cannot be read", async () => {
+    const root = await repository();
+    await judgments(root, [
+      turn(JUNO, "2026-12-06T13:50:53.902Z", [RULE]),
+      turn(JUNO, "2026-12-06T13:52:04.569Z", [RULE]),
+      turn(JUNO, "2026-12-06T14:16:15.385Z", [RULE]),
+    ]);
+    const store = knowledgeStoreDirectory("prj_knowledgecmd01", stateDirectory);
+    await rm(store, { recursive: true, force: true });
+    await mkdir(store, { recursive: true });
+    await writeFile(resolve(store, "events.sqlite"), "not a database");
+    const [said] = await reported(root, RULE);
+    expect(said).toContain("could not read who holds the project's owner rules");
+    expect(said).not.toContain("still in the repository");
   });
 });
