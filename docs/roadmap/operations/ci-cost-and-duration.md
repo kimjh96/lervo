@@ -256,7 +256,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] Pull requests run the tests of the packages they affect, shards no longer wait for lint, and the shadow runs only after a full selection (Sena). Done when the pull request merges and at least 30 pull request runs are measured against the 20.7-minute median.
 - [ ] The main guard reruns a failed main check once, then writes `refs/lervo/main-red`, opens the revert, and clears the marker on a passing descendant; pull request runs on a red base add its failing files; release preparation tags after a failed main check (Sena). Done when the pull request merges and `pli_4308be20` closes.
 - [ ] The provider hook refuses an agent's merge of a release pull request that is behind `main`, opens the release merge window, and treats `gh api` merges as merges (Sena). Done when the next batched CLI release carries it.
-- [ ] Branch protection requires `CI verification (lervo-ci-v1)` with `enforce_admins: true` after the probe (Sena). Done when the probe results and the undo are reported and `pli_c24b7c14` closes.
+- [x] Branch protection requires `CI verification (lervo-ci-v1)` with `enforce_admins: true` after the probe (Sena). Done when the probe results and the undo are reported and `pli_c24b7c14` closes. Applied 2026-12-06 07:18Z; probe on #1262.
 
 ### Main checks within the runner cap (2026-12-06)
 
