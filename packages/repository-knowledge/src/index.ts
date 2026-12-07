@@ -338,6 +338,7 @@ export {
 export * from "./knowledge-store-items.js";
 export * from "./knowledge-use-measurement.js";
 export * from "./knowledge-store-ledger.js";
+export * from "./knowledge-store-fold.js";
 export * from "./knowledge-store-write.js";
 export * from "./knowledge-store-migration-inventory.js";
 export * from "./knowledge-store-migration-plan.js";

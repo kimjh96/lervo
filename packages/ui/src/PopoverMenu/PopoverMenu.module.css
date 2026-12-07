@@ -110,6 +110,16 @@
   background: var(--color-surface-selected);
 }
 
+/* Held down, the highlighted row takes a step of the primary text color (ADE design system,
+   "States"). */
+.item:active {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-selected)
+  );
+}
+
 .shortcut {
   flex: none;
   color: var(--color-text-tertiary);
