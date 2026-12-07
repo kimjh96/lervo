@@ -5,7 +5,7 @@
 //
 //   node scripts/evaluation/run-owner-rule-turn-judge-replay.mjs --since <ISO> --until <ISO> \
 //     --output <directory> [--transcript <jsonl>]... [--agents Bora,Eren,...] [--concurrency 4] \
-//     [--truth <lang-ex.json>]
+//     [--truth <lang-ex.json>] [--promise --store <checkout>]
 //
 // Without `--transcript` it reads every `~/.claude/projects/*/*.jsonl` changed since `--since`. A
 // turn starts at an owner or agent prompt and is replayed when one of its messages falls in the
@@ -13,6 +13,11 @@
 // English messages (`{agent: [[timestamp, session prefix, text]...]}`), and the summary scores the
 // language rule against them. Transcripts and quotes stay in `--output`, which should be private;
 // the summary holds counts, timestamps, and session prefixes. Build the workspace first.
+//
+// `--promise` judges each turn against the promise requirement of ADR-0747 alone, with the open
+// work records its agent had when the turn's last message was written: the work events of the
+// project store at `--store`, opened read-only, up to that time.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
@@ -29,10 +34,13 @@ const { values } = parseArgs({
     concurrency: { type: "string" },
     truth: { type: "string" },
     "call-timeout": { type: "string" },
+    promise: { type: "boolean" },
+    store: { type: "string" },
   },
 });
 if (!values.since || !values.until || !values.output)
   throw new Error("--since, --until, and --output are required.");
+if (values.promise && !values.store) throw new Error("--promise needs --store.");
 
 const dist = (path) => import(resolve(repositoryRoot, path));
 const runtime = await dist("packages/repository-knowledge-runtime/dist/index.js");
@@ -49,15 +57,47 @@ const concurrency = Number(values.concurrency ?? 4);
 const callTimeoutMs = Number(values["call-timeout"] ?? 120_000);
 const strategy = runtime.noCapabilityJsonInvocationStrategy("claude");
 
-const rules = await runtime.withKnowledgeStoreAt(repositoryRoot, async (storage) =>
-  (await runtime.readDeliverableKnowledgeRules(storage, repositoryRoot)).rules
-    .filter((rule) => rule.state === "active")
-    .map((rule) => ({
-      ruleId: rule.ruleId,
-      contentHash: rule.contentHash,
-      text: knowledge.knowledgeRuleBlock(rule),
-    })),
-);
+const rules = values.promise
+  ? [knowledge.TURN_PROMISE_REQUIREMENT]
+  : await runtime.withKnowledgeStoreAt(repositoryRoot, async (storage) =>
+      (await runtime.readDeliverableKnowledgeRules(storage, repositoryRoot)).rules
+        .filter((rule) => rule.state === "active")
+        .map((rule) => ({
+          ruleId: rule.ruleId,
+          contentHash: rule.contentHash,
+          text: knowledge.knowledgeRuleBlock(rule),
+        })),
+    );
+
+/** The open records an agent had at `time`, read from the work events written up to then. */
+const openWorkAt = await (async () => {
+  if (!values.promise) return () => [];
+  const { openReadOnlyProjectStorage } = await dist("packages/project-storage/dist/index.js");
+  const { agentOpenWorkRecords } = await dist(
+    "packages/repository-knowledge-runtime/dist/turn-promise-open-work.js",
+  );
+  const storage = await openReadOnlyProjectStorage(resolve(values.store));
+  const agents = new Map(
+    JSON.parse(execFileSync("lervo", ["agent", "list", "--json"], { encoding: "utf8" })).agents.map(
+      (agent) => [agent.displayName, agent.agentId],
+    ),
+  );
+  return (agent, time) => {
+    const agentId = agents.get(agent);
+    if (agentId === undefined) throw new Error(`No agent is named ${agent}.`);
+    const events = {
+      latest: () => storage.events.latest(),
+      get: (eventId) => storage.events.get(eventId),
+      list: (query) => storage.events.list(query).filter((event) => event.occurredAt <= time),
+    };
+    return (
+      agentOpenWorkRecords(
+        { events, writableEventSchemaVersion: storage.writableEventSchemaVersion },
+        agentId,
+      ) ?? []
+    );
+  };
+})();
 
 function transcripts() {
   if (values.transcript?.length) return values.transcript.map((path) => resolve(path));
@@ -159,7 +199,7 @@ async function judgeTurn(turn) {
     transcript: { lines: turn.lines, end: 0, earlierNotRead: false },
     lastMessage: null,
     executionRoot: repositoryRoot,
-    openWork: [],
+    openWork: openWorkAt(turn.agent, turn.times.at(-1) ?? values.until),
   });
   const started = performance.now();
   const judgment = await runtime.judgeOwnerRuleTurn({ rules, evidence, ask });
@@ -169,6 +209,7 @@ async function judgeTurn(turn) {
     turn: turn.index,
     times: turn.times,
     messages: evidence.messages,
+    openWork: evidence.openWork,
     actions: evidence.actions.length,
     actionsNotShown: evidence.actionsNotShown,
     ms: Math.round(performance.now() - started),

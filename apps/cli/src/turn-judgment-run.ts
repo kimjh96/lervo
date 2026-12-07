@@ -20,7 +20,8 @@ export interface TurnJudgmentJob {
   range: { path: string; start: number; end?: number } | null;
   /** The last message the provider reported, when the turn just ended; null for an earlier turn. */
   lastMessage: string | null;
-  openWork: OwnerRuleTurnEvidence["openWork"];
+  /** Null when the turn is judged for promises and its open records could not be read. */
+  openWork: OwnerRuleTurnEvidence["openWork"] | null;
   rules: TurnJudgmentRule[];
   /** The stretch already read, or null when it could not be; absent reads it here. */
   read?: TurnTranscript | null;
@@ -36,6 +37,13 @@ export async function judgeTurnRange(
   ask: OwnerRuleTurnAsk,
 ): Promise<TurnRangeJudgment> {
   const reading = ports.reading(provider);
+  // ADR-0747: a promise is never judged against no records because they could not be read.
+  if (job.openWork === null)
+    return {
+      judgment: { status: "unchecked", reason: "work_unreadable" },
+      end: null,
+      basis: reading?.turnMessages === undefined ? "last_message" : "turn",
+    };
   const transcript =
     job.range === null || reading?.turnMessages === undefined
       ? null

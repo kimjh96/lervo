@@ -3,7 +3,8 @@
 // admitted one at a time outside the foreground share's spacing and never take the share; with
 // none running, under the idle two-call limit of ADR-0675. One turn per cycle, oldest first; a
 // call that is deferred leaves it unchecked for a later cycle or the session's next `Stop`, and a
-// turn a `Stop` judged meanwhile is never overwritten.
+// turn a `Stop` judged meanwhile is never overwritten. A turn judged for promises is judged against
+// its agent's open records as they are now (ADR-0747).
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
@@ -13,6 +14,9 @@ import {
   knowledgeRuleBlock,
   knowledgeRuleRepositoryWide,
   sha256,
+  TURN_PROMISE_REQUIREMENT,
+  TURN_PROMISE_REQUIREMENT_ID,
+  type OwnerRuleTurnEvidence,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -31,6 +35,7 @@ import {
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "./owner-rule-turn-judgments.js";
+import { agentOpenWorkRecords } from "./turn-promise-open-work.js";
 
 export const OWNER_RULE_TURN_JUDGMENT_STAGE = "owner_rule_turn_judgment";
 /** Judgments the resident attempts on one turn; one that keeps failing waits for its Stop. */
@@ -102,12 +107,33 @@ async function recordedRules(repositoryRoot: string, entry: TurnJudgmentEntry) {
   }
 }
 
+/**
+ * ADR-0747: the open records a promise of the turn's agent is judged against, when its turn is
+ * judged for promises: one that recorded the requirement, or recorded no rule and names its agent.
+ * `skip`: the turn is not judged for promises. A store that cannot be read throws.
+ */
+function promiseWork(
+  entry: TurnJudgmentEntry,
+  records: (agentId: string) => OwnerRuleTurnEvidence["openWork"] | null,
+): OwnerRuleTurnEvidence["openWork"] | "skip" {
+  const recorded =
+    entry.rules.length === 0
+      ? entry.agentId !== null
+      : entry.rules.some((rule) => rule.ruleId === TURN_PROMISE_REQUIREMENT_ID);
+  if (!recorded || entry.agentId === null) return "skip";
+  return records(entry.agentId) ?? "skip";
+}
+
 export async function runOwnerRuleTurnRejudgeCycle(
   context: InstructionCaptureContext,
-  /** Test seams: the provider call and the rules a turn is judged against. */
+  /**
+   * Test seams: the provider call, the rules a turn is judged against, and an agent's open work
+   * records (null where the repository keeps none).
+   */
   options: {
     ask?: OwnerRuleTurnResidentAsk;
     rules?: typeof recordedRules;
+    openWork?: (agentId: string) => OwnerRuleTurnEvidence["openWork"] | null;
   } = {},
 ): Promise<OwnerRuleTurnRejudgeResult> {
   const root = context.storage.paths.repositoryRoot;
@@ -127,8 +153,20 @@ export async function runOwnerRuleTurnRejudgeCycle(
     entry.transcript!.start,
     entry.transcript!.end,
   );
-  const rules = await (options.rules ?? recordedRules)(root, entry).catch(() => null);
-  if (transcript === null || rules === null) return { status: "unavailable" };
+  const repositoryRules = await (options.rules ?? recordedRules)(root, entry).catch(() => null);
+  let openWork: OwnerRuleTurnEvidence["openWork"] | "skip" | null;
+  try {
+    openWork = promiseWork(
+      entry,
+      options.openWork ?? ((agentId) => agentOpenWorkRecords(context.storage, agentId)),
+    );
+  } catch {
+    openWork = null;
+  }
+  if (transcript === null || repositoryRules === null || openWork === null)
+    return { status: "unavailable" };
+  const rules =
+    openWork === "skip" ? repositoryRules : [...repositoryRules, TURN_PROMISE_REQUIREMENT];
   const residentAsk = options.ask ?? governedAsk(context);
   let deferred = false;
   let judged = false;
@@ -151,7 +189,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
       transcript,
       lastMessage: null,
       executionRoot: root,
-      openWork: [],
+      openWork: openWork === "skip" ? [] : openWork,
     }),
     ask,
     checks: "sequential",

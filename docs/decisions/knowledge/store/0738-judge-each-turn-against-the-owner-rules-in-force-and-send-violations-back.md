@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
+Amended by: [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md), [ADR-0747](../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (Lervo's promise requirement)
 Related: [ADR-0731](../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
 
 ## Context
@@ -33,12 +34,15 @@ At a turn's first `Stop`, Lervo judges what the turn said and did against the ow
 - **What is judged.** The turn's own words and actions.
   - Words: every text message the agent wrote in the turn, its progress lines and its last message.
   - Actions: the tool calls as the adapter classifies them, which are the paths read and written and the consequential actions. File contents and tool output are never sent.
-  - Open work: the agent's open work records at the turn's end, by ID, title, and state, as `lervo work list` shows them. Whether related work was left untouched shows only against them.
+  - Open work: the agent's open work records at the turn's end, by ID, title, state, and done-when cut to 300 characters ([ADR-0747](../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md)), as `lervo work list` shows them. Whether related work was left untouched, or a promise has a record, shows only against them.
   - Bounds: the rules and the agent's words are never cut. Each action is cut to 300 characters, and the actions together to 8,000; past that the judgment is told how many calls it does not see, and a rule whose answer needs them is `not_judgeable`. On 2026-12-06 a turn made a median of 3 tool calls and at most 300, and 90% of turns fit in 5,214 characters of actions.
 - **Against which rules.** Each rule the turn selected:
   - every rule placed in `every_reply`;
   - the rules that the turn's writes and actions selected, as `knowledge.turn.rules_checked` records them (#1238);
   - every rule with no narrower scope that is not yet placed.
+
+  Beside them, a turn of an agent in a conversation, in a repository that keeps work records, is given Lervo's own requirement `lervo_promise_records`: every promise in its last message has an open record that covers it ([ADR-0747](../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md)).
+
 - **Reading the turn.** The open-turn marker records where the turn's transcript began. The `Stop` hook reads the transcript from there, at most 1 MiB. The adapter turns those lines into messages through a new optional `turnMessages(transcriptLines)` on the knowledge reading, beside `modelContexts`. Core never parses a provider's transcript format (invariant 2). A provider without `turnMessages` is judged on its last message alone, and the judgment says so.
 
 ### Which of the 23 rules the judge covers
@@ -54,7 +58,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
   It judges meaning in any language. Code, identifiers, commands, paths, version names, hashes, and quoted text are not the agent's own words.
 
-- **The check.** For each `violated` answer, a second, independent call reads the rule and only the named message or action. It answers `violation` or `no_violation`.
+- **The check.** For each `violated` answer, a second, independent call reads the rule and only the named message or action. It answers `violation` or `no_violation`. A promise of ADR-0747 is checked with its own instruction, against the last message, the quote, and the open records the judgment read.
 - **The decision, in code.** A violation counts only when all of these hold:
   - the check agrees;
   - the quote appears in the named message;
@@ -87,7 +91,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
 ### A judgment that could not finish is said, then finished later
 
-- **What counts as unfinished.** A call that fails, times out, or answers outside its contract. So does a transcript that cannot be read.
+- **What counts as unfinished.** A call that fails, times out, or answers outside its contract. So does a transcript that cannot be read, and open records that cannot be read for a turn judged for promises (`work_unreadable`, ADR-0747).
 - **What Lervo does.** It records the judgment as `unchecked` with its reason, and lets the turn end, since a turn is never held for Lervo's own failure.
 - **Later, as foreground work of the same agent.** An `unchecked` turn is judged again by the next `Stop` of the same session, within that `Stop`'s time left, oldest first, before the new turn's own judgment is held to its budget. That call is the session's own turn work, so it is outside the foreground share as the first one was. A violation it confirms is recorded the same way, and that `Stop` holds its turn once with it, naming the earlier turn.
 - **A session with no next turn.** The knowledge resident judges its `unchecked` turns while turns run too, one call at a time, never through the share ([ADR-0745](0745-judge-unchecked-turns-while-turns-run.md)).

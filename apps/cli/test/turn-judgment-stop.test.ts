@@ -1,151 +1,29 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
-import { sha256 } from "@lervo/repository-knowledge";
 import {
-  noteUnrecordedTurnJudgment,
-  readTurnJudgments,
   readUnrecordedTurnJudgments,
   writeTurnJudgments,
-  type OwnerRuleTurnAsk,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import { turnJudgmentAtStop, TURN_JUDGMENT_HANDLER_LIMIT_MS } from "../src/turn-judgment-stop.js";
 
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
+import {
+  assistant,
+  englishJudge,
+  now,
+  record,
+  removeRoots,
+  RULE,
+  setUp,
+} from "./turn-judgment-fixture.js";
 
-const RULE = {
-  ruleId: "rule_c57d6e8be3fe72776cb83c26",
-  contentHash: `sha256:${"c".repeat(64)}`,
-  text: "Owner rule rule_c57d6e8be3fe72776cb83c26:\n# Conversation language is Korean without exception\n\nAll language in the conversation is Korean, without exception.",
-};
-const assistant = (id: string, text: string) =>
-  JSON.stringify({
-    type: "assistant",
-    message: { id, model: "m", content: [{ type: "text", text }] },
-  });
-const now = new Date("2026-12-06T12:00:00.000Z");
-/** Each session transcript's lines by path, so a Stop reads an earlier turn's own words. */
-const transcripts = new Map<string, string[]>();
-
-/** Answers that name each English message of the turn, and a check that agrees with them. */
-function englishJudge(calls: string[]): OwnerRuleTurnAsk {
-  return async ({ stage, request }) => {
-    calls.push(stage);
-    if (stage === "check")
-      return { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
-    const messages = (
-      request as unknown as { untrustedTurn: { messages: { position: number; text: string }[] } }
-    ).untrustedTurn.messages;
-    const english = messages.filter((message) => !/[가-힣]/u.test(message.text));
-    return {
-      status: "answered",
-      value: {
-        schemaVersion: 1,
-        kept: english.length === 0 ? [0] : [],
-        notJudgeable: [],
-        violated:
-          english.length === 0
-            ? []
-            : [
-                {
-                  rule: 0,
-                  violations: english.map((message) => ({
-                    kind: "message",
-                    index: message.position,
-                    quote: message.text,
-                  })),
-                },
-              ],
-      },
-    };
-  };
-}
-
-async function setUp(options: {
-  lines: string[];
-  ask?: OwnerRuleTurnAsk;
-  /** The `performance.now()` value the ports report, relative to the hook's start at 0. */
-  elapsedMs?: number;
-  reading?: typeof claudeKnowledge;
-  writeRecord?: TurnJudgmentStopPorts["writeRecord"];
-  contextEventId?: string;
-}) {
-  // The first Stop's records close the turn's open-turn marker, as recordObservedTerminalTurn does.
-  let markerClosed = false;
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-judgment-"));
-  roots.push(root);
-  const calls: string[] = [];
-  let opened = 0;
-  const transcript = { lines: options.lines };
-  transcripts.set(resolve(root, "session.jsonl"), transcript.lines);
-  const ports: TurnJudgmentStopPorts = {
-    marker: async (_root, digest) =>
-      markerClosed
-        ? null
-        : {
-            provider: "claude",
-            providerSessionDigest: digest,
-            providerTurnDigest: null,
-            contextEventId: options.contextEventId ?? "evt_turn000001",
-            openedAt: now.toISOString(),
-            transcript: {
-              path: resolve(root, "session.jsonl"),
-              offset: 0,
-              device: "1",
-              inode: "1",
-              prefixBytes: 0,
-              prefixDigest: sha256(""),
-            },
-          },
-    agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
-    openWork: async () => [{ itemId: "pli_1", title: "Ship", state: "yours to do" }],
-    rules: async () => ({ selected: [RULE], byId: new Map([[RULE.ruleId, RULE]]) }),
-    transcript: async (path, start, end) => {
-      const lines = transcripts.get(path) ?? [];
-      return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
-    },
-    transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
-    reading: () => options.reading ?? claudeKnowledge,
-    readRecord: readTurnJudgments,
-    writeRecord: options.writeRecord ?? writeTurnJudgments,
-    noteUnrecorded: noteUnrecordedTurnJudgment,
-    readUnrecorded: readUnrecordedTurnJudgments,
-    openAsk: async () => {
-      opened += 1;
-      return {
-        judge: { provider: "claude", model: "haiku" },
-        ask: options.ask ?? englishJudge(calls),
-      };
-    },
-    clock: () => options.elapsedMs ?? 1_000,
-    now: () => now,
-  };
-  const input = {
-    evidenceRoot: root,
-    executionRoot: root,
-    provider: "claude" as const,
-    providerSessionId: "session-1",
-    lastAssistantMessage: null,
-    startedAt: 0,
-  };
-  const closeMarker = () => {
-    markerClosed = true;
-  };
-  return { root, ports, input, calls, transcript, opened: () => opened, closeMarker };
-}
-
-const record = async (root: string) => readTurnJudgments(root, now);
+afterEach(removeRoots);
 
 describe("the turn judgment at Stop (ADR-0738)", () => {
   it("holds a turn with a confirmed violation once, with the rule's full text and the quote", async () => {

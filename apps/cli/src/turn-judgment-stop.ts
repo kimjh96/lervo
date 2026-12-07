@@ -15,6 +15,7 @@ import {
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import { turnJudgmentHoldText } from "./turn-judgment-hold-text.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
+import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnJudgmentJob } from "./turn-judgment-run.js";
 
 /** Claude Code ends a `Stop` handler at 30 seconds (ADR-0738, "Budget from the time left"). */
@@ -252,7 +253,7 @@ export async function judgeWholeTurn(
     now,
   };
   const { earlierReads, earlierRules } = await earlierTurnRules(input, ports, earlier, selection);
-  const [rules, openWork] = await Promise.all([
+  const [rules, work] = await Promise.all([
     ports.rules({
       ...selection,
       triggers: turnJudgmentTriggers({
@@ -262,14 +263,7 @@ export async function judgeWholeTurn(
       }),
       include: earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
     }),
-    turn.agent?.conversationId
-      ? ports
-          .openWork(input.evidenceRoot, {
-            agentId: turn.agent.agentId,
-            conversationId: turn.agent.conversationId,
-          })
-          .catch(() => [])
-      : Promise.resolve([]),
+    turnPromiseWork(ports, input.evidenceRoot, turn.agent),
   ]);
   if (rules === null) {
     await record(input, ports, [uncheckedEntry(entry, "rules_unreadable", ports.now())]);
@@ -278,6 +272,7 @@ export async function judgeWholeTurn(
   for (const chosen of earlierRules)
     for (const [ruleId, rule] of chosen?.byId ?? [])
       if (!rules.byId.has(ruleId)) rules.byId.set(ruleId, rule);
+  addPromiseRequirement(rules.byId, work);
   const jobs: TurnJudgmentJob[] = [
     // An earlier turn whose rules cannot be read now stays unchecked for a later judgment.
     ...earlier.flatMap((item, at): TurnJudgmentJob[] => {
@@ -288,11 +283,13 @@ export async function judgeWholeTurn(
           entry: item,
           range: item.transcript,
           lastMessage: null,
-          openWork: [],
-          rules:
+          ...promiseJudged(
             item.rules.length === 0
               ? own!.selected
               : item.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
+            work,
+            item.rules.length === 0,
+          ),
           read: earlierReads[at] ?? null,
         },
       ];
@@ -301,8 +298,7 @@ export async function judgeWholeTurn(
       entry,
       range: turn.transcript,
       lastMessage: input.lastAssistantMessage,
-      openWork,
-      rules: rules.selected,
+      ...promiseJudged(rules.selected, work, true),
       read,
     },
   ];

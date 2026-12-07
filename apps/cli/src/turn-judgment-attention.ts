@@ -5,6 +5,7 @@ import type {
   OwnerRuleViolatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
 } from "@lervo/application-contract";
+import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import {
   readTurnJudgments,
   readUnrecordedTurnJudgments,
@@ -25,6 +26,19 @@ const BASE = {
 } as const;
 
 const withinDay = (at: string, now: Date) => now.getTime() - Date.parse(at) <= DAY_MS;
+
+/** What the item tells its agent; a promise with no record is Lervo's requirement (ADR-0747). */
+function violatedInstruction(
+  who: string,
+  group: { agentId: string | null; ruleId: string; quote: string },
+  count: number,
+): string {
+  const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest: "${group.quote}"`;
+  const judgments = `\`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\``;
+  if (group.ruleId === TURN_PROMISE_REQUIREMENT_ID)
+    return `${who} ended a turn promising work no open work record covered ${times}. Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;
+  return `${who} broke owner rule ${group.ruleId} ${times}. Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with ${judgments}.`;
+}
 
 /** `owner_rule_violated` per agent and rule with a confirmed violation in the last day. */
 export function ownerRuleViolatedItems(
@@ -94,7 +108,7 @@ export function ownerRuleViolatedItems(
         newestQuote: group.quote,
         sentBack: group.sentBack,
         putRight: group.putRight,
-        instruction: `${who} broke owner rule ${group.ruleId} ${times.length} time${times.length === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest: "${group.quote}". Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with \`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\`.`,
+        instruction: violatedInstruction(who, group, times.length),
       };
     });
 }

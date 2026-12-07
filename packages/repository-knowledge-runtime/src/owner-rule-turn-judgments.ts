@@ -30,8 +30,9 @@ export type TurnJudgmentStatus = "pending" | "judged" | "unchecked" | "unjudged"
  * handler was ended while it judged. `record_unwritable`: the `pending` entry could not be written
  * in time, so no call was made. `call_failed`, `timeout`, `response_invalid`: a call failed, ran
  * out of time, or answered outside its contract. `check_unfinished`: the judgment finished, and
- * the check of a violation it named did not. `transcript_unreadable` and `rules_unreadable`:
- * what the judgment reads could not be read.
+ * the check of a violation it named did not. `transcript_unreadable`, `rules_unreadable`, and
+ * `work_unreadable`: what the judgment reads could not be read; the last is the agent's open work
+ * records, which a promise in its last message is judged against (ADR-0747).
  */
 export type TurnJudgmentUncheckedReason =
   | "budget"
@@ -42,7 +43,8 @@ export type TurnJudgmentUncheckedReason =
   | "response_invalid"
   | "check_unfinished"
   | "transcript_unreadable"
-  | "rules_unreadable";
+  | "rules_unreadable"
+  | "work_unreadable";
 
 export interface TurnJudgmentViolation {
   ruleId: string;

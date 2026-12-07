@@ -6,9 +6,10 @@ import { lstat } from "node:fs/promises";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
-import type {
-  OwnerRuleTurnEvidence,
-  TerminalIntegrationProvider,
+import {
+  turnPromiseDoneWhen,
+  type OwnerRuleTurnEvidence,
+  type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
@@ -34,10 +35,14 @@ export interface TurnJudgmentStopPorts {
     provider: TerminalIntegrationProvider,
     providerSessionId: string,
   ): Promise<{ agentId: string; conversationId: string | null } | null>;
+  /**
+   * The agent's open work records, each with its done-when (ADR-0747); null when the repository
+   * keeps no work records yet. A store that cannot be read rejects.
+   */
   openWork(
     root: string,
     agent: { agentId: string; conversationId: string },
-  ): Promise<OwnerRuleTurnEvidence["openWork"]>;
+  ): Promise<OwnerRuleTurnEvidence["openWork"] | null>;
   rules: typeof turnJudgmentRules;
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
@@ -63,10 +68,10 @@ export interface TurnJudgmentStopPorts {
 async function agentOpenWork(
   root: string,
   agent: { agentId: string; conversationId: string },
-): Promise<OwnerRuleTurnEvidence["openWork"]> {
+): Promise<OwnerRuleTurnEvidence["openWork"] | null> {
   const storage = await openProjectStorage(root);
   try {
-    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return [];
+    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return null;
     const ledger = readWorkLedger(storage);
     const party = {
       kind: "agent" as const,
@@ -85,7 +90,12 @@ async function agentOpenWork(
         record,
         state: record.worker.kind === "agent" ? `given to ${record.worker.agentId}` : "given out",
       })),
-    ].map(({ record, state }) => ({ itemId: record.itemId, title: record.title, state }));
+    ].map(({ record, state }) => ({
+      itemId: record.itemId,
+      title: record.title,
+      doneWhen: turnPromiseDoneWhen(record.doneWhen),
+      state,
+    }));
   } finally {
     await storage.close();
   }

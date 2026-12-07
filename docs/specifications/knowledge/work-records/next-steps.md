@@ -1,14 +1,14 @@
 # Next steps named as records
 
 Status: `accepted`
-As of: 2026-12-06
+As of: 2026-12-07
 
 [ADR-0731](../../../decisions/coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md): a turn names the records behind the next steps its last message states, or `none`.
 
 ## Naming
 
 - `lervo work next <item-id>...` names up to 16 records, and `lervo work next none` names none.
-- Each move takes the same with `--next`: `assign`, `done`, `ask`, `return`, and `drop`. The steps are written with the move, judged on the records as the move leaves them, and a refused step refuses the move. An assign with `--title` names the work it creates with `--next new`, since the command makes its ID; `new` anywhere else is a usage error. An assign with `--title` names the work it creates with `--next new`, since the command makes its ID; `new` anywhere else is a usage error.
+- Each move takes the same with `--next`: `assign`, `done`, `ask`, `return`, and `drop`. The steps are written with the move, judged on the records as the move leaves them, and a refused step refuses the move. An assign with `--title` names the work it creates with `--next new`, since the command makes its ID; `new` anywhere else is a usage error.
 - A named record must be open and bring the agent back:
   - its `with` is the agent;
   - or its `worker` is the agent and it has no result yet, such as work the agent asked a question about, which the answer brings back;
@@ -45,6 +45,8 @@ The reason asks the agent to:
 The first `Stop` also holds the turn once when a step the session named since the turn began is an open record that another agent holds, and no change of the turn reached that agent: no record was assigned, asked of, returned, or handed to it (pli_42fc216b). This reads the same `reached` list that backs `@Name`s ([names](names.md)). A change on any of that agent's records backs every step it holds. Steps the agent holds itself, and waits, are never listed. The reason names each record with its holder, as `<item-id> (with <agent-id>)`. It asks the agent to put a new ask on a record and name that record, or to end again when it only waits for that work as it stands.
 
 The second `Stop` lets the turn end.
+
+These checks read IDs, never words. A promise in the last message that no open record covers is judged by the turn judgment, which holds the turn once for it ([ADR-0747](../../../decisions/coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md), [delivery](../knowledge-store/delivery.md#judging-each-turn-against-the-rules)).
 
 A check that does not finish within 3 seconds, or cannot read the launch records or the ledger, gives a reason that says so, `next_steps_deadline` or `next_steps_unreadable`, and is never passed as checked.
 

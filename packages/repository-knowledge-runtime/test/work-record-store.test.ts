@@ -24,6 +24,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readPlanLedger } from "../src/plan-ledger-store.js";
+import { agentOpenWorkRecords } from "../src/turn-promise-open-work.js";
 import { moveWork, readWorkLedger, recordWorkCalled } from "../src/work-record-store.js";
 
 const roots: string[] = [];
@@ -278,4 +279,34 @@ describe("processes that write at once and are killed (ADR-0700)", () => {
     expect(record.revision).toBe(changes.length);
     expect(record.with).toEqual(record.worker);
   }, 60_000);
+});
+
+describe("the open records a turn's promises are judged against (ADR-0747)", () => {
+  it("reads every open record the agent holds or gave out, and none once closed", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const work = begin(storage);
+    expect(agentOpenWorkRecords(storage, juno.agentId)).toEqual([
+      { itemId: work, title: "Write the store", doneWhen: "Its tests pass", state: "yours" },
+    ]);
+    expect(agentOpenWorkRecords(storage, yuna.agentId)).toContainEqual({
+      itemId: work,
+      title: "Write the store",
+      doneWhen: "Its tests pass",
+      state: `given to ${juno.agentId}`,
+    });
+    expect(agentOpenWorkRecords(storage, orin.agentId)).toEqual([]);
+    // Juno's result goes back to Yuna, and the record stays open until she takes it.
+    moveWork(storage, (ledger) => finishWork(ledger, done(work, juno)), { now });
+    expect(agentOpenWorkRecords(storage, juno.agentId)).toMatchObject([
+      { itemId: work, state: `with ${yuna.agentId}` },
+    ]);
+    moveWork(storage, (ledger) => finishWork(ledger, done(work, yuna)), { now });
+    expect(agentOpenWorkRecords(storage, juno.agentId)).toEqual([]);
+  });
+
+  it("reads none where the repository keeps no work records yet", async () => {
+    const storage = await open(await project(), 21);
+    expect(agentOpenWorkRecords(storage, juno.agentId)).toBeNull();
+  });
 });
