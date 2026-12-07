@@ -1,4 +1,9 @@
-import { askingSession, finishingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
+import {
+  askingSession,
+  asksOwnQuestion,
+  finishingSession,
+  waitsForOwnerAnswer,
+} from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { parentOfNewWork } from "./work-record-parent.js";
@@ -369,7 +374,9 @@ export function dropWork(
   const as = askingSession(record, input.by);
   if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
   const mayDrop = partiesAbove(ledger, record).some((party) => sameParty(party, as));
-  const own = sameParty(record.worker, as) && sameParty(record.requester, as);
+  const own =
+    (sameParty(record.worker, as) && sameParty(record.requester, as)) ||
+    asksOwnQuestion(ledger, record, as);
   if (!mayDrop && !own) return refuseWork("work_not_yours", record.itemId);
   const draft = new WorkDraft(ledger, input.by);
   const end = (item: WorkRecord): void => {

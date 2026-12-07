@@ -140,4 +140,62 @@ describe("the asker withdraws or closes its own owner question (pli_293d7c2c)", 
       code: "work_not_yours",
     });
   });
+
+  // pli_7e2254ad: Eren asked the owner with question records pli_5eb37bf7, pli_5931380f,
+  // pli_cab4a8c1, and pli_a49be068, and the conversations that asked were removed on 2026-12-06.
+  // The removal gave each record's requester to the owner and left its worker the removed
+  // session, so Eren's `drop` was refused with `work_not_yours` and `return` with
+  // `work_worker_gone`, and the records stayed in the owner's list.
+  it("ends its question record after the conversation that asked was removed", () => {
+    const leads = [haruSub, yuna];
+    for (const lead of leads)
+      for (const act of ["drop", "send", "done"] as const) {
+        const { room, work, question } = questionRecord();
+        room.gone(haruSub, lead);
+        expect(room.record(question)).toMatchObject({
+          requester: lead === haruSub ? OWNER : yuna,
+          worker: haruSub,
+          with: OWNER,
+          question: true,
+        });
+        expect(ownerList(room)).toEqual([question]);
+        const move =
+          act === "done"
+            ? room.done(haruMain, question, MERGE, null, null)
+            : room[act](haruMain, question);
+        expect(move).toMatchObject({ ok: true });
+        // A result goes to the requester the removal gave the record, as any `done` does.
+        const toLead = act === "done" && lead === yuna;
+        expect(room.record(question)).toMatchObject(
+          toLead
+            ? { state: "open", with: yuna, result: { commit: MERGE } }
+            : { state: act === "drop" ? "cancelled" : "done" },
+        );
+        expect(room.record(work).state).toBe("open");
+        expect(ownerList(room)).toEqual([]);
+      }
+  });
+
+  it("gives no one else the question record after the conversation that asked was removed", () => {
+    const { room, question } = questionRecord();
+    room.gone(haruSub, haruSub);
+    for (const by of [bora, agent("juno", main), agent("bora", main)]) {
+      expect(room.done(by, question, MERGE, null, null)).toMatchObject({ code: "work_not_yours" });
+      expect(room.send(by, question)).toMatchObject({ code: "work_not_yours" });
+      expect(room.drop(by, question)).toMatchObject({ code: "work_not_yours" });
+    }
+    // Work another agent gave stays theirs to drop while its worker asks the owner on it.
+    const given = new Room();
+    const work = given.given(yuna, haruSub, null, "Yuna's work");
+    given.calls();
+    expect(given.ask(haruSub, work, OWNER).ok).toBe(true);
+    for (const by of [haruSub, haruMain])
+      expect(given.drop(by, work)).toMatchObject({ code: "work_not_yours" });
+    given.gone(haruSub, haruSub);
+    expect(given.drop(haruMain, work)).toMatchObject({ code: "work_not_yours" });
+    room.stop(haruMain);
+    expect(room.drop(haruMain, question)).toMatchObject({ code: "work_you_are_stopped" });
+    expect(room.send(haruMain, question)).toMatchObject({ code: "work_you_are_stopped" });
+    expect(ownerList(room)).toEqual([question]);
+  });
 });

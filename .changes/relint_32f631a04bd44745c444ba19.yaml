@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_32f631a04bd44745c444ba19"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent can drop or withdraw its own owner question record after the conversation that asked it was removed."
