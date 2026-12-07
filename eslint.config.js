@@ -4,12 +4,24 @@ import eslintConfigPrettier from "eslint-config-prettier/flat";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
+import ts from "typescript";
 import tseslint from "typescript-eslint";
 
 import { errorCausePlugin } from "./scripts/quality/lib/eslint-error-cause-rule.mjs";
 import { adeMotionPlugin } from "./scripts/quality/lib/eslint-ade-motion-rule.mjs";
 import { jsxLiteralPlugin } from "./scripts/quality/lib/eslint-jsx-literal-rule.mjs";
 import { providerSchemaPlugin } from "./scripts/quality/lib/eslint-provider-schema-any-rule.mjs";
+
+/** The production source ADR-0608's typed rule reads. */
+const PROVIDER_SOURCE = "{apps,packages}/*/src/**/*.ts";
+
+/**
+ * What the root `tsconfig.json` program leaves out. A file it leaves out cannot be linted against
+ * it, so these globs decide which source the rule reads through the root program and which through
+ * the file's own tsconfig; a glob added to the exclude moves its files with it.
+ */
+const rootProgramExcludes =
+  ts.readConfigFile(`${import.meta.dirname}/tsconfig.json`, ts.sys.readFile).config.exclude ?? [];
 
 /** ADR-0608's typed rule, the same wherever its program comes from. */
 const providerSchemaRule = {
@@ -291,8 +303,8 @@ export default defineConfig(
     // `pnpm typecheck` does: a package's own tsconfig resolves them to built `dist` types, which
     // CI's lint never builds and a local lint may hold stale, so the brand went unseen.
     name: "lervo/provider-schema-any",
-    files: ["apps/*/src/**/*.ts", "packages/*/src/**/*.ts"],
-    ignores: ["apps/ade/**"],
+    files: [PROVIDER_SOURCE],
+    ignores: rootProgramExcludes,
     languageOptions: {
       parserOptions: {
         projectService: false,
@@ -303,9 +315,10 @@ export default defineConfig(
     ...providerSchemaRule,
   },
   {
-    // The root program leaves the ADE out; its own tsconfig maps its one Lervo import to source.
-    name: "lervo/provider-schema-any-ade",
-    files: ["apps/ade/src/**/*.ts"],
+    // Source the root program leaves out, such as the ADE, reads through its own tsconfig, which
+    // maps the few Lervo imports it has to source.
+    name: "lervo/provider-schema-any-own-program",
+    files: rootProgramExcludes.map((glob) => [glob, PROVIDER_SOURCE]),
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },

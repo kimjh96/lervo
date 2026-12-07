@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { ESLint, RuleTester } from "eslint";
 import ts from "typescript";
@@ -105,9 +106,34 @@ describe("the repository's provider schema lint", () => {
     );
   }, 60_000);
 
-  it("keeps the ADE on its own tsconfig, which the root program leaves out", async () => {
-    expect(await parserOptions("apps/ade/src/ui/focus-modality.ts")).toMatchObject({
-      projectService: true,
-    });
+  // pli_92ecdf03: a hand-kept `ignores` of `apps/ade/**` left #1343's design system packages, which
+  // the root exclude leaves out, under the root `project` beside their own project service, and
+  // typescript-eslint refused 55 files.
+  it("reads each file the root program leaves out through its own tsconfig", async () => {
+    const { config } = ts.readConfigFile(resolve(repositoryRoot, "tsconfig.json"), ts.sys.readFile);
+    expect(config.exclude.length).toBeGreaterThan(0);
+    const { default: configs } = await import(
+      pathToFileURL(resolve(repositoryRoot, "eslint.config.js")).href
+    );
+    const rootProgram = configs.find(({ name }) => name === "lervo/provider-schema-any");
+    expect(rootProgram.ignores).toEqual(expect.arrayContaining(config.exclude));
+    // The tsconfig's own exclude matching, so each file found is one the root program leaves out.
+    const sources = (excluded) =>
+      ts.sys
+        .readDirectory(
+          repositoryRoot,
+          [".ts"],
+          ["**/node_modules", "**/dist", ...excluded],
+          ["apps/*/src/**/*", "packages/*/src/**/*"],
+        )
+        .map((path) => relative(repositoryRoot, path))
+        .filter((path) => !path.endsWith(".d.ts"));
+    const all = sources([]);
+    for (const glob of config.exclude) {
+      const kept = new Set(sources([glob]));
+      const left = all.find((path) => !kept.has(path));
+      expect(left, glob).toBeDefined();
+      expect(await parserOptions(left), left).toMatchObject({ projectService: true });
+    }
   }, 60_000);
 });
