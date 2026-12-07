@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -120,6 +120,8 @@ describe("code-convention structural review", () => {
       `${facade("value-")}export * from "@lervo/schemas";\nexport { a } from "../packages/a/src/a.js";\n`,
       // Node reads `%2e%2e` as `..`, so this one stays in the repository too.
       `${facade("value-")}export { b } from "./b/%2e%2e/b.js";\n`,
+      // Down and back up again never climbs above the repository root.
+      `${facade("value-")}export { c } from "./b/../../packages/c.js";\n`,
     ]) {
       await writeFile(join(root, "apps/large.ts"), content);
       const result = await inspectCodeConventionReviews({ repositoryRoot: root });
@@ -153,6 +155,14 @@ describe("code-convention structural review", () => {
       'export { ran } from "./%2e%2e/%2e%2e/outside/x.mjs";',
       'export { ran } from "./.%2E/%2e./outside/x.mjs";',
       'export { ran } from "./..\\\\..\\\\outside/x.mjs";',
+      // Climbing above the root and naming a way back in reaches outside code in any checkout
+      // of another name, whatever the name.
+      'export { ran } from "../../repository/x.mjs";',
+      'export { ran } from "./../../repository/x.mjs";',
+      `export { ran } from "../../${basename(root)}/x.mjs";`,
+      'export { ran } from "../../a/x.mjs";',
+      'export { ran } from "../../b/x.mjs";',
+      'export { ran } from "../../../a/a/x.mjs";',
       'export * from "#internal";',
       'export * from "pkg/../../../tmp/x.mjs";',
       'export * from "./value-0.js" with { type: "javascript" };',

@@ -1,11 +1,20 @@
 import ts from "typescript";
 
-// Any file URL directory stands for the repository root; only what stays under it matters.
-const repositoryUrl = new URL("file:///repository/");
-
 // A package name as npm writes it, optionally scoped, with a subpath of plain names.
 const packageSpecifier =
   /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._~-]+)*$/u;
+
+/**
+ * Whether the relative `specifier`, written in the module at repository path `path`, resolves
+ * under the stand-in root `file:///<name>/`. Node resolves a relative specifier as a URL against
+ * the module's file URL, where `%2e%2e` is `..` and `\` is `/`, so it is read the same way, never
+ * as a plain path.
+ */
+function resolvesUnder(path, specifier, name) {
+  const root = new URL(`file:///${name}/`);
+  const module = new URL(path.split("/").map(encodeURIComponent).join("/"), root);
+  return new URL(specifier, module).href.startsWith(root.href);
+}
 
 /**
  * Whether `specifier`, written in the module at repository path `path`, names code the review
@@ -16,11 +25,11 @@ const packageSpecifier =
  */
 function namesReviewedCode(path, specifier) {
   if (specifier.startsWith("./") || specifier.startsWith("../")) {
-    // Node resolves a relative specifier as a URL against the module's file URL, where `%2e%2e`
-    // is `..` and `\` is `/`; read it the same way, never as a plain path.
-    const module = new URL(path.split("/").map(encodeURIComponent).join("/"), repositoryUrl);
-    const target = new URL(specifier, module);
-    return target.href.startsWith(repositoryUrl.href);
+    // A specifier that climbs above the root and names its way back in reaches the repository
+    // only in a checkout of that name, and outside code in any other. Above two roots of the same
+    // depth, it leaves the same path, which can begin with `a` or with `b` but never with both,
+    // so a specifier that stays under both never climbed above the root.
+    return resolvesUnder(path, specifier, "a") && resolvesUnder(path, specifier, "b");
   }
   return packageSpecifier.test(specifier);
 }
