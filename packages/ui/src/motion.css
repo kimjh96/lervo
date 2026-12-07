@@ -69,6 +69,19 @@
   }
 }
 
+/* A sweep: a band of light that crosses its words once per period and leaves them (ADE motion,
+   "Waiting"). A view paints the band at the middle of a background three times its own width, so
+   the band starts and ends just outside it. */
+@keyframes lervo-sweep {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: 0% 0;
+  }
+}
+
 /* A hidden, minimized, or occluded window runs no animation (ADE performance, "Work only for
    what the user sees"); `platform/visibility` sets the attribute. */
 :root[data-visibility="hidden"] *,

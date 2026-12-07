@@ -89,21 +89,12 @@ button.summary {
   background: var(--color-accent);
 }
 
-/* A wait's dot breathes, as the working ring does, from full strength. */
+/* A wait's dot breathes on the working ring's wave, from full strength. */
 .dot[data-tone="waiting"] {
   background: var(--color-status-working);
-  animation: breathe var(--motion-duration-breathe) var(--motion-easing-breathe) infinite
-    alternate-reverse;
-}
-
-@keyframes breathe {
-  from {
-    opacity: var(--motion-breathe-min-opacity);
-  }
-
-  to {
-    opacity: 1;
-  }
+  opacity: calc(1 - (1 - var(--motion-breathe-min-opacity)) * var(--lervo-breath));
+  animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
+    infinite alternate;
 }
 
 /* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps at spaces. A word
