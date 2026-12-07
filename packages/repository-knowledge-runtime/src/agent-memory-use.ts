@@ -35,8 +35,18 @@ function loads(payload: Record<string, unknown>, form: "subject" | "text"): stri
   });
 }
 
+/** Whether an event's `occurredAt` lies in the window; one without a time does not. */
+function within(occurredAt: unknown, window: { since: string; until: string }): boolean {
+  return typeof occurredAt === "string" && occurredAt >= window.since && occurredAt < window.until;
+}
+
+/**
+ * `window` keeps deliveries and acknowledgements that occurred in `[since, until)`, so the report
+ * measures the weeks it names; without it, all of them count.
+ */
 export async function measureAgentMemoryUse(
   storage: KnowledgeStoreStorage,
+  window: { readonly since: string; readonly until: string } | null = null,
 ): Promise<AgentMemoryUse> {
   const deliveries: KnowledgeUseDelivery[] = [];
   const acknowledgements: KnowledgeUseAcknowledgement[] = [];
@@ -50,6 +60,7 @@ export async function measureAgentMemoryUse(
     for (const event of page) {
       const payload = event.payload as Record<string, unknown>;
       if (typeof payload.sessionDigest !== "string") continue;
+      if (window !== null && !within(payload.occurredAt, window)) continue;
       if (event.type === "knowledge.delivery.recorded") {
         deliveries.push({
           sessionDigest: payload.sessionDigest,

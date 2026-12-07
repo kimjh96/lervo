@@ -43,6 +43,24 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 | Store size over time               | Each agent's live entries and bytes, week by week                                                                                                                                                         | Juno: 79 live entries, 67,933 bytes in 3.5 days, none dormant                                                                        | Net weekly growth in week 4 at most a quarter of week 1, with no growth notice                              |
 | Flatness                           | Delivery cost and size in week 4 against week 1                                                                                                                                                           | —                                                                                                                                    | Within 10%                                                                                                  |
 
+### How the report counts
+
+`lervo agent memory report --since <time> [--until <time>]` measures the window `[since, until)`; `--until` defaults to now.
+
+- **A committed work** is a work record, not a review, whose first change with a result commit falls in the window. Changes from an older copy of a record are skipped, as the ledger skips them.
+- **Corrected** means a `plan.work.changed` event with `cause` `problem` or `returned` on that record before `until`.
+- **A work's paths** are the files its result commits changed, a merge's against its first parent, as Git reports them. A work whose commits this clone does not have is counted in the overall rate and reported as unread, never as a work without a lesson.
+- **A lesson** is a memory entry with scope paths whose text reached a session before the work's first result, in a delivery event of the same agent. A work is **with a lesson** when one of its paths matches one of those scope globs.
+- **Before the lesson** counts works by any worker, from any time, on the paths of the lessons held in the window, whose first result came before the lesson was said.
+- **Repeated** counts corrected works in the window whose worker had an earlier corrected work that changed one of the same files.
+- **Lessons used** counts delivery and acknowledgement events in the window only.
+
+The baseline window is `2026-12-03T00:00Z` to `2026-12-05T10:15Z`: `--since 2026-12-03 --until 2026-12-05T10:15Z` gives 121 of 504 corrected.
+
+The first reading after lessons began reaching agents, `--since 2026-12-06T04:00Z` run at 2026-12-07T07:11Z, already has 75 works with a lesson, past the 30 the rate needs. It misses the target: 34 of those 75 were corrected (45.3%), against 175 of 618 (28.3%) on the same paths before their lessons and 33 of 101 (32.7%) without a lesson; 51 of the 67 corrected works repeat an earlier correction of the same worker on the same files. It is a finding to explain and fix: a lesson may be delivered on the paths where work is corrected most, which this measure cannot tell from a lesson that does not help. The 14-day report decides, with the cause named first (pli_1ebb0b64).
+
+The first version of the report computes the correction measures and lessons used. Delivery size, delivery cost, store size, and flatness need fields that delivery events do not record yet; the report names them as not measured until they do (pli_da0c7feb).
+
 The report runs 14 days after install for every measure but store size, and again at 28 days for all of them. Corrections need at least 30 works with a lesson; with fewer, the window extends until there are 30 and the report says so. A target missed is a finding to fix, not a reason to close.
 
 ## Simulated long use
