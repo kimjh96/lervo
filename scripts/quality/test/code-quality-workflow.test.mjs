@@ -25,6 +25,18 @@ describe("code-quality workflow", () => {
     );
   });
 
+  it("runs the ADE accessibility pass in the layout job after WebKit installs", async () => {
+    // Twelve accessibility findings reached main while the pass ran only locally (ADR-0742).
+    const workflow = parse(
+      await readFile(resolve(repositoryRoot, ".github/workflows/ade.yml"), "utf8"),
+    );
+    const commands = workflow.jobs.layout.steps.map((step) => step.run ?? "");
+    const webkit = commands.findIndex((command) => command.includes("install --with-deps webkit"));
+    const accessibility = commands.indexOf("pnpm --filter @lervo/ade run test:accessibility");
+    assert.ok(webkit >= 0, "the layout job installs WebKit");
+    assert.ok(accessibility > webkit, "the accessibility pass runs after WebKit installs");
+  });
+
   it("groups the other main push checks by commit and never cancels them", async () => {
     for (const [file, prefix] of [
       ["commit-convention.yml", "commit-convention-${{ github.workflow }}-"],
