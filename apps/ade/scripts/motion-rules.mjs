@@ -18,8 +18,13 @@ const WHOLE = 0.95;
 /** A text that passes in a burst may reach this opacity at most (rule 1). */
 const PASSING = 0.5;
 
-/** How far an opacity may change in one 16 ms frame of a motion: more reads as a cut (rule 3). */
-const STEP = 0.2;
+/**
+ * A cut (rule 3): a change in one 16 ms frame of at least `CUT`, more than `SUDDEN` times the change
+ * in the frame before it. A motion's change grows from frame to frame, so it never jumps like this;
+ * a fixed largest change would let through a cut that lands where the breath is near its new value.
+ */
+const CUT = 0.05;
+const SUDDEN = 3;
 
 /** How far a box may move in a frame without motion, in pixels: below what a person sees. */
 const STILL_PX = 1.5;
@@ -68,13 +73,13 @@ function changesOverTime(frames, scene) {
     const reached = frames.filter((frame) => frame.t < change).at(-1)?.values[value] ?? 0;
     if (reached <= SHOWS || reached >= WHOLE)
       return `${value} shows ${fixed(reached)} when the change comes at ${change} ms, not in the middle of a motion, so no cut was tested`;
+    const at = (index) => frames[index].values[value] ?? 0;
+    // The first frame read has no change before it, so a cut there counts against none.
     for (let index = 1; index < frames.length; index += 1) {
-      const [before, now] = [
-        frames[index - 1].values[value] ?? 0,
-        frames[index].values[value] ?? 0,
-      ];
-      if (Math.abs(now - before) > STEP)
-        return `${value} goes from ${fixed(before)} to ${fixed(now)} at ${frames[index].t} ms, a cut`;
+      const step = Math.abs(at(index) - at(index - 1));
+      const earlier = index < 2 ? 0 : Math.abs(at(index - 1) - at(index - 2));
+      if (step >= CUT && step > SUDDEN * earlier)
+        return `${value} goes from ${fixed(at(index - 1))} to ${fixed(at(index))} at ${frames[index].t} ms after a change of ${fixed(earlier)}, a cut`;
     }
   }
   return null;

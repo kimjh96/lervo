@@ -308,17 +308,17 @@ export const SCENES = [
     rules: [4],
   },
   // pli_940d8c1b: the sidebar ring took its breath off when its agent stopped working, and WebKit
-  // cut its opacity to the new state in one frame. The ring changes state where in its breath that
-  // cut is larger than a frame's step: faint for full strength or nothing, strong for the faintest.
+  // cut its opacity to the new state in one frame. It changes state in the middle of its breath;
+  // that ring fails each scene wherever the change comes in the first 800 ms of its breath.
   ...[
-    ["attention", 1, 600],
-    ["background", 2, 0],
-    ["hidden", 3, 600],
-  ].map(([to, state, at]) => ({
+    ["attention", 1],
+    ["background", 2],
+    ["hidden", 3],
+  ].map(([to, state]) => ({
     name: "ring",
     label: `ring-to-${to}`,
-    events: [[at, state]],
-    until: at + 400,
+    events: [[600, state]],
+    until: 1000,
     reading: { marks: { ring: "[data-tone]::after" } },
     continuous: ["ring"],
     rules: [3],
