@@ -79,7 +79,8 @@ export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[
  */
 export function partiesWaitingAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
   const chain = withAncestors(ledger, record);
-  const closed = chain.findIndex((item, depth) => depth > 0 && item.state !== "open");
+  // Every caller moves an open record, so the first closed one in the chain is above it.
+  const closed = chain.findIndex((item) => item.state !== "open");
   return requestersOf(ledger, record, closed < 0 ? chain : chain.slice(0, closed));
 }
 

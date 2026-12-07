@@ -180,6 +180,15 @@ describe("where new work goes (ADR-0700)", () => {
     expect(room.hand(haru, asked, yunaElsewhere)).toMatchObject({ code: "work_upward" });
   });
 
+  it("lets who asked hand a record to its worker's other conversation, which is not above", () => {
+    const room = new Room();
+    const work = room.given(yuna, haru, null, "Yuna's work");
+    const haruElsewhere = agent("haru", "wsp_elsewhere");
+    // The record's own worker works it; only what is above the record is above.
+    expect(room.hand(yuna, work, haruElsewhere)).toMatchObject({ ok: true });
+    expect(room.record(work)).toMatchObject({ requester: yuna, worker: haruElsewhere });
+  });
+
   it("moves work handed back under a closed record to the owner, not to its closer", () => {
     const room = new Room();
     const root = room.owner(yuna);
