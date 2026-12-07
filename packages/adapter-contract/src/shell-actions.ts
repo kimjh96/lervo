@@ -1,6 +1,7 @@
 // What a shell statement does for knowledge delivery, the same for every provider whose session
 // runs POSIX shell commands: the command's own words, and the consequential action it runs.
 import type { KnowledgeToolAction, KnowledgeToolCall } from "./knowledge-delivery-reading.js";
+import { apiMerge, apiPostsReview, pullRequestTitle } from "./shell-github.js";
 
 /**
  * A statement's command and its words, without leading variable assignments or redirections:
@@ -108,65 +109,6 @@ function mergeTarget(words: readonly string[]): {
   };
 }
 
-/** `gh api`'s options whose value is the next word. */
-const API_TAKES_VALUE = new Set([
-  "-X",
-  "--method",
-  "-H",
-  "--header",
-  "-f",
-  "--raw-field",
-  "-F",
-  "--field",
-  "--input",
-  "-q",
-  "--jq",
-  "-t",
-  "--template",
-  "--hostname",
-  "--cache",
-  "-p",
-  "--preview",
-]);
-const API_FIELDS = new Set(["-f", "--raw-field", "-F", "--field", "--input"]);
-const PULL_MERGE =
-  /^(?:https?:\/\/[^/]+(?:\/api\/v3)?)?\/?(?:repos\/([^/]+\/[^/]+)\/)?pulls\/(\d{1,9})\/merge\/?(?:[?#].*)?$/u;
-
-/**
- * A `gh api` call that merges a pull request (ADR-0725): a request to `…/pulls/<number>/merge`
- * whose method is not `GET`, or a GraphQL `mergePullRequest` mutation. `gh api` sends `GET`
- * unless a method is named or a field is given. The repository is the one the path names, unless
- * it is written with `{owner}/{repo}` placeholders, which name the checkout's own.
- */
-function apiMerge(
-  words: readonly string[],
-): { pullRequest?: number; repository?: string; targetUnknown?: true } | null {
-  let method: string | undefined;
-  let fields = false;
-  let endpoint: string | undefined;
-  for (let at = 2; at < words.length; at += 1) {
-    const word = words[at]!;
-    if (word === "-X" || word === "--method") method = words[at + 1];
-    else if (word.startsWith("--method=")) method = word.slice("--method=".length);
-    else if (/^-X[A-Za-z]+$/u.test(word)) method = word.slice(2);
-    if (API_FIELDS.has(word) || /^--(?:raw-)?field=/u.test(word)) fields = true;
-    if (API_TAKES_VALUE.has(word)) at += 1;
-    else if (!word.startsWith("-") && endpoint === undefined) endpoint = word;
-  }
-  // A GraphQL merge names its pull request by node ID, which Git cannot read, so its target is
-  // unknown and a hold that needs it refuses the merge.
-  if (endpoint === "graphql")
-    return words.some((word) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/u.test(word))
-      ? { targetUnknown: true }
-      : null;
-  const target = PULL_MERGE.exec(endpoint ?? "");
-  if (target === null || (method ?? (fields ? "POST" : "GET")).toUpperCase() === "GET") return null;
-  return {
-    pullRequest: Number(target[2]),
-    ...(target[1] === undefined || target[1].includes("{") ? {} : { repository: target[1] }),
-  };
-}
-
 /** The options of `gh pr create` and `gh pr edit` whose value is the label list they add. */
 const LABEL_OPTIONS: Readonly<Record<string, readonly string[]>> = {
   create: ["--label", "-l"],
@@ -268,6 +210,13 @@ const action = (name: KnowledgeToolAction): ShellConsequentialAction => ({
 
 type ShellConsequentialAction = Extract<KnowledgeToolCall, { kind: "action" }>;
 
+/** A review or comment posted to GitHub, rather than recorded in a Lervo work record. */
+const GITHUB_REVIEW: ShellConsequentialAction = {
+  kind: "action",
+  action: "review",
+  githubPost: true,
+};
+
 /**
  * The consequential actions a statement runs, in the order delivery brings their rules (ADR-0729):
  * `git commit`, `git push`, `gh pr merge`, a claim, a pull request opened or edited, a review, a
@@ -294,13 +243,16 @@ export function shellConsequentialActions(words: readonly string[]): ShellConseq
       return [{ kind: "action", action: "merge", ...mergeTarget(words) }];
     if (first === "api") {
       const merged = apiMerge(words);
-      return merged === null ? [] : [{ kind: "action", action: "merge", ...merged }];
+      if (merged !== null) return [{ kind: "action", action: "merge", ...merged }];
+      return apiPostsReview(words) ? [GITHUB_REVIEW] : [];
     }
-    if (first === "pr" && (second === "create" || second === "edit"))
-      return addsReleaseLabel(words, second)
-        ? [action("pull_request"), action("release")]
-        : [action("pull_request")];
-    if (first === "pr" && (second === "review" || second === "comment")) return [action("review")];
+    if (first === "pr" && (second === "create" || second === "edit")) {
+      const title = pullRequestTitle(words);
+      const opened: ShellConsequentialAction =
+        title === null ? action("pull_request") : { kind: "action", action: "pull_request", title };
+      return addsReleaseLabel(words, second) ? [opened, action("release")] : [opened];
+    }
+    if (first === "pr" && (second === "review" || second === "comment")) return [GITHUB_REVIEW];
     if (first === "release" && second === "create") return [action("release")];
     if (first === "workflow" && second === "run" && runsReleaseWorkflow(words))
       return [action("release")];

@@ -45,6 +45,13 @@ export type KnowledgeToolCall =
       readonly targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written, such as `owner/name`. */
       readonly repository?: string;
+      /**
+       * A review that posts to GitHub: `gh pr review`, `gh pr comment`, or a `gh api` post to a
+       * review or comment endpoint, never a verdict in a Lervo work record (ADR-0743).
+       */
+      readonly githubPost?: true;
+      /** The title a `gh pr create` or `gh pr edit` sets, as written (ADR-0743). */
+      readonly title?: string;
     };
 
 /**
@@ -76,6 +83,12 @@ export interface KnowledgeDeliveryReading {
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
   /** What one tool call does, in order; empty for a call delivery has nothing to say about. */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /**
+   * Every absolute path one tool call reaches, inside the checkout or not: the directory it runs
+   * in, the paths its tool fields name, and the absolute or home paths of its shell words, with
+   * `~` and `$HOME` read as `home` (ADR-0743). A rule about a directory reads it.
+   */
+  namedPaths(toolName: string, input: unknown, workingDirectory: string, home: string): string[];
   /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a

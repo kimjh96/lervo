@@ -11,6 +11,7 @@ import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter
 import {
   shellCommandWords,
   shellConsequentialActions,
+  shellNamedPaths,
   shellStatements,
 } from "@lervo/adapter-contract/shell";
 
@@ -73,6 +74,24 @@ export function codexKnowledgeToolCalls(
   );
 }
 
+/**
+ * Every absolute path a Codex tool call reaches (ADR-0743): the directory it runs in, the files a
+ * patch writes, and the absolute or home paths of a shell command's words, with `~` read as `home`.
+ */
+export function codexNamedPaths(
+  toolName: string,
+  input: unknown,
+  workingDirectory: string,
+  home: string,
+): string[] {
+  if (toolName === "apply_patch")
+    return [...new Set([resolve(workingDirectory), ...patchedPaths(input, workingDirectory)])];
+  const command = toolName === "Bash" ? shellCommand(input) : null;
+  return command === null
+    ? [resolve(workingDirectory)]
+    : shellNamedPaths(command, workingDirectory, home);
+}
+
 const answer = (hookSpecificOutput: Record<string, string>) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", ...hookSpecificOutput } })}\n`;
 
@@ -87,6 +106,7 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   // Lervo observes no Codex compaction, so each prompt carries its most relevant rules again.
   contextResetSources: "each_prompt",
   toolCalls: codexKnowledgeToolCalls,
+  namedPaths: codexNamedPaths,
   contextAnswer: (context) => answer({ additionalContext: context }),
   denyAnswer: (reason) =>
     answer({

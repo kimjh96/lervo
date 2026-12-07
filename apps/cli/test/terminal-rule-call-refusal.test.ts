@@ -1,0 +1,195 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { sha256 } from "@lervo/repository-knowledge";
+import {
+  OWNER_RULE_POINT_RESULTS_DIRECTORY,
+  readOwnerRulePointResults,
+} from "@lervo/repository-knowledge-runtime";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
+import type { SessionAgentLookup } from "../src/session-agent.js";
+import { refuseRuleDeniedCall } from "../src/terminal-rule-call-refusal.js";
+import { io, tool } from "./knowledge-delivery-fixture.js";
+import {
+  migrateRulesToStore,
+  STORE_COMMAND_RULE_ID,
+  storeCommandRepository,
+} from "./knowledge-store-command-fixture.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+const reviews = {
+  ruleId: "rule_reviews",
+  title: "Reviews stay in the Lervo record",
+  enforcement: { points: [{ point: "tool_call", check: "deny github_review" }] },
+};
+const orca = {
+  ruleId: "rule_orca",
+  title: null,
+  enforcement: { points: [{ point: "tool_call", check: "deny path ~/orca" }] },
+};
+const agent: SessionAgentLookup = {
+  status: "agent",
+  agent: { agentId: "agt_noel", conversationId: null },
+};
+const now = new Date("2026-12-07T10:00:00.000Z");
+const review = { kind: "action", action: "review", githubPost: true } as const;
+
+async function refuse(input: {
+  agent?: SessionAgentLookup;
+  calls?: Parameters<typeof refuseRuleDeniedCall>[0]["calls"];
+  namedPaths?: readonly string[] | null;
+  classified?: boolean;
+  root?: string;
+}) {
+  const root = input.root ?? (await mkdtemp(resolve(tmpdir(), "lervo-rule-call-")));
+  roots.push(root);
+  const text = await refuseRuleDeniedCall({
+    evidenceRoot: root,
+    provider: "claude",
+    providerSessionId: "session-1",
+    agent: input.agent ?? agent,
+    rules: [reviews, orca],
+    calls: input.calls ?? [review],
+    call: {
+      namedPaths: input.namedPaths === undefined ? ["/repo"] : input.namedPaths,
+      classified: input.classified ?? true,
+      home: "/Users/noel",
+    },
+    now,
+  });
+  return { text, results: await readOwnerRulePointResults(root, "2026-12-07") };
+}
+
+describe("refusing a call an owner rule's profile denies (ADR-0743)", () => {
+  it("refuses an agent's GitHub review, names the rule, and records the refusal", async () => {
+    const { text, results } = await refuse({});
+    expect(text).toBe(
+      "Refused by owner rule rule_reviews (Reviews stay in the Lervo record): it posts a review or comment to GitHub; record the review in the Lervo work record with `lervo work done --approve` or `--problem` instead. The call did not run (deny github_review). Lervo recorded the refusal as this rule's tool_call result.",
+    );
+    expect(results).toEqual({
+      results: [
+        {
+          at: now.toISOString(),
+          ruleId: "rule_reviews",
+          point: "tool_call",
+          outcome: "refused",
+          check: "deny github_review",
+          provider: "claude",
+          sessionDigest: sha256("session-1"),
+          agentId: "agt_noel",
+        },
+      ],
+      skipped: 0,
+    });
+  });
+
+  it("lets through a call no denial covers and a session that is not an agent's", async () => {
+    expect(await refuse({ calls: [{ kind: "action", action: "review" }] })).toEqual({
+      text: null,
+      results: { results: [], skipped: 0 },
+    });
+    for (const lookup of [{ status: "none" }, { status: "unreadable" }] as const)
+      expect(await refuse({ agent: lookup })).toEqual({
+        text: null,
+        results: { results: [], skipped: 0 },
+      });
+  });
+
+  it("refuses a call whose reading failed, since it cannot tell the call is clear", async () => {
+    expect((await refuse({ calls: [], classified: false })).text).toMatch(
+      /^Refused by owner rule rule_reviews .*: Lervo could not classify the call/u,
+    );
+    expect((await refuse({ calls: [], namedPaths: ["/repo", "/Users/noel/orca/a"] })).text).toMatch(
+      /^Refused by owner rule rule_orca: it reaches \/Users\/noel\/orca\/a, under ~\/orca\./u,
+    );
+    expect((await refuse({ calls: [], namedPaths: null })).text).toMatch(
+      /^Refused by owner rule rule_orca: Lervo could not read which paths it reaches/u,
+    );
+  });
+
+  it("still refuses when the record cannot be written, and says so", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-call-"));
+    await mkdir(resolve(root, OWNER_RULE_POINT_RESULTS_DIRECTORY, "2026-12-07.jsonl"), {
+      recursive: true,
+    });
+    const { text, results } = await refuse({ root });
+    expect(text).toMatch(
+      /The call did not run \(deny github_review\)\. Lervo could not record the refusal; the call was refused all the same\.$/u,
+    );
+    expect(results).toBe("unreadable");
+  });
+});
+
+describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
+  const text = `---\nlervo:\n  durableInstruction:\n    ruleId: x\n---\n\n# Leave the retired folder alone\n\nNothing reads or writes /retired.\n`;
+
+  /** A store whose one rule denies any call reaching `/retired`, and, when `agent`, a launch record. */
+  async function denying(agent: boolean): Promise<string> {
+    const root = await storeCommandRepository(roots, text);
+    await migrateRulesToStore(
+      root,
+      new Map([[STORE_COMMAND_RULE_ID, text]]),
+      process.env.LERVO_USER_STATE_DIRECTORY!,
+    );
+    const set = io(root);
+    const args = ["set", STORE_COMMAND_RULE_ID, "--point", "tool_call=deny path /retired"];
+    expect(
+      await runKnowledgeRuleEnforcement(
+        [...args, "--evidence", sha256("owner turn")],
+        set.value,
+        async () => null,
+      ),
+      set.stderr.join(""),
+    ).toBe(0);
+    if (agent)
+      await recordHostedLaunch(hostedLaunchRecordsPath(), {
+        schemaVersion: 1,
+        workspaceId: `wsp_${"e".repeat(24)}`,
+        sessionId: "session-1",
+        provider: "claude",
+        projectId: "prj_knowledgecmd01",
+        branch: "lervo/refusal",
+        conversationMode: "cli",
+        argumentDigest: sha256("arguments"),
+        settingsDigest: null,
+        mcpConfigDigest: null,
+        preparedAt: "2026-12-07T08:00:00.000Z",
+        agentId: `agt_${"d".repeat(24)}`,
+      });
+    return root;
+  }
+
+  it("denies an agent's call that reaches the denied path and records it; lets others run", async () => {
+    const root = await denying(true);
+    const refused = (await tool(root, "Read", { file_path: "/retired/notes.md" }))
+      .hookSpecificOutput!;
+    expect(refused.permissionDecision).toBe("deny");
+    expect(refused.permissionDecisionReason).toContain(
+      `Refused by owner rule ${STORE_COMMAND_RULE_ID} (Leave the retired folder alone): it reaches /retired/notes.md, under /retired.`,
+    );
+    const day = new Date().toISOString().slice(0, 10);
+    const recorded = await readOwnerRulePointResults(root, day);
+    expect(recorded).toMatchObject({
+      results: [{ ruleId: STORE_COMMAND_RULE_ID, check: "deny path /retired" }],
+      skipped: 0,
+    });
+    const allowed = await tool(root, "Read", { file_path: resolve(root, "README.md") });
+    expect(allowed.hookSpecificOutput?.permissionDecision).toBeUndefined();
+  });
+
+  it("never refuses a session no launch record names as an agent's", async () => {
+    const root = await denying(false);
+    const answer = await tool(root, "Read", { file_path: "/retired/notes.md" });
+    expect(answer.hookSpecificOutput?.permissionDecision).toBeUndefined();
+    const day = new Date().toISOString().slice(0, 10);
+    expect(await readOwnerRulePointResults(root, day)).toEqual({ results: [], skipped: 0 });
+  });
+});

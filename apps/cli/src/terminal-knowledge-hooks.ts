@@ -1,6 +1,8 @@
 // Where terminal hooks deliver knowledge (ADR-0687, delivery): the session start, a tool call the
 // pre-tool hook sends, and a prompt of a session whose pre-tool hook never ran. Each answers within
 // its budget and fails open: a hook that cannot deliver says nothing and never blocks the session.
+import { homedir } from "node:os";
+
 import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
@@ -121,6 +123,15 @@ async function knowledgeHookAnswer(
     calls = [];
     classified = false;
   }
+  // ADR-0743: where the call reaches, for a rule that keeps agents out of a directory; a reading
+  // that fails is null, and such a rule refuses the call rather than let it pass unchecked.
+  const home = environment.HOME ?? homedir();
+  let namedPaths: string[] | null;
+  try {
+    namedPaths = reading.namedPaths(input.toolName, input.toolInput, workingDirectory, home);
+  } catch {
+    namedPaths = null;
+  }
   // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
   // is refused before anything else, whatever the session's rules say, since nothing would check it.
   if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
@@ -187,6 +198,7 @@ async function knowledgeHookAnswer(
         agent: lookup,
         versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
         answering: () => answering,
+        call: { namedPaths, classified, home },
       },
       environment,
     });

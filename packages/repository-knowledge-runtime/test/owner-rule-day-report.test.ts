@@ -14,6 +14,10 @@ import {
   runOwnerRuleDayReportCycle,
   type ReportedRule,
 } from "../src/owner-rule-day-report.js";
+import {
+  recordOwnerRulePointResult,
+  type OwnerRulePointResult,
+} from "../src/owner-rule-point-results.js";
 import { writeTurnJudgments, type TurnJudgmentEntry } from "../src/owner-rule-turn-judgments.js";
 
 const roots: string[] = [];
@@ -79,10 +83,37 @@ const rules: ReportedRule[] = [
     state: "active",
     enforcement: profile([], { none: "permission" }),
   },
+  {
+    ruleId: "rule_reviews",
+    title: "Reviews stay in the Lervo record",
+    state: "active",
+    enforcement: profile([{ point: "tool_call", check: "deny github_review" }]),
+  },
+  {
+    ruleId: "rule_told",
+    title: "Told at the call",
+    state: "active",
+    enforcement: profile([{ point: "tool_call", check: "before gh pr create" }]),
+  },
   { ruleId: "rule_new", title: "A rule with no profile", state: "active" },
   { ruleId: "rule_gone", title: "Superseded", state: "superseded" },
   { ruleId: "rule_retired", title: "Retired", state: "retired" },
 ];
+
+const refused = (
+  ruleId: string,
+  at: string,
+  check = "deny github_review",
+): OwnerRulePointResult => ({
+  at,
+  ruleId,
+  point: "tool_call",
+  outcome: "refused",
+  check,
+  provider: "claude",
+  sessionDigest: hash("s"),
+  agentId: "agt_noel",
+});
 
 const result = (ruleId: string, value: TurnJudgmentEntry["rules"][number]["result"]) => ({
   ruleId,
@@ -113,6 +144,16 @@ describe("the daily owner rule report (ADR-0743)", () => {
       entries,
       rules,
       unreadable: ["rule_broken"],
+      pointResults: {
+        results: [
+          refused("rule_reviews", "2026-12-06T01:00:00.000Z"),
+          refused("rule_reviews", "2026-12-06T02:00:00.000Z"),
+          // A refusal by a check the profile no longer names is not this point's.
+          refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny pull_request_title"),
+          refused("rule_told", "2026-12-06T04:00:00.000Z", "before gh pr create"),
+        ],
+        skipped: 1,
+      },
       now,
     });
     expect(report).toMatchObject({
@@ -122,6 +163,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
       turns: { judged: 3, unchecked: 1, pending: 0, unjudged: 0 },
       unreadable: ["rule_broken"],
       escalation: [],
+      pointResults: { status: "read", skipped: 1 },
     });
     const row = (ruleId: string) => report.rules.find((item) => item.ruleId === ruleId);
     expect(row("rule_language")).toMatchObject({
@@ -137,6 +179,26 @@ describe("the daily owner rule report (ADR-0743)", () => {
       points: [{ point: "review", counted: false, note: expect.stringContaining("not recorded") }],
       turnJudge: { given: 0 },
     });
+    // A denial counts the calls it refused; a check that only delivers the rule refuses none.
+    expect(row("rule_reviews")).toMatchObject({
+      unenforced: null,
+      points: [
+        {
+          point: "tool_call",
+          counted: false,
+          refused: 2,
+          note: "allowed calls are not counted",
+        },
+      ],
+    });
+    expect(row("rule_told")?.points).toEqual([
+      {
+        point: "tool_call",
+        check: "before gh pr create",
+        counted: false,
+        note: "delivers the rule at the call; no call is refused",
+      },
+    ]);
     expect(row("rule_watch")).toMatchObject({ points: [], none: "permission", unenforced: null });
     expect(row("rule_new")).toMatchObject({
       points: null,
@@ -150,6 +212,27 @@ describe("the daily owner rule report (ADR-0743)", () => {
       title: null,
       turnJudge: { kept: 1 },
     });
+  });
+
+  it("never shows a count of refusals it could not read", () => {
+    const report = ownerRuleDayReport({
+      day: "2026-12-06",
+      entries: [],
+      rules,
+      unreadable: [],
+      pointResults: "unreadable",
+      now,
+    });
+    expect(report.pointResults).toEqual({ status: "unreadable" });
+    expect(report.rules.find((row) => row.ruleId === "rule_reviews")?.points).toEqual([
+      {
+        point: "tool_call",
+        check: "deny github_review",
+        counted: false,
+        refused: null,
+        note: "refusals could not be read",
+      },
+    ]);
   });
 
   it("reads the previous UTC day by default and refuses a day that is not a date", () => {
@@ -167,6 +250,9 @@ describe("the daily owner rule report (ADR-0743)", () => {
       [entry("t1", "2026-12-06T10:00:00.000Z", [result("rule_language", "kept")])],
       { now, waitMs: 1000 },
     );
+    await recordOwnerRulePointResult(root, refused("rule_reviews", "2026-12-06T09:00:00.000Z"));
+    // A refusal of the report's own day only: today's is in tomorrow's report.
+    await recordOwnerRulePointResult(root, refused("rule_reviews", "2026-12-07T01:00:00.000Z"));
     const read = vi.fn(async () => ({ rules, unreadable: [] }));
     expect(await runOwnerRuleDayReportCycle({ root, now, rules: read })).toEqual({
       status: "written",
@@ -177,6 +263,9 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     const written = await readOwnerRuleDayReport(root, "2026-12-06");
     expect(written?.rules.find((row) => row.ruleId === "rule_language")?.turnJudge.kept).toBe(1);
+    expect(written?.rules.find((row) => row.ruleId === "rule_reviews")?.points?.[0]?.refused).toBe(
+      1,
+    );
     const bytes = await readFile(path, "utf8");
     // A later cycle the same day leaves the report as it is and reads no store.
     expect(

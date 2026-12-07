@@ -6,8 +6,10 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
+  namedPath,
   shellCommandWords,
   shellConsequentialActions,
+  shellNamedPaths,
   shellStatements,
 } from "@lervo/adapter-contract/shell";
 
@@ -107,6 +109,32 @@ export function claudeKnowledgeToolCalls(
   return [];
 }
 
+/** The tool fields that name a file or directory a Claude Code tool reads or writes. */
+const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
+
+/**
+ * Every absolute path a Claude Code tool call reaches (ADR-0743): the directory it runs in, and
+ * the paths its fields or its shell words name, with `~` read as `home`.
+ */
+export function claudeNamedPaths(
+  toolName: string,
+  input: unknown,
+  workingDirectory: string,
+  home: string,
+): string[] {
+  if (toolName === "Bash") {
+    const command = stringField(input, "command");
+    if (command !== null) return shellNamedPaths(command, workingDirectory, home);
+  }
+  const paths = new Set([resolve(workingDirectory)]);
+  for (const field of PATH_FIELDS) {
+    const value = stringField(input, field);
+    if (value === null) continue;
+    paths.add(namedPath(value, home) ?? resolve(workingDirectory, value));
+  }
+  return [...paths];
+}
+
 /**
  * Claude Code records each hook's added context as an `attachment` of type
  * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
@@ -139,6 +167,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
   contextAnswer: (context) =>

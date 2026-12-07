@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:566d624c1c3a3f7e8507374a127c03f87dd7c7d5674dc9448cd137d2f16468a1",
+      "contentHash": "sha256:165ef96fc916d45bf61a31813fb38c8ac4ef611b1baf6edbc6d577b2bdae8af4",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment that the CLI's Stop, attention report, and `lervo knowledge rules violations` call (ADR-0738).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, the local base alignment (ADR-0708), the provider transcript boundary (ADR-0726), the rule scope placement of intake and `lervo knowledge rules derive` (ADR-0729), and the turn judgment the CLI's Stop and reports call (ADR-0738), and the rule point results the pre-tool hook records (ADR-0743).",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +158,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:cde1ec0eb81395bad712979105e492367904794d8329eef69a1e813a76100ccb",
+      "contentHash": "sha256:b43f452110de87854da77437ef00ead8880208af1459fa24d4a41ac51b297105",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else. The turn judgment contract and decision of ADR-0738 each add one line, the promise requirement of ADR-0747 one more, the merge hold of ADR-0748 one more, and the correction measures and report targets of ADR-0726 one each.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module, such as the work record next steps of ADR-0730, adds one line and nothing else. The turn judgment of ADR-0738, the promise requirement of ADR-0747, the merge hold of ADR-0748, the correction measures and report targets of ADR-0726, and the tool call denials of ADR-0743 each add one line per module.",
       "disposition": "cohesive"
     },
     {

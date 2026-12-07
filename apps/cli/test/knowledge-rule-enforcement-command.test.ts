@@ -384,9 +384,33 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
             state: "active",
             enforcement: profile("review"),
           },
+          {
+            ruleId: "rule_reviews",
+            title: "Reviews",
+            state: "active",
+            enforcement: {
+              ...profile("review"),
+              points: [{ point: "tool_call", check: "deny github_review" }],
+            },
+          },
           { ruleId: "rule_new", title: "New", state: "active" },
         ],
         unreadable: [],
+        pointResults: {
+          results: [
+            {
+              at,
+              ruleId: "rule_reviews",
+              point: "tool_call",
+              outcome: "refused",
+              check: "deny github_review",
+              provider: "claude",
+              sessionDigest: "sha256:s",
+              agentId: "agt_noel",
+            },
+          ],
+          skipped: 2,
+        },
         now: new Date("2026-12-07T01:00:00.000Z"),
       }),
     );
@@ -407,5 +431,11 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       `  turn judge: ${counts}`,
     ]);
     expect(block("rule_gone")).toEqual([`  turn judge: ${counts}`]);
+    expect(block("rule_reviews")).toEqual([
+      "  tool_call: deny github_review: refused 1 · allowed calls are not counted",
+    ]);
+    expect(report).toContain(
+      "The day's tool_call refusal record had 2 lines that did not read, not counted.",
+    );
   });
 });

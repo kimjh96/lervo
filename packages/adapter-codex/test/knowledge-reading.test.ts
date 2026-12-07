@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { codexKnowledge, codexKnowledgeToolCalls } from "../src/knowledge-reading.js";
+import {
+  codexKnowledge,
+  codexKnowledgeToolCalls,
+  codexNamedPaths,
+} from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
 
@@ -74,5 +78,28 @@ describe("Codex knowledge reading (ADR-0687)", () => {
     // Lervo observes neither Codex's compaction nor what reached its model.
     expect(codexKnowledge.contextResetSources).toBe("each_prompt");
     expect(codexKnowledge.modelContexts).toBeUndefined();
+  });
+});
+
+describe("where a Codex tool call reaches (ADR-0743)", () => {
+  const home = "/Users/noel";
+
+  it("reads a shell command's paths, a patch's files, and otherwise the working directory", () => {
+    expect(codexNamedPaths("Bash", { command: "ls $HOME/orca" }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/orca",
+    ]);
+    // A command array is read as its words joined, so a home path inside `bash -lc` is still named.
+    expect(codexNamedPaths("Bash", { command: ["bash", "-lc", "cd ~/orca"] }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/orca",
+    ]);
+    const patch = ["*** Begin Patch", "*** Add File: /Users/noel/orca/a.md", "+x", "*** End Patch"];
+    expect(codexNamedPaths("apply_patch", { command: patch.join("\n") }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/orca/a.md",
+    ]);
+    expect(codexNamedPaths("web_search", { query: "x" }, cwd, home)).toEqual(["/repo"]);
+    expect(codexKnowledge.namedPaths("Bash", { command: "pwd" }, cwd, home)).toEqual(["/repo"]);
   });
 });

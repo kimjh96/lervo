@@ -4,6 +4,7 @@ import {
   claudeKnowledge,
   claudeKnowledgeToolCalls,
   claudeModelContexts,
+  claudeNamedPaths,
 } from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
@@ -134,6 +135,34 @@ describe("Claude Code model contexts (ADR-0687)", () => {
       "",
     ];
     expect(claudeModelContexts(lines)).toEqual(["A", "B"]);
+  });
+});
+
+describe("where a Claude Code tool call reaches (ADR-0743)", () => {
+  const home = "/Users/noel";
+
+  it("reads the working directory and each path field, with `~` as the home directory", () => {
+    expect(
+      claudeNamedPaths("Write", { file_path: "~/orca/a.md", content: "x" }, cwd, home),
+    ).toEqual(["/repo", "/Users/noel/orca/a.md"]);
+    expect(claudeNamedPaths("Read", { file_path: "docs/a.md" }, cwd, home)).toEqual([
+      "/repo",
+      "/repo/docs/a.md",
+    ]);
+    expect(claudeNamedPaths("Grep", { pattern: "x", path: "/Users/noel/orca" }, cwd, home)).toEqual(
+      ["/repo", "/Users/noel/orca"],
+    );
+    expect(claudeNamedPaths("NotebookEdit", { notebook_path: "~/n.ipynb" }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/n.ipynb",
+    ]);
+    expect(claudeNamedPaths("WebFetch", { url: "https://example.com" }, cwd, home)).toEqual([
+      "/repo",
+    ]);
+    expect(claudeNamedPaths("Bash", { command: "cd ~/orca && ls" }, cwd, home)).toEqual([
+      "/Users/noel/orca",
+    ]);
+    expect(claudeKnowledge.namedPaths("Bash", { command: "ls" }, cwd, home)).toEqual(["/repo"]);
   });
 });
 
