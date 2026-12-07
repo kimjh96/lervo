@@ -180,6 +180,23 @@ export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
   return draft.move(itemId);
 }
 
+/**
+ * No agent is known to have got the owner's message: its record is called by nothing. A record that
+ * changed since was worked on, so its agent had it; one already marked final for this revision, as a
+ * core before this one did when it found the message unsure, gets no second mark (pli_9f7f2dc2).
+ */
+export function ownerMessageUnsure(ledger: WorkLedger, messageId: string): WorkMove {
+  const draft = new WorkDraft(ledger, OWNER);
+  const made = ledger.messages.get(messageId);
+  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+  if (record?.state !== "open" || record.revision !== made!.revision) return draft.move(messageId);
+  const { itemId, revision } = record;
+  const missed = ledger.undelivered.get(itemId);
+  if (missed?.revision !== revision || !missed.final)
+    draft.add({ type: "plan.work.undelivered", payload: { itemId, revision, code: "unknown" } });
+  return draft.move(itemId);
+}
+
 /** Everything whose move is this agent's here waits for the owner, stopped. */
 function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
   for (const item of draft.ledger.records.values())

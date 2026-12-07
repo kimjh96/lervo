@@ -9,7 +9,9 @@ import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  knowledgeStoreMigrationCycle,
   knowledgeStoreMigrationDecision,
   sha256,
   type KnowledgeStoreMigrationPlan,
@@ -32,6 +34,8 @@ import {
 } from "./knowledge-store-migration-git.js";
 import { proposeLinkRewrites } from "./knowledge-store-migration-link-proposals.js";
 import { INVENTORY_ROOTS } from "./knowledge-store-migration-planning.js";
+import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
+import { readKnowledgeStore } from "./knowledge-store.js";
 
 const execute = promisify(execFile);
 
@@ -52,11 +56,12 @@ export function knowledgeLocalCleanupTag(planId: string, cycle: number): string 
   return cycle === 0 ? planId : `${planId}-r${cycle}`;
 }
 
-/** The newest commit on `HEAD` that applied this effect for this tag, or null. */
+/** The newest commit on `revision` that applied this effect for this tag, or null. */
 export async function knowledgeLocalEffectCommit(
   root: string,
   effect: KnowledgeEffectKind,
   tag: string,
+  revision = "HEAD",
 ): Promise<string | null> {
   const output = await git(root, [
     "log",
@@ -65,9 +70,34 @@ export async function knowledgeLocalEffectCommit(
     "--all-match",
     `--grep=${KNOWLEDGE_EFFECT_TRAILERS.effect}: ${effect}`,
     `--grep=${KNOWLEDGE_EFFECT_TRAILERS.plan}: ${tag}`,
-    "HEAD",
+    revision,
   ]);
   return output?.split("\n").find((line) => line !== "") ?? null;
+}
+
+/**
+ * Whether the applied plan is local and its cleanup commit for the current cycle is on neither
+ * `HEAD` nor the plan's base branch. The store then holds the authority and the plan verified,
+ * but the commit waited (`knowledge_store_migration_cleanup_held`, such as for a stale Git index
+ * lock), so the moved files are still in the checkout; applying again commits them away. The base
+ * branch counts too, so a checkout on another branch after the cleanup is not pending. A plan read
+ * from the remote's base cleans up with a pull request and is never pending here.
+ */
+export async function knowledgeLocalCleanupPending(
+  storage: KnowledgeStoreStorage,
+  root: string,
+): Promise<boolean> {
+  const ledger = readKnowledgeStore(storage);
+  const planId = ledger.appliedPlans.get(storage.manifest.projectId);
+  const record = planId === undefined ? undefined : ledger.migrations.get(planId);
+  if (record === undefined) return false;
+  const plan = await readKnowledgeStoreMigrationPlan(storage, record);
+  if (plan.baseSource !== "local") return false;
+  const tag = knowledgeLocalCleanupTag(plan.planId, knowledgeStoreMigrationCycle(record));
+  for (const revision of ["HEAD", `refs/heads/${plan.baseBranch}`])
+    if ((await knowledgeLocalEffectCommit(root, "knowledge_store_cleanup", tag, revision)) !== null)
+      return false;
+  return true;
 }
 
 async function head(root: string): Promise<string> {

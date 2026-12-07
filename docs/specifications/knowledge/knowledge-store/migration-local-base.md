@@ -32,6 +32,8 @@ The commit needs two conditions:
 
 In every case apply fails with `knowledge_store_migration_cleanup_held`. Running apply again finds an earlier cleanup commit by its trailers and changes nothing.
 
+A held commit, including one the guard holds, such as behind a stale Git index lock, comes after the store took the authority and recorded `verified`. So `verified` alone does not mean the moved files left the checkout. While no commit with this cycle's trailers is on `HEAD` or on the plan's base branch, `lervo upgrade` reports its knowledge store stage as `lervo_debt` with reason `knowledge_store_cleanup_pending`. Once the hold clears, `lervo upgrade --knowledge-store --apply` reports `knowledge_store_cleanup_resume` and applies the plan again, which makes the commit. `lervo knowledge store apply` does the same. A checkout on another branch is not pending when its base branch holds the commit.
+
 ## Links in the owner's documents
 
 Lervo never rewrites links in documents the owner owns, because invariant 5 is not traded for a reversible commit. For each such document that links to a moved file, Lervo stores one document proposal of kind `canonicalization`. The proposal holds the links rewritten as `lervo:<kind>/<item-id>`. The repository's own `main` is the base for these proposals, so they are pending there.

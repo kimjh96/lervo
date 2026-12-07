@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-01
-Amended by: [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) (no exchange between hosts; delivery opens at rollout step 5), [ADR-0701](0701-take-agent-memory-from-work-records-not-from-reading-turns.md) (no AI reads an agent's turn; entries come from work records)
+Amended by: [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) (no exchange between hosts; delivery opens at rollout step 5), [ADR-0701](0701-take-agent-memory-from-work-records-not-from-reading-turns.md) (no AI reads an agent's turn; entries come from work records), [ADR-0759](../../distribution/0759-converge-the-event-writer-target-on-the-newest-schema-its-release-reads.md) (decision 6)
 Amends: [ADR-0648](../../coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (the per-turn conversation note is removed)
 Related: [ADR-0458](../../execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md), [ADR-0543](../repository/canonicalization/patterns/0543-learn-portable-skills-from-practice-in-the-knowledge-resident.md), [core outcomes](../../../product/vision/core-outcomes.md), [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0692](../../distribution/0692-raise-the-event-writer-target-to-schema-20-for-the-knowledge-store.md), [agent memory](../../../specifications/knowledge/knowledge-store/agent-memory.md), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#agent-memory), [delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
 

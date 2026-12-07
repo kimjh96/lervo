@@ -7,7 +7,9 @@
 // that blinks, two contents of one place at once, a separator alone, or words that jump more than
 // 12 px in 16 ms (`status-line-judge.mjs`). It plays every scene once more in light with the end of
 // every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
-// the next record never rests on the host's speed.
+// the next record never rests on the host's speed. It fails too while working words show with a
+// sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
+// change started has ended and still holds the line at the end of a scene.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
