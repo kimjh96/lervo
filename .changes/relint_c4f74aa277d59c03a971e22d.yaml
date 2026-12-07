@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c4f74aa277d59c03a971e22d"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Escalate an agent's repeated owner-rule violations: from a second turn in a day its prompts quote them, and from a third the owner's attention names the repeat and the resident records each turn as weight evidence, raising a normal rule to required until 30 days pass without one."

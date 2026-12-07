@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b06f454a3defb54202e8722f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The first Stop holds a turn once when it merged a pull request while a record the agent holds has no result commit, and asks for the merge commit so the record can land."

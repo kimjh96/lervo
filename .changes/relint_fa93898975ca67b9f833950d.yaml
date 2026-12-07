@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fa93898975ca67b9f833950d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A release pull request refused for being behind main is told to rerun the ADE preparation workflow when its tip is the release bot's ADE preparation, and to update the branch for a preparation committed by hand."

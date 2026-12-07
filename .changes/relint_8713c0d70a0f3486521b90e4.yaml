@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8713c0d70a0f3486521b90e4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Count a confirmed rule violation once for each message or action, instead of once for each part of it the judgment quotes, so lervo knowledge rules violations and attention no longer count one message twice."
