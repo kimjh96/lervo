@@ -13,6 +13,11 @@ const status = aggregateCiVerification({
   tests: jobs.test.result,
   distribution: jobs.distribution.result,
   distributionRequired: plan.distribution === "true",
+  // Only a `main` push run has a gate (ADR-0741); elsewhere the jobs are absent or skipped. A
+  // cancel request that failed leaves the tests skipped and the run failed, never passed.
+  superseded:
+    jobs.gate?.outputs?.superseded === "true" &&
+    ["success", "cancelled"].includes(jobs.supersede?.result),
 });
 const receipt = {
   schemaVersion: 1,
@@ -38,4 +43,7 @@ await appendFile(
   `\`\`\`json\n${JSON.stringify(receipt, null, 2)}\n\`\`\`\n`,
 );
 process.stdout.write(`${JSON.stringify(receipt)}\n`);
-if (status !== "passed") process.exitCode = 1;
+// The next step names a superseded run, so release admission reads it from the run's jobs.
+await appendFile(process.env.GITHUB_OUTPUT, `status=${status}\n`);
+// A superseded run is no verdict, not a failure; the gate's cancellation ends the run.
+if (status === "failed") process.exitCode = 1;

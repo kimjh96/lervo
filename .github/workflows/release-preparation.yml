@@ -33,11 +33,15 @@ jobs:
     # on Linux too (ADR-0590). A run without pending intent, which can only tag, always runs on Linux
     # and does not wait for scarce macOS capacity.
     name: Choose the reconcile runner
+    # Only a main push run's own gate cancels it, when a newer main commit exists (ADR-0741). That
+    # superseded run is no verdict, so nothing starts after it, not even the tag step: the newer
+    # head's run tags a merged release.
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.conclusion != 'cancelled' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -119,6 +123,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.conclusion != 'cancelled' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ${{ needs.route.outputs.runner || 'macos-15' }}
     timeout-minutes: 30
@@ -187,7 +192,8 @@ jobs:
         shell: bash
         run: node scripts/release/commands/reconcile-release-workflow.mjs candidate
       # Every run tags a merged release that has no tag yet at its preparation commit (ADR-0712), so
-      # neither a cancelled check of the release merge nor intent merged after it leaves it untagged.
+      # neither a superseded check of the release merge nor intent merged after it leaves it untagged:
+      # the run of a newer main commit tags it (ADR-0741).
       - name: Tag a merged release at its preparation commit
         id: tag
         if: ${{ !cancelled() && (steps.admission.outputs.status == 'ready' || env.TAG_ONLY == 'true') }}
