@@ -337,7 +337,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     it("stays open, and says so, when the approval was of a commit before a fix", async () => {
       const { state, text } = await shownAfterOwner(APPROVED, FIX);
       expect(text).toContain(
-        `Orin approved ${APPROVED}; it does not close until review ${id(900)} approves this commit`,
+        `Orin approved ${APPROVED}; it does not close: Orin last approved ${APPROVED}, not this commit (review ${id(900)})`,
       );
       expect(state).toBe("open");
     });

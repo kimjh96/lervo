@@ -1,4 +1,5 @@
-import { type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { type WorkAgent, type WorkLedger, type WorkParty, type WorkRecord } from "./work-record.js";
+import { refuseWork, type WorkMove } from "./work-record-draft.js";
 import { partyGone } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 
@@ -77,18 +78,56 @@ const currentResult = (ledger: WorkLedger, record: WorkRecord): number =>
   ledger.resultsGiven.get(record.itemId) ?? 0;
 
 /**
- * The reviews that keep this record from closing with this commit; none when it may close.
+ * Why one review keeps a result from closing, so a refusal and a call name the reviewer and its
+ * word, not only the review record (pli_b62c4560): a handed review's record may be with an agent
+ * that approved while the problem of the one before it still holds.
+ */
+export interface HoldingWord {
+  /** The review the word was said on, or the review still open. */
+  readonly itemId: string;
+  /** The reviewer whose last word holds, or the agent with the open review. */
+  readonly by: WorkParty;
+  /**
+   * `open`: the review has no verdict yet. `problem`: the reviewer's last word is a problem, which
+   * stays until that reviewer approves. `other`: it approved another commit or an earlier result.
+   * `own` and `gone`: the worker's own word, or that of a reviewer that is gone, which only another
+   * reviewer's approval of this commit answers.
+   */
+  readonly holds: "open" | "problem" | "other" | "own" | "gone";
+  /** The commit the word named; null when it named none, or the review is open. */
+  readonly commit: string | null;
+  /** The agent the review record is with now, when it was handed on from `by`. */
+  readonly with: WorkParty | null;
+}
+
+/** The agent `itemId`'s review record is with, when that is not `by`. */
+function handedTo(ledger: WorkLedger, itemId: string, by: WorkAgent): WorkParty | null {
+  const holder = ledger.records.get(itemId)?.worker;
+  return holder === undefined || (holder.kind === "agent" && holder.agentId === by.agentId)
+    ? null
+    : holder;
+}
+
+/**
+ * The words that keep this record from closing with this commit; none when it may close.
  * `number` is the result judged: the current one, or the next one for a result not yet recorded.
  */
-export function unapprovedBy(
+export function unapprovedWords(
   ledger: WorkLedger,
   record: WorkRecord,
   commit: string | null,
   landed: WorkLanded = NOTHING_LANDED,
   number: number = currentResult(ledger, record),
-): string[] {
+): HoldingWord[] {
   const pending = openReviews(ledger, record.itemId);
-  if (pending.length > 0) return pending.map(({ itemId }) => itemId);
+  if (pending.length > 0)
+    return pending.map(({ itemId, worker }) => ({
+      itemId,
+      by: worker,
+      holds: "open",
+      commit: null,
+      with: null,
+    }));
   const all = words(ledger, record);
   const approves = (word: Word) => word.approves && covers(word, commit, number, landed);
   // Nobody approves its own work, and another may speak for a reviewer that is gone.
@@ -96,8 +135,34 @@ export function unapprovedBy(
   const approved = all.some((word) => approves(word) && !own(word));
   return all
     .filter((word) => (own(word) || word.gone ? !approved : !approves(word)))
-    .map(({ itemId }) => itemId);
+    .map((word) => ({
+      itemId: word.itemId,
+      by: word.by,
+      holds: own(word) ? "own" : word.gone ? "gone" : word.approves ? "other" : "problem",
+      commit: word.commit,
+      with: handedTo(ledger, word.itemId, word.by),
+    }));
 }
+
+/** The reviews of {@link unapprovedWords}: those that keep this record from closing. */
+export function unapprovedBy(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  commit: string | null,
+  landed: WorkLanded = NOTHING_LANDED,
+  number: number = currentResult(ledger, record),
+): string[] {
+  return unapprovedWords(ledger, record, commit, landed, number).map(({ itemId }) => itemId);
+}
+
+/** A result its reviewers' words hold, refused with the reviews and the words. */
+export const notApproved = (record: WorkRecord, holding: readonly HoldingWord[]): WorkMove =>
+  refuseWork(
+    "work_not_approved",
+    record.itemId,
+    holding.map(({ itemId }) => itemId),
+    holding,
+  );
 
 /**
  * The approvals that do not name the result's commit itself: none, one it lands, or another one.
