@@ -8,7 +8,7 @@ import {
 import { waitingFor } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 import { holdInForce, pendingWorkCalls } from "./work-record-calls.js";
-import { recordWait } from "./work-record-wait-of.js";
+import { recordWait, type OnMain } from "./work-record-wait-of.js";
 import { MAXIMUM_HANDED_WAIT_HOURS } from "./work-record-waits.js";
 
 /**
@@ -25,7 +25,10 @@ export type OwnerWorkReason =
   | "not_started"
   | "limited"
   | "waiting"
-  /** Its holder must open a review, and has not for a day (ADR-0737). */
+  /**
+   * Its `approval` or `landing` wait has not changed for a day (ADR-0737); `code` names the wait.
+   * Its holder must open a review, or the default branch has not held its approved commit.
+   */
   | "waiting_too_long"
   /** Its conversation is closed, so its agent takes it up nowhere. */
   | "conversation_closed";
@@ -33,7 +36,7 @@ export type OwnerWorkReason =
 export interface OwnerWork {
   readonly record: WorkRecord;
   readonly reason: OwnerWorkReason;
-  /** Why the call was not delivered, for `not_started`. */
+  /** Why the call was not delivered, for `not_started`; the wait, for `waiting_too_long`. */
   readonly code: string | null;
   /** When the record last changed. */
   readonly since: string;
@@ -42,7 +45,7 @@ export interface OwnerWork {
 /** A call whose agent is free starts within seconds; after this, nobody is there to start it. */
 const NOBODY_STARTS_MS = 10 * 60_000;
 
-/** How long a wait only its holder can end may stand unchanged before the owner sees it. */
+/** How long an `approval` or `landing` wait may stand unchanged before the owner sees it. */
 export const WAITING_TOO_LONG_MS = MAXIMUM_HANDED_WAIT_HOURS * 3_600_000;
 
 function withOwner(record: WorkRecord): OwnerWorkReason {
@@ -66,12 +69,15 @@ function inTurn(ledger: WorkLedger, agent: WorkAgent): boolean {
 
 /**
  * What waits for the owner. `closed` names the conversations that are closed: work left open in
- * one, as old records moved into it after it closed, has nobody to take it up.
+ * one, as old records moved into it after it closed, has nobody to take it up. `onMain` is the
+ * commits of open results Git says the default branch holds; without it, no record has the
+ * `landing` wait, so none is listed for it.
  */
 export function ownersWork(
   ledger: WorkLedger,
   now: string,
   closed: ReadonlySet<string> = new Set(),
+  onMain: OnMain = null,
 ): OwnerWork[] {
   const pending = new Set(pendingWorkCalls(ledger, now).map(({ itemId }) => itemId));
   const listed: OwnerWork[] = [];
@@ -103,11 +109,10 @@ export function ownersWork(
       !inTurn(ledger, record.with)
     )
       add("waiting");
-    else if (
-      recordWait(ledger, record) === "approval" &&
-      Date.parse(now) - Date.parse(since) >= WAITING_TOO_LONG_MS
-    )
-      add("waiting_too_long");
+    else if (Date.parse(now) - Date.parse(since) >= WAITING_TOO_LONG_MS) {
+      const wait = recordWait(ledger, record, onMain);
+      if (wait === "approval" || wait === "landing") add("waiting_too_long", wait);
+    }
   }
   return listed.sort(
     (left, right) =>
