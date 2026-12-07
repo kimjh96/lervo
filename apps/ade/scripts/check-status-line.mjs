@@ -49,7 +49,10 @@ if (options.shots?.startsWith("-") === true)
   throw new Error(`--shots needs a directory, not ${options.shots}`);
 const shots = options.shots === undefined ? null : resolve(options.shots);
 
-/** Plays one scene on a page and returns its frames, each at its time from the first change. */
+/**
+ * Plays one scene on a page and returns its frames, each at its time from the first change, from
+ * the frame before it.
+ */
 async function play(page, name, scene, pass) {
   let now = 0;
   const step = async () => {
@@ -66,7 +69,8 @@ async function play(page, name, scene, pass) {
   await settle(SETTLE_MS);
   const frames = [];
   let next = 0;
-  for (let t = 0; t <= scene.watchMs; t += FRAME_MS) {
+  // The frame before the first change is read too, so a change at 0 ms has a frame to differ from.
+  for (let t = -FRAME_MS; t <= scene.watchMs; t += FRAME_MS) {
     while (next < scene.steps.length && scene.steps[next] <= t) {
       await page.evaluate(([shown, index]) => globalThis.__line.show(shown, index), [name, next]);
       next += 1;
