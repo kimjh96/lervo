@@ -354,6 +354,7 @@ export * from "./work-record-links.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-names.js";
 export * from "./work-record-next.js";
+export * from "./work-record-merged.js";
 export * from "./work-record-shown.js";
 export * from "./work-record-owner.js";
 export * from "./work-record-questions.js";
