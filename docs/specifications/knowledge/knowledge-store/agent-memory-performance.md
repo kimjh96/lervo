@@ -1,7 +1,7 @@
 # Agent memory performance
 
 Status: `proposed`
-As of: 2026-12-08
+As of: 2026-12-07
 
 This page holds the measures, baselines, and targets that decide whether [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) worked. The baselines come from the owner's Mac on 2026-12-05.
 
@@ -30,7 +30,7 @@ A restarted session starts its next turn only when a message arrives, so what th
 
 ### Resume probes after install
 
-Juno judged these on 2026-12-08 from the transcripts on the owner's Mac. 0.91.0 was installed at 2026-12-07 05:55:33Z (`repositories_upgraded` in the host's follow log). The transcripts stay on the Mac and are not copied here.
+Juno judged these on 2026-12-07 from the transcripts on the owner's Mac. 0.91.0 was installed at 2026-12-07 05:55:33Z (`repositories_upgraded` in the host's follow log). The transcripts stay on the Mac and are not copied here.
 
 Compaction: 9 of 9 pass, across 9 agents. The sample is each agent's last compaction on 2026-12-07.
 
