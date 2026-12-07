@@ -30,6 +30,16 @@ const targetOf = (animation: Animation): HTMLElement | null => {
   return target instanceof HTMLElement ? target : null;
 };
 
+/** Whether a fade moves opacity, as a layer's own arrival and leaving do, and glass does not. */
+const movesOpacity = (animation: Animation) => {
+  const effect = animation.effect;
+  return (
+    effect !== null &&
+    "getKeyframes" in effect &&
+    (effect as KeyframeEffect).getKeyframes().some((keyframe) => "opacity" in keyframe)
+  );
+};
+
 /** The opacities an element's cut-off arrival had reached, which its leaving starts from. */
 const frozen = new WeakMap<Element, readonly (readonly [HTMLElement, number])[]>();
 
@@ -41,17 +51,56 @@ const frozen = new WeakMap<Element, readonly (readonly [HTMLElement, number])[]>
  * `data-leaving` itself, or the arrival ends before its value is read.
  */
 export function markLeaving(element: HTMLElement, value = ""): void {
-  const values = fadesOf(element)
+  const fades = fadesOf(element);
+  const values = fades
     .map(targetOf)
     .filter((target) => target !== null)
     .map((target) => [target, Number(getComputedStyle(target).opacity)] as const)
     .filter(([, opacity]) => opacity < 1);
   for (const [target, opacity] of values) target.style.opacity = String(opacity);
   frozen.set(element, values);
+  // A fade a script started, such as the turn of content that came back, would keep running over
+  // the leaving; the mark ends the stylesheet's own.
+  for (const fade of fades) if (!("animationName" in fade) && movesOpacity(fade)) fade.cancel();
   // A delay that held its arrival back belongs to the arrival: kept, it held the leaving back as
   // long, so the reply card's arrow stayed whole 120 ms after the last letter left (pli_0c90936b).
   element.style.removeProperty("animation-delay");
   element.setAttribute("data-leaving", value);
+}
+
+/**
+ * Starts an element's leaving again from the opacity on screen, when new content arrives in its
+ * place (ADE motion, rule 3): every layer of the place then runs on the arrival's clock, so the
+ * opacities of what leaves and what arrives sum to one in every frame. A fade that runs backward
+ * belongs to content that came back, which turns on its own.
+ */
+export function restartLeaving(element: HTMLElement): void {
+  const fades = fadesOf(element).filter((fade) => fade.playbackRate > 0 && movesOpacity(fade));
+  const values = fades
+    .map(targetOf)
+    .filter((target) => target !== null)
+    .map((target) => [target, Number(getComputedStyle(target).opacity)] as const);
+  for (const [target, opacity] of values) target.style.opacity = String(opacity);
+  const kept = (frozen.get(element) ?? []).filter(([target]) =>
+    values.every(([restarted]) => restarted !== target),
+  );
+  frozen.set(element, [...kept, ...values]);
+  for (const fade of fades) fade.currentTime = 0;
+}
+
+/**
+ * Turns content that comes back while it leaves around on a new clock (ADE motion, rule 3): it
+ * ends its leaving and fades in from the opacity on screen over the whole of `enter`, as the
+ * content it replaces leaves over the same time. Returns the fade, or nothing when it is whole.
+ */
+export function turnAround(element: HTMLElement): Animation | null {
+  const opacity = Number(getComputedStyle(element).opacity);
+  unmarkLeaving(element);
+  if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return null;
+  return element.animate([{ opacity }, { opacity: 1 }], {
+    duration: motion.enterMs,
+    easing: motion.fadeEasing,
+  });
 }
 
 /** Ends an element's leaving mark, and the opacities its leaving started from. */
