@@ -4,9 +4,13 @@ import { parseArgs, promisify } from "node:util";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
+  AGENT_MEMORY_FLATNESS,
+  AGENT_MEMORY_JUDGED_WEEKS,
   AGENT_MEMORY_REPORT_MINIMUM,
+  AGENT_MEMORY_SELECTION_P95_MICROSECONDS,
   AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED,
   AGENT_MEMORY_USED_TARGET,
+  type AgentMemoryTargets,
   type AgentMemoryVerdict,
   type CorrectionRate,
 } from "@lervo/repository-knowledge";
@@ -76,14 +80,67 @@ function instant(value: string, option: string): string {
 }
 
 // Named in both outputs, so a reader never takes a measure the report does not compute for one
-// that passed (pli_e0986999).
-const NOT_MEASURED = ["delivery size", "delivery cost", "store size over time", "flatness"];
+// that passed: no event records how long a whole hook ran, which the delivery cost target's second
+// half compares with its baseline.
+const NOT_MEASURED = ["whole hook p95 against its baseline"];
 
 const percent = (share: number | null) =>
   share === null ? "none" : `${(share * 100).toFixed(1)}%`;
 
 const corrected = (rate: CorrectionRate) =>
   `${rate.corrected} of ${rate.works} (${percent(rate.share)})`;
+
+const milliseconds = (microseconds: number | null) =>
+  microseconds === null ? "none" : `${(microseconds / 1000).toFixed(1)} ms`;
+
+const signed = (count: number) => (count < 0 ? `${count}` : `+${count}`);
+
+/** Delivery size, selection cost, store size by week, and flatness, one line each. */
+function deliveryLines(targets: AgentMemoryTargets): string[] {
+  const { size, cost, store, flatness } = targets;
+  const minimum = AGENT_MEMORY_REPORT_MINIMUM;
+  const weeks = AGENT_MEMORY_JUDGED_WEEKS;
+  const triggers = size.triggers
+    .map(
+      ({ trigger, budget, deliveries, over, max }) =>
+        `${trigger} ${deliveries === 0 ? "none" : `at most ${max} of ${budget}`} (${deliveries}${over === 0 ? "" : `, ${over} over`})`,
+    )
+    .join(", ");
+  const weekly = store.weeks
+    .map(
+      (week, at) =>
+        `week ${at + 1} ${week.entries} entries, ${week.bytes} bytes (${signed(week.growthBytes)})`,
+    )
+    .join("; ");
+  const flat = flatness.measures
+    .map(
+      ({ measure, week1, week4 }) =>
+        `${measure} ${week1.p95 ?? "none"} to ${week4.p95 ?? "none"} (${week1.samples} and ${week4.samples} samples)`,
+    )
+    .join(", ");
+  return [
+    `Memory characters per delivery: ${triggers}; ${judged(
+      "target every delivery within its budget",
+      size.verdict,
+      `fewer than ${minimum} deliveries with memory`,
+    )}.`,
+    `Memory selection per hook at p95: ${milliseconds(cost.wallP95)} wall, ${milliseconds(cost.cpuP95)} CPU, over ${cost.hooks} timed hooks; only tool hooks are timed, and CPU counts every thread of the hook process but no Git child process; ${judged(
+      `target at most ${milliseconds(AGENT_MEMORY_SELECTION_P95_MICROSECONDS)} each`,
+      cost.verdict,
+      `fewer than ${minimum} timed hooks`,
+    )}.`,
+    `Live agent memory by week from --since: ${weekly === "" ? "no full week yet" : weekly}; ${store.notices} growth notices; ${judged(
+      `target week ${weeks} growth at most a quarter of week 1's (${store.target ?? "none"} bytes), with no growth notice`,
+      store.verdict,
+      `fewer than ${weeks} full weeks`,
+    )}.`,
+    `Week ${weeks} against week 1 at p95: ${flat}; ${judged(
+      `target week ${weeks} at most ${percent(AGENT_MEMORY_FLATNESS)} above week 1`,
+      flatness.verdict,
+      `fewer than ${weeks} full weeks or ${minimum} samples in week 1 or ${weeks} of a measure`,
+    )}.`,
+  ];
+}
 
 /** Each line ends with its target and its verdict; one not judged says why (the performance page). */
 function judged(
@@ -129,7 +186,8 @@ export function formatAgentMemoryReport(report: AgentMemoryReport): string {
       unusedAgents.verdict,
       `no agent was given ${AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED} texts`,
     )}.`,
-    `Not measured yet, as delivery events do not record what they need: ${NOT_MEASURED.join(", ")}. Their targets are on the performance page.`,
+    ...deliveryLines(targets),
+    `Not measured, as no event records how long a whole hook ran: ${NOT_MEASURED.join(", ")}. Its target is on the performance page.`,
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -163,6 +221,7 @@ export async function runAgentMemoryReportCommand(args: string[], io: CliIo): Pr
         const report = await reportAgentMemory({
           project,
           knowledge,
+          root: project.paths.repositoryRoot,
           changedPaths: gitChangedPaths(roots.executionRoot),
           since,
           until,

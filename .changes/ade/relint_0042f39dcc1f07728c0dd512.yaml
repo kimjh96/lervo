@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0042f39dcc1f07728c0dd512"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The session host tells the core process that replaced another when a turn that ran across the swap ends, so that agent's next work starts at once"

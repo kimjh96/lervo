@@ -15,7 +15,7 @@ const BACKDROP = "blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-
 /** A glass tint is mixed only by the window tint's or a veil's strength. */
 const TINT_STRENGTH = /calc\(var\(--glass-(?:tint-opacity|veil-[a-z]+)\)\s*\*\s*100%\)/u;
 /** The properties a control's color change moves, which reduced motion keeps. */
-const CONTROL_COLORS = new Set(["color", "background-color", "border-color", "opacity"]);
+const COLOR_PROPERTIES = new Set(["color", "background-color", "border-color", "opacity"]);
 const DURATION = /var\(--motion-duration-([a-z-]+)\)/gu;
 
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
@@ -47,10 +47,41 @@ function mediaBlocks(source, query) {
 const keyframesRemoved = (source) =>
   source.replaceAll(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gu, "");
 
+/** `text` with what brackets, parentheses, and quotes hold blanked, so a pattern sees only the top level. */
+function topLevel(text) {
+  let depth = 0;
+  let quote;
+  let out = "";
+  for (const char of text) {
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined;
+      out += quote === undefined ? char : "_";
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      out += char;
+    } else {
+      if (char === ")" || char === "]") depth -= 1;
+      out += depth > 0 ? "_" : char;
+      if (char === "(" || char === "[") depth += 1;
+    }
+  }
+  return out;
+}
+
+/** `text` split at each match of the global `separator` outside brackets, parentheses, and quotes. */
+function splitOutside(text, separator) {
+  const parts = [];
+  let start = 0;
+  for (const match of topLevel(text).matchAll(separator)) {
+    parts.push(text.slice(start, match.index));
+    start = match.index + match[0].length;
+  }
+  return [...parts, text.slice(start)];
+}
+
 const rules = (source) =>
   [...source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)].map(([, selector, body]) => ({
-    selectors: selector
-      .split(",")
+    selectors: splitOutside(selector, /,/gu)
       .map((part) => part.trim().replaceAll(/\s+/gu, " "))
       .filter((part) => part.length > 0),
     body,
@@ -105,10 +136,135 @@ export function transparencyViolations(css, file) {
   return violations;
 }
 
+const listItems = (value) => value.split(/,(?![^(]*\))/u).map((part) => part.trim());
+const EASINGS = /^(?:ease(?:-in|-out|-in-out)?|linear|step-start|step-end|normal|allow-discrete)$/u;
+
+/** One item of a `transition` shorthand: the property it names (`all` when it names none) and its duration. */
+function shorthandItem(item) {
+  const words = item.split(/\s+(?![^(]*\))/u);
+  const property = words.find((word) => /^[a-z-]+$/u.test(word) && !EASINGS.test(word)) ?? "all";
+  const duration = words.find((word) => /^var\(--motion-duration-|^[\d.]+m?s$/u.test(word));
+  return { property, duration: duration?.match(/--motion-duration-([a-z-]+)/u)?.[1] ?? duration };
+}
+
+/**
+ * The transition lists one rule sets, in declaration order, so a later longhand overrides the
+ * shorthand and a later shorthand resets both. Each is undefined when the rule leaves it to others.
+ */
+function transitionLists(body) {
+  let names;
+  let durations;
+  for (const [, name, value] of body.matchAll(
+    /(?:^|[;{\s])(transition(?:-property|-duration)?)\s*:\s*([^;}]+)/gmu,
+  )) {
+    const items = listItems(value.trim().replaceAll(/\s+/gu, " "));
+    if (name === "transition") {
+      const parsed = items.map(shorthandItem);
+      names = parsed.map((item) => item.property);
+      durations = parsed.map((item) => item.duration);
+    } else if (name === "transition-property") names = items;
+    else durations = items.map((item) => item.match(/--motion-duration-([a-z-]+)/u)?.[1] ?? item);
+  }
+  return { names, durations };
+}
+
+/**
+ * The compound a selector styles: its element, its classes, and its pseudo-element. An `:is()` or
+ * `:where()` that holds one compound is part of it; one that holds a list or a combinator, and every
+ * `:not()` and `:has()`, names nothing the element must carry.
+ */
+function subject(selector) {
+  const last = splitOutside(selector, /\s*[>+~]\s*|\s+/gu).at(-1);
+  const bare = topLevel(
+    last
+      .replaceAll(/:(?:not|has)\([^)]*\)/gu, "")
+      .replaceAll(/:(?:is|where)\(([^)]*)\)/gu, (_, inner) =>
+        /[\s,>+~]/u.test(inner) ? "" : inner,
+      ),
+  );
+  return {
+    element: bare.match(/^[a-z][\w-]*/u)?.[0],
+    classes: new Set([...bare.matchAll(/\.([\w-]+)/gu)].map((match) => match[1])),
+    pseudo: bare.match(/::[a-z-]+/u)?.[0],
+  };
+}
+
+/**
+ * Whether two selectors may style one element, so their transition lists combine in the cascade: two
+ * compounds that share a class (a state rule such as `:hover`, `[data-shown]`, or a hovered ancestor,
+ * or two modifiers such as `.c.x` and `.c.y`) style one element unless they name different elements.
+ */
+function sameElement(a, b) {
+  const x = subject(a);
+  const y = subject(b);
+  if (x.pseudo !== y.pseudo) return false;
+  if (x.element !== undefined && y.element !== undefined && x.element !== y.element) return false;
+  if (x.classes.size === 0 || y.classes.size === 0)
+    return x.element !== undefined && x.element === y.element;
+  return [...x.classes].some((name) => y.classes.has(name));
+}
+
+/**
+ * A selector's specificity as one number to compare: ids, then classes, attributes, and
+ * pseudo-classes, then elements and pseudo-elements. `:where()` adds nothing, and `:not()`, `:is()`,
+ * and `:has()` add what they hold. An attribute's value adds nothing, whatever it spells.
+ */
+function specificity(selector) {
+  const plain = topLevel(
+    selector.replaceAll(/:where\([^)]*\)/gu, "").replaceAll(/:(?:not|is|has)\(([^)]*)\)/gu, " $1"),
+  );
+  const count = (pattern) => plain.match(pattern)?.length ?? 0;
+  return (
+    count(/#[\w-]+/gu) * 10_000 +
+    count(/\.[\w-]+|\[[^\]]*\]|(?<!:):(?!:)[\w-]+/gu) * 100 +
+    count(/(?:^|[\s>+~])[a-z][\w-]*|::[\w-]+/gu)
+  );
+}
+
+/** Whether `rule`'s declarations win over `other`'s on some element both style. */
+const winsSomewhere = (rule, other) =>
+  rule.selectors.some((a) =>
+    other.selectors.some((b) => {
+      if (!sameElement(a, b)) return false;
+      const [mine, theirs] = [specificity(a), specificity(b)];
+      return mine > theirs || (mine === theirs && rule.order > other.order);
+    }),
+  );
+
+/**
+ * The properties a rule moves on the color duration. CSS pairs `transition-property` with
+ * `transition-duration` by position, repeating the durations, and an element takes each list from
+ * whichever rule sets it last, so a rule that sets one list combines with the other list of every
+ * rule that styles the same element; a rule that sets durations where no rule names properties
+ * moves `all`. A rule that sets both lists lends one only where this rule's own list wins over
+ * its, because wherever that rule wins it replaces this rule's list too.
+ */
+function colorDurationProperties(rule, all) {
+  if (rule.names === undefined && rule.durations === undefined) return [];
+  const own = rule.names !== undefined ? "names" : "durations";
+  const lenders = all.filter(
+    (other) =>
+      other !== rule &&
+      (other[own] === undefined || winsSomewhere(rule, other)) &&
+      rule.selectors.some((a) => other.selectors.some((b) => sameElement(a, b))),
+  );
+  const borrowed = (key) => lenders.map((other) => other[key]).filter((list) => list !== undefined);
+  const propertyLists = rule.names !== undefined ? [rule.names] : borrowed("names");
+  const durationLists = rule.durations !== undefined ? [rule.durations] : borrowed("durations");
+  const moved = new Set();
+  for (const properties of propertyLists.length > 0 ? propertyLists : [["all"]])
+    for (const durations of durationLists)
+      properties.forEach((property, index) => {
+        if (durations[index % durations.length] === "color" && !COLOR_PROPERTIES.has(property))
+          moved.add(property);
+      });
+  return [...moved];
+}
+
 /**
  * Reduced motion (ADE motion, principle 9): every duration that moves something is one the tokens
- * make instant; the control color duration moves only a control's colors; and a loop, whose
- * duration stays, is stopped by its own selector under reduced motion.
+ * make instant; the color duration moves only color properties and opacity, a control's or a
+ * status's; and a loop, whose duration stays, is stopped by its own selector under reduced motion.
  */
 export function motionSettingViolations(css, file, instant) {
   const violations = [];
@@ -123,14 +279,16 @@ export function motionSettingViolations(css, file, instant) {
         .flatMap(({ selectors }) => selectors),
     ),
   );
-  for (const { selectors, body } of rules(keyframesRemoved(rest))) {
+  const all = rules(keyframesRemoved(rest)).map((rule, order) => ({
+    ...rule,
+    ...transitionLists(rule.body),
+    order,
+  }));
+  for (const rule of all) {
+    const { selectors, body } = rule;
     const where = `${file}: ${selectors.join(", ")}`;
-    for (const value of declarations(body, "transition"))
-      for (const part of value.split(/,(?![^(]*\))/u)) {
-        const name = part.trim().split(/\s+/u)[0];
-        if (part.includes("--motion-duration-color") && !CONTROL_COLORS.has(name))
-          violations.push(`${where} moves ${name} on the control color duration`);
-      }
+    for (const name of colorDurationProperties(rule, all))
+      violations.push(`${where} moves ${name} on the color duration`);
     for (const value of [
       ...declarations(body, "animation"),
       ...declarations(body, "animation-duration"),

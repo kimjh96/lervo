@@ -1,6 +1,7 @@
-// Read-only: which files convergence status reads. Under store authority convergence runs in the
-// checkout's view, so its debt, parked sources, and verification state are the view's; a checkout
-// without a registered view, or under repository authority, reads itself.
+// Read-only: which files convergence and freshness readers read. Under store authority both stages
+// run in the checkout's view, so their debt, parked sources, verification state, and freshness
+// candidates are the view's; a checkout without a registered view, or under repository authority,
+// reads itself.
 import { realpath } from "node:fs/promises";
 
 import { resolveProjectPaths } from "@lervo/project";
@@ -12,15 +13,21 @@ import {
 } from "./knowledge-store-view-location.js";
 import { readKnowledgeOwnerWriteRoute } from "./knowledge-write-route.js";
 
+/** The root whose `.lervo/state` the stages that run in the view write; `root` otherwise. */
+export async function knowledgeStoreViewInspectionRoot(root: string): Promise<string> {
+  const checkout = await realpath(root).catch(() => null);
+  if (checkout === null) return root;
+  const location = knowledgeStoreViewLocation(checkout);
+  if ((await readKnowledgeStoreViewRegistration(location)) === null) return root;
+  const route = await readKnowledgeOwnerWriteRoute(checkout).catch(() => null);
+  return route?.route === "store" ? location.viewRoot : root;
+}
+
 export async function knowledgeStoreViewInspectionStorage(
   storage: ProjectStorage,
 ): Promise<ProjectStorage> {
-  const root = await realpath(storage.paths.repositoryRoot).catch(() => null);
-  if (root === null) return storage;
-  const location = knowledgeStoreViewLocation(root);
-  if ((await readKnowledgeStoreViewRegistration(location)) === null) return storage;
-  const route = await readKnowledgeOwnerWriteRoute(root).catch(() => null);
-  return route?.route === "store"
-    ? { ...storage, paths: resolveProjectPaths(location.viewRoot) }
-    : storage;
+  const root = await knowledgeStoreViewInspectionRoot(storage.paths.repositoryRoot);
+  return root === storage.paths.repositoryRoot
+    ? storage
+    : { ...storage, paths: resolveProjectPaths(root) };
 }

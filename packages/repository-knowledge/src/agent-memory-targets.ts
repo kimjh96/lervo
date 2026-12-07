@@ -1,5 +1,19 @@
 import type { AgentMemoryCorrections } from "./agent-memory-corrections.js";
+import {
+  judgeAgentMemoryDeliveryTargets,
+  type AgentMemoryDeliveryMeasure,
+  type AgentMemoryDeliveryTargets,
+  type AgentMemoryStoreSize,
+} from "./agent-memory-delivery-targets.js";
+import {
+  AGENT_MEMORY_REPORT_MINIMUM,
+  agentMemoryVerdict as verdict,
+  type AgentMemoryVerdict,
+} from "./agent-memory-verdict.js";
 import type { KnowledgeUseCount } from "./knowledge-use-measurement.js";
+
+export * from "./agent-memory-delivery-targets.js";
+export { AGENT_MEMORY_REPORT_MINIMUM, type AgentMemoryVerdict } from "./agent-memory-verdict.js";
 
 /**
  * The targets of the agent memory report (ADR-0726, "Agent memory performance") and whether a
@@ -13,22 +27,13 @@ export const AGENT_MEMORY_BASELINE_WINDOW = {
   until: "2026-12-05T10:15:00.000Z",
 } as const;
 
-/** Works, corrected works, or delivered texts a share needs before it is judged. */
-export const AGENT_MEMORY_REPORT_MINIMUM = 30;
-
 /** An agent given this many lesson texts should have used one. */
 export const AGENT_MEMORY_TEXTS_THAT_SHOULD_BE_USED = 5;
 
 /** The share of delivered lesson texts that should be used. */
 export const AGENT_MEMORY_USED_TARGET = 0.25;
 
-/**
- * `too_few`: the window has fewer than the minimum to judge. `no_baseline`: there is nothing to
- * compare it with, such as no work on the same paths before the lessons.
- */
-export type AgentMemoryVerdict = "met" | "missed" | "too_few" | "no_baseline";
-
-export interface AgentMemoryTargets {
+export interface AgentMemoryTargets extends AgentMemoryDeliveryTargets {
   /** At most half the rate on the same paths before their lessons, over at least the minimum works. */
   readonly withLesson: { readonly target: number | null; readonly verdict: AgentMemoryVerdict };
   /** At most half the repeated share of the baseline window. */
@@ -62,12 +67,18 @@ const delivered = (count: KnowledgeUseCount) => count.loaded + count.loadedUnack
 /**
  * `byReceiver` counts lesson texts by the agent whose session received them. A text in a session
  * that never acknowledged counts as delivered and not used: use is claimed only when an
- * acknowledgement names it (invariant 3).
+ * acknowledgement names it (invariant 3). The delivery and store targets come from
+ * `judgeAgentMemoryDeliveryTargets`.
  */
 export function judgeAgentMemoryTargets(input: {
   readonly corrections: AgentMemoryCorrections;
   readonly baselineRepeated: AgentMemoryCorrections["repeated"];
   readonly byReceiver: Readonly<Record<string, KnowledgeUseCount>>;
+  readonly since: string;
+  readonly until: string;
+  readonly deliveries: readonly AgentMemoryDeliveryMeasure[];
+  readonly sizes: readonly AgentMemoryStoreSize[];
+  readonly notices: number;
 }): AgentMemoryTargets {
   const { withLesson, beforeLesson, repeated } = input.corrections;
   const lessonTarget = beforeLesson.share === null ? null : beforeLesson.share / 2;
@@ -85,6 +96,7 @@ export function judgeAgentMemoryTargets(input: {
     .filter(([, count]) => count.used === 0)
     .map(([agentId, count]) => ({ agentId, delivered: delivered(count) }));
   return {
+    ...judgeAgentMemoryDeliveryTargets(input),
     withLesson: {
       target: lessonTarget,
       verdict:
@@ -122,5 +134,3 @@ export function judgeAgentMemoryTargets(input: {
     },
   };
 }
-
-const verdict = (met: boolean): AgentMemoryVerdict => (met ? "met" : "missed");

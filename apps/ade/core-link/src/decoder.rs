@@ -8,7 +8,6 @@ use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::{
     Core, Decoded, DeliveredTurn, Failure, FailureCode, OwnerMessage, SentImage, StreamDecoder,
 };
-use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
@@ -19,6 +18,7 @@ mod open;
 mod output;
 mod stop;
 mod stretch;
+mod turn;
 
 use late::{LATE_ANSWER, Late};
 pub use stretch::OutputPatience;
@@ -57,6 +57,9 @@ pub struct LinkDecoder {
     routed: bool,
     /// Between a turn's start and its finish, as the decoded status events say.
     in_turn: bool,
+    /// The process that decoded the end of the last turn, until the session says that the turn
+    /// no longer runs.
+    ended_on: Option<u64>,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
     /// The resident process this decoder keeps running inside a turn, if any.
@@ -112,6 +115,7 @@ impl LinkDecoder {
             named: false,
             routed: false,
             in_turn: false,
+            ended_on: None,
             mid_line: false,
             held: None,
             replies: Vec::new(),
@@ -123,37 +127,6 @@ impl LinkDecoder {
             output_wait: DECODE_DEADLINE,
             late: Late::default(),
         }
-    }
-
-    /// Follows the turn and the line through `decoded`, and holds the resident process while the
-    /// turn is open, because another process would start this decoder over. `pin` kept the
-    /// process that answered running since the request, so a swap meanwhile cannot end it before
-    /// the decoder holds it.
-    fn track(&mut self, decoded: &[Decoded], mid_line: Option<bool>, pin: Option<Pin>) {
-        for event in decoded {
-            match event {
-                Decoded::Status(SessionEvent::TurnStarted) => self.in_turn = true,
-                Decoded::Status(SessionEvent::TurnFinished) => self.in_turn = false,
-                _ => {}
-            }
-        }
-        if let Some(mid_line) = mid_line {
-            self.mid_line = mid_line;
-        }
-        if !self.holding() {
-            self.held = None;
-        } else if self.held.as_ref().map(|held| held.generation) != Some(self.generation) {
-            self.held = pin
-                .filter(|pin| pin.generation == self.generation)
-                .or_else(|| self.core.link.pin(self.generation))
-                .map(Pin::for_turn);
-        }
-    }
-
-    /// Whether the decoder is inside a turn, whose state only its process has. A partial line
-    /// outside a turn does not count: it is lost on a move, and reported so.
-    fn holding(&self) -> bool {
-        self.in_turn
     }
 
     /// Sends `request` for this decoder to the process it is open on, opening it first if needed
@@ -382,6 +355,10 @@ impl StreamDecoder for LinkDecoder {
 
     fn take_replies(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.replies)
+    }
+
+    fn turn_ended(&mut self) {
+        self.tell_turn_ended();
     }
 
     async fn close(&mut self) -> Option<String> {
