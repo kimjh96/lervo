@@ -3,7 +3,7 @@
 // `ssh` runs, whether a program runs the commands on its standard input, and the code an
 // interpreter's options carry (ADR-0761).
 
-import { patternMakesOption, shellPatterned } from "./shell-path-words.js";
+import { patternMakesOption } from "./shell-path-words.js";
 
 /** Shell options whose value is the next word. */
 const SHELL_TAKES_VALUE = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
@@ -154,33 +154,46 @@ export function interpreterCode(words: readonly string[]): { inline: boolean; de
 
 /** Interpreters whose inline code ends their options: what follows it is the code's arguments. */
 const CODE_ENDS_OPTIONS = /^(?:python|pypy|pwsh|powershell)/iu;
+/** awk's options whose value is the next word: a variable, a separator, or a file of code. */
+const AWK_VALUES = /^(?:-[vFfEil]|--(?:assign|field-separator|file|exec|include|load))$/u;
+/** gawk's options whose value is program text, as its operand is where no option gives one. */
+const AWK_CODE = /^(?:-e|--source)$/u;
+/** awk options that give the program, so that its first operand is a file or an assignment. */
+const AWK_PROGRAM = /^(?:-[fEe]|--(?:file|exec|source)(?:=|$))/u;
 
 /**
- * The words an interpreter may read as options though a variable, a substitution, `xargs`, braces,
- * or a glob makes them, so Lervo cannot tell which: before its first operand, any with an expansion
- * or a pattern but the inline code an option passes, as `node -[r] ./h.js a.js`; and the operand
- * itself when it may make an option first: `node $O a.js`, `node {-r,./h.js} a.js`. `values` are
- * the places of the other options' values, as `-r`'s. Inline code and awk's program are another
- * language's text, whose `$` is its own: `perl -e '$x'`.
+ * The words of an interpreter's command line the shell makes so that Lervo cannot tell what it
+ * runs, as `made` says the shell may make a word other than it is written: before its first
+ * operand, any option or option's value so made, which may be another option, as
+ * `node -[r] ./h.js a.js`; the inline code an option passes, or awk's program, so made, which is
+ * code Lervo cannot see, as `python3 -c "$CODE"`; and the operand when it may make an option
+ * first: `node $O a.js`, `node {-r,./h.js} a.js`. `values` are the places of the other options'
+ * values, as `-r`'s. Code the shell keeps as written is another language's text, whose `$` is its
+ * own: `perl -e '$x'`, `awk '{print $1}'`.
  */
 export function interpreterExpansions(
   words: readonly string[],
   values: readonly number[],
+  made: (text: string) => boolean,
 ): string[] {
   const program = words[0]!;
-  const code = INLINE_CODE.find(([name]) => name.test(program))?.[1];
+  const awk = /awk$/u.test(program);
+  const code = awk ? AWK_CODE : INLINE_CODE.find(([name]) => name.test(program))?.[1];
   const found: string[] = [];
   for (let at = 1; at < words.length; at += 1) {
     const word = words[at]!;
-    const expanded = /[$`]/u.test(word) || shellPatterned(word);
     if (word.startsWith("-") || values.includes(at)) {
-      if (expanded) found.push(word);
-      if (code?.test(word) !== true) continue;
-      if (CODE_ENDS_OPTIONS.test(program)) break;
-      at += 1;
+      if (made(word)) found.push(word);
+      const value = words[at + 1];
+      if (code?.test(word) === true) {
+        if (value !== undefined && made(value)) found.push(value);
+        if (CODE_ENDS_OPTIONS.test(program)) break;
+        at += 1;
+      } else if (awk && AWK_VALUES.test(word)) at += 1;
     } else {
-      const made = /^[$`]/u.test(word) || patternMakesOption(word);
-      if (made && !/awk$/u.test(program)) found.push(word);
+      const script = awk && !words.some((each) => AWK_PROGRAM.test(each));
+      if (made(word) && (script || /^[$`]/u.test(word) || patternMakesOption(word)))
+        found.push(word);
       break;
     }
   }

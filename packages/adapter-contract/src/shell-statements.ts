@@ -1,32 +1,69 @@
 // The statements of a shell command a provider session runs, as claims and knowledge delivery
-// read them: split at shell operators outside quotes, with here-document bodies kept apart.
+// read them: split at shell operators outside quotes, with here-document bodies kept apart, and
+// with which words and bodies the shell may make other than they are written (ADR-0761).
+
+import { shellPatterned } from "./shell-path-words.js";
 
 /**
  * The words of one shell statement, with quotes removed, and the bodies of the here-documents it
  * opens, in order: text it feeds in, never words of its own.
  */
-export type Words = { readonly words: readonly string[]; readonly bodies?: readonly string[] };
+export type Words = {
+  readonly words: readonly string[];
+  /**
+   * Whether the shell may make each word, by place, other than it is written: by an expansion
+   * outside single quotes, `$x`, `${x}`, `$(…)`, a backtick, `<(…)`, or `$'…'`, whose escapes
+   * Lervo does not decode; or by braces or a glob outside quotes. `'$x'` and `"\$x"` are the text
+   * `$x`, and `"$x"` is what `x` holds.
+   */
+  readonly expanded: readonly boolean[];
+  readonly bodies?: readonly string[];
+  /**
+   * Whether the shell expands each body, by place: its delimiter has no quote, and the body an
+   * expansion, as `$x` or a backtick not after `\`.
+   */
+  readonly expandedBodies?: readonly boolean[];
+};
+
+/** A statement as it is read, with whether each word holds a quote or a `\`. */
+type Scanned = Words & { readonly quoted: readonly boolean[] };
 
 /**
  * The here-document delimiters a line's statements open, in order: `<<EOF`, `<< 'EOF'`, and
  * `<<-EOF`, whose body may indent its lines with tabs. `<<<` is a here-string and opens none.
  */
-function hereDocuments(line: readonly Words[]): HereDocument[] {
+function hereDocuments(line: readonly Scanned[]): HereDocument[] {
   const opened: HereDocument[] = [];
-  line.forEach(({ words }, statement) =>
+  line.forEach(({ words, quoted }, statement) =>
     words.forEach((word, at) => {
       const operator = /^<<(?!<)(-?)(.*)$/u.exec(word);
       if (operator === null) return;
-      const delimiter = operator[2] !== "" ? operator[2]! : words[at + 1];
+      const joined = operator[2] !== "";
+      const delimiter = joined ? operator[2]! : words[at + 1];
+      // A quote anywhere in the delimiter keeps the body as written: `<<'EOF'`, `<<E"OF"`.
+      const expands = !(joined ? quoted[at] : quoted[at + 1]);
       if (delimiter !== undefined && delimiter !== "")
-        opened.push({ delimiter, tabs: operator[1] === "-", statement });
+        opened.push({ delimiter, tabs: operator[1] === "-", statement, expands });
     }),
   );
   return opened;
 }
 
-/** A here-document a line opens, and which of the line's statements opened it. */
-type HereDocument = { delimiter: string; tabs: boolean; statement: number };
+/**
+ * A here-document a line opens, which of the line's statements opened it, and whether its body is
+ * expanded, as it is when its delimiter has no quote.
+ */
+type HereDocument = { delimiter: string; tabs: boolean; statement: number; expands: boolean };
+
+/** Whether `body` holds an expansion: `$` before a character that is no space, or a backtick. */
+function bodyExpands(body: string): boolean {
+  for (let at = 0; at < body.length; at += 1) {
+    const char = body[at];
+    if (char === "\\") at += 1;
+    else if (char === "`" || (char === "$" && /\S/u.test(body[at + 1] ?? ""))) return true;
+  }
+  return false;
+}
 
 /**
  * The bodies of `opened`, in order, and where the line after `newline` starts once they are
@@ -122,46 +159,77 @@ function commandPosition(words: readonly string[], word: string | null): boolean
  * redirect, stay in their words. An unquoted `$(…)`, `${…}`, `<(…)`, `>(…)`, or backtick
  * substitution stays in its word whole, as the shell reads it: `cat $(true )old/x` is one word
  * after `cat`, not two (ADR-0743). So does a `(…)` group outside a command's place, which zsh
- * reads as a glob: `npm --s(c|x)r=./s.sh` is one word, not a pipe (ADR-0761).
+ * reads as a glob: `npm --s(c|x)r=./s.sh` is one word, not a pipe (ADR-0761). Inside double
+ * quotes, `\\` keeps `$`, a backtick, `"`, or `\\` as written, and drops a line end, as the shell
+ * does. Each statement records which words and bodies the shell may make other than written.
  */
 export function shellStatements(command: string): Words[] {
-  const all: Words[] = [];
+  const all: Scanned[] = [];
   let lineStart = 0;
   let words: string[] = [];
+  let expanded: boolean[] = [];
+  let quoted: boolean[] = [];
   let word = "";
+  // The word's text outside quotes, each quoted or escaped character as `_`: what may glob.
+  let bare = "";
+  let expands = false;
+  let quotes = false;
   let quote: "'" | '"' | null = null;
   let started = false;
   const endWord = () => {
-    if (started) words.push(word);
+    if (started) {
+      words.push(word);
+      expanded.push(expands || shellPatterned(bare));
+      quoted.push(quotes);
+    }
     word = "";
+    bare = "";
+    expands = false;
+    quotes = false;
     started = false;
   };
   const endStatement = () => {
     endWord();
-    if (words.length > 0) all.push({ words });
+    if (words.length > 0) all.push({ words, expanded, quoted });
     words = [];
+    expanded = [];
+    quoted = [];
   };
   for (let at = 0; at < command.length; at += 1) {
     const char = command[at]!;
+    const following = command[at + 1] ?? "";
     if (quote !== null) {
+      bare += "_";
       if (char === quote) quote = null;
-      else word += char;
+      else if (quote === '"' && char === "\\" && /^[$`"\\\n]$/u.test(following)) {
+        if (following !== "\n") word += following;
+        at += 1;
+      } else {
+        if (quote === '"' && (char === "`" || (char === "$" && /^[^\s"]$/u.test(following))))
+          expands = true;
+        word += char;
+      }
       continue;
     }
     if (char === "'" || char === '"') {
       quote = char;
+      quotes = true;
       started = true;
     } else if (char === "\\" && at + 1 < command.length) {
       word += command[(at += 1)]!;
+      bare += "_";
+      quotes = true;
       started = true;
     } else if (startsExpansion(command, at)) {
       const end = expansionEnd(command, at);
       word += command.slice(at, end + 1);
+      expands = true;
       started = true;
       at = end;
     } else if (char === "(" && !commandPosition(words, started ? word : null)) {
       const end = pairEnd(command, at);
       word += command.slice(at, end + 1);
+      bare += command.slice(at, end + 1);
       started = true;
       at = end;
     } else if (char === " " || char === "\t") endWord();
@@ -170,11 +238,15 @@ export function shellStatements(command: string): Words[] {
       const opened = hereDocuments(all.slice(lineStart));
       if (opened.length > 0) {
         const { bodies, next } = hereDocumentBodies(command, at, opened);
-        opened.forEach(({ statement }, index) => {
+        opened.forEach(({ statement, expands: bodyMayExpand }, index) => {
           const opener = all[lineStart + statement]!;
           all[lineStart + statement] = {
-            words: opener.words,
+            ...opener,
             bodies: [...(opener.bodies ?? []), bodies[index]!],
+            expandedBodies: [
+              ...(opener.expandedBodies ?? []),
+              bodyMayExpand && bodyExpands(bodies[index]!),
+            ],
           };
         });
         at = next - 1;
@@ -189,12 +261,16 @@ export function shellStatements(command: string): Words[] {
       endStatement();
       if (command[at + 1] === "|") at += 1;
     } else {
+      // `$x`, `$1`, `$'…'`; a `$` before a space, `"`, or an operator is the text `$`.
+      if (char === "$" && /^[^\s";&|<>)]$/u.test(following)) expands = true;
       word += char;
+      // A `(` here is a subshell's, in a command's place, never a glob's group.
+      bare += char === "(" ? "_" : char;
       started = true;
     }
   }
   endStatement();
-  return all;
+  return all.map(({ quoted: _quoted, ...statement }) => statement);
 }
 
 /** A statement's words without its redirections: a redirection's file is no operand. */

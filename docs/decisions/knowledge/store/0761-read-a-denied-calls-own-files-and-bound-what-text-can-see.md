@@ -38,7 +38,7 @@ Orin sent that fix back on 2026-12-08 because zsh runs code inside a word in two
 
 ### What the shell makes of a word is read as the shell makes it
 
-The reading reads a word as the shell makes it, not as it is spelled: a substitution is one word, a glob qualifier's code is read as a substitution, and a word braces or a glob make is read as an expansion where a program reads options. Each rule, and what was observed in zsh, is in [how a denied call's shell words are read](../../../specifications/knowledge/knowledge-store/denied-call-shell-words.md).
+The reading reads a word as the shell makes it, not as it is spelled: a substitution is one word, a glob qualifier's code is read as a substitution, a word braces or a glob make is read as an expansion where a program reads options, and another language's code the shell makes is code Lervo cannot see, while code the shell keeps as written has its own `$`. Each rule, and what was observed in zsh, is in [how a denied call's shell words are read](../../../specifications/knowledge/knowledge-store/denied-call-shell-words.md).
 
 ### Grep's `glob` is read as Glob's `pattern`
 
@@ -66,6 +66,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - `go build -o app && ./app` is refused under a GitHub denial, since the call writes `app` and runs it.
 - `printf … > .env && node a.js`, `printf … > e.env && node --env-file=e.env a.js`, and `npm_config_registry=… pnpm i` are refused under a GitHub denial. `pnpm run build && pnpm run test`, `mkdir -p d && pnpm exec vitest run`, `pnpm test | tee log`, and `printf … > out.txt && node a.js out.txt` pass, since nothing the call writes is a file those runs read by name or option.
 - `npm run build $O`, `npm run build "$O"`, `printf … | xargs npm run build`, `node $O a.js`, and `node -e 0 $O` are refused under a GitHub denial, since an expansion there may be any option. `npm run build -- $O`, `node a.js $O`, `perl -e '$x'`, and `awk '$1 > 0' f` pass: the expansion is an argument, or `$` is the language's own.
+- `python3 -c "$CODE"`, `python3 <<<"$C"`, and `awk "{print $1}" f` are refused under a GitHub denial; `perl -e '$x=1'`, `awk -v x="$Y" '{print x}' f`, and `python3 <<'EOF'` pass.
 - `npm login --no-browser` and `npm run build --no-shell` pass; `npm --no-scr ./s.sh run build` is refused.
 - ``npm run build `echo --scr=./s.sh` ``, `npm run build {--scr=./s.sh,}`, `npm run build --s*=./s.sh`, `npm run build --s(c|x)r=./s.sh`, `node {-r,./h.js} a.js`, `node -[r] ./h.js a.js`, and `node -r ./h*.js a.js` are refused under a GitHub denial. `pnpm --filter './packages/*' build`, `npm run build --tag={a,b}`, `npm test -- a*`, `node --test test/*.test.mjs`, and `node a.js {-r,x}` pass. `cat =(gh pr review 1)` is read as running `gh`.
 - `cat <=(gh pr review 1)`, `true 2>=(gh pr review 1)`, `echo .(e:'gh pr review 1':)`, and `ls *(eX'gh pr review 1'X)` are read as running `gh`, and `ls *(+f)` as running `f`. `echo "a.txt(e:'gh pr review 1':)"` and `ls x(e:'gh pr review 1':)y` run nothing. A qualifier group that holds `e` adds text read as commands, which can only refuse more: `ls *(:e:r)` reads `r`.

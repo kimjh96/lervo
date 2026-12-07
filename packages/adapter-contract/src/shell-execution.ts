@@ -30,14 +30,16 @@ import { ghUnreadable } from "./shell-github.js";
 import { gitExtCommand } from "./shell-git-code.js";
 import { programCode, type ProgramCode } from "./shell-program-code.js";
 import {
+  callWrittenRuns,
   inputFile,
   runFile,
   shellWrittenFiles,
-  type NamedFile,
-  type RunFile,
+  type CommandRun,
+  type CommandWrite,
 } from "./shell-run-files.js";
 import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
 import { shellSubstitutions } from "./shell-substitutions.js";
+import { shellExpansions } from "./shell-word-expansions.js";
 import { shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
 
 /** How deep Lervo follows a script inside a script; text deeper than this is unread. */
@@ -100,15 +102,14 @@ type Reading = {
   unread: string[];
   hidden: string[];
   command: string;
-  /** The files the command writes, each with the statement, by index, that writes it. */
-  writes: (NamedFile & { statement: number })[];
-  /**
-   * The files it runs, judged once every write is known, each with its statement and whether code
-   * in another language written in the call ran before it and may have written it.
-   */
-  runs: (RunFile & { statement: number; afterInline: boolean })[];
+  /** The files the command writes. */
+  writes: CommandWrite[];
+  /** The files it runs, judged once every write is known. */
+  runs: CommandRun[];
   /** Whether it has run code written in the call in another language so far. */
   inline: boolean;
+  /** Whether the shell may make a text the statement read now runs other than it is written. */
+  made: (text: string) => boolean;
 };
 
 /** Whether `text` names GitHub: the word `gh`, as a word or a path's file name, or `github`. */
@@ -128,7 +129,12 @@ function readText(text: string, depth: number, reading: Reading): void {
 
 function readStatement(statement: Words, depth: number, reading: Reading): void {
   const input = [...(statement.bodies ?? []), ...hereStrings(statement.words)];
+  const outer = reading.made;
+  const made = shellExpansions(statement);
+  // What `xargs` fills in is its input, which Lervo never sees.
+  reading.made = (text) => text.includes(XARGS_INPUT) || made(text);
   readWords(shellCommandWords(statement.words), statement.words, input, depth, reading);
+  reading.made = outer;
 }
 
 /** Notes a file the command runs, a script or a program, to be judged against what it writes. */
@@ -182,8 +188,13 @@ function readInterpreter(
     if (/^-[^=]*=./u.test(word)) addRun(reading, word.slice(word.indexOf("=") + 1), true, words);
   if (!inline && operand !== -1) addRun(reading, words[operand], true, words);
   if (inline || options.decoded.length > 0) reading.inline = true;
-  // An option an expansion makes may load or run code: `node $(echo -r ./h.js) a.js`.
-  if (interpreterExpansions(words, loads.values).length > 0) reading.hidden.push(words.join(" "));
+  // An option an expansion makes may load or run code, `node $(echo -r ./h.js) a.js`, and code an
+  // expansion makes is code Lervo cannot see: `python3 -c "$CODE"`, `python3 <<<"$CODE"`.
+  if (
+    interpreterExpansions(words, loads.values, reading.made).length > 0 ||
+    input.some(reading.made)
+  )
+    reading.hidden.push(words.join(" "));
   // Code on standard input from a pipe is nowhere Lervo can read it.
   if (input.length === 0 && inputFile(written) === undefined && operand === -1)
     reading.hidden.push(reading.command);
@@ -347,27 +358,6 @@ function readProgram(
     reading.unread.push([...written, ...input].join(" "));
 }
 
-/**
- * Each file the command runs that the call wrote itself: one another statement writes, or one it
- * runs as a script or by path after code in another language ran that may have written it. A
- * program run by name is the call's when another statement wrote it as a path, as into `~/bin`;
- * a statement's own operands, such as `bash x.sh`'s script, are what it reads, not what it wrote.
- */
-function writtenRuns(reading: Reading): string[] {
-  return reading.runs
-    .filter(
-      (run) =>
-        (run.file && run.afterInline) ||
-        reading.writes.some(
-          (write) =>
-            write.name === run.name &&
-            write.statement !== run.statement &&
-            (run.file || write.path),
-        ),
-    )
-    .map((run) => run.text);
-}
-
 /** What `command` runs, as far as Lervo can read it. */
 export function shellExecution(command: string): ShellExecution {
   const reading: Reading = {
@@ -378,10 +368,15 @@ export function shellExecution(command: string): ShellExecution {
     writes: [],
     runs: [],
     inline: false,
+    made: shellExpansions({ words: [], expanded: [] }),
   };
   readText(command, 0, reading);
   const { statements, unread, hidden } = reading;
-  return { statements, unread, hidden: [...hidden, ...writtenRuns(reading)] };
+  return {
+    statements,
+    unread,
+    hidden: [...hidden, ...callWrittenRuns(reading.runs, reading.writes)],
+  };
 }
 
 /**

@@ -71,3 +71,37 @@ export function inputFile(written: readonly string[]): string | undefined {
   }
   return undefined;
 }
+
+/** A file a command writes, with the statement, by index, that writes it. */
+export type CommandWrite = NamedFile & { readonly statement: number };
+
+/**
+ * A file a command runs, with the statement that runs it and whether code in another language
+ * written in the call ran before it and may have written it.
+ */
+export type CommandRun = RunFile & { readonly statement: number; readonly afterInline: boolean };
+
+/**
+ * The text of each file the command runs that the call wrote itself: one another statement
+ * writes, or one it runs as a script or by path after code in another language ran that may have
+ * written it. A program run by name is the call's when another statement wrote it as a path, as
+ * into `~/bin`; a statement's own operands, such as `bash x.sh`'s script, are what it reads, not
+ * what it wrote.
+ */
+export function callWrittenRuns(
+  runs: readonly CommandRun[],
+  writes: readonly CommandWrite[],
+): string[] {
+  return runs
+    .filter(
+      (run) =>
+        (run.file && run.afterInline) ||
+        writes.some(
+          (write) =>
+            write.name === run.name &&
+            write.statement !== run.statement &&
+            (run.file || write.path),
+        ),
+    )
+    .map((run) => run.text);
+}

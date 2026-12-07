@@ -8,6 +8,7 @@ import {
 } from "../src/shell.js";
 import { shellStatements } from "../src/shell-statements.js";
 import { shellSubstitutions } from "../src/shell-substitutions.js";
+import { shellExpansions } from "../src/shell-word-expansions.js";
 import { shellRunWords } from "../src/shell-wrappers.js";
 
 const actions = (command: string) =>
@@ -136,6 +137,57 @@ describe("what a shell command runs (ADR-0743)", () => {
       "git -c core.pager=cat log",
     ])
       expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+  });
+
+  it("refuses another language's code an expansion makes, and reads code the shell keeps", () => {
+    const hidden = (command: string) => shellExecution(command).hidden.length > 0;
+    for (const command of [
+      'python3 -c "$CODE"',
+      "python3 -c $CODE",
+      'python3 -c "$(cat x.py)"',
+      "python3 -c `cat x.py`",
+      "python3 -c $'\\x67h'",
+      'node -e "$C"',
+      'perl -e "$C"',
+      'ruby -e "${C}"',
+      'python3 <<<"$C"',
+      "python3 <<< $C",
+      "python3 <<EOF\n$C\nEOF",
+      "python3 <<EOF\nprint(`cat x`)\nEOF",
+      'awk "$P" f',
+      'awk "{print $1}" f',
+      'gawk -e "$P" f',
+      'gawk -e "{print $1}" f',
+      "python3 -c \"print('$X')\"",
+      'node -e "f($C)"',
+      "env -S 'python3 -c ${X}'",
+      'git-filter-repo --commit-callback="$C"',
+      "git-filter-repo --name-callback='return 1' --email-callback=\"return $x\"",
+      "env -S \"perl -e '$X'\"",
+      "echo x | xargs -I{} python3 -c {} '${xargs}'",
+      "echo x | xargs -I{} python3 -c {}",
+    ])
+      expect({ command, hidden: hidden(command) }).toEqual({ command, hidden: true });
+    for (const command of [
+      "perl -e '$x=1'",
+      "awk '{print $1}' f",
+      "awk -v x=\"$Y\" '{print x}' f",
+      'awk -F: "{print \\$1}" f',
+      'python3 -c "print(\\$x)"',
+      "python3 <<'EOF'\nimport os\nprint(\"$HOME\")\nEOF",
+      'python3 <<E"OF"\n$C\nEOF',
+      'python3 <<EOF\nprint("\\$x costs $ 5")\nEOF',
+      "node -e 'console.log([1, 2].map((x) => x * 2))'",
+      "git-filter-repo --commit-callback='print(1)'",
+      "node '$x.js'",
+      "git-filter-repo --name-callback='return 1' --email-callback='return $x'",
+      "env -S \"perl -e '\\$x=1'\"",
+      "perl <<<'$x=1'",
+      'awk -f a.awk "in-$D.txt"',
+      "node -\\[r\\] a.js",
+      "find . -exec sh -c x \\; -exec perl -e '$x' \\;",
+    ])
+      expect({ command, hidden: hidden(command) }).toEqual({ command, hidden: false });
   });
 
   it("keeps the text it cannot read as statements, and finds what in it names GitHub", () => {
@@ -293,6 +345,58 @@ describe("the statements a shell command splits into (ADR-0761)", () => {
       ["b)", ")"],
     ]);
     expect(split("x && (a | b)")).toEqual([["x"], ["(a"], ["b)"]]);
+  });
+
+  it("records which words and bodies the shell may make other than they are written", () => {
+    const [words] = shellStatements(
+      String.raw`echo '$x' "$x" "\$x" $x b* '*' {a,b} $'g' "$" $ "a\qb" "\`"`,
+    );
+    expect(words).toEqual({
+      words: [
+        "echo",
+        "$x",
+        "$x",
+        "$x",
+        "$x",
+        "b*",
+        "*",
+        "{a,b}",
+        "$g",
+        "$",
+        "$",
+        String.raw`a\qb`,
+        "`",
+      ],
+      expanded: [
+        false,
+        false,
+        true,
+        false,
+        true,
+        true,
+        false,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+      ],
+    });
+    const bodies = shellStatements(
+      "cat <<EOF\n$x\nEOF\ncat <<'EOF'\n$x\nEOF\ncat <<EOF\n\\$x costs $ 5\nEOF",
+    ).map(({ expandedBodies }) => expandedBodies);
+    expect(bodies).toEqual([[true], [false], [false]]);
+    const [written] = shellStatements(`f --a='$x' --b="$y" 'q $z' "w $v"`);
+    const made = shellExpansions(written!);
+    expect(
+      ["$x", "$y", "q", "$z", "w", "$v", "$x\n$x", "$x\n$y", "$x\nnot written", "plain", "$u"].map(
+        made,
+      ),
+    ).toEqual([false, true, false, true, true, true, false, true, true, false, true]);
+    expect(shellStatements('echo \\* "a\\\nb"')).toEqual([
+      { words: ["echo", "*", "ab"], expanded: [false, false, false] },
+    ]);
   });
 });
 
