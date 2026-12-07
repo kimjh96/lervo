@@ -24,8 +24,8 @@ const shownOf = (children: ReactNode) =>
  * six motion rules", "Coming and going", and "Changing in place"). Content fades in over
  * `motion.duration.enter`. When `children` becomes empty, the last content fades out over
  * `motion.duration.leave` before it unmounts. When `contentKey` changes, the old content fades out
- * over `change` from the opacity on screen, and only then does the new content fade in, in the
- * same space, so two contents never show at once (rule 3). Content a person has seen whole stays
+ * from the opacity on screen while the new content fades in, in the same space, on one clock: the
+ * two cross over `enter`, and their opacities sum to one in every frame (rule 3). Content a person has seen whole stays
  * for `motion.duration.dwell` before a change replaces or removes it (rule 2), and of the changes
  * that wait, or that come before their content showed, only the latest shows (rule 1). The place's
  * space opens, closes, and resizes with its content (ADE motion, "Space"). Leaving content takes no
@@ -34,7 +34,7 @@ const shownOf = (children: ReactNode) =>
  */
 export function Presence(props: {
   children: ReactNode;
-  /** Names what is shown; under a new name, the new content arrives once the old has left. */
+  /** Names what is shown; under a new name, the new content crosses the old in its place. */
   contentKey?: string;
   /** `span` inside a line of controls, such as a header; `div` elsewhere. */
   as?: "div" | "span";
@@ -137,7 +137,6 @@ export function Presence(props: {
           data-returning={layer.returning ? "" : undefined}
           data-enter={layer.still ? undefined : ""}
           data-arrival={props.arrival === "fade" ? undefined : props.arrival}
-          data-after={layer.delayed ? "" : undefined}
           aria-hidden={layer.leaving === false ? undefined : true}
           inert={layer.leaving !== false}
         >

@@ -54,25 +54,38 @@ function dwells(frames, scene) {
     : `"${value}", whole at ${whole.t} ms, falls to ${fixed(early.values[value] ?? 0)} at ${early.t} ms, before ${whole.t + DWELL_MS} ms`;
 }
 
+/** In a place that crosses, the values' opacities sum to within this of 1 in every frame. */
+const CROSSING = 0.1;
+
 /**
- * Rule 3: one place never shows two values at once, a fade that a change cuts off continues from
- * the opacity it had reached instead of jumping, and content a change replaces starts leaving at
- * once. A control's state never fades, and what a change shows at once is whole in its next frame.
+ * Rule 3: in a place that changes from one content to another, the old and the new cross on one
+ * clock, so their opacities sum to 1 in every frame: the place never empties between them and
+ * never shows both whole. A fade that a change cuts off continues from the opacity it had reached
+ * instead of jumping. A control's state never fades, and what a change shows at once is whole in
+ * its next frame.
  */
-function leavesFirst(frames, scene) {
-  // The frame where the fainter of the two strongest values shows most.
+function crossesOnOneClock(frames, scene) {
   // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
   const steady = new Set(scene.steady ?? []);
   // What a scene names `together` is one content, a holder and what arrives inside it, so it counts
   // once, by its holder.
   const [holder, ...held] = scene.together ?? [];
-  const second = (frame) =>
+  const sumOf = (frame) =>
     Object.entries(frame.values)
       .filter(([value]) => !steady.has(value) && !held.includes(value))
-      .map(([, opacity]) => opacity)
-      .sort((a, b) => b - a)[1] ?? 0;
-  const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
-  if (second(crossing) > SHOWS) return `at ${crossing.t} ms the place shows ${shown(crossing)}`;
+      .reduce((total, [, opacity]) => total + opacity, 0);
+  // No place shows its old and its new content both whole, whether it crosses, empties, or fills:
+  // a scene without `crosses` once passed two values whole at once (Bora, pli_ef1f16ab).
+  const both = frames.find((frame) => sumOf(frame) > 1 + CROSSING);
+  if (both !== undefined)
+    return `at ${both.t} ms the place shows ${shown(both)}, more than one content whole`;
+  // A place that crosses also never empties between them.
+  if (scene.crosses === true)
+    for (const frame of frames) {
+      const sum = sumOf(frame);
+      if (sum < 1 - CROSSING)
+        return `at ${frame.t} ms the place's values sum to ${fixed(sum)}, not 1: ${shown(frame) || "nothing shows"}`;
+    }
   // A place that arrives or leaves with its holder shows the holder's opacity in every frame: it
   // never fades again on its own clock inside the holder's fade.
   for (const value of held)
@@ -265,7 +278,7 @@ function separatorsFollow(frames, scene) {
 export const RULES = {
   1: coalesces,
   2: dwells,
-  3: leavesFirst,
+  3: crossesOnOneClock,
   4: sizesMove,
   5: paintsOnce,
   6: separatorsFollow,

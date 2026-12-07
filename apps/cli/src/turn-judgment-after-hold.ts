@@ -37,8 +37,9 @@ export async function turnJudgmentAtReenteredStop(
 }
 
 /**
- * The entry the turn's first `Stop` wrote. That `Stop` closed the turn's open-turn marker when it
- * recorded the turn, so a second `Stop` finds no marker. It takes the session's newest entry
+ * The entry the turn's first `Stop` wrote: the one with the turn's key when the turn is named by
+ * its prompt. A marked turn's first `Stop` closed the marker when it recorded the turn, so its
+ * second `Stop` finds no marker and names the turn otherwise. It takes the session's newest entry
  * instead, only when the judgment held that turn, its second `Stop` has not recorded yet, it reads
  * the same transcript (when it read one), and no note says a later first `Stop` of the session
  * could not record its judgment. Any other entry may be an earlier turn's, so it is never taken.
@@ -128,8 +129,10 @@ async function judgeAfterHold(
   if (found === null) {
     // With the marker, the turn is known and was never recorded: judge it whole. Without it, the
     // first `Stop` judged the turn and something else held it, or it recorded nothing; judging the
-    // last message again would count the turn twice.
-    if (turn.transcript !== null) await judgeWholeTurn(input, ports, false);
+    // turn again would count it twice. Its prompt does not tell these apart: the first `Stop` of a
+    // marked turn closed the marker and recorded under the marker's key.
+    if (turn.namedBy === "marker" && turn.transcript !== null)
+      await judgeWholeTurn(input, ports, false);
     return;
   }
   const { first, named, heldRules } = found;
@@ -158,8 +161,9 @@ async function judgeAfterHold(
     const afterHold = { status: "unchecked" as const, reason, violations: [] };
     return after(afterHold, () => afterHold);
   };
-  // A first `Stop` that read no transcript, such as one that found no open-turn marker, left no
-  // point to judge the turn's later words from, so the correction is recorded unchecked.
+  // A first `Stop` that read no transcript, such as one that found neither an open-turn marker nor
+  // the turn's prompt, left no point to judge the turn's later words from, so the correction is
+  // recorded unchecked.
   const transcript = first.transcript;
   if (transcript === null) {
     await unchecked("transcript_unreadable");

@@ -187,6 +187,14 @@ export async function setUp(options: {
       return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
     },
     transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
+    turnPrompt: async (path, end, turnPrompt) => {
+      const lines = (transcripts.get(path) ?? []).slice(0, end);
+      for (let at = lines.length - 1; at >= 0; at -= 1) {
+        const id = turnPrompt(lines[at]!);
+        if (id !== null) return { id, offset: at };
+      }
+      return null;
+    },
     reading: () => options.reading ?? claudeKnowledge,
     readRecord: readTurnJudgmentRecord,
     writeRecord: options.writeRecord ?? writeTurnJudgments,

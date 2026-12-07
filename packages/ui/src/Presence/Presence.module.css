@@ -1,6 +1,6 @@
 /* Content that comes and goes, or changes in one place: layers share one grid cell, so the space
-   holds while the old content fades out over `leave` and the new fades in over `enter` (ADE
-   motion, "Coming and going" and "Changing in place"). */
+   holds while the old content fades out over `leave` and the new fades in over `enter`, the same
+   time, on one clock (ADE motion, "Coming and going", "Changing in place", and rule 3). */
 .presence {
   display: grid;
 }
@@ -77,16 +77,11 @@
 }
 
 /* Leaving eases in and out, so the content never drops out at the end of its fade. It starts from
-   the opacity on screen, which the layer motion keeps as the layer's own (ADE motion, rule 3). */
+   the opacity on screen, which the layer motion keeps as the layer's own, and runs as long as an
+   arrival, so content that new content replaces crosses it (ADE motion, rule 3). */
 .layer[data-leaving] {
   pointer-events: none;
   animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-/* Content that new content replaces leaves over `change`, and only then does the new content
-   arrive (ADE motion, rule 3). */
-.layer[data-leaving="replaced"] {
-  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
 /* Glass that rose leaves by its glass, never by its opacity, so it keeps its blur to its last frame,
@@ -107,14 +102,6 @@
 /* Content that came back while leaving takes clicks again at once, while its fade turns back. */
 .layer[data-returning] {
   pointer-events: auto;
-}
-
-/* In one place, the new content arrives only once the old content is gone, so two contents never
-   show at once (ADE motion, rule 3). The layer motion sets the delay to what the old content's
-   leaving still runs; until then it is the leaving of content that new content replaces. */
-.layer[data-after][data-enter]:not([data-leaving]) {
-  animation-delay: var(--motion-duration-change);
-  animation-fill-mode: backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

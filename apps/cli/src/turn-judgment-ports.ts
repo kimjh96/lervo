@@ -12,6 +12,7 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
+  findTurnPrompt,
   noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
   readTurnTranscript,
@@ -53,6 +54,15 @@ export interface TurnJudgmentStopPorts {
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
   transcriptEnd(path: string): Promise<number | null>;
+  /**
+   * The last line before `end` that the adapter's `turnPrompt` names a turn's prompt, with the
+   * prompt's ID and where its line starts; null when none is found (`findTurnPrompt`).
+   */
+  turnPrompt(
+    path: string,
+    end: number,
+    turnPrompt: (line: string) => string | null,
+  ): Promise<{ id: string; offset: number } | null>;
   reading(provider: string): KnowledgeDeliveryReading | null;
   /** The record, or `unreadable` when it exists and cannot be read; never an empty stand-in. */
   readRecord(root: string, now: Date): Promise<TurnJudgmentRecord>;
@@ -141,6 +151,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
     const stats = await lstat(path).catch(() => null);
     return stats?.isFile() ? stats.size : null;
   },
+  turnPrompt: findTurnPrompt,
   reading: knowledgeReading,
   readRecord: readTurnJudgmentRecord,
   writeRecord: writeTurnJudgments,
