@@ -425,11 +425,12 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         return candidate!;
       };
       // No usage figure: no verdict can be checked against the budget, and the call is charged
-      // its request's size, never the whole budget.
+      // its request's estimate, never the whole budget. ADR-0756: the estimate includes the
+      // 7,500 tokens every call is charged.
       const unknown = await run({ assessmentUsage: "omit" });
       expect(unknown).not.toMatchObject({ state: "rejected" });
       expect(unknown.state).toBe("generated");
-      expect(unknown.tokensObserved).toBeGreaterThan(1_500);
+      expect(unknown.tokensObserved).toBeGreaterThan(1_500 + 7_500);
       expect(unknown.tokensObserved).toBeLessThan(30_000);
       // An agreement that came in over the candidate budget is unavailable, not a disagreement.
       const expensive = await run({ assessmentInputTokens: 40_000 });
