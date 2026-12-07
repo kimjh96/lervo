@@ -170,7 +170,15 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
       expect(refused.stderr).toContain(reason);
     }
     const from = await profilesFile(root, [{ ruleId: first, points: ["review"] }]);
-    const mixed = await run(root, ["set", "--from", from, "--point", "review", "--evidence", evidence]);
+    const mixed = await run(root, [
+      "set",
+      "--from",
+      from,
+      "--point",
+      "review",
+      "--evidence",
+      evidence,
+    ]);
     expect(mixed.status).toBe(1);
     expect(mixed.stderr).toContain("give no rule ID, --point, --no-mechanism, or --none with it");
     const named = await run(root, ["set", first, "--from", from, "--evidence", evidence]);

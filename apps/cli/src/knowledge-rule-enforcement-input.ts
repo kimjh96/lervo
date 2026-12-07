@@ -81,8 +81,8 @@ export function parseEnforcementProfiles(text: string): KnowledgeRuleEnforcement
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
-  } catch {
-    throw new EnforcementUsageError("The --from file is not JSON.");
+  } catch (error) {
+    throw new EnforcementUsageError("The --from file is not JSON.", { cause: error });
   }
   const rules =
     typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
