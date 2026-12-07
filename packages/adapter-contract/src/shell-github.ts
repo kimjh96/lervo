@@ -69,6 +69,31 @@ function apiRequest(words: readonly string[]): { endpoint: string | undefined; m
   return { endpoint, method: (method ?? (fields ? "POST" : "GET")).toUpperCase() };
 }
 
+/** An expansion: text the shell fills in that Lervo does not see. */
+const EXPANSION = /[$`]/u;
+
+/**
+ * Whether a `gh api` call's target is text Lervo cannot see (ADR-0761): a request other than `GET`
+ * to an endpoint with an expansion in it, or a GraphQL call whose query is not written out, so
+ * that it could post a review or comment Lervo cannot tell from the words. A query read from a
+ * file (`-F query=@file`) is repository code, as a script file is.
+ */
+export function apiTargetUnseen(words: readonly string[]): boolean {
+  const { endpoint, method } = apiRequest(words);
+  if (endpoint === undefined) return false;
+  if (endpoint !== "graphql") return method !== "GET" && EXPANSION.test(endpoint);
+  if (words.some((word) => word === "--input" || word.startsWith("--input="))) return true;
+  const queries = words.flatMap((word, at) => {
+    const field = API_FIELDS.has(word)
+      ? words[at + 1]
+      : /^(?:--(?:raw-)?field=|-[fF])(.+)$/u.exec(word)?.[1];
+    return field?.startsWith("query=") === true ? [field.slice("query=".length)] : [];
+  });
+  return queries.some(
+    (query) => !query.startsWith("@") && (!query.includes("{") || /\$\(|`/u.test(query)),
+  );
+}
+
 /**
  * A `gh api` call that merges a pull request (ADR-0725): a request to `…/pulls/<number>/merge`
  * whose method is not `GET`, or a GraphQL `mergePullRequest` mutation. The repository is the one

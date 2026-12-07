@@ -9,6 +9,8 @@ const MAXIMUM_BRACE_WORDS = 64;
 const PWD =
   /\$\{PWD\}|\$PWD\b|^~\+(?=\/|$)|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`/gu;
 const VARIABLE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/gu;
+/** A substitution with none inside it, which reads first so that nested ones resolve inward out. */
+const INNERMOST = /\$\([^()`]*\)|`[^`]*`/u;
 /** An expansion left after the known ones: a variable, a parameter form, or a substitution. */
 const UNRESOLVED = /\$\{[^}]*\}|\$\([^)]*\)|`[^`]*`|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@*#?$!-]/gu;
 
@@ -36,8 +38,11 @@ function braceGroup(word: string): [number, number, string[]] | null {
   return null;
 }
 
-/** Each word `word`'s braces expand to, at most `MAXIMUM_BRACE_WORDS`. */
-function braceWords(word: string): string[] {
+/**
+ * Each word `word`'s braces expand to, at most `MAXIMUM_BRACE_WORDS`: a shell word, or a glob
+ * a tool matches, since both read `{a,b}` as either choice.
+ */
+export function braceWords(word: string): string[] {
   const done: string[] = [];
   const pending = [word];
   while (pending.length > 0) {
@@ -82,7 +87,10 @@ export function shellPathWords(
   directory: string,
   variables: ReadonlyMap<string, string>,
 ): string[] {
-  const unresolved = shellPathValue(word, directory, variables).replace(UNRESOLVED, (whole) =>
+  let value = shellPathValue(word, directory, variables);
+  for (let inner = INNERMOST.exec(value); inner !== null; inner = INNERMOST.exec(value))
+    value = `${value.slice(0, inner.index)}*${value.slice(inner.index + inner[0].length)}`;
+  const unresolved = value.replace(UNRESOLVED, (whole) =>
     /^\$(?:HOME\b|\{HOME\})/u.test(whole) ? whole : "*",
   );
   return braceWords(unresolved);

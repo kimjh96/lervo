@@ -236,6 +236,9 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
       "it runs code Lervo cannot read that could reach GitHub (`G=g; ${G}h pr review 1`)",
     );
     expect(await reason("Bash", { command: "sh scripts/release.sh" })).toBeUndefined();
+    expect(await reason("Bash", { command: "printf x > r.sh && sh r.sh" })).toContain(
+      "it runs code Lervo cannot read that could reach GitHub",
+    );
     const old = await denying(true, (root) => `deny path ${resolve(root, "old")}`);
     await mkdir(resolve(old, "old"));
     await symlink(resolve(old, "old"), resolve(old, "link"));
@@ -250,6 +253,9 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
       ["Read", { file_path: resolve(old, "link/x") }],
       ["Glob", { pattern: "old/**", path: old }],
       ["Glob", { pattern: "**/*.md" }],
+      ["Grep", { pattern: "x", path: old, glob: "old/**" }],
+      ["Grep", { pattern: "x", glob: "o*/x" }],
+      ["Bash", { command: "cat $(true )old/x" }],
     ] as const)
       expect({ name, input, refused: await refused(name, input) }).toEqual({
         name,
@@ -259,6 +265,7 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
     for (const [name, input] of [
       ["Bash", { command: "cat README.md" }],
       ["Glob", { pattern: "docs/**" }],
+      ["Grep", { pattern: "old", glob: "docs/**" }],
       ["Read", { file_path: resolve(old, "README.md") }],
     ] as const)
       expect({ name, input, refused: await refused(name, input) }).toEqual({

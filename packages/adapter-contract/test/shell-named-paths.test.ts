@@ -77,6 +77,13 @@ describe("where a shell command reaches (ADR-0743)", () => {
     reaches('cat "$(printf %s old)/x"', "/work/a/b/*/x");
     reaches("cat {a..c}/x", "/work/a/b/*/x");
     reaches("cat $HOME/orca/x", "/Users/noel/orca/x");
+    // A substitution is one word with what it touches, spaces and nesting included, so what it
+    // prints is one name of any spelling joined to the rest.
+    reaches("cat $(true )old/x", "/work/a/b/*old/x");
+    reaches("cat `echo ol`d/x", "/work/a/b/*d/x");
+    reaches("cat $(echo ol)d/x", "/work/a/b/*d/x");
+    reaches("cat $(echo $(echo o)l)d/x", "/work/a/b/*d/x");
+    reaches("cat ${X:-$(echo o)}ld/x", "/work/a/b/*ld/x");
     // A cd's target is the directory it runs in, not read again from there.
     expect(shellNamedPaths("cd sub && ls", "/work", home)).toEqual(["/work/sub"]);
   });

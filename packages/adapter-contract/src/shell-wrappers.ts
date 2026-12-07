@@ -50,9 +50,41 @@ const WRAPPERS: Readonly<Record<string, Wrapper>> = {
       "--max-chars",
       "-a",
       "--arg-file",
+      "-J",
     ]),
   },
 };
+
+/**
+ * The word that stands for what `xargs` reads from its input: text Lervo cannot see, so a program
+ * or a `gh` command it fills is an expansion.
+ */
+export const XARGS_INPUT = "${xargs}";
+
+/**
+ * The string `xargs` replaces with each input item: `-I R`, `-IR`, `-J R`, `-i`, `-iR`, `--replace`,
+ * or `--replace=R`, with `{}` where none is written; null when it appends the items instead.
+ */
+function xargsReplaces(words: readonly string[], end: number): string | null {
+  let replaces: string | null = null;
+  for (let at = 1; at < end; at += 1) {
+    const word = words[at]!;
+    const value = /^-[IJ]$/u.test(word)
+      ? words[at + 1]
+      : (/^-[IJi](.+)$/u.exec(word)?.[1] ??
+        /^--replace=(.+)$/u.exec(word)?.[1] ??
+        (word === "-i" || word === "--replace" ? "{}" : undefined));
+    if (value !== undefined) replaces = value;
+  }
+  return replaces;
+}
+
+/** The command `xargs` runs, with its input put where it goes (`XARGS_INPUT`). */
+function xargsCommand(words: readonly string[], command: readonly string[]): string[] {
+  const replaces = xargsReplaces(words, words.length - command.length);
+  if (replaces === null) return [...command, XARGS_INPUT];
+  return command.map((word) => word.replaceAll(replaces, XARGS_INPUT));
+}
 
 /** `env -S`'s string, which `env` splits into words before the command. */
 function envSplit(word: string, next: string | undefined): string | undefined {
@@ -85,7 +117,8 @@ function afterWrapper(program: string, words: readonly string[]): string[] {
       if (wrapper.takesValue.has(word)) at += 1;
     } else if (!(wrapper.assignments === true && ASSIGNMENT.test(word))) break;
   }
-  return [...split, ...words.slice(at + (wrapper.operands ?? 0))];
+  const command = [...split, ...words.slice(at + (wrapper.operands ?? 0))];
+  return program === "xargs" && command.length > 0 ? xargsCommand(words, command) : command;
 }
 
 /** `gh`'s options that take the next word, as `gh -R owner/repo pr view` writes one. */

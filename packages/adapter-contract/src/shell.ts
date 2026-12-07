@@ -10,3 +10,4 @@ export {
   type ShellRunStatement,
 } from "./shell-execution.js";
 export { namedPath, shellNamedPaths } from "./shell-named-paths.js";
+export { braceWords } from "./shell-path-words.js";

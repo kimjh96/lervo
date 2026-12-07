@@ -56,10 +56,49 @@ function hereDocumentBodies(
 }
 
 /**
+ * Where an expansion that starts at `start` ends: the backtick that closes one, or the `)` or `}`
+ * that closes `$(`, `<(`, `>(`, or `${`, past nested pairs and quoted text. One left open runs to
+ * the end of the command.
+ */
+function expansionEnd(command: string, start: number): number {
+  if (command[start] === "`") {
+    for (let at = start + 1; at < command.length; at += 1)
+      if (command[at] === "\\") at += 1;
+      else if (command[at] === "`") return at;
+    return command.length - 1;
+  }
+  const [open, close] = command[start + 1] === "{" ? ["{", "}"] : ["(", ")"];
+  let depth = 0;
+  for (let at = start + 1; at < command.length; at += 1) {
+    const char = command[at];
+    if (char === "\\") at += 1;
+    else if (char === "'" || char === '"') {
+      const end = command.indexOf(char, at + 1);
+      at = end === -1 ? command.length : end;
+    } else if (char === open) depth += 1;
+    else if (char === close && (depth -= 1) === 0) return at;
+  }
+  return command.length - 1;
+}
+
+/** Whether an expansion Lervo keeps in one word starts at `at`, outside quotes. */
+function startsExpansion(command: string, at: number): boolean {
+  const char = command[at]!;
+  const next = command[at + 1];
+  return (
+    char === "`" ||
+    (char === "$" && (next === "(" || next === "{")) ||
+    ((char === "<" || char === ">") && next === "(")
+  );
+}
+
+/**
  * Splits a command into statements at `;`, `&&`, `||`, `|`, `&`, and line ends, outside quotes,
  * and keeps each here-document body with the statement that opened it. The `|` of `>|`, which
  * writes over a file the shell would protect, and the `&` of `&>`, `2>&1`, and `<&0`, which
- * redirect, stay in their words.
+ * redirect, stay in their words. An unquoted `$(…)`, `${…}`, `<(…)`, `>(…)`, or backtick
+ * substitution stays in its word whole, as the shell reads it: `cat $(true )old/x` is one word
+ * after `cat`, not two (ADR-0743).
  */
 export function shellStatements(command: string): Words[] {
   const all: Words[] = [];
@@ -91,6 +130,11 @@ export function shellStatements(command: string): Words[] {
     } else if (char === "\\" && at + 1 < command.length) {
       word += command[(at += 1)]!;
       started = true;
+    } else if (startsExpansion(command, at)) {
+      const end = expansionEnd(command, at);
+      word += command.slice(at, end + 1);
+      started = true;
+      at = end;
     } else if (char === " " || char === "\t") endWord();
     else if (char === "\n") {
       endStatement();

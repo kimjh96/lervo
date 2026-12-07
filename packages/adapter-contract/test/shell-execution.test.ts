@@ -164,6 +164,99 @@ describe("what a shell command runs (ADR-0743)", () => {
       expect({ text, names: shellNamesGitHub(text) }).toEqual({ text, names: false });
   });
 
+  it("refuses a file the same call writes and then runs, and a program it copies or links", () => {
+    for (const command of [
+      "printf 'gh pr review 1 --approve' > /tmp/x.sh && sh /tmp/x.sh",
+      "cat > /tmp/x.sh <<'EOF'\ngh pr review 1\nEOF\nbash /tmp/x.sh",
+      "echo 'gh pr review 1' >> x.sh; source x.sh",
+      "echo 'gh pr review 1' | tee x.sh >/dev/null; . ./x.sh",
+      "printf 'gh pr review 1' > x.sh; sh < x.sh",
+      "printf 'gh pr review 1' > x.py; python3 x.py",
+      "ln -s $(command -v gh) /tmp/g && /tmp/g pr review 1 --approve",
+      "cp $(which gh) ./hh; ./hh pr review 1 --approve",
+      "cp $(which gh) ~/bin/hh && hh pr review 1",
+      // Code in another language may write the file it then runs.
+      "python3 -c \"open('x.sh','w').write('g'+'h pr review 1')\"; sh x.sh",
+      'node -e \'require("fs").writeFileSync("hh", "")\' && ./hh pr review 1',
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+    // A script the repository holds, a program found by name, and a file the call only reads,
+    // or runs before any code that could write it, stay the repository's.
+    for (const command of [
+      "bash scripts/release.sh > out.log",
+      "pnpm build && test -f dist/x.js",
+      "python3 scripts/x.py | python3 -c 'import json, sys; json.load(sys.stdin)'",
+      "chmod +x scripts/x.sh && ./scripts/x.sh",
+      "cat x.sh && sh x.sh",
+      "mkdir -p build && cd build && cmake ..",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+  });
+
+  it("reads what a queue, xargs, or ssh runs from its input, and refuses what it cannot see", () => {
+    for (const command of [
+      "at now <<< 'gh pr review 1'",
+      "batch <<'EOF'\ngh pr review 1\nEOF",
+      "ssh host <<< 'gh pr review 1'",
+      "lervo work wait x --run -- gh pr review 1",
+    ])
+      expect({ command, actions: actions(command) }).toEqual({ command, actions: [REVIEW] });
+    for (const command of [
+      "printf '%s' gh | xargs -I@ @ pr review 1",
+      "echo pr | xargs gh",
+      "echo 'gh pr review 1' | at now",
+      "echo 'gh pr review 1' | parallel",
+      "echo 'gh pr review 1' | ssh host",
+      "gh $C review 1",
+      "gh pr $(echo review) 1",
+      "gh api repos/o/r/pulls/$N/reviews -f event=APPROVE",
+      "gh api -X POST $ENDPOINT",
+      'gh api graphql -f query="$Q"',
+      'gh api graphql -f query="$(cat q.graphql)"',
+      "gh api graphql --input body.json",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+    for (const command of [
+      "gh api repos/o/r/pulls/$N",
+      "gh api graphql -f query='query($n:Int!){viewer{login}}' -F n=$N",
+      "gh api graphql -F query=@q.graphql",
+      "printf '%s\\n' a b | xargs -I{} echo {}",
+      "at -f job.sh now",
+      "parallel echo ::: a b",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+  });
+
+  it("reads a program it does not model as running what its words or input name", () => {
+    for (const command of [
+      "vim -c '!gh pr review 1' -c q",
+      "http POST https://api.github.com/repos/o/r/pulls/1/reviews event=APPROVE",
+      "sqlite3 db '.shell gh pr review 1'",
+      "script -q -c 'gh pr review 1' /dev/null",
+      "alias r='gh pr review 1'",
+      "git -c core.pager='gh pr review 1' log",
+      "expect <<'EOF'\nspawn gh pr review 1\nEOF",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).not.toEqual({
+        command,
+        unread: null,
+      });
+    for (const command of [
+      "cat notes/gh-pages.md",
+      "jq .gh x.json",
+      "mkdir gh && ls gh",
+      "curl https://api.github.com/repos/o/r",
+      "vim README.md",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+  });
+
   it("keeps a statement of assignments alone, with no words it runs", () => {
     expect(shellExecution("D=~/orca").statements).toEqual([{ words: [], written: ["D=~/orca"] }]);
   });
@@ -188,7 +281,22 @@ describe("the command a statement runs past what starts it (ADR-0743)", () => {
     expect(shellRunWords(["env", "-C", "/x", "A=1", "--", "gh"])).toEqual(["gh"]);
     expect(shellRunWords(["timeout", "-s", "KILL", "30", "gh"])).toEqual(["gh"]);
     expect(shellRunWords(["sudo", "-u", "me", "X=1", "gh"])).toEqual(["gh"]);
-    expect(shellRunWords(["xargs", "-n", "1", "gh"])).toEqual(["gh"]);
+    // What xargs reads is text Lervo cannot see: it fills the replace string, or follows the command.
+    expect(shellRunWords(["xargs", "-n", "1", "gh"])).toEqual(["gh", "${xargs}"]);
+    expect(shellRunWords(["xargs", "-I@", "@", "pr", "review"])).toEqual([
+      "${xargs}",
+      "pr",
+      "review",
+    ]);
+    expect(shellRunWords(["xargs", "-I", "{}", "gh", "pr", "review", "{}"])).toEqual([
+      "gh",
+      "pr",
+      "review",
+      "${xargs}",
+    ]);
+    expect(shellRunWords(["xargs", "-i", "gh", "pr", "{}"])).toEqual(["gh", "pr", "${xargs}"]);
+    expect(shellRunWords(["xargs", "--replace=R", "gh", "R"])).toEqual(["gh", "${xargs}"]);
+    expect(shellRunWords(["xargs", "-J", "%", "gh", "%"])).toEqual(["gh", "${xargs}"]);
     expect(shellRunWords(["while", "(gh", "x"])).toEqual(["gh", "x"]);
     expect(shellRunWords(["command", "-p", "gh"])).toEqual(["gh"]);
     expect(shellRunWords(["command", "-V", "gh"])).toEqual([]);

@@ -6,6 +6,7 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
+  braceWords,
   namedPath,
   shellConsequentialActions,
   shellExecution,
@@ -113,6 +114,8 @@ export function claudeKnowledgeToolCalls(
 
 /** The tool fields that name a file or directory a Claude Code tool reads or writes. */
 const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
+/** The field of a tool's input that holds a glob it matches from its `path`. */
+const GLOB_FIELDS: Readonly<Record<string, string>> = { Glob: "pattern", Grep: "glob" };
 
 /**
  * Every absolute path a Claude Code tool call reaches (ADR-0743): the directory it runs in, and
@@ -135,12 +138,14 @@ export function claudeNamedPaths(
     if (value === null) continue;
     paths.add(namedPath(value, home) ?? resolve(workingDirectory, value));
   }
-  // Glob matches its pattern from its directory, so `old/**` from the checkout reaches `old`.
-  const pattern = toolName === "Glob" ? stringField(input, "pattern") : null;
+  // Glob's pattern and Grep's `glob` match from the call's directory, so `old/**`, `o*/x`, or
+  // `{o,}ld/x` from the checkout reaches `old`.
+  const pattern = stringField(input, GLOB_FIELDS[toolName] ?? "");
   if (pattern !== null) {
     const from = stringField(input, "path") ?? ".";
     const directory = namedPath(from, home) ?? resolve(workingDirectory, from);
-    paths.add(namedPath(pattern, home) ?? resolve(directory, pattern));
+    for (const glob of braceWords(pattern))
+      paths.add(namedPath(glob, home) ?? resolve(directory, glob));
   }
   return [...paths];
 }

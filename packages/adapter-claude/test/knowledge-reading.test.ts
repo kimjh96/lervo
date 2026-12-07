@@ -158,6 +158,21 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
       "/srv",
       "/srv/old/**",
     ]);
+    // Grep's glob reaches from its directory the same way, and braces are each choice.
+    for (const glob of ["old/**", "**/old/*", "o*/x"])
+      expect(claudeNamedPaths("Grep", { pattern: "x", path: "/repo", glob }, cwd, home)).toEqual([
+        "/repo",
+        `/repo/${glob}`,
+      ]);
+    expect(claudeNamedPaths("Grep", { pattern: "x", glob: "{o,}ld/x" }, cwd, home)).toEqual([
+      "/repo",
+      "/repo/old/x",
+      "/repo/ld/x",
+    ]);
+    expect(claudeNamedPaths("Read", { file_path: "a", glob: "old/**" }, cwd, home)).toEqual([
+      "/repo",
+      "/repo/a",
+    ]);
     expect(claudeNamedPaths("Glob", { pattern: "~/orca/*.md" }, cwd, home)).toEqual([
       "/repo",
       "/Users/noel/orca/*.md",
