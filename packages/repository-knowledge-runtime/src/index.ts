@@ -115,6 +115,7 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export { knowledgeLocalCleanupPending } from "./knowledge-store-migration-cleanup-local.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,
@@ -169,9 +170,11 @@ export {
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
 export {
+  findTurnPrompt,
   readTurnTranscript,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
+  TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentTriggers,

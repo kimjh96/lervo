@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-02
 Amends: [ADR-0463 document freshness](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (Tier 0 for freshness)
-Amended by: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (agreement lets Lervo apply every class; two checks for safety, user-owned statements, and archives; no owner substitution)
+Amended by: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (agreement lets Lervo apply every class; two checks for safety, user-owned statements, and archives; no owner substitution); [ADR-0756](0756-estimate-a-freshness-review-call-by-its-measured-cost.md) (a round is estimated at 7,500 tokens plus 0.375 per request byte, not four bytes per token)
 Related: [ADR-0460 tiered deliberation](../../../coordination/deliberation/0460-trigger-tiered-deliberation-at-decision-points.md), [ADR-0536 provider admission](../../../execution/providers/admission/0536-admit-provider-clis-by-contract.md)
 Contract: [Document freshness candidates](../../../../specifications/knowledge/document-freshness/candidates.md#cross-check), [operations](../../../../specifications/knowledge/document-freshness/operations.md#authority-and-apply)
 

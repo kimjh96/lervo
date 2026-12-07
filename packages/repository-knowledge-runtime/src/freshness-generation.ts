@@ -127,19 +127,29 @@ function freshnessRequest(input: {
 }
 
 /**
- * The bytes one generation call sends for `bundle`: the system prompt, the JSON request, and the
- * response schema again, which the runner also passes to the provider on its own.
+ * The bytes one call sends: the system prompt, the JSON request, and the response schema again,
+ * which the runner also passes to the provider on its own.
  */
-export function freshnessGenerationRequestBytes(bundle: FreshnessEvidenceBundleV1): number {
-  const schema = documentFreshnessResponseContract(bundle.evidence).schema;
-  const request = freshnessRequest({
-    source: freshnessBundleCallSource(bundle),
-    task: DOCUMENT_FRESHNESS_TASK,
-    schema,
-  });
-  return [documentFreshnessGenerationInstruction, JSON.stringify(request), JSON.stringify(schema)]
+export function freshnessCallRequestBytes(input: {
+  source: FreshnessCallSource;
+  task: string;
+  schema: ProviderOutputSchema;
+  prompt: string;
+}): number {
+  const request = freshnessRequest(input);
+  return [input.prompt, JSON.stringify(request), JSON.stringify(input.schema)]
     .map((part) => Buffer.byteLength(part, "utf8"))
     .reduce((sum, bytes) => sum + bytes, 0);
+}
+
+/** The bytes one generation call sends for `bundle`, as `freshnessCallRequestBytes` counts them. */
+export function freshnessGenerationRequestBytes(bundle: FreshnessEvidenceBundleV1): number {
+  return freshnessCallRequestBytes({
+    source: freshnessBundleCallSource(bundle),
+    task: DOCUMENT_FRESHNESS_TASK,
+    schema: documentFreshnessResponseContract(bundle.evidence).schema,
+    prompt: documentFreshnessGenerationInstruction,
+  });
 }
 
 /** The ADR-0459 run identifier of one freshness call, correlating its usage record. */
