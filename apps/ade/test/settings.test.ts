@@ -56,6 +56,25 @@ describe("the OS settings check", () => {
     ]);
   });
 
+  it("pairs the color duration with its property across longhands and the rules on one element", () => {
+    const css = `
+      .split { transition-property: transform; transition-duration: var(--motion-duration-color); }
+      .row .remove { transition: transform var(--motion-duration-enter) var(--motion-easing-standard); }
+      .row:hover .remove { transition-duration: var(--motion-duration-color); }
+      .bare { transition-duration: var(--motion-duration-color); }
+      .ring::after { transition: opacity var(--motion-duration-leave) var(--motion-easing-fade), border-color var(--motion-duration-color) var(--motion-easing-standard); }
+      .ring[data-shown]::after { transition-duration: var(--motion-duration-enter), var(--motion-duration-color); }
+      .tone { transition-property: color, opacity; transition-duration: var(--motion-duration-color); }
+      .repeat { transition-property: color, transform; transition-duration: var(--motion-duration-color); }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([
+      "x.css: .split moves transform on the color duration",
+      "x.css: .row:hover .remove moves transform on the color duration",
+      "x.css: .bare moves all on the color duration",
+      "x.css: .repeat moves transform on the color duration",
+    ]);
+  });
+
   it("rejects script motion that would still wait or move under reduced motion", () => {
     const held = `
       const timer = setTimeout(() => {

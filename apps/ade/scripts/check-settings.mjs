@@ -105,6 +105,91 @@ export function transparencyViolations(css, file) {
   return violations;
 }
 
+const listItems = (value) => value.split(/,(?![^(]*\))/u).map((part) => part.trim());
+const EASINGS = /^(?:ease(?:-in|-out|-in-out)?|linear|step-start|step-end|normal|allow-discrete)$/u;
+
+/** One item of a `transition` shorthand: the property it names (`all` when it names none) and its duration. */
+function shorthandItem(item) {
+  const words = item.split(/\s+(?![^(]*\))/u);
+  const property = words.find((word) => /^[a-z-]+$/u.test(word) && !EASINGS.test(word)) ?? "all";
+  const duration = words.find((word) => /^var\(--motion-duration-|^[\d.]+m?s$/u.test(word));
+  return { property, duration: duration?.match(/--motion-duration-([a-z-]+)/u)?.[1] ?? duration };
+}
+
+/**
+ * The transition lists one rule sets, in declaration order, so a later longhand overrides the
+ * shorthand and a later shorthand resets both. Each is undefined when the rule leaves it to others.
+ */
+function transitionLists(body) {
+  let names;
+  let durations;
+  for (const [, name, value] of body.matchAll(
+    /(?:^|[;{\s])(transition(?:-property|-duration)?)\s*:\s*([^;}]+)/gmu,
+  )) {
+    const items = listItems(value.trim().replaceAll(/\s+/gu, " "));
+    if (name === "transition") {
+      const parsed = items.map(shorthandItem);
+      names = parsed.map((item) => item.property);
+      durations = parsed.map((item) => item.duration);
+    } else if (name === "transition-property") names = items;
+    else durations = items.map((item) => item.match(/--motion-duration-([a-z-]+)/u)?.[1] ?? item);
+  }
+  return { names, durations };
+}
+
+/** The compound a selector styles: its element, its classes, and its pseudo-element. */
+function subject(selector) {
+  const last = selector.split(/\s*[>+~]\s*|\s+(?![^(]*\))/u).at(-1);
+  const bare = last.replaceAll(/:(?:not|is|where|has)\([^)]*\)/gu, "");
+  return {
+    element: bare.match(/^[a-z][\w-]*/u)?.[0],
+    classes: new Set([...bare.matchAll(/\.([\w-]+)/gu)].map((match) => match[1])),
+    pseudo: bare.match(/::[a-z-]+/u)?.[0],
+  };
+}
+
+const within = (small, large) => [...small].every((name) => large.has(name));
+
+/**
+ * Whether two selectors may style one element, so their transition lists combine in the cascade: a
+ * state rule (`:hover`, `[data-shown]`, a hovered ancestor) styles the element its base rule does.
+ */
+function sameElement(a, b) {
+  const x = subject(a);
+  const y = subject(b);
+  if (x.pseudo !== y.pseudo) return false;
+  if (x.classes.size === 0 || y.classes.size === 0)
+    return x.element !== undefined && x.element === y.element;
+  return within(x.classes, y.classes) || within(y.classes, x.classes);
+}
+
+/**
+ * The properties a rule moves on the color duration. CSS pairs `transition-property` with
+ * `transition-duration` by position, repeating the durations, and an element takes each list from
+ * whichever rule sets it last, so a rule that sets one list combines with the other list of every
+ * rule that styles the same element; a rule that sets durations where no rule names properties
+ * moves `all`.
+ */
+function colorDurationProperties(rule, all) {
+  if (rule.names === undefined && rule.durations === undefined) return [];
+  const others = all.filter(
+    (other) =>
+      other !== rule && rule.selectors.some((a) => other.selectors.some((b) => sameElement(a, b))),
+  );
+  const fromOthers = (key) =>
+    others.map((other) => other[key]).filter((list) => list !== undefined);
+  const propertyLists = rule.names !== undefined ? [rule.names] : fromOthers("names");
+  const durationLists = rule.durations !== undefined ? [rule.durations] : fromOthers("durations");
+  const moved = new Set();
+  for (const properties of propertyLists.length > 0 ? propertyLists : [["all"]])
+    for (const durations of durationLists)
+      properties.forEach((property, index) => {
+        if (durations[index % durations.length] === "color" && !COLOR_PROPERTIES.has(property))
+          moved.add(property);
+      });
+  return [...moved];
+}
+
 /**
  * Reduced motion (ADE motion, principle 9): every duration that moves something is one the tokens
  * make instant; the color duration moves only color properties and opacity, a control's or a
@@ -123,14 +208,15 @@ export function motionSettingViolations(css, file, instant) {
         .flatMap(({ selectors }) => selectors),
     ),
   );
-  for (const { selectors, body } of rules(keyframesRemoved(rest))) {
+  const all = rules(keyframesRemoved(rest)).map((rule) => ({
+    ...rule,
+    ...transitionLists(rule.body),
+  }));
+  for (const rule of all) {
+    const { selectors, body } = rule;
     const where = `${file}: ${selectors.join(", ")}`;
-    for (const value of declarations(body, "transition"))
-      for (const part of value.split(/,(?![^(]*\))/u)) {
-        const name = part.trim().split(/\s+/u)[0];
-        if (part.includes("--motion-duration-color") && !COLOR_PROPERTIES.has(name))
-          violations.push(`${where} moves ${name} on the color duration`);
-      }
+    for (const name of colorDurationProperties(rule, all))
+      violations.push(`${where} moves ${name} on the color duration`);
     for (const value of [
       ...declarations(body, "animation"),
       ...declarations(body, "animation-duration"),
