@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-04
-Amended by: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decisions 4 and 5)
+Amended by: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decisions 4 and 5), [ADR-0750](0750-refresh-a-kept-release-candidate-once-from-the-release-wait.md) (the release wait dispatches the refresh of decision 3)
 Amends: [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (rollout step 4: release preparation and main checks), [ADR-0615](../../../release/packaging/0615-version-the-ade-apart-from-the-cli.md) (the ADE tag names the preparation commit), [ADR-0686](../../../knowledge/maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md) (intent merged before the tag no longer leaves a version untagged; agent merges read the same signals)
 Related: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), owner rule `rule_4506ba89347d1c01582d2042`
 

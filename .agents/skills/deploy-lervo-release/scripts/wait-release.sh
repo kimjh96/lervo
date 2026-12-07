@@ -4,7 +4,9 @@
 #   wait-release.sh pr <number> [timeout-seconds]   PR release preparation, then verification of the
 #                                                   current head, which must contain current main
 #                                                   only when it carries a release preparation
-#   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI
+#   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI; a
+#                                                   candidate that lacks current main is refreshed by one
+#                                                   release preparation dispatch once main's head passed
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
 #                                                   with its verified release subjects attached; a matrix
 #                                                   whose jobs GitHub cancelled before any runner took
@@ -13,7 +15,7 @@
 # A gh or git query that fails is reported as unavailable, never read as an empty answer: the round
 # concludes nothing, repeated failures print `gh_unavailable: <first stderr line>` to stderr and back
 # off up to 8 poll intervals, and a timeout names a failure of its last round.
-# Only gh with its built-in --jq and, for the pr and tag stages, `git ls-remote origin` are needed,
+# Only gh with its built-in --jq and `git ls-remote origin` are needed,
 # so the script behaves the same on every host. Run it from the repository directory.
 set -u
 stage="${1:?stage}"; shift
@@ -122,11 +124,23 @@ pr_checks() {
   return 3
 }
 
-pr_preparation() {
-  # The newest non-skipped "CLI release in pull request" run for this PR; other labels skip.
-  gh_query run list --workflow release-pull-request.yml --limit 50 --json displayTitle,status,conclusion,createdAt \
-    --jq "[.[] | select(.displayTitle == \"Prepare release in PR #$1\" and .conclusion != \"skipped\")]
+preparation_run() {
+  # The newest non-skipped run of one release-in-pull-request workflow for this PR; other labels skip.
+  gh_query run list --workflow "$1" --limit 50 --json displayTitle,status,conclusion,createdAt \
+    --jq "[.[] | select(.displayTitle == \"$2\" and .conclusion != \"skipped\")]
       | max_by(.createdAt) | if . == null then \"none\" else \"\(.status)/\(.conclusion)\" end"
+}
+
+pr_preparation() {
+  # The CLI and the ADE prepare inside the PR with separate workflows (ADR-0749). A running one is
+  # reported first, then a failed one; otherwise both passed or never ran for this PR.
+  local cli ade
+  cli=$(preparation_run release-pull-request.yml "Prepare release in PR #$1") || return 1
+  ade=$(preparation_run ade-release-pull-request.yml "Prepare ADE release in PR #$1") || return 1
+  case "$cli" in completed/*|none) ;; *) echo "$cli"; return 0;; esac
+  case "$ade" in completed/*|none) ;; *) echo "ADE $ade"; return 0;; esac
+  case "$cli" in completed/success|none) ;; *) echo "$cli"; return 0;; esac
+  case "$ade" in completed/success|none) echo "$cli";; *) echo "ADE $ade";; esac
 }
 
 pr_fresh() {
@@ -151,11 +165,32 @@ pr_fresh() {
   [ "$releases" -gt 0 ] && return 1 || return 0
 }
 
+# The release-pr stage lives beside this file; it shares the helpers above.
+# shellcheck source=wait-release-candidate.sh
+source "$(dirname "${BASH_SOURCE[0]}")/wait-release-candidate.sh" || { echo "cannot load wait-release-candidate.sh"; exit 1; }
+
 pr_prepared() {
-  # The release-in-pull-request workflow's own commit; its verification is a dispatched run.
+  # A release-in-pull-request workflow's own commit; its verification is a dispatched run. 0 the CLI
+  # preparation, 4 the ADE preparation (ADR-0749), 1 neither, 3 unknown.
   local who; who=$(gh_query api "repos/{owner}/{repo}/commits/$1" \
     --jq '"\(.commit.author.name)|\(.commit.message | split("\n")[0])"') || return 3
-  [ "$who" = "lervo-release[bot]|chore(cli): prepare release" ]
+  case "$who" in
+    "lervo-release[bot]|chore(cli): prepare release") return 0;;
+    "lervo-release[bot]|chore(ade): prepare release") return 4;;
+    *) return 1;;
+  esac
+}
+
+stale_instruction() {
+  # What refreshes a stale head depends on its tip, which pr_prepared read as $2: each workflow
+  # re-prepares only its own bot tip. Any other tip, such as a preparation committed by hand or a
+  # review fix pushed on the bot's preparation, sits on an intent already consumed, so a workflow
+  # would stop on the missing intent and only updating the branch refreshes it (ADR-0749).
+  case $2 in
+    0) echo "rerun its CLI release preparation (gh workflow run release-pull-request.yml -f pull_request=$1)";;
+    4) echo "rerun its ADE release preparation (gh workflow run ade-release-pull-request.yml -f pull_request=$1)";;
+    *) echo "run 'gh pr update-branch $1', since its tip is no release preparation of the bot";;
+  esac
 }
 
 pr_dispatched() {
@@ -217,14 +252,16 @@ main_released() {
 }
 
 pr_verified() {
-  # A dispatch for the exact head decides; a prepared head waits for one and for its release matrix;
-  # otherwise PR checks decide, and a passed unprepared head also waits for main's release tag.
+  # A dispatch for the exact head decides; a prepared head waits for one, and a CLI-prepared head also
+  # for its release matrix; otherwise PR checks decide. A passed head without a CLI preparation also
+  # waits for main's release tag. The ADE preparation publishes no CLI release subjects, so it needs
+  # no matrix (ADR-0749).
   local head="$2" code matrix
   pr_dispatched "$head"; code=$?
   if [ $code -eq 4 ]; then
     pr_prepared "$head"; code=$?
     case $code in
-      0) last="prepared head $head: waiting for its dispatched Code quality run"; return 3;;
+      0|4) last="prepared head $head: waiting for its dispatched Code quality run"; return 3;;
       1) pr_checks "$1"; code=$?
         # ADR-0690: these checks ran the tests even when the head adds release intent.
         [ $code -eq 0 ] && { main_released "$1"; return $?; }
@@ -235,7 +272,7 @@ pr_verified() {
   pr_prepared "$head"
   case $? in
     0) ;;
-    1) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
+    1|4) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
     *) last="head $head author unknown"; return 3;;
   esac
   pr_matrix "$head"; matrix=$?
@@ -254,13 +291,18 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       prep=$(pr_preparation "$target") || prep="unknown"
       case "$prep" in
         completed/success|none) ;;
-        completed/*) finish "PR #$target release preparation failed: $prep" 1;;
+        completed/*|"ADE completed/"*) finish "PR #$target release preparation failed: $prep" 1;;
         *) last="release preparation ${prep:-unknown}"; pause; continue;;
       esac
       head=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [[ "$head" =~ ^[a-f0-9]{40}$ ]] || { last="head unknown"; pause; continue; }
       pr_fresh "$target" "$head" release; code=$?
-      [ $code -eq 1 ] && finish "PR #$target head carries a release preparation but does not contain current main: rerun its release preparation (gh workflow run release-pull-request.yml -f pull_request=$target), or run 'gh pr update-branch $target' for an ADE preparation, then wait again" 3
+      if [ $code -eq 1 ]; then
+        # The way back depends on the tip, so an unread tip is read again like any unknown state.
+        pr_prepared "$head"; code=$?
+        [ $code -eq 3 ] && { last="stale head $head: tip author unknown"; pause; continue; }
+        finish "PR #$target head carries a release preparation but does not contain current main: $(stale_instruction "$target" "$code"), then wait again" 3
+      fi
       [ $code -eq 3 ] && { last="freshness unknown"; pause; continue; }
       pr_verified "$target" "$head"; code=$?
       # A head that moved during the checks was not the one judged: judge the new head next round.
@@ -269,37 +311,7 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       [ $code -eq 0 ] && finish "PR #$target passed at $head (merge with: gh pr merge $target --merge --match-head-commit $head): $last" 0
       [ $code -eq 1 ] && finish "PR #$target failed: $last" 1
       ;;
-    release-pr)
-      # A failed query concludes nothing: an unreadable list is not "no release PR yet".
-      number=$(gh_query pr list --head lervo/release-cli --state open --json number --jq '.[0].number // empty') \
-        || { pause; continue; }
-      if [ -n "$number" ]; then
-        sha=$(gh_query pr view "$number" --json headRefOid --jq .headRefOid) || { pause; continue; }
-        # A candidate that lacks current main is stale: wait for preparation to refresh it rather
-        # than judging (and merging) an older tree. 2026-11-28: #674 passed without #676.
-        fresh=0; pr_fresh "$number" "$sha" || fresh=$?
-        if [ "$fresh" -eq 3 ]; then last="PR #$number $sha: freshness unknown"; pause; continue; fi
-        if [ "$fresh" -ne 0 ]; then
-          last="PR #$number $sha: lacks current main; waiting for refresh"
-          pause; continue
-        fi
-        # Only the newest dispatch of each workflow counts; a retried candidate supersedes a failure.
-        summary=$(gh_query run list --commit "$sha" --event workflow_dispatch --json name,status,conclusion,createdAt \
-          --jq '[group_by(.name)[] | max_by(.createdAt)]
-            | "\(length) \([.[]|select(.status!="completed")]|length) \([.[]|select(.conclusion!="success")]|length) \([.[]|"\(.name)=\(.status)/\(.conclusion)"]|join(", "))"') \
-          || { last="PR #$number $sha: runs unknown"; pause; continue; }
-        read -r total pending bad runs <<<"${summary:-0 0 0}"
-        last="PR #$number $sha: ${runs:-}"
-        if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then
-          [ "$bad" -eq 0 ] && finish "candidate passed: $last" 0 || finish "candidate failed: $last" 1
-        fi
-      else
-        prep=$(gh_query run list --workflow "CLI release preparation" --limit 1 --json status,conclusion --jq '.[0]|"\(.status)/\(.conclusion)"') \
-          || { pause; continue; }
-        last="no release PR yet; preparation $prep"
-        case "$prep" in completed/failure|completed/cancelled) finish "preparation failed: $prep" 1;; esac
-      fi
-      ;;
+    release-pr) release_pr_round;;
     tag)
       tag="v$target"
       # ls-remote --exit-code exits 2 only when origin answered without the tag.

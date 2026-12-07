@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_974c42ff1860c25bc1e8e597"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Freshness reads its state from the store view it writes, and bounds each generation request by the candidate's token budget before the call, so a large document no longer pays for a call it then rejects."

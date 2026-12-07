@@ -245,17 +245,24 @@ export async function sessionOpenTerminalTurn(
  * Where a new prompt's turn is judged from (ADR-0744, "A prompt inside a turn keeps the turn's
  * range"). No `Stop` closed `previous`, so its words were never judged: the new marker keeps where
  * the judgment of `previous` would have started, while both read the same transcript file and it
- * starts no later than `transcript`. Otherwise the new turn starts at its own prompt.
+ * starts no later than `transcript`. A `previous` opened before its transcript existed, as at a
+ * session's first prompt, started at offset 0 of the file now at that path. Otherwise the new
+ * turn starts at its own prompt.
  */
 export function carriedJudgeFrom(
   previous: OpenTerminalTurn | null,
   transcript: TranscriptPosition | null | undefined,
 ): TranscriptPosition | undefined {
-  const start = previous?.judgeFrom ?? previous?.transcript ?? undefined;
+  if (transcript === null || transcript === undefined) return undefined;
+  const start =
+    previous?.judgeFrom ??
+    previous?.transcript ??
+    (previous?.transcriptAbsent !== undefined &&
+    resolve(transcript.path) === previous.transcriptAbsent
+      ? newTranscriptStart(transcript)
+      : undefined);
   if (
     start === undefined ||
-    transcript === null ||
-    transcript === undefined ||
     start.path !== transcript.path ||
     start.device !== transcript.device ||
     start.inode !== transcript.inode ||
@@ -311,4 +318,23 @@ export function openTurnTranscriptStart(
   )
     return null;
   return newTranscriptStart(end);
+}
+
+/**
+ * Where the turn judgment reads the closing turn from in `transcriptPath`: where a turn this
+ * marker replaced started (`judgeFrom`), the position recorded at its prompt, or offset 0 of a
+ * transcript that did not exist at that prompt, as at a session's first prompt, and that the
+ * `Stop` names at the same path. Undefined when the marker gives no start in that transcript.
+ */
+export function openTurnJudgmentOffset(
+  marker: OpenTerminalTurn | null,
+  transcriptPath: string | undefined,
+): number | undefined {
+  const recorded = marker?.judgeFrom ?? marker?.transcript ?? undefined;
+  if (recorded !== undefined) return recorded.offset;
+  return marker?.transcriptAbsent !== undefined &&
+    transcriptPath !== undefined &&
+    resolve(transcriptPath) === marker.transcriptAbsent
+    ? 0
+    : undefined;
 }
