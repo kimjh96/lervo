@@ -295,6 +295,12 @@ export interface DocumentFreshnessCandidateV1 {
   crossCheckRounds?: DocumentFreshnessCrossCheckReview[];
   evidenceCount: number;
   evidenceTruncated: boolean;
+  /**
+   * Additive (ADR-0754): how many requests a `no_change_needed` answer was asked over, one page of
+   * whole changed-path evidence each. Absent means one request. The candidate's budget and its
+   * independent review are this many requests.
+   */
+  requestPages?: number;
   /** CAS reference of the exact source bytes, written before any apply. */
   beforeBytesRef: string | null;
   /** Hash of the full verified output with every hunk applied. */
