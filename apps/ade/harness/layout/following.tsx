@@ -59,6 +59,7 @@ function items(): ConversationItem[] {
                 ),
               ],
               omittedLines: 0,
+              omittedAt: 0,
             },
           },
         },
