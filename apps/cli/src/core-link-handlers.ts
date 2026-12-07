@@ -16,6 +16,7 @@ import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-open-service.js";
 import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
+import type { RelationOf } from "./room-crossed-relation.js";
 import type { RoomAnswersResult, WorkReadResult } from "@lervo/session-host-contract";
 
 import type { ListChange, ListChangeWatch } from "./core-link-list-changes.js";
@@ -89,6 +90,11 @@ export interface CoreLinkHandlers {
    * as the Lervo command a shell call ran.
    */
   annotate?(content: HostedDecodedContent): HostedDecodedContent;
+  /**
+   * How each conversation a delivered turn may cross from relates to `workspaceId`'s, as the
+   * sub-conversation links say when a transcript is read back (ADR-0763); none without it.
+   */
+  crossedRelations?(workspaceId: string): Promise<RelationOf>;
   /** Records the usage a hosted session's decoder reported for its finished turns. */
   recordTurnUsage(
     sessionId: string,

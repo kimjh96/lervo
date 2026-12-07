@@ -484,16 +484,22 @@ async function simulate(
       }
     const evening = world.at(day, 23 * 60);
     vi.setSystemTime(evening);
-    if (retirement)
-      await checkAgentMemoryAnchors({
-        root,
-        store,
-        readPlanLedger: () => {
-          throw new Error("No simulated entry has a plan anchor.");
-        },
-        now: evening,
-      });
-    else await checkMemoryGrowth({ root, store, now: evening });
+    if (retirement) {
+      const project = await openProjectStorage(root);
+      try {
+        await checkAgentMemoryAnchors({
+          root,
+          store,
+          storage: project,
+          readPlanLedger: () => {
+            throw new Error("No simulated entry has a plan anchor.");
+          },
+          now: evening,
+        });
+      } finally {
+        await project.close();
+      }
+    } else await checkMemoryGrowth({ root, store, now: evening });
     for (const notice of await readEffectNotices(root))
       if (notice.effect === "agent_memory_growing") run.growthNotices.add(notice.noticeId);
     if (day % 7 === 6) await sampleWeek(store, world, run);

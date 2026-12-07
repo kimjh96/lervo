@@ -69,6 +69,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
   owner_rule_violated: (item) =>
     `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · sent back ${item.sentBack}, put right ${item.putRight}${item.correctionUnchecked === 0 ? "" : `, ${item.correctionUnchecked} not judged`}`,
+  turn_judgments_unreadable: (item) => `${item.path} · ${item.reason}`,
   owner_rule_repeated: (item) =>
     `${item.agentId} · ${item.ruleId} · ${item.count} turns in the last day · since ${item.firstAt} · newest ${item.newestAt}`,
   rule_compliance_unchecked: (item) =>
