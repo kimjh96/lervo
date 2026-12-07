@@ -169,6 +169,12 @@ export class CoreLinkWork {
     this.link?.exited(sessionId);
   }
 
+  /** A turn of the session ended on the core this one replaced; answered once it is passed on. */
+  async turnEnded(sessionId: string): Promise<object> {
+    await this.link?.endedElsewhere(sessionId);
+    return {};
+  }
+
   /** The turns the records ask for once this output ended a turn; null when it ended none. */
   due(
     sessionId: string | undefined,

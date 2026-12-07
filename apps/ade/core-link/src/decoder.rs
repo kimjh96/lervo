@@ -57,6 +57,9 @@ pub struct LinkDecoder {
     routed: bool,
     /// Between a turn's start and its finish, as the decoded status events say.
     in_turn: bool,
+    /// The process that decoded the end of the last turn, until the session says that the turn
+    /// no longer runs.
+    ended_on: Option<u64>,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
     /// The resident process this decoder keeps running inside a turn, if any.
@@ -112,6 +115,7 @@ impl LinkDecoder {
             named: false,
             routed: false,
             in_turn: false,
+            ended_on: None,
             mid_line: false,
             held: None,
             replies: Vec::new(),
@@ -132,8 +136,16 @@ impl LinkDecoder {
     fn track(&mut self, decoded: &[Decoded], mid_line: Option<bool>, pin: Option<Pin>) {
         for event in decoded {
             match event {
-                Decoded::Status(SessionEvent::TurnStarted) => self.in_turn = true,
-                Decoded::Status(SessionEvent::TurnFinished) => self.in_turn = false,
+                Decoded::Status(SessionEvent::TurnStarted) => {
+                    self.in_turn = true;
+                    self.ended_on = None;
+                }
+                Decoded::Status(SessionEvent::TurnFinished) => {
+                    if self.in_turn {
+                        self.ended_on = Some(self.generation);
+                    }
+                    self.in_turn = false;
+                }
                 _ => {}
             }
         }
@@ -382,6 +394,15 @@ impl StreamDecoder for LinkDecoder {
 
     fn take_replies(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.replies)
+    }
+
+    /// A turn that ran across a CLI upgrade ended on the process this decoder held for it. The
+    /// process that sends turns now was told in `turns.watch` that it runs, and hears of its end
+    /// only from here (pli_18bc49f9).
+    fn turn_ended(&mut self) {
+        if let Some(generation) = self.ended_on.take() {
+            self.core.tell_turn_ended(&self.session_id, generation);
+        }
     }
 
     async fn close(&mut self) -> Option<String> {

@@ -322,6 +322,20 @@ export class WorkLink {
       .catch(() => undefined);
   }
 
+  /**
+   * A turn of the session ended on a core this one replaced (`turns.ended`, pli_18bc49f9). This
+   * process counted it as running only because `turns.watch` named it, and the core that followed
+   * the turn judged its end, so this one judges nothing: the session is free, and what waited for
+   * it may go. Without this, calls to its agent waited until its process ended, and that exit was
+   * judged a second time, as cut off.
+   */
+  async endedElsewhere(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session?.endedElsewhere() !== true) return;
+    takeTurnWords(session.turn);
+    await this.look();
+  }
+
   /** The app asks for the turns the core starts by itself. */
   watch(push: Push, sessions: WatchedSessions): TurnWatch {
     this.push = push;
