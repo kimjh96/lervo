@@ -10,10 +10,11 @@ import { freshnessGenerationRequestBytes } from "./freshness-generation.js";
 import { freshnessRequestPages } from "./freshness-request-pages.js";
 
 /**
- * Estimated tokens per request byte, as `freshnessGenerationRequestBytes` measures a request. Not
- * a tokenizer: a structured answer takes more than one provider turn, and each turn is charged.
- * On the 31 Claude generation calls whose bundle was still in CAS on 2026-12-07, the most charged
- * was 1.16 tokens per request byte. Codex is unobserved.
+ * Estimated tokens per request byte, as `freshnessGenerationRequestBytes` measures a request. The
+ * candidate budget pays for the generation call, then the assessment of a no-change finding or the
+ * one or two cross-check rounds of an edit or archive (ADR-0561). On 2026-12-07 generation and
+ * assessment together were charged at most 1.131 tokens per generation request byte, and one call
+ * at most 0.610 (ADR-0756); no cross-check round was measured, and Codex is unobserved.
  */
 const ESTIMATED_TOKENS_PER_REQUEST_BYTE = 1.5;
 /** Rebuilds with a smaller evidence ceiling before the request is judged as it is. */

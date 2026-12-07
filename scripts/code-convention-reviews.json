@@ -165,9 +165,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:b5f77131d67bb11e6f535f6ca656f4b82c928a02ead2ad242a4bffd0e76a08d6",
+      "contentHash": "sha256:6ab57fa6322f51429e48d775e147d9edd632948377a2f8b71819121e581458e5",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract and one for its tool call denials, and the ledger fold one line.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, ADR-0726, and #1381 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, ADR-0743 one line for its intake enforcement contract and one for its tool call denials, and the ledger fold one line.",
       "disposition": "cohesive"
     },
     {

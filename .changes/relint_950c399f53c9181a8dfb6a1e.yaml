@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_950c399f53c9181a8dfb6a1e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Agent memory lessons now record whether the agent or Lervo named their subject, so another checkout's backfill never marks a subject the agent named as one paths can join."
