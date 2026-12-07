@@ -1,6 +1,8 @@
 // The scenes of the motion rules check (ADE motion, "The six motion rules"). Each names a scene of
 // `harness/motion`, the state it settles in, its changes as `[ms, state]`, how long it plays, what
-// the page reads, and the rules it holds to. Audit items are the rows of ADE motion's audit.
+// the page reads, and the rules it holds to. A scene that `crosses` shows one of its values in
+// every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
+// ADE motion's audit.
 
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
@@ -13,6 +15,7 @@ export const SCENES = [
     events: [[0, 1]],
     until: 400,
     reading: { values: ["Saving the file", "Saved"] },
+    crosses: true,
     rules: [3],
   },
   {
@@ -26,6 +29,21 @@ export const SCENES = [
     until: 800,
     reading: { values: ["Stop", "Send"] },
     answers: { value: "Send", at: 400 },
+    crosses: true,
+    rules: [3],
+  },
+  {
+    // The person changes their mind while the change still crosses: what left turns back from
+    // where it is, and what arrived leaves, on one new clock (ADE motion, rule 3).
+    name: "swap-back",
+    label: "swap-turn",
+    events: [
+      [0, 1],
+      [96, 2],
+    ],
+    until: 600,
+    reading: { values: ["Stop", "Send"] },
+    crosses: true,
     rules: [3],
   },
   {
@@ -51,6 +69,7 @@ export const SCENES = [
     until: 600,
     reading: { values: ["Reading files", "Running tests", "Checking types", "Waiting for review"] },
     passing: ["Running tests", "Checking types"],
+    crosses: true,
     rules: [1, 3],
   },
   {
@@ -78,6 +97,7 @@ export const SCENES = [
       values: ["Read is running", "Bash is running", "Grep is running", "Writing a reply"],
     },
     passing: ["Bash is running", "Grep is running"],
+    crosses: true,
     rules: [1, 3],
   },
   {
@@ -127,6 +147,7 @@ export const SCENES = [
     reading: { values: ["Fix the flaky test", "Ship the release", "Read the logs"] },
     interrupted: { value: "Ship the release", at: 48 },
     passing: ["Ship the release"],
+    crosses: true,
     rules: [1, 3],
   },
   {

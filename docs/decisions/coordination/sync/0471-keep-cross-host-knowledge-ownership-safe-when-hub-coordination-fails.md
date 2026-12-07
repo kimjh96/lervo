@@ -7,6 +7,7 @@ Related: [ADR-0470](../../operations/services/0470-admit-every-knowledge-residen
 Amended by: [ADR-0478](0478-renew-each-delegation-with-one-writer.md) (rebind only on the owner, review time kept)
 Amended by: [ADR-0656](knowledge-ownership/0656-maintain-a-project-without-its-own-hub-credential.md) (another project's token is never a candidate; standalone without an own credential when Hub sync is off)
 Amended by: [ADR-0694](../hosts/0694-retire-the-hub-and-work-on-one-mac.md) (no Hub: no unproven coordinates)
+Amended by: [ADR-0758](knowledge-ownership/0758-rebind-a-delegation-whose-owner-suite-a-commit-deleted.md) (a rebind replaces a bound owner suite a commit deleted)
 
 ## Context
 

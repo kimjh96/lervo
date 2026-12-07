@@ -1,7 +1,14 @@
 export { Arriving } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
 export { useItemFade } from "./item-fade";
-export { fadeOnFromFrozen, fadesOf, LAYER, markLeaving } from "./leaving";
+export {
+  fadeOnFromFrozen,
+  fadesOf,
+  LAYER,
+  markLeaving,
+  restartLeaving,
+  turnAround,
+} from "./leaving";
 export { useMoved, usePlaceKeys } from "./moving";
 export { changingMs, enteringMs, leavingMs, reducedMotion } from "./reduced-motion";
 export {

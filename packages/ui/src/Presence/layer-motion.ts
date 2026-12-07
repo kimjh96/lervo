@@ -1,32 +1,30 @@
 import { type Dispatch, type RefObject, type SetStateAction, useLayoutEffect, useRef } from "react";
 
-import { fadeOnFromFrozen, fadesOf, LAYER, markLeaving } from "../motion";
+import {
+  fadeOnFromFrozen,
+  fadesOf,
+  LAYER,
+  markLeaving,
+  restartLeaving,
+  turnAround,
+} from "../motion";
 import { left, type PresenceState, returned, whole } from "./presence-layers";
-
-/** How long the fades of the layers that leave still run, in milliseconds. */
-function remainingMs(layers: readonly HTMLElement[]): number {
-  let longest = 0;
-  for (const layer of layers)
-    for (const fade of fadesOf(layer)) {
-      const timing = fade.effect?.getComputedTiming();
-      if (timing === undefined || fade.playbackRate <= 0) continue;
-      const end = typeof timing.endTime === "number" ? timing.endTime : 0;
-      const local = typeof timing.localTime === "number" ? timing.localTime : 0;
-      longest = Math.max(longest, end - local);
-    }
-  return longest;
-}
 
 /** Calls `then` once every fade has finished; a cancelled one ends nothing. */
 const afterFades = (fades: readonly Animation[], then: () => void) =>
   void Promise.all(fades.map((fade) => fade.finished)).then(then, () => {});
 
+/** Glass that rose leaves by its glass and turns back by running that leaving backward. */
+const isGlass = (child: HTMLElement) => child.getAttribute("data-arrival") === "rise";
+
 /**
- * Plays a place's layers as its state says (ADE motion, "The six motion rules"). A layer that
- * starts leaving leaves from the opacity on screen; once its fade ends, it is gone. A layer that
- * came back runs its leaving fade backward, and one that leaves again runs it forward again. New
- * content that waits for leaving content arrives the moment that content is gone, and content
- * that becomes whole starts its dwell. The layer elements carry `data-layer` with their ids.
+ * Plays a place's layers as its state says (ADE motion, "The six motion rules"). Each change
+ * starts one clock for the whole place (rule 3): content that arrives fades in from nothing,
+ * content that comes back fades in from the opacity on screen, and every layer that leaves fades
+ * out from the opacity on screen, all over the same time, so the place's opacities sum to one in
+ * every frame. Once a leaving layer's fade ends, it is gone, and content that becomes whole starts
+ * its dwell. Glass that came back runs its leaving backward, and leaves again forward. The layer
+ * elements carry `data-layer` with their ids.
  */
 export function useLayerMotion(
   place: RefObject<HTMLElement | null>,
@@ -42,35 +40,52 @@ export function useLayerMotion(
     );
     const layerOf = (child: HTMLElement) =>
       state.layers.find((layer) => String(layer.id) === child.getAttribute(LAYER));
-    // Leavings first, so content that waits for them knows how long they still run.
+    const goneOf = (id: number) => () => setState((current) => left(current, id));
+    // The layers whose fade starts now, on the clock this change starts, if it starts one.
+    const started = new Set<HTMLElement>();
+    let clock = false;
     for (const child of children) {
       const layer = layerOf(child);
       if (layer === undefined) continue;
       const marked = child.hasAttribute("data-leaving");
       if (layer.leaving !== false && !marked) {
         markLeaving(child, layer.leaving);
-        afterFades(fadesOf(child), () => setState((current) => left(current, layer.id)));
+        started.add(child);
+        afterFades(fadesOf(child), goneOf(layer.id));
       } else if (layer.leaving === false && !layer.returning && marked) fadeOnFromFrozen(child);
+      else if (layer.returning && marked && !isGlass(child)) {
+        const turn = turnAround(child);
+        started.add(child);
+        clock = true;
+        afterFades(turn === null ? [] : [turn], () =>
+          setState((current) => returned(current, layer.id)),
+        );
+      }
       if (!child.hasAttribute("data-leaving")) continue;
-      // A layer that came back runs its leaving backward; one that leaves again, forward again.
+      // Glass that came back runs its leaving backward; glass that leaves again, forward again.
       const back = layer.returning;
       for (const fade of fadesOf(child)) {
         if ((back && fade.playbackRate > 0) || (!back && fade.playbackRate < 0)) {
           fade.reverse();
-          if (!back) afterFades([fade], () => setState((current) => left(current, layer.id)));
+          if (!back) afterFades([fade], goneOf(layer.id));
         }
       }
       if (back)
         afterFades(fadesOf(child), () => setState((current) => returned(current, layer.id)));
     }
-    const leaving = children.filter((child) => child.hasAttribute("data-leaving"));
     for (const child of children) {
       const layer = layerOf(child);
       if (layer === undefined || layer.leaving !== false || known.current.has(child)) continue;
       known.current.add(child);
-      if (layer.delayed) child.style.animationDelay = `${remainingMs(leaving)}ms`;
+      clock = true;
       const arrivals = layer.still ? [] : fadesOf(child);
       afterFades(arrivals, () => setState((current) => whole(current, layer.id)));
     }
+    // Content that arrives or comes back starts a clock: what still leaves from an earlier change
+    // leaves again from where it is, over the same time, so no layer runs on a clock of its own.
+    if (clock)
+      for (const child of children)
+        if (child.hasAttribute("data-leaving") && !started.has(child) && !isGlass(child))
+          restartLeaving(child);
   });
 }

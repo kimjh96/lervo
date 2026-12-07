@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { readableEventSchemaVersions } from "@lervo/event-contract";
 import { applyInitPlan, createInitPlan, inspectEventWriterCoordinate } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,7 @@ import {
   inspectEventWriterStage,
   type EventWriterStagePorts,
   defaultEventWriterStagePorts,
+  TARGET_EVENT_SCHEMA_VERSION,
 } from "../src/event-writer-activation-stage.js";
 import { collectEventReaderActivationEvidence } from "../src/event-reader-inventory.js";
 import { EventReaderInventoryError } from "../src/event-reader-inventory.js";
@@ -56,14 +58,20 @@ function ports(overrides: Partial<EventWriterStagePorts> = {}): EventWriterStage
 }
 
 describe("event writer activation stage", () => {
-  it("plans a local-only activation, backs the store up, and applies schema 22", async () => {
+  it("converges on the newest schema this release reads, so new readers raise the target", () => {
+    // ADR-0759: bound to work records' 22, the target left 23 and 24 unwritten after their
+    // readers shipped in 0.87.0 and 0.93.0.
+    expect(TARGET_EVENT_SCHEMA_VERSION).toBe(Math.max(...readableEventSchemaVersions));
+  });
+
+  it("plans a local-only activation, backs the store up, and applies schema 24", async () => {
     const root = await repository();
     const stage = await inspectEventWriterStage(root, ports());
     expect(stage).toMatchObject({
       disposition: "safe_apply",
       reason: "event_writer_activation_ready",
       currentSchemaVersion: 1,
-      targetSchemaVersion: 22,
+      targetSchemaVersion: 24,
       // ADR-0694: the Node registry is read every time, so a local-only checkout has authority too.
       authority: "repository_node_absent",
       blockers: [],
@@ -73,17 +81,17 @@ describe("event writer activation stage", () => {
     const outcome = await applyEventWriterStage(root, stage, ports());
     expect(outcome).toMatchObject({
       status: "activated",
-      receipt: { selectedEventSchemaVersion: 22 },
+      receipt: { selectedEventSchemaVersion: 24 },
       backup: {
-        path: ".lervo/data/event-writer-backups/schema-22",
+        path: ".lervo/data/event-writer-backups/schema-24",
         eventDatabase: "copied",
         coordinate: "absent",
       },
     });
     expect((await inspectEventWriterCoordinate(root)).coordinate.selectedEventSchemaVersion).toBe(
-      22,
+      24,
     );
-    const backup = resolve(root, ".lervo/data/event-writer-backups/schema-22");
+    const backup = resolve(root, ".lervo/data/event-writer-backups/schema-24");
     expect((await stat(resolve(backup, "events.sqlite"))).mode & 0o777).toBe(0o600);
     const copy = new DatabaseSync(resolve(backup, "events.sqlite"), { readOnly: true });
     try {
@@ -95,11 +103,11 @@ describe("event writer activation stage", () => {
     }
     expect(JSON.parse(await readFile(resolve(backup, "backup.json"), "utf8"))).toMatchObject({
       kind: "event_writer_activation_backup",
-      targetEventSchemaVersion: 22,
+      targetEventSchemaVersion: 24,
     });
     expect(await inspectEventWriterStage(root, ports())).toMatchObject({
       disposition: "current",
-      currentSchemaVersion: 22,
+      currentSchemaVersion: 24,
     });
   });
 
@@ -129,9 +137,9 @@ describe("event writer activation stage", () => {
     });
   });
 
-  it("holds a reader that cannot read schema 22 without a backup or a write", async () => {
+  it("holds a reader that cannot read schema 24 without a backup or a write", async () => {
     const root = await repository();
-    // A 0.80.0 reader, such as a Node that reads 1 through 21 but not 22.
+    // A 0.92.0 reader, such as a Node that reads 1 through 23 but not 24.
     const older = ports({
       collectEvidence: async (input) => {
         const evidence = await collectEventReaderActivationEvidence(input);
@@ -142,7 +150,7 @@ describe("event writer activation stage", () => {
             capabilities: {
               ...reader.capabilities,
               readableEventSchemaVersions: reader.capabilities.readableEventSchemaVersions.filter(
-                (version) => version <= 21,
+                (version) => version <= 23,
               ),
             },
           })),
@@ -150,11 +158,11 @@ describe("event writer activation stage", () => {
       },
     });
     const stage = await inspectEventWriterStage(root, older);
-    expect(stage).toMatchObject({ disposition: "blocked", targetSchemaVersion: 22 });
+    expect(stage).toMatchObject({ disposition: "blocked", targetSchemaVersion: 24 });
     expect(stage.blockers).toEqual([
       expect.objectContaining({
         code: "event_writer_activation_blocked",
-        message: expect.stringContaining("event schema 22"),
+        message: expect.stringContaining("event schema 24"),
       }),
     ]);
     expect(await activateLocalEventWriter(root, older)).toEqual({
