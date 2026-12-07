@@ -64,7 +64,11 @@ function assign(ledger: WorkLedger, by: string, to: string, at: string, itemId =
   );
 }
 
-function ports(ledger: WorkLedger | Error, agent = "mira"): TextHandoffPorts & { reads: number } {
+function ports(
+  ledger: WorkLedger | Error,
+  agent = "mira",
+  texts: readonly string[] | null = null,
+): TextHandoffPorts & { reads: number } {
   const value = {
     reads: 0,
     sessionAgent: async () => {
@@ -79,6 +83,7 @@ function ports(ledger: WorkLedger | Error, agent = "mira"): TextHandoffPorts & {
       if (ledger instanceof Error) throw ledger;
       return ledger;
     },
+    turnTexts: async () => texts,
   };
   return value;
 }
@@ -101,7 +106,7 @@ describe("a hand-over in text alone, at the turn's Stop (pli_e3e1ed02)", () => {
       stop("@Yuna README progress: the install steps are written.", "2026-12-03T23:43:12.000Z"),
       ports(ledger),
     );
-    expect(reason).toContain("your last message names `@Yuna` (agt_yuna)");
+    expect(reason).toContain("this turn's messages name `@Yuna` (agt_yuna)");
     expect(reason).toContain("a name calls nobody");
     expect(reason).toContain("lervo work assign --to <agent-id>");
     // A shown message cannot be taken back, and the turn end judges every message (pli_6e2c6336).
@@ -119,7 +124,7 @@ describe("a hand-over in text alone, at the turn's Stop (pli_e3e1ed02)", () => {
       stop("RAM: idle processes stay alive. @Juno has the fix; @Haru, FYI.", since),
       ports(ledger, "sena"),
     );
-    expect(reason).toContain("names `@Haru` (agt_haru), but");
+    expect(reason).toContain("name `@Haru` (agt_haru), but");
     expect(reason).not.toContain("@Juno");
   });
 
@@ -151,7 +156,7 @@ describe("a hand-over in text alone, at the turn's Stop (pli_e3e1ed02)", () => {
       ports(turnOf("mira", "2026-12-03T23:43:12.000Z")),
     );
     expect(reason).toContain(
-      "names `@Yuna` (agt_yuna), `@Sena` (agt_sena), and `@Haru` (agt_haru), but none of this turn's work changes reached those agents",
+      "name `@Yuna` (agt_yuna), `@Sena` (agt_sena), and `@Haru` (agt_haru), but none of this turn's work changes reached those agents",
     );
   });
 
@@ -183,7 +188,7 @@ describe("a hand-over in text alone, at the turn's Stop (pli_e3e1ed02)", () => {
 
   it("says it could not check, never passing an unchecked name (rule_71ba2fb3)", async () => {
     const broken = await textHandoffAtStop(stop("@Yuna look", null), ports(new Error("locked")));
-    expect(broken).toContain("Lervo could not check the names in your last message");
+    expect(broken).toContain("Lervo could not check the names in this turn's messages");
     expect(broken).toContain("(text_handoff_unreadable)");
     const unreadable: TextHandoffPorts = {
       ...ports(EMPTY_WORK_LEDGER),
@@ -220,6 +225,73 @@ describe("a hand-over in text alone, at the turn's Stop (pli_e3e1ed02)", () => {
     const ledger = assign(base, "yuna", "mira", "2026-12-03T23:42:00.000Z");
     expect(ledger.records.get(id(2))!.requester).not.toEqual(OWNER);
     const reason = await textHandoffAtStop(stop("@Yuna, still on it.", since), ports(ledger));
+    expect(reason).toContain("`@Yuna`");
+  });
+});
+
+// pli_b1b8f789: a turn held by a Stop hook kept talking, and only its last message was checked
+// there, so a name in an earlier message passed the Stop and was found only at the turn end.
+describe("the turn's earlier messages, at its Stop (pli_b1b8f789)", () => {
+  const since = "2026-12-07T06:10:00.000Z";
+
+  it("keeps the turn open for a name only an earlier message wrote", async () => {
+    const reason = await textHandoffAtStop(
+      stop("Waiting for the review.", since),
+      ports(turnOf("mira", since), "mira", ["@Yuna, the shot is ready for you.", "Checking CI."]),
+    );
+    expect(reason).toContain("this turn's messages name `@Yuna` (agt_yuna)");
+  });
+
+  it("lets the turn end when its work reached the agent an earlier message named", async () => {
+    const ledger = assign(turnOf("mira", since), "mira", "yuna", "2026-12-07T06:11:00.000Z");
+    expect(
+      await textHandoffAtStop(
+        stop("Done.", since),
+        ports(ledger, "mira", ["@Yuna, the shot is yours."]),
+      ),
+    ).toBeNull();
+  });
+
+  it("names agents in the order the turn first named them, each message read alone", async () => {
+    // The first message leaves a code block open; joined, it would hide the next message's name.
+    const reason = await textHandoffAtStop(
+      stop("@Yuna @Sena see above.", since),
+      ports(turnOf("mira", since), "mira", ["```\n@Haru in code", "@Sena, next is yours."]),
+    );
+    expect(reason).toContain("name `@Sena` (agt_sena) and `@Yuna` (agt_yuna), but");
+    expect(reason).not.toContain("@Haru");
+  });
+
+  it("checks the last message alone where the earlier ones cannot be read", async () => {
+    const failing: TextHandoffPorts = {
+      ...ports(turnOf("mira", since)),
+      turnTexts: () => Promise.reject(new Error("unreadable")),
+    };
+    expect(await textHandoffAtStop(stop("@Yuna look", since), failing)).toContain("`@Yuna`");
+    expect(await textHandoffAtStop(stop("Done.", since), failing)).toBeNull();
+  });
+
+  // Orin, #1363: the read ran inside the check's deadline, so a turn with no `@` at all blocked.
+  it("never blocks a turn without @ on a read that does not finish, and keeps time for the check", async () => {
+    // The check itself takes time, so a read that took the whole deadline would leave it none.
+    const base = ports(turnOf("mira", since));
+    const hanging: TextHandoffPorts = {
+      ...base,
+      team: () => new Promise((done) => setTimeout(() => done(team), 20)),
+      turnTexts: () => new Promise<never>(() => undefined),
+    };
+    const short = (text: string) => ({ ...stop(text, since), deadline: performance.now() + 200 });
+    expect(await textHandoffAtStop(short("Done."), hanging)).toBeNull();
+    expect(await textHandoffAtStop(short("@Yuna look"), hanging)).toContain(
+      "this turn's messages name `@Yuna` (agt_yuna)",
+    );
+  });
+
+  it("checks the earlier messages of a Stop that gave no last message", async () => {
+    const reason = await textHandoffAtStop(
+      stop(undefined, since),
+      ports(turnOf("mira", since), "mira", ["@Yuna, the shot is ready for you."]),
+    );
     expect(reason).toContain("`@Yuna`");
   });
 });

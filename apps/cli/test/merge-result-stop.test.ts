@@ -7,9 +7,13 @@ import {
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  defaultMergeResultPorts,
   mergeResultAtStop,
   mergeResultMessage,
   mergeTurnOf,
@@ -17,6 +21,7 @@ import {
   type MergeTurn,
 } from "../src/merge-result-stop.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
+import { openTerminalTurn } from "../src/terminal-open-turns.js";
 
 const sessionId = "6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
 const digest = sha256(`claude\0${sessionId}`);
@@ -169,5 +174,42 @@ describe("a turn that merged while its record has no result commit is held once 
     // The tool's output is not the turn's text.
     expect(turn?.texts.join("\n")).not.toContain(record);
     expect(mergeTurnOf(null, lines, "/repo")).toBeNull();
+  });
+
+  it("reads a session's first turn from the start of the transcript its prompt found absent", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-merge-turn-"));
+    try {
+      const transcriptPath = resolve(root, "session.jsonl");
+      const merge = {
+        type: "assistant",
+        isSidechain: false,
+        message: {
+          id: "msg_1",
+          content: [
+            { type: "tool_use", id: "t1", name: "Bash", input: { command: "gh pr merge 1358" } },
+          ],
+        },
+      };
+      await writeFile(transcriptPath, `${JSON.stringify(merge)}\n`);
+      const input = { root, provider: "claude" as const, providerSessionId: sessionId };
+      const turn = () =>
+        defaultMergeResultPorts.turn({ ...input, transcriptPath, workingDirectory: "/repo" });
+      expect(await turn()).toBeNull();
+      // The session's first prompt found no transcript, so its marker names the path as absent.
+      await openTerminalTurn(root, {
+        provider: "claude",
+        providerSessionDigest: digest,
+        providerTurnDigest: null,
+        contextEventId: `evt_${"d".repeat(24)}`,
+        openedAt: new Date().toISOString(),
+        transcript: null,
+        transcriptAbsent: transcriptPath,
+      });
+      expect((await turn())?.merges).toEqual([
+        { kind: "action", action: "merge", pullRequest: 1358 },
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

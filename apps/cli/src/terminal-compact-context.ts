@@ -41,6 +41,10 @@ import {
 } from "./terminal-knowledge-snapshot.js";
 import { terminalWorkOf, type TerminalWorkSession } from "./terminal-work-context.js";
 import { freshnessTurnDeltaLines } from "./terminal-freshness-turn-end.js";
+import {
+  OWNER_RULE_REPEATS_UNREAD,
+  ownerRuleRepeatPromptLines,
+} from "./owner-rule-repeat-attention.js";
 
 export {
   terminalKnowledgeSnapshotId,
@@ -58,20 +62,22 @@ const compactQueryProjector = {
  * What a turn is shown when its budget allows, in the order it yields. ADR-0549: the learned notice
  * is information, so it yields to owner rules and find pointers. ADR-0716: documents the session's
  * earlier turn left suspect, and its summary-set change, come before it, since they are that
- * agent's unfinished work. ADR-0700:
+ * agent's unfinished work. ADR-0744: the agent's repeats of a rule today follow the pointers, since
+ * the turn is the one to keep the rule. ADR-0700:
  * the agent's own work comes last. The governance check and the learned notice are short and count
  * as shown only once delivered; the work is one `lervo work list` away, and the suspects one
  * `lervo knowledge freshness suspects` away.
  */
 function optionalTurnLines(
   pointers: Parameters<typeof formatTerminalFindPointer>[0][],
+  { repeats, stillSuspect }: SessionTurnLines,
   governance: { readonly line: string } | null,
-  stillSuspect: readonly string[],
   learned: { readonly line: string } | null,
   work: readonly string[],
 ): string[] {
   return [
     ...pointers.map(formatTerminalFindPointer),
+    ...repeats,
     ...(governance === null ? [] : [governance.line]),
     ...stillSuspect,
     ...(learned === null ? [] : [learned.line]),
@@ -112,8 +118,8 @@ export async function prepareCompactTerminalPromptContext(
   const repositorySnapshot = await input.timing.measure("repository_snapshot", () =>
     captureTerminalRepositorySnapshot(checkout, input.timing.deadlineMs),
   );
-  // ADR-0716: read beside the shared sources below, and awaited with them.
-  const stillSuspectLines = freshnessDelta(input, checkout, observedAt);
+  // ADR-0716 and ADR-0744: read beside the shared sources below, and awaited with them.
+  const sessionLines = sessionTurnLines(input, checkout, observedAt);
   const [sourceSnapshotId, query, canonicalization, health, repositoryHealth, learned, governance] =
     await Promise.all([
       input.timing.measure("corpus_preparation", async () => {
@@ -179,7 +185,7 @@ export async function prepareCompactTerminalPromptContext(
       pendingLearnedNotice(input.root),
       readTurnGovernance(input.root).then(pendingTurnGovernance, () => null),
     ]);
-  const stillSuspect = await stillSuspectLines;
+  const session = await sessionLines;
   const attention = createOperatingAttentionReport({
     projectId: query.projectId,
     workstream: query.currentWorkstream,
@@ -215,8 +221,8 @@ export async function prepareCompactTerminalPromptContext(
     prompt: input.prompt,
     optionalLines: optionalTurnLines(
       anchors.pointers,
+      session,
       governance,
-      stillSuspect,
       learned,
       query.work.lines,
     ),
@@ -293,6 +299,29 @@ function abstainedGrounding(
     reasons: [...RETRIEVAL_ONLY],
     queryProjectionReceipt: receipt,
   };
+}
+
+/** The lines a turn is shown for its own session and agent. */
+interface SessionTurnLines {
+  /** ADR-0716: documents the session's earlier turn left suspect. */
+  readonly stillSuspect: readonly string[];
+  /** ADR-0744, the second step: the agent's repeats of a rule today, with their quotes. */
+  readonly repeats: readonly string[];
+}
+
+async function sessionTurnLines(
+  input: CompactTerminalPromptInput,
+  checkout: string,
+  now: Date,
+): Promise<SessionTurnLines> {
+  const repeats = ownerRuleRepeatPromptLines(input.root, input.workSession, now).catch(() => [
+    OWNER_RULE_REPEATS_UNREAD,
+  ]);
+  const [stillSuspect, repeatLines] = await Promise.all([
+    freshnessDelta(input, checkout, now),
+    repeats,
+  ]);
+  return { stillSuspect, repeats: repeatLines };
 }
 
 /** ADR-0716: the session's freshness delta, or none for a context no session asked for. */
