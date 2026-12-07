@@ -84,6 +84,8 @@ export function ownersWork(
       add(withOwner(record));
       continue;
     }
+    // Lervo holds what its own check takes or sends back; nothing of it waits for the owner.
+    if (record.with.kind === "lervo") continue;
     if (closed.has(record.with.workspaceId)) {
       add("conversation_closed");
       continue;

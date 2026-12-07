@@ -1,18 +1,18 @@
 // pli_98646d07: the lines that tell a session of a change to its agent's other records, wherever
 // that agent works now. The records say what changed; no text is read.
-import type {
-  WorkAgent,
-  WorkElsewhere,
-  WorkElsewhereChange,
-  WorkParty,
-  WorkRecord,
+import {
+  partyName,
+  type WorkAgent,
+  type WorkElsewhere,
+  type WorkElsewhereChange,
+  type WorkParty,
+  type WorkRecord,
 } from "@lervo/repository-knowledge";
 
 /** The most records one tool call names; the rest are counted. */
 const MAXIMUM_LINES = 6;
 
-export const who = (party: WorkParty): string =>
-  party.kind === "owner" ? "the owner" : party.agentId;
+export const who = (party: WorkParty): string => partyName(party);
 
 /** What a change left the agent to do, as the turn's own line and these lines say it. */
 export const became = {
