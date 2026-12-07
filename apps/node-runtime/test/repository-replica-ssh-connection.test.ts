@@ -203,7 +203,16 @@ if (action === "capture-version")
       .map((line) => JSON.parse(line) as string[]);
     expect(calls).toHaveLength(2);
     const controlPaths = calls.map((args) => args.find((arg) => arg.startsWith("ControlPath=")));
-    expect(controlPaths[0]).toBe(`ControlPath=${join(root, "state", "replica-ssh", "%C")}`);
+    // The path is the one `sshControlPath` picks for this directory: `%C` under a short temporary
+    // directory, the transport hash under a longer one such as macOS's `/private/tmp` (pli_b8e0ba07).
+    // Which one it picks is tested above; this test proves both steps share it.
+    const controlPath = sshControlPath(join(root, "state", "replica-ssh"), {
+      executable: ssh,
+      arguments: ["-o", "BatchMode=yes"],
+      destination: "peer",
+    });
+    expect(controlPath).not.toBeNull();
+    expect(controlPaths[0]).toBe(`ControlPath=${controlPath}`);
     expect(new Set(controlPaths).size).toBe(1);
     for (const args of calls)
       expect(args.indexOf("ControlMaster=auto")).toBeLessThan(args.indexOf("peer"));
