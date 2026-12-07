@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -47,6 +48,8 @@ export function useFollowLatest(input: {
   dockHeight: number;
   /** Counts the lines the user opened or closed in the list, which must not move the view. */
   toggles: number;
+  /** Counts the lines among those the user opened, the only ones whose details push the end away. */
+  opens: number;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
 }): {
@@ -56,7 +59,7 @@ export function useFollowLatest(input: {
   follow: () => void;
 } {
   const { scroller } = input;
-  const { holding, settled, judge } = useToggledLines(input.toggles, scroller);
+  const { holding, settled, opened, judge } = useToggledLines(input.toggles, input.opens, scroller);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -103,10 +106,16 @@ export function useFollowLatest(input: {
     if (element === null) return;
     if (holding) {
       if (!settled) return;
-      judge(input.toggles);
-      // The opened line leaves the end below the view: the user is reading, and the view stops
-      // following until they return to the end. A line closed at the end stays at the end.
-      if (live && element.scrollHeight - element.scrollTop - element.clientHeight > LIVE_END_PX)
+      judge(input.toggles, input.opens);
+      // An opened line that leaves the end below the view means the user is reading, and the view
+      // stops following until they return to the end. Only opened details push the end away: text
+      // that arrived while the space moved grows the end too, so a line only closed keeps
+      // following, and the next run follows that text to the end.
+      if (
+        live &&
+        opened &&
+        element.scrollHeight - element.scrollTop - element.clientHeight > LIVE_END_PX
+      )
         setFollowing(false);
       return;
     }
@@ -125,8 +134,10 @@ export function useFollowLatest(input: {
     input.dockHeight,
     holding,
     settled,
+    opened,
     judge,
     input.toggles,
+    input.opens,
   ]);
 
   // The list shows once its items are measured and it rests at its end, so the estimated first
@@ -171,14 +182,21 @@ export function useFollowLatest(input: {
 /**
  * The lines the user opened or closed in the list (`toggles`), which must not move the view: a
  * line is `holding` from its toggle until the view `judge`s where it left the end, which it does
- * once the line's space has `settled`.
+ * once the line's space has `settled`. `opened` says whether any of those toggles since the last
+ * judgment opened a line (`opens`).
  */
 function useToggledLines(
   toggles: number,
+  opens: number,
   scroller: RefObject<HTMLDivElement | null>,
-): { holding: boolean; settled: boolean; judge: (toggles: number) => void } {
-  /** The count of opened or closed lines the view last judged. */
-  const [judged, setJudged] = useState(0);
+): {
+  holding: boolean;
+  settled: boolean;
+  opened: boolean;
+  judge: (toggles: number, opens: number) => void;
+} {
+  /** The counts of toggled and opened lines the view last judged. */
+  const [judged, setJudged] = useState({ toggles: 0, opens: 0 });
   /** The count of opened or closed lines whose spaces last settled. */
   const [settled, setSettled] = useState(0);
 
@@ -204,7 +222,12 @@ function useToggledLines(
     };
   }, [toggles, scroller]);
 
-  return { holding: toggles !== judged, settled: settled === toggles, judge: setJudged };
+  return {
+    holding: toggles !== judged.toggles,
+    settled: settled === toggles,
+    opened: opens !== judged.opens,
+    judge: useCallback((toggles: number, opens: number) => setJudged({ toggles, opens }), []),
+  };
 }
 
 /**

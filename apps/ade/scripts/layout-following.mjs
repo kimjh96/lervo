@@ -13,15 +13,18 @@ const WATCH_MS = 650;
 /** How far a line may move in a frame and still read as standing still: subpixel rounding. */
 const STILL_PX = 1;
 
+/** The frame after the press at which a reply arrives, while the line's space still moves. */
+const APPEND_FRAME = 3;
+
 /**
  * Presses the tool line `which` ("last" or "middle" of those fully shown, or "same" as before),
  * after scrolling the list to `where` ("end" or "middle"), and reads every frame until
  * `WATCH_MS` has passed: the line's top, the height of the space under it, and how far the list
- * is from its end.
+ * is from its end. With `append`, a reply arrives at the end while the space moves.
  */
-const press = (page, where, which) =>
+const press = (page, where, which, append = false) =>
   page.evaluate(
-    async ({ where, which, watch }) => {
+    async ({ where, which, watch, append, appendFrame }) => {
       const log = document.querySelector('[role="log"]');
       let scroller = log;
       while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
@@ -51,12 +54,39 @@ const press = (page, where, which) =>
       button.click();
       while (performance.now() - started < watch) {
         await frame();
+        if (append && frames.length === appendFrame) globalThis.__layout.followingAppend();
         frames.push({ top: button.getBoundingClientRect().top, space: space() });
       }
-      return { before, frames, expanded: button.getAttribute("aria-expanded") };
+      const expanded = button.getAttribute("aria-expanded");
+      return { before, frames, expanded, toEnd: toEnd() };
     },
-    { where, which, watch: WATCH_MS },
+    { where, which, watch: WATCH_MS, append, appendFrame: APPEND_FRAME },
   );
+
+/** Adds a reply at the end and returns how far the list is from its end once it settles. */
+const appendAndRead = (page) =>
+  page.evaluate(async () => {
+    const log = document.querySelector('[role="log"]');
+    let scroller = log;
+    while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    globalThis.__layout.followingAppend();
+    for (let wait = 0; wait < 20; wait += 1)
+      await new Promise((done) => requestAnimationFrame(done));
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+  });
+
+/** Scrolls the list to its end, where it follows again, and lets it settle. */
+const returnToEnd = (page) =>
+  page.evaluate(async () => {
+    const log = document.querySelector('[role="log"]');
+    let scroller = log;
+    while (scroller !== null && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    scroller.scrollTop = scroller.scrollHeight;
+    for (let wait = 0; wait < 20; wait += 1)
+      await new Promise((done) => requestAnimationFrame(done));
+  });
 
 /** Asserts the line stood still in every frame and its space moved as `expanded` says. */
 const assertStill = (name, { before, frames, expanded }, opened) => {
@@ -97,4 +127,26 @@ export const followingChecks = {
     await page.waitForTimeout(300);
     assertStill("closed in the middle", await press(page, "stay", "same"), false);
   },
+
+  // A reply that arrives while a line's space moves grows the list at its end too. Only opened
+  // details push the end away from the reader, so a line closed at the end keeps following, and
+  // one opened there stops (Bora, pli_948dec14).
+  "a reply that arrives while a line moves at the live end leaves following as the line says":
+    async (page) => {
+      await showConversation(page);
+      const opening = await press(page, "end", "last", true);
+      assert.equal(opening.expanded, "true", "the line did not open");
+      assert.ok(opening.toEnd > 4, `opened at the end with a reply, the list kept its end`);
+      const away = await appendAndRead(page);
+      assert.ok(away > 4, `opened at the end, the list still followed a reply (${away} px)`);
+      await returnToEnd(page);
+      const closing = await press(page, "end", "same", true);
+      assert.equal(closing.expanded, "false", "the line did not close");
+      assert.ok(
+        closing.toEnd <= 4,
+        `closed at the end with a reply, the list is ${closing.toEnd} px from its end`,
+      );
+      const kept = await appendAndRead(page);
+      assert.ok(kept <= 4, `closed at the end, the list stopped following (${kept} px)`);
+    },
 };

@@ -23,9 +23,13 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { useToolLineToggles } from "./ToolLinesProvider";
+import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
-import { useShowsTurnSummaries, useTurnSummaryToggles } from "./TurnSummariesProvider";
+import {
+  useShowsTurnSummaries,
+  useTurnSummaryOpens,
+  useTurnSummaryToggles,
+} from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
@@ -199,6 +203,7 @@ export function Conversation(props: {
   const [dockHeight, setDockHeight] = useState(0);
   // A tool line or a turn's summary card the user opens or closes keeps its line in place.
   const toggles = useToolLineToggles() + useTurnSummaryToggles();
+  const opens = useToolLineOpens() + useTurnSummaryOpens();
   const showsSummaries = useShowsTurnSummaries();
   const turnOpen = props.turnOpen === true;
   // Each finished turn's last item carries the turn's summary.
@@ -234,6 +239,7 @@ export function Conversation(props: {
     continues: props.continues === true,
     dockHeight,
     toggles,
+    opens,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
   });

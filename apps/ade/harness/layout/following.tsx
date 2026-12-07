@@ -1,7 +1,8 @@
 // The layout harness's finished conversation (ADE motion, "Disclosure"). It mounts the real
 // `Conversation`, its virtualized list and its follow guard, over the real store, with replies and
 // tool lines enough to scroll, so `scripts/layout-following.mjs` can open a tool line at the live
-// end or in the middle and read where the line stands in every frame its space moves.
+// end or in the middle and read where the line stands in every frame its space moves, and add a
+// reply at the end while a line's space moves.
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -94,5 +95,30 @@ export function following(root: Root, intl: IntlShape): void {
         </ToolLinesProvider>
       </RawIntlProvider>,
     );
+  });
+}
+
+/** Adds a reply at the conversation's end, as a live turn would while a line opens or closes. */
+export function followingAppend(): void {
+  const { window } = useConversationStore.getState();
+  const index = window.items.length;
+  useConversationStore.setState({
+    window: {
+      ...window,
+      items: [
+        ...window.items,
+        {
+          kind: "agent_message",
+          itemId: `late${String(index)}`,
+          createdAtMs: index * 2,
+          state: "complete",
+          // Taller than a line's details, so the end it adds outgrows the space a line gives back.
+          text: Array.from(
+            { length: 16 },
+            (_, line) => `Line ${String(line + 1)} of a reply that arrived while a line moved.`,
+          ).join("\n\n"),
+        },
+      ],
+    },
   });
 }

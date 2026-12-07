@@ -66,6 +66,13 @@ export function useTurnSummaryToggles(): number {
   return useSyncExternalStore(store?.subscribe ?? NO_TOGGLES, read, read);
 }
 
+/** How many times the user opened a turn's summary card in this conversation. */
+export function useTurnSummaryOpens(): number {
+  const store = useContext(TurnSummariesContext);
+  const read = () => store?.getState().opens ?? 0;
+  return useSyncExternalStore(store?.subscribe ?? NO_TOGGLES, read, read);
+}
+
 /** A turn's summary entry, whether its card is open, and how to load it and open it. */
 export function useTurnSummary(turn: string) {
   const store = useContext(TurnSummariesContext);

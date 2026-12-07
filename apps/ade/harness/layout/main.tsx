@@ -23,7 +23,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
-import { following } from "./following";
+import { following, followingAppend } from "./following";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -218,6 +218,7 @@ function tools(width: number): void {
       tools: typeof tools;
       speakers: () => void;
       following: () => void;
+      followingAppend: () => void;
     };
   }
 ).__layout = {
@@ -226,4 +227,5 @@ function tools(width: number): void {
   tools,
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
+  followingAppend,
 };
