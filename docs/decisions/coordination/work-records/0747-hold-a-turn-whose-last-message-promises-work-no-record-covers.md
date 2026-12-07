@@ -28,9 +28,10 @@ Beside the owner rules, the turn judgment is given one fixed requirement, `lervo
   - work it says it will give, add, or send to another agent;
   - something it says it will report or bring back later.
 
-  Work the turn already did is not a promise. Neither is a question, an offer that waits for the owner's answer, work asked of the owner, or another agent's plan the agent does not say it will arrange.
+  Work the turn already did is not a promise. Neither is a question, an offer that waits for the owner's answer, work asked of the owner, another agent's plan the agent does not say it will arrange, or what the agent will do only if a problem it has seen comes back.
 
-- **What covers it.** An open record whose title or done-when is for that same work, whether the agent holds it or gave it out. A record for a broader goal does not cover a piece of work its title and done-when leave out. When the message itself says a record lacks the work, that record does not cover it.
+- **What covers it.** An open record for that work, whether the agent holds it or gave it out. A record covers the work it exists for and every step that carries that work through to its end, whether or not its title or done-when names the step: waiting for checks or a review, updating or rebasing a branch, merging, filling in its pull request, reporting its result, closing or returning it, and handing its result to whoever its title or done-when names. The message ties a step to a record by naming the record, its pull request, a record that reviews it, or its work, anywhere in the message.
+- **What does not.** A record does not cover a different result: a new deliverable, a check or change added to what the record delivers that its title and done-when leave out, or work added to another agent's record. When the message itself says a record lacks the work, that record does not cover it. Replayed over a three-hour team window, a text that defined only this half held 32 turns for steps of their own records, and a text that also left out steps the done-when does not name held 25. With steps and results kept apart, 8 of 145 turns were held wrongly (see Verification).
 - **Only the last message.** Progress lines say what the turn is about to do inside the turn. A promise the judgment names in a progress line or an action is dropped by code before any check, so it never holds a turn.
 - **It is not an owner rule.** Its text says so. It is never stored, delivered, or acknowledged as one, and its judgments never raise a rule's weight (ADR-0738).
 
@@ -79,8 +80,9 @@ No new event and no new provider call per turn are added.
 
 ## Consequences
 
-- **Every judged turn of an agent with a conversation** carries one more subject: the requirement's text, about 1,100 characters, and the open records' done-when, at most 300 characters each. Yuna's 24 open records at 16:41Z came to about 10,400 characters of open work.
+- **Every judged turn of an agent with a conversation** carries one more subject: the requirement's text, about 1,600 characters, and the open records' done-when, at most 300 characters each. Yuna's 24 open records at 16:41Z came to about 10,400 characters of open work.
 - **A turn that promises work with no record** is held once and costs one more round, usually a `lervo work assign` and a short message.
+- **Some turns are held wrongly.** In the replay, 8 of 145 team turns were held for a merge, a branch update, or a wait whose record the judgment could not find, mostly because the message named only a pull request that no record names. Each costs one round. Two promises the hand labels call missed ended.
 - **ADR-0731's limit narrows.** A turn can still name `none` and promise in words, and that turn's first `Stop` is now held for the promise too. ADR-0731 itself still reads no word.
 - **ADR-0700, item 2.** "The AI guess of promises, its check, and waking the holder" was rejected as "Nothing". The guess and its check now run inside the existing turn judgment, for the last message only. Waking the holder is still nothing new: the record the agent creates wakes it, as any record does.
 
@@ -96,5 +98,5 @@ No new event and no new provider call per turn are added.
   - Records that cannot be read leave the turn `unchecked` (`work_unreadable`) with no call.
   - The resident gives the requirement and the agent's open records, makes no call when the records cannot be read, and gives no requirement where there are none.
   - The resident's records name who has the move, and close when the work closes.
-- **Replay.** `scripts/evaluation/run-owner-rule-turn-judge-replay.mjs --promise` replays real turns against the requirement alone, with each agent's open records as they stood at the turn's end. [The replay page](../../../evidence/quality/turn-promise-replay.md) records the 16:41Z turn, the 16:50Z correction, and every team turn from 15:00Z to 18:00Z on 2026-12-06.
+- **Replay.** `scripts/evaluation/run-owner-rule-turn-judge-replay.mjs --promise` replays real turns against the requirement alone, with each agent's open records as they stood at the turn's end. [The replay page](../../../evidence/quality/turn-promise-replay.md) records the 16:41Z turn, the 16:50Z correction, and every team turn from 15:00Z to 18:00Z on 2026-12-06. With the text above, the 16:41Z turn was held in 5 of 5 runs and the correction ended in 3 of 3. The window held 15 of 145 turns: 8 for work an open record covered, 4 for promises with no record, and 3 the labels leave unsure.
 - **After install.** One day of judgments after the release: every confirmed promise is read by hand, and the share that a record did cover is reported as the wrong-hold rate.
