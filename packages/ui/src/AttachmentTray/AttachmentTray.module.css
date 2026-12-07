@@ -43,6 +43,12 @@
   cursor: zoom-in;
 }
 
+/* Held down, the image darkens a step, as a photo does when pressed (ADE design system,
+   "States"). */
+.open:active:not(:disabled) {
+  filter: brightness(var(--filter-image-pressed));
+}
+
 .open:disabled {
   cursor: default;
 }
@@ -131,6 +137,14 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--motion-duration-leave) var(--motion-easing-fade);
+}
+
+.remove:active {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-opaque)
+  );
 }
 
 /* The remove button fades in on hover, and on keyboard focus within the thumbnail, so Tab

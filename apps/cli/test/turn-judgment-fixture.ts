@@ -171,9 +171,15 @@ export async function setUp(options: {
           },
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
     openWork: options.openWork ?? (async () => null),
-    rules: async () => {
+    // The turn's rules, and the text of each rule `include` names, as the store gives an earlier
+    // turn's rules with them.
+    rules: async ({ include }) => {
       const selected = options.rules ?? [RULE];
-      return { selected, byId: new Map(selected.map((rule) => [rule.ruleId, rule])) };
+      const byId = new Map(selected.map((rule) => [rule.ruleId, rule]));
+      for (const rule of [RULE, OTHER])
+        if (include?.includes(rule.ruleId) === true && !byId.has(rule.ruleId))
+          byId.set(rule.ruleId, rule);
+      return { selected, byId };
     },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];

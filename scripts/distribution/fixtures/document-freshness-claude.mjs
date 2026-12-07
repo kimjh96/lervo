@@ -64,6 +64,20 @@ appendFileSync(
     task: request.task,
     document: documentPath,
     regeneration: request.untrustedSourceData?.regeneration?.failure ?? null,
+    // ADR-0751: the top-level source fields the provider received.
+    sourceFields: Object.keys(request.untrustedSourceData ?? {}).sort(),
+    // ADR-0754: the page of a split request and the changed and deleted paths it carried.
+    page: request.untrustedSourceData?.page ?? null,
+    paths: [
+      ...(request.untrustedSourceData?.changedPaths ?? []),
+      ...(request.untrustedSourceData?.deletedPaths ?? []),
+    ].map((change) => change.path),
+    // ADR-0754: what a page's coverage counts against its own evidence, and the system prompt.
+    selectedCount: request.untrustedSourceData?.coverage?.selectedCount ?? null,
+    evidenceCount: (request.untrustedSourceData?.evidence ?? []).length,
+    systemPrompt: process.argv.includes("--system-prompt")
+      ? process.argv[process.argv.indexOf("--system-prompt") + 1]
+      : null,
     // ADR-0604: whether the request offered an evidence hash or hunk id to copy back.
     offersIdentifiers:
       (request.untrustedSourceData?.evidence ?? []).some((item) => "hash" in item) ||

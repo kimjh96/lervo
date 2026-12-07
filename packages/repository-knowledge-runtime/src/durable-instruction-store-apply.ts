@@ -7,6 +7,7 @@ import {
   createDurableInstructionPlan,
   sha256,
   type DurableInstructionCandidateInspection,
+  type KnowledgeRuleEnforcement,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -31,6 +32,8 @@ export interface StoredDurableInstruction {
   heldReplacementPaths: string[];
   /** Whether the version carried the scope intake derived, which holds only for the same text. */
   scopePlaced: boolean;
+  /** Whether the version carried the enforcement profile intake derived for the same text. */
+  enforcementPlaced: boolean;
 }
 
 /**
@@ -45,6 +48,8 @@ export async function applyDurableInstructionByRoute(input: {
   now: Date;
   /** The scope intake derived for the rule's text (ADR-0732). */
   scope?: KnowledgeRuleScopeWrite;
+  /** The enforcement profile intake derived for the rule's text (ADR-0743). */
+  enforcement?: KnowledgeRuleEnforcement;
 }): Promise<StoredDurableInstruction | null> {
   const route = knowledgeOwnerWriteRoute(input.storage);
   if (route.route === "repository") return null;
@@ -86,6 +91,7 @@ export async function applyDurableInstructionByRoute(input: {
     whileStoreAuthority: true,
     now: input.now,
     ...(input.scope === undefined ? {} : { scope: input.scope }),
+    ...(input.enforcement === undefined ? {} : { enforcement: input.enforcement }),
   });
   const contentHash = sha256(new TextEncoder().encode(rule.content));
   const scopePlaced =
@@ -104,6 +110,7 @@ export async function applyDurableInstructionByRoute(input: {
     replacedPaths: plan.replacedPaths,
     heldReplacementPaths: plan.heldReplacementPaths,
     scopePlaced,
+    enforcementPlaced: decision.enforcementCarried,
   };
 }
 
@@ -112,7 +119,12 @@ export async function applyDurableInstructionByRoute(input: {
  * owner rules; `null` while the repository holds them, so the caller writes the rule file.
  */
 export async function applyCandidateByRoute(
-  input: { repositoryRoot: string; now: Date; scope?: KnowledgeRuleScopeWrite },
+  input: {
+    repositoryRoot: string;
+    now: Date;
+    scope?: KnowledgeRuleScopeWrite;
+    enforcement?: KnowledgeRuleEnforcement;
+  },
   candidate: DurableInstructionCandidateInspection,
 ): Promise<AppliedDurableInstruction | null> {
   const stored = await withKnowledgeStoreAt(input.repositoryRoot, (storage) =>
@@ -132,5 +144,6 @@ export async function applyCandidateByRoute(
     appliedAt: input.now.toISOString(),
     commitHash: null,
     scopePlaced: stored.scopePlaced,
+    enforcementPlaced: stored.enforcementPlaced,
   };
 }

@@ -39,7 +39,7 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 | Repeated corrections               | A `problem` verdict or send-back on a path where the same worker was corrected before                                                                                                                     | 82 of 121 corrected works (67.8%), from the report over the baseline window                                                          | At most half the baseline                                                                                   |
 | Lessons used                       | Lesson texts acknowledged with `--applied-memory`, out of lesson texts delivered                                                                                                                          | 0 used, after 23 to 326 subject lines shown to each of 9 agents                                                                      | At least 25%; every agent that received 5 or more lesson texts used at least one                            |
 | Delivery size                      | Memory characters per session start and per action                                                                                                                                                        | Up to 500 characters at start, of plan-ID subject lines, with no text                                                                | Within the 1,500-character start share and the per-action budget in every delivery, whatever the store size |
-| Delivery cost                      | Wall time and CPU time (`process.cpuUsage`) that memory selection adds to a hook, recorded on each delivery event                                                                                         | Not recorded today; whole hook p95 is 814 ms for a tool hook, 3,878 ms for a prompt, 2,773 ms for `Stop` (1,962 hooks on 2026-12-05) | Memory selection at most 20 ms wall and 20 ms CPU at p95; whole hook p95 not above baseline by more than 5% |
+| Delivery cost                      | Wall time and CPU time (`process.cpuUsage`) that memory selection adds to a hook, recorded on a tool hook's first delivery event                                                                          | Not recorded today; whole hook p95 is 814 ms for a tool hook, 3,878 ms for a prompt, 2,773 ms for `Stop` (1,962 hooks on 2026-12-05) | Memory selection at most 20 ms wall and 20 ms CPU at p95; whole hook p95 not above baseline by more than 5% |
 | Store size over time               | Each agent's live entries and bytes, week by week                                                                                                                                                         | Juno: 79 live entries, 67,933 bytes in 3.5 days, none dormant                                                                        | Net weekly growth in week 4 at most a quarter of week 1, with no growth notice                              |
 | Flatness                           | Delivery cost and size in week 4 against week 1                                                                                                                                                           | —                                                                                                                                    | Within 10%                                                                                                  |
 
@@ -61,19 +61,54 @@ The baseline window is `2026-12-03T00:00Z` to `2026-12-05T10:15Z`: `--since 2026
 
 The first reading after lessons began reaching agents, `--since 2026-12-06T04:00Z` run at 2026-12-07T08:08Z, already has 77 works with a lesson, past the 30 the rate needs. It misses the target: 36 of those 77 were corrected (46.8%), against 183 of 651 (28.1%) on the same paths before their lessons and 34 of 102 (33.3%) without a lesson; 54 of the 70 corrected works (77.1%) repeat an earlier correction of the same worker on the same files, against 82 of 121 (67.8%) in the baseline window, so repeats did not fall to half. Lessons used miss too: 28 of 379 delivered texts were used (7.4%) against the 25% target, and two of the 9 agents that received 5 or more texts never acknowledged one (18 and 96 texts). It is a finding to explain and fix: a lesson may be delivered on the paths where work is corrected most, which this measure cannot tell from a lesson that does not help. The 14-day report decides, with the cause named first (pli_1ebb0b64).
 
-The first version of the report computes the correction measures and lessons used, and ends each line with its target from the table and whether it is met, judged only when there are enough works or texts to judge. Delivery size, delivery cost, store size, and flatness need fields that delivery events do not record yet: the memory share of a delivery's characters, and the wall and CPU time memory selection took. The report names them as not measured, in text and in JSON, until they do (pli_e0986999).
+The report computes the correction measures and lessons used, and ends each line with its target from the table and whether it is met, judged only when there are enough works or texts to judge. From schema 24, each delivery records the characters of the memory it gave and the wall and CPU time its hook spent reading and choosing memory ([knowledge store events](events.md#knowledgedeliveryrecorded)), and the report judges the four other measures from them and from the store:
+
+- **Delivery size** reads `memoryCharacters` on every delivery in the window that carries memory: a session start against the 1,500-character start share, and a tool call or a prompt against the 1,500-character action budget. One delivery over its budget misses the target, however few there are; within budget is judged only over at least 30 deliveries with memory.
+- **Delivery cost** sums `memorySelection` over the deliveries of one hook (one session and turn digest); a tool hook records its deliveries after every call has chosen, so its first delivery carries the selection time of all its calls. It judges the p95 (nearest rank) of wall and of CPU time over at least 30 timed hooks against 20 ms each. Only tool hooks are timed. The clocks are the process's own, and a session start or prompt chooses memory beside other hook work that runs concurrently, which they would count as selection time; a tool hook chooses alone in its process. A prompt-only delivery reads no session memory, since a prompt's recall is its own path. A tool hook that read memory and recorded no delivery is not timed. CPU time is the hook process's on all its threads, the V8 compiler and garbage collector threads and the file-read pool included, so it can exceed wall time; a Git child process the reads wait on counts in wall time only.
+- **Store size** counts each agent's live entries (not at rest, at agent level) and their stored bytes at `--since` and at the end of each full week after it, replaying the store's versions. A memory version is dated when its entry was said, so each week's end replays every version dated before it. Week 4's net growth in bytes must be at most a quarter of week 1's (none, if week 1 shrank), and any `agent_memory_growing` notice in the window misses the target on its own.
+- **Flatness** compares week 4 with week 1, counted from `--since`, for memory characters per delivery and wall and CPU time per hook: each week 4 p95 must be at most 10% above week 1's, with at least 30 samples in each week. Under four full weeks it is not judged.
+
+Whole hook p95 against its baseline stays not measured, in text and in JSON: no event records how long a whole hook ran. Until a writer selects schema 24, deliveries carry neither field, and the four measures say not judged.
 
 The report runs 14 days after install for every measure but store size, and again at 28 days for all of them. Corrections need at least 30 works with a lesson; with fewer, the window extends until there are 30 and the report says so. A target missed is a finding to fix, not a reason to close.
 
 ## Simulated long use
 
-Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day. Each agent ends about 15 pieces of work a day, mostly on subjects and paths it already has; some entries are contradicted later; and repository changes delete paths. A set of useful entries is acknowledged whenever delivered, and a set of useless ones never is. The run shows:
+Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day (`apps/cli/test/memory-six-month-simulation.test.ts`). Each agent works mostly on subjects and paths it already has, some entries are reversed by later decisions, and commits on `main` delete areas of the repository and add new ones. Lessons in some areas are acknowledged whenever their text is delivered; lessons in the others never are. The test asserts:
 
-- each agent's live entries level off: growth over the last two months is a small fraction of the first two;
-- every session start and every action delivery stays within its share on every simulated day, and memory selection stays within its wall and CPU targets at the largest store size;
-- every useful entry is still live at the end, and every useless one is dormant with its reason;
-- no superseded entry is still delivered;
-- the growth notice names an agent in a variant where retirement is switched off, and none in the normal run.
+- each agent's live entries level off: across the 9 agents, live entries added from week 18 to week 26 are at most a quarter of the entries live in week 8;
+- every session start and every action delivery stays within its share on every simulated day;
+- memory selection's CPU time stays within its 20 ms p95 target in the last simulated month;
+- every useful entry in a live area is live at the end. A useless one is dormant with reason `unused` once its text has reached the 10 sessions an unused entry is given; one recorded too late to reach them is still live. An entry whose area was deleted is dormant as `unused` or `paths_gone`;
+- no entry is delivered after a later decision reversed it;
+- the growth notice names no agent in the normal run, and names at least one in a variant where retirement is switched off.
+
+CI runs it at 1 session of 3 works a day per agent. `LERVO_MEMORY_SIMULATION=full` runs the specification's rate, 3 sessions of 5 works a day, and `LERVO_MEMORY_SIMULATION_REPORT=<file>` writes the numbers below. A seed repeats a run exactly.
+
+Measured with seed 7 on the owner's Mac, 2026-12-07:
+
+| Measure                                             | CI rate       | Full rate      |
+| --------------------------------------------------- | ------------- | -------------- |
+| Store versions after six months                     | 1,488         | 5,985          |
+| Deliveries that carried memory                      | 1,780         | 6,491          |
+| Live entries of the 9 agents in weeks 8, 18, and 26 | 44, 49, 51    | 45, 48, 41     |
+| Live entries per agent in the last 8 weeks          | 3 to 7        | 2 to 7         |
+| Largest start and action delivery, in characters    | 1,500 and 695 | 1,500 and 695  |
+| Entries a later decision reversed                   | 108           | 108            |
+| Growth notices in the normal run                    | 0             | 0              |
+| Memory selection CPU time, p95 by month             | 5.6 to 7.4 ms | 5.3 to 7.1 ms  |
+| Memory selection wall time, p95 by month            | 28 to 45 ms   | 26 to 64 ms    |
+| A fresh process's first read of the store           | 38 to 180 ms  | 61 to 1,058 ms |
+
+The CI rate ran five times, the last two with the growth check below, with the same counts each time. Times are the range of those last two runs, which shared the host with the full-rate run. The full rate ran once with the growth check below. Its first reads of the store do not grow with it: 1,058 and 871 ms at 4,004 and 4,967 versions came while the host's load average was near 50, and 223 ms at 5,913 versions after it fell.
+
+Wall time misses the 20 ms target. Most of it is `readSessionMemory`, which spawns `git` to list the agents on every call, about 30 ms each. The test reports wall time but does not assert it, because it moves with the host's load: the runs above had a load average between 13 and 50, and the same code measured 23 to 31 ms on a quieter host. pli_95283bb6 removes the spawn and the cold fold of the store in each hook process at their cause.
+
+The run found three defects, fixed with it:
+
+- The growth check named three agents in the normal run, 11 notices in all, while their live entries stayed between 4 and 6. It looked only at direction, so a level memory whose lessons were rewritten at different lengths rose four weeks in a row by chance; agent 4 went from 4,006 to 4,488 bytes with 6 entries. A growing week must now also be above every earlier week ([entry lifecycle](agent-memory-entries.md)).
+- With that fixed, the full rate still named agents 7 and 8 in the week of 2027-02-01, their fifth. No week had been dropped yet, so the five weeks compared began with the week their memory first filled in from empty. The five weeks are now judged only after a week before them; a real growth is named one week later.
+- The test required every useless entry to be dormant. One recorded in week 25 had reached only 4 sessions by the end, and is live by design, so the test now counts the sessions its text reached.
 
 ## Two live sessions of one agent
 

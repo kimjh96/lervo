@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import {
   buildDocumentFreshnessCandidate,
   documentFreshnessFindingActionable,
-  documentFreshnessResponseContract,
   filesystemDocumentFreshnessOracle,
   freshnessReferenceMissing,
   recordSynchronousGitProcess,
@@ -24,34 +23,30 @@ import {
   runFreshnessCrossCheck,
 } from "./freshness-cross-check.js";
 import {
-  buildFreshnessEvidenceBundle,
   freshnessBundleBytes,
   type FreshnessRegenerationEvidence,
 } from "./freshness-evidence-bundle.js";
 import { recordFreshnessCandidateOutcome } from "./freshness-events.js";
-import {
-  freshnessCallAbandoned,
-  generateFreshnessProposal,
-  type FreshnessGenerationContext,
-} from "./freshness-generation.js";
+import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
 import {
   captureFreshnessDependencies,
   freshnessDependenciesCurrent,
 } from "./freshness-dependencies.js";
 import { settleFreshnessAssessment } from "./freshness-assessment.js";
+import { buildFreshnessRequests } from "./freshness-request-bound.js";
+import {
+  admitRequest,
+  proposeOverPages,
+  type FreshnessFindingOutcome,
+} from "./freshness-candidate-request.js";
+
+export type {
+  FreshnessFindingOutcome,
+  FreshnessRequestDeferral,
+} from "./freshness-candidate-request.js";
 
 const MAXIMUM_INBOUND_DOCUMENTS = 8_192;
-
-export type FreshnessFindingOutcome =
-  | { status: "deferred"; reason: string; tokensObserved?: number }
-  | {
-      status: "evidence_deferred";
-      reason: "freshness_evidence_unavailable" | "freshness_evidence_incomplete";
-      receiptHash: string;
-      nextCursor: string | null;
-    }
-  | { status: "candidate"; candidate: DocumentFreshnessCandidateV1; tokensObserved: number };
 
 /** Tracked Markdown documents other than the archived one, read only for an archive proposal. */
 function inboundMarkdown(
@@ -75,6 +70,107 @@ function inboundMarkdown(
   });
 }
 
+type CandidateRequestInput = Parameters<typeof generateFreshnessCandidate>[0];
+type SharedCandidateInput = Omit<
+  Parameters<typeof buildDocumentFreshnessCandidate>[0],
+  "generationId" | "bundleHash" | "proposal" | "evidence" | "tokensObserved"
+>;
+
+/**
+ * Bundles a finding's evidence into CAS, asks the governed provider over its requests, and builds
+ * the candidate from the answer, or returns the outcome that withheld the call.
+ */
+async function proposedFreshnessCandidate(
+  input: CandidateRequestInput,
+  shared: SharedCandidateInput,
+): Promise<
+  { outcome: FreshnessFindingOutcome } | { candidate: DocumentFreshnessCandidateV1; spent: number }
+> {
+  const { context, entry, policy } = input;
+  const root = context.storage.paths.repositoryRoot;
+  const { bundle, evidence, estimatedTokens, pages } = await buildFreshnessRequests({
+    repositoryRoot: root,
+    finding: entry.finding,
+    content: input.content,
+    maximumTokens: policy.maximumTokensPerCandidate,
+    ...(input.evidenceCursor === undefined ? {} : { cursor: input.evidenceCursor }),
+    ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
+  });
+  const captured = await captureFreshnessDependencies({
+    root,
+    finding: entry.finding,
+    evidence: bundle.evidence,
+  });
+  if (captured !== null)
+    for (const request of [bundle, ...pages]) request.dependencyWitness = captured;
+  const stored = await context.storage.artifacts.put(freshnessBundleBytes(bundle));
+  const admission = await admitRequest({
+    root,
+    bundle,
+    dependencyWitness: captured,
+    receiptHash: stored.contentHash,
+    estimatedTokens,
+    policy,
+    requests: pages.length,
+    tokensAvailable: input.tokensAvailable ?? Number.POSITIVE_INFINITY,
+  });
+  if ("withheld" in admission) return { outcome: admission.withheld };
+  const { dependencyWitness } = admission;
+  const asked = await proposeOverPages({
+    context,
+    findingDigest: entry.finding.findingDigest,
+    attempt: input.attempt,
+    bundle,
+    bundleHash: stored.contentHash,
+    pages,
+    maximumTokens: policy.maximumTokensPerCandidate,
+  });
+  if ("deferred" in asked) return { outcome: asked.deferred };
+  const paged = pages.length > 1 && asked.request === bundle;
+  const sent = new Set(asked.request.evidence.map((item) => `${item.path}\0${item.hash}`));
+  let candidate = buildDocumentFreshnessCandidate({
+    ...shared,
+    // ADR-0754: a no-change answer over pages has one candidate budget per page.
+    policy: paged
+      ? { ...policy, maximumTokensPerCandidate: policy.maximumTokensPerCandidate * pages.length }
+      : policy,
+    generationId: asked.generationId,
+    bundleHash: asked.requestHash,
+    proposal: asked.proposal,
+    evidence: evidence.filter((item) => sent.has(`${item.path}\0${item.hash}`)),
+    evidenceTruncated: asked.request.evidenceTruncated,
+    tokensObserved: asked.tokensObserved,
+  });
+  const predecessorCandidateId =
+    input.predecessorCandidateId ?? input.regeneration?.predecessorCandidateId;
+  candidate = {
+    ...candidate,
+    dependencyWitness,
+    ...(paged ? { requestPages: pages.length } : {}),
+    ...(predecessorCandidateId === undefined ? {} : { predecessorCandidateId }),
+    ...(candidate.operation === "no_change_needed" && candidate.state === "verified"
+      ? { state: "generated" as const }
+      : {}),
+  };
+  if (!(await freshnessDependenciesCurrent(root, dependencyWitness)))
+    candidate = {
+      ...candidate,
+      state: "superseded",
+      rejection: {
+        reasonCode: "source_changed",
+        rejectorKind: "deterministic",
+        contestedHunkIds: [],
+      },
+    };
+  candidate = await prepareFreshnessCrossCheck({
+    storage: context.storage,
+    candidate,
+    source: shared.source,
+    evidence: evidence.filter((item) => sent.has(`${item.path}\0${item.hash}`)),
+  });
+  return { candidate, spent: asked.spent };
+}
+
 /**
  * Turns one admitted finding into a stored candidate: bundle the evidence into CAS, run the
  * governed provider call, build and verify the candidate, run its Tier 0 cross-check in separate
@@ -93,6 +189,8 @@ export async function generateFreshnessCandidate(input: {
   evidenceCursor?: string;
   predecessorCandidateId?: string;
   regeneration?: FreshnessRegenerationEvidence;
+  /** ADR-0754: the tokens today's budget has left for this finding; unbounded when absent. */
+  tokensAvailable?: number;
 }): Promise<FreshnessFindingOutcome> {
   const { context, entry } = input;
   const storage = context.storage;
@@ -137,97 +235,10 @@ export async function generateFreshnessCandidate(input: {
       });
     }
   } else {
-    const { bundle, evidence } = await buildFreshnessEvidenceBundle({
-      repositoryRoot: root,
-      finding: entry.finding,
-      content: input.content,
-      ...(input.evidenceCursor === undefined ? {} : { cursor: input.evidenceCursor }),
-      ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
-    });
-    const dependencyWitness = await captureFreshnessDependencies({
-      root,
-      finding: entry.finding,
-      evidence: bundle.evidence,
-    });
-    if (dependencyWitness !== null) bundle.dependencyWitness = dependencyWitness;
-    const stored = await storage.artifacts.put(freshnessBundleBytes(bundle));
-    if (bundle.coverage.status !== "ready")
-      return {
-        status: "evidence_deferred",
-        reason:
-          bundle.coverage.status === "unavailable"
-            ? "freshness_evidence_unavailable"
-            : "freshness_evidence_incomplete",
-        receiptHash: stored.contentHash,
-        nextCursor: bundle.coverage.nextCursor,
-      };
-    if (
-      dependencyWitness === null ||
-      !(await freshnessDependenciesCurrent(root, dependencyWitness))
-    )
-      return {
-        status: "evidence_deferred",
-        reason: "freshness_evidence_unavailable",
-        receiptHash: stored.contentHash,
-        nextCursor: null,
-      };
-    const generationId = stableId("kfg", {
-      finding: entry.finding.findingDigest,
-      bundle: stored.contentHash,
-      attempt: input.attempt,
-    });
-    const generated = await generateFreshnessProposal({ context, source: bundle, generationId });
-    if (generated.status === "deferred")
-      return {
-        status: "deferred",
-        reason: generated.reason,
-        ...(freshnessCallAbandoned(generated)
-          ? { tokensObserved: input.policy.maximumTokensPerCandidate }
-          : {}),
-      };
-    tokensObserved =
-      generated.usage?.totalTokens ??
-      // Unobserved usage is charged at the per-candidate bound so the daily budget stays a ceiling.
-      input.policy.maximumTokensPerCandidate;
-    candidate = buildDocumentFreshnessCandidate({
-      ...shared,
-      generationId,
-      bundleHash: stored.contentHash,
-      // ADR-0604: the same contract the call sent maps cited references back to exact hashes.
-      proposal:
-        generated.status === "generated"
-          ? documentFreshnessResponseContract(bundle.evidence).parse(generated.value)
-          : null,
-      evidence,
-      evidenceTruncated: bundle.evidenceTruncated,
-      tokensObserved,
-    });
-    const predecessorCandidateId =
-      input.predecessorCandidateId ?? input.regeneration?.predecessorCandidateId;
-    candidate = {
-      ...candidate,
-      dependencyWitness,
-      ...(predecessorCandidateId === undefined ? {} : { predecessorCandidateId }),
-      ...(candidate.operation === "no_change_needed" && candidate.state === "verified"
-        ? { state: "generated" as const }
-        : {}),
-    };
-    if (!(await freshnessDependenciesCurrent(root, dependencyWitness)))
-      candidate = {
-        ...candidate,
-        state: "superseded",
-        rejection: {
-          reasonCode: "source_changed",
-          rejectorKind: "deterministic",
-          contestedHunkIds: [],
-        },
-      };
-    candidate = await prepareFreshnessCrossCheck({
-      storage,
-      candidate,
-      source: shared.source,
-      evidence,
-    });
+    const proposed = await proposedFreshnessCandidate(input, shared);
+    if ("outcome" in proposed) return proposed.outcome;
+    candidate = proposed.candidate;
+    tokensObserved = proposed.spent;
   }
   await writeFreshnessCandidate(root, candidate);
   recordFreshnessCandidateOutcome({

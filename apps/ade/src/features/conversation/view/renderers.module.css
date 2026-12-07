@@ -73,7 +73,8 @@
   cursor: default;
 }
 
-/* The row's room around a notice that goes once it is over. */
+/* The row's room around a notice that goes once it is over; the conversation's last row keeps none
+   below it (`--row-room-end`, Conversation.module.css). */
 .ending {
-  padding-block: var(--space-14);
+  padding-block: var(--space-14) var(--row-room-end, var(--space-14));
 }

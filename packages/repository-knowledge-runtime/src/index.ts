@@ -47,10 +47,13 @@ export {
   type KnowledgeVersionEvent,
   type KnowledgeDeliveryObservation,
   type KnowledgeDeliveryRecord,
+  type KnowledgeMemorySelectionTime,
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
 export {
+  MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION,
+  memoryDeliveryMeasureWritable,
   TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION,
   turnRulesCheckedWritable,
 } from "./knowledge-store-writability.js";
@@ -93,7 +96,11 @@ export {
   readKnowledgeOwnerWriteRoute,
   withKnowledgeStoreAt,
 } from "./knowledge-write-route.js";
-export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
+export {
+  writeOwnerKnowledgeRule,
+  type OwnerKnowledgeRuleWrite,
+  type OwnerKnowledgeRuleWritten,
+} from "./knowledge-owner-writes.js";
 export {
   waitingLinkProposals,
   type WaitingLinkProposals,
@@ -119,6 +126,7 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
 export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationGate,
@@ -210,6 +218,12 @@ export {
   type KnowledgeRuleScopePlacement,
   type KnowledgeRuleScopePlacementReport,
 } from "./knowledge-rule-scope-place.js";
+export {
+  deriveKnowledgeRuleEnforcement,
+  placeKnowledgeRuleEnforcementAtWrite,
+  readKnowledgeRuleCiChecks,
+  type KnowledgeRuleEnforcementPlacement,
+} from "./knowledge-rule-enforcement-place.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

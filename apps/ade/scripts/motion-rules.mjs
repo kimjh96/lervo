@@ -67,9 +67,12 @@ const CROSSING = 0.1;
 function crossesOnOneClock(frames, scene) {
   // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
   const steady = new Set(scene.steady ?? []);
+  // What a scene names `together` is one content, a holder and what arrives inside it, so it counts
+  // once, by its holder.
+  const [holder, ...held] = scene.together ?? [];
   const sumOf = (frame) =>
     Object.entries(frame.values)
-      .filter(([value]) => !steady.has(value))
+      .filter(([value]) => !steady.has(value) && !held.includes(value))
       .reduce((total, [, opacity]) => total + opacity, 0);
   // No place shows its old and its new content both whole, whether it crosses, empties, or fills:
   // a scene without `crosses` once passed two values whole at once (Bora, pli_ef1f16ab).
@@ -82,6 +85,14 @@ function crossesOnOneClock(frames, scene) {
       const sum = sumOf(frame);
       if (sum < 1 - CROSSING)
         return `at ${frame.t} ms the place's values sum to ${fixed(sum)}, not 1: ${shown(frame) || "nothing shows"}`;
+    }
+  // A place that arrives or leaves with its holder shows the holder's opacity in every frame: it
+  // never fades again on its own clock inside the holder's fade.
+  for (const value of held)
+    for (const frame of frames) {
+      const [own, its] = [frame.values[value] ?? 0, frame.values[holder] ?? 0];
+      if (Math.abs(own - its) > SHOWS)
+        return `at ${frame.t} ms "${value}" shows ${fixed(own)} inside "${holder}" at ${fixed(its)}`;
     }
   // A control's state, such as the reply card's send or stop icon, changes in one frame: what a
   // scene names `steady` shows whole in every frame.

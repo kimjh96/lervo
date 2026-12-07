@@ -39,6 +39,10 @@ import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
 import { groundDurableInstructionRequest } from "./durable-instruction-grounding.js";
 import { inspectInstructionCatalog } from "./instruction-catalog.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
+import {
+  intakeEnforcementReport,
+  placeIntakeRuleEnforcement,
+} from "./durable-instruction-enforcement.js";
 import { intakeScopeReport, placeIntakeRuleScope } from "./durable-instruction-scope.js";
 import type { CliServices } from "./types.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
@@ -196,6 +200,7 @@ export async function intakeDurableInstruction(input: {
   let candidate: DurableInstructionCandidateInspection;
   let stored: DurableInstructionIntakeResult;
   let placement: Awaited<ReturnType<typeof placeIntakeRuleScope>>;
+  let enforcement: Awaited<ReturnType<typeof placeIntakeRuleEnforcement>>;
   let appliesHere: boolean;
   try {
     const currentWorkstream = await verifiedCurrentWorkstream(storage);
@@ -249,6 +254,15 @@ export async function intakeDurableInstruction(input: {
       now: input.now,
       ask: input.services.askKnowledgeRuleScope,
     });
+    // ADR-0743: where the rule is enforced, derived the same way and stored in the same version.
+    enforcement = await placeIntakeRuleEnforcement({
+      applies: appliesHere,
+      repositoryRoot: input.repositoryRoot,
+      provider: input.provider,
+      plan,
+      now: input.now,
+      ask: input.services.askKnowledgeRuleScope,
+    });
     candidate = await storeDurableInstructionCandidate({
       repositoryRoot: input.repositoryRoot,
       candidate: createDurableInstructionCandidate({
@@ -276,25 +290,35 @@ export async function intakeDurableInstruction(input: {
   // ADR-0606: a candidate the command cannot apply here waits for the resident, which is asked to
   // look only after this command's own apply, so it never takes the candidate without its scope.
   const result = appliesHere
-    ? await applyHere(input, stored, candidate, placement)
-    : { ...stored, candidate, scope: intakeScopeReport(placement, null) };
+    ? await applyHere(input, stored, candidate, { scope: placement, enforcement })
+    : {
+        ...stored,
+        candidate,
+        scope: intakeScopeReport(placement, null),
+        enforcement: intakeEnforcementReport(enforcement, null),
+      };
   await requestKnowledgeResidentCycle(input.repositoryRoot);
   return result;
 }
 
-/** Applies the stored candidate in this command, with the scope intake derived for it. */
+/** Applies the stored candidate in this command, with the scope and enforcement intake derived. */
 async function applyHere(
   input: { repositoryRoot: string; now: Date },
   stored: DurableInstructionIntakeResult,
   candidate: DurableInstructionCandidateInspection,
-  placement: Awaited<ReturnType<typeof placeIntakeRuleScope>>,
+  placed: {
+    scope: Awaited<ReturnType<typeof placeIntakeRuleScope>>;
+    enforcement: Awaited<ReturnType<typeof placeIntakeRuleEnforcement>>;
+  },
 ): Promise<DurableInstructionIntakeResult> {
+  const { scope: placement, enforcement } = placed;
   try {
     const applied = await applyDurableInstructionCandidate({
       repositoryRoot: input.repositoryRoot,
       candidateId: candidate.candidateId,
       now: input.now,
       ...(placement?.status === "placed" ? { scope: placement.write } : {}),
+      ...(enforcement?.status === "placed" ? { enforcement: enforcement.enforcement } : {}),
     });
     return {
       ...stored,
@@ -304,6 +328,7 @@ async function applyHere(
       heldReplacementPaths: applied.heldReplacementPaths,
       commitHash: applied.commitHash,
       scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
+      enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),
     };
   } catch {
     // The stored candidate stays; the resident's next cycle applies it and derives its scope.
@@ -312,6 +337,7 @@ async function applyHere(
       candidate,
       reasonIds: [...stored.reasonIds, "apply_deferred"],
       scope: intakeScopeReport(placement, null),
+      enforcement: intakeEnforcementReport(enforcement, null),
     };
   }
 }

@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.92.0",
+    "version": "0.93.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -189,18 +189,18 @@
       },
       {
         "path": "dist/repository-runtime-validators.cjs",
-        "size": 8223665,
-        "sha256": "sha256:18a7ce21f44632d1ccac39c9e6264a52f333fd4f1f71fa7c5b344c9f6a1f5fff"
+        "size": 8289374,
+        "sha256": "sha256:b26570ae5ea4cc3a93883cfd21723194879fef20c01c42f9da7f664f9741135f"
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14576573,
-        "sha256": "sha256:90dc9f6c5dad8dc75905d076daeef7a2f2658d94791bf6fe418b8617bbad9a85"
+        "size": 14698536,
+        "sha256": "sha256:7187c245d45903460c83dcc4a80fc9d8d3b5348f2f7379d147b5538f7ed983ef"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 421,
-        "sha256": "sha256:739c72de344a07b923b0cab054dbb248a04910580d8d3e5090af12227e83aee0"
+        "sha256": "sha256:9427a2db4942bda12f8dd98f2b55d837fed54a067fc5a0732aa74647a8ac02d1"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -209,12 +209,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 8032932,
-        "sha256": "sha256:36f0751effb6c608cb2af2885ddaeabace735d536caa7d89e3b9c3f2e66d5643"
+        "size": 8073874,
+        "sha256": "sha256:57cf81432a26354a71ee113134bf5ef9b8d1edd9539f9747e93f02ca411e17fd"
       }
     ],
     "fileCount": 14,
-    "contentDigest": "sha256:f40cc4e5f33a45b1a416278e0368d0ad8e4fe1b694adc3dbea7c111cc54c2b94"
+    "contentDigest": "sha256:17a28880f620ca7d13d9260a65153a95ba10a5b13967919a3b0f90def1c7838b"
   },
   "dependencies": {
     "portable": [
@@ -327,5 +327,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:9a7aab870e414ec208bfc30e1b35dfa14d7d1b60645f501b212a7a8203149703"
+  "artifactDigest": "sha256:350e47a10d738f2271e79dfa930fa3292eeff69e8ac2f822a06a4f8f7517ad39"
 }

@@ -1,6 +1,6 @@
 import { Component, createRef, type ReactNode } from "react";
 
-import { changingMs, enteringMs } from "../motion";
+import { Arriving, changingMs, enteringMs } from "../motion";
 import styles from "./ViewPresence.module.css";
 
 /** Where a glass surface sits in the window, by the edges it hangs from: its sides and its bottom. */
@@ -251,6 +251,9 @@ interface State {
  * decides the change and before React removes it.
  */
 export class ViewPresence extends Component<Props, State> {
+  // Whether the content around the views arrives, so a view that mounts with it does not fade again.
+  static override contextType = Arriving;
+  declare context: boolean;
   override state: State = { view: this.props.view, arriving: false, ghosts: [] };
   private readonly current = createRef<HTMLDivElement>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -313,7 +316,10 @@ export class ViewPresence extends Component<Props, State> {
           data-enter={arriving ? "" : undefined}
           data-after={arriving ? "" : undefined}
         >
-          {this.props.children}
+          {/* A place that mounts with the arriving view fades on the view's clock alone. */}
+          <Arriving.Provider value={this.context || arriving}>
+            {this.props.children}
+          </Arriving.Provider>
         </div>
         {ghosts.map((ghost) => (
           <div

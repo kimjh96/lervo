@@ -18,6 +18,7 @@ import {
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
+import { knowledgeStoreViewInspectionRoot } from "./knowledge-store-view-inspection.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 
 const MATERIALIZATION_HELD = Symbol("materialization_held");
@@ -69,16 +70,21 @@ function tally(values: readonly string[]): Record<string, number> {
   return counts;
 }
 
-/** Read-only status for `lervo knowledge freshness status`; it never writes or calls a provider. */
+/**
+ * Read-only status for `lervo knowledge freshness status`; it never writes or calls a provider.
+ * Candidates, holds, and the cycle record are read where the stage writes them: the view under
+ * store authority (`freshness-write-route.ts`), else the checkout.
+ */
 export async function inspectDocumentFreshnessStatus(
   root: string,
   now: Date,
 ): Promise<DocumentFreshnessStatusReport> {
   const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(root));
+  const state = await knowledgeStoreViewInspectionRoot(root);
   const [candidates, holds, cycle] = await Promise.all([
-    listFreshnessCandidates(root),
-    listFreshnessHolds(root),
-    readFreshnessCycleState(root),
+    listFreshnessCandidates(state),
+    listFreshnessHolds(state),
+    readFreshnessCycleState(state),
   ]);
   const open = candidates
     .filter((candidate) => documentFreshnessHeldStates.has(candidate.state))
@@ -137,7 +143,7 @@ export async function inspectDocumentFreshnessStatus(
         ),
       ),
     })),
-    summary: await documentFreshnessSummary(root, now),
+    summary: await documentFreshnessSummary(state, now),
     lastCycleAt: cycle.lastCycleAt,
     debt: (cycle.debt ?? []).slice(0, MAXIMUM_LISTED).map((entry) => ({
       documentPath: entry.documentPath,
@@ -167,7 +173,7 @@ function activeZeroSuccessHold(
 export async function listDocumentFreshnessReview(
   root: string,
 ): Promise<Array<DocumentFreshnessCandidateV1 & { retryAt: string | null }>> {
-  return (await listFreshnessCandidates(root))
+  return (await listFreshnessCandidates(await knowledgeStoreViewInspectionRoot(root)))
     .filter((candidate) => documentFreshnessHeldStates.has(candidate.state))
     .sort((left, right) => left.detectedAt.localeCompare(right.detectedAt))
     .slice(0, MAXIMUM_LISTED)
@@ -273,7 +279,8 @@ export async function documentFreshnessSummary(
 
 /**
  * Attention sources: held candidates, unacknowledged applies from the last 24 hours, the active
- * zero-success hold, and Lervo debt. None of them is owner work (ADR-0561).
+ * zero-success hold, and Lervo debt, read where the stage writes them. None of them is owner work
+ * (ADR-0561).
  */
 export async function documentFreshnessAttentionSources(
   root: string,
@@ -286,9 +293,10 @@ export async function documentFreshnessAttentionSources(
   /** ADR-0604: a provider whose no-change reviews are paused for reporting no usage. */
   usageUnavailable: { provider: string; count: number; since: string; until: string } | null;
 }> {
+  const state = await knowledgeStoreViewInspectionRoot(root);
   const [cycle, candidates] = await Promise.all([
-    readFreshnessCycleState(root),
-    listFreshnessCandidates(root),
+    readFreshnessCycleState(state),
+    listFreshnessCandidates(state),
   ]);
   const hold = activeZeroSuccessHold(cycle, now);
   return {

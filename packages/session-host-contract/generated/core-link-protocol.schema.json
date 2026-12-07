@@ -140,6 +140,9 @@
           "$ref": "#/$defs/SessionStoppedRequest"
         },
         {
+          "$ref": "#/$defs/TurnsEndedRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -2364,6 +2367,31 @@
           "type": "string",
           "enum": [
             "session.stopped"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "TurnsEndedRequest": {
+      "title": "TurnsEndedRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "sessionId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "turns.ended"
           ]
         },
         "id": {

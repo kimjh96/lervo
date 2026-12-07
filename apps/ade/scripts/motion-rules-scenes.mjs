@@ -328,4 +328,29 @@ export const SCENES = [
     once: true,
     rules: [4],
   },
+  {
+    // pli_7361879e: the project list's own `Presence` faded in again inside its arriving room, so
+    // the list opened at the square of the room's opacity and closed at the room's. A place that
+    // arrives with its holder shows the holder's opacity in every frame, opening and closing.
+    name: "nested-arrival",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { values: ["Projects", "lervo"] },
+    together: ["Projects", "lervo"],
+    rules: [3],
+  },
+  {
+    // pli_7361879e: a place inside a view that arrives fades with the view, not again inside it.
+    // A view waits for the old view to leave, so the place's own fade had mostly ended by then and
+    // it trailed the view by at most 0.011; the scene keeps it on the view's clock.
+    name: "nested-view-arrival",
+    events: [[0, 1]],
+    until: 800,
+    reading: { values: ["Fix the flaky test", "Ship the release", "lervo"] },
+    together: ["Ship the release", "lervo"],
+    rules: [3],
+  },
 ];
