@@ -75,6 +75,28 @@ describe("the OS settings check", () => {
     ]);
   });
 
+  it("pairs only lists that meet on an element, in order, repeating the durations", () => {
+    const css = `
+      .over { transition-property: transform; }
+      .over[data-on] { transition-property: color; transition-duration: var(--motion-duration-color); }
+      .d .context { transition-property: transform; }
+      .context { transition-property: color; transition-duration: var(--motion-duration-color); }
+      .cycle { transition-property: color, opacity, transform; transition-duration: var(--motion-duration-color), var(--motion-duration-enter); }
+      .late { transition: color var(--motion-duration-color) var(--motion-easing-standard); transition-property: transform; }
+      .lend { transition: color var(--motion-duration-color) var(--motion-easing-standard); }
+      .lend[data-on] { transition-property: transform; }
+      .a .pin { transition-duration: var(--motion-duration-color); }
+      .b .pin { transition: transform var(--motion-duration-enter) var(--motion-easing-standard); }
+    `;
+    expect(motionSettingViolations(css, "x.css", instant)).toEqual([
+      "x.css: .d .context moves transform on the color duration",
+      "x.css: .cycle moves transform on the color duration",
+      "x.css: .late moves transform on the color duration",
+      "x.css: .lend[data-on] moves transform on the color duration",
+      "x.css: .a .pin moves all on the color duration",
+    ]);
+  });
+
   it("rejects script motion that would still wait or move under reduced motion", () => {
     const held = `
       const timer = setTimeout(() => {

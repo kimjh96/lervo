@@ -164,22 +164,52 @@ function sameElement(a, b) {
 }
 
 /**
+ * A selector's specificity as one number to compare: ids, then classes, attributes, and
+ * pseudo-classes, then elements and pseudo-elements. `:where()` adds nothing, and `:not()`, `:is()`,
+ * and `:has()` add what they hold.
+ */
+function specificity(selector) {
+  const plain = selector
+    .replaceAll(/:where\([^)]*\)/gu, "")
+    .replaceAll(/:(?:not|is|has)\(([^)]*)\)/gu, " $1");
+  const count = (pattern) => plain.match(pattern)?.length ?? 0;
+  return (
+    count(/#[\w-]+/gu) * 10_000 +
+    count(/\.[\w-]+|\[[^\]]*\]|(?<!:):(?!:)[\w-]+/gu) * 100 +
+    count(/(?:^|[\s>+~])[a-z][\w-]*|::[\w-]+/gu)
+  );
+}
+
+/** Whether `rule`'s declarations win over `other`'s on some element both style. */
+const winsSomewhere = (rule, other) =>
+  rule.selectors.some((a) =>
+    other.selectors.some((b) => {
+      if (!sameElement(a, b)) return false;
+      const [mine, theirs] = [specificity(a), specificity(b)];
+      return mine > theirs || (mine === theirs && rule.order > other.order);
+    }),
+  );
+
+/**
  * The properties a rule moves on the color duration. CSS pairs `transition-property` with
  * `transition-duration` by position, repeating the durations, and an element takes each list from
  * whichever rule sets it last, so a rule that sets one list combines with the other list of every
  * rule that styles the same element; a rule that sets durations where no rule names properties
- * moves `all`.
+ * moves `all`. A rule that sets both lists lends one only where this rule's own list wins over
+ * its, because wherever that rule wins it replaces this rule's list too.
  */
 function colorDurationProperties(rule, all) {
   if (rule.names === undefined && rule.durations === undefined) return [];
-  const others = all.filter(
+  const own = rule.names !== undefined ? "names" : "durations";
+  const lenders = all.filter(
     (other) =>
-      other !== rule && rule.selectors.some((a) => other.selectors.some((b) => sameElement(a, b))),
+      other !== rule &&
+      (other[own] === undefined || winsSomewhere(rule, other)) &&
+      rule.selectors.some((a) => other.selectors.some((b) => sameElement(a, b))),
   );
-  const fromOthers = (key) =>
-    others.map((other) => other[key]).filter((list) => list !== undefined);
-  const propertyLists = rule.names !== undefined ? [rule.names] : fromOthers("names");
-  const durationLists = rule.durations !== undefined ? [rule.durations] : fromOthers("durations");
+  const borrowed = (key) => lenders.map((other) => other[key]).filter((list) => list !== undefined);
+  const propertyLists = rule.names !== undefined ? [rule.names] : borrowed("names");
+  const durationLists = rule.durations !== undefined ? [rule.durations] : borrowed("durations");
   const moved = new Set();
   for (const properties of propertyLists.length > 0 ? propertyLists : [["all"]])
     for (const durations of durationLists)
@@ -208,9 +238,10 @@ export function motionSettingViolations(css, file, instant) {
         .flatMap(({ selectors }) => selectors),
     ),
   );
-  const all = rules(keyframesRemoved(rest)).map((rule) => ({
+  const all = rules(keyframesRemoved(rest)).map((rule, order) => ({
     ...rule,
     ...transitionLists(rule.body),
+    order,
   }));
   for (const rule of all) {
     const { selectors, body } = rule;
