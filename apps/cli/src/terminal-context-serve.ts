@@ -48,9 +48,11 @@ async function runtimeHash(entry: string): Promise<string> {
 
 /**
  * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
- * server warms the checkout it served last; a lane passes no `warmth`.
+ * server warms the checkout it served last; a lane passes no `warmth`. A hook never starts while
+ * warming runs: past the wait it is refused, so a tool hook's memory selection time never counts
+ * warming's (ADR-0726, "Agent memory performance").
  */
-function servedTerminalContextRun(
+export function servedTerminalContextRun(
   store: string,
   warmth?: TerminalContextWarmth,
 ): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
