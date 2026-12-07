@@ -46,21 +46,48 @@ Compaction: 9 of 9 pass, across 9 agents. The sample is each agent's last compac
 | 18:56    | Orin  | Mutation script                                                           | Sees mutation M1 did not apply and reads the real line     |
 | 18:58    | Eren  | Status-line check                                                         | Sees the failed `cd` and runs `head` again                 |
 
-Restart: 4 of 4 pass, across 3 agents (Haru, Juno, Eren). Four is below the five the target needs, so the restart target is not judged yet. The four-week check adds the restarts after these.
+Restart: 28 of 28 pass, across 7 agents (Haru, Mira, Noel, Sena, Juno, Eren, Bora), so the after-install restart target is met. The four-week check judges the restarts after these.
 
-| Time (Z) | Agent                                   | Step before                              | First action after                                                |
-| -------- | --------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
-| 05:56    | Haru                                    | Waiting on three work waits              | Reads the three waits' output, then #1345 and the CLI tag         |
-| 10:41    | Juno (#1381 sub-conversation)           | Waiting for CI on 4f359292d              | Reads the wait's output, then `gh pr checks 1381`                 |
-| 11:21    | Juno (ADR-0726 report sub-conversation) | Asked Bora to review #1393 again         | Reads the wait's output and the checks of #1393                   |
-| 11:48    | Eren                                    | Waiting for the required checks of #1393 | Reads the wait's output, finds a failed test shard, reads its log |
+The sample is every restart between install and 19:06Z: each `SessionStart` hook with source `resume` in the agents' transcripts, one per conversation and minute. There were 91. Every one of the 28 below began with Lervo's call; the other 63 are counted under "Not counted".
+
+| Time (Z) | Agent                                   | Step before                                                                              | First action after                                                                                                           |
+| -------- | --------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 05:56    | Haru                                    | Waiting on three work waits; the session had hit its usage limit                         | Reads the three waits' output, then #1345 and the CLI tag                                                                    |
+| 06:54    | Haru                                    | Said it would check CI on the new commit bcd95547e when the wait ended, then merge #1367 | Checks #1367's CI on bcd95547e, then writes the run into the body to merge                                                   |
+| 07:59    | Mira                                    | The glass tokens waited on the capture permission                                        | Checks the installed ADE and whether capture works; it still does not, so it waits with `--for`                              |
+| 08:19    | Noel                                    | Said its next step was #1373; Lervo called pli_936081fd, whose timed wait had come due   | Looks the record up in `work list`, then searches its own transcript for what it had found on it (four calls) before working |
+| 09:47    | Haru                                    | Waiting for #1384's CI                                                                   | Reads the wait's output, finds a failed ADE check, reads its log                                                             |
+| 10:02    | Sena                                    | Waiting for #1371's CI                                                                   | Reads the wait's output, checks whether main moved, merges #1371                                                             |
+| 10:41    | Juno (#1381 sub-conversation)           | Waiting for CI on 4f359292d                                                              | Reads the wait's output, then `gh pr checks 1381`                                                                            |
+| 10:49    | Sena                                    | pli_445e0669 closes after the release installs                                           | Reads the release wait's output, then waits with `--for` on the release record                                               |
+| 11:03    | Sena                                    | Waiting for the release candidate                                                        | Reads the wait's output, checks the candidate holds main and the four commits, merges 0.92.0                                 |
+| 11:21    | Juno (ADR-0726 report sub-conversation) | Asked Bora to review #1393 again                                                         | Reads the wait's output and the checks of #1393                                                                              |
+| 11:36    | Sena                                    | Recheck convergence after the next share write                                           | Runs `knowledge convergence status`, then reads the host log                                                                 |
+| 11:42    | Noel                                    | Waiting on reviews; pli_dc65484a paused behind #1390                                     | Checks its pull requests and the record's link to #1390, then reads #1388's failed log                                       |
+| 11:42    | Haru                                    | Waiting while #1384 was not merged                                                       | Reads the wait's output (#1387 merged), merges main into its branch, pushes                                                  |
+| 11:48    | Eren                                    | Waiting for the required checks of #1393                                                 | Reads the wait's output, finds a failed test shard, reads its log                                                            |
+| 12:41    | Juno (#1381 sub-conversation)           | Waiting for CI                                                                           | Reads the wait's output, checks the body's Code quality item, returns pli_f9f933ad                                           |
+| 14:17    | Sena                                    | Waiting for the release run                                                              | Reads the failed wait's output, then the failed CLI release matrix run                                                       |
+| 14:32    | Juno (#1381 sub-conversation)           | Waiting for CI on #1381                                                                  | Reads the wait's output and its failures, then `work list`                                                                   |
+| 14:38    | Mira                                    | Waiting for #1409's CI                                                                   | Reads the failed wait's output, then the failed shard's log                                                                  |
+| 14:40    | Sena                                    | Waiting for the release matrix re-run                                                    | Reads the wait's output; the re-run failed again, so it reads each job's result                                              |
+| 14:52    | Sena                                    | Waiting for the release run                                                              | Reads the wait's success, merges #1397, then waits for the tag                                                               |
+| 15:08    | Mira                                    | Waiting for #1409's CI                                                                   | Reads the wait's output, then replaces the body's blocked lines with the runs                                                |
+| 15:17    | Sena                                    | pli_23d28884 after its child work                                                        | Reads how the knowledge host service builds `PATH`, then the installed plist                                                 |
+| 15:31    | Noel                                    | pli_068f83c0 waited behind pli_6d12ef78                                                  | Checks how the two relate, then reads the open-turn marker code                                                              |
+| 15:37    | Juno                                    | #1408 fixes pli_44084ca8 and was in review                                               | Checks #1408's review state; tries `work show`, which does not exist, then `work list`                                       |
+| 16:51    | Sena                                    | Recheck the held debt at 16:51Z                                                          | Checks that #1369 is installed, then reads the held debt by reason                                                           |
+| 17:30    | Haru                                    | Waiting until 17:30Z for a release with 4661c00d1                                        | Checks the tags and the installed version, then the open release pull requests                                               |
+| 17:43    | Bora                                    | Recheck the debt by reason once #1369 ships                                              | Checks that v0.93.0 holds #1369, then reads the debt by reason                                                               |
+| 18:43    | Haru                                    | Waiting for #1427's checks                                                               | Reads the wait's output, then the body's unchecked items before merging                                                      |
+
+08:19 Noel passes, at a cost. Its first action is the called record, not #1373, which matches the step Lervo's call named. But the restored state did not say what Noel had found on pli_936081fd before, so it read that back from its own transcript. That is the gap ADR-0726's memory is meant to close, and the four-week check looks for it again.
 
 Not counted, with the reason:
 
-- 05:56 Sena, 05:56 Juno, 11:21 Bora, 11:33 Eren: the turn started with a new instruction or review request from another agent.
-- 09:21 (#1381), 09:51 (ADR-0726 report), 10:34 Bora: the session's first turn.
-- 08:22 Yuna, 15:44 Juno: a command's output that quoted a restored state, not a restart.
-- 05:34, 05:38, 05:46 (Noel, Mira, Eren): before install.
+- 63 restarts began with a message from another agent: an instruction, review request, verdict, or result. Among them: 05:56 Sena, 05:56 Juno, 05:56 Noel, 06:00 Mira, 06:04 Bora, 06:06 Eren, 11:21 Bora, and 11:33 Eren.
+- A session's first turn starts with source `startup`, not `resume`, so it is not among the 91.
+- 05:34, 05:38, and 05:46 (Noel, Mira, Eren): before install.
 
 The first probe is already chosen. On 2026-12-05, Juno found that verdicts and send-backs are `plan.work.changed` events, with `cause` set to `problem` or `returned`, in `.lervo/data/events.sqlite`. Juno then queried them read-only for the baseline below. A later Juno session that builds `lervo agent memory report` should use that without searching again.
 
