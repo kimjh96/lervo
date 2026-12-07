@@ -191,6 +191,15 @@ export async function documentFreshnessOwnershipResolver(
  * staleness projection is no longer a source. The drift lint still runs in
  * `evaluate_and_record` mode for its own report, and this adds Git and reference facts.
  */
+/** Whether the reference lint collapsed findings of a source code into one truncation issue. */
+function lintCutFindings(lint: KnowledgeLintResult): boolean {
+  return lint.issues.some(
+    (issue) =>
+      issue.code === "document_reference_findings_truncated" &&
+      (issue.reasons ?? []).some((code) => findingCodes.has(code)),
+  );
+}
+
 export async function observeDocumentFreshnessFindings(input: {
   repositoryRoot: string;
   now: Date;
@@ -228,15 +237,9 @@ export async function observeDocumentFreshnessFindings(input: {
   const reading = await queuedLivingSuspicions(root, head, input.now, recordRoots);
   const queued = reading.queued;
   for (const path of queued.keys()) add(path, "document_suspect");
-  let lintComplete = true;
   for (const issue of lint.issues) {
     const source = findingCodes.get(issue.code);
     if (source !== undefined) add(issue.path, source);
-    if (
-      issue.code === "document_reference_findings_truncated" &&
-      (issue.reasons ?? []).some((code) => findingCodes.has(code))
-    )
-      lintComplete = false;
   }
   const taxonomy: DecisionTaxonomy | null = await loadDecisionTaxonomy(root).catch(() => null);
   const scopes = archiveScopes(taxonomy);
@@ -343,6 +346,6 @@ export async function observeDocumentFreshnessFindings(input: {
     suspicionQueue: reading.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
-    complete: lintComplete && paths.length <= MAXIMUM_FINDINGS,
+    complete: !lintCutFindings(lint) && paths.length <= MAXIMUM_FINDINGS,
   };
 }
