@@ -338,3 +338,43 @@ it("starts no provider call and spends no budget while an upgrade already waits 
   expect(providerQuantum.remaining).toBe(1);
   expect(release).toHaveBeenCalledOnce();
 });
+
+it("refuses a call on a spent turn quantum as its own code and lets a retry run outside it (ADR-0752)", async () => {
+  const release = vi.fn(async () => {});
+  vi.mocked(acquireKnowledgeProviderAdmission).mockClear();
+  vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValue({
+    observationHash: sha256("admission"),
+    release,
+  });
+  vi.mocked(reserveConvergenceProviderCall).mockClear();
+  const providerQuantum = { remaining: 0 };
+  const context = {
+    storage: { paths: { repositoryRoot: "/repository" }, events: {}, artifacts: {} },
+    provider: "claude",
+    signal: new AbortController().signal,
+    liveWorkPending: async () => false,
+    assertSourceExact: () => {},
+    assertSourceCurrent: () => {},
+    providerQuantum,
+    yieldToUpgrade: async () => false,
+  } as unknown as ConvergenceRuntimeContext;
+  const call = (retry: boolean) =>
+    withKnowledgeProviderAdmission({
+      context,
+      state,
+      authority: { assertCurrent: async () => {} } as unknown as ConvergenceAssignmentAuthority,
+      budget: { batchId: "batch", maximumCalls: 2 },
+      ...(retry ? { retry } : {}),
+      run: async () => "answer",
+    });
+  // The host refused nothing, so the code is not the admission code a stage waits on.
+  await expect(call(false)).rejects.toMatchObject({ code: "knowledge_turn_quantum_spent" });
+  expect(acquireKnowledgeProviderAdmission).not.toHaveBeenCalled();
+  expect(reserveConvergenceProviderCall).not.toHaveBeenCalled();
+  // The second call for a rejected answer still takes admission and the batch budget.
+  await expect(call(true)).resolves.toBe("answer");
+  expect(acquireKnowledgeProviderAdmission).toHaveBeenCalledOnce();
+  expect(reserveConvergenceProviderCall).toHaveBeenCalledOnce();
+  expect(providerQuantum.remaining).toBe(0);
+  expect(release).toHaveBeenCalledOnce();
+});

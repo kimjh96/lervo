@@ -40,14 +40,25 @@ function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   return waitingFor(ledger, record).length === 0;
 }
 
-/** Every call not delivered yet that may start now, oldest record first. */
+/**
+ * Every call not delivered yet that may start now, the one due longest first: by the place of its
+ * record's last change in the store's order. A delivered call is due again only after a change of
+ * its record, which places it after every call already due. The work room starts one call for each
+ * agent at a time, so a call waits at most for the calls of its agent that were due before it.
+ * Until pli_aaea7272 the oldest record went first: on 2026-12-07 two of Noel's records from the day
+ * before changed and were called again and again, and two records Yuna gave Noel at 08:12 and
+ * 08:16 were never delivered in 40 minutes.
+ */
 export function pendingWorkCalls(ledger: WorkLedger, now: string): WorkCall[] {
+  const placeOf = (record: WorkRecord) => ledger.changedOrder.get(record.itemId) ?? 0;
   return [...ledger.records.values()]
     .filter((record) => callable(ledger, record))
     .filter((record) => !holdInForce(ledger.holds.get(partyKey(record.with)), now))
     .sort(
       (left, right) =>
-        left.createdAt.localeCompare(right.createdAt) || left.itemId.localeCompare(right.itemId),
+        placeOf(left) - placeOf(right) ||
+        left.createdAt.localeCompare(right.createdAt) ||
+        left.itemId.localeCompare(right.itemId),
     )
     .map((record) => ({
       itemId: record.itemId,

@@ -20,6 +20,7 @@ import {
   type DocumentNormalizationEnvelope,
   type DocumentNormalizationResponse,
   type RepositoryDocumentNormalizationCompiler,
+  markDocumentNormalizationCallRefused,
 } from "../src/index.js";
 
 const roots: string[] = [];
@@ -1485,6 +1486,38 @@ describe("document content normalization", () => {
     expect(candidate.items).toHaveLength(2);
     expect(calls).toEqual([["docs/operations/beta.md"]]);
     expect(secondProgress).toContainEqual({ status: "completed", cached: 1 });
+  });
+
+  it("throws a call its caller refused before the provider instead of splitting its shard (ADR-0752)", async () => {
+    const root = await repository();
+    await mkdir(resolve(root, "docs/operations"), { recursive: true });
+    await writeFile(resolve(root, "docs/operations/alpha.md"), "# Alpha\n\nKeep alpha current.\n");
+    await writeFile(resolve(root, "docs/operations/beta.md"), "# Beta\n\nKeep beta current.\n");
+    const calls: string[][] = [];
+    const normalizer: RepositoryDocumentNormalizationCompiler = {
+      descriptor: compiler([]).descriptor,
+      async normalize() {
+        throw new Error("unused");
+      },
+      async normalizeObserved(envelope) {
+        calls.push(envelope.documents.map((document) => document.path));
+        const refused = Object.assign(new Error("turn quantum spent"), { code: "spent" });
+        markDocumentNormalizationCallRefused(refused);
+        throw refused;
+      },
+    };
+    const progress: string[] = [];
+
+    await expect(
+      compileConfiguredDocumentNormalizationCandidate({
+        repositoryRoot: root,
+        compiler: normalizer,
+        signal: new AbortController().signal,
+        onShardProgress: ({ status }) => progress.push(status),
+      }),
+    ).rejects.toMatchObject({ message: "turn quantum spent", code: "spent" });
+    expect(calls).toEqual([["docs/operations/alpha.md", "docs/operations/beta.md"]]);
+    expect(progress).not.toContain("split_retry");
   });
 });
 

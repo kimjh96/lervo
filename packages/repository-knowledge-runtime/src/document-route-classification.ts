@@ -6,6 +6,7 @@ import {
   DOCUMENT_ROUTE_CLASSIFICATION_TASK,
   documentRouteClassificationContract,
   documentRouteClassificationInstruction,
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   MAXIMUM_DOCUMENT_ROUTE_BATCH,
   recordDocumentRouteClassifications,
   recordDocumentRouteClassificationViolation,
@@ -137,6 +138,7 @@ export async function classifyDeferredDocumentRoutes(
       code !== undefined &&
       [
         "knowledge_capacity_unavailable",
+        KNOWLEDGE_TURN_QUANTUM_SPENT,
         "knowledge_foreground_yield",
         "knowledge_provider_paused",
         "knowledge_usage_unavailable",

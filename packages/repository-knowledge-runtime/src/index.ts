@@ -180,6 +180,7 @@ export {
 export {
   MAXIMUM_TURN_JUDGMENTS,
   noteUnrecordedTurnJudgment,
+  readTurnJudgmentRecord,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   settledTurnJudgment,
@@ -563,7 +564,11 @@ export {
   type ReportedRule,
   type ReportedRules,
 } from "./owner-rule-day-report.js";
+export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js";
+export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {
   recordKnowledgeRuleEnforcement,
+  recordKnowledgeRuleEnforcements,
   type KnowledgeRuleEnforcementInput,
+  type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";

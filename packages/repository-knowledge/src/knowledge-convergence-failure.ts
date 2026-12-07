@@ -17,6 +17,11 @@ export const MAXIMUM_UNCLASSIFIED_STAGE_ATTEMPTS = 4;
 export const MAXIMUM_VERIFICATION_ENVIRONMENT_ATTEMPTS = 4;
 export const VERIFICATION_ENVIRONMENT_FAILED = "knowledge_verification_environment_failed";
 /**
+ * ADR-0752: a claimed stage needed another provider call after its turn spent the quantum. The host
+ * refused nothing, so the stage waits on no admission and queues again at the next cycle.
+ */
+export const KNOWLEDGE_TURN_QUANTUM_SPENT = "knowledge_turn_quantum_spent";
+/**
  * A verification command that ran out of time may have met a busy host or a hanging check. Each
  * attempt costs the whole timeout and a busy host outlasts a short backoff, so it is not retried
  * at once: it settles and is reevaluated later.
@@ -87,6 +92,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
     "normalization_budget_exceeded",
     "knowledge_capacity_unavailable",
     "knowledge_foreground_yield",
+    KNOWLEDGE_TURN_QUANTUM_SPENT,
     "assignment_path_conflict",
     "assignment_path_outside_responsibility",
     "knowledge_semantic_review_invalid",
