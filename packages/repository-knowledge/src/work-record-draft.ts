@@ -11,7 +11,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
-import { waitingFor, partiesAbove } from "./work-record-links.js";
+import { waitingFor, partiesWaitingAbove } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**
@@ -134,7 +134,7 @@ export const FRESH = {
 
 /** The next party above the one that has the move; the owner above everyone. */
 function oneStepUp(ledger: WorkLedger, record: WorkRecord, from: WorkParty): WorkParty {
-  const above = partiesAbove(ledger, record);
+  const above = partiesWaitingAbove(ledger, record);
   return above[above.findIndex((party) => sameParty(party, from)) + 1] ?? OWNER;
 }
 

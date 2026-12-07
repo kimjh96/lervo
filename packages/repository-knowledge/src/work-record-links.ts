@@ -3,7 +3,9 @@
 import {
   OWNER,
   partyKey,
+  sameAgent,
   sameParty,
+  type WorkAgent,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
@@ -63,10 +65,47 @@ export function inParties(parties: readonly WorkParty[], party: WorkParty): bool
 
 /** Who stands above the worker of a record and is still here, nearest first, the owner last. */
 export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
+  return requestersOf(ledger, record, withAncestors(ledger, record));
+}
+
+/**
+ * Who above the worker still waits for the record, nearest first, the owner last. The walk stops
+ * at a closed record: its requester took its result and waits for nothing under it, so work moved
+ * up past it would be with nobody (pli_3ca9b3ba).
+ */
+export function partiesWaitingAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
+  const chain = withAncestors(ledger, record);
+  const closed = chain.findIndex((item, depth) => depth > 0 && item.state !== "open");
+  return requestersOf(ledger, record, closed < 0 ? chain : chain.slice(0, closed));
+}
+
+function requestersOf(ledger: WorkLedger, record: WorkRecord, chain: WorkRecord[]): WorkParty[] {
   const above: WorkParty[] = [];
-  for (const item of withAncestors(ledger, record)) {
+  for (const item of chain) {
     if (sameParty(item.requester, record.worker) || partyGone(ledger, item.requester)) continue;
     if (!inParties(above, item.requester)) above.push(item.requester);
   }
   return inParties(above, OWNER) ? above : [...above, OWNER];
+}
+
+/** Everyone who asked for what is above work under `record`, and every worker above it. */
+function askedAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
+  return withAncestors(ledger, record).flatMap((item, depth) =>
+    depth === 0 ? [item.requester] : [item.requester, item.worker],
+  );
+}
+
+/**
+ * Whether work under `record` given or handed to `to` goes above the caller (`work_upward`).
+ * Another agent is above in any of its conversations; the caller's own agent only in the very
+ * conversation above, so a conversation the caller opens for a step of its own record is not
+ * (pli_3ca9b3ba).
+ */
+export function receiverAbove(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  input: { readonly by: WorkAgent; readonly to: WorkAgent },
+): boolean {
+  const same = sameAgent(input.by, input.to) ? sameParty : sameAgent;
+  return askedAbove(ledger, record).some((party) => same(party, input.to));
 }

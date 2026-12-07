@@ -136,8 +136,61 @@ describe("where new work goes (ADR-0700)", () => {
   it("may go to an agent above the turn's record only as a record of its own", () => {
     const { room, work } = haruWorks();
     expect(room.assign(haru, yuna, work)).toMatchObject({ code: "work_upward" });
+    // Another agent is above in any of its conversations, not only the one that asked.
+    const yunaElsewhere = agent("yuna", "wsp_elsewhere");
+    expect(room.assign(haru, yunaElsewhere, work)).toMatchObject({ code: "work_upward" });
     const own = room.given(haru, yuna, null, "a question for Yuna's role");
     expect(room.record(own)).toMatchObject({ parentId: null, requester: haru, worker: yuna });
+  });
+
+  it("gives a step of the caller's own record to its own sub-conversation (pli_3ca9b3ba)", () => {
+    const room = new Room();
+    // Haru keeps a record for herself, then opens a sub-conversation for a step of it.
+    const own = room.given(haru, haru, null, "Haru's own work");
+    const sub = agent("haru", "wsp_sub");
+    const step = self(room, sub, own, "a step of Haru's own work");
+    expect(room.record(step)).toMatchObject({ parentId: own, requester: haru, worker: sub });
+    // A step she keeps in this conversation goes under it too.
+    const kept = self(room, haru, own, "a step Haru keeps here");
+    expect(room.record(kept)).toMatchObject({ parentId: own, requester: haru, worker: haru });
+    // The sub-conversation still gives nothing back to the conversation that asked it.
+    const back = room.assignExact({
+      by: sub,
+      to: haru,
+      parentId: step,
+      title: "back to the asking conversation",
+      doneWhen: "done",
+      after: [],
+      now: at,
+    });
+    expect(back).toMatchObject({ ok: false, code: "work_upward", itemId: step });
+  });
+
+  it("hands the caller's own record to its own sub-conversation, never back (pli_3ca9b3ba)", () => {
+    const room = new Room();
+    const own = room.given(haru, haru, null, "Haru's own work");
+    const sub = agent("haru", "wsp_sub");
+    expect(room.hand(haru, own, sub)).toMatchObject({ ok: true });
+    expect(room.record(own)).toMatchObject({ requester: haru, worker: sub });
+    // Another agent who asked stays above in any conversation.
+    const asked = room.given(yuna, haru, null, "Yuna's work");
+    const yunaElsewhere = agent("yuna", "wsp_elsewhere");
+    expect(room.hand(haru, asked, yunaElsewhere)).toMatchObject({ code: "work_upward" });
+  });
+
+  it("moves work handed back under a closed record to the owner, not to its closer", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const parent = room.given(yuna, haru, root, "Yuna's work");
+    room.done(haru, parent);
+    // Haru gives out a follow-up after finishing, then Yuna takes the result and closes it.
+    const follow = room.given(haru, haru, parent, "a follow-up");
+    expect(room.done(yuna, parent, null, null, root)).toMatchObject({ ok: true });
+    room.hand(haru, follow, orin);
+    room.done(orin, follow);
+    // Handing it again moves it up: Yuna waits for nothing under her closed record.
+    expect(room.hand(haru, follow, juno)).toMatchObject({ ok: true });
+    expect(room.record(follow)).toMatchObject({ state: "open", with: { kind: "owner" } });
   });
 
   it("counts only a review's verdict for a record, never a verdict of work under it", () => {

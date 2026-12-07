@@ -32,21 +32,13 @@ import {
   workEnded,
   childrenOf,
   waitingFor,
-  withAncestors,
   partyGone,
   inParties,
   partiesAbove,
+  receiverAbove,
 } from "./work-record-links.js";
 
 /** ADR-0700: what an agent does to a record with `lervo work`, decided from one copy of the ledger. */
-/** The agents no new work under `record` may be given to: everyone who asked for what is above. */
-function above(ledger: WorkLedger, record: WorkRecord | undefined): WorkParty[] {
-  if (record === undefined) return [];
-  return withAncestors(ledger, record).flatMap((item, depth) =>
-    depth === 0 ? [item.requester] : [item.requester, item.worker],
-  );
-}
-
 export function assignWork(
   ledger: WorkLedger,
   input: {
@@ -92,12 +84,7 @@ export function assignWork(
     (parent.result === null || !sameParty(parent.worker, input.by))
   )
     return refuseWork("work_ended", parent.itemId);
-  const toSelf = sameParty(input.by, input.to);
-  if (
-    parent !== null &&
-    !toSelf &&
-    above(ledger, parent).some((party) => sameAgent(party, input.to))
-  )
+  if (parent !== null && !sameParty(input.by, input.to) && receiverAbove(ledger, parent, input))
     return refuseWork("work_upward", parent.itemId);
   const reviewed = input.reviews == null ? null : openWork(ledger, input.reviews);
   if (reviewed !== null) {
@@ -166,8 +153,7 @@ export function handWork(
   const byAbove = partiesAbove(ledger, record).some((party) => sameParty(party, input.by));
   if (!byAbove && !(byWorker && sameParty(record.with, input.by)))
     return refuseWork("work_not_yours", record.itemId);
-  if (above(ledger, record).some((party) => sameAgent(party, input.to)))
-    return refuseWork("work_upward", record.itemId);
+  if (receiverAbove(ledger, record, input)) return refuseWork("work_upward", record.itemId);
   const draft = new WorkDraft(ledger, input.by);
   const before = input.changedFiles === true ? [] : record.handedBy;
   if (byWorker ? before.length > 0 : inParties(before, input.by)) {
