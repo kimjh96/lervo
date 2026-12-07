@@ -126,6 +126,18 @@ function roundContext(
 }
 
 /**
+ * ADR-0766: what the candidate may have spent when a round ends. Generation and the first round
+ * share one candidate budget; the second agreement ADR-0561 requires brings one more, so a round
+ * has one candidate budget for each round asked so far, its own included.
+ */
+export function freshnessCrossCheckRoundBudget(
+  candidate: Pick<DocumentFreshnessCandidateV1, "crossCheckRounds">,
+  maximumTokens: number,
+): number {
+  return maximumTokens * ((candidate.crossCheckRounds?.length ?? 0) + 1);
+}
+
+/**
  * One ADR-0557 Tier 0 round in a fresh no-capability session, separate from the generation call
  * and from every earlier round. It shares generation's admission, ceilings, and usage records, and
  * its tokens count inside the candidate budget. Every failure settles as `unavailable` with its
@@ -176,7 +188,10 @@ async function runFreshnessCrossCheckRound(input: {
     ],
     sourceRevision: stored.document.hash,
   };
-  const remaining = Math.max(0, input.maximumTokens - candidate.tokensObserved);
+  const remaining = Math.max(
+    0,
+    freshnessCrossCheckRoundBudget(candidate, input.maximumTokens) - candidate.tokensObserved,
+  );
   // ADR-0756: the round is estimated as it is sent, with the fixed cost every call is charged.
   const estimated = freshnessEstimatedRequestTokens({
     source,
