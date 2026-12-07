@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f73b94d74055b82c45601676"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A lesson kept with lervo work done --learned no longer drops another session's text kept beside the lesson it replaces, and names its session as memory records do."

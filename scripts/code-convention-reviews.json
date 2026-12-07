@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:dacf8d9e9c40be2335d31167e044ba53dc0144be832035e36f8cd5e488217c44",
+      "contentHash": "sha256:aa1983215fc3e59beec7025a760512a40b586bdc3a0a901bc29c2f61de5f1912",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738), and owner_rule_unenforced (ADR-0743), live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:22f2485e23302eda4bbcd0d1cf7879ebf69dd8d3476c607c774c0108c9f12dd9",
+      "contentHash": "sha256:de2a54ac9cb019add81984bd8e7550da74adc78a21b84aa86db880e9435cccc7",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), and the turn judgment the CLI's Stop and reports call (ADR-0738).",
       "disposition": "cohesive"
@@ -123,9 +123,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:fd8c5c9970c43a76e5f79050b19dddc489457fd0acfb8379e92034e87ac13cb2",
+      "contentHash": "sha256:7ef5b8f196a92691d71874713887ba5734e387df4b87c24dab7afe3308e49630",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, and protected Markdown fragments are separate modules. The compiler uses the shared coverage guard before provider calls; preparation and apply use the complete scanner. ADR-0604 reclassifies a same-snapshot lifecycle mismatch as a stale candidate; ADR-0653 asks the split layout whether an oversized document is splittable.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, and protected Markdown fragments are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot lifecycle mismatch as stale, ADR-0653 asks the split layout about oversized documents, and ADR-0752 marks a failed shard's one-document split as a retry; its split rule is a module.",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +158,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:b83e4b0704093fcf770814a4b982fe7d3c97f6fdb398fb726b15bc26fa430500",
+      "contentHash": "sha256:99e4d77d1c7d1cabadd1a43cb47d7c6b467a8ecd5a2d6e5aa7668367f40ce690",
       "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, such as the work record next steps of ADR-0730, the turn judgment of ADR-0738, the promise requirement of ADR-0747, the merge hold of ADR-0748, and the intake enforcement contract of ADR-0743.",
+      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one package contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, and ADR-0726 did. ADR-0752 adds one name in an existing line and one line for its refused-call mark, and ADR-0743 one line for its intake enforcement contract.",
       "disposition": "cohesive"
     },
     {

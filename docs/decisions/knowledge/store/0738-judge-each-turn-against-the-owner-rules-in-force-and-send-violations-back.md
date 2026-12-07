@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: ADR-0745 (unchecked turns), ADR-0747 (promises and open work)
+Amended by: ADR-0744 (repeated violations), ADR-0745 (unchecked turns), ADR-0747 (promises and open work)
 Amends: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
 Related: [ADR-0731](../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
 

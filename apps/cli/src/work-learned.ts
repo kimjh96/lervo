@@ -285,6 +285,8 @@ export async function writeLearned(
     }),
     expectedContentHash: base,
     ifBaseMoved: "keep_both",
+    // A lesson about this work merges nothing: texts kept beside its base stay (#1243's real run).
+    replaces: "own_text",
   });
   const line =
     recorded.unmerged.length > 0

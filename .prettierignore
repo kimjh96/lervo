@@ -570,8 +570,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0474-name-normalization-documents-outside-the-delegation.md
 # sha256:554a43561f3e1b65e8ba9277f58571a6dae441cd6f794b30483c018970679777
 /docs/decisions/knowledge/documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md
-# sha256:48d8b1c7086e62612e8f9363e4585345e217082997c8ad396ab9d6f9e3cfb52f
-/docs/decisions/knowledge/maintenance/0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md
 # sha256:133b62cd28130dd2e30405c755d4708c47bb8ba9dbb802df6140cd73494f2bb1
 /docs/decisions/knowledge/maintenance/0495-separate-fast-maintenance-status-from-expensive-verification.md
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
