@@ -85,7 +85,7 @@ The sample is every restart between install and 19:06Z: each `SessionStart` hook
 
 Not counted, with the reason:
 
-- 63 restarts began with a message from another agent: an instruction, review request, verdict, or result. Among them: 05:56 Sena, 05:56 Juno, 05:56 Noel, 06:00 Mira, 06:04 Bora, 06:06 Eren, 11:21 Bora, and 11:33 Eren.
+- 63 restarts began with a message from another agent: an instruction, review request, verdict, or result. Among them: 05:56 Sena, 05:56 Juno, 05:56 Noel, 06:00 Mira, 06:04 Bora, 06:06 Eren, 11:21 Bora, and 12:15 Eren.
 - A session's first turn starts with source `startup`, not `resume`, so it is not among the 91.
 - 05:34, 05:38, and 05:46 (Noel, Mira, Eren): before install.
 
