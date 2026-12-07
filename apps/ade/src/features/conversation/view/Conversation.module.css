@@ -103,6 +103,12 @@
   padding-block-start: var(--space-20);
 }
 
+/* A run is one speaker's: another speaker's tool line after it starts a new turn, so it keeps the
+   room anything after a run keeps, and every change of speaker reads alike (pli_d9d48b16). */
+.row[data-speaks="true"][data-follows="tool_activity"] {
+  padding-block-start: var(--space-20);
+}
+
 /* A notice that goes once it is over keeps the row's room inside its line, so the room closes with
    the line (ADE motion, "Disclosure"). */
 .row[data-ends="true"][data-kind] {

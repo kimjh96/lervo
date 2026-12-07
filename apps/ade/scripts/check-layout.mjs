@@ -3,8 +3,8 @@
 // and lengthens with the window, its opened list stays open while an agent's activity changes and
 // reads as one column, and the row keeps one height. It also opens and folds a message nobody can
 // tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened
-// list within the line and the window (`layout-list-width.mjs`), and keeps each tool line to one
-// line (`layout-tool-lines.mjs`).
+// list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
+// (`layout-tool-lines.mjs`), and keeps one room at every change of speaker (`layout-speakers.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -20,6 +20,7 @@ import { join } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
 import { unsureChecks } from "./layout-unsure.mjs";
 
@@ -340,6 +341,7 @@ Object.assign(
   }),
   toolLineChecks,
   unsureChecks,
+  speakerChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
