@@ -15,9 +15,12 @@ import {
 import { writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import {
+  correctedRule,
+  heldCorrection,
   type UncheckedCorrectionReason,
   uncheckedCorrections,
 } from "./turn-judgment-correction.js";
+import { UNHELD_WITHIN_MS } from "./turn-judgment-hold.js";
 import type { CliIo } from "./types.js";
 
 const RESULTS = ["kept", "violated", "cleared", "not_judgeable", "unchecked"] as const;
@@ -50,6 +53,11 @@ export interface RuleViolationsReport {
     /** `first_stop` for what the first `Stop` judged; `after_hold` for what the turn wrote after. */
     found: "first_stop" | "after_hold";
     held: boolean;
+    /**
+     * Not held, and no later turn of the session began since the entry was last written, so the
+     * session's next first `Stop` holds it (ADR-0753); false once one began or the entry is a day old.
+     */
+    holdAwaited: boolean;
     /** Whether the turn, held for this rule, was judged after and found to keep it. */
     putRight: boolean | null;
     /** Why no judgment reached the held turn's correction; null when one did or it was not held. */
@@ -67,6 +75,17 @@ export function ruleViolationsReport(input: {
   // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
   // every agent's and every time's entries.
   const unjudgedCorrections = uncheckedCorrections(input.entries, input.now);
+  const byTurn = new Map(input.entries.map((entry) => [entry.turnKey, entry]));
+  const latestBegun = new Map<string, number>();
+  for (const entry of input.entries)
+    latestBegun.set(
+      entry.sessionDigest,
+      Math.max(latestBegun.get(entry.sessionDigest) ?? -Infinity, Date.parse(entry.at)),
+    );
+  // The session's next first `Stop` takes what no hold reached within a day (ADR-0753).
+  const awaited = (entry: TurnJudgmentEntry) =>
+    input.now.getTime() - Date.parse(entry.at) < UNHELD_WITHIN_MS &&
+    latestBegun.get(entry.sessionDigest)! <= Date.parse(entry.updatedAt);
   const entries = input.entries.filter(
     (entry) =>
       Date.parse(entry.at) >= input.since.getTime() &&
@@ -82,6 +101,7 @@ export function ruleViolationsReport(input: {
       rules[ruleId][result] += 1;
     }
     const afterHold = entry.afterHold;
+    const correction = heldCorrection(entry, byTurn);
     for (const violation of entry.violations)
       violations.push({
         at: entry.at,
@@ -92,10 +112,11 @@ export function ruleViolationsReport(input: {
         quote: violation.quote,
         found: "first_stop",
         held: entry.held === true,
+        holdAwaited: entry.held !== true && awaited(entry),
         putRight:
-          entry.held !== true || afterHold?.status !== "judged"
+          entry.held !== true || correction?.status !== "judged"
             ? null
-            : !afterHold.violations.some((after) => after.ruleId === violation.ruleId),
+            : correctedRule(correction, violation.ruleId),
         correctionUnchecked: unjudgedCorrections.get(entry) ?? null,
       });
     // An earlier turn's after-hold violations are the holding turn's, listed with its entry.
@@ -108,7 +129,8 @@ export function ruleViolationsReport(input: {
         index: violation.index,
         quote: violation.quote,
         found: "after_hold",
-        held: false,
+        held: afterHold!.heldBy !== undefined,
+        holdAwaited: afterHold!.heldBy === undefined && awaited(entry),
         putRight: null,
         correctionUnchecked: null,
       });
@@ -144,7 +166,11 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
         item.kind === "message" ? `message ${item.index + 1}` : `action ${item.index + 1}`;
       const outcome =
         item.found === "after_hold"
-          ? "after the turn was held"
+          ? item.held
+            ? "after the turn was held; held at a later turn"
+            : item.holdAwaited
+              ? "after the turn was held; not held yet"
+              : "after the turn was held; not held"
           : item.held
             ? item.putRight === true
               ? "held, put right"
@@ -153,7 +179,9 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
                 : item.correctionUnchecked !== null
                   ? `held, correction not judged: ${item.correctionUnchecked}`
                   : "held"
-            : "not held";
+            : item.holdAwaited
+              ? "not held yet"
+              : "not held";
       lines.push(
         `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome})`,
       );

@@ -65,6 +65,12 @@ export interface TurnJudgmentAfterHold {
   status: Exclude<TurnJudgmentStatus, "pending" | "unjudged">;
   reason?: TurnJudgmentUncheckedReason;
   violations: TurnJudgmentViolation[];
+  /**
+   * The turn key of a later turn of the session whose first `Stop` held for what this records,
+   * or for the entry's own violations no hold had reached: that turn's `afterHold` then says
+   * whether they were put right (ADR-0753).
+   */
+  heldBy?: string;
 }
 
 export interface TurnJudgmentEntry {

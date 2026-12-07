@@ -13,7 +13,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
-import { turnJudgmentHoldText, type HeldTurnViolations } from "./turn-judgment-hold-text.js";
+import { recordAndHold, unheldTurns } from "./turn-judgment-hold.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnJudgmentJob } from "./turn-judgment-run.js";
@@ -112,15 +112,6 @@ const uncheckedEntry = (
   reason: NonNullable<TurnJudgmentEntry["reason"]>,
   now: Date,
 ): TurnJudgmentEntry => ({ ...entry, status: "unchecked", reason, updatedAt: now.toISOString() });
-
-const sameViolation = (
-  left: TurnJudgmentEntry["violations"][number],
-  right: TurnJudgmentEntry["violations"][number],
-) =>
-  left.ruleId === right.ruleId &&
-  left.kind === right.kind &&
-  left.index === right.index &&
-  left.quote === right.quote;
 
 /**
  * Writes entries within what the hook has left: the turn keys written, or null when the record
@@ -240,7 +231,8 @@ export async function judgeWholeTurn(
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }
-  const earlier = (await ports.readRecord(input.evidenceRoot, now).catch(() => []))
+  const recorded = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
+  const earlier = recorded
     .filter(
       (item) =>
         item.sessionDigest === turn.sessionDigest &&
@@ -249,6 +241,9 @@ export async function judgeWholeTurn(
         item.transcript !== null,
     )
     .slice(0, EARLIER_TURNS);
+  // What no hold reached is held now, with the turn's own and earlier violations (ADR-0753); a
+  // second `Stop` that judges its turn again holds nothing, so it takes none.
+  const unheld = hold ? unheldTurns(recorded, turn, earlier, now) : [];
   // Read once: its actions and writes select narrower rules, and the judgment reads its words.
   const reading = ports.reading(input.provider);
   const read =
@@ -271,7 +266,13 @@ export async function judgeWholeTurn(
         transcript: read,
         executionRoot: input.executionRoot,
       }),
-      include: earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
+      include: [
+        ...earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
+        ...unheld.flatMap((item) => [
+          ...item.violations.map((violation) => violation.ruleId),
+          ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
+        ]),
+      ],
     }),
     // Earlier turns are judged against the records open when each ended, so a record closed
     // since then is read too.
@@ -329,70 +330,14 @@ export async function judgeWholeTurn(
     jobs.map((job) => judgeTurnRange(job, input.provider, input.executionRoot, ports, bound.ask)),
   );
   const finished = ports.now();
-  return recordAndHold(input, ports, {
+  return recordAndHold((entries, guard) => record(input, ports, entries, guard), {
     jobs,
     entries: jobs.map((job, at) =>
       judgedTurnEntry(job.entry, job.rules, results[at]!, bound.judge, finished),
     ),
     earlier,
+    unheld,
     ruleText: rules.byId,
     hold,
   });
-}
-
-/**
- * Records a first `Stop`'s judgments in one write and returns its hold, or null. An earlier entry
- * is written only while the record holds the copy read before the calls, so a resident judgment
- * recorded meanwhile stays; the hold names and marks only what is written, with the own entry.
- */
-async function recordAndHold(
-  input: TurnJudgmentStopInput,
-  ports: TurnJudgmentStopPorts,
-  judged: {
-    jobs: readonly TurnJudgmentJob[];
-    entries: readonly TurnJudgmentEntry[];
-    earlier: readonly TurnJudgmentEntry[];
-    ruleText: HeldTurnViolations["ruleText"];
-    hold: boolean;
-  },
-): Promise<string | null> {
-  const { jobs, entries, earlier, ruleText, hold } = judged;
-  const own = entries.at(-1)!; // The turn this `Stop` ends is the last job.
-  // An earlier turn already held for a violation is not held for it again.
-  const fresh = new Map(
-    entries.map((item, at) => [
-      item.turnKey,
-      jobs[at]!.entry.held === true
-        ? item.violations.filter(
-            (violation) =>
-              !jobs[at]!.entry.violations.some((held) => sameViolation(held, violation)),
-          )
-        : item.violations,
-    ]),
-  );
-  const given: { reason: string | null } = { reason: null };
-  const written = await record(input, ports, entries, {
-    readAs: earlier,
-    shape: (taken) => {
-      if (!hold) return taken;
-      given.reason = turnJudgmentHoldText(
-        taken.map((item) => ({
-          earlierTurnEndedAt: item.turnKey === own.turnKey ? null : item.at,
-          violations: fresh.get(item.turnKey)!,
-          ruleText,
-        })),
-      );
-      if (given.reason === null) return taken;
-      // The held turn's own entry is marked even when only earlier turns broke a rule, so its
-      // second `Stop` finds it; each earlier entry the hold names records the turn that held it.
-      return taken.map((item) =>
-        item.turnKey === own.turnKey
-          ? { ...item, held: true as const }
-          : fresh.get(item.turnKey)!.length > 0
-            ? { ...item, held: true as const, heldBy: own.turnKey }
-            : item,
-      );
-    },
-  });
-  return written?.includes(own.turnKey) === true ? given.reason : null;
 }
