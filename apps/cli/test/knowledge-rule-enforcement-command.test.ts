@@ -324,13 +324,15 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       "  turn_words: the turn judge at Stop: given 1 · kept 0 · violated 1 · cleared 0",
     );
     expect(report).toContain("  ci: pnpm ade:check: not recorded by Lervo");
-    expect(report).toContain("Escalation steps (ADR-0744): not recorded by this CLI yet.");
+    expect(report).toContain(
+      "Escalation steps (ADR-0744): no agent broke one rule in a second turn within a day.",
+    );
 
     const json = io(root);
     expect(await runKnowledgeRuleReport(["--day", day, "--json"], json.value)).toBe(0);
     expect(JSON.parse(json.stdout.join(""))).toMatchObject({
       day,
-      escalation: null,
+      escalation: [],
       rules: [{ ruleId, turnJudge: { given: 1, violated: 1 } }],
     });
 

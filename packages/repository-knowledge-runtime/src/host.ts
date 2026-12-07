@@ -14,18 +14,11 @@ import {
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 import { cycleScopedConvergenceDiscovery } from "./baseline.js";
-import { knowledgeProviderAdmissionState } from "./provider-admission.js";
-import { providerAdmissionHolds } from "./foreground-share.js";
+import { admissionWaitHolds } from "./stage-admission-wait.js";
 
 /** Provider resolution waits on these; they never prove the provider unusable. */
 const RESOLUTION_WAITS = new Set([
   "provider_not_admitted",
-  "knowledge_capacity_unavailable",
-  "knowledge_foreground_yield",
-]);
-/** Host admission refused on these; the stage waits until admission would admit it (ADR-0675). */
-const ADMISSION_WAITS = new Set([
-  "knowledge_provider_paused",
   "knowledge_capacity_unavailable",
   "knowledge_foreground_yield",
 ]);
@@ -281,15 +274,8 @@ export function createConvergenceRuntimeHost(
         )
           return false;
       }
-      if (ADMISSION_WAITS.has(dependency.code ?? "")) {
-        const admission = await knowledgeProviderAdmissionState({
-          provider: context.provider,
-          ...(context.admissionDirectory === undefined
-            ? {}
-            : { directory: context.admissionDirectory }),
-        });
-        return providerAdmissionHolds(admission, await context.liveWorkPending());
-      }
+      const admissionWait = await admissionWaitHolds(context, dependency.code);
+      if (admissionWait !== undefined) return admissionWait;
       if (
         [
           "knowledge_recovery_required",

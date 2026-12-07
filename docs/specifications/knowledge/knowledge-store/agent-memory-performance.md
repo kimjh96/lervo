@@ -1,7 +1,7 @@
 # Agent memory performance
 
 Status: `proposed`
-As of: 2026-12-05
+As of: 2026-12-07
 
 This page holds the measures, baselines, and targets that decide whether [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) worked. The baselines come from the owner's Mac on 2026-12-05.
 
@@ -36,12 +36,32 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | Corrections on paths with a lesson | Committed work, not a review, that got a `problem` verdict or was sent back, on paths where the worker held a lesson delivered before its result, compared with the same paths before that lesson existed | 24.0% of all committed work (121 of 504, 2026-12-03 to 05: 69 problem verdicts, 64 send-backs)                                       | At most half the rate on the same paths before their lesson, over at least 30 works with a lesson           |
 | Corrections without a lesson       | The same rate on work whose paths had no delivered lesson                                                                                                                                                 | 24.0%                                                                                                                                | Reported beside the first, so a fall that is not memory's shows as a fall in both                           |
-| Repeated corrections               | A `problem` verdict or send-back on a path where the same worker was corrected before                                                                                                                     | Computed by the report from the same events before install                                                                           | At most half the baseline                                                                                   |
+| Repeated corrections               | A `problem` verdict or send-back on a path where the same worker was corrected before                                                                                                                     | 82 of 121 corrected works (67.8%), from the report over the baseline window                                                          | At most half the baseline                                                                                   |
 | Lessons used                       | Lesson texts acknowledged with `--applied-memory`, out of lesson texts delivered                                                                                                                          | 0 used, after 23 to 326 subject lines shown to each of 9 agents                                                                      | At least 25%; every agent that received 5 or more lesson texts used at least one                            |
 | Delivery size                      | Memory characters per session start and per action                                                                                                                                                        | Up to 500 characters at start, of plan-ID subject lines, with no text                                                                | Within the 1,500-character start share and the per-action budget in every delivery, whatever the store size |
 | Delivery cost                      | Wall time and CPU time (`process.cpuUsage`) that memory selection adds to a hook, recorded on each delivery event                                                                                         | Not recorded today; whole hook p95 is 814 ms for a tool hook, 3,878 ms for a prompt, 2,773 ms for `Stop` (1,962 hooks on 2026-12-05) | Memory selection at most 20 ms wall and 20 ms CPU at p95; whole hook p95 not above baseline by more than 5% |
 | Store size over time               | Each agent's live entries and bytes, week by week                                                                                                                                                         | Juno: 79 live entries, 67,933 bytes in 3.5 days, none dormant                                                                        | Net weekly growth in week 4 at most a quarter of week 1, with no growth notice                              |
 | Flatness                           | Delivery cost and size in week 4 against week 1                                                                                                                                                           | —                                                                                                                                    | Within 10%                                                                                                  |
+
+### How the report counts
+
+`lervo agent memory report --since <time> [--until <time>]` measures the window `[since, until)`; `--until` defaults to now.
+
+- **A committed work** is a work record, not a review, whose first change with a result commit falls in the window. Changes from an older copy of a record are skipped, as the ledger skips them.
+- **Corrected** means a `plan.work.changed` event with `cause` `problem` or `returned` on that record before `until`.
+- **A work's paths** are the files its result commits changed, a merge's against its first parent, as Git reports them. A work with any commit this clone does not have is counted in the overall rate and reported as unread, never as a work with or without a lesson.
+- **A lesson** is a memory entry with scope paths whose text reached a session of its own agent before the work's first result, in a delivery event that names that agent. A delivery of the entry to another agent does not count. A work is **with a lesson** when one of its paths matches one of those scope globs.
+- **Before the lesson** counts works by any worker, from any time, on the paths of the lessons held in the window, whose first result came before the lesson was said.
+- **Repeated** counts corrected works in the window whose worker had an earlier corrected work that changed one of the same files.
+- **Repeated** is judged against the same count over the baseline window, which the report computes from the same records each time it runs.
+- **Lessons used** counts delivery and acknowledgement events in the window only. Its denominator is every lesson text delivered, one per entry per session. A text in a session that never acknowledged counts as delivered and not used, because use is claimed only when an acknowledgement names the entry. Texts are counted by the agent whose session received them.
+- **A target is judged** only with at least 30 works with a lesson and 30 works on the same paths before the lessons, 30 corrected works in the window and in the baseline window, or 30 delivered texts, and only when at least one agent received 5 texts. With fewer, the line says why it is not judged, in text and in JSON. It never says `met` on data it does not have.
+
+The baseline window is `2026-12-03T00:00Z` to `2026-12-05T10:15Z`: `--since 2026-12-03 --until 2026-12-05T10:15Z` gives 121 of 504 corrected.
+
+The first reading after lessons began reaching agents, `--since 2026-12-06T04:00Z` run at 2026-12-07T08:08Z, already has 77 works with a lesson, past the 30 the rate needs. It misses the target: 36 of those 77 were corrected (46.8%), against 183 of 651 (28.1%) on the same paths before their lessons and 34 of 102 (33.3%) without a lesson; 54 of the 70 corrected works (77.1%) repeat an earlier correction of the same worker on the same files, against 82 of 121 (67.8%) in the baseline window, so repeats did not fall to half. Lessons used miss too: 28 of 379 delivered texts were used (7.4%) against the 25% target, and two of the 9 agents that received 5 or more texts never acknowledged one (18 and 96 texts). It is a finding to explain and fix: a lesson may be delivered on the paths where work is corrected most, which this measure cannot tell from a lesson that does not help. The 14-day report decides, with the cause named first (pli_1ebb0b64).
+
+The first version of the report computes the correction measures and lessons used, and ends each line with its target from the table and whether it is met, judged only when there are enough works or texts to judge. Delivery size, delivery cost, store size, and flatness need fields that delivery events do not record yet: the memory share of a delivery's characters, and the wall and CPU time memory selection took. The report names them as not measured, in text and in JSON, until they do (pli_e0986999).
 
 The report runs 14 days after install for every measure but store size, and again at 28 days for all of them. Corrections need at least 30 works with a lesson; with fewer, the window extends until there are 30 and the report says so. A target missed is a finding to fix, not a reason to close.
 
@@ -54,3 +74,27 @@ Before install, a simulated six-month run drives the real capture, delivery, ack
 - every useful entry is still live at the end, and every useless one is dormant with its reason;
 - no superseded entry is still delivered;
 - the growth notice names an agent in a variant where retirement is switched off, and none in the normal run.
+
+## Two live sessions of one agent
+
+ADR-0726 decision 5 says two live sessions of one agent that write the same subject at once both keep their text, and the next write merges them with nothing lost (#1243). This was measured on real data, not a simulation: the knowledge store's `knowledge.version.published` events on the owner's Mac from 2026-12-06 to 07, with each version's content read from the store. Sessions are named by their digests, as entries name them.
+
+**The run.** Noel's lesson `memory_49af8e376e902ef19ec42223`, on subject `packages/repository-knowledge-runtime`:
+
+- v657, 08:30:29Z, hash `68f2d7716961`: Noel's session `76425dc55a39` wrote that an exchange-wait writer must say unknown (`null`), not none (`[]`), when it cannot name the waiting records.
+- v886, 17:54:32Z, hash `d0a905d0ce8b`: Noel's other session `323b1b7bbd8d`, live at the same time, wrote at `lervo work done --learned` from an earlier base that a confirmed violation is identified by rule, kind, and position. Its base had moved, so the store kept v657's text beside it in `unmerged`. This is the unmerged version.
+- v889, 17:54:59Z, hash `18f3379c6845`: 27 seconds later, the second session read the two texts in its command's reply and wrote them as one with `lervo agent memory record`. Both texts are in v889 word for word, and `unmerged` is empty. This is the merge.
+
+Orin's `memory_387ece8c292a9eb42a69c02d` (`apps/ade/scripts`) went the same way: v598 at 05:45Z kept beside v742 at 13:39:09Z, merged by v743 38 seconds later.
+
+**What was lost.** Across the two days, 22 unmerged versions arose on 16 items of 6 agents (Eren, Orin, Mira, Noel, Bora, Haru). Of the 16 writes that followed them:
+
+- 7 merged every text. All were `lervo agent memory record` by the session that had just read the texts, within about a minute.
+- 1 (v800) had its base move again, kept both again, and was merged at v801.
+- 8 lost the text kept beside. Each was a lesson at `lervo work done --learned` on other work, written from a version its session had been shown: v683, v713, v738, v773, v799, v914, v958, and v966. At v914 on 19:10:44Z, Orin's lesson on #1341 replaced `review/adr-0738-turn-judge` (v908, two texts). Orin restored it by hand at v915.
+
+So both texts were kept every time, but "nothing lost" failed in 8 of 16 cases. The cause was that a `--learned` write replaced the whole version, including texts it had been asked to merge with a different command. Since this fix, a lesson replaces only its own text and carries the other texts it was shown, and only `lervo agent memory record` merges ([concurrent writers](agent-memory-capture.md#concurrent-writers)). The fix is pinned by a test of the same shape as the run: a `lervo work done --learned` on a version its session was shown keeps the other session's text.
+
+The run also showed that one session was named by two digests. In the run above, v886 names `323b1b7bbd8d` and v889 names `ebd8c5ce07ff`, but both came from one session: `--learned` hashed the provider with the session ID, while `lervo agent memory record` and the store's delivery events hash the session ID alone. Entries now use the store's form ([entry shape](agent-memory-entries.md)). A report that counts sessions by digest must join older entries by both forms.
+
+The six versions still unmerged when this was measured on 2026-12-07 are delivered with both texts until their agents merge them.

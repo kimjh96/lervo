@@ -15,6 +15,10 @@ import {
   type OwnerRuleDayReportCycleResult,
 } from "./owner-rule-day-report.js";
 import {
+  runOwnerRuleRepeatCycle,
+  type OwnerRuleRepeatCycleResult,
+} from "./owner-rule-repeat-cycle.js";
+import {
   runOwnerRuleTurnRejudgeCycle,
   type OwnerRuleTurnRejudgeResult,
 } from "./owner-rule-turn-rejudge-cycle.js";
@@ -27,6 +31,11 @@ export interface OwnerTurnCaptureWorkResult {
   turnJudgment: OwnerRuleTurnRejudgeResult;
   /** ADR-0743: the previous UTC day's rule report, written once. */
   ruleReport: OwnerRuleDayReportCycleResult | { status: "unavailable" };
+  /**
+   * ADR-0744: a third repeat's violation events, and the `required` raise and return they decide.
+   * Only the host that applies owner rules writes them; another host's cycle says so.
+   */
+  ruleRepeats: OwnerRuleRepeatCycleResult | { status: "unavailable" | "not_rule_writer" };
 }
 
 /**
@@ -86,10 +95,19 @@ export async function runOwnerTurnCaptureWork(input: {
       rules: () => readReportedRules(root),
     });
   })().catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
+  // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
+  const ruleRepeats: OwnerTurnCaptureWorkResult["ruleRepeats"] =
+    input.applyOwnerStatedInstructions === undefined
+      ? { status: "not_rule_writer" }
+      : await (async () =>
+          runOwnerRuleRepeatCycle({
+            root: input.storage.paths.repositoryRoot,
+            now: context.now(),
+          }))().catch((): OwnerTurnCaptureWorkResult["ruleRepeats"] => ({ status: "unavailable" }));
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701). ADR-0542: transcript reading is the
   // resident's, so the hook bundle never loads this module.
   const agentMemory = await import("./agent-memory-cycle.js")
     .then(({ runAgentMemoryCycle }) => runAgentMemoryCycle(context))
     .catch((): AgentMemoryCycleResult => ({ status: "unavailable" }));
-  return { instructionCapture, agentMemory, ruleScope, turnJudgment, ruleReport };
+  return { instructionCapture, agentMemory, ruleScope, turnJudgment, ruleReport, ruleRepeats };
 }

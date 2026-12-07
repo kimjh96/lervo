@@ -3,7 +3,7 @@
 // as it was, with what to add; then the change is made and the lesson written. Its line is the
 // command's last word, and the version it shows is the session's next base.
 import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
-import type { WorkRecord } from "@lervo/repository-knowledge";
+import { sha256, type WorkRecord } from "@lervo/repository-knowledge";
 import { readPlanLedger } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -47,7 +47,9 @@ async function requestOf(
       agentId: context.caller.agent.agentId,
       workspaceId: context.caller.agent.workspaceId,
     },
-    sessionDigest: context.caller.sessionDigest,
+    // A memory entry names its session as the store's deliveries do, by the provider session ID
+    // alone; the caller's digest is the work ledger's, scoped by provider.
+    sessionDigest: sha256(context.caller.session.providerSessionId),
     seen: await readSeenMemory(roots.evidenceRoot, context.caller.session),
     repositoryRoot: roots.executionRoot,
     readPlanLedger: () => readPlanLedger(context.storage),
