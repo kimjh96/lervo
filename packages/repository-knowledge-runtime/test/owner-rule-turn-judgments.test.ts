@@ -106,6 +106,61 @@ describe("the turn judgment record (ADR-0738)", () => {
     expect(kept[0]!.turnKey).toBe("t00005");
   });
 
+  it("writes only as many of the newest judgments as a reader reads, so 4,000 large ones still read (ADR-0757)", async () => {
+    const root = await temporaryRoot();
+    // A judgment of 22 rules with one confirmed violation: over 4.3 KB, as the record holds them.
+    const rules = Array.from({ length: 22 }, (_, index) => ({
+      ruleId: `rule_${String(index).padStart(24, "0")}`,
+      contentHash: `sha256:${"c".repeat(64)}`,
+      result: "kept" as const,
+    }));
+    const large = Array.from({ length: MAXIMUM_TURN_JUDGMENTS }, (_, index) =>
+      entry(`t${String(index).padStart(5, "0")}`, {
+        at: minutesAgo(MAXIMUM_TURN_JUDGMENTS - index),
+        sessionDigest: `sha256:${"s".repeat(64)}`,
+        turnDigest: `sha256:${"d".repeat(64)}`,
+        judge: { provider: "claude", model: "claude-opus-5-5" },
+        rules,
+        violations: [
+          {
+            ruleId: rules[0]!.ruleId,
+            kind: "message",
+            index: 0,
+            quote: "q".repeat(300),
+            judgmentDigest: `sha256:${"j".repeat(64)}`,
+            checkDigest: `sha256:${"k".repeat(64)}`,
+          },
+        ],
+        transcript: {
+          path: `/Users/someone/.claude/projects/${"p".repeat(80)}.jsonl`,
+          start: 0,
+          end: 1,
+        },
+      }),
+    );
+    expect(Buffer.byteLength(JSON.stringify(large[0]))).toBeGreaterThan(4_300);
+    const written = await writeTurnJudgments(root, large, { now, waitMs: 1_000 });
+
+    const file = await readFile(resolve(root, TURN_JUDGMENT_RECORD_PATH));
+    expect(file.byteLength).toBeLessThanOrEqual(16 * 1024 * 1024);
+    const record = await readTurnJudgmentRecord(root, now);
+    expect(record.status).toBe("read");
+    const keys = record.status === "read" ? record.entries.map((item) => item.turnKey) : [];
+    // The oldest went, the newest stayed, and the writer is told only what the record holds.
+    expect(keys.length).toBeLessThan(MAXIMUM_TURN_JUDGMENTS);
+    expect(keys.at(-1)).toBe(`t${String(MAXIMUM_TURN_JUDGMENTS - 1).padStart(5, "0")}`);
+    expect(keys[0]).not.toBe("t00000");
+    expect(written).toEqual(keys);
+    // As full as the limit allows: one more entry would not fit.
+    expect(file.byteLength + Buffer.byteLength(JSON.stringify(large[0])) + 1).toBeGreaterThan(
+      16 * 1024 * 1024,
+    );
+
+    // The next writer reads it and writes again.
+    await writeTurnJudgments(root, [entry("next")], { now, waitMs: 1_000 });
+    expect((await readTurnJudgments(root, now)).at(-1)!.turnKey).toBe("next");
+  });
+
   it("tells a record it could not read from a missing one, and never reads it as empty (ADR-0757)", async () => {
     const root = await temporaryRoot();
     expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "read", entries: [] });

@@ -18,9 +18,11 @@ import {
   ownerRuleRepeatPromptLine,
   ownerRuleRepeatPromptLines,
 } from "../src/owner-rule-repeat-attention.js";
+import { parseHostFollowArguments } from "../src/host-follow-arguments.js";
 import {
   ownerRuleTurnStep,
   readOwnerRuleTurnAttention,
+  TURN_JUDGMENTS_UPGRADE_COMMAND,
   turnJudgmentsUnreadableItem,
 } from "../src/turn-judgment-attention.js";
 import type { TerminalWorkSession } from "../src/terminal-work-context.js";
@@ -184,8 +186,24 @@ describe("a turn judgment record that cannot be read (ADR-0757)", () => {
         expect(text.indexOf("lervo host upgrade")).toBeLessThan(text.indexOf("repair"));
         expect(text).toContain("do not move it aside");
         expect(text).not.toMatch(/or move it aside/u);
+        // The command it names is the one the owner runs, so it must parse as it is written.
+        expect(text).toContain(`\`${TURN_JUDGMENTS_UPGRADE_COMMAND}\``);
       }
     }
+    // `lervo host` sends an `upgrade` with `--follow` to the follow parser; the command installs
+    // the newest release once, and needs no value the owner would have to fill in.
+    const [lervo, host, ...args] = TURN_JUDGMENTS_UPGRADE_COMMAND.split(" ");
+    expect([lervo, host, args[0], args.includes("--follow")]).toEqual([
+      "lervo",
+      "host",
+      "upgrade",
+      true,
+    ]);
+    expect(parseHostFollowArguments(args.slice(1))).toEqual({
+      mode: { kind: "run", once: true },
+      apply: true,
+      json: false,
+    });
     for (const reason of ["file", "json"] as const) {
       const item = turnJudgmentsUnreadableItem(reason);
       expect(item.instruction).toContain("until you repair it or move it aside");

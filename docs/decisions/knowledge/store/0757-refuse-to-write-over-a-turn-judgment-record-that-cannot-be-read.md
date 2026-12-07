@@ -17,6 +17,8 @@ Meanwhile the attention report showed no violations and no unchecked turns, as f
 
 The cause: a reader that answers "no judgments" for a record it could not read lets every caller act on an empty record, the writer included.
 
+Review found one more way in. The writer bounded the record by count only, at most 4,000 entries, while the reader refuses a file over 16 MiB. A judgment of 20 or more rules takes about 4.3 KB, so 4,000 of them come to about 17.3 MB: after about five busy days the writer itself would leave a record the next read refuses as `file`, and every judgment would stop. Two limits in different units let the writer produce what the reader rejects.
+
 ## Decision
 
 ### A record that cannot be read is told apart from an empty one
@@ -30,6 +32,10 @@ The reader returns either the judgments or `unreadable` with one reason:
 
 A missing file is an empty record. One unreadable entry makes the whole record unreadable, because a writer that left it out would erase it.
 
+### The writer keeps within what the reader reads
+
+A write keeps the newest 7 days, at most 4,000 entries, and only as many of the newest as fit in 16 MiB as written, the same limit the reader applies; the oldest go first. The writer returns only the turn keys the written record holds, so a caller never marks or holds an entry the record dropped. A record Lervo wrote is therefore never `file` by size, and `file` or `json` mean damage or a file Lervo did not write.
+
 ### Nothing writes over it
 
 A write that finds the record unreadable under its lock throws `TurnJudgmentRecordUnreadableError` and writes nothing. Every caller reads the record's state instead of an empty list:
@@ -42,7 +48,7 @@ A write that finds the record unreadable under its lock throws `TurnJudgmentReco
 
 ### The owner repairs it; Lervo does not move it aside
 
-Lervo cannot tell a damaged record from one a newer CLI wrote: both read as `shape` or `entry`. A Lervo that moved the file aside on its own would let an older resident discard a newer CLI's judgments. So Lervo leaves the file untouched and asks the owner. For `shape` or `entry`, the owner first upgrades Lervo on the host (`lervo host upgrade`) and restarts each resident the attention report names as `cli_resident_stale`; the owner repairs the file only if the current CLI still cannot read it, and never moves it aside, which would drop the newer judgments. For `file` or `json`, which no CLI writes, the owner repairs the file or moves it aside. Once the path reads or is missing, the next write starts a new record.
+Lervo cannot tell a damaged record from one a newer CLI wrote: both read as `shape` or `entry`. A Lervo that moved the file aside on its own would let an older resident discard a newer CLI's judgments. So Lervo leaves the file untouched and asks the owner. For `shape` or `entry`, the owner first upgrades Lervo on the host with `lervo host upgrade --follow --apply --once`, which installs the newest release once and runs `lervo upgrade` in each registered repository, and restarts each resident the attention report names as `cli_resident_stale`; the owner repairs the file only if the current CLI still cannot read it, and never moves it aside, which would drop the newer judgments. For `file` or `json`, which no CLI writes, the owner repairs the file or moves it aside. Once the path reads or is missing, the next write starts a new record.
 
 ### Visible
 
@@ -52,4 +58,5 @@ The attention report shows `turn_judgments_unreadable` (`action_required`, `acti
 
 - A damaged or newer record is kept byte for byte until the owner acts, and the owner sees it at the next attention report.
 - While it is unreadable, no turn is judged or held for an owner rule. Each `Stop` is counted as unrecorded, so the gap is visible and never reported as kept (owner rule `rule_71ba2fb394f82b0827829cd2`).
+- A busy week keeps fewer than 4,000 judgments when they are large; the oldest of the 7 days go first, as with the count limit.
 - A newer CLI's record on a host that still runs an older resident stops that resident's judgments until the resident is upgraded. That is preferred over losing the newer judgments.

@@ -2,8 +2,8 @@
 // judgments. Every `Stop` of the host writes it, so each write holds the file's lock, reads it,
 // merges only the writer's own entries, and writes it back; a reader sees a `pending` entry whose
 // handler was ended as `unchecked` (`hook_ended`), and an entry left `unchecked` for a day, or
-// one whose words no judgment can read again, as `unjudged`. It keeps the newest 7 days and at
-// most 4,000 judgments.
+// one whose words no judgment can read again, as `unjudged`. It keeps the newest 7 days, at most
+// 4,000 judgments, and only as many of the newest as a reader reads: at most 16 MiB as written.
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
@@ -257,7 +257,32 @@ function kept(entries: readonly TurnJudgmentEntry[], now: Date): TurnJudgmentEnt
     .slice(-MAXIMUM_TURN_JUDGMENTS);
 }
 
-async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]): Promise<void> {
+const RECORD_FRAME_BYTES = Buffer.byteLength(
+  `${JSON.stringify({ schemaVersion: 1, entries: [] })}\n`,
+);
+
+/**
+ * The record as written: the newest of `entries` whose file is at most the 16 MiB a reader reads,
+ * so a writer never leaves a record the next read refuses as `file` (ADR-0757). `entries` is
+ * oldest first, as `kept` returns it, so the oldest go first.
+ */
+function writtenRecord(entries: readonly TurnJudgmentEntry[]): {
+  entries: readonly TurnJudgmentEntry[];
+  text: string;
+} {
+  const sizes = entries.map((entry) => Buffer.byteLength(JSON.stringify(entry)));
+  // Each entry after the first also takes a comma.
+  let bytes = sizes.reduce((total, size) => total + size + 1, RECORD_FRAME_BYTES - 1);
+  let start = 0;
+  while (start < entries.length && bytes > MAXIMUM_FILE_BYTES) {
+    bytes -= sizes[start]! + 1;
+    start += 1;
+  }
+  const written = entries.slice(start);
+  return { entries: written, text: `${JSON.stringify({ schemaVersion: 1, entries: written })}\n` };
+}
+
+async function writeRecord(root: string, text: string): Promise<void> {
   let directory = resolve(root);
   for (const part of TURN_JUDGMENT_STATE_ROOT.split("/")) {
     directory = resolve(directory, part);
@@ -270,7 +295,7 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
   }
   const temporary = resolve(directory, `.turn-judgments-${randomUUID()}.tmp`);
   try {
-    await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, entries })}\n`, {
+    await writeFile(temporary, text, {
       mode: 0o600,
       flag: "wx",
     });
@@ -339,8 +364,10 @@ export async function writeTurnJudgments(
       );
       const taken = new Set(written.map((entry) => entry.turnKey));
       const latest = current.filter((entry) => !taken.has(entry.turnKey));
-      await writeRecord(root, kept([...latest, ...written], options.now));
-      return written.map((entry) => entry.turnKey);
+      const record = writtenRecord(kept([...latest, ...written], options.now));
+      await writeRecord(root, record.text);
+      const stored = new Set(record.entries.map((entry) => entry.turnKey));
+      return written.map((entry) => entry.turnKey).filter((turnKey) => stored.has(turnKey));
     },
     { waitMs: Math.max(0, options.waitMs) },
   );

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a8c3ec742c8ba47009cf3125"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Keep a turn judgment record that cannot be read: Lervo no longer writes over it or reads it as empty, and the attention report asks the owner to upgrade Lervo first when a newer CLI may have written it, or otherwise to repair it or move it aside (turn_judgments_unreadable)."

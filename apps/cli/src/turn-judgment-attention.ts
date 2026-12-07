@@ -204,8 +204,10 @@ const UNREADABLE_BECAUSE: Record<TurnJudgmentRecordUnreadableReason, string> = {
  * A record whose shape or entries this CLI does not read is also what a newer CLI writes, so the
  * owner upgrades first: moving it aside would drop the newer judgments (ADR-0757).
  */
-const UPGRADE_FIRST =
-  "upgrade Lervo on this host (`lervo host upgrade`) and restart each resident the attention report names as `cli_resident_stale`; repair it only if the current CLI still cannot read it, and do not move it aside, which drops the newer judgments";
+/** Installs the newest release once and upgrades every registered repository (ADR-0575). */
+export const TURN_JUDGMENTS_UPGRADE_COMMAND = "lervo host upgrade --follow --apply --once";
+
+const UPGRADE_FIRST = `upgrade Lervo on this host (\`${TURN_JUDGMENTS_UPGRADE_COMMAND}\`) and restart each resident the attention report names as \`cli_resident_stale\`; repair it only if the current CLI still cannot read it, and do not move it aside, which drops the newer judgments`;
 
 function upgradeFirst(reason: TurnJudgmentRecordUnreadableReason): boolean {
   return reason === "shape" || reason === "entry";
