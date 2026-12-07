@@ -565,5 +565,7 @@ export {
 } from "./owner-rule-day-report.js";
 export {
   recordKnowledgeRuleEnforcement,
+  recordKnowledgeRuleEnforcements,
   type KnowledgeRuleEnforcementInput,
+  type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
