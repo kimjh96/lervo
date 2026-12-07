@@ -44,12 +44,28 @@ const fadeOf = (part: HTMLElement, from: string, to: number, duration: number) =
     fill: "forwards",
   });
 
+/**
+ * Cancels the animations of `started` that run inside `root` or on an element no longer shown, and
+ * forgets them. Only these: a working label's sweep is a CSS animation of the label's own, and a
+ * cancelled CSS animation stays off for as long as its element stays, so the band would stop.
+ */
+function cancelStarted(started: Set<Animation>, root: Element) {
+  for (const animation of started) {
+    const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+    if (target !== null && target.isConnected && !root.contains(target)) continue;
+    animation.cancel();
+    started.delete(animation);
+  }
+}
+
 /** The sentence's clauses, changing to `form` on the line's one clock. */
 export function Clauses(props: { form: readonly SentencePart[] }) {
   const target = itemsOf(props.form);
   const [phase, setPhase] = useState<Phase>({ kind: "still", items: target });
   const [dwelling, setDwelling] = useState(true);
   const sentence = useRef<HTMLSpanElement>(null);
+  // The animations this sentence started, the only ones a change cancels.
+  const started = useRef(new Set<Animation>());
   // The latest form, which the first half reads as it ends.
   const latest = useRef(target);
   useEffect(() => {
@@ -134,6 +150,7 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
         setPhase({ kind: "in", items: next, words, commas });
       else setPhase(outOf(next, now, words, unseenAfter));
     };
+    for (const run of runs) started.current.add(run);
     if (runs.length === 0) go();
     else void Promise.all(runs.map((run) => run.finished)).then(go, () => {});
   }, [phase]);
@@ -146,7 +163,7 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
     for (const item of phase.items) {
       const element = places.get(item.key);
       if (element === undefined) continue;
-      for (const old of element.getAnimations({ subtree: true })) old.cancel();
+      cancelStarted(started.current, element);
       const words = element.querySelector<HTMLElement>("[data-words]");
       const comma = element.querySelector<HTMLElement>("[data-comma]");
       if (phase.words.has(item.key) && words !== null)
@@ -158,15 +175,15 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
       setDwelling(true);
       setPhase({ kind: "still", items: phase.items });
     };
+    for (const run of runs) started.current.add(run);
     if (runs.length === 0) end();
     else void Promise.all(runs.map((run) => run.finished)).then(end, () => {});
   }, [phase]);
 
   // Once still, nothing the transition set stays behind.
   useLayoutEffect(() => {
-    if (phase.kind !== "still") return;
-    for (const element of elementsOf(sentence.current, "data-place").values())
-      for (const old of element.getAnimations({ subtree: true })) old.cancel();
+    if (phase.kind !== "still" || sentence.current === null) return;
+    cancelStarted(started.current, sentence.current);
   }, [phase]);
 
   if (phase.kind === "out") return <Moving phase={phase} ref={sentence} />;

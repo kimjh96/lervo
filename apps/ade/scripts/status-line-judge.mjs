@@ -8,8 +8,9 @@ const JUMP_PX = 12;
 /**
  * What a person would see go wrong on the line: a frame with nothing on it between two that both
  * say something (`empty`), a text that dims and comes back while it stays the same (`blink`), two
- * contents of one place at once (`overlap`), a separator with no words beside it (`orphan`), and
- * words whose place moves more than 12 px in 16 ms (`jump`). Each lists the times it happens, the
+ * contents of one place at once (`overlap`), a separator with no words beside it (`orphan`),
+ * words whose place moves more than 12 px in 16 ms (`jump`), and words whose animation does not
+ * run, as a working clause's sweep that stopped (`stalled`). Each lists the times it happens, the
  * texts as `text@ms`.
  */
 export function judge(frames) {
@@ -21,7 +22,15 @@ export function judge(frames) {
     .filter((frame, at) => at > first && at < last && frame.ink < 0.05)
     .map((frame) => frame.t);
   const overlap = frames.filter((frame) => frame.overlap > 1).map((frame) => frame.t);
-  return { empty, blink: blinks(frames), overlap, orphan: orphans(frames), jump: jumps(frames) };
+  const stalled = frames.flatMap((frame) => frame.stalled.map((text) => `${text}@${frame.t}`));
+  return {
+    empty,
+    blink: blinks(frames),
+    overlap,
+    orphan: orphans(frames),
+    jump: jumps(frames),
+    stalled,
+  };
 }
 
 /**
