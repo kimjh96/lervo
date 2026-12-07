@@ -353,6 +353,12 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
           reason: "cross_check_disagreement_repeated",
         }),
       ]);
+      // Once the document no longer holds the finding, the next cycle drops its debt: admission
+      // never retries a finding the cycle does not report (ADR-0735), so it would only age.
+      await f.write("FINAL-DESIGN.md", "# Final design\n\nThis v1 design stands alone.\n");
+      await f.commit("drop the removed link");
+      await f.cycle(new Date(testNow() + 180_000));
+      expect((await readFreshnessCycleState(f.root)).debt).toEqual([]);
     },
   );
 

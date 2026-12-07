@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cd7b57fd76fee2f26ac7f1a7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Freshness debt no longer outlives the finding it was held for: a cycle that stops reporting a finding drops its budget or cross-check debt, so attention stops naming a document that is no longer stale."

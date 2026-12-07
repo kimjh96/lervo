@@ -81,11 +81,23 @@ export function freshnessBackoffDue(
   );
 }
 
-/** The debt projection of the stored candidates, carried forward from the previous cycle. */
+/**
+ * The debt projection of the stored candidates, carried forward from the previous cycle. A cycle
+ * that observed findings passes their digests, dropping the debt of every finding it no longer
+ * reports; a pass that observed nothing keeps the debt as it was.
+ */
 export function nextFreshnessDebt(
   state: FreshnessCycleState,
   candidates: readonly DocumentFreshnessCandidateV1[],
   now: Date,
+  observed?: readonly { findingDigest: string }[],
 ): DocumentFreshnessDebt[] {
-  return projectDocumentFreshnessDebt({ candidates, previous: state.debt ?? [], now });
+  return projectDocumentFreshnessDebt({
+    candidates,
+    previous: state.debt ?? [],
+    now,
+    ...(observed === undefined
+      ? {}
+      : { observed: new Set(observed.map((finding) => finding.findingDigest)) }),
+  });
 }
