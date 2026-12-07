@@ -90,4 +90,63 @@ describe("code-convention structural review", () => {
       "apps/ade/session-host/src/large.rs reached 400 lines without a structural review.",
     ]);
   });
+
+  const facade = (from) =>
+    [
+      "// The package's public surface.",
+      ...Array.from(
+        { length: 200 },
+        (_, index) => `export { value${index} } from "./${from}${index}.js";`,
+      ),
+      "/* Types travel with their values. */",
+      ...Array.from({ length: 100 }, (_, index) => [
+        "export {",
+        `  type Shape${index},`,
+        `} from './shape-${index}.js';`,
+      ]).flat(),
+      'export * from "./everything.js";',
+      'export type * as protocol from "./protocol.js";',
+      "",
+    ].join("\n");
+
+  it("needs no review for a long module of re-export statements only", async () => {
+    const root = await fixture(() => []);
+    await writeFile(join(root, "apps/large.ts"), facade("value-"));
+    const result = await inspectCodeConventionReviews({ repositoryRoot: root });
+    expect(result.issues).toEqual([]);
+    expect(result.files).toEqual([]);
+  });
+
+  it("reviews a long facade again once it holds one statement that is not a re-export", async () => {
+    const root = await fixture(() => []);
+    for (const extra of [
+      'import { value0 } from "./value-0.js";',
+      "export const total = 1;",
+      'export { value0 } from "./value-0.js"',
+      "export { value0 };",
+    ]) {
+      await writeFile(join(root, "apps/large.ts"), `${facade("value-")}${extra}\n`);
+      const result = await inspectCodeConventionReviews({ repositoryRoot: root });
+      expect(result.issues, extra).toEqual([
+        "apps/large.ts reached 505 lines without a structural review.",
+      ]);
+    }
+  });
+
+  it("refuses a review kept for a facade that no longer needs one", async () => {
+    const root = await fixture(() => [
+      {
+        path: "apps/large.ts",
+        contentHash: `sha256:${"0".repeat(64)}`,
+        responsibility: "A package public surface",
+        rationale: "The facade only re-exports the package's public contracts from their owners.",
+        disposition: "cohesive",
+      },
+    ]);
+    await writeFile(join(root, "apps/large.ts"), facade("value-"));
+    const result = await inspectCodeConventionReviews({ repositoryRoot: root });
+    expect(result.issues).toEqual([
+      "apps/large.ts no longer requires a long-module structural review.",
+    ]);
+  });
 });

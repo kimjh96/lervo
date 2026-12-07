@@ -1,11 +1,11 @@
 # Code convention
 
 Status: `active`
-As of: 2026-08-25
+As of: 2026-12-08
 
 This convention governs implementation and review. Before editing and completion, assess touched modules against its responsibility and splitting rules. Automated quality, architecture, type, and test gates support but do not replace structural review.
 
-Production modules of at least 400 lines require exact-content review in `scripts/code-convention-reviews.json`. A new, changed, or no-longer-large module fails `pnpm code-convention:check` until reviewed again. The registry is not a debt allowlist: fix confirmed responsibility violations before recording a cohesive module, and never update a content hash without repeating the review.
+Production modules of at least 400 lines require exact-content review in `scripts/code-convention-reviews.json`. A new, changed, or no-longer-large module fails `pnpm code-convention:check` until reviewed again. A module of re-export statements only (`export … from "…";`, with comments) needs no review: it holds no logic for a review to judge, and the check proves that on every run, so one import, declaration, or local export brings the review back. Its exact-content hash would otherwise be the one line every pair of parallel changes to a package surface conflicts on. The registry is not a debt allowlist: fix confirmed responsibility violations before recording a cohesive module, and never update a content hash without repeating the review.
 
 A named production function longer than 150 lines also fails `pnpm code-convention:check`, unless `scripts/quality/function-length-baseline.json` lists it at no fewer lines. The baseline only shrinks: a listed function may not grow, a shortened one must lower or drop its entry (`node scripts/quality/check-function-length.mjs --write`), and a new long function is split instead of listed. A module under the 400-line review can still hide one function that holds its whole flow; this catches that.
 
