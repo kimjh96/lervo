@@ -17,7 +17,7 @@ import { readTurnTranscript } from "@lervo/repository-knowledge-runtime";
 import { defaultNextStepsPorts, type NextStepsPorts } from "./next-steps-stop.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
-import { sessionOpenTerminalTurn } from "./terminal-open-turns.js";
+import { openTurnJudgmentOffset, sessionOpenTerminalTurn } from "./terminal-open-turns.js";
 
 type MergeCall = Extract<KnowledgeToolCall, { kind: "action" }>;
 
@@ -73,7 +73,7 @@ async function readMergeTurn(input: MergeResultTurnInput): Promise<MergeTurn | n
   const digest = sha256(`${input.provider}\0${input.providerSessionId}`);
   const marker = await sessionOpenTerminalTurn(input.root, digest, new Date());
   const path = input.transcriptPath ?? marker?.transcript?.path;
-  const start = (marker?.judgeFrom ?? marker?.transcript ?? undefined)?.offset;
+  const start = openTurnJudgmentOffset(marker, path);
   if (path === undefined || start === undefined) return null;
   const transcript = await readTurnTranscript(path, start);
   return transcript === null

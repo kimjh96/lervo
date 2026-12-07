@@ -12,6 +12,7 @@ import type {
 } from "./every-reply-attention.js";
 import type {
   OwnerRuleViolatedAttentionItemV1,
+  OwnerRuleRepeatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
 } from "./owner-rule-turn-attention.js";
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
@@ -490,6 +491,7 @@ export type OperatingAttentionItemV1 =
   | ConversationLanguageMismatchAttentionItemV1
   | EveryReplyRulesLargeAttentionItemV1
   | OwnerRuleViolatedAttentionItemV1
+  | OwnerRuleRepeatedAttentionItemV1
   | RuleComplianceUncheckedAttentionItemV1
   | OwnerRuleUnenforcedAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1

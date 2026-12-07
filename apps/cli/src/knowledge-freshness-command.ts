@@ -10,7 +10,9 @@ import {
   requestKnowledgeResidentCycle,
   acknowledgeFreshnessCandidate,
   assertFreshnessEventsWritable,
+  DocumentFreshnessOperationError,
   inspectDocumentFreshnessStatus,
+  knowledgeStoreViewInspectionStorage,
   listDocumentFreshnessReview,
   renderDocumentFreshnessDiff,
   requireFreshnessCandidate,
@@ -79,19 +81,27 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
     const storage = await openProjectStorage(root);
     try {
       const repositoryRoot = storage.paths.repositoryRoot;
+      // Candidates live where the stage ran: the view under store authority, else the checkout.
+      const state = await knowledgeStoreViewInspectionStorage(storage);
+      const stateRoot = state.paths.repositoryRoot;
       if (action === "review") {
-        const candidate = await requireFreshnessCandidate(repositoryRoot, candidateId);
-        const diff = await renderDocumentFreshnessDiff(storage, candidate);
+        const candidate = await requireFreshnessCandidate(stateRoot, candidateId);
+        const diff = await renderDocumentFreshnessDiff(state, candidate);
         write(
           { schemaVersion: 1, candidate, diff },
           formatDocumentFreshnessCandidate(candidate, diff),
         );
         return 0;
       }
+      if (action === "revert" && stateRoot !== repositoryRoot)
+        throw new DocumentFreshnessOperationError(
+          "candidate_not_reviewable",
+          `Under store authority, candidate ${candidateId} reaches the repository as a knowledge proposal; undo it with lervo knowledge proposal decline <proposal-id> --reason incorrect.`,
+        );
       assertFreshnessEventsWritable(storage);
       const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(repositoryRoot));
       const result = await withDocumentFreshnessOwnerLock(repositoryRoot, async () => {
-        const candidate = await requireFreshnessCandidate(repositoryRoot, candidateId);
+        const candidate = await requireFreshnessCandidate(stateRoot, candidateId);
         return action === "revert"
           ? revertFreshnessCandidate({
               storage,
@@ -100,7 +110,7 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
               holdDays: policy.holdDays,
               now,
             })
-          : acknowledgeFreshnessCandidate(repositoryRoot, candidate, now);
+          : acknowledgeFreshnessCandidate(stateRoot, candidate, now);
       });
       // ADR-0606: the decision changes freshness state no event records.
       await requestKnowledgeResidentCycle(repositoryRoot);

@@ -83,11 +83,15 @@ impl<D: StreamDecoder> Native<D> {
     pub(super) fn set_turn(&mut self, runs: bool) {
         // A turn that ran ends here, finished or with its provider, so the next message starts a
         // turn of its own instead of joining one that nothing will finish.
-        if self.in_turn && !runs {
+        let ended = self.in_turn && !runs;
+        if ended {
             self.notice(TURN_ENDED);
         }
         self.in_turn = runs;
         self.room.turns.runs(self.fanout.session().as_str(), runs);
+        if ended {
+            self.decoder.turn_ended();
+        }
     }
 
     /// The turn counts as running before the core hears of it, so a core that asks what runs in

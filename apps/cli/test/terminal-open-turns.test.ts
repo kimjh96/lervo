@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -8,6 +9,7 @@ import {
   expiredOpenTerminalTurns,
   removeOpenTerminalTurn,
   openTerminalTurn,
+  openTurnJudgmentOffset,
   singleOpenTerminalTurn,
   type OpenTerminalTurn,
 } from "../src/terminal-open-turns.js";
@@ -129,10 +131,46 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
   expect(carriedJudgeFrom(open, at(50))).toBeUndefined();
   expect(carriedJudgeFrom(open, null)).toBeUndefined();
   expect(carriedJudgeFrom({ ...open, transcript: null }, at(900))).toBeUndefined();
+  // A first turn opened before its transcript existed started at offset 0 of that file.
+  const first = { ...marker("a"), transcript: null, transcriptAbsent: "/tmp/session.jsonl" };
+  expect(carriedJudgeFrom(first, at(5000))).toEqual({
+    ...at(5000),
+    offset: 0,
+    prefixBytes: 0,
+    prefixDigest: `sha256:${createHash("sha256").update("").digest("hex")}`,
+  });
+  // Another path, or no transcript yet, keeps no start.
+  expect(
+    carriedJudgeFrom({ ...first, transcriptAbsent: "/tmp/other.jsonl" }, at(5000)),
+  ).toBeUndefined();
+  expect(carriedJudgeFrom(first, null)).toBeUndefined();
   // The marker keeps it, and a marker whose start is malformed binds nothing.
   const path = await root();
   await openTerminalTurn(path, { ...open, transcript: at(900), judgeFrom: at(100) });
   expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ judgeFrom: at(100) });
   await openTerminalTurn(path, { ...marker("b"), judgeFrom: { ...at(100), offset: -1 } });
   expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ judgeFrom: at(100) });
+});
+
+it("starts a turn's judgment where its marker says, or at a first prompt's absent transcript", () => {
+  const at = (offset: number) => ({
+    path: "/tmp/session.jsonl",
+    offset,
+    device: "1",
+    inode: "7",
+    prefixBytes: Math.min(offset, 4096),
+    prefixDigest: `sha256:${"d".repeat(64)}`,
+  });
+  const path = "/tmp/session.jsonl";
+  expect(openTurnJudgmentOffset({ ...marker("a"), transcript: at(900) }, path)).toBe(900);
+  expect(
+    openTurnJudgmentOffset({ ...marker("a"), transcript: at(900), judgeFrom: at(100) }, path),
+  ).toBe(100);
+  const first = { ...marker("a"), transcript: null, transcriptAbsent: path };
+  expect(openTurnJudgmentOffset(first, path)).toBe(0);
+  // Another transcript, none named, or no marker gives no start.
+  expect(openTurnJudgmentOffset(first, "/tmp/other.jsonl")).toBeUndefined();
+  expect(openTurnJudgmentOffset(first, undefined)).toBeUndefined();
+  expect(openTurnJudgmentOffset({ ...marker("a"), transcript: null }, path)).toBeUndefined();
+  expect(openTurnJudgmentOffset(null, path)).toBeUndefined();
 });

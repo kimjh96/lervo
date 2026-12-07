@@ -28,6 +28,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runCli } from "../src/main.js";
 import { prefetchTerminalPromptContext } from "../src/terminal-knowledge-snapshot.js";
+import { openTurnJudgmentOffset, type OpenTerminalTurn } from "../src/terminal-open-turns.js";
 import {
   listTerminalTurnSettlements,
   settledTerminalTurnEventId,
@@ -290,6 +291,30 @@ describe("turns that end without a Stop hook", () => {
     await writeFile(transcript, '{"type":"user"}\n{"type":"assistant"}\n{"type":"user"}\n');
     await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "And this." });
     expect((await marker()).judgeFrom).toEqual(first.transcript);
+  }, 60_000);
+
+  it("judges a first turn from offset 0 when a prompt queued inside it replaces its marker", async () => {
+    const root = await repository(12);
+    const claude = resolve(dirname(root), "claude");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", claude);
+    const transcript = resolve(claude, "projects/p/session.jsonl");
+    await mkdir(dirname(transcript), { recursive: true });
+    const session = { session_id: "first-queued-session", transcript_path: transcript };
+    // The session's first prompt: the provider has not created the transcript yet.
+    await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "Raise it." });
+    const directory = resolve(root, ".lervo/state/terminal-integration/open-turns");
+    const marker = async () => {
+      const [name] = await readdir(directory);
+      return JSON.parse(await readFile(resolve(directory, name!), "utf8")) as OpenTerminalTurn;
+    };
+    expect(await marker()).toMatchObject({ transcript: null, transcriptAbsent: transcript });
+    // The first turn writes 5000 bytes, and a prompt queued inside it opens the next marker.
+    await writeFile(transcript, `${'{"type":"user"}\n'.repeat(312)}${"x".repeat(7)}\n`);
+    await hook(root, { hook_event_name: "UserPromptSubmit", ...session, prompt: "Also this." });
+    const second = await marker();
+    expect(second.transcript?.offset).toBe(5000);
+    expect(second.judgeFrom).toMatchObject({ path: transcript, offset: 0, prefixBytes: 0 });
+    expect(openTurnJudgmentOffset(second, transcript)).toBe(0);
   }, 60_000);
 
   it("leaves an interrupted turn open past a cached-base prompt for the next prepared one", async () => {
