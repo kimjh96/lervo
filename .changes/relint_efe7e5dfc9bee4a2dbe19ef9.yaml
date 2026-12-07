@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_efe7e5dfc9bee4a2dbe19ef9"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Document freshness asks a finding whose changed-path diffs are over the request bound page by page, each page with whole diffs, so it can settle no_change_needed or propose an edit instead of being deferred."

@@ -13,6 +13,13 @@ import type { FreshnessRegenerationEvidence } from "./freshness-evidence-bundle.
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
 import { appendFreshnessMaintenanceEvent } from "./freshness-maintenance-events.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
+
+/**
+ * ADR-0754: a request split by changed path is sent where ADR-0751 deferred it, so a recovery
+ * exhausted before paging opens again once.
+ */
+const FRESHNESS_REQUEST_PAGING = "lervo.document-freshness.request-pages.v1";
+
 export function freshnessRecoveryKey(
   entry: PrioritizedDocumentFreshnessFinding,
   policy: DocumentFreshnessPolicy,
@@ -25,6 +32,7 @@ export function freshnessRecoveryKey(
       entry.finding.references,
       policy,
       DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
+      FRESHNESS_REQUEST_PAGING,
     ]),
   );
 }
@@ -196,11 +204,12 @@ export async function processFreshnessFindings(input: {
   let appliedCount = 0;
   let tokensObserved = 0;
   let disagreements = 0;
+  let skippedForBudget = 0;
   let deferred: string | null = null;
   const recovery: NonNullable<FreshnessCycleState["evidenceRecovery"]> = {
     ...state.evidenceRecovery,
   };
-  for (const entry of admission.admitted) {
+  for (const [index, entry] of admission.admitted.entries()) {
     const workKey = freshnessRecoveryKey(entry, policy);
     const priorRecovery = state.evidenceRecovery?.[workKey];
     if (
@@ -236,6 +245,11 @@ export async function processFreshnessFindings(input: {
         attempt,
         policy,
         autoApply,
+        // ADR-0754: admission reserved one candidate budget for each finding still to come.
+        tokensAvailable:
+          policy.maximumTokensPerDay -
+          state.budget.tokensUsed -
+          (admission.admitted.length - index - 1) * policy.maximumTokensPerCandidate,
         ...(predecessor === undefined ? {} : { predecessorCandidateId: predecessor.candidateId }),
         ...(regeneration === undefined ? {} : { regeneration }),
       },
@@ -247,6 +261,10 @@ export async function processFreshnessFindings(input: {
       state.budget.tokensUsed += outcome.tokensObserved ?? 0;
       deferred = outcome.reason;
       break;
+    }
+    if (outcome.status === "skipped_for_budget") {
+      skippedForBudget += 1;
+      continue;
     }
     delete recovery[workKey];
     candidateCount += 1;
@@ -279,6 +297,7 @@ export async function processFreshnessFindings(input: {
     appliedCount,
     tokensObserved,
     disagreements,
+    skippedForBudget,
     deferred,
     recovery,
   };

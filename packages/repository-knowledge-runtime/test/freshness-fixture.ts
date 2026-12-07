@@ -33,6 +33,8 @@ export interface FreshnessPlanEntry {
   assessmentSequence?: Array<"agree" | "disagree" | "invalid">;
   /** `omit` reports no usage for the no-change review. */
   assessmentUsage?: "omit";
+  /** Input tokens each call reports, unless a task's own field sets them; 1,200 when absent. */
+  inputTokens?: number;
   /** Input tokens the no-change review reports; `inputTokens` when absent. */
   assessmentInputTokens?: number;
   /** Tier 0 reviewer answer; `agree` when absent. */
@@ -143,6 +145,8 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
         regeneration?: string | null;
         offersIdentifiers?: boolean;
         sourceFields?: string[];
+        page?: { number: number; count: number } | null;
+        paths?: string[];
       }>
     > {
       try {
@@ -160,6 +164,8 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
                 regeneration?: string | null;
                 offersIdentifiers?: boolean;
                 sourceFields?: string[];
+                page?: { number: number; count: number } | null;
+                paths?: string[];
               },
           );
       } catch {

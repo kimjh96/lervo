@@ -2,14 +2,22 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { DocumentFreshnessFindingV1 } from "@lervo/repository-knowledge";
+import type {
+  DocumentFreshnessCandidateV1,
+  DocumentFreshnessFindingV1,
+} from "@lervo/repository-knowledge";
 
 import { freshnessNamedLines } from "../src/freshness-document-anchors.js";
 import { freshnessDocumentWindow } from "../src/freshness-document-window.js";
 import type { FreshnessEvidenceBundleV1 } from "../src/freshness-evidence-bundle.js";
 import { freshnessGenerationRequestBytes } from "../src/freshness-generation.js";
 import { freshnessRequestBytesBound } from "../src/freshness-request-bound.js";
-import { listFreshnessCandidates, readFreshnessCycleState } from "../src/freshness-state-store.js";
+import { freshnessPagedExplanation, freshnessReviewDue } from "../src/freshness-request-pages.js";
+import {
+  listFreshnessCandidates,
+  readFreshnessCycleState,
+  writeFreshnessCycleState,
+} from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 
@@ -142,6 +150,29 @@ describe("freshness named lines", () => {
       ),
     ).toEqual([9]);
     expect(freshnessNamedLines(finding(["src/a.ts"]), "# A\nThe src directory.\n")).toEqual([]);
+  });
+});
+
+describe("freshness request pages", () => {
+  it("joins the pages' explanations while they fit, and keeps the first alone otherwise", () => {
+    expect(freshnessPagedExplanation(["a", "b", "c"])).toBe("a\nb\nc");
+    const long = "x".repeat(600);
+    expect(freshnessPagedExplanation([long, long, "c"])).toBe(long);
+    expect(freshnessPagedExplanation(["a", long, long])).toBe(`a\n${long}`);
+  });
+
+  it("reviews a no-change only while today's budget pays one budget per page", () => {
+    const policy = { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 150_000 };
+    const pending = {
+      state: "generated",
+      operation: "no_change_needed",
+      requestPages: 4,
+    } as DocumentFreshnessCandidateV1;
+    expect(freshnessReviewDue(pending, 30_000, policy)).toBe(true);
+    expect(freshnessReviewDue(pending, 30_001, policy)).toBe(false);
+    const { requestPages: _, ...single } = pending;
+    expect(freshnessReviewDue(single as DocumentFreshnessCandidateV1, 120_000, policy)).toBe(true);
+    expect(freshnessReviewDue({ ...pending, state: "verified" }, 0, policy)).toBe(false);
   });
 });
 
@@ -348,6 +379,177 @@ describe("freshness request bound", () => {
       expect(changed["src/c.ts"]!.diff).toContain("+export const c199 = 2;");
       expect(changed["src/d.ts"]!.diff).toContain("+export const d199 = 2;");
       expect(bundle.deletedPaths.map((change) => change.path)).toEqual(["src/b-gone.ts"]);
+    },
+  );
+
+  const pagedPaths = ["src/p0.ts", "src/p1.ts", "src/p2.ts", "src/p3.ts"];
+
+  /** Four changed paths whose whole diffs together are over the request bound, each within it. */
+  async function pagedChanges(f: FreshnessFixture) {
+    const lines = (prefix: string, value: number) =>
+      Array.from({ length: 150 }, (_, index) => `export const ${prefix}${index} = ${value};`).join(
+        "\n",
+      );
+    await f.write("docs/specs/paged.md", "# Paged\n\nThe parts change together.\n");
+    for (const [index, path] of pagedPaths.entries())
+      await f.write(path, `${lines(`p${index}_`, 1)}\n`);
+    await f.commit("add the parts", "2023-01-02T00:00:00Z");
+    for (const [index, path] of pagedPaths.entries())
+      await f.write(path, `${lines(`p${index}_`, 2)}\n`);
+    await f.commit("change the parts");
+    await f.queueSuspicion("docs/specs/paged.md", pagedPaths, null, 0);
+  }
+
+  it(
+    "settles no_change_needed over pages of whole diffs when all of them are over the bound",
+    { timeout: 120_000 },
+    async () => {
+      // Schema 5 records the independent assessment.
+      const f = await freshnessFixture(5);
+      fixtures.push(f);
+      // Each call reports 9,300 tokens: four pages together are over one candidate's 30,000, each
+      // within it, and the day holds four pages' generation and review.
+      await setBudget(f, { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 400_000 });
+      await f.plan({
+        "docs/specs/paged.md": { operation: "no_change_needed", hunks: [], inputTokens: 9_000 },
+      });
+      await pagedChanges(f);
+      await f.cycle();
+      await f.cycle(new Date(testNow() + 60 * 60_000));
+
+      const calls = await candidateCalls(f);
+      expect(calls.length).toBeGreaterThanOrEqual(2);
+      // Each page is numbered, and each changed path is on exactly one page.
+      expect(calls.map((call) => call.page)).toEqual(
+        calls.map((_, index) => ({ number: index + 1, count: calls.length })),
+      );
+      expect(calls.flatMap((call) => call.paths).sort()).toEqual(pagedPaths);
+      expect(await recoveries(f)).toEqual([]);
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate).toMatchObject({
+        operation: "no_change_needed",
+        state: "verified",
+        requestPages: calls.length,
+        tokensObserved: 2 * calls.length * 9_300,
+      });
+      // The independent review is asked over the same pages.
+      const reviews = (await f.providerCalls()).filter(
+        (call) => call.task === "document_freshness_assessment_review",
+      );
+      expect(reviews.map((call) => call.page)).toEqual(calls.map((call) => call.page));
+      // The candidate names the whole bundle: every diff whole, nothing cut, over the bound.
+      const bundle = await bundleOf(f, candidate!.bundleHash);
+      expect(bundle.evidenceTruncated).toBe(false);
+      expect(bundle.page).toBeUndefined();
+      expect(freshnessGenerationRequestBytes(bundle)).toBeGreaterThan(
+        freshnessRequestBytesBound(30_000),
+      );
+      for (const [index, change] of bundle.changedPaths.entries())
+        expect(change.diff).toContain(`+export const p${index}_149 = 2;`);
+    },
+  );
+
+  it(
+    "defers pages that cost more than a day's budget, without a call",
+    { timeout: 120_000 },
+    async () => {
+      const f = await freshnessFixture(5);
+      fixtures.push(f);
+      // Four pages cost 120,000 tokens; a day holds 100,000.
+      await setBudget(f, { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 100_000 });
+      await pagedChanges(f);
+      await f.cycle();
+
+      expect(await candidateCalls(f)).toEqual([]);
+      expect(await listFreshnessCandidates(f.root)).toEqual([]);
+      expect(await recoveries(f)).toEqual([
+        expect.objectContaining({ attempts: 1, reason: "freshness_request_over_budget" }),
+      ]);
+    },
+  );
+
+  it(
+    "skips pages today's budget cannot pay, and asks them once a budget can",
+    { timeout: 120_000 },
+    async () => {
+      const f = await freshnessFixture(5);
+      fixtures.push(f);
+      await pagedChanges(f);
+      // 40,000 of the day's 150,000 are spent: one candidate is admitted, but not four pages.
+      const state = await readFreshnessCycleState(f.root);
+      const day = new Date(testNow()).toISOString().slice(0, 10);
+      await writeFreshnessCycleState(f.root, {
+        ...state,
+        budget: { day, tokensUsed: 40_000, attempts: 0, verified: 0 },
+      });
+      await f.cycle();
+
+      expect(await candidateCalls(f)).toEqual([]);
+      expect(await recoveries(f)).toEqual([]);
+      expect(
+        f.eventsOf("document.freshness.cycle.completed").at(-1)?.payload.skippedForBudget,
+      ).toBe(1);
+      // A new day's budget, written in place: the fixture's authority lease ends within a day.
+      const skipped = await readFreshnessCycleState(f.root);
+      await writeFreshnessCycleState(f.root, {
+        ...skipped,
+        observationKey: null,
+        budget: { day, tokensUsed: 0, attempts: 0, verified: 0 },
+      });
+      await f.cycle(new Date(testNow() + 60_000));
+      expect(await candidateCalls(f)).toHaveLength(4);
+    },
+  );
+
+  it("builds an edit from the page that proposed it, alone", { timeout: 120_000 }, async () => {
+    const f = await freshnessFixture(5);
+    fixtures.push(f);
+    await f.plan({
+      "docs/specs/paged.md": {
+        operation: "edit",
+        hunks: [
+          {
+            before: "The parts change together.",
+            after: "The parts change apart.",
+            evidencePaths: ["src/p0.ts"],
+          },
+        ],
+      },
+    });
+    await pagedChanges(f);
+    await f.cycle();
+
+    const calls = await candidateCalls(f);
+    expect(calls.map((call) => call.page)).toEqual([{ number: 1, count: 4 }]);
+    const [candidate] = await listFreshnessCandidates(f.root);
+    expect(candidate).toMatchObject({ operation: "edit" });
+    expect(candidate!.requestPages).toBeUndefined();
+    // The candidate names the page it was answered from, so its checks read that request.
+    const bundle = await bundleOf(f, candidate!.bundleHash);
+    expect(bundle.page).toEqual({ number: 1, count: 4 });
+    expect(bundle.changedPaths.map((change) => change.path)).toEqual(["src/p0.ts"]);
+    expect(candidate!.evidenceCount).toBe(bundle.evidence.length);
+  });
+
+  it(
+    "stops at a page whose call used more than one candidate's budget",
+    { timeout: 120_000 },
+    async () => {
+      const f = await freshnessFixture(5);
+      fixtures.push(f);
+      // One call reports 31,300 tokens, over the default 30,000 a candidate may use.
+      await f.plan({
+        "docs/specs/paged.md": { operation: "no_change_needed", hunks: [], inputTokens: 31_000 },
+      });
+      await pagedChanges(f);
+      await f.cycle();
+
+      const calls = await candidateCalls(f);
+      expect(calls.map((call) => call.page)).toEqual([{ number: 1, count: 4 }]);
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate!.requestPages).toBeUndefined();
+      expect(candidate!.tokensObserved).toBe(31_300);
+      expect((await bundleOf(f, candidate!.bundleHash)).page).toEqual({ number: 1, count: 4 });
     },
   );
 });
