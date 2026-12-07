@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # The release-pr stage of wait-release.sh, which sources this file: it judges the fallback
-# lervo/release-cli candidate and refreshes one that lacks current main (ADR-0748). It uses the
+# lervo/release-cli candidate and refreshes one that lacks current main (ADR-0750). It uses the
 # caller's helpers (gh_query, unavailable, finish, pr_fresh) and sets its `last` line.
 
 # The one refresh: the candidate head it replaces, main's head it was asked for, and the newest
@@ -46,7 +46,7 @@ refresh_candidate() {
   # The candidate lacks current main. Preparation keeps an open candidate while main moves and
   # refreshes it only when dispatched (ADR-0712), and it admits a dispatch only for a main head whose
   # own Code quality run passed. So the wait dispatches it once, after that run passed, and then
-  # waits on the head it makes (ADR-0748). Returns to keep waiting, or ends the wait.
+  # waits on the head it makes (ADR-0750). Returns to keep waiting, or ends the wait.
   local number="$1" sha="$2" main check run id status conclusion after now
   if [ -n "$refresh_from" ]; then
     [ "$sha" = "$refresh_from" ] ||

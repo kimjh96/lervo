@@ -1,4 +1,4 @@
-# ADR-0748: Refresh a kept release candidate once from the release wait
+# ADR-0750: Refresh a kept release candidate once from the release wait
 
 Status: `proposed`
 Decision date: 2026-12-07
