@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7a3561c71ce1b93aa5d11537"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A menu or popover closes when a scroll moves its opener or its opener goes inert, so it never hangs where its opener was."
