@@ -1,0 +1,290 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
+import {
+  changeKnowledgeRule,
+  ownerRuleRepeats,
+  readKnowledgeRuleProfile,
+  readKnowledgeStore,
+  runOwnerRuleRepeatCycle,
+  writeTurnJudgments,
+  type TurnJudgmentEntry,
+} from "@lervo/repository-knowledge-runtime";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
+
+const roots: string[] = [];
+const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+let stateDirectory = "";
+beforeEach(async () => {
+  stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-owner-rule-repeat-state-"));
+  roots.push(stateDirectory);
+  process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
+});
+afterEach(async () => {
+  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const RULE = `rule_${"a".repeat(24)}`;
+const OTHER = `rule_${"b".repeat(24)}`;
+const JUNO = `agt_${"j".repeat(24)}`;
+const MIRA = `agt_${"m".repeat(24)}`;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW = new Date("2026-12-06T15:00:00.000Z");
+
+function turn(agentId: string, at: string, ruleIds: string[]): TurnJudgmentEntry {
+  return {
+    turnKey: `turn:${agentId}:${at}`,
+    at,
+    updatedAt: at,
+    agentId,
+    sessionDigest: `sha256:${agentId}`,
+    turnDigest: `sha256:${at}`,
+    provider: "claude",
+    judge: null,
+    status: "judged",
+    rules: ruleIds.map((ruleId) => ({
+      ruleId,
+      contentHash: `sha256:${"0".repeat(64)}`,
+      result: "violated" as const,
+    })),
+    violations: ruleIds.map((ruleId) => ({
+      ruleId,
+      kind: "message" as const,
+      index: 0,
+      quote: `An English line at ${at}.`,
+      judgmentDigest: `sha256:${"1".repeat(64)}`,
+      // Every confirmed check answers the same verdict, so its digest is the same.
+      checkDigest: `sha256:${"2".repeat(64)}`,
+    })),
+    transcript: null,
+  };
+}
+
+async function repository(migrated = true): Promise<string> {
+  const root = await storeCommandRepository(roots, "# Rule a\n\nKeep rule a.\n");
+  if (migrated)
+    await migrateRulesToStore(
+      root,
+      new Map([
+        [RULE, "# Rule a\n\nKeep rule a.\n"],
+        [OTHER, "# Rule b\n\nKeep rule b.\n"],
+      ]),
+      stateDirectory,
+    );
+  return root;
+}
+
+async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) => Promise<T>) {
+  const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+  try {
+    return await use(storage);
+  } finally {
+    await storage.close();
+  }
+}
+
+const profile = (root: string, ruleId: string) =>
+  withStore(root, (storage) =>
+    readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId),
+  );
+const events = (root: string, type: string) =>
+  withStore(root, async (storage): Promise<Array<{ eventId: string } & Record<string, unknown>>> =>
+    storage.events
+      .list({ afterSeq: 0, limit: 500 })
+      .filter((event) => event.type === type)
+      .map((event) => ({ eventId: event.eventId, ...(event.payload as Record<string, unknown>) })),
+  );
+const judgments = (root: string, entries: TurnJudgmentEntry[]) =>
+  writeTurnJudgments(root, entries, { now: NOW, waitMs: 1000 });
+const owner = (root: string, ruleId: string, toWeight: "required" | "reference") =>
+  withStore(root, (storage) =>
+    changeKnowledgeRule(storage, {
+      ruleId,
+      now: NOW,
+      request: { kind: "weight", toWeight, reason: "stated", by: "owner", evidenceRefs: [] },
+    }),
+  );
+
+describe("the third step of a repeated owner rule (ADR-0744)", () => {
+  it("records each third-step turn once and raises a normal rule to required", async () => {
+    const root = await repository();
+    const third = [
+      turn(JUNO, "2026-12-06T13:50:53.902Z", [RULE]),
+      turn(JUNO, "2026-12-06T13:52:04.569Z", [RULE, TURN_PROMISE_REQUIREMENT_ID]),
+      turn(JUNO, "2026-12-06T14:16:15.385Z", [RULE, TURN_PROMISE_REQUIREMENT_ID]),
+      turn(JUNO, "2026-12-06T14:20:00.000Z", [TURN_PROMISE_REQUIREMENT_ID]),
+    ];
+    // A second step records nothing: Mira broke the other rule in two turns.
+    const second = [
+      turn(MIRA, "2026-12-06T14:04:40.454Z", [OTHER]),
+      turn(MIRA, "2026-12-06T14:16:22.505Z", [OTHER]),
+    ];
+    await judgments(root, [...third, ...second]);
+
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toEqual({
+      status: "settled",
+      observed: 3,
+      raised: [RULE],
+      returned: [],
+      notRaised: [{ ruleId: TURN_PROMISE_REQUIREMENT_ID, reason: "not_an_owner_rule" }],
+      notReturned: [],
+    });
+    const observed = await events(root, "knowledge.rule.violation_observed");
+    const [repeat] = ownerRuleRepeats(third, NOW).filter((item) => item.ruleId === RULE);
+    expect(
+      observed.map(({ ruleId, source, evidenceRef, occurredAt }) => ({
+        ruleId,
+        source,
+        evidenceRef,
+        occurredAt,
+      })),
+    ).toEqual(
+      repeat!.turns.map((item) => ({
+        ruleId: RULE,
+        source: "check_failed",
+        evidenceRef: item.evidenceDigest,
+        occurredAt: item.at,
+      })),
+    );
+    expect(await profile(root, RULE)).toMatchObject({ weight: "required", raisedByLervo: true });
+    expect(await profile(root, OTHER)).toMatchObject({ weight: "normal" });
+    const [raise] = await events(root, "knowledge.rule.weight_changed");
+    expect(raise).toMatchObject({
+      ruleId: RULE,
+      fromWeight: "normal",
+      toWeight: "required",
+      by: "lervo",
+      reason: "violations",
+      evidenceRefs: observed.map((event) => event.eventId),
+    });
+
+    // The next cycle finds the same events and changes nothing.
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toMatchObject({
+      status: "settled",
+      observed: 3,
+      raised: [],
+    });
+    expect(await events(root, "knowledge.rule.violation_observed")).toHaveLength(3);
+    expect(await events(root, "knowledge.rule.weight_changed")).toHaveLength(1);
+  });
+
+  it("records the turns of a rule the owner weighted otherwise, and says why it is not raised", async () => {
+    const root = await repository();
+    await owner(root, OTHER, "reference");
+    await judgments(root, [
+      turn(MIRA, "2026-12-06T14:04:40.454Z", [OTHER]),
+      turn(MIRA, "2026-12-06T14:16:22.505Z", [OTHER]),
+      turn(MIRA, "2026-12-06T14:21:08.158Z", [OTHER]),
+    ]);
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toMatchObject({
+      status: "settled",
+      observed: 3,
+      raised: [],
+      notRaised: [{ ruleId: OTHER, reason: "weight_reference" }],
+    });
+    expect(await profile(root, OTHER)).toMatchObject({ weight: "reference" });
+    expect(await events(root, "knowledge.rule.violation_observed")).toHaveLength(3);
+  });
+
+  it("returns a rule Lervo raised to normal after 30 quiet days, never one the owner raised", async () => {
+    const root = await repository();
+    await owner(root, OTHER, "required");
+    await judgments(root, [
+      turn(JUNO, "2026-12-06T13:50:53.902Z", [RULE]),
+      turn(JUNO, "2026-12-06T13:52:04.569Z", [RULE]),
+      turn(JUNO, "2026-12-06T14:16:15.385Z", [RULE]),
+    ]);
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toMatchObject({ raised: [RULE] });
+
+    // Thirty days after the newest violation is not yet past them.
+    const newest = Date.parse("2026-12-06T14:16:15.385Z");
+    expect(
+      await runOwnerRuleRepeatCycle({ root, now: new Date(newest + 30 * DAY_MS) }),
+    ).toMatchObject({ observed: 0, returned: [] });
+    expect(await profile(root, RULE)).toMatchObject({ weight: "required" });
+
+    const later = new Date(newest + 30 * DAY_MS + 1);
+    expect(await runOwnerRuleRepeatCycle({ root, now: later })).toEqual({
+      status: "settled",
+      observed: 0,
+      raised: [],
+      returned: [RULE],
+      notRaised: [],
+      notReturned: [],
+    });
+    expect(await profile(root, RULE)).toMatchObject({ weight: "normal", raisedByLervo: false });
+    expect(await profile(root, OTHER)).toMatchObject({ weight: "required" });
+    const [raise, back] = (await events(root, "knowledge.rule.weight_changed")).filter(
+      (event) => event.ruleId === RULE,
+    );
+    expect(back).toMatchObject({
+      fromWeight: "required",
+      toWeight: "normal",
+      by: "lervo",
+      reason: "violations_stopped",
+      evidenceRefs: [raise!.eventId],
+    });
+    // Returned once: the next cycle finds the rule normal.
+    expect(await runOwnerRuleRepeatCycle({ root, now: later })).toMatchObject({ returned: [] });
+  });
+
+  it("leaves a rule the owner restated after Lervo raised it, without a refusal", async () => {
+    const root = await repository();
+    await judgments(root, [
+      turn(JUNO, "2026-12-06T13:50:53.902Z", [RULE]),
+      turn(JUNO, "2026-12-06T13:52:04.569Z", [RULE]),
+      turn(JUNO, "2026-12-06T14:16:15.385Z", [RULE]),
+    ]);
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toMatchObject({ raised: [RULE] });
+    await withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId: RULE,
+        now: NOW,
+        request: {
+          kind: "weight",
+          toWeight: "normal",
+          reason: "stated",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      }),
+    );
+    await owner(root, RULE, "required");
+    const later = new Date(Date.parse("2026-12-06T14:16:15.385Z") + 31 * DAY_MS);
+    expect(await runOwnerRuleRepeatCycle({ root, now: later })).toMatchObject({
+      returned: [],
+      notReturned: [],
+    });
+    expect(await profile(root, RULE)).toMatchObject({ weight: "required", raisedByLervo: false });
+  });
+
+  it("counts and writes nothing when the turn-judgment record cannot be read", async () => {
+    const root = await repository();
+    await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    await writeFile(resolve(root, ".lervo/state/knowledge/turn-judgments.json"), "{not json");
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toEqual({
+      status: "judgments_unreadable",
+    });
+    expect(await events(root, "knowledge.rule.violation_observed")).toEqual([]);
+  });
+
+  it("writes nothing while the repository still holds its owner rules", async () => {
+    const root = await repository(false);
+    await judgments(root, [
+      turn(JUNO, "2026-12-06T13:50:53.902Z", [RULE]),
+      turn(JUNO, "2026-12-06T13:52:04.569Z", [RULE]),
+      turn(JUNO, "2026-12-06T14:16:15.385Z", [RULE]),
+    ]);
+    expect(await runOwnerRuleRepeatCycle({ root, now: NOW })).toEqual({
+      status: "repository_authority",
+    });
+    expect(await events(root, "knowledge.rule.violation_observed")).toEqual([]);
+  });
+});
