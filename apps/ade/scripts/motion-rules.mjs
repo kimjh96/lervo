@@ -61,8 +61,11 @@ function dwells(frames, scene) {
  * A change that comes while it shows whole or not at all tests no cut, so it fails.
  */
 function changesOverTime(frames, scene) {
+  // Only a scene that names what is continuous has a change to read it at.
+  const continuous = scene.continuous ?? [];
+  if (continuous.length === 0) return null;
   const change = Math.min(...scene.events.map(([at]) => at));
-  for (const value of scene.continuous ?? []) {
+  for (const value of continuous) {
     const reached = frames.filter((frame) => frame.t < change).at(-1)?.values[value] ?? 0;
     if (reached <= SHOWS || reached >= WHOLE)
       return `${value} shows ${fixed(reached)} when the change comes at ${change} ms, not in the middle of a motion, so no cut was tested`;
