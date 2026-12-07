@@ -1,6 +1,7 @@
 // What a `Stop` answers before the turn is recorded. Only the conversation's reconciliation (Lervo
 // ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), next steps the
-// turn did not name (next-steps-stop.ts, ADR-0731), and living documents the turn's own change left
+// turn did not name (next-steps-stop.ts, ADR-0731), a merge that left the turn's record without its
+// commit (merge-result-stop.ts, ADR-0748), and living documents the turn's own change left
 // suspect (ADR-0716), and owner rules the turn broke (turn-judgment-stop.ts, ADR-0738) may refuse
 // the end of a turn, together and once: neither work an agent holds nor a stored proposal does
 // (ADR-0700).
@@ -17,6 +18,7 @@ import type { TerminalStageObservationPort } from "./terminal-stage-observation.
 import { stopAnswer } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
 import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
+import { MERGE_RESULT_CHECK_MS, mergeResultAtStop } from "./merge-result-stop.js";
 import type { CliIo } from "./types.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
@@ -99,7 +101,10 @@ export async function stopBlockReason(
   reconciliationBlock: string | null,
   root: string,
   provider: TerminalIntegrationProvider,
-  input: Pick<ParsedTerminalHookInput, "providerSessionId" | "lastAssistantMessage">,
+  input: Pick<
+    ParsedTerminalHookInput,
+    "providerSessionId" | "lastAssistantMessage" | "transcriptPath"
+  >,
   expectation: { readonly preparedAt: string; readonly observationId: string } | null,
   /** The session's checkout, where the turn end checks documents; absent checks none. */
   io?: Pick<CliIo, "cwd">,
@@ -130,7 +135,20 @@ export async function stopBlockReason(
     since: expectation?.preparedAt ?? null,
     deadline: performance.now() + NEXT_STEPS_CHECK_MS,
   });
-  return joinStopBlocks(reconciliationBlock, recordBlocks(handoffBlock, nextBlock), freshnessBlock);
+  // ADR-0748: a merge the turn ran leaves no record it is for without the merge commit.
+  const mergeBlock = await mergeResultAtStop({
+    root,
+    provider,
+    providerSessionId: input.providerSessionId,
+    ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+    workingDirectory: io?.cwd ?? root,
+    deadline: performance.now() + MERGE_RESULT_CHECK_MS,
+  });
+  return joinStopBlocks(
+    reconciliationBlock,
+    recordBlocks(handoffBlock, nextBlock, mergeBlock),
+    freshnessBlock,
+  );
 }
 
 /**
