@@ -25,11 +25,17 @@ export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV
     | "not_started"
     | "limited"
     | "waiting"
-    /** Its holder must open a review, and has not for a day (ADR-0737). */
+    /**
+     * Its `approval` or `landing` wait has not changed for a day (ADR-0737), named by `code`: its
+     * holder must open a review, or the default branch has not held its approved commit.
+     */
     | "waiting_too_long"
     /** Its conversation is closed, so no agent takes it up there. */
     | "conversation_closed";
-  /** Why the turn did not start, for `not_started`; `unknown` when it may have been written. */
+  /**
+   * Why the turn did not start, for `not_started`; `unknown` when it may have been written. The
+   * wait, `approval` or `landing`, for `waiting_too_long`.
+   */
   code: string | null;
   /** The agent that does the work, and its conversation. */
   agentId: string;

@@ -16,6 +16,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
+import { ownerRuleEscalations, type OwnerRuleEscalation } from "./owner-rule-repeats.js";
 import { readTurnJudgments, type TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -75,10 +76,10 @@ export interface OwnerRuleDayReport {
   /** Rules the store holds whose text or profile could not be read, so no row shows them. */
   unreadable: string[];
   /**
-   * The agents at step 2 or 3 of ADR-0744 per rule; null while this CLI does not record the
-   * escalation steps, so no agent is shown as below them.
+   * ADR-0744: each agent that reached step 2 or 3 on a rule in the day, at its highest step. Null in
+   * a report written before the steps were recorded, so no agent is shown as below them.
    */
-  escalation: null;
+  escalation: OwnerRuleEscalation[] | null;
 }
 
 const NOTES: Record<Exclude<KnowledgeRuleEnforcementPointKind, "turn_words">, string> = {
@@ -204,7 +205,7 @@ export function ownerRuleDayReport(input: {
     turns,
     rules: rows,
     unreadable: [...input.unreadable].sort(),
-    escalation: null,
+    escalation: ownerRuleEscalations(input.entries, from, from + DAY_MS),
   };
 }
 

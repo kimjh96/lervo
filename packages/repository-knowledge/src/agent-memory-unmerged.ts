@@ -2,7 +2,8 @@
  * Two sessions that write one subject from the same base both keep their text (ADR-0726 decision
  * 5). The store's writer decides each `agent_memory` write on its base; a text write whose base
  * moved is kept in one version with every current text beside it, marked unmerged, and the agent's
- * next write based on that version merges them. Nothing here calls an AI.
+ * next `lervo agent memory record` based on that version merges them. A lesson written at the end
+ * of other work replaces only its own session's text, so the texts kept beside stay. Nothing here calls an AI.
  */
 import {
   AGENT_MEMORY_LIST_LIMIT,
@@ -33,6 +34,43 @@ function union<T>(first: readonly T[], second: readonly T[]): T[] {
     .slice(0, AGENT_MEMORY_LIST_LIMIT);
 }
 
+/** Each text once, in order, without `own` and up to the entry's list bound. */
+function byText(texts: readonly AgentMemoryUnmergedText[], own: string): AgentMemoryUnmergedText[] {
+  const seen = new Set([own]);
+  return texts
+    .filter(({ text }) => {
+      if (seen.has(text)) return false;
+      seen.add(text);
+      return true;
+    })
+    .slice(0, AGENT_MEMORY_LIST_LIMIT);
+}
+
+/**
+ * `written`, a write of its own text alone over `base`, such as a lesson at `lervo work done
+ * --learned`. A base with one text is replaced, as the lesson the agent was shown. A base that
+ * keeps texts beside its own holds texts of several sessions: the write replaces only the texts of
+ * its own session, by `source.sessionDigest`, and every other text stays beside it, the base's own
+ * text included when another session wrote it. A writer whose session wrote none of them, such as
+ * a third session or one recorded under the earlier digest form, replaces none. A version is merged
+ * only by a write that asks for it, which the unmerged lines name. Until #1243's real run
+ * (2026-12-06), a lesson replaced the whole version and lost every text kept beside it.
+ */
+export function carryUnmerged(
+  written: AgentMemoryEntry,
+  base: AgentMemoryEntry | null,
+): AgentMemoryEntry {
+  const { unmerged: _unmerged, ...own } = written;
+  const beside = base?.unmerged ?? [];
+  if (base === null || beside.length === 0) return own;
+  const writer = written.source.sessionDigest;
+  const others = [asUnmerged(base), ...beside].filter(
+    ({ sessionDigest }) => writer === null || sessionDigest !== writer,
+  );
+  const carried = byText(others, written.text);
+  return carried.length === 0 ? own : { ...own, unmerged: carried };
+}
+
 /**
  * Whether `current` holds texts its agent still receives, which a write whose base moved keeps
  * beside its own. A dormant or held entry is not delivered, and a commitment ends by what is
@@ -48,8 +86,9 @@ export function agentMemoryKeptBeside(current: AgentMemoryEntry): boolean {
 
 /**
  * `written`, whose base moved past `current`, as one version that keeps every text its writer did
- * not see: its own first, then each current text that was not in `base`, once. A text already
- * kept leaves the version as it is. The paths and evidence of both stay with it.
+ * not see: its own first, then each text it carries that `current` still keeps, then each current
+ * text that was not in `base`, once. A text already kept leaves the version as it is. The paths and
+ * evidence of both stay with it.
  */
 export function keepBesideCurrent(
   current: AgentMemoryEntry,
@@ -73,12 +112,16 @@ export function keepBesideCurrent(
     (other, index) =>
       !seen.has(other.text) && others.findIndex((earlier) => earlier.text === other.text) === index,
   );
+  // A text the write carries from its base and `current` no longer keeps was merged meanwhile.
+  const still = new Set(others.map(({ text }) => text));
+  const carried = (written.unmerged ?? []).filter(({ text }) => still.has(text));
+  const unmerged = byText([...carried, ...kept], written.text);
   const { unmerged: _unmerged, ...own } = written;
   return {
     ...own,
     scope,
     source: { ...written.source, evidence },
-    ...(kept.length === 0 ? {} : { unmerged: kept }),
+    ...(unmerged.length === 0 ? {} : { unmerged }),
   };
 }
 

@@ -3,7 +3,12 @@
 // repository that calls nobody must not look like one with nothing to do.
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import { ownersWork, type OwnerWork, type WorkLedger } from "@lervo/repository-knowledge";
+import {
+  ownersWork,
+  WAITING_TOO_LONG_MS,
+  type OwnerWork,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
@@ -13,6 +18,7 @@ import {
 import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
 import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
 import type { UnavailableWorkRecords, WorkAttention } from "./work-attention-items.js";
+import { onDefaultBranch } from "./work-landed.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
 function codeOf(error: unknown): string {
@@ -65,6 +71,21 @@ export async function closedConversations(
   return closed;
 }
 
+/**
+ * The commits of open results unchanged for a day, which alone can be listed as `waiting_too_long`
+ * for their `landing` wait (ADR-0737), so Git is asked about no other.
+ */
+export function staleResultCommits(ledger: WorkLedger, now: Date): string[] {
+  const commits: string[] = [];
+  for (const record of ledger.records.values()) {
+    const commit = record.result?.commit;
+    if (record.state !== "open" || commit == null) continue;
+    const since = ledger.changedAt.get(record.itemId) ?? record.createdAt;
+    if (now.getTime() - Date.parse(since) >= WAITING_TOO_LONG_MS) commits.push(commit);
+  }
+  return commits;
+}
+
 /** The records of this project, and every registered repository whose records cannot be used. */
 export async function readWorkAttention(
   storage: Pick<ProjectStorage, "events">,
@@ -73,6 +94,10 @@ export async function readWorkAttention(
   registryPath = defaultRepositoryRegistryPath(),
   movePath = workMoveStatePath(),
   launchesPath = hostedLaunchRecordsPath(),
+  onMain: (
+    root: string,
+    commits: readonly string[],
+  ) => Promise<ReadonlySet<string>> = onDefaultBranch,
 ): Promise<Required<WorkAttention>> {
   const roots = await listRegisteredRepositories(registryPath).catch(() => []);
   const found = await Promise.all(roots.map(({ repositoryRoot }) => unavailable(repositoryRoot)));
@@ -80,7 +105,10 @@ export async function readWorkAttention(
   try {
     const ledger = readWorkLedger(storage);
     const closed = await closedConversations(ledger, launchesPath).catch(() => new Set<string>());
-    work = ownersWork(ledger, now.toISOString(), closed);
+    // Git is read without a fetch; a commit it cannot read is not on the branch, so a stale
+    // approved result is shown rather than hidden.
+    const held = await onMain(repositoryRoot, staleResultCommits(ledger, now));
+    work = ownersWork(ledger, now.toISOString(), closed, held);
   } catch {
     // The repository itself is listed as unreadable.
   }

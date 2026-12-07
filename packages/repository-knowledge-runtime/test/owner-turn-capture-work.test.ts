@@ -54,4 +54,16 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     await runOwnerTurnCaptureWork(input);
     expect(order).toEqual(["capture", "apply", "scope", "memory", "capture", "scope", "memory"]);
   });
+
+  it("leaves the repeat cycle to the host that applies owner rules (ADR-0744)", async () => {
+    // Only the owner path passes an apply; a cycle without one writes no rule profile.
+    expect((await runOwnerTurnCaptureWork(input)).ruleRepeats).toEqual({
+      status: "not_rule_writer",
+    });
+    // A storage with no repository root fails inside the cycle, never out of the work.
+    expect(
+      (await runOwnerTurnCaptureWork({ ...input, applyOwnerStatedInstructions: async () => {} }))
+        .ruleRepeats,
+    ).toEqual({ status: "unavailable" });
+  });
 });

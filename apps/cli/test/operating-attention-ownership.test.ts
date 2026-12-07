@@ -329,6 +329,20 @@ describe("attention authority at consequential effects", () => {
       corrections: [],
       oldestAt: healthNow.toISOString(),
     },
+    owner_rule_repeated: {
+      ...base,
+      actionOwner: "user",
+      requiresUserAction: false,
+      kind: "owner_rule_repeated",
+      state: "observed",
+      itemId: "owner_rule_repeated:agt_a:rule_a",
+      agentId: "agt_a",
+      ruleId: "rule_a",
+      count: 3,
+      firstAt: healthNow.toISOString(),
+      newestAt: healthNow.toISOString(),
+      newestQuote: "Merging.",
+    },
     owner_rule_unenforced: {
       ...base,
       actionOwner: "user",
@@ -593,6 +607,8 @@ describe("attention authority at consequential effects", () => {
     ["rule_compliance_unchecked", "working agent", false],
     // ADR-0743: the owner reads which rules no point checks; nothing waits on an answer.
     ["owner_rule_unenforced", "owner", false],
+    // ADR-0744: the owner reads a third repeat; nothing waits on an answer.
+    ["owner_rule_repeated", "owner", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
