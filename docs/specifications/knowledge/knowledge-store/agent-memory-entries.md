@@ -26,6 +26,7 @@ The content is canonical JSON in CAS. Events carry only the item ID and its cont
 | `waitsOn`       | For a commitment only, or `null`: the event it waits on ([commitments](#commitments)).                                                                                                                            |
 | `rise`          | For a risen lesson: its role (`null` at `repository`), the entries it rose from, its shape (`procedure`, `instruction`, or `fact`), and when it rose ([learning as a team](#learning-as-a-team)).                 |
 | `level`         | `agent` when written; `role` or `repository` for a lesson that rose.                                                                                                                                              |
+| `subjectFrom`   | `paths` when Lervo named the subject from the entry's paths; absent when the agent named it ([who named the subject](#who-named-the-subject)).                                                                    |
 | `recordedAt`    | When it was recorded.                                                                                                                                                                                             |
 
 Each list holds at most 16 items.
@@ -58,6 +59,18 @@ A commitment ends only by its result on the same subject, a newer commitment, or
 ## Writing
 
 Memory is written only once the repository's event writer selects schema 21. Below it, recording fails with `knowledge_store_inactive`, and nothing is written. From 21, every store event is written at 21. Each entry is a store version of its own: a Lervo-derived write (`origin: lervo`) on the local writer, so it never conflicts with an owner statement.
+
+## Who named the subject
+
+`subjectFrom` records who named an item's subject, so a lesson joins by its paths only a subject Lervo named from paths ([capture](agent-memory-capture.md#the-agents-own-entries), #1381). Only `--learned` writes it, as `paths`, when it names a new subject from the paths' common directory. A subject the agent named, with `--learned-subject`, `--learned-new-subject`, or `lervo agent memory record --subject`, has no field.
+
+- **It belongs to the item, not to a write.** `recordAgentMemory` keeps the value the item was created with on every later version, the text of a write whose base moved included. A writer's value counts only for a new item, so a later write can neither take it away nor turn a topic the agent named into one paths can join. A write that differs only in the field changes nothing.
+- **Privacy.** It holds no text: only `paths`, judged from the entry's own repository-relative paths, inside the entry's content-addressed bytes.
+- **Failure meaning.** Any other value makes the entry malformed, so it is refused before any write, like every other field.
+
+Items written before the field do not say who named them. Once per checkout, the knowledge resident's memory cycle judges each agent-level item without the field from the first version of its current life, after its last removal. Lervo named that version's subject when it was the agent's own record (`origin: agent_record`) and its subject is the common directory of its paths. A pathless record names `.`, which no subject is. Each such item gets `subjectFrom: paths` on its current content, and nothing else changes; all of them are one store version. The state file `subject-origins.json` under `.lervo/state/knowledge/agent-memory/` keeps when it ran, how many items changed, and the version, so it never runs twice in one checkout. The `agent_memory_subject_origins` effect notice names the items, the count, and the version; each item's content before that version is its previous version, so the change is undone by writing it again. A notice the journal refuses is kept in the state file and sent by a later cycle.
+
+The backfill writes nothing when an item changed after it read the store; the version is refused as a whole and the next cycle judges again. A backfill that fails is reported in the cycle's `subjectOriginsFailure` and runs again next cycle. Until it runs, a lesson by its paths alone on such a subject is refused with the command that names it, never joined. On the live store on 2026-12-07, 90 agent-record items had a subject Lervo named from their paths and 100 had a subject the agent named.
 
 ## Recording an entry
 

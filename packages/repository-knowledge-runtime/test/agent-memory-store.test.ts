@@ -368,3 +368,65 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
     ).rejects.toMatchObject({ code: "agent_memory_superseded" });
   });
 });
+
+describe("who named a subject (#1381)", () => {
+  const lesson = (text: string, subjectFrom?: "paths") =>
+    entry({
+      subject: "apps/cli/src/work",
+      kind: "decision",
+      text,
+      closesOn: [],
+      scope: { paths: ["apps/cli/src/work/a.ts"], actions: [] },
+      ...(subjectFrom === undefined ? {} : { subjectFrom }),
+    });
+  const current = async (storage: ProjectStorage) =>
+    (await readAgentMemory(storage, agentId)).entries[0]!.entry;
+
+  it("keeps the origin the item was created with through every later version", async () => {
+    const storage = await project(22);
+    const created = await recordAgentMemory(storage, {
+      entry: lesson("Lervo named this subject from its paths.", "paths"),
+      checkEvidence: verified,
+    });
+    // `lervo agent memory record` names no origin, and a rewrite of the subject keeps Lervo's.
+    await recordAgentMemory(storage, {
+      entry: lesson("A later text, written by naming the subject."),
+      checkEvidence: verified,
+    });
+    expect((await current(storage)).subjectFrom).toBe("paths");
+    // A text kept beside another, from a base that moved, keeps it too.
+    await recordAgentMemory(storage, {
+      entry: lesson("A third text, from the first version."),
+      checkEvidence: verified,
+      expectedContentHash: created.contentHash,
+      ifBaseMoved: "keep_both",
+    });
+    expect(await current(storage)).toMatchObject({
+      subjectFrom: "paths",
+      unmerged: [expect.objectContaining({ text: "A later text, written by naming the subject." })],
+    });
+  });
+
+  it("never turns a topic the agent named into one paths can join", async () => {
+    const storage = await project(22);
+    await recordAgentMemory(storage, {
+      entry: lesson("The agent named this topic itself."),
+      checkEvidence: verified,
+    });
+    const rewritten = await recordAgentMemory(storage, {
+      entry: lesson("A later text that claims Lervo named the subject.", "paths"),
+      checkEvidence: verified,
+    });
+    expect(rewritten.outcome).toBe("recorded");
+    expect("subjectFrom" in (await current(storage))).toBe(false);
+    // The same text with only the claim is no change at all.
+    expect(
+      (
+        await recordAgentMemory(storage, {
+          entry: lesson("A later text that claims Lervo named the subject."),
+          checkEvidence: verified,
+        })
+      ).outcome,
+    ).toBe("unchanged");
+  });
+});

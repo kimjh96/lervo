@@ -197,6 +197,21 @@ function refuseOverOpenCommitment(stored: AgentMemoryEntry | null, entry: AgentM
 }
 
 /**
+ * Who named the subject is decided when the item is created, and every later version keeps it:
+ * `lervo agent memory record` and a rewrite such as a dormancy never name it, and no writer turns a
+ * topic the agent named into one paths can join (#1381). Only the backfill of items that predate
+ * the field sets it on an existing item (`agent-memory-subject-origins`).
+ */
+function withSubjectOrigin(
+  entry: AgentMemoryEntry,
+  stored: AgentMemoryEntry | null,
+): AgentMemoryEntry {
+  if (stored === null) return entry;
+  const { subjectFrom: _written, ...rest } = entry;
+  return stored.subjectFrom === undefined ? rest : { ...rest, subjectFrom: stored.subjectFrom };
+}
+
+/**
  * Records `entry` as the current version of its agent's item on its subject. The same agent and
  * subject is one item, so a later entry merges into it, and the earlier one stays in history. A
  * repeat of the current entry changes nothing. The writer decides the write on its base: a write
@@ -258,6 +273,7 @@ async function writeOnBase(
           : keepBesideCurrent(stored, entry, await storedEntry(storage, base ?? undefined));
     else if (input.expectedContentHash !== undefined) throw superseded(entry.subject);
   }
+  entry = withSubjectOrigin(entry, stored);
   if (stored !== null && sameEntry(stored, entry, input.expectedContentHash === undefined))
     return {
       outcome: "unchanged",
