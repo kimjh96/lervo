@@ -6,11 +6,11 @@
 // (pli_d9d48b16). The rooms are tokens, so the check reads them from the tokens.
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
-const SPACE = JSON.parse(
-  readFileSync(new URL("../src/design/tokens.json", import.meta.url), "utf8"),
-).space;
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { readTokensSync } from "./token-file.mjs";
+
+const SPACE = readTokensSync(REPOSITORY_ROOT, "layout").space;
 const px = (step) => Number.parseFloat(SPACE[step].$value);
 /** The room above a speaker line, and between two of one speaker's tool lines. */
 const BETWEEN_SPEAKERS = px("20") + px("12");
