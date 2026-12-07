@@ -230,3 +230,30 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
 }
+
+/* The line a bare field writes in, as a question's Other is: it fills under the pointer and while
+   the field has the focus, and draws the ring only for focus the keyboard moved, until the first
+   key (mockup ade-text-field). */
+.fieldLine {
+  box-sizing: border-box;
+  padding: var(--space-6);
+  border-radius: var(--radius-md);
+  cursor: text;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.fieldLine:hover,
+.fieldLine:has(> input:focus) {
+  background: var(--color-surface-hover-filled);
+}
+
+.fieldLine:has(> [data-keyboard-focus]:focus) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fieldLine {
+    transition: none;
+  }
+}

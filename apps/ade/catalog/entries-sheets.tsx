@@ -24,8 +24,12 @@ function FieldDemo(props: {
     placeholder: props.placeholder,
     disabled: props.disabled,
   } as const;
+  // A bare field is words in a line of what holds it, which fills and rings, so it shows in one.
   return (
-    <span style={{ display: "flex", width: "var(--layout-panel-width)" }}>
+    <span
+      className={props.look === "bare" ? styles.fieldLine : undefined}
+      style={{ display: "flex", width: "var(--layout-panel-width)" }}
+    >
       {props.lines === undefined ? (
         <TextField {...shared} />
       ) : (

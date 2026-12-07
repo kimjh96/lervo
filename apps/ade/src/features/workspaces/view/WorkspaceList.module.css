@@ -83,16 +83,10 @@ li[data-revealed]:not([data-leaving]) {
   background: var(--color-surface-selected);
 }
 
-/* The field draws no ring of its own; the row it edits in shows the accent edge, inside the row,
-   only while the keyboard moved the focus there (`data-keyboard-focus`). Choosing Rename moves the
-   focus by the app, which counts as a press however Rename was chosen, so the selected fill, the
-   selected title, and the caret show the edit (ADE patterns, "Focus is always visible"). A text
-   field matches `:focus-visible` on every press, which ringed the row each time (Orin,
-   2026-12-06). */
-.renaming:has(.input[data-keyboard-focus]:focus) {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
-}
+/* The row draws no ring while its name is edited. Choosing Rename moves the focus by the app,
+   which counts as a press however Rename was chosen, so the selected fill, the selected title, and
+   the caret show the edit (ADE patterns, "Focus is always visible"). A text field matches
+   `:focus-visible` on every press, which ringed the row each time (Orin, 2026-12-06). */
 
 .input {
   flex: 1;
