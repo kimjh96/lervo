@@ -605,7 +605,9 @@ export function foldWorkLedger(
 /**
  * ADR-0765: whether a change was made for the owner. An agent that is neither the record's worker
  * nor its requester changed it while the owner held it, and did not keep it: such an agent can have
- * done so only for the owner, as an agent above the record or as the owner's delegate.
+ * done so only for the owner, as an agent above the record or as the owner's delegate. The agent is
+ * compared, not its session: a worker that gives its result from another conversation, as
+ * pli_77e9d35f allows, still acts on its own work.
  */
 export function changedForOwner(
   before: WorkRecord | undefined,
@@ -613,8 +615,8 @@ export function changedForOwner(
   by: WorkParty,
 ): boolean {
   if (before?.with.kind !== "owner" || by.kind !== "agent") return false;
-  if (sameParty(before.worker, by) || sameParty(before.requester, by)) return false;
-  return !(after.state === "open" && sameParty(after.with, by));
+  if (sameAgent(before.worker, by) || sameAgent(before.requester, by)) return false;
+  return !(after.state === "open" && sameAgent(after.with, by));
 }
 
 /** The open record is its worker's move, with no result: a wait of that worker can hold on it. */

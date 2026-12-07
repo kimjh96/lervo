@@ -8,7 +8,13 @@ import {
   WorkDraft,
   type WorkMove,
 } from "./work-record-draft.js";
-import { sameParty, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
+import {
+  sameAgent,
+  sameParty,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkRecord,
+} from "./work-record.js";
 import { childrenOf, partyGone, inParties, partiesAbove } from "./work-record-links.js";
 import { askingSession, asksOwnQuestion, waitsForOwnerAnswer } from "./work-record-asker.js";
 import { delegateHolds } from "./work-record-for-owner.js";
@@ -79,7 +85,7 @@ export function returnWork(
   if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
   // An agent above, or the owner's delegate, answers or sends back for the owner (ADR-0765).
   const fromOwner =
-    delegateHolds(record, input.ownerDelegate) ||
+    (delegateHolds(record, input.ownerDelegate) && !sameAgent(record.worker, as)) ||
     (record.with.kind === "owner" &&
       record.stopped === null &&
       inParties(partiesAbove(ledger, record), as));

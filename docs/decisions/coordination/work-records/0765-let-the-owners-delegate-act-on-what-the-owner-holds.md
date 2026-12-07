@@ -38,7 +38,7 @@ While the owner holds a record (`with` is the owner) and did not stop it, the de
 
 `delegateHolds` in `work-record-for-owner.ts` decides this. The other rules stay as they are:
 
-- A worker never takes its own result, the delegate included, and a worker never sends its own work back.
+- A worker never takes its own result, the delegate included, and a worker never sends its own work back. This holds in every session of the worker, including one in another conversation.
 - A record the owner stopped stays the owner's. Only the owner's own words start it again.
 - The delegate may drop its own work that the owner holds, as its worker.
 
@@ -50,6 +50,8 @@ A change is made for the owner (`changedForOwner`) when all of these hold:
 - an agent made the change;
 - that agent was neither the record's worker nor its requester;
 - the change did not leave the record open with that agent.
+
+These conditions compare agents, not sessions. A worker may give its result from another conversation (pli_77e9d35f), and that is still a change to its own work.
 
 This covers the delegate and an agent above. The ledger derives the mark from the record before and after each change (`WorkLedger.forOwner`). No event and no schema changes, so stores written before this read the same.
 
@@ -72,5 +74,5 @@ The mark shows in four places:
 
 ## Verification
 
-- `packages/repository-knowledge/test/work-record-for-owner.test.ts`: take, send back, and drop by the delegate. The worker cannot take or send back its own result. A stopped record and a record the owner does not hold are refused. Each condition of `changedForOwner` is tested, and the mark is cleared on the next change.
+- `packages/repository-knowledge/test/work-record-for-owner.test.ts`: take, send back, and drop by the delegate. The worker cannot take or send back its own result. A stopped record and a record the owner does not hold are refused. Each condition of `changedForOwner` is tested, including a worker, requester, or delegate acting from another conversation. The mark is cleared on the next change.
 - `apps/cli/test/work-owner-delegate.test.ts`: `isOwnerDelegate` for each property; `list`, `drop`, `done`, and `return` with the real store and agent registry; and a registry that does not read.

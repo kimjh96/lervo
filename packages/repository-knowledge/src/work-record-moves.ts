@@ -201,7 +201,8 @@ export function heldResult(
   ownerDelegate?: boolean,
 ): boolean {
   if (record.result === null || sameParty(record.worker, by)) return false;
-  if (delegateHolds(record, ownerDelegate)) return true;
+  // The delegate's own result stays its own in every session of it (ADR-0765).
+  if (delegateHolds(record, ownerDelegate)) return !sameAgent(record.worker, by);
   const forOwner = record.with.kind === "owner" && record.stopped === null;
   if (!forOwner && !sameParty(record.with, by)) return false;
   return sameParty(record.requester, by) || inParties(partiesAbove(ledger, record), by);

@@ -10,6 +10,9 @@ import { at, haru, juno, Room, yuna } from "./work-record-fixture.js";
 
 const NO_RESULT = { commit: null, branch: null, verdict: null, messageDigest: null } as const;
 
+/** The same agent in another conversation, as a session that gives its result there would be. */
+const elsewhere = (agent: WorkAgent): WorkAgent => ({ ...agent, workspaceId: "wsp_other" });
+
 /** Work the owner asked of `worker`, which stopped at the top and now waits for the owner. */
 function heldByOwner(worker: WorkAgent): { room: Room; itemId: string } {
   const room = new Room();
@@ -95,6 +98,25 @@ describe("the owner's delegate (ADR-0765)", () => {
     expect(room.record(itemId).state).toBe("open");
   });
 
+  it("never takes or sends back its own result from another conversation either", () => {
+    const { room, itemId } = resultHeldByOwner(haru, yuna);
+    expect(heldResult(room.ledger, room.record(itemId), elsewhere(yuna), true)).toBe(false);
+    expect(refusal(take(room, itemId, elsewhere(yuna), true))).not.toBe("ok");
+    expect(refusal(sendBack(room, itemId, elsewhere(yuna), true))).toBe("work_not_yours");
+    expect(room.record(itemId).state).toBe("open");
+  });
+
+  it("leaves the mark off a result the worker gives from another conversation", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const itemId = room.given(yuna, juno, root);
+    expect(room.ask(juno, itemId, OWNER).ok).toBe(true);
+    expect(room.record(itemId).with).toEqual(OWNER);
+    expect(room.done(elsewhere(juno), itemId).ok).toBe(true);
+    expect(room.record(itemId).result).not.toBeNull();
+    expect(room.ledger.forOwner.has(itemId)).toBe(false);
+  });
+
   it("sends work that stopped at the top back to its worker for the owner; the worker's next change ends the mark", () => {
     const { room, itemId } = heldByOwner(juno);
     expect(refusal(sendBack(room, itemId, yuna))).toBe("work_not_yours");
@@ -167,6 +189,13 @@ describe("changedForOwner (ADR-0765)", () => {
     expect(changedForOwner(before, after, OWNER)).toBe(false);
     expect(changedForOwner(before, after, juno)).toBe(false);
     expect(changedForOwner({ ...before, requester: yuna }, after, yuna)).toBe(false);
+  });
+
+  it("compares the agent, not its conversation", () => {
+    expect(changedForOwner(before, after, elsewhere(juno))).toBe(false);
+    expect(changedForOwner({ ...before, requester: yuna }, after, elsewhere(yuna))).toBe(false);
+    expect(changedForOwner(before, { ...before, with: yuna }, elsewhere(yuna))).toBe(false);
+    expect(changedForOwner(before, after, elsewhere(yuna))).toBe(true);
   });
 
   it("does not mark a change that leaves the record open with the agent that made it", () => {
