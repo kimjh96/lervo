@@ -13,6 +13,7 @@ import {
   expandFreshnessPathChanges,
   type FreshnessDirectoryWitness,
 } from "./freshness-directory-evidence.js";
+import { freshnessNamedLines } from "./freshness-document-anchors.js";
 import {
   freshnessDocumentWindow,
   type FreshnessDocumentSection,
@@ -109,14 +110,6 @@ function findingReasons(
   finding: DocumentFreshnessFindingV1,
 ): Pick<FreshnessEvidenceBundleV1, "reasons" | "suspicions"> {
   return { reasons: finding.reasons, suspicions: finding.suspicions ?? [] };
-}
-
-/** The lines a windowed document keeps: relation suspicions and unresolved references. */
-function namedLines(finding: DocumentFreshnessFindingV1): number[] {
-  return [
-    ...(finding.suspicions ?? []).map((suspicion) => suspicion.line),
-    ...finding.references.filter(freshnessReferenceMissing).map((reference) => reference.line),
-  ];
 }
 
 /** `lines` without its last lines while `prefix` and the kept lines are over `maximumBytes`. */
@@ -342,9 +335,10 @@ export async function buildFreshnessEvidenceBundle(input: {
       if (line.startsWith("HEAD:")) await addRelated(line.slice("HEAD:".length), [replacement]);
   }
   const documentHash = sha256(input.content);
+  const text = input.content.toString("utf8");
   const window = freshnessDocumentWindow({
-    text: input.content.toString("utf8"),
-    lines: namedLines(finding),
+    text,
+    lines: freshnessNamedLines(finding, text),
     maximumBytes: input.maximumDocumentBytes ?? Number.POSITIVE_INFINITY,
   });
   const items = [...evidence.values()].sort((left, right) =>

@@ -44,11 +44,23 @@ import { buildBoundedFreshnessBundle } from "./freshness-request-bound.js";
 
 const MAXIMUM_INBOUND_DOCUMENTS = 8_192;
 
+/**
+ * ADR-0751: a request no call is made for. `freshness_request_over_budget`: the request, with its
+ * document windowed and its evidence shrunk, is still estimated over the candidate's budget.
+ * `freshness_evidence_truncated`: the evidence was cut to fit, and the finding has no missing
+ * reference, so the call could answer `no_change_needed`, which truncated evidence never settles.
+ */
+export type FreshnessRequestDeferral =
+  "freshness_request_over_budget" | "freshness_evidence_truncated";
+
 export type FreshnessFindingOutcome =
   | { status: "deferred"; reason: string; tokensObserved?: number }
   | {
       status: "evidence_deferred";
-      reason: "freshness_evidence_unavailable" | "freshness_evidence_incomplete";
+      reason:
+        | "freshness_evidence_unavailable"
+        | "freshness_evidence_incomplete"
+        | FreshnessRequestDeferral;
       receiptHash: string;
       nextCursor: string | null;
     }
@@ -76,19 +88,25 @@ function inboundMarkdown(
   });
 }
 
-/**
- * Runs the generation call and reports what it spent. A request estimated over the budget is never
- * sent (ADR-0751): it fails without spend, and the candidate is rejected for budget.
- */
+/** Why a built request is not sent (ADR-0751), or null when every answer it may get can settle. */
+function freshnessRequestDeferral(
+  bundle: FreshnessEvidenceBundleV1,
+  estimatedTokens: number,
+  maximumTokens: number,
+): FreshnessRequestDeferral | null {
+  if (estimatedTokens > maximumTokens) return "freshness_request_over_budget";
+  if (bundle.evidenceTruncated && bundle.unresolvedReferences.length === 0)
+    return "freshness_evidence_truncated";
+  return null;
+}
+
+/** Runs the generation call and reports what it spent. */
 async function proposeWithinBudget(input: {
   context: FreshnessGenerationContext;
   bundle: FreshnessEvidenceBundleV1;
   generationId: string;
-  estimatedTokens: number;
   maximumTokens: number;
 }) {
-  if (input.estimatedTokens > input.maximumTokens)
-    return { generated: { status: "failed", usage: null } as const, tokensObserved: 0 };
   const generated = await generateFreshnessProposal({
     context: input.context,
     source: input.bundle,
@@ -203,6 +221,18 @@ export async function generateFreshnessCandidate(input: {
         receiptHash: stored.contentHash,
         nextCursor: null,
       };
+    const unsent = freshnessRequestDeferral(
+      bundle,
+      estimatedTokens,
+      input.policy.maximumTokensPerCandidate,
+    );
+    if (unsent !== null)
+      return {
+        status: "evidence_deferred",
+        reason: unsent,
+        receiptHash: stored.contentHash,
+        nextCursor: null,
+      };
     const generationId = stableId("kfg", {
       finding: entry.finding.findingDigest,
       bundle: stored.contentHash,
@@ -212,7 +242,6 @@ export async function generateFreshnessCandidate(input: {
       context,
       bundle,
       generationId,
-      estimatedTokens,
       maximumTokens: input.policy.maximumTokensPerCandidate,
     });
     if ("deferred" in proposed) return proposed.deferred;

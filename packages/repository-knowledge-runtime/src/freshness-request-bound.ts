@@ -30,7 +30,7 @@ export function freshnessRequestBytesBound(maximumTokens: number): number {
  * Builds the generation bundle whose request fits `maximumTokens`: a document over half the
  * request bound is windowed, and while the request is over the bound the evidence is rebuilt
  * under a ceiling smaller by the overrun. `estimatedTokens` is the estimate of the request as
- * built; above `maximumTokens`, the caller rejects the candidate without a call.
+ * built; above `maximumTokens`, the caller defers the finding without a call (ADR-0751).
  */
 export async function buildBoundedFreshnessBundle(
   input: Omit<

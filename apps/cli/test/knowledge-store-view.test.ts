@@ -650,10 +650,11 @@ describe("convergence under store authority", () => {
     await writeFreshnessCandidate(viewRoot, candidate(heldInView, "verified_pending_cross_check"));
     // The checkout's own state froze when the stage moved to the view; nothing reads it now.
     await writeFreshnessCandidate(root, candidate(`kfresh_${"b".repeat(24)}`, "applied"));
-    await writeFreshnessCandidate(
-      root,
-      candidate(`kfresh_${"d".repeat(24)}`, "verified_pending_cross_check"),
-    );
+    for (const frozen of ["d", "e"])
+      await writeFreshnessCandidate(
+        root,
+        candidate(`kfresh_${frozen.repeat(24)}`, "verified_pending_cross_check"),
+      );
     const debt = (documentPath: string) => ({
       findingDigest: `sha256:${"6".repeat(64)}`,
       documentPath,
@@ -663,12 +664,15 @@ describe("convergence under store authority", () => {
       attempts: 1,
       retryAt: at,
     });
+    const summary = (staleCount: number) => ({ ...emptyFreshnessCycleState().summary, staleCount });
     await writeFreshnessCycleState(viewRoot, {
       ...emptyFreshnessCycleState(),
+      summary: summary(2),
       debt: [debt("docs/guide.md")],
     });
     await writeFreshnessCycleState(root, {
       ...emptyFreshnessCycleState(),
+      summary: summary(9),
       debt: [debt("docs/frozen.md")],
     });
     const sources = await documentFreshnessAttentionSources(root, now());
@@ -684,6 +688,7 @@ describe("convergence under store authority", () => {
     expect(JSON.parse(output)).toMatchObject({
       counts: { byState: { applied: 1, verified_pending_cross_check: 1 } },
       oldestOpen: { candidateId: heldInView },
+      summary: { staleCount: 2, awaitingReviewCount: 1 },
     });
     output = "";
     expect(await runKnowledgeFreshness(["review", "--json"], io), output).toBe(0);
