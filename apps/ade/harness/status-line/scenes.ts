@@ -4,77 +4,11 @@
 // work replayed with their own timing. `main.tsx` shows them on the virtual clock.
 import { motion } from "@lervo/design-tokens";
 
-import type { BackgroundLine } from "../../src/features/conversation/model/background-line";
 import type { LinePause } from "../../src/features/conversation/model/line-content";
-import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import replayPair from "./replay-pair.json";
 import replaySolo from "./replay-solo.json";
 import replayTeam from "./replay-team.json";
-
-export const TEAM = ["Yuna", "Haru", "Eren", "Orin", "Sena", "Noel"] as const;
-type Name = (typeof TEAM)[number];
-
-/** What the line reads at one moment. */
-export interface Records {
-  readonly agents: readonly LineAgent[];
-  readonly background: BackgroundLine | null;
-  readonly pause: LinePause | null;
-}
-
-/** An agent at work, or waiting on the owner with `needs`. */
-function at(name: Name, activity: string, more: { needs?: boolean; retrying?: boolean } = {}) {
-  return {
-    agentId: `agt_${name}`,
-    name,
-    lead: name === "Yuna",
-    needsYou: more.needs === true,
-    retrying: more.retrying === true,
-    activity: more.needs === true ? "Needs you" : activity,
-    startedAtMs: -120_000,
-  } satisfies LineAgent;
-}
-
-/** Work left running after the turns of `names`, one command each. */
-function left(...names: Name[]): BackgroundLine {
-  return {
-    agents: names.map((name) => ({
-      agentId: `agt_${name}`,
-      name,
-      tasks: [
-        { id: `task_${name}`, kind: "command", description: "pnpm test --watch", startedAtMs: -1 },
-      ],
-      unconfirmed: false,
-    })),
-  };
-}
-
-const r = (
-  agents: LineAgent[],
-  background: BackgroundLine | null = null,
-  pause: LinePause | null = null,
-): Records => ({ agents, background, pause });
-export const none = r([]);
-
-/** A scene: the records before, then what changes at each time, and how long to watch. */
-export interface Scene {
-  readonly width: number;
-  readonly before: Records;
-  readonly steps: readonly (readonly [atMs: number, records: Records])[];
-  readonly watchMs: number;
-  /** When every place must have stopped moving, in milliseconds after the first step. */
-  readonly settlesBy?: number;
-  /**
-   * The record that makes the changing words cross on one clock. Until it lands, the scene's place
-   * stands empty between the old words and the new, and the check expects that gap, so the check
-   * changes when the record closes it.
-   */
-  readonly hollowUntil?: string;
-  /**
-   * The ring's tone beside each of the scene's sentences: the ring takes the tone of the words that
-   * show, not of records whose words still wait (ADE motion, "Working status").
-   */
-  readonly tones?: Readonly<Record<string, "working" | "attention" | "background">>;
-}
+import { at, left, type Name, none, r, type Scene, TEAM, TWO_HALVES } from "./scene-records";
 
 /**
  * A stretch of real agent work, from session transcripts with their own timing: each step the
@@ -84,11 +18,6 @@ interface Replay {
   readonly before: readonly { name: string; activity: string }[];
   readonly steps: readonly (readonly [number, readonly { name: string; activity: string }[]])[];
 }
-/**
- * The record that makes the clauses' words cross on one clock, which every scene whose sentence or
- * a clause of it stands empty between old words and new names until it lands.
- */
-const TWO_HALVES = "pli_e4f8928f";
 
 // JSON reads each step as an array of either kind; the replays hold `[ms, agents]` pairs.
 const replayed = (json: unknown): Scene => {
@@ -231,6 +160,7 @@ const TONES: Record<string, Scene> = {
       [400, r([at("Yuna", "", { needs: true })])],
     ],
     watchMs: 1600,
+    hollowUntil: TWO_HALVES,
     tones: {
       "Writing a reply": "working",
       Thinking: "working",
@@ -245,6 +175,7 @@ const TONES: Record<string, Scene> = {
       [400, r([at("Yuna", "Read is running")])],
     ],
     watchMs: 1600,
+    hollowUntil: TWO_HALVES,
     tones: {
       "Yuna · Needs you": "attention",
       Thinking: "working",
