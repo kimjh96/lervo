@@ -69,20 +69,41 @@ function opacityMovers(source, parts) {
   return movers;
 }
 
-/** Whether the keyframe `body` sets one of `movers` at the stop `stop` matches. */
-function stopMoves(body, stop, movers) {
-  for (const [, stops, declarations] of body.matchAll(/([^{}]*)\{([^{}]*)\}/gu)) {
-    if (!stop.test(stops.trim())) continue;
-    for (const [, property] of declarations.matchAll(/(--[\w-]+|[a-z-]+)\s*:/gu))
-      if (movers.has(property)) return true;
-  }
-  return false;
+/** The offsets of a keyframe selector list, in percent: `from` is 0 and `to` is 100. */
+function stopOffsets(stops) {
+  return stops.split(",").map((stop) => {
+    const text = stop.trim();
+    if (text === "from") return 0;
+    if (text === "to") return 100;
+    const percent = /^(\d*\.?\d+)%$/u.exec(text);
+    return percent === null ? Number.NaN : Number(percent[1]);
+  });
 }
 
+/**
+ * The offsets at which the keyframe `body` sets one of `movers`. Stops are read as numbers, so
+ * `0.0%` is the start and `50%` is neither end; matching their text let both pass (Orin,
+ * 2026-12-07).
+ */
+function moverOffsets(body, movers) {
+  const offsets = [];
+  for (const [, stops, declarations] of body.matchAll(/([^{}]*)\{([^{}]*)\}/gu))
+    for (const [, property] of declarations.matchAll(/(--[\w-]+|[a-z-]+)\s*:/gu))
+      if (movers.has(property)) {
+        offsets.push(...stopOffsets(stops));
+        break;
+      }
+  return offsets;
+}
+
+/**
+ * Keyframes that fade in: the shared arrivals, and keyframes that set an opacity before their end.
+ * A stop this cannot read counts as one before the end, so it fails rather than passes.
+ */
 function fadeInKeyframes(source, movers) {
   const names = new Set(SHARED_FADE_INS);
   for (const [, name, body] of source.matchAll(KEYFRAMES))
-    if (stopMoves(body, /(?:^|,)\s*(?:from|0%)\s*(?:,|$)/u, movers)) names.add(name);
+    if (moverOffsets(body, movers).some((offset) => !(offset >= 100))) names.add(name);
   return names;
 }
 
@@ -104,11 +125,11 @@ function blurFadeViolations(source, file, movers) {
   return violations;
 }
 
-/** Keyframes that end faded out: the shared leaving, and keyframes whose end moves an opacity. */
+/** Keyframes that end faded out: the shared leaving, and keyframes that set an opacity at their end. */
 function fadeOutKeyframes(source, movers) {
   const names = new Set(["lervo-leave"]);
   for (const [, name, body] of source.matchAll(KEYFRAMES))
-    if (stopMoves(body, /(?:^|,)\s*(?:to|100%)\s*(?:,|$)/u, movers)) names.add(name);
+    if (moverOffsets(body, movers).includes(100)) names.add(name);
   return names;
 }
 

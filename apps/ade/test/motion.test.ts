@@ -137,6 +137,25 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads keyframe stops as numbers, so a start or middle written another way still fades in", () => {
+    const css = `
+      .a { backdrop-filter: blur(var(--glass-overlay-blur)); animation: a var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes a { 0.0% { opacity: 0; } to { opacity: 1; } }
+      .b { backdrop-filter: blur(var(--glass-overlay-blur)); animation: b var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes b { 50% { opacity: 0.5; } }
+      .c { backdrop-filter: blur(var(--glass-overlay-blur)); animation: c var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes c { 100.0% { opacity: 1; } }
+      .d { backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .d[data-closing] { animation: d var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d { 100.0% { opacity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: .a fades in an element with a backdrop blur",
+      "x.css: .b fades in an element with a backdrop blur",
+      "x.css: .d[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
   it("counts a number an opacity reads as the opacity, for glass that fades in or closes", () => {
     const css = `
       .menu { backdrop-filter: blur(var(--glass-overlay-blur)); opacity: var(--q); animation: fadeq var(--motion-duration-enter) var(--motion-easing-fade); }
