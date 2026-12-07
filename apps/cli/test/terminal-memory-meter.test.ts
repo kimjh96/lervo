@@ -36,10 +36,10 @@ describe("the memory selection meter", () => {
   });
 
   it("counts the CPU of the process's other threads, so CPU can exceed wall time", async () => {
-    // A worker spins while the measured step only waits: the step's own thread uses next to no CPU,
+    // A worker spins until the test ends while the measured step only waits: the step's own thread uses next to no CPU,
     // yet the meter counts the worker's, because the clock is the whole process's.
     const worker = new Worker(
-      "const { parentPort } = require('node:worker_threads'); parentPort.postMessage('spinning'); const until = Date.now() + 200; while (Date.now() < until);",
+      "const { parentPort } = require('node:worker_threads'); parentPort.postMessage('spinning'); for (;;);",
       { eval: true },
     );
     onTestFinished(async () => {

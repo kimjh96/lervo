@@ -249,9 +249,10 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
      */
     memoryCharacters: { type: "integer", minimum: 0 },
     /**
-     * From schema 24: the wall and CPU time, in microseconds, the hook spent reading and selecting
-     * memory since its previous recorded delivery, so a hook's deliveries sum to its whole memory
-     * cost. CPU is the hook process's own (`process.cpuUsage`); a Git child's is in wall time only.
+     * From schema 24: the wall and CPU time, in microseconds, a tool hook spent reading and
+     * selecting memory for all of its calls, on the first delivery it records after they choose; a
+     * reader sums one hook's deliveries. CPU counts every thread of the hook process
+     * (`process.cpuUsage`), so it can exceed wall time; a Git child's is in wall time only.
      */
     memorySelection: {
       type: "object",
