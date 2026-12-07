@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
@@ -342,6 +343,7 @@ Object.assign(
   toolLineChecks,
   unsureChecks,
   speakerChecks,
+  footerNoticeChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));

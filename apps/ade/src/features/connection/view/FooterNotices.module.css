@@ -25,13 +25,16 @@
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-.line[data-pressable]:hover {
+/* The line shows the hover and the press of the button that opens its details, which fills all of
+   it but the action. The action is a button of its own and shows its own states, so the pointer on
+   it leaves the line as it is (Bora, 2026-12-07). */
+.line[data-pressable]:has(> .summary:hover) {
   background: var(--color-surface-hover);
 }
 
-/* Held down, the line its button fills takes a step of the primary text color over the hover
-   (ADE design system, "States"); the flush button draws nothing itself. */
-.line[data-pressable]:active {
+/* Held down, the line takes a step of the primary text color over the hover (ADE design system,
+   "States"); the flush button draws nothing itself. */
+.line[data-pressable]:has(> .summary:active) {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
