@@ -6,6 +6,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
+import { readTokens } from "./token-file.mjs";
+
 const COLOR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab)\(/iu;
 const LENGTH = /(?<![\w.])(-?\d*\.?\d+)(px|em|rem)\b/gu;
 const SIZING = /^(?:width|height|min-width|min-height|max-width|max-height|flex-basis)$/u;
@@ -129,7 +131,7 @@ async function* files(directory, extension) {
 
 /** Every violation in the interface's and the catalog's stylesheets and components. */
 export async function checkLiterals(root) {
-  const tokens = JSON.parse(await readFile(join(root, "src/design/tokens.json"), "utf8"));
+  const tokens = await readTokens(root, "design value");
   const breakpoints = new Set([tokens.layout.collapseBelow.$value]);
   const violations = [];
   for (const directory of ["src", "catalog"]) {

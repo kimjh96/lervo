@@ -42,7 +42,7 @@ Each side has four layers. Dependencies point inward only.
 - A feature imports another feature only through its `index.ts`, which exports only what other features and `app/` use. Tests import the module they test directly.
 - A feature whose model other features use gives it a model entry, `model/index.ts`, which its `index.ts` re-exports. Another feature's model imports only that entry, because `index.ts` also loads the views, and a model must not load a view even indirectly.
 - Import-boundary lint rules (`adeLayerRules` in `eslint.config.js`) enforce the layers in `src/`: models import no adapter, view, or `ui/` module, and reach another feature only through its model entry; views create no store, except presentation state with an inline exception that says so; features never import `app/` or an I/O adapter; and `ui/`, `ports/`, and `platform/` import no feature.
-- Shared primitives live in `ui/`. They are built on headless primitives and design tokens and know nothing about Lervo concepts.
+- The shared components and the design tokens form the design system. The components are built on headless primitives and the tokens, and know nothing about Lervo concepts. [Design system packages](ade-convention/design-system-packages.md) records where they live, their folders and exports, how to import them, who owns them, how the site and documentation use them, and the steps to add a component.
 
 ### Size and cohesion
 

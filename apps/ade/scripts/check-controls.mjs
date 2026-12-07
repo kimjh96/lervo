@@ -7,6 +7,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { controls, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /**
  * Disabled controls that show it another way, each with why: a moved or deleted file's chip shows
@@ -73,7 +74,7 @@ export async function checkControls(root) {
       ]);
     }
   }
-  const violations = [];
+  const violations = await missingFiles(root, filesOfClasses(SHOWN_OTHERWISE), "control");
   for (const [stylesheet, className] of checked.values())
     violations.push(
       ...disabledViolations(

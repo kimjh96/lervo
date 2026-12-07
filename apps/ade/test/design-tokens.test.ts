@@ -1,29 +1,53 @@
-import { readdir, readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The token renderer is a plain build script without type declarations.
 import { renderMotion, renderSizes, renderTokenCss, resolve } from "../scripts/design-tokens.mjs";
+// @ts-expect-error The token file reader is a plain build script without type declarations.
+import { TOKEN_FILE, TOKEN_OUTPUTS } from "../scripts/token-file.mjs";
 
 const root = join(import.meta.dirname, "..");
 const read = (path: string) => readFile(join(root, path), "utf8");
 
 describe("design tokens", () => {
   it("keeps the generated stylesheet, motion durations, and sizes current", async () => {
-    const tokens = JSON.parse(await read("src/design/tokens.json")) as unknown;
+    const tokens = JSON.parse(await read(TOKEN_FILE)) as unknown;
     const hint = "Run `pnpm --filter @lervo/ade generate` to regenerate the design outputs.";
-    expect(await read("src/design/generated/tokens.css"), hint).toBe(renderTokenCss(tokens));
-    expect(await read("src/design/generated/motion.ts"), hint).toBe(renderMotion(tokens));
-    expect(await read("src/design/generated/sizes.ts"), hint).toBe(renderSizes(tokens));
+    expect(await read(TOKEN_OUTPUTS.css), hint).toBe(renderTokenCss(tokens));
+    expect(await read(TOKEN_OUTPUTS.motion), hint).toBe(renderMotion(tokens));
+    expect(await read(TOKEN_OUTPUTS.sizes), hint).toBe(renderSizes(tokens));
+  });
+
+  it("writes the outputs when the build script runs as a command", async () => {
+    // On Node 22.13, the engine floor, `import.meta.main` is undefined, and the command wrote nothing.
+    const copy = await mkdtemp(join(tmpdir(), "ade-tokens-"));
+    try {
+      for (const script of ["build-tokens", "design-tokens", "named-files", "token-file"])
+        await cp(join(root, "scripts", `${script}.mjs`), join(copy, "scripts", `${script}.mjs`));
+      await cp(join(root, TOKEN_FILE), join(copy, TOKEN_FILE));
+      for (const output of Object.values<string>(TOKEN_OUTPUTS)) {
+        await cp(join(root, output), join(copy, output));
+        await writeFile(join(copy, output), "stale\n");
+      }
+      await promisify(execFile)(process.execPath, [join(copy, "scripts", "build-tokens.mjs")]);
+      for (const output of Object.values<string>(TOKEN_OUTPUTS))
+        expect(await readFile(join(copy, output), "utf8"), output).toBe(await read(output));
+    } finally {
+      await rm(copy, { recursive: true, force: true });
+    }
   });
 
   it("resolves aliases to primitives and keeps primitives out of the stylesheet", async () => {
-    const tokens = JSON.parse(await read("src/design/tokens.json")) as unknown;
+    const tokens = JSON.parse(await read(TOKEN_FILE)) as unknown;
     expect(resolve(tokens, "{palette.blue.600}")).toBe("#3A64D8");
     expect(resolve(tokens, { fontWeight: "{font.weight.medium}" })).toEqual({ fontWeight: 500 });
     expect(() => resolve(tokens, "{palette.nowhere}")).toThrow("Unknown token alias");
-    const css = await read("src/design/generated/tokens.css");
+    const css = await read(TOKEN_OUTPUTS.css);
     expect(css).not.toContain("--palette-");
     expect(css).not.toMatch(/\{[a-z]+\./u);
   });
@@ -44,9 +68,10 @@ describe("design tokens", () => {
         } else visit(value as Record<string, unknown>, [...path, key]);
       }
     };
-    const { palette: _primitives, ...semantic } = JSON.parse(
-      await read("src/design/tokens.json"),
-    ) as Record<string, unknown>;
+    const { palette: _primitives, ...semantic } = JSON.parse(await read(TOKEN_FILE)) as Record<
+      string,
+      unknown
+    >;
     visit(semantic, []);
     expect(missing).toEqual([]);
   });
@@ -54,7 +79,7 @@ describe("design tokens", () => {
   it("lets every OS setting override win over the OS dark block", async () => {
     // The dark block is `:root:not([data-theme="light"])`; a bare `:root` override loses to it,
     // which left increased contrast and reduced transparency without effect in dark mode.
-    const css = await read("src/design/generated/tokens.css");
+    const css = await read(TOKEN_OUTPUTS.css);
     const settings = [
       ...css.matchAll(/@media ([^{]*prefers-(?:contrast|reduced-[a-z]+)[^{]*)\{\s*([^{]+)\{/gu),
     ];
@@ -72,7 +97,7 @@ describe("design tokens", () => {
   });
 
   it("makes every glass layer opaque and every moving duration instant from the tokens", async () => {
-    const css = await read("src/design/generated/tokens.css");
+    const css = await read(TOKEN_OUTPUTS.css);
     const block = (query: string) =>
       css.slice(css.indexOf(query), css.indexOf("}\n}", css.indexOf(query)));
     const transparency = block("@media (prefers-reduced-transparency: reduce)");

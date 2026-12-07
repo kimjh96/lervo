@@ -11,8 +11,10 @@
 // that only spreads into a ring. Two lines are no box: the faint inset edge in `border.subtle`,
 // which is the window's light on a surface's rim, and a line in a mark's color (the accent, a
 // status, a diff, a mark, a link), which shows focus, a choice, a drop, or a state.
-import { access, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+
+import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /** The shared components' directory: the only one that may build a floating surface. */
 export const SHARED = "src/ui/";
@@ -280,20 +282,11 @@ async function* files(directory) {
   }
 }
 
-const exists = (path) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
-
 /** Every violation in the interface's sources. */
 export async function checkSurfaces(root) {
-  const violations = [];
   // A path that names nothing would let every file pass, as when the design system moves.
-  const glyphs = [...GLYPHS].map((glyph) => glyph.split(" ")[0]);
-  for (const named of [SHARED, ...FIXED, ...glyphs])
-    if (!(await exists(join(root, named))))
-      violations.push(`${named}: named by the surface check but missing; move the check with it`);
+  const named = [SHARED, ...FIXED, ...filesOfClasses(GLYPHS)];
+  const violations = await missingFiles(root, named, "surface");
   for await (const path of files(join(root, "src"))) {
     const file = relative(root, path);
     if (file.endsWith(".css"))
