@@ -51,13 +51,13 @@ export async function answerStopWithoutContext(
 
 /**
  * Said once when a check of the turn's records holds it: the message the agent ended with is
- * already shown, and the calls it records now carry it (`callWords` in room-turn.ts). Until
- * pli_f04ac257 each check told the agent to end with the same message, so the conversation showed
- * it twice. A rule the turn broke may still ask for the message written again
- * (turn-judgment-hold-text.ts).
+ * already shown, and the calls it records now carry it, named or not, as the provider reports the
+ * answer it ended (`callWords` in room-turn.ts). Until pli_f04ac257 each check told the agent to
+ * end with the same message, so the conversation showed it twice. A rule the turn broke may still
+ * ask for the message written again (turn-judgment-hold-text.ts).
  */
 export const HELD_MESSAGE_SHOWN =
-  "Your last message is already shown, and work you hand over now carries each message of this turn that names its agent with `@`, so do not write it again: end with nothing more, or with one short line on what you recorded.";
+  "Your last message is already shown, and work you hand over now carries it with the turn's other messages that name an agent with `@`, so do not write it again: end with nothing more, or with one short line on what you recorded.";
 
 /** The blocks of the checks of the turn's records, with {@link HELD_MESSAGE_SHOWN} once. */
 export function recordBlocks(...reasons: readonly (string | null)[]): string | null {

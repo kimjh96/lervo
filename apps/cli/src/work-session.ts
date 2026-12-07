@@ -1,13 +1,13 @@
 // One session as the work link follows it (ADR-0700): what was given to it since its last turn ended,
 // so that a message its provider never got can be taken out again, however late that is told.
-import { newSessionTurn, type SessionTurn } from "./room-turn.js";
+import { newSessionTurn, type SessionTurn, type TurnMessages } from "./room-turn.js";
 
-/** How a turn ended, as it goes to the work room. */
-export interface SessionEnd<End> {
+/**
+ * How a turn ended, as it goes to the work room, with its messages that may name an agent or ended
+ * an answer, its last words too ({@link SessionTurn}).
+ */
+export interface SessionEnd<End> extends TurnMessages {
   readonly end: End;
-  readonly text: string | null;
-  /** The turn's messages that may name an agent, its last words too ({@link SessionTurn}). */
-  readonly said: readonly string[];
   readonly background: boolean;
 }
 

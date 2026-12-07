@@ -141,6 +141,16 @@ describe("what a turn needs besides (ADR-0700)", () => {
       "@Noel, please review #1279.\n\nRecorded as Noel's work.",
     );
     expect(await lastAgentMessage(held() as never)).toBe("@Noel, a later turn.");
+    // Bora, #1353: the held answer named nobody with `@`; the transcript marks that it ended an
+    // answer, so the words read back keep it, and not the text between tool calls.
+    const unnamed = transcript(
+      item("agent_message", "Reading the diff first.", 20),
+      { ...item("agent_message", "Noel, please review #1353.", 30), endsAnswer: true },
+      { ...item("agent_message", "Recorded.", 40, true), endsAnswer: true },
+    );
+    expect(await lastAgentMessage(unnamed as never, 25, () => false)).toBe(
+      "Noel, please review #1353.\n\nRecorded.",
+    );
     // The owner's words that join the turn end it early here, as the function says.
     const joined = transcript(
       item("agent_message", "Working.", 30),

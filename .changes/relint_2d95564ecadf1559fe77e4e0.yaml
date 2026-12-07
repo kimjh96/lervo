@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2d95564ecadf1559fe77e4e0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop asking a turn held at Stop to end with the same message again, so the conversation shows it once, and carry each message of the turn that names the called agent with the work handed over after the hold."

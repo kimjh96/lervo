@@ -14,7 +14,7 @@ import {
 
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { addressedBy, callWords } from "./room-turn.js";
+import { addressedBy, callWords, type TurnMessages } from "./room-turn.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
@@ -37,11 +37,12 @@ import {
 export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
 export type { DeliverySender } from "./work-room-deliveries.js";
 
-export interface EndedWorkTurn {
+/**
+ * A turn's end, with every message of the turn that may name an agent (pli_6e2c6336) or ended an
+ * answer (pli_f04ac257), its last words too.
+ */
+export interface EndedWorkTurn extends TurnMessages {
   readonly end: WorkTurnEnding;
-  readonly text: string | null;
-  /** Every message of the turn that may name an agent, its last words too (pli_6e2c6336). */
-  readonly said: readonly string[];
   /** A command or a subagent the turn started still runs, so the turn has not ended yet. */
   readonly background: boolean;
 }
@@ -283,7 +284,7 @@ export class WorkRoom {
     const provider = context.provider === undefined ? {} : { provider: context.provider };
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn, ...provider };
     const input = this.held.inputOf(sessionId, part);
-    const words = callWords(ended.text, ended.said, addressedBy(context.team, at.agent.agentId));
+    const words = callWords(ended, addressedBy(context.team, at.agent.agentId));
     const { said, waited } = await this.words.saved(this.ports, at, words, part, () =>
       saveTurnEnd(this.ports, at, ended, part, input),
     );

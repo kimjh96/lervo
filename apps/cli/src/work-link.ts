@@ -6,7 +6,7 @@ import type { HostedDecodedEvent, HostedTurnEnd } from "@lervo/adapter-contract"
 import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-push.js";
 import { isMessage, itemOfMessage, messageOfItem } from "./owner-message-ids.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { followTurn, takeTurnWords } from "./room-turn.js";
+import { answerEnded, followTurn, takeTurnWords } from "./room-turn.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import type { WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
@@ -184,19 +184,21 @@ export class WorkLink {
   }
 
   /**
-   * What a session wrote: how its turns ended, and how many commands and subagents it runs when
-   * that changed. Answers the turns that ride this answer.
+   * What a session wrote: how its turns ended, how many commands and subagents it runs when that
+   * changed, and which of its messages ended an answer. Answers the turns that ride this answer.
    */
   async output(
     sessionId: string,
     events: readonly HostedDecodedEvent[],
     ends: readonly HostedTurnEnd[],
     tasks: number | null,
+    answers: readonly string[] = [],
   ): Promise<readonly RoomDelivery[]> {
     const session = this.of(sessionId);
     const had = session.tasks;
     if (tasks !== null) session.tasks = tasks;
     for (const event of events) followTurn(session.turn, event);
+    for (const text of answers) answerEnded(session.turn, text);
     if (events.some((event) => event.kind === "status" && event.event === "turn_started"))
       session.began();
     // Every end is taken before any is saved: once the answer goes at its bound, the next output

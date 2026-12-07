@@ -70,9 +70,9 @@ export async function committedFilesSince(worktree: string, sinceMs: number): Pr
 
 /**
  * The last message the agent wrote in a transcript, or with `sinceMs`, the words a call carries from
- * the turn that ran then ({@link callWords}): its earlier messages `addressed` accepts, and the
- * message that ends it, or else the last before the next user message. A turn the owner's words
- * joined may end early this way when its provider does not mark the end.
+ * the turn that ran then ({@link callWords}): its earlier messages that ended an answer or that
+ * `addressed` accepts, and the message that ends it, or else the last before the next user message.
+ * A turn the owner's words joined may end early this way when its provider does not mark the end.
  */
 export async function lastAgentMessage(
   items: AsyncIterable<HostedTranscriptItem>,
@@ -81,16 +81,18 @@ export async function lastAgentMessage(
 ): Promise<string | null> {
   let last: string | null = null;
   const said: string[] = [];
-  for await (const { content, createdAtMs, endsTurn } of items) {
+  const shown: string[] = [];
+  for await (const { content, createdAtMs, endsTurn, endsAnswer } of items) {
     if (sinceMs !== null && createdAtMs < sinceMs) continue;
     if (content.kind === "agent_message") {
       last = content.text;
       if (sinceMs === null) continue;
       said.push(last);
+      if (endsAnswer === true) shown.push(last);
       if (endsTurn === true) break;
     } else if (sinceMs !== null && last !== null && content.kind === "user_message") break;
   }
-  return sinceMs === null ? last : callWords(last, said, addressed);
+  return sinceMs === null ? last : callWords({ text: last, said, shown }, addressed);
 }
 
 /** A provider may note a message a little before the core noted that it came. */
