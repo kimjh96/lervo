@@ -59,7 +59,8 @@ function MessageImage(props: {
       aria-label={props.alt}
       onClick={props.onOpen}
     >
-      {/* motion: A message arrives live. The button holds the image's place, so only it fades. */}
+      {/* The button holds the image's place, so only the image fades. */}
+      {/* motion: A message arrives live */}
       <Presence as="span" held fill enterOnMount={!readAtFirst} className={styles.place}>
         {url === undefined ? null : <img className={styles.image} src={url} alt={props.alt} />}
       </Presence>

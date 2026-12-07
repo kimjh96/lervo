@@ -52,10 +52,11 @@ describe("the motion check", () => {
       .b { animation: lervo-leave var(--motion-duration-exit) var(--motion-easing-exit) forwards; }
       .c { animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade); }
       .d { animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      .e { animation: lervo-leave var(--motion-duration-enter) var(--motion-easing-fade) forwards; }
     `;
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: an arrival runs over something other than enter on the fade easing",
-      "x.css: a leaving runs over something other than leave or change on the fade easing",
+      "x.css: a leaving runs over something other than leave, enter, or change on the fade easing",
     ]);
   });
 
