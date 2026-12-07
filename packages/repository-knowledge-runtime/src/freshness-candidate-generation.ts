@@ -12,6 +12,7 @@ import {
   reviewIntervalOnlyFreshnessCandidate,
   stableId,
   type DocumentFreshnessCandidateV1,
+  type DocumentFreshnessDependencyWitness,
   type DocumentFreshnessOwnership,
   type DocumentFreshnessPolicy,
   type PrioritizedDocumentFreshnessFinding,
@@ -98,6 +99,42 @@ function freshnessRequestDeferral(
   if (bundle.evidenceTruncated && bundle.unresolvedReferences.length === 0)
     return "freshness_evidence_truncated";
   return null;
+}
+
+/**
+ * The deferral of a stored bundle no call is made for, or the dependency witness to send it with:
+ * no call is made when its evidence is not ready, its dependencies are not witnessed as current, or
+ * no answer to it could settle.
+ */
+async function admitRequest(input: {
+  root: string;
+  bundle: FreshnessEvidenceBundleV1;
+  dependencyWitness: DocumentFreshnessDependencyWitness | null;
+  receiptHash: string;
+  estimatedTokens: number;
+  maximumTokens: number;
+}): Promise<
+  { withheld: FreshnessFindingOutcome } | { dependencyWitness: DocumentFreshnessDependencyWitness }
+> {
+  const { bundle, dependencyWitness, receiptHash } = input;
+  const withheld = (
+    reason: Extract<FreshnessFindingOutcome, { status: "evidence_deferred" }>["reason"],
+    nextCursor: string | null = null,
+  ) => ({ withheld: { status: "evidence_deferred", reason, receiptHash, nextCursor } as const });
+  if (bundle.coverage.status !== "ready")
+    return withheld(
+      bundle.coverage.status === "unavailable"
+        ? "freshness_evidence_unavailable"
+        : "freshness_evidence_incomplete",
+      bundle.coverage.nextCursor,
+    );
+  if (
+    dependencyWitness === null ||
+    !(await freshnessDependenciesCurrent(input.root, dependencyWitness))
+  )
+    return withheld("freshness_evidence_unavailable");
+  const unsent = freshnessRequestDeferral(bundle, input.estimatedTokens, input.maximumTokens);
+  return unsent === null ? { dependencyWitness } : withheld(unsent);
 }
 
 /** Runs the generation call and reports what it spent. */
@@ -194,45 +231,23 @@ export async function generateFreshnessCandidate(input: {
       ...(input.evidenceCursor === undefined ? {} : { cursor: input.evidenceCursor }),
       ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
     });
-    const dependencyWitness = await captureFreshnessDependencies({
+    const captured = await captureFreshnessDependencies({
       root,
       finding: entry.finding,
       evidence: bundle.evidence,
     });
-    if (dependencyWitness !== null) bundle.dependencyWitness = dependencyWitness;
+    if (captured !== null) bundle.dependencyWitness = captured;
     const stored = await storage.artifacts.put(freshnessBundleBytes(bundle));
-    if (bundle.coverage.status !== "ready")
-      return {
-        status: "evidence_deferred",
-        reason:
-          bundle.coverage.status === "unavailable"
-            ? "freshness_evidence_unavailable"
-            : "freshness_evidence_incomplete",
-        receiptHash: stored.contentHash,
-        nextCursor: bundle.coverage.nextCursor,
-      };
-    if (
-      dependencyWitness === null ||
-      !(await freshnessDependenciesCurrent(root, dependencyWitness))
-    )
-      return {
-        status: "evidence_deferred",
-        reason: "freshness_evidence_unavailable",
-        receiptHash: stored.contentHash,
-        nextCursor: null,
-      };
-    const unsent = freshnessRequestDeferral(
+    const admission = await admitRequest({
+      root,
       bundle,
+      dependencyWitness: captured,
+      receiptHash: stored.contentHash,
       estimatedTokens,
-      input.policy.maximumTokensPerCandidate,
-    );
-    if (unsent !== null)
-      return {
-        status: "evidence_deferred",
-        reason: unsent,
-        receiptHash: stored.contentHash,
-        nextCursor: null,
-      };
+      maximumTokens: input.policy.maximumTokensPerCandidate,
+    });
+    if ("withheld" in admission) return admission.withheld;
+    const { dependencyWitness } = admission;
     const generationId = stableId("kfg", {
       finding: entry.finding.findingDigest,
       bundle: stored.contentHash,

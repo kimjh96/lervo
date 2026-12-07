@@ -1,12 +1,18 @@
-// Pure: the lines of a stale document that its finding names (ADR-0751). Besides relation
-// suspicions and missing references, a line names a changed connected path when it writes that
-// path, or one of its directories as a whole path. A finding from a connected path's change often
-// has neither suspicion lines nor missing references, and without these lines its large document
-// could only be carried whole.
+// Pure: the lines of a stale document that its finding names, and the document windowed to them
+// (ADR-0751). Besides relation suspicions and missing references, a line names a changed connected
+// path when it writes that path, or one of its directories as a whole path. A finding from a
+// connected path's change often has neither suspicion lines nor missing references, and without
+// these lines its large document could only be carried whole.
 import {
   freshnessReferenceMissing,
+  sha256,
   type DocumentFreshnessFindingV1,
 } from "@lervo/repository-knowledge";
+
+import {
+  freshnessDocumentWindow,
+  type FreshnessDocumentWindow,
+} from "./freshness-document-window.js";
 
 /** A character that continues a repository path. */
 const PATH_CHARACTER = /[\w.@/-]/u;
@@ -67,4 +73,22 @@ export function freshnessNamedLines(finding: DocumentFreshnessFindingV1, text: s
     )
       named.add(index + 1);
   return [...named].filter((line) => line >= 1).sort((left, right) => left - right);
+}
+
+/**
+ * The stale document as a freshness request carries it: whole, or, over `maximumDocumentBytes`,
+ * windowed to the sections of the lines its finding names.
+ */
+export function freshnessFindingDocument(
+  finding: DocumentFreshnessFindingV1,
+  content: Buffer,
+  maximumDocumentBytes = Number.POSITIVE_INFINITY,
+): { path: string; hash: string } & FreshnessDocumentWindow {
+  const text = content.toString("utf8");
+  const window = freshnessDocumentWindow({
+    text,
+    lines: freshnessNamedLines(finding, text),
+    maximumBytes: maximumDocumentBytes,
+  });
+  return { path: finding.documentPath, hash: sha256(content), ...window };
 }

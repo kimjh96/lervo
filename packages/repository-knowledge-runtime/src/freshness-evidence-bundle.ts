@@ -13,11 +13,8 @@ import {
   expandFreshnessPathChanges,
   type FreshnessDirectoryWitness,
 } from "./freshness-directory-evidence.js";
-import { freshnessNamedLines } from "./freshness-document-anchors.js";
-import {
-  freshnessDocumentWindow,
-  type FreshnessDocumentSection,
-} from "./freshness-document-window.js";
+import { freshnessFindingDocument } from "./freshness-document-anchors.js";
+import type { FreshnessDocumentSection } from "./freshness-document-window.js";
 import {
   freshnessBlob,
   freshnessExcerpt,
@@ -167,6 +164,28 @@ async function changedPathText(input: {
   const all = freshnessExcerpt(input.currentBytes.toString("utf8"), [...input.symbols, ...renamed]);
   const excerpts = fitLines(`${current}\n`, all, input.maximumBytes);
   return { diff: null, excerpts, truncated: truncated || excerpts.length < all.length };
+}
+
+/** Whether every changed path and every listed directory entry kept an evidence item. */
+function bundleCoverage(
+  expanded: Awaited<ReturnType<typeof expandFreshnessPathChanges>>,
+  items: readonly DocumentFreshnessEvidenceItem[],
+): FreshnessEvidenceBundleV1["coverage"] {
+  return {
+    status: expanded.unavailable
+      ? "unavailable"
+      : items.length === 0 ||
+          expanded.changes.some(
+            (change) => !items.some((item) => item.path === (change.renamedTo ?? change.path)),
+          ) ||
+          expanded.directories.some((directory) => directory.omitted > 0)
+        ? "incomplete"
+        : "ready",
+    selectedCount: items.length,
+    omittedCount: expanded.directories.reduce((sum, directory) => sum + directory.omitted, 0),
+    nextCursor:
+      expanded.directories.find((directory) => directory.nextCursor !== null)?.nextCursor ?? null,
+  };
 }
 
 /**
@@ -334,13 +353,6 @@ export async function buildFreshnessEvidenceBundle(input: {
     for (const line of output.split("\n").slice(0, 8))
       if (line.startsWith("HEAD:")) await addRelated(line.slice("HEAD:".length), [replacement]);
   }
-  const documentHash = sha256(input.content);
-  const text = input.content.toString("utf8");
-  const window = freshnessDocumentWindow({
-    text,
-    lines: freshnessNamedLines(finding, text),
-    maximumBytes: input.maximumDocumentBytes ?? Number.POSITIVE_INFINITY,
-  });
   const items = [...evidence.values()].sort((left, right) =>
     left.path === right.path
       ? left.hash.localeCompare(right.hash)
@@ -349,7 +361,7 @@ export async function buildFreshnessEvidenceBundle(input: {
   const bundle: FreshnessEvidenceBundleV1 = {
     schemaVersion: 1,
     kind: "document_freshness.evidence_bundle",
-    document: { path: finding.documentPath, hash: documentHash, ...window },
+    document: freshnessFindingDocument(finding, input.content, input.maximumDocumentBytes),
     ...findingReasons(finding),
     unresolvedReferences: finding.references.filter(freshnessReferenceMissing).map((reference) => ({
       line: reference.line,
@@ -362,21 +374,7 @@ export async function buildFreshnessEvidenceBundle(input: {
     evidence: items.map((item) => ({ path: item.path, hash: item.hash })),
     evidenceTruncated: truncated,
     directories: expanded.directories,
-    coverage: {
-      status: expanded.unavailable
-        ? "unavailable"
-        : items.length === 0 ||
-            expanded.changes.some(
-              (change) => !items.some((item) => item.path === (change.renamedTo ?? change.path)),
-            ) ||
-            expanded.directories.some((directory) => directory.omitted > 0)
-          ? "incomplete"
-          : "ready",
-      selectedCount: items.length,
-      omittedCount: expanded.directories.reduce((sum, directory) => sum + directory.omitted, 0),
-      nextCursor:
-        expanded.directories.find((directory) => directory.nextCursor !== null)?.nextCursor ?? null,
-    },
+    coverage: bundleCoverage(expanded, items),
     writingContract: documentFreshnessWritingContract(),
     instructions: documentFreshnessGenerationInstruction,
     ...(input.regeneration === undefined ? {} : { regeneration: input.regeneration }),
