@@ -142,7 +142,7 @@ describe("checkAgentMemoryAnchors", () => {
     vi.mocked(scanRevertedResults).mockReset().mockResolvedValue(quiet);
     vi.mocked(scanGonePaths).mockReset().mockResolvedValue(quiet);
     vi.mocked(scanUnusedMemory).mockReset().mockResolvedValue({ dormant: 0 });
-    vi.mocked(checkMemoryGrowth).mockReset().mockResolvedValue({ told: [], unsent: [], work: {} });
+    vi.mocked(checkMemoryGrowth).mockReset().mockResolvedValue({ told: [], unsent: {}, work: {} });
     vi.mocked(cacheAgentMemoryAnchorStates).mockClear();
   });
 
@@ -179,7 +179,7 @@ describe("checkAgentMemoryAnchors", () => {
     expect(cacheAgentMemoryAnchorStates).toHaveBeenCalledTimes(1);
     vi.mocked(checkMemoryGrowth).mockResolvedValueOnce({
       told: [],
-      unsent: [],
+      unsent: {},
       work: {
         agt_a: { status: "opened", itemId: "pli_a" },
         agt_b: { status: "maintainer_unknown", code: "git_log_failed" },
@@ -194,6 +194,37 @@ describe("checkAgentMemoryAnchors", () => {
         failures: 2,
       }),
     ]);
+  });
+
+  it("records a growth notice the journal did not keep, and work whose move failed", async () => {
+    const root = await checkout();
+    // A notice not kept opens no work: unsent is the only place this failure is said.
+    vi.mocked(checkMemoryGrowth).mockResolvedValueOnce({
+      told: [],
+      unsent: { agt_a: "notice_write_failed: disk full" },
+      work: {},
+    });
+    await check(root, at(0));
+    expect((await readAgentMemoryStepFailures(root)).map(({ step, code }) => [step, code])).toEqual(
+      [["growth", "agt_a: notice_write_failed: disk full"]],
+    );
+    vi.mocked(checkMemoryGrowth).mockResolvedValueOnce({
+      told: ["agt_a"],
+      unsent: {},
+      work: { agt_a: { status: "failed", code: "work_ended" } },
+    });
+    await check(root, at(10));
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "growth", code: "agt_a: failed work_ended", failures: 2 }),
+    ]);
+    // Work that is open, or found nobody to ask, is no failure of the step.
+    vi.mocked(checkMemoryGrowth).mockResolvedValueOnce({
+      told: ["agt_a"],
+      unsent: {},
+      work: { agt_a: { status: "open", itemId: "pli_a" }, agt_b: { status: "no_maintainer" } },
+    });
+    await check(root, at(20));
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
   });
 
   it("records an anchor check that throws", async () => {

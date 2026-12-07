@@ -71,7 +71,7 @@ export async function checkAgentMemoryAnchors(input: {
         now,
         work: (judged) => moveGrowthWork({ ...judged, storage: input.storage, root, now }),
       }),
-    ({ work }) => growthWorkFailure(work),
+    ({ unsent, work }) => growthFailure(unsent, work),
   );
   await step("anchors", async () => {
     const anchors = residentAnchors((await readAgentMemory(store, null)).entries);
@@ -83,8 +83,16 @@ export async function checkAgentMemoryAnchors(input: {
   });
 }
 
-/** The first agent whose growth work failed or found no maintainer, as `agent: status code`. */
-function growthWorkFailure(work: Record<string, object>): string | null {
+/**
+ * The first agent whose growth notice the journal did not keep, as `agent: code`, else the first
+ * whose growth work failed or found no maintainer, as `agent: status code`. An unsent notice also
+ * keeps that agent's work from opening, so it is the failure to name first.
+ */
+function growthFailure(
+  unsent: Record<string, string>,
+  work: Record<string, object>,
+): string | null {
+  for (const [agentId, code] of Object.entries(unsent)) return `${agentId}: ${code}`;
   for (const [agentId, outcome] of Object.entries(work)) {
     const { status, code } = outcome as { status?: unknown; code?: unknown };
     if (status === "failed" || status === "maintainer_unknown")
