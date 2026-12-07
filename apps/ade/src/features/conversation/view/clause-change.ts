@@ -139,6 +139,19 @@ export const outOf = (
   };
 };
 
+/**
+ * Whether the latest sentence brings back words this first half faded out. The line then finishes
+ * the change it started and shows the latest after it, as a fast host does, instead of turning
+ * back to words that just went, which would blink them (rule 3).
+ */
+export const bringsBack = (phase: Extract<Phase, { kind: "out" }>, latest: readonly Item[]) =>
+  phase.going.some(
+    (clause) =>
+      (clause.fate === "changes" || clause.fate === "leaves") &&
+      !phase.unseen.has(clause.key) &&
+      latest.some((item) => item.key === clause.key && item.text === clause.shown?.text),
+  );
+
 /** The fastest a place moves, in px per ms: at the easing's steepest, under 12 px a frame. */
 const MOVE_SPEED = 0.45;
 

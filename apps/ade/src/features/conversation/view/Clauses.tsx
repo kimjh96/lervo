@@ -21,6 +21,7 @@ import {
   type After,
   type Item,
   type Phase,
+  bringsBack,
   itemsOf,
   moveMsOf,
   outOf,
@@ -125,10 +126,13 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
         .map((item) => item.key),
     );
     // Newer words that came meanwhile replace the ones not yet shown: the places move on to them
-    // while nothing new shows, so only the latest ever does (rule 1).
+    // while nothing new shows, so only the latest ever does (rule 1). When they bring back words
+    // that just faded, the change finishes first and the latest follows after `dwell`, so a slow
+    // host that hears the fade end late shows what a fast one does (rule 3).
     const go = () => {
       const now = latest.current;
-      if (same(next, now) || reducedMotion()) setPhase({ kind: "in", items: next, words, commas });
+      if (same(next, now) || reducedMotion() || bringsBack(phase, now))
+        setPhase({ kind: "in", items: next, words, commas });
       else setPhase(outOf(next, now, words, unseenAfter));
     };
     if (runs.length === 0) go();
