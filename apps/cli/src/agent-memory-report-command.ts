@@ -72,6 +72,10 @@ function instant(value: string, option: string): string {
   return new Date(parsed).toISOString();
 }
 
+// Named in both outputs, so a reader never takes a measure the report does not compute for one
+// that passed (pli_da0c7feb).
+const NOT_MEASURED = ["delivery size", "delivery cost", "store size over time", "flatness"];
+
 const percent = (share: number | null) =>
   share === null ? "none" : `${(share * 100).toFixed(1)}%`;
 
@@ -102,9 +106,8 @@ function text(report: AgentMemoryReport): string {
     lines.push(
       `- Given ${TEXTS_THAT_SHOULD_BE_USED} or more texts and used none: ${unused.map(([agent, count]) => `${agent} (${count.loaded})`).join(", ")}.`,
     );
-  // Named, so a reader never takes a measure the report does not compute for one that passed.
   lines.push(
-    "Not measured yet: delivery size, delivery cost, store size over time, flatness (delivery events do not record what they need).",
+    `Not measured yet: ${NOT_MEASURED.join(", ")} (delivery events do not record what they need).`,
   );
   return `${lines.join("\n")}\n`;
 }
@@ -143,7 +146,9 @@ export async function runAgentMemoryReportCommand(args: string[], io: CliIo): Pr
           until,
         });
         io.stdout(
-          json ? `${JSON.stringify({ schemaVersion: 1, ...report }, null, 2)}\n` : text(report),
+          json
+            ? `${JSON.stringify({ schemaVersion: 1, ...report, notMeasured: NOT_MEASURED }, null, 2)}\n`
+            : text(report),
         );
         return 0;
       } finally {

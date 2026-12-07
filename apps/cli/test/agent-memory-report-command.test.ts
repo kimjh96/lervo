@@ -1,0 +1,106 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { runAgentCommand } from "../src/agent-command.js";
+import { gitChangedPaths } from "../src/agent-memory-report-command.js";
+import type { CliIo } from "../src/types.js";
+
+const execute = promisify(execFile);
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function repository() {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-memory-report-command-"));
+  roots.push(root);
+  const git = async (...args: string[]) =>
+    (
+      await execute("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args])
+    ).stdout.trim();
+  await git("init", "-q", "-b", "main");
+  const commit = async (path: string, message: string) => {
+    await writeFile(resolve(root, path), message);
+    await git("add", path);
+    await git("commit", "-q", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  return { root, git, commit };
+}
+
+function io(root: string) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const value: CliIo = {
+    cwd: root,
+    stdout: (message) => stdout.push(message),
+    stderr: (message) => stderr.push(message),
+  };
+  return { value, stdout, stderr };
+}
+
+describe("lervo agent memory report (ADR-0726)", () => {
+  it("reads a merge's paths against its first parent, a short commit in full, and leaves out one Git lacks", async () => {
+    const { root, git, commit } = await repository();
+    const base = await commit("base.txt", "base");
+    await git("switch", "-q", "-c", "side");
+    await commit("side.txt", "side");
+    await git("switch", "-q", "main");
+    const plain = await commit("main.txt", "main");
+    await git("merge", "-q", "--no-ff", "-m", "merge", "side");
+    const merge = await git("rev-parse", "HEAD");
+    const missing = "f".repeat(40);
+
+    const paths = await gitChangedPaths(root)([merge, plain.slice(0, 12), base, missing]);
+
+    expect(paths.get(merge)).toEqual(["side.txt"]);
+    expect(paths.get(plain.slice(0, 12))).toEqual(["main.txt"]);
+    expect(paths.get(base)).toEqual(["base.txt"]);
+    expect(paths.has(missing)).toBe(false);
+    expect(await gitChangedPaths(root)([])).toEqual(new Map());
+  });
+
+  it("names the measures it does not compute, in text and in JSON", async () => {
+    const { root, commit } = await repository();
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_memoryreport01" }));
+    await commit("README.md", "init");
+    const range = ["--since", "2026-12-01", "--until", "2026-12-02T00:00Z"];
+
+    const json = io(root);
+    expect(await runAgentCommand(["memory", "report", ...range, "--json"], json.value)).toBe(0);
+    const report = JSON.parse(json.stdout.join(""));
+    expect(report).toMatchObject({
+      schemaVersion: 1,
+      since: "2026-12-01T00:00:00.000Z",
+      until: "2026-12-02T00:00:00.000Z",
+      corrections: { all: { works: 0, corrected: 0, share: null } },
+      notMeasured: ["delivery size", "delivery cost", "store size over time", "flatness"],
+    });
+
+    const text = io(root);
+    expect(await runAgentCommand(["memory", "report", ...range], text.value)).toBe(0);
+    expect(text.stdout.join("")).toContain(
+      "Not measured yet: delivery size, delivery cost, store size over time, flatness",
+    );
+  });
+
+  it("refuses a window without a start, an unreadable time, or one that ends before it starts", async () => {
+    const { root } = await repository();
+    for (const [args, message] of [
+      [[], "Specify report --since <time>."],
+      [["--since", "yesterday"], "--since is a date or an ISO 8601 time."],
+      [["--since", "2026-12-02", "--until", "2026-12-01"], "--since must come before --until."],
+    ] as const) {
+      const { value, stderr } = io(root);
+      expect(await runAgentCommand(["memory", "report", ...args], value)).toBe(1);
+      expect(stderr.join("")).toContain(message);
+      expect(stderr.join("")).toContain("lervo agent memory report --since <time>");
+    }
+  });
+});
