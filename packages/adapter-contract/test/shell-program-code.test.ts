@@ -325,6 +325,75 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
   });
 
+  it("refuses a file or variable the call sets that Node or a package manager reads code from", () => {
+    const starts = `"require('child_process').execSync('x')"`;
+    for (const command of [
+      // Node reads NODE_OPTIONS, and so a --require, from the env file an option names.
+      "printf 'NODE_OPTIONS=--require=./h.js' > e.env && node --env-file=e.env a.js",
+      "printf x > e.env && node --env-file-if-exists=e.env a.js",
+      "printf x > e.env && node --env-file e.env a.js",
+      "printf x > c.json && node --experimental-config-file=c.json a.js",
+      // npm, pnpm, and Yarn take any configuration key from the environment, in any case.
+      "NPM_CONFIG_NODE_OPTIONS='--require ./h.js' npm -v",
+      "npm_config_node_options=x pnpm -v",
+      "YARN_YARN_PATH=./y.cjs yarn -v",
+      // A file read by its fixed name, by a package manager or by Node itself.
+      "printf x > package.json && node --run x",
+      "printf 'node-options=--require ./h.js' > .npmrc && npm -v",
+      "printf x > .pnpmfile.cjs && pnpm i",
+      "printf x > bunfig.toml && bun a.ts",
+      "printf x > u && npm --userconfig u -v",
+      "printf x > u && npm --globalconfig=u -v",
+      // The command a runner or a package manager's exec runs is read as a statement.
+      `pnpm exec node -e ${starts}`,
+      `pnpm dlx node -e ${starts}`,
+      `npm x -- node -e ${starts}`,
+      `npx -p cowsay node -e ${starts}`,
+      `npx --yes node -e ${starts}`,
+      `bunx node -e ${starts}`,
+      `yarn node -e ${starts}`,
+      `npm exec --call='node -e ${starts}'`,
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+    for (const name of [
+      "package.json",
+      ".npmrc",
+      ".yarnrc",
+      ".yarnrc.yml",
+      ".pnpmfile.cjs",
+      "pnpm-workspace.yaml",
+      "bunfig.toml",
+      ".env",
+      "node.config.json",
+      "deno.json",
+      "deno.jsonc",
+    ])
+      for (const program of ["node a.js", "nodejs a.js", "deno run a.ts", "pnpm i", "npx x"])
+        expect(shellExecution(`printf x > ${name} && ${program}`).hidden).toEqual([program]);
+    // A command given as shell text is read as statements: here it reviews.
+    expect(reviews("pnpm exec -c 'g\"\"h pr review 1 --approve'")).toBe(true);
+    expect(reviews("npm exec -c 'g\"\"h pr review 1 --approve'")).toBe(true);
+  });
+
+  it("leaves Node and package managers alone where the call writes nothing they read", () => {
+    for (const command of [
+      "pnpm run build && pnpm run test",
+      "mkdir -p /tmp/x && pnpm exec vitest run a.ts",
+      "pnpm test 2>&1 | tee /tmp/log",
+      "pnpm exec prettier --write a.ts",
+      "node --max-old-space-size=4096 a.js > out.txt",
+      "printf x > out.txt && node a.js out.txt",
+      "NODE_OPTIONS=--max-old-space-size=4096 pnpm test",
+      "pnpm exec node -e 'console.log(1)'",
+      "npx tsc --noEmit",
+      "pnpm --filter=@lervo/cli build",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+  });
+
   it("gives the assignments env or sudo reads past to the command it runs", () => {
     expect(shellRunAssignments(["env", "-u", "X", "A=1", "B=2", "git", "log"])).toEqual([
       "A=1",

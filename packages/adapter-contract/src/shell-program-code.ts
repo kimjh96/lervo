@@ -42,6 +42,31 @@ const NONE: ProgramCode = {
 
 const MAKEFILES = ["Makefile", "makefile", "GNUmakefile"].map((name) => ({ name, path: false }));
 const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+/** Programs that run a package's command with the words after their options: `npx x`. */
+const PACKAGE_RUNNERS = new Set(["npx", "pnpx", "bunx"]);
+/** A package manager's subcommands that run a command, as a runner does: `pnpm exec node …`. */
+const RUNS_COMMAND = new Set(["exec", "x", "dlx"]);
+/**
+ * Files a JavaScript runtime or package manager reads by a fixed name, each able to make it run
+ * code: a package's scripts, which `node --run` runs too, `.npmrc`'s `node-options`, a pnpmfile,
+ * Yarn's `yarnPath`, Bun's preload and the env file it loads, and Node's and Deno's configuration.
+ */
+const JAVASCRIPT_CONFIGURATION = [
+  "package.json",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".pnpmfile.cjs",
+  "pnpm-workspace.yaml",
+  "bunfig.toml",
+  ".env",
+  "node.config.json",
+  "deno.json",
+  "deno.jsonc",
+].map((name) => ({ name, path: false }));
+const JAVASCRIPT_RUNTIMES = new Set(["node", "nodejs", "deno"]);
+/** A package manager's options that name a configuration file it reads: `npm --userconfig x`. */
+const CONFIGURATION_OPTIONS = ["--userconfig", "--globalconfig"];
 /** `git filter-repo`'s options whose value is Python code it runs on each object. */
 const FILTER_REPO_CALLBACKS = [
   "--filename-callback",
@@ -79,6 +104,35 @@ function brewCode(words: readonly string[]): ProgramCode {
 }
 
 /**
+ * The command a package runner, or a package manager's `exec`, `x`, or `dlx`, runs: the words
+ * from its first operand past `-p`'s package; or, with `-c`, `--call`, or `--shell-mode`, the
+ * words after it as shell text. Yarn's `node` runs Node with the rest.
+ */
+function packageRun(words: readonly string[]): Pick<ProgramCode, "commands" | "scripts"> {
+  const subcommand = words.findIndex((word, at) => at > 0 && !word.startsWith("-"));
+  const program = words[0]!;
+  if (program === "yarn" && words[subcommand] === "node")
+    return { commands: [words.slice(subcommand)], scripts: [] };
+  const from = PACKAGE_RUNNERS.has(program)
+    ? 1
+    : RUNS_COMMAND.has(words[subcommand] ?? "")
+      ? subcommand + 1
+      : words.length;
+  for (let at = from; at < words.length; at += 1) {
+    const word = words[at]!;
+    const shell = /^(?:-c|--call|--shell-mode)(?:=(.*))?$/u.exec(word);
+    if (shell !== null)
+      return {
+        commands: [],
+        scripts: [...(shell[1] === undefined ? [] : [shell[1]]), ...words.slice(at + 1)],
+      };
+    if (!word.startsWith("-")) return { commands: [words.slice(at)], scripts: [] };
+    if (word === "-p" || word === "--package") at += 1;
+  }
+  return { commands: [], scripts: [] };
+}
+
+/**
  * What `words` runs besides its operands, for a program that runs code that way; null for any
  * other program.
  */
@@ -113,7 +167,13 @@ export function programCode(words: readonly string[]): ProgramCode | null {
       files: optionValues(words, ["-f", "--file", "--makefile"]),
       fixed: MAKEFILES,
     };
-  if (program !== undefined && PACKAGE_MANAGERS.has(program))
-    return { ...NONE, fixed: [{ name: "package.json", path: false }] };
-  return null;
+  if (program === undefined) return null;
+  if (PACKAGE_MANAGERS.has(program) || PACKAGE_RUNNERS.has(program))
+    return {
+      ...NONE,
+      ...packageRun(words),
+      files: optionValues(words, CONFIGURATION_OPTIONS),
+      fixed: JAVASCRIPT_CONFIGURATION,
+    };
+  return JAVASCRIPT_RUNTIMES.has(program) ? { ...NONE, fixed: JAVASCRIPT_CONFIGURATION } : null;
 }

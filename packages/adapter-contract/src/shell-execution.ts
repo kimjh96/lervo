@@ -176,6 +176,9 @@ function readInterpreter(
     input.length > 0 || options.inline || (/awk$/u.test(words[0]!) && !words.includes("-f"));
   // What it loads runs before its script; code it loads may write a file a later statement runs.
   for (const file of loads.files) addRun(reading, file, true, words);
+  // An option's value may name a file it reads code or options from: `node --env-file=e.env`.
+  for (const word of words.slice(1, operand === -1 ? undefined : operand))
+    if (/^-[^=]*=./u.test(word)) addRun(reading, word.slice(word.indexOf("=") + 1), true, words);
   if (!inline && operand !== -1) addRun(reading, words[operand], true, words);
   if (inline || options.decoded.length > 0) reading.inline = true;
   // Code on standard input from a pipe is nowhere Lervo can read it.

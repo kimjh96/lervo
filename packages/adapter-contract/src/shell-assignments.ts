@@ -32,8 +32,12 @@ const NAMES_COMMAND =
  */
 const NAMES_CODE_FILE =
   /^(?:GIT_CONFIG|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|BASH_ENV|ENV|ZDOTDIR|LD_PRELOAD|DYLD_\w+|RIPGREP_CONFIG_PATH|HOMEBREW_BUNDLE_FILE)$/u;
-/** Variables of code Lervo does not read: git's quoted list of configured values. */
-const NAMES_UNREAD_CODE = /^GIT_CONFIG_PARAMETERS$/u;
+/**
+ * Variables of code Lervo does not read: git's quoted list of configured values, and a package
+ * manager's configuration, any key of which npm, pnpm, and Yarn take from the environment, such as
+ * `npm_config_node_options` or `YARN_YARN_PATH`, read in any case.
+ */
+const NAMES_UNREAD_CODE = /^GIT_CONFIG_PARAMETERS$|^npm_config_|^YARN_/iu;
 /** An interpreter's options split at whitespace, as Ruby and Perl split `RUBYOPT` and `PERL5OPT`. */
 const spaceWords = (value: string): string[] => value.trim().split(/\s+/u);
 
