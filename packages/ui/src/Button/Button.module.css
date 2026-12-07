@@ -44,6 +44,24 @@
   background: var(--color-surface-hover);
 }
 
+/* Held down, a control's fill under the pointer takes a step of the primary text color: lighter in
+   dark mode and darker in light (ADE design system, "States"). */
+.button:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover)
+  );
+}
+
+.button[data-variant="secondary"]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-selected-filled)
+  );
+}
+
 .button:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;
