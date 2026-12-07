@@ -88,3 +88,50 @@ describe("which record a session's turn is for (ADR-0700)", () => {
     expect(room.ledger.causedBy.get(work)).toEqual(juno);
   });
 });
+
+describe("the order of calls (pli_aaea7272)", () => {
+  /** One pass of the work room: the first call due for each agent goes out, as it is delivered. */
+  const pass = (room: Room): string[] => {
+    const taken = new Set<string>();
+    const made: string[] = [];
+    for (const call of room.pending()) {
+      if (taken.has(call.agent.agentId)) continue;
+      taken.add(call.agent.agentId);
+      room.deliver(call);
+      made.push(call.itemId);
+    }
+    return made;
+  };
+
+  it("starts a newer call for a busy agent while an older record keeps changing", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const old = room.given(yuna, juno, root);
+    expect(pass(room)).toEqual([old]);
+    let newer = "";
+    const reached: string[] = [];
+    for (let turn = 0; turn < 4; turn += 1) {
+      // Before each pass the older record comes back to Juno changed, as Noel's did on 2026-12-07.
+      room.ask(juno, old, yuna);
+      room.send(yuna, old);
+      if (turn === 0) newer = room.given(yuna, juno, root, "newer");
+      reached.push(...pass(room).filter((itemId) => itemId !== root));
+    }
+    // The newer call waits only for the one call that fell due before it.
+    expect(reached).toEqual([old, newer, old, old]);
+  });
+
+  it("keeps the order in which calls fell due, not the order records were made", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const old = room.given(yuna, juno, root);
+    pass(room);
+    const newer = room.given(yuna, juno, root, "newer");
+    room.ask(juno, old, yuna);
+    room.send(yuna, old);
+    expect(room.pending().filter(({ agent }) => agent.agentId === juno.agentId)).toEqual([
+      expect.objectContaining({ itemId: newer }),
+      expect.objectContaining({ itemId: old }),
+    ]);
+  });
+});

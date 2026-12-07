@@ -64,6 +64,8 @@ appendFileSync(
     task: request.task,
     document: documentPath,
     regeneration: request.untrustedSourceData?.regeneration?.failure ?? null,
+    // ADR-0751: the top-level source fields the provider received.
+    sourceFields: Object.keys(request.untrustedSourceData ?? {}).sort(),
     // ADR-0604: whether the request offered an evidence hash or hunk id to copy back.
     offersIdentifiers:
       (request.untrustedSourceData?.evidence ?? []).some((item) => "hash" in item) ||
