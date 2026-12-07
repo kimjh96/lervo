@@ -66,7 +66,7 @@ describe("lervo agent memory report (ADR-0726)", () => {
     expect(await gitChangedPaths(root)([])).toEqual(new Map());
   });
 
-  it("names the measures it does not compute, in text and in JSON", async () => {
+  it("prints each measure with its target, and names the ones it does not compute", async () => {
     const { root, commit } = await repository();
     await applyInitPlan(await createInitPlan({ root, projectId: "prj_memoryreport01" }));
     await commit("README.md", "init");
@@ -85,9 +85,19 @@ describe("lervo agent memory report (ADR-0726)", () => {
 
     const text = io(root);
     expect(await runAgentCommand(["memory", "report", ...range], text.value)).toBe(0);
-    expect(text.stdout.join("")).toContain(
-      "Not measured yet: delivery size, delivery cost, store size over time, flatness",
+    const lines = text.stdout.join("");
+    expect(lines).toContain(
+      "Not measured yet, as delivery events do not record what they need: delivery size, delivery cost, store size over time, flatness.",
     );
+    // Every measure it computes ends with its target, judged only when there is enough to judge.
+    expect(lines).toContain(
+      "target at most half the rate before (none) over 30 or more works; too few works to judge.",
+    );
+    expect(lines).toContain(
+      "target at most half the share of the baseline window, --since 2026-12-03 --until 2026-12-05T10:15Z.",
+    );
+    expect(lines).toContain("target at least 25.0%; none loaded to judge.");
+    expect(lines).toContain("used none: none; target none: met.");
   });
 
   it("refuses a window without a start, an unreadable time, or one that ends before it starts", async () => {
