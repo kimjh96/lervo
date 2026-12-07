@@ -569,5 +569,7 @@ export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js"
 export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {
   recordKnowledgeRuleEnforcement,
+  recordKnowledgeRuleEnforcements,
   type KnowledgeRuleEnforcementInput,
+  type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
