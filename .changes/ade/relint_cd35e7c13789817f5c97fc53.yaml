@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cd35e7c13789817f5c97fc53"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The status line finishes a change it started when newer records bring back the words it just faded, so no word blinks on a slow host"

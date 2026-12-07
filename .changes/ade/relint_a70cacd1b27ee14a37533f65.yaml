@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a70cacd1b27ee14a37533f65"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The shared components and design tokens moved into the workspace packages @lervo/ui and @lervo/design-tokens; nothing on screen changes."

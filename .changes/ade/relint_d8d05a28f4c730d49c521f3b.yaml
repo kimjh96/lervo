@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d8d05a28f4c730d49c521f3b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Rows of folded rooms no longer end in a count such as +2 after three agents' marks; folding a room only folds it."

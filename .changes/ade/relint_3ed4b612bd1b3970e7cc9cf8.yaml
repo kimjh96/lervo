@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3ed4b612bd1b3970e7cc9cf8"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation shows a quiet line when an agent reads or sets how the owner's rules are enforced with lervo knowledge rules enforcement, or reads a day's report with lervo knowledge rules report."
