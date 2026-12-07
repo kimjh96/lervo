@@ -1,5 +1,6 @@
 import { motion } from "@lervo/design-tokens";
 
+import { fadeItem } from "./item-fade";
 import { reducedMotion } from "./reduced-motion";
 
 /** What marks a Presence layer, so a place tells its own layers from those of a nested place. */
@@ -96,11 +97,7 @@ export function restartLeaving(element: HTMLElement): void {
 export function turnAround(element: HTMLElement): Animation | null {
   const opacity = Number(getComputedStyle(element).opacity);
   unmarkLeaving(element);
-  if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return null;
-  return element.animate([{ opacity }, { opacity: 1 }], {
-    duration: motion.enterMs,
-    easing: motion.fadeEasing,
-  });
+  return fadeItem(element, "return", opacity);
 }
 
 /** Ends an element's leaving mark, and the opacities its leaving started from. */

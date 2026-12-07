@@ -17,8 +17,10 @@ function riseOf(element: Element): string {
  * writes no fade of its own and every list fades its rows alike. An arrival fades in from nothing
  * over `enter`, and rises `motion.rise` with `rise`. A leaving fades from the opacity on screen to
  * nothing over `leave` and holds its end until the item unmounts. A return fades from the opacity
- * on screen to whole over the part of `enter` that is left (principle 6). An arrival and a return
- * end at the item's own opacity, so a row its stylesheet dims stays dim. Under reduced motion only
+ * on screen to whole over the whole of `enter`, the clock its space reopens on and the one content
+ * that comes back in a place turns on (rule 3, `turnAround`); it once ran over the part of `enter`
+ * left, so a row came back whole while its space still opened (Orin, pli_81911251). An arrival and
+ * a return end at the item's own opacity, so a row its stylesheet dims stays dim. Under reduced motion only
  * a leaving runs, at once, so the item never shows whole on its way out. Returns the fade, or null
  * when nothing moves.
  */
@@ -45,10 +47,7 @@ export function fadeItem(
       { duration: motion.enterMs, easing },
     );
   if (from >= 1) return null;
-  return element.animate([{ opacity: from, offset: 0 }], {
-    duration: motion.enterMs * (1 - from),
-    easing,
-  });
+  return element.animate([{ opacity: from, offset: 0 }], { duration: motion.enterMs, easing });
 }
 
 /**

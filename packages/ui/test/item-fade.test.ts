@@ -52,13 +52,13 @@ describe("a list item's fade", () => {
     ]);
   });
 
-  it("fades a return in from where it was over the part of enter that is left", () => {
+  it("fades a return in from where it was over the whole of enter, the clock its space reopens on", () => {
     const { runs, element: item } = element();
     fadeItem(item, "return", 0.25);
     expect(runs).toEqual([
       {
         keyframes: [{ opacity: 0.25, offset: 0 }],
-        options: { duration: motion.enterMs * 0.75, easing: motion.fadeEasing },
+        options: { duration: motion.enterMs, easing: motion.fadeEasing },
       },
     ]);
     // An item that was still whole has nothing left to fade.
