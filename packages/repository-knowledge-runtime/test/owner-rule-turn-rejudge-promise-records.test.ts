@@ -105,7 +105,8 @@ function judge(seen: OwnerRuleTurnEvidence["openWork"][]): OwnerRuleTurnResident
   return async (_entry, { stage, request }) => {
     if (stage !== "judge")
       return { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
-    const { openWork } = (request as { untrustedTurn: OwnerRuleTurnEvidence }).untrustedTurn;
+    const { openWork } = (request as unknown as { untrustedTurn: OwnerRuleTurnEvidence })
+      .untrustedTurn;
     seen.push(openWork);
     const covered = openWork.some((work) => work.title === "Merge #12");
     return {
