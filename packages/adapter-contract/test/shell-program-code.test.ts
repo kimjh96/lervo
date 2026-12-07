@@ -496,6 +496,29 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "npm run build --no-scr=./s.sh",
       "npm --no-scr ./s.sh run build",
       "npm --no-node-options x run build",
+      // A backtick substitutes as `$(…)` does.
+      "npm run build `echo --scr=./s.sh`",
+      // Braces always expand, and a glob does where a file matches it, so either may make an
+      // option of a word: in an option's name, or where a word it makes may begin with `-`.
+      "npm run build {--scr=./s.sh,}",
+      "npm {--scr=./s.sh,} run build",
+      "npm run build --s*=./s.sh",
+      "npm run build --scr{,=./s.sh}",
+      "npm run build -*",
+      "npm run build [-]-scr=./s.sh",
+      "npm run build ?-scr=./s.sh",
+      "npm run build {a..c}",
+      "npm run build @(--scr=./s.sh)",
+      // zsh reads `(a|b)` in an argument as a glob's group, one word whose `|` is no pipe.
+      "npm run build --s(c|x)r=./s.sh",
+      "npm run build (--scr=./s.sh|x)",
+      "node -(r|x) ./h.js a.js",
+      "node {-r,./h.js} a.js",
+      "node --eval=0 {-r,./h.js}",
+      "node -[r] ./h.js a.js",
+      "node -r ./h*.js a.js",
+      "node --require=./h?.js a.js",
+      "perl -e 1 {-Mx,}",
     ])
       expect({ command, unread: shellGitHubUnread(command) !== null }).toEqual({
         command,
@@ -519,6 +542,18 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "python3 -c 'import sys' $F",
       "awk '$1 > 0' a.txt",
       "php -r '$a = 1;'",
+      // A pattern in an option's value, or in a word every word it makes begins as written, makes
+      // no other option; braces with no choice are no pattern.
+      "pnpm --filter './packages/*' build",
+      "pnpm --filter=@lervo/* test",
+      "pnpm --filter '[origin/main]' test",
+      "pnpm --filter '{packages/a}' test",
+      "npm run build --tag={a,b}",
+      "npm test -- a*",
+      "node --test test/*.test.mjs",
+      "node a.js {-r,x}",
+      "node -e 'console.log([1, 2].map((x) => x * 2))'",
+      "awk '{print $1}' *.txt",
     ])
       expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
   });

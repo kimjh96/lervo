@@ -3,6 +3,8 @@
 // `ssh` runs, whether a program runs the commands on its standard input, and the code an
 // interpreter's options carry (ADR-0761).
 
+import { patternMakesOption, shellPatterned } from "./shell-path-words.js";
+
 /** Shell options whose value is the next word. */
 const SHELL_TAKES_VALUE = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
 /**
@@ -154,11 +156,12 @@ export function interpreterCode(words: readonly string[]): { inline: boolean; de
 const CODE_ENDS_OPTIONS = /^(?:python|pypy|pwsh|powershell)/iu;
 
 /**
- * The words an interpreter may read as options though a variable, a substitution, or `xargs`
- * makes them, so Lervo cannot tell which: before its first operand, any with an expansion but the
- * inline code an option passes; and the operand itself when one starts it, since it may expand to
- * options first: `node $O a.js`. `values` are the places of the other options' values, as `-r`'s.
- * Inline code and awk's program are another language's text, whose `$` is its own: `perl -e '$x'`.
+ * The words an interpreter may read as options though a variable, a substitution, `xargs`, braces,
+ * or a glob makes them, so Lervo cannot tell which: before its first operand, any with an expansion
+ * or a pattern but the inline code an option passes, as `node -[r] ./h.js a.js`; and the operand
+ * itself when it may make an option first: `node $O a.js`, `node {-r,./h.js} a.js`. `values` are
+ * the places of the other options' values, as `-r`'s. Inline code and awk's program are another
+ * language's text, whose `$` is its own: `perl -e '$x'`.
  */
 export function interpreterExpansions(
   words: readonly string[],
@@ -169,14 +172,15 @@ export function interpreterExpansions(
   const found: string[] = [];
   for (let at = 1; at < words.length; at += 1) {
     const word = words[at]!;
-    const expanded = /[$`]/u.test(word);
+    const expanded = /[$`]/u.test(word) || shellPatterned(word);
     if (word.startsWith("-") || values.includes(at)) {
       if (expanded) found.push(word);
       if (code?.test(word) !== true) continue;
       if (CODE_ENDS_OPTIONS.test(program)) break;
       at += 1;
     } else {
-      if (/^[$`]/u.test(word) && !/awk$/u.test(program)) found.push(word);
+      const made = /^[$`]/u.test(word) || patternMakesOption(word);
+      if (made && !/awk$/u.test(program)) found.push(word);
       break;
     }
   }

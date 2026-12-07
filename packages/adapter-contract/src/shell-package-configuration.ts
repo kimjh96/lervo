@@ -3,7 +3,10 @@
 // configuration though no word names the file. npm resolves both before it reads them, an option
 // by nopt and a subcommand by its command list, so each is read by the name npm resolves it to,
 // never by its spelling alone; and a word an expansion makes is read only once the shell has run,
-// so it may be either. npm's own names here are those of npm 11.17.0.
+// so it may be either, as may a word braces or a glob make. npm's own names here are those of npm
+// 11.17.0.
+
+import { patternMakesOption } from "./shell-path-words.js";
 
 /**
  * A variable, a substitution, or the input `xargs` adds (`${xargs}`): the shell or `xargs` makes
@@ -135,8 +138,9 @@ function subcommandPositions(own: readonly string[]): number[] {
 /**
  * What a package manager's own words, those after its name and before `--` or a command it runs,
  * set or write: options of a key that runs code, and words an expansion makes, which may be such
- * an option: `npm run build $O`; and the files a subcommand writes though no word names them. The
- * words after the subcommand's are exact, as npm's `config` and `pkg` read them.
+ * an option: `npm run build $O`, or of which braces or a glob may make one: `{--scr=./s.sh,}`; and
+ * the files a subcommand writes though no word names them. The words after the subcommand's are
+ * exact, as npm's `config` and `pkg` read them.
  */
 export function packageConfiguration(own: readonly string[]): {
   readonly hidden: readonly string[];
@@ -156,7 +160,10 @@ export function packageConfiguration(own: readonly string[]): {
       }),
     );
   return {
-    hidden: own.filter((word, at) => EXPANSION.test(word) || setsCodeKey(word, own[at + 1])),
+    hidden: own.filter(
+      (word, at) =>
+        EXPANSION.test(word) || patternMakesOption(word) || setsCodeKey(word, own[at + 1]),
+    ),
     writes: [
       ...(writes(WRITES_PACKAGE) ? ["package.json"] : []),
       ...(writes(WRITES_CONFIGURATION) ? [".npmrc", ".yarnrc", ".yarnrc.yml"] : []),

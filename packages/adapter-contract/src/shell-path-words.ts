@@ -2,7 +2,8 @@
 // `~+`, and `$(pwd)` are the statement's directory, a variable the command assigned earlier is its
 // value, braces are each of their choices, and an expansion Lervo cannot resolve is one path
 // segment of any name (`*`). What remains is a pattern that a denial matches as a glob, so
-// `cat o*/x` and `cat {o,}ld/x` reach `old`.
+// `cat o*/x` and `cat {o,}ld/x` reach `old`. The same patterns may make an option of a word where a
+// program reads options (ADR-0761): `node {-r,./h.js} a.js`.
 
 /** The most words one brace expansion yields; past it the rest of the braces stay a wildcard. */
 const MAXIMUM_BRACE_WORDS = 64;
@@ -58,6 +59,50 @@ export function braceWords(word: string): string[] {
     }
   }
   return done;
+}
+
+/**
+ * A glob's characters: `*`, `?`, `[`, and `(`, which opens zsh's group `(a|b)` and, after `*`,
+ * `?`, `+`, `@`, or `!`, bash's extended glob. zsh's `EXTENDED_GLOB` adds `^`, `#`, and `~`, which
+ * are off by default and not read here, and its `<1-9>` makes only digits, which no option name
+ * holds.
+ */
+const GLOB = /[*?[(]/u;
+/**
+ * A word that may begin with `-`: so written, by a glob whose first part may match it (`*`, `?`, a
+ * group, an extended glob, or a bracket that is negated, names `-`, or holds a range or a class).
+ */
+const MAY_BEGIN_WITH_DASH = /^(?:-|[*?(]|[+@!]\(|\[(?:[!^]|\]?[^\]]*(?:-|\[:)))/u;
+
+/** Where the shell's first pattern in `text` starts, a glob or braces with a choice, or -1. */
+function patternAt(text: string): number {
+  const glob = GLOB.exec(text)?.index ?? -1;
+  const brace = braceGroup(text)?.[0] ?? -1;
+  return glob === -1 || brace === -1 ? Math.max(glob, brace) : Math.min(glob, brace);
+}
+
+/**
+ * Whether the shell may make other words of `text` than it is written as: braces always expand,
+ * `{-r,./h.js}` to two words, and a glob does where a file matches it, `-[r]` to `-r` where a file
+ * is so named.
+ */
+export function shellPatterned(text: string): boolean {
+  return patternAt(text) !== -1;
+}
+
+/**
+ * Whether the shell may make of `word` an option other than any it is written as: in an option, by
+ * a pattern in its name, before `=`, as `--s*=./s.sh`; in another word, by a pattern that may begin
+ * a word it makes with `-`, as `{--scr=./s.sh,}`. Any other word it makes begins as `word` does, so
+ * `--filter=./packages/*` stays a filter and `./packages/*` an operand.
+ */
+export function patternMakesOption(word: string): boolean {
+  if (word.startsWith("-")) {
+    const at = patternAt(word);
+    const equals = word.indexOf("=");
+    return at !== -1 && (equals === -1 || at < equals);
+  }
+  return braceWords(word).some((made) => MAY_BEGIN_WITH_DASH.test(made));
 }
 
 /**

@@ -67,9 +67,17 @@ function expansionEnd(command: string, start: number): number {
       else if (command[at] === "`") return at;
     return command.length - 1;
   }
-  const [open, close] = command[start + 1] === "{" ? ["{", "}"] : ["(", ")"];
+  return pairEnd(command, start + 1);
+}
+
+/**
+ * Where the `)` or `}` that closes the `(` or `{` at `start` is, past nested pairs and quoted text;
+ * one left open runs to the end of the command.
+ */
+function pairEnd(command: string, start: number): number {
+  const [open, close] = command[start] === "{" ? ["{", "}"] : ["(", ")"];
   let depth = 0;
-  for (let at = start + 1; at < command.length; at += 1) {
+  for (let at = start; at < command.length; at += 1) {
     const char = command[at];
     if (char === "\\") at += 1;
     else if (char === "'" || char === '"') {
@@ -93,12 +101,28 @@ function startsExpansion(command: string, at: number): boolean {
 }
 
 /**
+ * Words that keep the next in a command's place, where `(` opens a subshell: a reserved word, or
+ * `(` itself; and `time`'s `-p`.
+ */
+const LEADS_COMMAND = /^(?:!|time|-p|if|then|else|elif|do|while|until|\{|\(+)$/u;
+
+/**
+ * Whether a `(` after `words`, and after `word` when one has started, opens a subshell: in a
+ * command's place, after nothing or only words that keep it, and with no word started but `(`s.
+ * Anywhere else zsh reads it as a glob's group, whose `|` is a choice, not a pipe.
+ */
+function commandPosition(words: readonly string[], word: string | null): boolean {
+  return (word === null || /^\(*$/u.test(word)) && words.every((each) => LEADS_COMMAND.test(each));
+}
+
+/**
  * Splits a command into statements at `;`, `&&`, `||`, `|`, `&`, and line ends, outside quotes,
  * and keeps each here-document body with the statement that opened it. The `|` of `>|`, which
  * writes over a file the shell would protect, and the `&` of `&>`, `2>&1`, and `<&0`, which
  * redirect, stay in their words. An unquoted `$(…)`, `${…}`, `<(…)`, `>(…)`, or backtick
  * substitution stays in its word whole, as the shell reads it: `cat $(true )old/x` is one word
- * after `cat`, not two (ADR-0743).
+ * after `cat`, not two (ADR-0743). So does a `(…)` group outside a command's place, which zsh
+ * reads as a glob: `npm --s(c|x)r=./s.sh` is one word, not a pipe (ADR-0761).
  */
 export function shellStatements(command: string): Words[] {
   const all: Words[] = [];
@@ -132,6 +156,11 @@ export function shellStatements(command: string): Words[] {
       started = true;
     } else if (startsExpansion(command, at)) {
       const end = expansionEnd(command, at);
+      word += command.slice(at, end + 1);
+      started = true;
+      at = end;
+    } else if (char === "(" && !commandPosition(words, started ? word : null)) {
+      const end = pairEnd(command, at);
       word += command.slice(at, end + 1);
       started = true;
       at = end;

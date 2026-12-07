@@ -1,7 +1,7 @@
 // The commands a shell command runs inside its own words (ADR-0743): `$(…)`, backticks, and the
-// process substitutions `<(…)` and `>(…)`, read from the raw text before quotes are removed. The
-// shell runs them inside double quotes and in the body of a here-document whose delimiter is not
-// quoted, never inside single quotes or the body of one whose delimiter is.
+// process substitutions `<(…)`, `>(…)`, and zsh's `=(…)`, read from the raw text before quotes are
+// removed. The shell runs them inside double quotes and in the body of a here-document whose
+// delimiter is not quoted, never inside single quotes or the body of one whose delimiter is.
 
 /** Where the `)` that closes a substitution opened just before `from` is, or the text's end. */
 function closingParenthesis(text: string, from: number): number {
@@ -19,6 +19,14 @@ function closingParenthesis(text: string, from: number): number {
     else if (char === ")" && (depth -= 1) === 0) return at;
   }
   return text.length;
+}
+
+/**
+ * Whether the `=` at `at` opens zsh's `=(…)`, which runs its command into a file and is that
+ * file's name: at a word's start, where `a=(1 2)` is an array instead.
+ */
+function zshFileAt(text: string, at: number): boolean {
+  return text[at] === "=" && /^[\s;&|(]?$/u.test(text[at - 1] ?? "");
 }
 
 /** Where the backtick that closes one opened just before `from` is, or the text's end. */
@@ -75,7 +83,7 @@ export function shellSubstitutions(text: string, body = false): string[] {
     } else if (
       text[at + 1] === "(" &&
       ((char === "$" && text[at + 2] !== "(") ||
-        (!body && quote === null && (char === "<" || char === ">")))
+        (!body && quote === null && (char === "<" || char === ">" || zshFileAt(text, at))))
     ) {
       const end = closingParenthesis(text, at + 2);
       found.push(text.slice(at + 2, end));

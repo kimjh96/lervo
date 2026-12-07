@@ -6,6 +6,7 @@ import {
   shellGitHubUnread,
   shellNamesGitHub,
 } from "../src/shell.js";
+import { shellStatements } from "../src/shell-statements.js";
 import { shellSubstitutions } from "../src/shell-substitutions.js";
 import { shellRunWords } from "../src/shell-wrappers.js";
 
@@ -35,6 +36,7 @@ describe("what a shell command runs (ADR-0743)", () => {
       "echo `gh pr review 1`",
       'echo "$(gh pr review 1)"',
       "diff <(gh pr review 1) x",
+      "cat =(gh pr review 1)",
       "find . -name x -exec gh pr review 1 \\;",
       "command gh pr review 1",
       "timeout 30 gh pr review 1",
@@ -44,6 +46,9 @@ describe("what a shell command runs (ADR-0743)", () => {
       "ssh -p 22 host 'gh pr comment 1 -b x'",
       "if true; then gh pr review 1; fi",
       "(gh pr review 1)",
+      // In a command's place `(` opens a subshell, whose `|` is a pipe.
+      "time (gh pr review 1 | cat)",
+      "if (gh pr review 1 | cat); then :; fi",
       "{ gh pr review 1; }",
       "! gh pr review 1",
       "bash -c \"sh -c 'eval gh pr review 1'\"",
@@ -262,6 +267,23 @@ describe("what a shell command runs (ADR-0743)", () => {
   });
 });
 
+describe("the statements a shell command splits into (ADR-0761)", () => {
+  it("keeps a group zsh reads as a glob in its word, and splits a subshell at its pipe", () => {
+    const split = (command: string) => shellStatements(command).map(({ words }) => words);
+    expect(split("npm run build --s(c|x)r=./s.sh")).toEqual([
+      ["npm", "run", "build", "--s(c|x)r=./s.sh"],
+    ]);
+    expect(split("echo (a | b) c")).toEqual([["echo", "(a | b)", "c"]]);
+    expect(split("prin(t|x) y")).toEqual([["prin(t|x)", "y"]]);
+    expect(split("time (a | b)")).toEqual([["time", "(a"], ["b)"]]);
+    expect(split("( (a | b) )")).toEqual([
+      ["(", "(a"],
+      ["b)", ")"],
+    ]);
+    expect(split("x && (a | b)")).toEqual([["x"], ["(a"], ["b)"]]);
+  });
+});
+
 describe("the commands a shell command runs inside its words (ADR-0743)", () => {
   it("finds substitutions, outermost first, where the shell runs them", () => {
     expect(shellSubstitutions("echo $(a $(b)) `c` <(d) >(e)")).toEqual(["a $(b)", "c", "d", "e"]);
@@ -272,6 +294,8 @@ describe("the commands a shell command runs inside its words (ADR-0743)", () => 
     ]);
     expect(shellSubstitutions('cat <<-"END"\n\t$(a)\n\tEND\n$(b)')).toEqual(["b"]);
     expect(shellSubstitutions("echo $(unclosed")).toEqual(["unclosed"]);
+    // zsh's `=(…)` at a word's start runs its command into a file; `a=(…)` is an array.
+    expect(shellSubstitutions("diff =(a) x;=(b) a=(c d) '=(e)'")).toEqual(["a", "b"]);
   });
 });
 
