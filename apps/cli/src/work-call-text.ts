@@ -4,7 +4,7 @@
 import {
   approvalsBeside,
   leavingTakes,
-  unapprovedBy,
+  unapprovedWords,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
@@ -12,6 +12,7 @@ import {
   MAXIMUM_WAIT_MINUTES,
 } from "@lervo/repository-knowledge";
 
+import { holdingText } from "./work-holding-text.js";
 import { type LandedReading, landedMissText } from "./work-landed.js";
 import { handedWaitWhy } from "./work-wait-text.js";
 
@@ -45,10 +46,11 @@ function result(
       ? `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`
       : `${nameOf(by)} approved ${approved}${counts ? ", which it lands" : ""}`,
   );
-  const held = unapprovedBy(ledger, record, commit, landed);
+  // pli_b62c4560: each word that holds it, by its reviewer, not only the review record.
+  const held = unapprovedWords(ledger, record, commit, landed);
   if (held.length > 0)
     reviews.push(
-      `it does not close until ${held.length === 1 ? "review" : "reviews"} ${held.join(", ")} ${held.length === 1 ? "approves" : "approve"} this commit`,
+      `it does not close: ${holdingText(held, nameOf).join("; ")}`,
       // pli_9d2c82ed: a merge Git would not count is never a silent reason the result stays open.
       ...landedMissText(misses.get(commit ?? "") ?? []),
     );

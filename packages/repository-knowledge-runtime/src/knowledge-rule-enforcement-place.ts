@@ -75,6 +75,17 @@ export type KnowledgeRuleEnforcementPlacement =
     };
 
 /**
+ * Where one derivation stands in the knowledge resident, which gives a cycle few provider calls.
+ * `held`: the proposal is in, and its check was held back before it ran; the caller keeps the
+ * proposal's answer and passes it back, so a later cycle runs only the check. `waiting`: the
+ * proposal's call was held back before it ran. Otherwise the derivation's placement.
+ */
+export type KnowledgeRuleEnforcementStep =
+  | KnowledgeRuleEnforcementPlacement
+  | { status: "held"; proposalValue: unknown }
+  | { status: "waiting" };
+
+/**
  * One derivation: the proposal, then the independent check of each point. No profile is decided
  * without its check, so a check with no answer leaves the rule without one.
  */
@@ -84,16 +95,40 @@ export async function deriveKnowledgeRuleEnforcement(input: {
   ask: KnowledgeRuleScopeAsk;
   now: Date;
 }): Promise<KnowledgeRuleEnforcementPlacement> {
+  const step = await deriveKnowledgeRuleEnforcementStep(input);
+  return step.status === "held" || step.status === "waiting"
+    ? { status: "not_placed", reason: "no_answer" }
+    : step;
+}
+
+/**
+ * The derivation as the resident runs it. A call held back before it ran is no answer: it leaves
+ * the step `waiting` or `held`, never `not_placed`, so a full host spends no attempt of the rule.
+ * With `heldProposal`, the proposal is not asked again.
+ */
+export async function deriveKnowledgeRuleEnforcementStep(input: {
+  rule: KnowledgeRuleProfile;
+  ciChecks: readonly KnowledgeRuleCiCheck[];
+  ask: KnowledgeRuleScopeAsk;
+  now: Date;
+  heldProposal?: unknown;
+}): Promise<KnowledgeRuleEnforcementStep> {
   const subject = {
     ruleId: input.rule.ruleId,
     title: input.rule.title,
     text: knowledgeRuleDeliveredText(input.rule.text),
   };
-  const proposed = await input.ask({
-    stage: "derive",
-    systemPrompt: knowledgeRuleEnforcementInstruction,
-    request: knowledgeRuleEnforcementRequest({ rule: subject, ciChecks: input.ciChecks }),
-  });
+  const heldBack = (answer: Awaited<ReturnType<KnowledgeRuleScopeAsk>>) =>
+    answer.status === "deferred" && answer.attempted !== true;
+  const proposed: Awaited<ReturnType<KnowledgeRuleScopeAsk>> =
+    input.heldProposal === undefined
+      ? await input.ask({
+          stage: "derive",
+          systemPrompt: knowledgeRuleEnforcementInstruction,
+          request: knowledgeRuleEnforcementRequest({ rule: subject, ciChecks: input.ciChecks }),
+        })
+      : { status: "answered", value: input.heldProposal };
+  if (heldBack(proposed)) return { status: "waiting" };
   if (proposed.status !== "answered") return { status: "not_placed", reason: "no_answer" };
   let proposal: KnowledgeRuleEnforcementProposal;
   try {
@@ -110,6 +145,7 @@ export async function deriveKnowledgeRuleEnforcement(input: {
       proposal,
     }),
   });
+  if (heldBack(checked)) return { status: "held", proposalValue: proposed.value };
   if (checked.status !== "answered") return { status: "not_placed", reason: "no_answer" };
   let check: KnowledgeRuleEnforcementCheck;
   try {
