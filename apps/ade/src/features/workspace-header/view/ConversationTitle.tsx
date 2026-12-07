@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { ChevronRightIcon, Presence } from "@lervo/ui";
+import { ChevronRightIcon, Presence, TextButton } from "@lervo/ui";
 
 import { useApplicationCommands, useListCache } from "../../../ports";
 import {
@@ -50,13 +50,9 @@ function ParentTitle(props: { workspace: Workspace }) {
     <Presence as="span" contentKey={parent?.workspaceId ?? "none"}>
       {parent === undefined ? null : (
         <span className={styles.parentTrail}>
-          <button
-            type="button"
-            className={styles.parent}
-            onClick={() => select(parent.workspaceId)}
-          >
+          <TextButton tone="quiet" onClick={() => select(parent.workspaceId)}>
             {parent.title ?? parent.branch}
-          </button>
+          </TextButton>
           <ChevronRightIcon size="sm" />
         </span>
       )}

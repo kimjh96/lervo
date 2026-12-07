@@ -1,0 +1,41 @@
+/* Words that act inside a line: the line's font, no box, and the focus ring on the words' edge. */
+.text {
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  text-align: start;
+  background: transparent;
+  cursor: pointer;
+  /* The quiet words' hover changes as a control's colors do, never at once. */
+  transition: color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.text[data-tone="link"] {
+  color: var(--color-text-link);
+}
+
+.text[data-tone="link"]:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.text[data-tone="quiet"] {
+  color: var(--color-text-secondary);
+}
+
+.text[data-tone="quiet"]:hover:not(:disabled) {
+  color: var(--color-text-primary);
+}
+
+.text:disabled {
+  color: inherit;
+  cursor: default;
+}
+
+.text:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

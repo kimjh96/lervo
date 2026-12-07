@@ -1,6 +1,6 @@
 // The catalog's entries for text a place shows in a set way: a failure where it happened, and a
-// path that truncates in the middle.
-import { InlineAlert, MiddleTruncate } from "@lervo/ui";
+// path that truncates in the middle, and words that act inside a line.
+import { InlineAlert, MiddleTruncate, TextButton } from "@lervo/ui";
 
 import type { Entry } from "./entries";
 
@@ -48,6 +48,54 @@ export const textEntries: readonly Entry[] = [
           <div style={{ width: "var(--layout-menu-width)", fontFamily: "var(--font-family-mono)" }}>
             <MiddleTruncate text="apps/ade/src/features/conversation/view/TurnSummaryLine.module.css" />
           </div>
+        ),
+      },
+    ],
+  },
+  {
+    module: "TextButton",
+    name: "Text button",
+    purpose:
+      "Words that act inside a line or a sentence, in the line's own font, with no box of their own.",
+    use: [
+      "Link: a conversation or an answer a sentence names, which it opens",
+      "Quiet: words that go somewhere, such as a title's parent or a waiting question",
+    ],
+    avoid: [
+      "An action that stands on its own, which is a Button",
+      "A line that folds open, which is a disclosure line",
+    ],
+    variants: [
+      {
+        name: "Link",
+        render: () => (
+          <p>
+            Started by Bora in{" "}
+            <TextButton tone="link" onClick={() => undefined}>
+              Status line motion
+            </TextButton>
+            .
+          </p>
+        ),
+      },
+      {
+        name: "Link, target not known yet",
+        render: () => (
+          <p>
+            Started by Bora in{" "}
+            <TextButton tone="link" disabled onClick={() => undefined}>
+              Status line motion
+            </TextButton>
+            .
+          </p>
+        ),
+      },
+      {
+        name: "Quiet",
+        render: () => (
+          <TextButton tone="quiet" onClick={() => undefined}>
+            Ship the motion catalog
+          </TextButton>
         ),
       },
     ],

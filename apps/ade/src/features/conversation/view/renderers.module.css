@@ -52,27 +52,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The other conversation a room line names, which it opens. */
-.roomLink {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-text-link);
-  font: inherit;
-  cursor: pointer;
-}
-
-.roomLink:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-}
-
-.roomLink:disabled {
-  color: inherit;
-  cursor: default;
-}
-
 /* The row's room around a notice that goes once it is over. */
 .ending {
   padding-block: var(--space-14);

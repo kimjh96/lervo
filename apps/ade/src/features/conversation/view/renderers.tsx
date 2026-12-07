@@ -1,7 +1,7 @@
 import { type ConversationItem, noticeSentence } from "@lervo/session-host-contract";
 import { type ComponentType, type ReactNode } from "react";
 import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
-import { Presence } from "@lervo/ui";
+import { Presence, TextButton } from "@lervo/ui";
 
 import { attachedFiles } from "../model/files";
 import { useConversationStore } from "../model/store";
@@ -173,14 +173,9 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
       </p>
     );
   const link = (chunks: ReactNode) => (
-    <button
-      type="button"
-      className={styles.roomLink}
-      disabled={known === undefined}
-      onClick={() => select(workspaceId)}
-    >
+    <TextButton tone="link" disabled={known === undefined} onClick={() => select(workspaceId)}>
       {chunks}
-    </button>
+    </TextButton>
   );
   return (
     <p className={styles.roomLine}>
