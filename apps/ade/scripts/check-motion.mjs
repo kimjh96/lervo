@@ -124,8 +124,34 @@ function glassClosingViolations(source, file) {
   return violations;
 }
 
-/** The violations in one stylesheet's text. */
-export function motionViolations(css, file) {
+/**
+ * The registered numbers an opacity is made of, such as a status ring's strength and the shared
+ * breath (ADE motion, "Working status"): each is an `@property` of `<number>` syntax that every
+ * stylesheet reads only inside an opacity or inside another such number. They move as the opacity
+ * they make, so a transition or a keyframe may move them.
+ */
+export function opacityParts(sheets) {
+  const sources = sheets.map((css) => css.replace(/\/\*[\s\S]*?\*\//gu, ""));
+  const parts = new Set();
+  for (const source of sources)
+    for (const [, name] of source.matchAll(
+      /@property\s+(--[\w-]+)\s*\{[^}]*syntax\s*:\s*["']<number>["']/gu,
+    ))
+      parts.add(name);
+  // A number read anywhere else, or by a number that is not a part itself, is no part.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const source of sources)
+      for (const [, property, value] of source.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+)/gu))
+        if (property !== "opacity" && !parts.has(property))
+          for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
+            changed = parts.delete(name) || changed;
+  }
+  return parts;
+}
+
+/** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
+export function motionViolations(css, file, parts = new Set()) {
   const violations = [];
   const source = css.replace(/\/\*[\s\S]*?\*\//gu, "");
   for (const match of source.matchAll(
@@ -142,7 +168,8 @@ export function motionViolations(css, file) {
       for (const part of plain.split(",")) {
         const name = part.trim().split(/\s+/u)[0];
         if (name === "none" || name === undefined || name.length === 0) continue;
-        if (!MOVING.has(name)) violations.push(`${file}: transition moves ${name}`);
+        if (!MOVING.has(name) && !parts.has(name))
+          violations.push(`${file}: transition moves ${name}`);
       }
     }
   }
@@ -152,8 +179,10 @@ export function motionViolations(css, file) {
     const [, name, body] = match;
     const glass = /backdrop-filter\s*:/u.test(body);
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
-      if (KEYFRAMED.has(declaration[1]) || (glass && GLASS_CLOSING.has(declaration[1]))) continue;
-      violations.push(`${file}: @keyframes ${name} animates ${declaration[1]}`);
+      const animated = declaration[1];
+      if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
+      if (glass && GLASS_CLOSING.has(animated)) continue;
+      violations.push(`${file}: @keyframes ${name} animates ${animated}`);
     }
   }
   violations.push(...blurFadeViolations(source, file));
@@ -203,10 +232,11 @@ export function glassMarkViolations(source, file, cssOf, sourceOf = () => undefi
 export async function checkMotion(root) {
   const violations = [];
   const css = new Map();
-  for await (const path of interfaceFiles(root, /\.css$/u)) {
+  for await (const path of interfaceFiles(root, /\.css$/u))
     css.set(path, await readFile(path, "utf8"));
-    violations.push(...motionViolations(css.get(path), relative(root, path)));
-  }
+  const parts = opacityParts([...css.values()]);
+  for (const [path, source] of css)
+    violations.push(...motionViolations(source, relative(root, path), parts));
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)
     if (path.endsWith(".tsx"))

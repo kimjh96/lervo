@@ -135,8 +135,8 @@ On 2026-11-30 the owner said a streaming reply clattered. Text arrived by charac
 - `apps/ade/scripts/check-motion.mjs` checks every interface stylesheet, and the interface tests run it. It reads `.css` files, and components only for the last item. It rejects:
   - durations and easings that do not come from the motion tokens, in every `transition` and `animation`;
   - an arrival on a shared keyframe (`lervo-*`) that does not take `enter`, or a leaving that takes neither `leave` nor, for content that new content replaces in one place, `change` (rule 3), on the fade easing;
-  - transitions of anything but opacity, transform, control colors, and the scroll edges' fade lengths (`--scroll-edge-top`, `--scroll-edge-bottom`);
-  - keyframes that animate anything but opacity and transform, apart from `background-position` for a highlight of work in progress and `backdrop-filter`, which it accepts in any file, though only a dialog's backdrop, the image viewer, a closing glass surface, and glass that opens with an arriving view may animate it;
+  - transitions of anything but opacity, transform, control colors, the scroll edges' fade lengths (`--scroll-edge-top`, `--scroll-edge-bottom`), and the numbers an opacity is made of: a custom property registered with `<number>` syntax that every stylesheet reads only inside an opacity or inside another such number, such as a status ring's strength;
+  - keyframes that animate anything but opacity, transform, and the numbers an opacity is made of, such as the shared breath, apart from `background-position` for a highlight of work in progress and `backdrop-filter`, which it accepts in any file, though only a dialog's backdrop, the image viewer, a closing glass surface, and glass that opens with an arriving view may animate it;
   - a fading element with a backdrop blur, when the fade and the blur sit in one rule.
   - glass drawn inside a view without `data-glass`: an element of a component that does not portal it out, styled with a class whose rule blurs the backdrop.
 
