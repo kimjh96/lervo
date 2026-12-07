@@ -214,6 +214,7 @@ async function runPreparedGovernedCall(
         : input.call.turnRejudge === true
           ? { purpose: "owner_rule_turn_rejudge" as const }
           : {}),
+      shareClass: "owner_turns",
       liveWorkPending: () => context.liveWorkPending(),
       ...(context.admissionDirectory === undefined
         ? {}

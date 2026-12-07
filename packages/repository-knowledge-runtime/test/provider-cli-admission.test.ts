@@ -110,10 +110,11 @@ it("finds the login executable and Claude native location while rejecting aliase
   expect(result.paths.codex).toContain(f.codex);
   expect(result.paths.claude).toContain(f.claude);
   expect(result.paths.claude.join()).not.toContain("dangerously");
+  expect(f.ports.command).toHaveBeenCalledTimes(1);
   expect(f.ports.command).toHaveBeenCalledWith(
     process.execPath,
-    ["-lc", PROVIDER_CLI_LOOKUP, "lervo-provider-lookup", "codex", "claude"],
-    3000,
+    ["-ilc", PROVIDER_CLI_LOOKUP, "lervo-provider-lookup", "codex", "claude"],
+    5000,
     expect.objectContaining({ HOME: f.home, SHELL: process.execPath }),
   );
   expect(await executableRealPath("claude")).toBeNull();
@@ -135,6 +136,42 @@ it.each(["failed", "timed_out"] as const)(
     expect(result.paths.claude).toContain(f.claude);
   },
 );
+
+it.each(["failed", "timed_out"] as const)(
+  "asks the login shell alone when the interactive shell %s",
+  async (status) => {
+    const f = await fixture();
+    const calls: string[] = [];
+    f.ports.command = async (_executable, args) => {
+      calls.push(args[0]!);
+      return args[0] === "-ilc"
+        ? { status, stdout: `\0/interactive/bin\0${f.codex}\n` }
+        : { status: "completed", stdout: `\0/login/bin:/usr/bin\0${f.codex}\n` };
+    };
+    const result = await detectProviderCliPaths(f.ports);
+    expect(calls).toEqual(["-ilc", "-lc"]);
+    expect(result.failure).toBeNull();
+    expect(result.environment.PATH).toBe("/login/bin:/usr/bin");
+    expect(result.paths.codex).toContain(f.codex);
+  },
+);
+
+it("keeps the PATH of the interactive shell, where installers such as bun add their directory", async () => {
+  const f = await fixture();
+  const shell = resolve(f.home, "startup-files-shell");
+  await writeFile(
+    shell,
+    `#!/bin/sh\ncase "$1" in -ilc) PATH="${f.home}/.bun/bin:/usr/bin:/bin";; *) PATH=/usr/bin:/bin;; esac\nexport PATH\nscript=$2\nshift 3\neval "$script"\n`,
+    { mode: 0o700 },
+  );
+  const result = await detectProviderCliPaths({
+    ...f.ports,
+    shell,
+    command: runProviderCliCommand,
+  });
+  expect(result.failure).toBeNull();
+  expect(result.environment.PATH).toBe(`${f.home}/.bun/bin:/usr/bin:/bin`);
+});
 
 it("falls back from rejected Codex to admitted Claude without weakening the contract", async () => {
   const f = await fixture();
