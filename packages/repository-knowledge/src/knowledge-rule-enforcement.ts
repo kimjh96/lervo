@@ -110,33 +110,6 @@ export function knowledgeRuleUnenforced(
 }
 
 /**
- * The profile as it works for a rule of `repositoryWide` scope. A `tool_call` point checks a rule
- * the turn's calls or writes deliver by its scope, and a rule with no narrower scope is delivered
- * to every action without being selected by one, so for it no call ever brings the point to the
- * judge: the point is `no_mechanism` there, and a profile left without points reads `none
- * (no_mechanism)`. The stored decision is unchanged, so a scope added later restores the point.
- */
-export function knowledgeRuleEnforcementInEffect(
-  enforcement: KnowledgeRuleEnforcement | null | undefined,
-  repositoryWide: boolean,
-): KnowledgeRuleEnforcement | null | undefined {
-  if (
-    enforcement === null ||
-    enforcement === undefined ||
-    !repositoryWide ||
-    !enforcement.points.some((point) => point.point === "tool_call")
-  )
-    return enforcement;
-  const points = enforcement.points.filter((point) => point.point !== "tool_call");
-  return {
-    ...enforcement,
-    points,
-    none: points.length === 0 ? "no_mechanism" : null,
-    noMechanism: [...new Set([...enforcement.noMechanism, "tool_call" as const])].sort(),
-  };
-}
-
-/**
  * Whether the turn judge receives the rule at `Stop` (ADR-0743, "The turn judge reads only the
  * rules it can see"): a rule with a `tool_call` point only in a turn whose tool calls or writes
  * delivered it, even when the judge reads that turn's words for it (`4506`); a rule with a

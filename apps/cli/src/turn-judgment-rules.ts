@@ -163,8 +163,15 @@ export async function turnJudgmentRules(
       : await ports.named({ ...input, ruleIds: missing, triggers }).catch(() => null);
   if (read === null) return null;
   for (const rule of [...read.named, ...read.scoped]) byId.set(rule.ruleId, rule);
-  // What the turn's calls and writes delivered, which a `tool_call` point brings to the judge.
-  const delivered = new Set([...written, ...read.scoped.map((rule) => rule.ruleId)]);
+  // What the turn's calls and writes delivered, which a `tool_call` point brings to the judge: the
+  // rules they selected by scope, and, once the turn made any call or write, every rule for every
+  // action, since delivery gives those to each call without a scope selecting them.
+  const acted = triggers.length > 0 || written.length > 0;
+  const delivered = new Set([
+    ...written,
+    ...read.scoped.map((rule) => rule.ruleId),
+    ...(acted ? wide.map((rule) => rule.ruleId) : []),
+  ]);
   const chosen = new Set(
     [...wide.map((rule) => rule.ruleId), ...delivered].filter(
       (ruleId) =>

@@ -7,7 +7,6 @@ import {
   KNOWLEDGE_RULE_SCOPE_GONE,
   KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS,
   KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
-  knowledgeRuleEnforcementInEffect,
   knowledgeRuleEnforcementLines,
   knowledgeRuleEveryReply,
   knowledgeRuleUnscoped,
@@ -99,14 +98,13 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
       `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,
     );
   else lines.push("How: a derived scope was taken back; this text is not derived again.");
-  // ADR-0743: where the rule is checked, decided on this text, as it works for the rule's scope.
+  // ADR-0743: where the rule is checked, decided on this text.
   const enforcement =
     profile.enforcement?.basedOn === profile.basedOn ? profile.enforcement : undefined;
-  const inEffect = knowledgeRuleEnforcementInEffect(enforcement, knowledgeRuleUnscoped(scope));
   lines.push(
-    enforcement === undefined || inEffect === undefined || inEffect === null
+    enforcement === undefined
       ? "Enforced at: not decided for this text yet; the turn judge reads the rule at every Stop."
-      : `Enforced at: ${knowledgeRuleEnforcementLines(inEffect).join(" · ")} (decided by ${enforcement.by === "owner" ? "the owner" : "Lervo"}, ${enforcement.decidedAt.slice(0, 16).replace("T", " ")}Z)${inEffect === enforcement ? "" : "; its tool_call point reaches only a rule with a narrower scope"}`,
+      : `Enforced at: ${knowledgeRuleEnforcementLines(enforcement).join(" · ")} (decided by ${enforcement.by === "owner" ? "the owner" : "Lervo"}, ${enforcement.decidedAt.slice(0, 16).replace("T", " ")}Z)`,
   );
   return lines.join("\n");
 }
