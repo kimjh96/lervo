@@ -206,21 +206,31 @@ const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLo
 const root = createRoot(document.getElementById("root")!);
 document.documentElement.dataset.material = "opaque";
 
+/** The window of a conversation of `messages` items, ending with `ending` when given. */
+const windowOf = (messages: number, ending?: Ending) => ({
+  items: [...itemsOf(messages), ...(ending === undefined ? [] : endingOf(ending, messages))],
+  hasEarlier: false,
+  hasLater: false,
+});
+
 /**
  * Shows the start screen, or a conversation of `messages` items, in `theme`, as choosing a
  * workspace in the sidebar would: a change of view crosses as the app's does. With `ending`, the
- * conversation ends with it while an agent works on the working line.
+ * conversation ends with it while an agent works on the working line. With `later`, the
+ * conversation shows with no items yet, and `deliver` brings them, as its first window arrives
+ * from the session host after the view has opened.
  */
-function show(view: "start" | number, theme: "light" | "dark", ending?: Ending): void {
+function show(
+  view: "start" | number,
+  theme: "light" | "dark",
+  ending?: Ending,
+  later = false,
+): void {
   document.documentElement.dataset.theme = theme;
   if (view !== "start")
     useConversationStore.setState({
       sessionId: `ses_${view}`,
-      window: {
-        items: [...itemsOf(view), ...(ending === undefined ? [] : endingOf(ending, view))],
-        hasEarlier: false,
-        hasLater: false,
-      },
+      window: later ? windowOf(0) : windowOf(view, ending),
       arrived: new Set(),
       grownAt: {},
     });
@@ -240,4 +250,12 @@ function show(view: "start" | number, theme: "light" | "dark", ending?: Ending):
   });
 }
 
-(globalThis as { __mainArea?: { show: typeof show } }).__mainArea = { show };
+/** Brings the items of a conversation `show` opened `later`. */
+function deliver(messages: number, ending?: Ending): void {
+  flushSync(() => useConversationStore.setState({ window: windowOf(messages, ending) }));
+}
+
+(globalThis as { __mainArea?: { show: typeof show; deliver: typeof deliver } }).__mainArea = {
+  show,
+  deliver,
+};

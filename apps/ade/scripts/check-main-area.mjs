@@ -163,17 +163,22 @@ async function assertWorks(page, scene) {
 const PLACING_FRAMES = 40;
 
 /**
- * Longer than the window's arrival (`motion.duration.enter`): how long a slow first frame keeps the
- * page busy while the window's fade has not moved (pli_31daa156).
+ * Longer than the window's arrival (`motion.duration.enter`): how long the window's first frame is
+ * late, its fade not yet moved, before the conversation's items arrive (pli_31daa156).
  */
 const LATE_MS = 250;
 
 /**
  * Shows `view` and follows each frame until the list is placed and whole: the list's own opacity,
  * the opacity of the view and the window that hold it, and its opacity as painted through them.
- * With `late`, the fades the opening starts hold still while the page stays busy past the arrival,
- * then run, as on a machine whose first frame comes late: the window still arrives when the list is
- * placed, however long that took.
+ *
+ * With `late`, the window opens on a conversation with no items yet, and the fades the opening
+ * starts hold still, as on a machine whose first frame comes late. The items arrive after `LATE_MS`
+ * of the page's own time, longer than any clock of the arrival, and the fades stay still until
+ * the list is placed, then run. So the window has not moved when the list is placed, however fast
+ * or slow the machine renders it: the check reads why the window still arrives, never how quickly
+ * the list was measured, which let a slow CI machine place it after a fade that had run (Bora on
+ * #1430).
  */
 const followPlacing = (page, view, theme, { late = false } = {}) =>
   page.evaluate(
@@ -181,26 +186,29 @@ const followPlacing = (page, view, theme, { late = false } = {}) =>
       new Promise((done) => {
         const frames = [];
         const opacity = (element) => Number(getComputedStyle(element).opacity);
+        let held = [];
         const tick = () => {
           const list = document.querySelector("[data-placed]");
-          let held = 1;
+          let through = 1;
           for (let box = list?.parentElement ?? null; box !== null; box = box.parentElement)
-            held *= opacity(box);
+            through *= opacity(box);
           const own = list === null ? 1 : opacity(list);
-          frames.push({ placed: list !== null, own, held, painted: own * held });
+          frames.push({ placed: list !== null, own, held: through, painted: own * through });
+          if (list !== null) for (const animation of held.splice(0)) animation.play();
           if (frames.length >= count) done(frames);
           else requestAnimationFrame(tick);
         };
-        globalThis.__mainArea.show(shown, mode);
-        // The page's clock reads one time through a task, so a fade played again before the frame
-        // would jump the busy stretch; it plays again with the first frame, as a late one starts.
-        const opening = lateMs > 0 ? document.getAnimations() : [];
-        for (const animation of opening) animation.pause();
-        for (const start = performance.now(); performance.now() - start < lateMs;);
-        requestAnimationFrame(() => {
-          for (const animation of opening) animation.play();
-          tick();
-        });
+        globalThis.__mainArea.show(shown, mode, undefined, lateMs > 0);
+        if (lateMs === 0) {
+          requestAnimationFrame(tick);
+          return;
+        }
+        held = document.getAnimations();
+        for (const animation of held) animation.pause();
+        setTimeout(() => {
+          globalThis.__mainArea.deliver(shown);
+          requestAnimationFrame(tick);
+        }, lateMs);
       }),
     [view, theme, PLACING_FRAMES, late ? LATE_MS : 0],
   );
