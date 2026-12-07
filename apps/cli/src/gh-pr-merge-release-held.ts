@@ -269,8 +269,11 @@ function refusalText(refusal: MergeRefusal): string[] {
           "(ADR-0725).",
         "Bring it up to date, then merge again once the new head's checks pass. For " +
           "`lervo/release-cli`, run `gh workflow run release-preparation.yml` once the base " +
-          "head's Code quality check passed. For a release inside a feature pull request, run " +
-          "`gh workflow run release-pull-request.yml -f pull_request=<number>`. Otherwise, run " +
+          "head's Code quality check passed. For a feature pull request whose tip is the CLI " +
+          "preparation, run `gh workflow run release-pull-request.yml -f pull_request=<number>`; " +
+          "when the tip is the ADE preparation of `lervo-release[bot]`, run " +
+          "`gh workflow run ade-release-pull-request.yml -f pull_request=<number>` (ADR-0749). " +
+          "Otherwise, such as for a preparation committed by hand, run " +
           "`gh pr update-branch <number>`.",
         refusal.windowRecorded === true
           ? `Other agents' merges wait for it until ${until}.`

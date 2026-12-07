@@ -46,7 +46,8 @@ describe("CLI release in pull request workflow", () => {
       contents: "write",
       "pull-requests": "read",
     });
-    assert.equal(workflow.concurrency["cancel-in-progress"], false);
+    assert.equal(workflow.concurrency, undefined);
+    assert.equal(workflow.jobs.prepare.concurrency["cancel-in-progress"], false);
     assert.match(workflow["run-name"], /^Prepare release in PR #/u);
     assert.doesNotMatch(source, /pull_request_target|NODE_AUTH_TOKEN|NPM_TOKEN|npm publish/u);
     const job = workflow.jobs.prepare;
