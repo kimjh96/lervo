@@ -163,6 +163,31 @@ Step 1 wrote the design language and the foundations in the [ADE design system s
 
 - **Step 5, packaging**, on 2026-12-06: the owner approved moving the design system into packages before the site (pli_e7be5a9b). [ADR-0742](../../decisions/execution/applications/0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md) supersedes ADR-0616. It moves the tokens into `@lervo/design-tokens` and the components into `@lervo/ui`, with one folder and `index.ts` per component and one barrel per package. ESLint rejects deep imports and flat files, and an ADE check rejects stylesheet and HTML paths into the packages. The convention document comes first, and each check that names a file learns to fail when the file is missing. The status line above the reply card (pli_ecba4eb6) lands before the move, and the floating-surface audit's fixes (pli_54e83857) after it. The ADE's checks and real-app shots must not change.
 
+- **Composition audit**, on 2026-12-07 (pli_a33bc9da): the screens still drew their own controls and shapes, so the [specification](../../specifications/execution/product-surfaces/ade-design-system.md#components) now says that screens compose and components style. Eren moves the hand-made controls onto `@lervo/ui` behind an ESLint rule (pli_e4256ddc) and then limits feature stylesheets to placement behind a stylesheet check (pli_64510cdc). The catalog was shot in every variant, light and dark, and each variant's first live control at rest, under the pointer, under keyboard focus, and pressed. Two gaps showed. No control has a pressed state, because nothing in `@lervo/ui` styles `:active`. The icon button, the floating button, and the segmented control's unchosen segments have no hover. The screens lack these components, in the order they remove hand-made code:
+  1. a text field, boxed in a sheet, with a multiline form (`AddProjectSheet`, `HireSheet`, `RoleFields`, the question card's "Other"), and the primary button the sheets now draw from their own styles (`AddProjectSheet`, `RoleSheet`, `HireSheet`);
+  2. the text field's inline form, which renames in place (`TitleField`, `RenameField`, `AgentProfile`), and a text action, a link-like action inside a line (seven conversation and notice views);
+  3. a chip that opens something (`ParticipantsChip`, `ConversationTitle`, `QuestionCard`, `QuestionLine`), a tooltip (`UnsentMention`, `BackedMention`), tabs (`QuestionCard`), and a select field with a visible label (`RoleFields`);
+  4. a choice card (`FirstRunWelcome`), an image thumbnail button shared with the attachment tray (`MessageImages`), and a pressable mark that opens a popover (`OriginMarker`, `ProfileMark`).
+
+  The disclosure row (`TurnSummaryLine`, `FailureLine`, `Notice`, `NoticeLine`, `StatusLine`) is already in progress as its own work (pli_a62f7f35).
+
+  At `20e282f6c`, the `.tsx` files under `apps/ade/src/features/` drew 35 buttons in 21 files, 7 inputs, a text area, and a select of their own, counted as opening tags. Of the 39 stylesheets there, 37 set shape, counted as declarations by property name with comments removed: 133 paddings (`padding` and its longhands), 83 backgrounds (`background` and `background-color`), 53 corners (`border-radius` and each corner's radius), 198 type settings (`font` and its longhands, `line-height`, and `letter-spacing`), and 138 colors (`color`). The stylesheet check starts from these numbers. These commands, run from the repository root, print them:
+
+  ```sh
+  rev=20e282f6c
+  shape='(padding(-[a-z-]+)?|background(-color)?|border(-[a-z]+-[a-z]+)?-radius|font(-[a-z-]+)?|line-height|letter-spacing|color)[[:space:]]*:'
+  git grep -ohE '<(button|input|textarea|select)([[:space:]>/]|$)' $rev -- 'apps/ade/src/features/*.tsx' | tr -d '<>/ ' | sort | uniq -c
+  git grep -lE '<button([[:space:]>/]|$)' $rev -- 'apps/ade/src/features/*.tsx' | wc -l
+  git ls-tree -r --name-only $rev apps/ade/src/features | grep -c '\.css$'
+  for f in $(git ls-tree -r --name-only $rev apps/ade/src/features | grep '\.css$'); do
+    git show "$rev:$f" | perl -0777 -pe 's{/\*.*?\*/}{}gs' | grep -qE "(^|[^a-z-])$shape" && echo "$f"
+  done | wc -l
+  git grep -h '' $rev -- 'apps/ade/src/features/*.css' | perl -0777 -pe 's{/\*.*?\*/}{}gs' \
+    | grep -oE "(^|[^a-z-])$shape" | sed -E 's/^[^a-z]//; s/[[:space:]]*:$//' \
+    | sed -E 's/^padding.*/padding/; s/^background.*/background/; s/.*-radius$/corner/; s/^(font.*|line-height|letter-spacing)$/type/' \
+    | sort | uniq -c
+  ```
+
 ## Completion
 
 The design system is complete when:

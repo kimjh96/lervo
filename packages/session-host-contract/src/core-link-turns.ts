@@ -85,6 +85,20 @@ export const sessionStoppedRequestSchema = request(
 );
 
 /**
+ * A turn of the session ended on a core the session host is replacing. A turn that runs across a
+ * swap stays with the core that started its decoder, so only that core decodes its end; the session
+ * host tells the current core, which counted the session as running from `turns.watch`. The current
+ * core stops counting a turn it did not give, and gives what is due. It answers once it has. A core
+ * that did not advertise `turns.ended` is not told.
+ */
+export const turnsEndedRequestSchema = request(
+  "TurnsEndedRequest",
+  "turns.ended",
+  { sessionId: identifierSchema },
+  ["sessionId"],
+);
+
+/**
  * Lines for conversations, for a session host that asked with `turns.watch`: each goes to its session
  * at once, as one a decoder's answer carries. A silent session has no answer to carry it, and a
  * stopped agent is silent.

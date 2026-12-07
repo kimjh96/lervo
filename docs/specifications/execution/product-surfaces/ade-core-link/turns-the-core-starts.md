@@ -21,6 +21,7 @@ A turn for an agent used to ride the answer to something a session wrote. While 
 | `core.notices`    | core         | `notices`, 1 to 16, no `id`                                                                                    | Show these lines in their conversations now                          |
 | `message.read`    | session host | `id`, `messageId`                                                                                              | The whole of a kept message. Answer: `core.result` with `text`       |
 | `session.stopped` | session host | `id`, `sessionId`                                                                                              | The owner pressed stop there. Answer: `core.result` once it is saved |
+| `turns.ended`     | session host | `id`, `sessionId`                                                                                              | That session's turn ended on a process this one replaced (rule 12)   |
 
 A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`, `sessionId` (null: the agent joins), and `text`.
 
@@ -59,6 +60,10 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 9. **A line for a conversation goes out at once.** `core.notices` carries `sessionId`, `code`, `parameters`, and `createdAtMs` for each line, to a session host that says `notices: true` in `turns.watch`, which it says only to a core that advertises `core.notices`: a core that knows message numbers but not this field ends the link on it. Before, a line rode the answer to what a session wrote, and a stopped agent writes nothing, so "your stop could not be saved" might never show. To an older session host a line still rides an answer. Each line is sent once. A value is at most 256 UTF-16 units, cut between characters with an ellipsis, because one the link does not take ends the link. One line, `work_mentions`, shows nothing and ends no turn: it carries the backed names of the turn's messages, with `turn: "true"` to say it judged every message of the turn, not only the last ([names](../../../knowledge/work-records/names.md)). Another, `work_next`, carries the records the turn named as its next steps ([next steps](../../../knowledge/work-records/next-steps.md)); the core sends it only to a session host that says `nextSteps: true` with `notices: true`, since an app that does not know a code shows it as a warning.
 10. **No polling.** Neither side asks again on a timer. While a core does not answer, the interface shows that messages wait.
 11. **An older session host** never asks. Its turns ride decoder answers as before, and the owner's list shows those that wait with nobody writing.
+12. **A turn that ends on the process being replaced.** A turn stays on the process it started on across an upgrade, so only that process decodes its end. The process that replaced it was told by `turns.watch` that the turn runs, and without word of the end it started nothing for that agent until the session's process ended, then judged the turn cut off. On 2026-12-07 this held Noel's calls for ten minutes after a swap at 07:59:05 (pli_18bc49f9).
+    - When the turn's end was decoded on a process other than the one that sends turns, or is asked to, the session host sends that process `turns.ended`, only when it advertises the request.
+    - It sends it after the session stopped counting the turn as running, and queues it under the lock `turns.watch` is made under. A watch made later does not name the turn, and one made earlier reaches the process first.
+    - The core then stops counting the turn it was only told of. What it gave that session itself stays, since it follows that turn's end on its own. It does not judge the ended turn, which the process that decoded the end judged, and it gives what is due. It answers `core.result`.
 
 ## In the session host
 
@@ -126,6 +131,7 @@ A session without an agent's conversation has no records. That is only a readabl
 - The link ends: both sides start over, and the session host asks again.
 - `command_unsupported`: this core starts no turns by itself.
 - `work_stop_unsaved`, for `session.stopped`: the stop holds in this core and could not be saved.
+- No answer to `turns.ended`: the core counts the turn until the session's process ends, as a core that does not advertise it does.
 - `turn_unknown`, for `turns.report`: the core has no such turn, or the message's session is in no conversation. The session host forgets it.
 
 ## Privacy

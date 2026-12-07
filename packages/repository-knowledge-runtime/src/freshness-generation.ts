@@ -92,11 +92,14 @@ export interface FreshnessCallSource {
 /**
  * The generation bundle as a call source: the stale document and its related documents. ADR-0604:
  * the provider sees the evidence list by reference (`e1`) and path, never by hash; the CAS bundle
- * keeps the exact hashes and the generation contract maps citations back to them.
+ * keeps the exact hashes and the generation contract maps citations back to them. The dependency
+ * witness is hashes only and the instruction is the call's system prompt, so the CAS bundle keeps
+ * both and the provider receives neither.
  */
 export function freshnessBundleCallSource(bundle: FreshnessEvidenceBundleV1): FreshnessCallSource {
+  const { dependencyWitness: _witness, instructions: _instructions, ...sent } = bundle;
   return {
-    sourceData: { ...bundle, evidence: documentFreshnessResponseContract(bundle.evidence).view },
+    sourceData: { ...sent, evidence: documentFreshnessResponseContract(bundle.evidence).view },
     documents: [
       { path: bundle.document.path, hash: bundle.document.hash, text: bundle.document.text },
       ...bundle.relatedDocuments.map((document) => ({
@@ -107,6 +110,36 @@ export function freshnessBundleCallSource(bundle: FreshnessEvidenceBundleV1): Fr
     ],
     sourceRevision: bundle.document.hash,
   };
+}
+
+/** The JSON request one call sends, apart from the system prompt. */
+function freshnessRequest(input: {
+  source: FreshnessCallSource;
+  task: string;
+  schema: ProviderOutputSchema;
+}) {
+  return {
+    schemaVersion: 1,
+    task: input.task,
+    responseContract: { schemaVersion: 1, schema: input.schema },
+    untrustedSourceData: input.source.sourceData,
+  };
+}
+
+/**
+ * The bytes one generation call sends for `bundle`: the system prompt, the JSON request, and the
+ * response schema again, which the runner also passes to the provider on its own.
+ */
+export function freshnessGenerationRequestBytes(bundle: FreshnessEvidenceBundleV1): number {
+  const schema = documentFreshnessResponseContract(bundle.evidence).schema;
+  const request = freshnessRequest({
+    source: freshnessBundleCallSource(bundle),
+    task: DOCUMENT_FRESHNESS_TASK,
+    schema,
+  });
+  return [documentFreshnessGenerationInstruction, JSON.stringify(request), JSON.stringify(schema)]
+    .map((part) => Buffer.byteLength(part, "utf8"))
+    .reduce((sum, bytes) => sum + bytes, 0);
 }
 
 /** The ADR-0459 run identifier of one freshness call, correlating its usage record. */
@@ -254,19 +287,15 @@ export async function generateFreshnessProposal(input: {
     );
     const signal = AbortSignal.any([context.signal, preemption.signal]);
     try {
-      const request = {
-        schemaVersion: 1,
+      const request = freshnessRequest({
+        source,
         task: input.task ?? DOCUMENT_FRESHNESS_TASK,
-        responseContract: {
-          schemaVersion: 1,
-          schema:
-            input.responseSchema ??
-            documentFreshnessResponseContract(
-              "sourceData" in input.source ? [] : input.source.evidence,
-            ).schema,
-        },
-        untrustedSourceData: source.sourceData,
-      };
+        schema:
+          input.responseSchema ??
+          documentFreshnessResponseContract(
+            "sourceData" in input.source ? [] : input.source.evidence,
+          ).schema,
+      });
       result =
         runner.resolveObserved === undefined
           ? { value: await runner.resolve(request, signal), usage: null }

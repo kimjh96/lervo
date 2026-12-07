@@ -1,19 +1,14 @@
 // ADR-0743: `lervo knowledge rules enforcement` lists where each owner rule in force is checked,
-// and `enforcement set` stores a rule's profile as a new store version; `lervo knowledge rules
-// report` shows one row per rule for a UTC day with what each point recorded. A point whose
-// results Lervo does not record says so, never a count it did not see.
+// and `enforcement set` stores one rule's profile, or every profile of a `--from` file, as one new
+// store version; `lervo knowledge rules report` shows one row per rule for a UTC day with what each
+// point recorded. A point whose results Lervo does not record says so, never a count it did not see.
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  KNOWLEDGE_RULE_ENFORCEMENT_POINTS,
-  KNOWLEDGE_RULE_UNENFORCED_REASONS,
   knowledgeRuleEnforcementLines,
   knowledgeRuleUnenforced,
-  type KnowledgeRuleEnforcementPoint,
-  type KnowledgeRuleEnforcementPointKind,
-  type KnowledgeRuleUnenforcedReason,
 } from "@lervo/repository-knowledge";
 import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
@@ -23,58 +18,47 @@ import {
   readOwnerRulePointResults,
   readReportedRules,
   readTurnJudgments,
-  recordKnowledgeRuleEnforcement,
+  recordKnowledgeRuleEnforcements,
   reportedRuleInForce,
   TURN_JUDGMENT_RETENTION_MS,
+  type KnowledgeRuleEnforcementProfileInput,
   type KnowledgeRuleRestorer,
   type OwnerRuleDayReport,
   type ReportedRules,
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import {
+  EnforcementUsageError,
+  enforcementProfile,
+  readEnforcementProfiles,
+} from "./knowledge-rule-enforcement-input.js";
 import { terminalConfirmation, type TerminalConfirmation } from "./terminal-confirmation.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
+export { parseEnforcementPoint } from "./knowledge-rule-enforcement-input.js";
+
 export const knowledgeRuleEnforcementUsage = [
   "  lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
+  '  lervo knowledge rules enforcement set --from <file> [--evidence <evt_…|sha256:…>...] [--root <path>] [--json]   (file: { "rules": [{ "ruleId", "points": ["<point>[=<check>]"], "noMechanism": ["<point>"], "none": "<reason>" }] }, stored as one version)',
   "  lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]",
 ].join("\n");
 
-const POINTS = new Set<string>(KNOWLEDGE_RULE_ENFORCEMENT_POINTS);
-const REASONS = new Set<string>(KNOWLEDGE_RULE_UNENFORCED_REASONS);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-class EnforcementUsageError extends Error {}
-
-function pointKind(value: string, option: string): KnowledgeRuleEnforcementPointKind {
-  if (!POINTS.has(value))
-    throw new EnforcementUsageError(
-      `${option} takes one of ${KNOWLEDGE_RULE_ENFORCEMENT_POINTS.join(", ")}, not ${value}.`,
-    );
-  return value as KnowledgeRuleEnforcementPointKind;
-}
-
-/** `--point ci=pnpm ade:check` names the point and its check; `--point turn_words` only the point. */
-export function parseEnforcementPoint(value: string): KnowledgeRuleEnforcementPoint {
-  const at = value.indexOf("=");
-  return at < 0
-    ? { point: pointKind(value, "--point"), check: "" }
-    : { point: pointKind(value.slice(0, at), "--point"), check: value.slice(at + 1).trim() };
-}
-
 /**
- * Who the profile is recorded as. With evidence it is Lervo's; without, only a person at an
- * interactive terminal who answers `yes` records it as the owner's own decision.
+ * Who the profiles are recorded as. With evidence they are Lervo's; without, only a person at an
+ * interactive terminal who answers `yes` records them as the owner's own decision.
  */
 async function enforcementDecider(
-  ruleId: string,
+  ruleIds: readonly string[],
   evidence: readonly string[],
   confirm: TerminalConfirmation,
 ): Promise<KnowledgeRuleRestorer> {
   if (evidence.length > 0) return { by: "lervo", evidenceRefs: evidence };
   const answer = await confirm(
-    `Record where owner rule ${ruleId} is enforced, as your own decision? Type yes to confirm: `,
+    `Record where owner ${ruleIds.length === 1 ? "rule" : "rules"} ${ruleIds.join(", ")} ${ruleIds.length === 1 ? "is" : "are"} enforced, as your own decision? Type yes to confirm: `,
   );
   if (answer === null)
     throw new EnforcementUsageError(
@@ -102,55 +86,102 @@ export function formatRuleEnforcement(reported: ReportedRules): string {
   return `${lines.join("\n")}\n`;
 }
 
+interface EnforcementSetValues {
+  point?: string[];
+  "no-mechanism"?: string[];
+  none?: string;
+  from?: string;
+  evidence?: string[];
+  root?: string;
+  json?: boolean;
+}
+
+/** The profiles `set` is given: one rule's options, or a `--from` file and nothing else. */
+async function givenProfiles(
+  ruleId: string | undefined,
+  values: EnforcementSetValues,
+  cwd: string,
+): Promise<KnowledgeRuleEnforcementProfileInput[]> {
+  if (values.from === undefined) {
+    if (ruleId === undefined)
+      throw new EnforcementUsageError(
+        "Name the rule: enforcement set <rule-id>, or --from <file>.",
+      );
+    return [
+      enforcementProfile(ruleId, {
+        ...(values.point === undefined ? {} : { point: values.point }),
+        ...(values["no-mechanism"] === undefined ? {} : { noMechanism: values["no-mechanism"] }),
+        ...(values.none === undefined ? {} : { none: values.none }),
+      }),
+    ];
+  }
+  if (
+    ruleId !== undefined ||
+    values.point !== undefined ||
+    values["no-mechanism"] !== undefined ||
+    values.none !== undefined
+  )
+    throw new EnforcementUsageError(
+      "--from names every rule and its profile; give no rule ID, --point, --no-mechanism, or --none with it.",
+    );
+  return readEnforcementProfiles(resolve(cwd, values.from));
+}
+
 async function runEnforcementSet(
   ruleId: string | undefined,
-  values: {
-    point?: string[];
-    "no-mechanism"?: string[];
-    none?: string;
-    evidence?: string[];
-    root?: string;
-    json?: boolean;
-  },
+  values: EnforcementSetValues,
   io: CliIo,
   confirm: TerminalConfirmation,
 ): Promise<number> {
-  if (ruleId === undefined)
-    throw new EnforcementUsageError("Name the rule: enforcement set <rule-id>.");
-  const points = (values.point ?? []).map(parseEnforcementPoint);
-  const noMechanism = (values["no-mechanism"] ?? []).map((value) =>
-    pointKind(value, "--no-mechanism"),
-  );
-  if (values.none !== undefined && !REASONS.has(values.none))
-    throw new EnforcementUsageError(
-      `--none takes one of ${KNOWLEDGE_RULE_UNENFORCED_REASONS.join(", ")}.`,
-    );
-  if ((points.length === 0) === (values.none === undefined))
-    throw new EnforcementUsageError(
-      "Give the rule's points with --point, or its reason with --none.",
-    );
-  const decider = await enforcementDecider(ruleId, values.evidence ?? [], confirm);
+  const profiles = await givenProfiles(ruleId, values, io.cwd);
+  const ruleIds = profiles.map((profile) => profile.ruleId);
+  const decider = await enforcementDecider(ruleIds, values.evidence ?? [], confirm);
   const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {
-    const stored = await recordKnowledgeRuleEnforcement(storage, {
-      ruleId,
-      points,
-      none: (values.none ?? null) as KnowledgeRuleUnenforcedReason | null,
-      noMechanism,
-      decider,
-    });
+    const result = await recordKnowledgeRuleEnforcements(storage, { profiles, decider });
     io.stdout(
-      values.json === true
-        ? `${JSON.stringify({ ruleId, stored: stored !== null, ...(stored ?? {}) }, null, 2)}\n`
-        : stored === null
-          ? `Rule ${ruleId} already has this enforcement profile; nothing was stored.\n`
-          : `Stored where rule ${ruleId} is enforced at knowledge version ${stored.version}: ${knowledgeRuleEnforcementLines(stored.enforcement).join(" · ")}.\n`,
+      values.from === undefined
+        ? oneRuleOutput(ruleIds[0]!, result, values.json === true)
+        : values.json === true
+          ? `${JSON.stringify(result, null, 2)}\n`
+          : manyRulesText(result),
     );
     return 0;
   } finally {
     await storage.close();
   }
+}
+
+type StoredEnforcements = Awaited<ReturnType<typeof recordKnowledgeRuleEnforcements>>;
+
+function oneRuleOutput(ruleId: string, result: StoredEnforcements, json: boolean): string {
+  const [stored] = result.stored;
+  const held =
+    result.version === null || stored === undefined
+      ? null
+      : { version: result.version, enforcement: stored.enforcement };
+  if (json)
+    return `${JSON.stringify({ ruleId, stored: held !== null, ...(held ?? {}) }, null, 2)}\n`;
+  return held === null
+    ? `Rule ${ruleId} already has this enforcement profile; nothing was stored.\n`
+    : `Stored where rule ${ruleId} is enforced at knowledge version ${held.version}: ${knowledgeRuleEnforcementLines(held.enforcement).join(" · ")}.\n`;
+}
+
+function manyRulesText(result: StoredEnforcements): string {
+  const lines =
+    result.version === null
+      ? ["Every rule already has this enforcement profile; nothing was stored."]
+      : [
+          `Stored where ${result.stored.length} owner ${result.stored.length === 1 ? "rule is" : "rules are"} enforced at knowledge version ${result.version}:`,
+          ...result.stored.map(
+            ({ ruleId, enforcement }) =>
+              `  ${ruleId}: ${knowledgeRuleEnforcementLines(enforcement).join(" · ")}`,
+          ),
+        ];
+  if (result.version !== null && result.unchanged.length > 0)
+    lines.push(`Already held, so not stored again: ${result.unchanged.join(", ")}`);
+  return `${lines.join("\n")}\n`;
 }
 
 /** `lervo knowledge rules enforcement [set <rule-id> ...]`. */
@@ -169,6 +200,7 @@ export async function runKnowledgeRuleEnforcement(
         point: { type: "string", multiple: true },
         "no-mechanism": { type: "string", multiple: true },
         none: { type: "string" },
+        from: { type: "string" },
         evidence: { type: "string", multiple: true },
         root: { type: "string" },
         json: { type: "boolean" },

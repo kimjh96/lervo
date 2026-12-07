@@ -47,10 +47,13 @@ export {
   type KnowledgeVersionEvent,
   type KnowledgeDeliveryObservation,
   type KnowledgeDeliveryRecord,
+  type KnowledgeMemorySelectionTime,
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
 export {
+  MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION,
+  memoryDeliveryMeasureWritable,
   TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION,
   turnRulesCheckedWritable,
 } from "./knowledge-store-writability.js";
@@ -119,6 +122,7 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
 export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationGate,
@@ -576,5 +580,7 @@ export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js"
 export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {
   recordKnowledgeRuleEnforcement,
+  recordKnowledgeRuleEnforcements,
   type KnowledgeRuleEnforcementInput,
+  type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
