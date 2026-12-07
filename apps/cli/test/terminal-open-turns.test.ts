@@ -8,6 +8,7 @@ import {
   expiredOpenTerminalTurns,
   removeOpenTerminalTurn,
   openTerminalTurn,
+  openTurnJudgmentOffset,
   singleOpenTerminalTurn,
   type OpenTerminalTurn,
 } from "../src/terminal-open-turns.js";
@@ -135,4 +136,27 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
   expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ judgeFrom: at(100) });
   await openTerminalTurn(path, { ...marker("b"), judgeFrom: { ...at(100), offset: -1 } });
   expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ judgeFrom: at(100) });
+});
+
+it("starts a turn's judgment where its marker says, or at a first prompt's absent transcript", () => {
+  const at = (offset: number) => ({
+    path: "/tmp/session.jsonl",
+    offset,
+    device: "1",
+    inode: "7",
+    prefixBytes: Math.min(offset, 4096),
+    prefixDigest: `sha256:${"d".repeat(64)}`,
+  });
+  const path = "/tmp/session.jsonl";
+  expect(openTurnJudgmentOffset({ ...marker("a"), transcript: at(900) }, path)).toBe(900);
+  expect(
+    openTurnJudgmentOffset({ ...marker("a"), transcript: at(900), judgeFrom: at(100) }, path),
+  ).toBe(100);
+  const first = { ...marker("a"), transcript: null, transcriptAbsent: path };
+  expect(openTurnJudgmentOffset(first, path)).toBe(0);
+  // Another transcript, none named, or no marker gives no start.
+  expect(openTurnJudgmentOffset(first, "/tmp/other.jsonl")).toBeUndefined();
+  expect(openTurnJudgmentOffset(first, undefined)).toBeUndefined();
+  expect(openTurnJudgmentOffset({ ...marker("a"), transcript: null }, path)).toBeUndefined();
+  expect(openTurnJudgmentOffset(null, path)).toBeUndefined();
 });

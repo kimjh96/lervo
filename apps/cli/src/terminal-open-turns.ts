@@ -312,3 +312,22 @@ export function openTurnTranscriptStart(
     return null;
   return newTranscriptStart(end);
 }
+
+/**
+ * Where the turn judgment reads the closing turn from in `transcriptPath`: where a turn this
+ * marker replaced started (`judgeFrom`), the position recorded at its prompt, or offset 0 of a
+ * transcript that did not exist at that prompt, as at a session's first prompt, and that the
+ * `Stop` names at the same path. Undefined when the marker gives no start in that transcript.
+ */
+export function openTurnJudgmentOffset(
+  marker: OpenTerminalTurn | null,
+  transcriptPath: string | undefined,
+): number | undefined {
+  const recorded = marker?.judgeFrom ?? marker?.transcript ?? undefined;
+  if (recorded !== undefined) return recorded.offset;
+  return marker?.transcriptAbsent !== undefined &&
+    transcriptPath !== undefined &&
+    resolve(transcriptPath) === marker.transcriptAbsent
+    ? 0
+    : undefined;
+}
