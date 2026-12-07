@@ -20,9 +20,12 @@ import {
   moveWork,
   readWorkLedger,
   recordWorkCalled,
+  writeTurnJudgments,
+  type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
+import { OWNER_RULE_REPEATS_UNREAD } from "../src/owner-rule-repeat-attention.js";
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import { terminalWorkContext } from "../src/terminal-work-context.js";
 import { CONVERSATION, repository, sessionOf, useSessionFixture } from "./agent-session-fixture.js";
@@ -498,5 +501,70 @@ describe("the work a turn is shown (ADR-0700)", () => {
       expect(terminalWorkContextLines(storage, session(juno), undefined, names)).toHaveLength(2);
       expect(readWorkLedger(storage).unbacked.size).toBe(0);
     });
+  });
+
+  it("gives an agent its own repeats of a rule from the second step (ADR-0744)", async () => {
+    const { root, juno, orin } = await repository(22);
+    const now = new Date();
+    const violated = (agentId: string, minutesAgo: number, quote: string): TurnJudgmentEntry => {
+      const at = new Date(now.getTime() - minutesAgo * 60_000).toISOString();
+      return {
+        turnKey: `turn:${agentId}:${minutesAgo}`,
+        at,
+        updatedAt: at,
+        agentId,
+        sessionDigest: digest(agentId),
+        turnDigest: `sha256:${minutesAgo}`,
+        provider: "claude",
+        judge: null,
+        status: "judged",
+        rules: [{ ruleId: "rule_c57d", contentHash: "sha256:r", result: "violated" }],
+        violations: [
+          {
+            ruleId: "rule_c57d",
+            kind: "message",
+            index: 0,
+            quote,
+            judgmentDigest: "sha256:j",
+            checkDigest: "sha256:c",
+          },
+        ],
+        transcript: null,
+      };
+    };
+    await writeTurnJudgments(
+      root,
+      [
+        violated(juno, 30, "Reading it."),
+        violated(juno, 10, "Pushing."),
+        violated(orin, 5, "Done."),
+      ],
+      { now, waitMs: 1000 },
+    );
+    const context = async (agentId: string) =>
+      (
+        await prepareTerminalPromptContext({
+          root,
+          provider: "claude",
+          prompt: "Continue.",
+          observationId: "tobs_repeatcontext",
+          workspaceBinding: null,
+          timing: {
+            measure: async (_id, run) => run(),
+            measureChild: async (_id, _parent, run) => run(),
+            finalize: () => null,
+          },
+          workSession: { agent: Promise.resolve(session(agentId)), digest: digest(agentId) },
+        })
+      ).additionalContext;
+    expect(await context(juno)).toContain(
+      "Lervo (ADR-0744): you broke owner rule rule_c57d in 2 turns of the last day",
+    );
+    // One violation is the hold's to send back; another agent's repeats are not this one's.
+    expect(await context(orin)).not.toContain("ADR-0744");
+
+    // A record that cannot be read reaches the prompt as such, not as no repeats.
+    await writeFile(resolve(root, ".lervo/state/knowledge/turn-judgments.json"), "{not json");
+    expect(await context(juno)).toContain(OWNER_RULE_REPEATS_UNREAD);
   });
 });

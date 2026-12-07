@@ -26,6 +26,24 @@ export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItem
   correctionUnchecked: number;
 }
 
+/**
+ * ADR-0744, the third step: one agent broke one owner rule in three or more turns of the last day,
+ * as judgments and their independent checks confirmed. The owner reads it; nothing waits on the
+ * owner. It clears once fewer than three of that agent's turns of the last day broke the rule.
+ */
+export interface OwnerRuleRepeatedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "owner_rule_repeated";
+  state: "observed";
+  agentId: string;
+  ruleId: string;
+  /** Turns of the last day that broke the rule, each counted once. */
+  count: number;
+  firstAt: string;
+  newestAt: string;
+  /** The newest turn's quote, at most 300 characters. */
+  newestQuote: string;
+}
+
 /** A turn sent back whose correction no judgment reached, with why. */
 export interface UncheckedCorrectionV1 {
   at: string;

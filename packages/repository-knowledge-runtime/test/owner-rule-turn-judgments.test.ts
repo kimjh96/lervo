@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -16,6 +16,7 @@ import {
 import {
   MAXIMUM_TURN_JUDGMENTS,
   noteUnrecordedTurnJudgment,
+  readTurnJudgmentRecord,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   writeTurnJudgments,
@@ -99,6 +100,27 @@ describe("the turn judgment record (ADR-0738)", () => {
     expect(kept).toHaveLength(MAXIMUM_TURN_JUDGMENTS);
     expect(kept.some((item) => item.turnKey === "week")).toBe(false);
     expect(kept[0]!.turnKey).toBe("t00005");
+  });
+
+  it("tells a record it could not read from a missing one, where the plain read sees both empty", async () => {
+    const root = await temporaryRoot();
+    expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "read", entries: [] });
+    const file = resolve(root, ".lervo/state/knowledge/turn-judgments.json");
+    await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+    for (const text of ["{not json", JSON.stringify({ schemaVersion: 2, entries: [] }), "[]"]) {
+      await writeFile(file, text);
+      expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "unreadable" });
+      expect(await readTurnJudgments(root, now)).toEqual([]);
+    }
+    await rm(file);
+    await mkdir(file);
+    expect(await readTurnJudgmentRecord(root, now)).toEqual({ status: "unreadable" });
+    await rm(file, { recursive: true });
+    await writeTurnJudgments(root, [entry("t1")], { now, waitMs: 1_000 });
+    expect(await readTurnJudgmentRecord(root, now)).toMatchObject({
+      status: "read",
+      entries: [{ turnKey: "t1" }],
+    });
   });
 
   it("merges only each writer's entries, so eight Stops writing pending at once keep all eight", async () => {
