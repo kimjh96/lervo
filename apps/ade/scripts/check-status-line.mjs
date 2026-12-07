@@ -6,7 +6,9 @@
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
 // that blinks, two contents of one place at once, a separator alone, words that move at once
 // instead of easing, or words that still move after the time a scene says its places settle by
-// (`status-line-judge.mjs`). It plays every scene once more in light with the end of
+// (`status-line-judge.mjs`). A scene that names the record closing its gap in `hollowUntil` must
+// still show its place empty between the old words and the new, so the check changes when that
+// record lands. It plays every scene once more in light with the end of
 // every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
 // the next record never rests on the host's speed.
 //
@@ -23,7 +25,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
-import { findingsOf, judge } from "./status-line-judge.mjs";
+import { findingsOf, hollows, judge } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
 /** How long the cleared line and then a scene's first records settle, in virtual milliseconds. */
@@ -118,11 +120,22 @@ try {
           throw new Error(`no scene ${options.scene}`);
         for (const [name, scene] of Object.entries(scenes)) {
           if (options.scene !== undefined && name !== options.scene) continue;
-          const findings = findingsOf(judge(await play(page, name, scene, pass), scene.settlesBy));
+          const frames = await play(page, name, scene, pass);
+          const findings = findingsOf(judge(frames, scene.settlesBy));
+          const known = [];
+          // A scene that names the record closing its gap still shows the gap until that lands.
+          if (scene.hollowUntil !== undefined) {
+            const hollow = hollows(frames);
+            if (hollow.length === 0)
+              findings.push(
+                `no hollow frame: the words cross, so drop hollowUntil (${scene.hollowUntil}) and its caveat in ADE motion, "Working status"`,
+              );
+            else known.push(`known hollow at ${hollow.join(", ")} until ${scene.hollowUntil}`);
+          }
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(
-            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${pass}${findings.map((each) => `\n        ${each}`).join("")}\n`,
+            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${pass}${[...findings, ...known].map((each) => `\n        ${each}`).join("")}\n`,
           );
         }
         if (errors.length > 0) throw new Error(errors.join("; "));

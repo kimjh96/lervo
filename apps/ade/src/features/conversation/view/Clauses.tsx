@@ -88,8 +88,8 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
           : (measured.get(clause.key)?.getBoundingClientRect().width ?? 0);
       return [{ clause, element, from, to }];
     });
-    // Every place ends its move at `enter`, however far it goes, so the words and their places
-    // arrive together (ADE motion, rule 3).
+    // Every place ends its move at `enter`, however far it goes, so the new words fade in at
+    // `enter` in places that no longer move (ADE motion, "Working status").
     const duration = motion.enterMs;
     for (const { clause, element, from, to } of moves) {
       if (Math.abs(from - to) >= 0.5)

@@ -147,6 +147,29 @@ function lateMoves(frames, settlesBy) {
   return found;
 }
 
+/**
+ * The times of frames in which both the words a scene starts with and the words it ends with show
+ * less than 0.05: the place of a clause that changes stands empty between its old words and its new
+ * ones. Words cross on one clock (ADE motion, "Working status"), so no such frame should come; until
+ * pli_ea6b0b25 lands, `Clauses` still changes words in two halves, and a scene that shows the gap
+ * names that record in `hollowUntil`. A text counts at its most visible copy.
+ */
+export function hollows(frames) {
+  const whole = (frame) =>
+    new Set(frame.texts.filter((each) => each.opacity > 0.9).map((each) => each.text));
+  const first = whole(frames[0]);
+  const last = whole(frames.at(-1));
+  const gone = [...first].filter((text) => !last.has(text));
+  const come = [...last].filter((text) => !first.has(text));
+  if (gone.length === 0 || come.length === 0) return [];
+  const texts = [...gone, ...come];
+  const most = (frame, text) =>
+    Math.max(0, ...frame.texts.filter((each) => each.text === text).map((each) => each.opacity));
+  return frames
+    .filter((frame) => texts.every((text) => most(frame, text) < 0.05))
+    .map((frame) => frame.t);
+}
+
 /** The findings of a verdict, one line each, or none when the frames show nothing wrong. */
 export const findingsOf = (verdict) =>
   Object.entries(verdict).flatMap(([kind, times]) =>

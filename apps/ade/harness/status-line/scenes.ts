@@ -63,6 +63,12 @@ export interface Scene {
   readonly watchMs: number;
   /** When every place must have stopped moving, in milliseconds after the first step. */
   readonly settlesBy?: number;
+  /**
+   * The record that makes the changing words cross on one clock. Until it lands, the scene's place
+   * stands empty between the old words and the new, and the check expects that gap, so the check
+   * changes when the record closes it.
+   */
+  readonly hollowUntil?: string;
 }
 
 /**
@@ -217,6 +223,7 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Waiting for the release workflow to finish")], left("Haru"))]],
       watchMs: 760,
       settlesBy: motion.enterMs,
+      hollowUntil: "pli_ea6b0b25",
     },
     "cross-short": {
       width: 640,
@@ -224,6 +231,7 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Waiting")], left("Haru"))]],
       watchMs: 760,
       settlesBy: motion.enterMs,
+      hollowUntil: "pli_ea6b0b25",
     },
     stop: {
       width: 640,
