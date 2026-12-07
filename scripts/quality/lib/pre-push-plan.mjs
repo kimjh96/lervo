@@ -19,6 +19,16 @@ const LINT_INPUT_PATTERN =
   /(?:^scripts\/quality\/lib\/eslint-[^/]*\.mjs$|(?:^|\/)tsconfig[^/]*\.json$)/u;
 const isLintInput = (path) => LINT_INPUTS.has(path) || LINT_INPUT_PATTERN.test(path);
 
+/**
+ * What `check-ade-release.mjs` reads (ADR-0615): the ADE's intents and release notes, every file that
+ * carries its version, and the checker with every release module, since it imports five of them and
+ * a broken export fails it on import. CI runs the check only in the ADE workflow, which a change
+ * under `scripts/release/` does not start, so a bad intent or module would otherwise pass this hook
+ * and fail in a later ADE pull request.
+ */
+const ADE_RELEASE_INPUT =
+  /^(?:\.changes\/ade\/|apps\/ade\/(?:.*\/)?(?:package\.json|Cargo\.toml|Cargo\.lock|tauri\.conf\.json)$|scripts\/release\/(?:lib\/[^/]+|commands\/check-ade-release)\.mjs$)/u;
+
 const LINTED = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 const ESLINT_CACHE = ["--cache", "--cache-location", "node_modules/.cache/lervo/eslint"];
 
@@ -81,6 +91,11 @@ export function planPrePushChecks({ base, head, changedPaths, existing }) {
   );
   if (!onlyMarkdown)
     checks.push({ id: "typecheck", command: ["pnpm", "run", "--silent", "typecheck"] });
+  if (changedPaths.some((path) => ADE_RELEASE_INPUT.test(path)))
+    checks.push({
+      id: "ade-release",
+      command: ["node", "scripts/release/commands/check-ade-release.mjs"],
+    });
   checks.push(
     { id: "docs", command: ["pnpm", "run", "--silent", "docs:check"] },
     { id: "brand", command: ["pnpm", "run", "--silent", "brand:check"] },
