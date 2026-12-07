@@ -21,12 +21,10 @@ import {
   englishJudge,
   now,
   OTHER,
-  position,
   record,
   removeRoots,
   RULE,
   setUp,
-  transcripts,
   twoRuleJudge,
 } from "./turn-judgment-fixture.js";
 

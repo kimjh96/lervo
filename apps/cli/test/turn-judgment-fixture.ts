@@ -111,7 +111,7 @@ export function twoRuleJudge(otherCheck: "answered" | "failed" = "answered"): Ow
 }
 
 /** A transcript position in the fake transcript, whose offsets count lines. */
-export const position = (path: string, offset: number) => ({
+const position = (path: string, offset: number) => ({
   path,
   offset,
   device: "1",

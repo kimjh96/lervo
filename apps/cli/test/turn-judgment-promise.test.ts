@@ -219,9 +219,7 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
     await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: corrected }, held.ports);
     // The second Stop is given the requirement the named entry broke, with the records as they are.
     const judged = calls[0]!.request as JudgmentRequest;
-    expect(judged.untrustedRules.map((rule) => rule.text)).toContain(
-      TURN_PROMISE_REQUIREMENT.text,
-    );
+    expect(judged.untrustedRules.map((rule) => rule.text)).toContain(TURN_PROMISE_REQUIREMENT.text);
     expect(judged.untrustedTurn.openWork).toEqual([MEMORY_WORK, CONCURRENT_WRITE_WORK]);
     const [named, own] = await readTurnJudgments(earlier.root, later);
     expect(named).toMatchObject({
