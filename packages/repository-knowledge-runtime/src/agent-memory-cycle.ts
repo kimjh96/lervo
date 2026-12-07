@@ -80,7 +80,13 @@ export async function runAgentMemoryCycle(
     const canon = await checkAgentMemoryAgainstCanon(context, store);
     result.heldAgainstCanon = canon.held;
     result.releasedByCanon = canon.released;
-    await checkAgentMemoryAnchors({ root, store, readPlanLedger: readLedger, now });
+    await checkAgentMemoryAnchors({
+      root,
+      store,
+      storage: context.storage,
+      readPlanLedger: readLedger,
+      now,
+    });
     // ADR-0693 decision 8: team levels and growth, every 6 hours.
     result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
     const idle =
