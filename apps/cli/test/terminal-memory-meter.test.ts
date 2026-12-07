@@ -1,5 +1,7 @@
 // ADR-0726 "Agent memory performance": the meter a hook times its memory selection with.
-import { describe, expect, it } from "vitest";
+import { Worker } from "node:worker_threads";
+
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { measured, memorySelectionMeter } from "../src/terminal-memory-meter.js";
 
@@ -24,13 +26,31 @@ describe("the memory selection meter", () => {
     const time = meter.take()!;
     // Both steps' wall time: 5 ms spun, 5 ms spun, and 5 ms waited.
     expect(time.wallMicroseconds).toBeGreaterThanOrEqual(14_000);
-    // CPU counts the spins and not the wait, give or take the clock's grain.
+    // CPU counts at least the spins. It has no upper bound in wall time: the process's other threads
+    // count too (see the next test).
     expect(time.cpuMicroseconds).toBeGreaterThanOrEqual(8_000);
-    expect(time.cpuMicroseconds).toBeLessThanOrEqual(time.wallMicroseconds + 2_000);
     // A take resets the meter, so the next delivery claims only what ran after it.
     expect(meter.take()).toBeUndefined();
     meter.measure(() => spin(1));
     expect(meter.take()!.wallMicroseconds).toBeLessThan(time.wallMicroseconds);
+  });
+
+  it("counts the CPU of the process's other threads, so CPU can exceed wall time", async () => {
+    // A worker spins while the measured step only waits: the step's own thread uses next to no CPU,
+    // yet the meter counts the worker's, because the clock is the whole process's.
+    const worker = new Worker(
+      "const { parentPort } = require('node:worker_threads'); parentPort.postMessage('spinning'); const until = Date.now() + 200; while (Date.now() < until);",
+      { eval: true },
+    );
+    onTestFinished(async () => {
+      await worker.terminate();
+    });
+    await new Promise((started) => worker.once("message", started));
+    const meter = memorySelectionMeter();
+    await meter.measure(() => new Promise((settle) => setTimeout(settle, 40)));
+    const time = meter.take()!;
+    expect(time.wallMicroseconds).toBeGreaterThanOrEqual(39_000);
+    expect(time.cpuMicroseconds).toBeGreaterThanOrEqual(10_000);
   });
 
   it("counts a step that throws or rejects, and passes the failure on", async () => {

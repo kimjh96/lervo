@@ -18,8 +18,10 @@ export interface MemorySelectionMeter {
 }
 
 /**
- * A meter for one hook. Wall time includes Git child processes the reads wait on; CPU time is this
- * process's user and system time over the same span, which leaves those children out.
+ * A meter for one hook. Wall time includes Git child processes the reads wait on. CPU time is this
+ * process's user and system time over the same span on all its threads, the V8 compiler and garbage
+ * collector threads and the file-read pool included, so it can exceed wall time; it leaves Git child
+ * processes out.
  */
 export function memorySelectionMeter(): MemorySelectionMeter {
   let wall = 0n;
