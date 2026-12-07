@@ -10,7 +10,7 @@ import {
 } from "./work-record-draft.js";
 import { sameParty, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
 import { childrenOf, partyGone, inParties, partiesAbove } from "./work-record-links.js";
-import { askingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
+import { askingSession, asksOwnQuestion, waitsForOwnerAnswer } from "./work-record-asker.js";
 import { answerQuestion, withdrawQuestion } from "./work-record-questions.js";
 
 /** ADR-0700: answering a question, sending work back, and taking up what waited for the owner. */
@@ -81,7 +81,8 @@ export function returnWork(
   const withdraws = waitsForOwnerAnswer(record) && sameParty(record.worker, as);
   if (!withdraws && (sameParty(record.worker, as) || !(fromOwner || sameParty(record.with, as))))
     return refuseWork("work_not_yours", record.itemId);
-  if (partyGone(ledger, record.worker)) return refuseWork("work_worker_gone", record.itemId);
+  if (partyGone(ledger, record.worker) && !asksOwnQuestion(ledger, record, as))
+    return refuseWork("work_worker_gone", record.itemId);
   if (withdraws) return withdrawQuestion(ledger, record, input);
   // An agent above answers for the owner: the question record ends as the owner's answer ends it.
   if (ledger.questions.has(record.itemId)) return answerQuestion(ledger, record, input);
