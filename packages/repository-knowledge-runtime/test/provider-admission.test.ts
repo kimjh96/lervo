@@ -339,7 +339,7 @@ it("admits a new owner rule's placement calls outside the share's spacing, one a
 });
 
 // ADR-0745 admits a turn rejudgment this way; ADR-0755 admits a captured rule's cross-check and
-// ADR-0785 an owner turn's assessment alike.
+// ADR-0787 an owner turn's assessment alike.
 it.each(["owner_rule_turn_rejudge", "owner_rule_cross_check", "owner_turn_assessment"] as const)(
   "admits %s while a turn runs, outside the share, one at a time, never while paused",
   async (purpose) => {

@@ -1,4 +1,4 @@
-# ADR-0785: Assess owner turns outside the foreground share
+# ADR-0787: Assess owner turns outside the foreground share
 
 Status: `proposed`
 Decision date: 2026-12-08

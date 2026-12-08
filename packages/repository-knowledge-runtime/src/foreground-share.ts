@@ -25,7 +25,7 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  * on the same terms (ADR-0745); and `owner_rule_cross_check` when one ran and the call
  * cross-checks the owner rule an owner-turn assessment planned, on the same terms (ADR-0755); and
  * `owner_turn_assessment` when one ran and the call assesses a queued owner turn, on the same
- * terms, bounded by capture's own budgets (ADR-0785).
+ * terms, bounded by capture's own budgets (ADR-0787).
  */
 export type KnowledgeProviderAdmissionMode =
   | "idle"

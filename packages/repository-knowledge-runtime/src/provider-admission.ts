@@ -147,7 +147,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
    *
    * `owner_turn_assessment` and `owner_rule_cross_check`: an owner turn's assessment and the
    * ADR-0561 cross-check of the rule it planned, on the same terms; capture's own budgets bound
-   * them instead of the share's spacing (ADR-0755, ADR-0785).
+   * them instead of the share's spacing (ADR-0755, ADR-0787).
    */
   purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose;
   /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */

@@ -146,7 +146,7 @@ interface GovernedCallIdentity {
    * split between every repository and every class, gave owner turns fewer calls than they
    * arrive, so the queue only grew. It is admitted while a turn runs on a placement call's terms
    * and does not spend the cycle's provider quantum; capture's own budgets (four a cycle, twelve
-   * an hour, sixty a day) bound it instead (ADR-0785).
+   * an hour, sixty a day) bound it instead (ADR-0787).
    */
   ownerTurnAssessment?: boolean;
 }
