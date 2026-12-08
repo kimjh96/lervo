@@ -42,6 +42,16 @@ describe("the surface check", () => {
     ).toEqual([]);
   });
 
+  it("reads a property by its name, not a custom property whose name ends the same", () => {
+    // A custom property keeps a value for a var(); it sets nothing itself (pli_13eac43c).
+    expect(
+      stylesheetViolations(
+        ".row { --x-position: fixed; --x-backdrop-filter: blur(4px); position: relative; }",
+        "apps/ade/src/features/conversation/view/Row.module.css",
+      ),
+    ).toEqual([]);
+  });
+
   it("rejects a portal into the body outside the shared components", () => {
     const source = "return createPortal(<div />, document.body);";
     expect(scriptViolations(source, "apps/ade/src/features/a/view/A.tsx")).toEqual([

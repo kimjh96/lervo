@@ -153,6 +153,23 @@ describe("the elevation check", () => {
     ]);
   });
 
+  it("reads a property by its name, not a custom property whose name ends the same", () => {
+    // A custom property keeps a value for a var(); it sets nothing itself (pli_13eac43c).
+    const file = "packages/ui/src/PopoverMenu/PopoverMenu.module.css";
+    expect(
+      elevationViolations(
+        ".dock { --x-position: fixed; --x-z-index: 5; position: absolute; }\n" +
+          ".fill { background: var(--color-surface-floating); --x-backdrop-filter: blur(4px); }\n" +
+          `.pill { ${glass} --x-box-shadow: var(--shadow-menu); }\n` +
+          ".layered { z-index: 5; z-index: var(--stack-overlay); }",
+        file,
+      ),
+    ).toEqual([
+      `${file}: .fill takes the floating surface without its glass`,
+      `${file}: .pill floats on glass without its layer's shadow`,
+    ]);
+  });
+
   it("fails on a stylesheet it names that is gone, as when the design system moves", async () => {
     const root = await mkdtemp(join(tmpdir(), "elevation-"));
     await mkdir(join(root, "apps/ade/src"), { recursive: true });

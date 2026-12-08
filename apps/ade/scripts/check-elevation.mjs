@@ -11,6 +11,7 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
+import { declarations, declares, valuesOf } from "./declarations.mjs";
 import { interfaceFiles } from "./interface-sources.mjs";
 import { missingFiles } from "./named-files.mjs";
 
@@ -26,19 +27,27 @@ const FLOATING_CARDS = new Set([
   "packages/ui/src/FloatingCard/FloatingCard.module.css",
 ]);
 
-const FLOATING_CARD = /background(?:-color)?\s*:\s*var\(--color-surface-floating-card\)/u;
+/** The properties that set a surface's fill. */
+const FILL = ["background", "background-color"];
 
-/** A border that draws a line; `0` and `none` draw none, and a corner's radius is no line. */
-const DRAWN_EDGE = /(?:^|;)\s*border(?!-radius)(?:-[a-z-]+)?\s*:\s*(?!0\b|none\b)\S/u;
+/** Whether a rule puts its surface on the floating-card fill. */
+const isFloatingCard = (body) => declares(body, FILL, /^var\(--color-surface-floating-card\)/u);
+
+/** A border property; a corner's radius is no line. */
+const BORDER = /^border(?!-radius)(?:-[a-z-]+)?$/u;
+
+/** A value that draws a line: `0` and `none` draw none. */
+const DRAWS = /^(?!0\b|none\b)\S/u;
 
 /** The floating surface's fill, the tint of its glass. */
-const FLOATING_FILL = /background(?:-color)?\s*:\s*var\(--color-surface-floating\)/u;
+const hasFloatingFill = (body) => declares(body, FILL, /^var\(--color-surface-floating\)/u);
 
 /** Floating glass: the floating surface over a backdrop blur. */
-const isGlass = (body) => FLOATING_FILL.test(body) && /backdrop-filter\s*:\s*(?!none)/u.test(body);
+const isGlass = (body) =>
+  hasFloatingFill(body) && declares(body, "backdrop-filter", /^(?!none\b)/u);
 
 /** A menu's or a window's shadow, which lifts a surface onto a floating layer. */
-const FLOATING_SHADOW = /box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u;
+const hasFloatingShadow = (body) => declares(body, "box-shadow", /--shadow-(?:menu|window)\b/u);
 
 /** A floating layer's own shadow, which alone gives a floating surface its shape. */
 const LAYER_SHADOW = /^var\(--shadow-(?:menu|window|floating-card)\)$/u;
@@ -60,8 +69,8 @@ const KEYBOARD_FOCUS = {
   pattern: /\[data-keyboard-focus\]/u,
 };
 
-/** An outline that draws a line; `0` and `none` draw none, and its offset alone draws nothing. */
-const DRAWN_OUTLINE = /(?:^|;)\s*outline(?:-(?:style|width|color))?\s*:\s*(?!0\b|none\b)\S/u;
+/** An outline property; its offset alone draws nothing. */
+const OUTLINE = /^outline(?:-(?:style|width|color))?$/u;
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
@@ -142,9 +151,9 @@ const styles = (element, surface) =>
       [null, value].includes(surface.attributes.get(name)),
   );
 
-/** The box-shadow values of a rule's declarations. */
-const shadows = (body) =>
-  [...body.matchAll(/(?:^|;)\s*box-shadow\s*:\s*([^;]+)/gu)].map(([, value]) => value.trim());
+/** Whether a rule declares a property that `property` matches with a value that draws a line. */
+const drawsBy = (body, property) =>
+  declarations(body).some(([name, value]) => property.test(name) && DRAWS.test(value));
 
 /**
  * A line drawn around a floating surface, in any rule that styles it: a border that draws, an
@@ -153,14 +162,14 @@ const shadows = (body) =>
  * `data-keyboard-focus`, is the focus, not an edge; a border never is.
  */
 function drawsEdge(element, body, file) {
-  if (DRAWN_EDGE.test(body)) return true;
+  if (drawsBy(body, BORDER)) return true;
   // Read on the compound with what `:has()` or `:is()` hold left out, so a descendant's focus
   // (`.menu:has(:focus)`) is not the surface's own.
   if (FOCUS.test(element.last)) return false;
   if (file === KEYBOARD_FOCUS.file && KEYBOARD_FOCUS.pattern.test(element.last)) return false;
   return (
-    DRAWN_OUTLINE.test(body) ||
-    shadows(body).some((value) => value !== "none" && !LAYER_SHADOW.test(value))
+    drawsBy(body, OUTLINE) ||
+    valuesOf(body, "box-shadow").some((value) => value !== "none" && !LAYER_SHADOW.test(value))
   );
 }
 
@@ -174,11 +183,7 @@ export function elevationViolations(css, file) {
   const cards = [];
   for (const { selector, body } of rules(css)) {
     const glass = isGlass(body);
-    const into = FLOATING_CARD.test(body)
-      ? cards
-      : glass || FLOATING_SHADOW.test(body)
-        ? floating
-        : null;
+    const into = isFloatingCard(body) ? cards : glass || hasFloatingShadow(body) ? floating : null;
     if (into !== null) into.push(...subjects(selector).filter(({ classes }) => classes.length > 0));
   }
   for (const { selector, body } of rules(css)) {
@@ -189,9 +194,9 @@ export function elevationViolations(css, file) {
     const glass = isGlass(body);
     // The floating fill is the glass's tint: alone, on a surface that does not float, it is a
     // sheer patch with nothing blurred behind it (surface audit, pli_e4f080ee).
-    if (FLOATING_FILL.test(body) && !glass)
+    if (hasFloatingFill(body) && !glass)
       violations.push(`${file}: ${selector} takes the floating surface without its glass`);
-    if (glass && !FLOATING_SHADOW.test(body))
+    if (glass && !hasFloatingShadow(body))
       violations.push(`${file}: ${selector} floats on glass without its layer's shadow`);
     // Floating glass, any surface on a floating layer's shadow, and a floating card, such as the
     // question card docked above the reply card, take their shape from that shadow alone: a line
@@ -204,20 +209,20 @@ export function elevationViolations(css, file) {
       else if (floating.some((surface) => styles(element, surface)))
         violations.push(`${file}: ${part} floats with a drawn edge`);
     }
-    const card = FLOATING_CARD.test(body);
-    if (card && !/box-shadow\s*:[^;]*--shadow-floating-card\b/u.test(body))
+    if (isFloatingCard(body) && !declares(body, "box-shadow", /--shadow-floating-card\b/u))
       violations.push(`${file}: ${selector} is a floating card without shadow.floatingCard`);
-    const stack = /z-index\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
+    // The last declaration of a property is the one that holds.
+    const stack = valuesOf(body, "z-index").at(-1);
     if (stack !== undefined && !/^var\(--stack-[a-z-]+\)$/u.test(stack))
       violations.push(`${file}: ${selector} stacks by ${stack}, not a stacking token`);
-    if (/position\s*:\s*fixed/u.test(body)) {
+    if (declares(body, "position", /^fixed$/u)) {
       const layer = `var(--stack-${LAYERS.get(file) ?? "overlay"})`;
       if (stack !== layer)
         violations.push(`${file}: ${selector} floats over the window without z-index ${layer}`);
     }
   }
   // A floating card that went back to glass, or lost its surface, would pass every rule above.
-  if (FLOATING_CARDS.has(file) && !rules(css).some(({ body }) => FLOATING_CARD.test(body)))
+  if (FLOATING_CARDS.has(file) && !rules(css).some(({ body }) => isFloatingCard(body)))
     violations.push(`${file}: holds a floating card that is not on color.surface.floatingCard`);
   return violations;
 }
