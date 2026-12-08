@@ -1,0 +1,93 @@
+// Which changes the ADE jobs of Code quality verify (ADR-0800). The ADE checks ran in their own
+// path-filtered workflow that `main` did not require, so on 2026-12-08 #1421 merged on an ADE pass
+// from before #1464 and #1541 added the checks it broke. Code quality's plan reads this to run the
+// ADE jobs inside the required check, and a push to `main` reads it to hold the ADE pull requests
+// it can turn red.
+
+/** The directories whose files the ADE build, checks, and WebKit suites read. */
+export const ADE_INPUT_DIRECTORIES = Object.freeze([
+  "apps/ade/",
+  ".changes/ade/",
+  "packages/session-host-contract/",
+  "packages/design-tokens/",
+  "packages/ui/",
+  "packages/catalog/",
+]);
+
+/**
+ * The ADE release checker the "ADE checks" job runs, with every release module, since it imports
+ * five of them and a broken export fails it on import (ADR-0615). The pre-push check reads this too.
+ */
+export const ADE_RELEASE_CHECKER =
+  /^scripts\/release\/(?:lib\/[^/]+|commands\/check-ade-release)\.mjs$/u;
+
+/** Whether `path` is a file the ADE jobs read beyond the repository's shared inputs. */
+export function adeInput(path) {
+  return (
+    ADE_INPUT_DIRECTORIES.some((directory) => path.startsWith(directory)) ||
+    ADE_RELEASE_CHECKER.test(path)
+  );
+}
+
+/** The test units (ADR-0725) an affected selection names when its change reaches the ADE build. */
+const ADE_UNITS = new Set([
+  "apps/ade",
+  "packages/session-host-contract",
+  "packages/design-tokens",
+  "packages/ui",
+  "packages/catalog",
+]);
+
+/**
+ * The ADE inputs of the aggregate, read from the verification job's `needs`. GitHub reruns a run
+ * with the definition it started with, as ADR-0786's holds do, so a run that started before
+ * ADR-0800 has neither ADE job nor the plan's `ade` output. Such a run cannot verify the ADE: when
+ * its plan selected every test or an ADE unit, it gets no ADE verdict to check (`legacy`), so the
+ * aggregate fails it and a push runs the new definition; otherwise its change does not reach the
+ * ADE build, and the ADE jobs count as skipped.
+ */
+export function adeVerdictInputs(jobs) {
+  const plan = jobs.plan?.outputs ?? {};
+  if ("ade" in jobs || "ade-browser" in jobs || "ade" in plan)
+    return {
+      ade: jobs.ade?.result,
+      adeBrowser: jobs["ade-browser"]?.result,
+      adeRequired: { true: true, false: false }[plan.ade],
+    };
+  const units = parseUnits(plan.testUnits);
+  const reaches =
+    plan.testSelection === "none"
+      ? false
+      : plan.testSelection !== "affected" ||
+        units === null ||
+        units.some((unit) => ADE_UNITS.has(unit));
+  return reaches
+    ? { ade: undefined, adeBrowser: undefined, adeRequired: undefined, legacy: true }
+    : { ade: "skipped", adeBrowser: "skipped", adeRequired: false };
+}
+
+/** The plan's `testUnits` list, or null when it is not a list of names. */
+function parseUnits(value) {
+  try {
+    const units = JSON.parse(value ?? "");
+    return Array.isArray(units) && units.every((unit) => typeof unit === "string") ? units : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a run verifies the ADE: always for a dispatched or scheduled run and for changes that
+ * cannot be read; otherwise when the change touches an ADE input, the workflow that defines the
+ * ADE jobs, or a repository root file other than Markdown (package manifests, the lockfile, and
+ * TypeScript, lint and format settings, which the ADE build reads too).
+ */
+export function adeVerificationRequired({ eventName, paths }) {
+  if (!["push", "pull_request"].includes(eventName) || paths === null) return true;
+  return paths.some(
+    (path) =>
+      adeInput(path) ||
+      path === ".github/workflows/code-quality.yml" ||
+      (!path.includes("/") && !path.endsWith(".md")),
+  );
+}

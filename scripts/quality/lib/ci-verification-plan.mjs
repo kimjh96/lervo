@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 
+import { adeVerificationRequired } from "./ci-ade-scope.mjs";
 import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
@@ -74,6 +75,8 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
           : undefined,
     }),
     changedPathCount: paths?.length ?? null,
+    // ADR-0800: the ADE jobs run inside the required check whenever the change reaches the ADE.
+    ade: String(adeVerificationRequired({ eventName, paths })),
     testSelection: selection.testSelection,
     testUnits: JSON.stringify(selection.testUnits),
     testSelectionReason: selection.testSelectionReason,

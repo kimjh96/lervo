@@ -34,7 +34,8 @@ describe("ADE review checklist", () => {
     );
   });
 
-  // `main` requires no ADE job, so the checklist names each as the evidence (Bora, #1336).
+  // The checklist names each ADE job as the evidence (Bora, #1336); `main` requires them through
+  // the Code quality verdict since ADR-0800.
   it("asks A13 for every ADE job's result in CI", () => {
     const row = checklist.split("\n").find((line) => /^\|\s*A13\s*\|/u.test(line));
     assert.ok(row, "the checklist has an A13 row");
