@@ -141,6 +141,17 @@ describe("freshness diff pieces", () => {
     ).toBe("x\ne\ny\n");
   });
 
+  it("writes a side that covers no line at the line before it, as git does", () => {
+    const added = [...HEADER, "@@ -0,0 +1,4 @@", "+a", "+b", "+c", "+d"].join("\n");
+    // Room for two added lines beside the header, not four.
+    const pieces = freshnessDiffPieces(`${added}\n`, within(HEADER.join("\n").length + 24))!;
+    expect(pieces.map((piece) => piece.split("\n")[HEADER.length])).toEqual([
+      "@@ -0,0 +1,2 @@",
+      "@@ -0,0 +3,2 @@",
+    ]);
+    expect(apply("", pieces)).toBe("a\nb\nc\nd\n");
+  });
+
   it("returns null for a diff without hunks, and for a row that does not fit alone", () => {
     const binary = `${HEADER[0]}\nindex 1111111..2222222 100644\nBinary files a/x and b/x differ\n`;
     expect(freshnessDiffPieces(binary, () => true)).toBeNull();

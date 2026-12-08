@@ -346,6 +346,8 @@ describe("freshness request bound", () => {
         bySections.set(key, [...(bySections.get(key) ?? []), call]);
       }
       expect(bySections.size).toBeGreaterThanOrEqual(2);
+      // Sections join up to the document's share: 37 pages over 8 groups, not 2 for each of 401.
+      expect(calls.length).toBeLessThan(50);
       for (const pages of bySections.values()) {
         expect(pages.length).toBeGreaterThanOrEqual(2);
         expect(pages.map((call) => call.diffs![0]!.diffPart)).toEqual(
