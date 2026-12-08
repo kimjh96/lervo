@@ -53,8 +53,8 @@ const TYPES = {
 };
 
 /**
- * Serves a built page's directory on a free local port. `pending()` names the requests it has
- * received and not yet answered in full, for `openServed` to report.
+ * Serves a built page's directory on a free local port. `pending()` names the requests it is
+ * still answering, neither answered in full nor closed, for `openServed` to report.
  */
 export function serve(directory) {
   const base = resolve(directory);
@@ -62,10 +62,10 @@ export function serve(directory) {
   const server = createServer((request, response) => {
     const seen = { path: request.url, since: Date.now(), state: "received" };
     answering.add(seen);
+    // A response ends once it is answered in full or its connection closes; one cut off midway
+    // waits for nothing more, so a later timeout must not name it.
     response.on("finish", () => answering.delete(seen));
-    response.on("close", () => {
-      if (answering.has(seen)) seen.state = "closed before its end";
-    });
+    response.on("close", () => answering.delete(seen));
     const path = normalize(decodeURIComponent(new URL(request.url, "http://localhost").pathname));
     const file = join(base, path === "/" ? "index.html" : path);
     if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
