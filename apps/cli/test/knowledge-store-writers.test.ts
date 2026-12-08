@@ -35,6 +35,7 @@ import {
   recordOwnerTurn,
   runKnowledgeRuleEnforcementCycle,
   writeKnowledge,
+  writeOwnerKnowledgeRule,
   type KnowledgeRuleEnforcementCycleResult,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
@@ -59,6 +60,7 @@ import { readPracticeState } from "../../../packages/repository-knowledge-runtim
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
+import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import {
   instructionCaptureAttentionItems,
   instructionCaptureCompactLines,
@@ -595,8 +597,15 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
   const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
   const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
 
-  /** Intake of `request`, which names no rule ID, with the classifier listing the stored rule. */
-  async function intakeReplacing(root: string, relation: "contradict" | "unrelated") {
+  /**
+   * Intake of `request`, which names no rule ID, with the classifier listing the stored rule;
+   * `afterCheck` runs once the conflict check has answered.
+   */
+  async function intakeReplacing(
+    root: string,
+    relation: "contradict" | "unrelated",
+    afterCheck: () => Promise<void> = async () => {},
+  ) {
     await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
     const conflictRequests: string[] = [];
     const stdout: string[] = [];
@@ -646,6 +655,7 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
         askKnowledgeRuleScope: () => async (call) => {
           if (call.request.task !== "owner_rule_conflict_check") return scope(call);
           conflictRequests.push(JSON.stringify(call.request));
+          await afterCheck();
           return {
             status: "answered",
             value:
@@ -669,6 +679,7 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
       result: JSON.parse(stdout.join("")) as {
         status: string;
         ruleId: string;
+        replacedPaths: string[];
         heldReplacementPaths: string[];
         heldReplacementKept: unknown[];
       },
@@ -683,6 +694,7 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
     expect(result.status).toBe("applied");
     expect(conflictRequests).toHaveLength(1);
     expect(conflictRequests[0]).not.toContain(oldRuleId);
+    expect(result.replacedPaths).toEqual([oldPath]);
     expect(result.heldReplacementPaths).toEqual([]);
     expect(result.heldReplacementKept).toEqual([]);
     await withStore(root, async (storage) => {
@@ -707,8 +719,40 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
     await migrate(root);
     const { result } = await intakeReplacing(root, "unrelated");
     expect(result.status).toBe("applied");
+    expect(result.replacedPaths).toEqual([]);
     expect(result.heldReplacementPaths).toEqual([oldPath]);
     expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "unrelated" }]);
+    expect(formatIntake(result as never, null)).toContain(
+      `kept, not named as replaced: ${oldPath} (conflict check: ${oldRuleId} unrelated)`,
+    );
+    await withStore(root, async (storage) => {
+      expect(
+        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), oldRuleId),
+      ).toMatchObject({ state: "active" });
+    });
+  });
+
+  it("reports a rule the check found reversed but the store kept, because its text changed, as kept with why", async () => {
+    const root = await clone();
+    await migrate(root);
+    // The owner rewrites the older rule between the check and the apply: the hash guard keeps it.
+    const { result } = await intakeReplacing(root, "contradict", () =>
+      withStore(root, async (storage) => {
+        await writeOwnerKnowledgeRule(storage, {
+          statementId: "kinstruction_old_rewritten",
+          ruleId: oldRuleId,
+          text: oldRule.replace("Mac only", "Mac first"),
+          supersedes: [],
+        });
+      }),
+    );
+    expect(result.status).toBe("applied");
+    expect(result.replacedPaths).toEqual([]);
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "rule_changed" }]);
+    expect(formatIntake(result as never, null)).toContain(
+      `kept, not named as replaced: ${oldPath} (conflict check: ${oldRuleId} rule_changed)`,
+    );
     await withStore(root, async (storage) => {
       expect(
         await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), oldRuleId),

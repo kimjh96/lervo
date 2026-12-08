@@ -222,4 +222,15 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
     expect(candidate).toBeDefined();
     expect(candidate?.checkedSupersedes).toBeUndefined();
   });
+
+  it("defers the capture, storing no candidate, when the provider cannot answer the check", async () => {
+    const f = await storeCaptureFixture();
+    await f.conflictAnswer({ quota: true });
+    expect(await f.capture()).toMatchObject({
+      status: "completed",
+      instructionCandidateCount: 0,
+      deferred: "knowledge_provider_paused",
+    });
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+  });
 });
