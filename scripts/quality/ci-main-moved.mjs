@@ -14,13 +14,16 @@
 //           fails the holds. When a call still fails after its retries, it fails the job instead
 //           of admitting it.
 //   wait    Dispatched with a run id: waits for that run to end, then reruns it when a hold of its
-//           head is still open, or fails the holds when GitHub will not run it again.
+//           head is still open, or fails the holds when GitHub will not run it again. A run whose
+//           pull request moved to another head is not rerun: the rerun would cancel the run of
+//           the current head.
 import { appendFileSync } from "node:fs";
 
 import {
   PULL_REQUEST_FILE_LIMIT,
   affectedPullRequests,
   changedPaths,
+  headSuperseded,
   isRevision,
   newestPullRequestRun,
   runPredatesSettle,
@@ -288,6 +291,13 @@ export async function wait({
     if (!RERUNNABLE_WORKFLOWS.includes(workflow) || run.event !== "pull_request")
       throw new Error(`ci_main_moved_run_unexpected: ${run.path} ${run.event}`);
     if (run.status === "completed") {
+      // The holds on a replaced head block nothing; the current head's own run settles its holds.
+      if (headSuperseded(run)) {
+        log(
+          `Run ${runId} tested ${run.head_sha}, which no open pull request carries now; not rerun`,
+        );
+        return "superseded";
+      }
       const holds = await holdsOf(api, repository, run.head_sha);
       if (waitDecision(holds) === "settled") {
         log(`Run ${runId} settled every hold of ${run.head_sha}`);

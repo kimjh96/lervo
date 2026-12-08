@@ -886,6 +886,32 @@ describe("waiting for a run to end", () => {
     assert.equal(await baseChange.run(), "rerun");
   });
 
+  it("does not rerun a run whose pull request a push moved to another head (#1564)", async () => {
+    // 2026-12-08: a push moved #1564 from caedbc89a to 7b83c1dd3 at 19:47:27Z. The wait for
+    // caedbc89a's run 48143295890 reran it at 19:49:15Z with its hold still open, and the rerun
+    // took #1564's Code quality group and cancelled 7b83c1dd3's run 48145932604 at 19:49:18Z.
+    const old = "caedbc89a73a1577d39acda8f72190056a278815";
+    const current = "7b83c1dd3886dc2cf9e3fa6ec0bf367452cf4367";
+    const pullRequest = (sha) => [{ number: 1564, head: { sha } }];
+    const runOf = (head, pullRequests) => ({
+      [`GET repos/${repository}/actions/runs/501`]: prRun({
+        head_sha: head,
+        pull_requests: pullRequests,
+      }),
+      [`GET repos/${repository}/commits/${head}/check-runs`]: { check_runs: open },
+    });
+    const moved = waitWith(["completed"], open, undefined, runOf(old, pullRequest(current)));
+    assert.equal(await moved.run(), "superseded");
+    assert.equal(
+      moved.calls.some(({ method }) => method !== "GET"),
+      false,
+    );
+    for (const pullRequests of [pullRequest(current), []]) {
+      const kept = waitWith(["completed"], open, undefined, runOf(current, pullRequests));
+      assert.equal(await kept.run(), "rerun");
+    }
+  });
+
   it("fails the holds of a run GitHub will not run again, so they wait for a push", async () => {
     // A run older than GitHub's rerun window is refused; an open hold would block forever (Orin).
     const refused = waitWith(["completed"], open, undefined, {
