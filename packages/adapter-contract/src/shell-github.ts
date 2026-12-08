@@ -137,6 +137,21 @@ export function apiPostsReview(words: readonly string[]): boolean {
 }
 
 /**
+ * Whether a `gh api` call only reads (ADR-0761): a `GET` to an endpoint written out, never a
+ * GraphQL call, which could hold a mutation, and never one with a field or `--input`, which
+ * `gh api` sends as a `POST` unless a method is named.
+ */
+export function apiReads(words: readonly string[]): boolean {
+  const { endpoint, method } = apiRequest(words);
+  return (
+    endpoint !== undefined &&
+    endpoint !== "graphql" &&
+    method === "GET" &&
+    !EXPANSION.test(endpoint)
+  );
+}
+
+/**
  * The `title` field a `gh api` call sends, and whether it is read from a file (`-F title=@file`);
  * `input` when the body comes from `--input`, whose fields Lervo does not read.
  */

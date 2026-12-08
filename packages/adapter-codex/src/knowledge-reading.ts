@@ -11,6 +11,7 @@ import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter
 import {
   shellConsequentialActions,
   shellExecution,
+  shellGitHubReadsOnly,
   shellGitHubUnread,
   shellNamedPaths,
 } from "@lervo/adapter-contract/shell";
@@ -118,6 +119,10 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   githubUnread: (toolName, input) => {
     const command = toolName === "Bash" ? shellCommand(input) : null;
     return command === null ? null : shellGitHubUnread(command);
+  },
+  githubReadsOnly: (toolName, input) => {
+    const command = toolName === "Bash" ? shellCommand(input) : null;
+    return command !== null && shellGitHubReadsOnly(command);
   },
   contextAnswer: (context) => answer({ additionalContext: context }),
   denyAnswer: (reason) =>
