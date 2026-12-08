@@ -91,6 +91,7 @@ GitHub fixes a pull request run's `github.sha`, its `refs/pull/N/merge` commit, 
 - **A conflict fails the plan visibly** with `ci_current_merge_conflict`. The pull request then needs the base merged into it, as GitHub's mergeability check would also show.
 - **The scope is the pull request's own change on that base.** `ci-plan.mjs` diffs the merge against its first parent, the tested base, not the event's recorded base. Commit lint and the pull request release completion check read the same base from the plan. A recorded base from before newer merges would widen the scope with everything merged since, and release completion could then demand intent for a path the pull request never touched.
 - **A merge that never starts keeps its own error.** When `git merge` fails before leaving anything to abort, such as for an unreadable commit, the plan fails with `ci_current_merge_failed` and git's message instead of the abort's.
+- **A closed pull request stops its runs.** GitHub keeps a queued run after its pull request closes or merges, and on 2026-12-08 11 of 40 queued runs belonged to such branches. `pull-request-closed.yml` runs `main`'s definition on `pull_request_target` `closed` and cancels every unfinished `pull_request` run of the head branch, unless another open pull request uses it. It never checks out the pull request's code. The main-moved sweep reads only open pull requests, so it never reruns such a run ([ADR-0801](../decisions/operations/services/continuous-integration/0801-stop-the-runs-of-a-closed-pull-request.md)).
 
 ## The main guard
 
