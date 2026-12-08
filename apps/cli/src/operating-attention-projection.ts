@@ -23,6 +23,7 @@ import {
   type StructuralConceptNearBound,
   type WorkstreamFreshness,
 } from "@lervo/repository-knowledge";
+import type { CheckSlotSnapshot } from "@lervo/node-work-admission";
 import type {
   AgentMemoryStepFailure,
   StaleGitIndexLock,
@@ -52,7 +53,6 @@ import {
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
 import { checkSlotAttentionItems } from "./check-slot-attention.js";
-import type { CheckSlotSnapshot } from "./check-slot-store.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
 import type { ReportReading } from "./conversation-cleanup-report.js";

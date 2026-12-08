@@ -3,6 +3,7 @@ import { chmod, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 
+import { type InProcessCheckSlotPorts, underHostCheckSlot } from "@lervo/node-work-admission";
 import { runVerificationSuite } from "@lervo/verification";
 
 import { toolEnvironment, type ToolEnvironmentDetection } from "./tool-environment.js";
@@ -62,13 +63,21 @@ function runningCliDirectory(cliEntry: string | undefined): Promise<string | nul
 }
 
 /**
- * The one way convergence runs a verification suite: always with the environment above. Every
- * convergence suite runs under the resident's service manager, and a call that forgot the
- * environment failed every canonical integration on `spawnSync pnpm ENOENT` (2026-11-23).
+ * The one way convergence runs a verification suite: always with the environment above, and while
+ * this process holds one of the host's check slots (ADR-0793). Every convergence suite runs under
+ * the resident's service manager, and a call that forgot the environment failed every canonical
+ * integration on `spawnSync pnpm ENOENT` (2026-11-23). A suite such as `turbo run typecheck lint
+ * test build` starts many workers; run beside the sessions' slotted checks it timed out under a
+ * load of 20 to 40 and failed the repository's gate (pli_fb488c50).
  */
 export function runConvergenceVerificationSuite(
   input: Parameters<typeof runVerificationSuite>[0],
   environment: NodeJS.ProcessEnv,
+  slots?: InProcessCheckSlotPorts,
 ): ReturnType<typeof runVerificationSuite> {
-  return runVerificationSuite(input, { environment });
+  return underHostCheckSlot(
+    () => runVerificationSuite(input, { environment }),
+    input.signal,
+    slots,
+  );
 }
