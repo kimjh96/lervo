@@ -20,7 +20,8 @@ import { change, itemOf, turnItemOf, type Context, type MoveAction } from "./wor
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
 import { refusalFailure } from "./work-done-landed.js";
-import { checkLearnedFirst, learnedLine } from "./work-learned-command.js";
+import { learnedLine } from "./work-learned-command.js";
+import { checkLessonOfMove } from "./work-lesson-first.js";
 import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
@@ -28,21 +29,6 @@ import { keepProblemReason } from "./work-problem-reason.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
-
-/** Checks the lesson of a `done`, `return`, or `ask` against the record it goes with, first. */
-async function checkLessonOf(
-  context: Context,
-  roots: { readonly evidenceRoot: string; readonly executionRoot: string },
-  action: MoveAction,
-): Promise<void> {
-  if (context.values.learned === undefined) return;
-  if (action !== "done" && action !== "return" && action !== "ask") return;
-  const ledger = readWorkLedger(context.storage);
-  const itemId = action === "return" ? context.item : (context.item ?? turnItemOf(context, ledger));
-  const record = itemId === undefined || itemId === null ? undefined : ledger.records.get(itemId);
-  // Without its record the move itself refuses, and says why.
-  if (record !== undefined) await checkLearnedFirst(context, roots, record, context.values);
-}
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
@@ -113,7 +99,7 @@ export async function runWorkCommand(
       }
       // A lesson that cannot be kept refuses the whole command before anything changes, so the
       // agent can run it again with what was missing (pli_dcb45a59).
-      await checkLessonOf(context, roots, action as MoveAction);
+      await checkLessonOfMove(context, roots, action!, (ledger) => turnItemOf(context, ledger));
       const move = await change(context, action as MoveAction);
       if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {

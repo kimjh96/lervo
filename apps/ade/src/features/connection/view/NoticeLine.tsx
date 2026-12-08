@@ -1,5 +1,5 @@
 import { FormattedMessage, useIntl } from "react-intl";
-import { ChevronDownIcon, Presence, useResizeSpace } from "@lervo/ui";
+import { DisclosureCaret, Presence, useResizeSpace } from "@lervo/ui";
 
 import type { Notice, NoticeKind } from "../model/notices";
 import styles from "./FooterNotices.module.css";
@@ -93,8 +93,8 @@ export function NoticeLine(props: {
       </Presence>
       {/* motion: Fixed parts */}
       {action === null && props.onToggle !== undefined ? (
-        <span className={styles.caret} data-open={open ? "" : undefined}>
-          <ChevronDownIcon size="sm" />
+        <span className={styles.caret}>
+          <DisclosureCaret open={open} closed="down" />
         </span>
       ) : null}
     </>

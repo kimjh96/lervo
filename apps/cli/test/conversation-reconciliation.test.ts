@@ -22,6 +22,7 @@ import {
   reconcileWaitingSession,
 } from "../src/conversation-turn-reconciliation.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
+import { HELD_MESSAGE_SHOWN } from "../src/terminal-stop-decision.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import {
@@ -158,7 +159,7 @@ describe("reconciliation at the turn's end", () => {
     const answer = await stop(second.sessionId, second.worktree);
     expect(answer.decision).toBe("block");
     expect(answer.reason).toBe(
-      `Lervo found changes in this turn that conflict with other work. \`src/a.ts\` is claimed by Arin (Developer) in "Log format". Two agents changing one path in parallel conflict when their work integrates. Do not write these paths another way. Mention @Arin with the change you need, or end your turn saying what waits on it. Lervo checks again when this turn ends: what still conflicts then stays unresolved, and sealing waits until it resolves.`,
+      `Lervo found changes in this turn that conflict with other work. \`src/a.ts\` is claimed by Arin (Developer) in "Log format". Two agents changing one path in parallel conflict when their work integrates. Do not write these paths another way. Mention @Arin with the change you need, or end your turn saying what waits on it. Lervo checks again when this turn ends: what still conflicts then stays unresolved, and sealing waits until it resolves.\n\n${HELD_MESSAGE_SHOWN}`,
     );
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/a.ts", "src/b.ts"]);
     expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual(["src/b.ts"]);

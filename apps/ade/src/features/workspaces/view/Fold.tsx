@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from "react";
-import { ChevronDownIcon } from "@lervo/ui";
+import { DisclosureCaret } from "@lervo/ui";
 
 import { useWorkspaceStore } from "../model/store";
 import styles from "./WorkspaceList.module.css";
@@ -26,7 +26,6 @@ export function Fold(props: { workspaceId: string; folded: boolean }) {
   return (
     <span
       className={styles.fold}
-      data-folded={props.folded ? "" : undefined}
       aria-hidden="true"
       onClick={(event) => {
         // The fold is the row's own; the rest of the row opens the conversation.
@@ -36,7 +35,7 @@ export function Fold(props: { workspaceId: string; folded: boolean }) {
     >
       {/* The chevron turns, as a tool line's caret does, rather than swapping icons in one frame
           (owner, 2026-11-29). */}
-      <ChevronDownIcon size="sm" />
+      <DisclosureCaret open={!props.folded} closed="end" />
     </span>
   );
 }

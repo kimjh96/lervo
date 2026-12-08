@@ -166,14 +166,6 @@ button.summary {
   color: var(--color-text-tertiary);
 }
 
-.caret > svg {
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open] > svg {
-  transform: rotate(180deg);
-}
-
 /* What a line leaves out opens under it, aligned with its sentence. */
 .detail {
   margin: 0 0 var(--space-6);

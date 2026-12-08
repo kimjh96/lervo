@@ -33,6 +33,7 @@ import { receiverOf, resultCommit } from "./work-named-inputs.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { decideWithSteps, nameNextSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownerDelegateFor } from "./work-owner-delegate.js";
+import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
 const ATTEMPTS = 5;
@@ -82,7 +83,13 @@ const assign: Action = async (context, ledger) => {
     if (extra !== undefined)
       throw new WorkUsageError(`Handing work over changes only its worker; drop --${extra}.`);
     const itemId = context.item;
-    const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
+    const handed = ledger.records.get(itemId);
+    // A record that is not there is refused by the move itself, which says why.
+    if (handed !== undefined)
+      await refuseRuleDeniedMove(context, to.agentId, "hand", handed.reviews !== null, {
+        workspaceId: to.workspaceId,
+      });
+    const changedFiles = await broughtChanges(context, handed);
     const owner = await delegateOf(context, ledger, itemId);
     return (latest) => {
       if (!owner.current(latest)) throw new WorkChangedMeanwhile();
@@ -97,6 +104,9 @@ const assign: Action = async (context, ledger) => {
   );
   if (!named.every((value) => ITEM_ID.test(value)))
     throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
+  await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined, {
+    workspaceId: to.workspaceId,
+  });
   const itemId = `pli_${randomBytes(12).toString("hex")}`;
   return (latest) =>
     assignWork(latest, {

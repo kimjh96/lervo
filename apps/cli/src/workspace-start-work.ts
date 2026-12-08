@@ -10,8 +10,10 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
+import { defaultHostedProvider } from "./hosted-session-adapters.js";
 import { callerOfWork } from "./work-caller.js";
 import { refusalText } from "./work-command-text.js";
+import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
 import { newWorkItemId } from "./work-room-ports.js";
 import { registeredRepository } from "./workspace-launch-service.js";
 
@@ -25,6 +27,8 @@ export interface StartedWork {
   readonly doneWhen: string;
   /** The starter's record the work is a step of, or null for a record of its own. */
   readonly parentId?: string | null;
+  /** The provider the conversation runs on, as `--provider` names it; Claude when it names none. */
+  readonly provider?: string;
   readonly now: Date;
 }
 
@@ -51,6 +55,15 @@ export async function givesWorkThere(
 ): Promise<GiveWork> {
   const { repositoryRoot } = await registeredRepository(work.repository);
   const caller = await callerOfWork(environment, { evidenceRoot: repositoryRoot });
+  // ADR-0743, the `work_record` point: the lead is given work of its own, never a review, in a
+  // conversation that runs on the provider the start names.
+  await refuseRuleDeniedMove(
+    { repositoryRoot, caller, now: work.now },
+    work.agentId,
+    "assign",
+    false,
+    { provider: work.provider ?? defaultHostedProvider },
+  );
   const itemId = newWorkItemId();
   const decide = (workspaceId: string) => (ledger: WorkLedger) =>
     assignWork(ledger, {

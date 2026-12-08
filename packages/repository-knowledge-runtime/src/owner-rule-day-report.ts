@@ -1,8 +1,8 @@
 // ADR-0743, "A daily report per rule": one row per owner rule for a UTC day, with its enforcement
 // points and what each point recorded. The turn judge's counts come from the host-private judgment
-// record and a `tool_call` denial's refusals from the point result record; a point whose results
-// Lervo does not record shows that it does not, never a count it did not see. The knowledge
-// resident writes the previous day's report once.
+// record, and a `tool_call` or `work_record` denial's refusals from the point result record; a
+// point whose results Lervo does not record shows that it does not, never a count it did not see.
+// The knowledge resident writes the previous day's report once.
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleCallDenial,
+  knowledgeRuleMoveDenial,
   knowledgeRuleUnenforced,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleEnforcementPointKind,
@@ -53,8 +54,9 @@ export interface OwnerRuleDayReportPoint {
    */
   counted: boolean;
   /**
-   * The calls a `tool_call` denial refused that day; null when the point is not a denial or the
-   * day's point result record could not be read, and absent in a report written before it.
+   * The calls a `tool_call` denial, or the moves a `work_record` denial, refused that day; null
+   * when the day's point result record could not be read, and absent when the point is not a
+   * denial or in a report written before it.
    */
   refused?: number | null;
   note: string | null;
@@ -101,7 +103,7 @@ export interface OwnerRuleDayReport {
 
 const NOTES: Record<Exclude<KnowledgeRuleEnforcementPointKind, "turn_words">, string> = {
   tool_call: "delivers the rule at the call; no call is refused",
-  work_record: "refused moves are not recorded by Lervo yet",
+  work_record: "names no move denial; no move is refused",
   review: "review verdicts are not recorded by Lervo yet",
   ci: "not recorded by Lervo",
 };
@@ -131,7 +133,12 @@ function pointsOf(
 ): OwnerRuleDayReportPoint[] {
   return enforcement.points.map(({ point, check }): OwnerRuleDayReportPoint => {
     if (point === "turn_words") return { point, check, counted: true, note: null };
-    const denial = point === "tool_call" ? knowledgeRuleCallDenial(check) : null;
+    const denial =
+      point === "tool_call"
+        ? knowledgeRuleCallDenial(check)
+        : point === "work_record"
+          ? knowledgeRuleMoveDenial(check)
+          : null;
     if (denial === null || denial === "invalid")
       return { point, check, counted: false, note: NOTES[point] };
     if (results === "unreadable")
@@ -139,7 +146,8 @@ function pointsOf(
     const refused = results.filter(
       (result) => result.ruleId === ruleId && result.point === point && result.check === check,
     ).length;
-    return { point, check, counted: false, refused, note: "allowed calls are not counted" };
+    const allowed = point === "tool_call" ? "allowed calls" : "allowed moves";
+    return { point, check, counted: false, refused, note: `${allowed} are not counted` };
   });
 }
 
