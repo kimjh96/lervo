@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_293c4fa0a80b6ecb1adb1258"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Run the macOS host follower and the context server it supervises at interactive priority, so hooks no longer starve at utility QoS on a busy host."
