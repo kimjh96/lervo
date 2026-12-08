@@ -1,8 +1,9 @@
 // The stylesheet check for the ADE motion principles: durations and easings come from the motion
 // tokens, only opacity, transform, and control colors move, keyframes animate only opacity,
 // transform, the working line's background position, and backdrop blurs, and no element with a
-// backdrop blur fades in (ADE motion, "Verification"; ADE craft rules, 19). It also reads the
-// components, so glass drawn inside a view carries the mark the view's crossing keeps whole.
+// backdrop blur fades in, and glass opens only as its closing played backwards (ADE motion,
+// "Verification"; ADE craft rules, 19). It also reads the components, so glass drawn inside a view
+// carries the mark the view's crossing keeps whole.
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
@@ -29,6 +30,13 @@ const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backd
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
 // opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
 const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
+/**
+ * A view's stylesheet turns nothing: the one thing in a view that turns is a disclosure's caret,
+ * and `DisclosureCaret` in `@lervo/ui` turns it on the clock of what it opens (ADE motion,
+ * "Disclosure"). On 2026-12-07 seven views each turned their own caret over `change`, ahead of
+ * the space they opened.
+ */
+const VIEW_STYLESHEET = /(?:^|\/)apps\/ade\/src\//u;
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/iu;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/iu;
 
@@ -61,8 +69,8 @@ function canonical(css) {
  * another replaces over `change` until it crosses on one clock (rule 3; pli_ea6b0b25), so a leaving
  * may run over `change` too.
  */
-const ARRIVALS = /\blervo-(?:appear|arrive)\b/u;
-const LEAVINGS = /\blervo-leave\b/u;
+const ARRIVALS = /\blervo-(?:appear|arrive|glass-open)\b/u;
+const LEAVINGS = /\blervo-(?:leave|glass-close)\b/u;
 
 function fadeViolations(property, value, file) {
   if (property !== "animation") return [];
@@ -141,7 +149,8 @@ function fadeInKeyframes(source, movers) {
 /**
  * An element with a backdrop blur never fades in (ADE craft rules, 14): WebKit draws no backdrop
  * blur on an element whose opacity animates, so its glass would show unblurred and then snap. It
- * keeps its glass from the first frame and fades its content instead.
+ * opens by its glass instead, its tint, its blur's radius, and its shadow rising from nothing
+ * (`lervo-glass-open`), and fades its content.
  */
 function blurFadeViolations(source, file, movers) {
   const fadeIns = fadeInKeyframes(source, movers);
@@ -197,6 +206,48 @@ function glassClosingViolations(source, file, movers) {
   return violations;
 }
 
+/** The surfaces of a stylesheet that are glass: a rule that tints them and blurs their backdrop. */
+function glassSurfaces(source) {
+  const surfaces = new Set();
+  for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
+    if (/backdrop-filter\s*:\s*(?!none)/u.test(body) && /background(?:-color)?\s*:/u.test(body))
+      for (const part of selector.split(","))
+        for (const [, name] of (part.trim().split(/\s+/u).at(-1) ?? "").matchAll(/\.([\w-]+)/gu))
+          surfaces.add(name);
+  return surfaces;
+}
+
+/**
+ * Glass opens as its closing played backwards (ADE motion, principle 13): its tint, its blur's
+ * radius, and its shadow rise from nothing over `enter` on the fade easing (`lervo-glass-open`),
+ * on the clock of the content that fades in. Until 2026-12-07 menus, popovers, and sheets showed
+ * their whole glass in the first frame and scaled over `change` on the decelerating easing, so an
+ * empty pane popped in ahead of its words. A stylesheet that closes glass by `lervo-glass-close`
+ * opens it by `lervo-glass-open`, and a glass surface that animates as it opens runs nothing else.
+ */
+function glassOpeningViolations(source, file) {
+  const violations = [];
+  if (/\blervo-glass-close\b/u.test(source) && !/\blervo-glass-open\b/u.test(source))
+    violations.push(
+      `${file}: glass closes by lervo-glass-close but never opens by lervo-glass-open`,
+    );
+  const surfaces = glassSurfaces(source);
+  for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
+    const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
+    if (animation === undefined || animation === "none") continue;
+    for (const part of selector.split(",")) {
+      if (/\[data-(?:closing|leaving)\]/u.test(part)) continue;
+      const subject = part.trim().split(/\s+/u).at(-1) ?? "";
+      if (![...subject.matchAll(/\.([\w-]+)/gu)].some(([, name]) => surfaces.has(name))) continue;
+      if (!/\blervo-glass-open\b/u.test(animation))
+        violations.push(
+          `${file}: ${part.trim()} opens a glass surface by something other than its glass`,
+        );
+    }
+  }
+  return violations;
+}
+
 /**
  * The registered numbers an opacity is made of, such as a status ring's strength and the shared
  * breath (ADE motion, "Working status"): each is an `@property` of `<number>` syntax that every
@@ -245,6 +296,8 @@ export function motionViolations(css, file, parts = new Set()) {
         if (name === "none" || name.length === 0) continue;
         if (!MOVING.has(name) && !parts.has(name))
           violations.push(`${file}: transition moves ${name}`);
+        else if (name === "transform" && VIEW_STYLESHEET.test(file))
+          violations.push(`${file}: a view turns its own transform; use DisclosureCaret`);
       }
     }
   }
@@ -260,6 +313,7 @@ export function motionViolations(css, file, parts = new Set()) {
   const movers = opacityMovers(source, parts);
   violations.push(...blurFadeViolations(source, file, movers));
   violations.push(...glassClosingViolations(source, file, movers));
+  violations.push(...glassOpeningViolations(source, file));
   return violations;
 }
 

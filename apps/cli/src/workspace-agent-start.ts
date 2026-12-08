@@ -61,7 +61,15 @@ export async function startAgentConversation(
   const title = titleFor(options.title ?? options.instruction);
   // Refused before anything is prepared: a conversation nobody is called for would only wait.
   const give: GiveWork = await gives(
-    { repository: options.repository, agentId: lead, title, doneWhen, parentId, now },
+    {
+      repository: options.repository,
+      agentId: lead,
+      title,
+      doneWhen,
+      parentId,
+      ...(options.provider === undefined ? {} : { provider: options.provider }),
+      now,
+    },
     environment,
   );
   // A conversation an agent starts from another is that conversation's sub-conversation: it nests

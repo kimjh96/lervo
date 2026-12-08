@@ -76,6 +76,27 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
         enforcement({ points: [{ point: "tool_call", check: "before gh pr create" }] }),
       ),
     ).toBeNull();
+    // A work_record check written as a denial names a move denial Lervo implements, or is refused.
+    expect(
+      knowledgeRuleEnforcementProblem(
+        enforcement({ points: [{ point: "work_record", check: "deny codex" }] }),
+      ),
+    ).toBe("point work_record names a denial Lervo does not implement: deny codex");
+    expect(
+      knowledgeRuleEnforcementProblem(
+        enforcement({ points: [{ point: "work_record", check: "deny github_review" }] }),
+      ),
+    ).toBe("point work_record names a denial Lervo does not implement: deny github_review");
+    expect(
+      knowledgeRuleEnforcementProblem(
+        enforcement({ points: [{ point: "work_record", check: "deny codex_implementation" }] }),
+      ),
+    ).toBeNull();
+    expect(
+      knowledgeRuleEnforcementProblem(
+        enforcement({ points: [{ point: "tool_call", check: "deny codex_implementation" }] }),
+      ),
+    ).toBe("point tool_call names a denial Lervo does not implement: deny codex_implementation");
     expect(
       knowledgeRuleEnforcementProblem(enforcement({ points: [{ point: "ci", check: " " }] })),
     ).toContain("no workflow job or test file");

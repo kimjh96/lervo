@@ -94,6 +94,21 @@ const rules: ReportedRule[] = [
     enforcement: profile([{ point: "tool_call", check: "deny github_review" }]),
   },
   {
+    ruleId: "rule_codex",
+    title: "Codex only reviews",
+    state: "active",
+    enforcement: profile([
+      { point: "tool_call", check: "" },
+      { point: "work_record", check: "deny codex_implementation" },
+    ]),
+  },
+  {
+    ruleId: "rule_moves",
+    title: "A move check that names no denial",
+    state: "active",
+    enforcement: profile([{ point: "work_record", check: "assign checks the receiver" }]),
+  },
+  {
     ruleId: "rule_told",
     title: "Told at the call",
     state: "active",
@@ -108,10 +123,11 @@ const refused = (
   ruleId: string,
   at: string,
   check = "deny github_review",
+  point: OwnerRulePointResult["point"] = "tool_call",
 ): OwnerRulePointResult => ({
   at,
   ruleId,
-  point: "tool_call",
+  point,
   outcome: "refused",
   check,
   provider: "claude",
@@ -155,6 +171,14 @@ describe("the daily owner rule report (ADR-0743)", () => {
           // A refusal by a check the profile no longer names is not this point's.
           refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny pull_request_title"),
           refused("rule_told", "2026-12-06T04:00:00.000Z", "before gh pr create"),
+          refused(
+            "rule_codex",
+            "2026-12-06T05:00:00.000Z",
+            "deny codex_implementation",
+            "work_record",
+          ),
+          // A move refusal is counted at its own point, never at the rule's tool_call point.
+          refused("rule_codex", "2026-12-06T06:00:00.000Z", "deny codex_implementation"),
         ],
         skipped: 1,
       },
@@ -195,6 +219,30 @@ describe("the daily owner rule report (ADR-0743)", () => {
         },
       ],
     });
+    // A move denial counts the moves it refused, from the same record.
+    expect(row("rule_codex")?.points).toEqual([
+      {
+        point: "tool_call",
+        check: "",
+        counted: false,
+        note: "delivers the rule at the call; no call is refused",
+      },
+      {
+        point: "work_record",
+        check: "deny codex_implementation",
+        counted: false,
+        refused: 1,
+        note: "allowed moves are not counted",
+      },
+    ]);
+    expect(row("rule_moves")?.points).toEqual([
+      {
+        point: "work_record",
+        check: "assign checks the receiver",
+        counted: false,
+        note: "names no move denial; no move is refused",
+      },
+    ]);
     expect(row("rule_told")?.points).toEqual([
       {
         point: "tool_call",
@@ -237,6 +285,13 @@ describe("the daily owner rule report (ADR-0743)", () => {
         note: "refusals could not be read",
       },
     ]);
+    expect(report.rules.find((row) => row.ruleId === "rule_codex")?.points?.[1]).toEqual({
+      point: "work_record",
+      check: "deny codex_implementation",
+      counted: false,
+      refused: null,
+      note: "refusals could not be read",
+    });
   });
 
   it("reads the previous UTC day by default and refuses a day that is not a date", () => {

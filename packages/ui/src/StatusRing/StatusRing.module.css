@@ -1,3 +1,26 @@
+/* How much of the ring shows, its strength, and how deep its breath goes: the ring paints
+   `shown * (base - depth * breath)`. Its strength and depth follow its tone and move together on
+   one clock, so a change of state moves it straight to its new strength, and a ring that goes only
+   scales what it showed, without ever taking the breath off, which WebKit would cut in one frame
+   (ADE motion, "Working status"). */
+@property --ring-shown {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --ring-base {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --ring-depth {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 .ring {
   position: relative;
   display: inline-grid;
@@ -5,27 +28,36 @@
 }
 
 /* The ring sits a step outside the mark, so the mark keeps its size and the row its rhythm. It
-   fades in over enter and out over leave in its last color. */
+   fades in over enter and out over leave in its last color and at the strength it had. Its breath
+   rests while it is still or gone. A status is not a control, so its color changes over `change`
+   and its strength over `enter`, at once under reduced motion. */
 .ring::after {
+  --ring-base: 1;
+
   position: absolute;
   inset: calc(var(--size-ring-gap) * -1);
   border: var(--size-ring-width) solid transparent;
   border-radius: var(--radius-full);
-  opacity: 0;
-  /* The ring's opacity fades on the fade easing, so leaving mid-breath continues from the
-     breath's current strength instead of snapping to full. A change of tone changes its color over
-     the color duration, as the footer's dot and an agent's state word do (motion, "Status tone
-     changes"). */
+  opacity: calc(var(--ring-shown) * (var(--ring-base) - var(--ring-depth) * var(--lervo-breath)));
+  /* A change of tone changes its color over the color duration, as the footer's dot and an agent's
+     state word do (motion, "Status tone changes"). */
   transition:
-    opacity var(--motion-duration-leave) var(--motion-easing-fade),
+    --ring-shown var(--motion-duration-leave) var(--motion-easing-fade),
+    --ring-base var(--motion-duration-enter) var(--motion-easing-fade),
+    --ring-depth var(--motion-duration-enter) var(--motion-easing-fade),
     border-color var(--motion-duration-color) var(--motion-easing-standard);
+  animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
+    infinite alternate paused;
   content: "";
   pointer-events: none;
 }
 
 .ring[data-shown]::after {
-  opacity: 1;
-  transition-duration: var(--motion-duration-enter), var(--motion-duration-color);
+  --ring-shown: 1;
+
+  transition-duration:
+    var(--motion-duration-enter), var(--motion-duration-enter), var(--motion-duration-enter),
+    var(--motion-duration-color);
 }
 
 /* The tone keeps its color while the ring fades out, so it leaves in its last color. */
@@ -40,32 +72,23 @@
 
 /* Work an agent left running keeps the working ring, still at the breath's faintest: the turn
    breathes, and what it left is quietly on. */
-.ring[data-shown][data-tone="background"]::after {
-  opacity: var(--motion-breathe-min-opacity);
+.ring[data-tone="background"]::after {
+  --ring-base: var(--motion-breathe-min-opacity);
 }
 
-/* Breathing starts once the ring has faded in, from full strength, so it never jumps. */
+/* The working ring breathes from full strength down to the breath's faintest. Its depth follows its
+   tone alone, so it leaves at the strength it had. */
+.ring[data-tone="working"]::after {
+  --ring-depth: calc(1 - var(--motion-breathe-min-opacity));
+}
+
 .ring[data-shown][data-tone="working"]::after {
-  animation: breathe var(--motion-duration-breathe) var(--motion-easing-breathe)
-    var(--motion-duration-enter) infinite alternate-reverse;
-}
-
-@keyframes breathe {
-  from {
-    opacity: var(--motion-breathe-min-opacity);
-  }
-
-  to {
-    opacity: 1;
-  }
+  animation-play-state: running;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ring::after {
     transition: none;
-  }
-
-  .ring[data-shown][data-tone="working"]::after {
     animation: none;
   }
 }
