@@ -80,13 +80,20 @@ export function namedSteps(
 
 /**
  * Which change a step's popover reads: the one the agent that gave the record made, so it says what
- * was asked and when it is done, to the agent that holds it. Null, so the step stays words, unless
- * an agent gave the record and an agent holds it: `work.read` reads an agent's change, so standing
- * in the holder or the sender for a person, or for a core that sent the record alone, would show
- * that agent as the giver and its own newest change as what was given (Bora, #1476).
+ * was asked and when it is done, to the agent that holds it. A person who gave or holds the record
+ * is a null party, which only a core that reads people answers (`readsPeople`): it reads the change
+ * that created the record, and the status for that person. Null, so the step stays words, for a
+ * person party without it, since standing in an agent for the person would show that agent as the
+ * giver and its own newest change as what was given (Bora, #1476), and for a value from a core
+ * before the title, which names no one.
  */
-export function stepRead(step: NextStep, named: NamedSteps): BackedName | null {
+export function stepRead(
+  step: NextStep,
+  named: NamedSteps,
+  readsPeople: boolean,
+): BackedName | null {
   const { requesterId: from, holderId: to } = step;
-  if (from === null || to === null) return null;
+  if (step.title === null) return null;
+  if ((from === null || to === null) && !readsPeople) return null;
   return { itemId: step.itemId, from, to, atMs: named.atMs };
 }

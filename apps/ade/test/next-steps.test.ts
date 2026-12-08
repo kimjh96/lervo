@@ -98,7 +98,7 @@ describe("a turn's next steps (ADR-0731)", () => {
 
   it("reads the change of the agent that gave the record, to the agent that holds it", () => {
     const named = { sender: "agt_eren", steps: [], atMs: 9 };
-    const read = (value: string) => stepRead(stepOf(value)!, named);
+    const read = (value: string) => stepRead(stepOf(value)!, named, false);
     expect(read(`${ITEM} agt_yuna agt_orin T`)).toEqual({
       itemId: ITEM,
       from: "agt_yuna",
@@ -111,6 +111,28 @@ describe("a turn's next steps (ADR-0731)", () => {
     // its own newest change as what was given (Bora, #1476). Those steps stay words.
     expect(read(`${ITEM} - agt_orin T`)).toBeNull();
     expect(read(`${ITEM} agt_eren - T`)).toBeNull();
+    expect(read(ITEM)).toBeNull();
+  });
+
+  it("reads a record a person gave or holds with the person as null, once the core reads people", () => {
+    const named = { sender: "agt_eren", steps: [], atMs: 9 };
+    const read = (value: string) => stepRead(stepOf(value)!, named, true);
+    // The owner gave Orin the work: the core reads the change that created it (pli_708067b7).
+    expect(read(`${ITEM} - agt_orin T`)).toEqual({
+      itemId: ITEM,
+      from: null,
+      to: "agt_orin",
+      atMs: 9,
+    });
+    // Eren left a question with the owner: it waits for the person.
+    expect(read(`${ITEM} agt_eren - T`)).toEqual({
+      itemId: ITEM,
+      from: "agt_eren",
+      to: null,
+      atMs: 9,
+    });
+    expect(read(`${ITEM} agt_yuna agt_orin T`)).toMatchObject({ from: "agt_yuna", to: "agt_orin" });
+    // A value from a core before the title names no one, not a person: it still stays words.
     expect(read(ITEM)).toBeNull();
   });
 });
