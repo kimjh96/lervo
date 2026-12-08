@@ -96,18 +96,27 @@ const markdownDocuments = [
   ...knowledgeDesignDocuments,
 ];
 
-// B4 (ADR-0687 migration.md): every specification under `docs/specifications/`, subfolders included,
-// has its links checked, so a link the knowledge store cleanup rewrites or breaks there fails. Only
-// links: the size bounds above apply to entrypoints and lifecycle documents.
-const specificationDocuments = (await markdownUnder("docs/specifications")).filter(
+// B4 (ADR-0687 migration.md): every other Markdown document under `docs/`, subfolders included, has
+// its links checked, so a link a cleanup rewrites or a move breaks fails anywhere, not only under
+// `docs/specifications/`. A broken link in `docs/distribution/` went unseen until Lervo's freshness
+// cycle suggested its fix two days later. Only links: the size bounds above apply to entrypoints
+// and lifecycle documents.
+const linkedDocuments = (await markdownUnder("docs")).filter(
   (path) => !markdownDocuments.includes(path),
 );
 
 const failures = [];
 
+/** The text outside code: a link-shaped example in a code span or block is no link. */
+function outsideCode(content) {
+  return content
+    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "")
+    .replace(/`[^`\n]*`/g, "");
+}
+
 async function checkLinks(document, content) {
   const absoluteDocument = resolve(repositoryRoot, document);
-  for (const match of content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+  for (const match of outsideCode(content).matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
     const target = match[1];
     if (!target || /^(?:https?:|#)/.test(target)) continue;
     const path = target.split("#", 1)[0];
@@ -205,7 +214,7 @@ for (const document of markdownDocuments) {
   await checkLinks(document, content);
 }
 
-for (const document of specificationDocuments)
+for (const document of linkedDocuments)
   await checkLinks(document, await readFile(resolve(repositoryRoot, document), "utf8"));
 
 if (failures.length > 0) {
@@ -213,6 +222,6 @@ if (failures.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `Documentation lifecycle checks passed (${markdownDocuments.length} documents; links of ${specificationDocuments.length} more specifications)`,
+    `Documentation lifecycle checks passed (${markdownDocuments.length} documents; links of ${linkedDocuments.length} more documents)`,
   );
 }

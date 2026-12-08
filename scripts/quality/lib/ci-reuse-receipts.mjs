@@ -1,17 +1,27 @@
 import { execFileSync } from "node:child_process";
 
+import { holdsEveryCiTestShard } from "./ci-test-shard-jobs.mjs";
+
 const WORKFLOW_PATH = ".github/workflows/code-quality.yml";
 
-/** Each reusable component, the jobs that executed it, and the artifact name prefix. */
+const succeededJob = (name) => (succeeded) => succeeded.has(name);
+
+/**
+ * Each reusable component, the artifact name prefix, and whether a run's succeeded job names
+ * executed it. The tests receipt needs every shard of the run's own matrix, whatever its count.
+ */
 export const CI_REUSE_COMPONENTS = Object.freeze({
-  build: { prefix: "lervo-ci-build-", jobs: ["Release manifest and SBOM"] },
+  build: { prefix: "lervo-ci-build-", executed: succeededJob("Release manifest and SBOM") },
   // A build that generated the release metadata instead of matching the committed files.
-  generatedBuild: { prefix: "lervo-ci-build-generated-", jobs: ["Release manifest and SBOM"] },
-  tests: {
-    prefix: "lervo-ci-tests-",
-    jobs: [1, 2, 3, 4].map((shard) => `Tests (shard ${shard}/4)`),
+  generatedBuild: {
+    prefix: "lervo-ci-build-generated-",
+    executed: succeededJob("Release manifest and SBOM"),
   },
-  distribution: { prefix: "lervo-ci-distribution-", jobs: ["Distribution smoke checks"] },
+  tests: { prefix: "lervo-ci-tests-", executed: holdsEveryCiTestShard },
+  distribution: {
+    prefix: "lervo-ci-distribution-",
+    executed: succeededJob("Distribution smoke checks"),
+  },
 });
 
 export const ciReuseArtifactName = (component, digest) =>
@@ -88,7 +98,7 @@ export function findReusableRun({ repository, component, digest, request = githu
       const succeeded = new Set(
         jobs.filter((job) => job.conclusion === "success").map((job) => job.name),
       );
-      if (definition.jobs.every((job) => succeeded.has(job))) return runId;
+      if (definition.executed(succeeded)) return runId;
     }
   } catch {
     return null;

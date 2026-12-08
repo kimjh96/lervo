@@ -133,8 +133,13 @@ describe("the design path check", () => {
     ]);
   });
 
-  it("reads stylesheets and HTML in the ADE and both packages, and fails when one is gone", async () => {
-    expect(DESIGN_PATH_SOURCES).toEqual(["apps/ade/", "packages/design-tokens/", "packages/ui/"]);
+  it("reads stylesheets and HTML in the ADE, both packages, and the catalog, and fails when one is gone", async () => {
+    expect(DESIGN_PATH_SOURCES).toEqual([
+      "apps/ade/",
+      "packages/design-tokens/",
+      "packages/ui/",
+      "packages/catalog/",
+    ]);
     const temporary = await mkdtemp(join(tmpdir(), "design-paths-"));
     for (const [folder, exports] of [
       ["packages/ui", { ".": "./src/index.ts", "./base.css": "./src/base.css" }],
@@ -154,6 +159,13 @@ describe("the design path check", () => {
       join(temporary, "packages/ui/src/Card/Card.module.css"),
       ".a { composes: b from '../Mark/Mark.module.css'; }",
     );
-    expect(await checkDesignPaths(temporary)).toHaveLength(3);
+    // The catalog's stylesheets are read too (ADR-0760).
+    await expect(checkDesignPaths(temporary)).rejects.toThrow(missingSource("packages/catalog/"));
+    await mkdir(join(temporary, "packages/catalog/src"), { recursive: true });
+    await writeFile(
+      join(temporary, "packages/catalog/src/Catalog.module.css"),
+      '@import "../../ui/src/base.css";',
+    );
+    expect(await checkDesignPaths(temporary)).toHaveLength(4);
   });
 });

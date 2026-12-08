@@ -193,7 +193,7 @@ function WorkCard(props: { work: BackedWork }) {
     agents.find((agent) => agent.agentId === agentId) ?? null;
   const nameOf = (agentId: string | null) =>
     agentOf(agentId)?.displayName ?? intl.formatMessage({ id: "conversation.mention.someAgent" });
-  const party = (agentId: string) => {
+  const party = (agentId: string | null) => {
     const agent = agentOf(agentId);
     return (
       <span className={styles.party}>

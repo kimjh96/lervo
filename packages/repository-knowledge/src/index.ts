@@ -362,6 +362,7 @@ export * from "./work-record-for-owner.js";
 export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
 export * from "./work-record-lervo.js";
+export * from "./work-record-lift.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";

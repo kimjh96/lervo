@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3770ca03486c42b500447441"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The design system catalog moves into its own package, @lervo/catalog, with its coverage test, its accessibility pass, and a new comparison with another revision; the ADE no longer builds or imports it."

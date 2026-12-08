@@ -1,8 +1,9 @@
 // ADR-0738, "A session with no next turn", as ADR-0745 changed it: the knowledge resident judges
 // a turn its `Stop` left `unchecked`, whether or not a turn runs. While one runs, its calls are
 // admitted one at a time outside the foreground share's spacing and never take the share; with
-// none running, under the idle two-call limit of ADR-0675. One turn per cycle, oldest first; a
-// call that is deferred leaves it unchecked for a later cycle or the session's next `Stop`, and an
+// none running, under the idle two-call limit of ADR-0675. One turn per run, oldest first, and a
+// resident cycle runs it until none is due (ADR-0773); a call that is deferred leaves the turn
+// unchecked for a later run or the session's next `Stop`, and names why the host held it. An
 // entry a `Stop` wrote meanwhile, judged or given `heldBy` or `afterHold`, is never overwritten. A
 // turn judged for promises is judged against its agent's records open when it ended (ADR-0747).
 // A held turn's correction its second `Stop` left unchecked is judged the same way, in its turn's
@@ -23,6 +24,7 @@ import {
 
 import {
   runGovernedCaptureCall,
+  type InstructionCaptureAssessmentCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
@@ -60,14 +62,27 @@ const readings: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
   ["codex", codexKnowledge],
 ]);
 
-/** `judgments_unreadable`: the record exists and cannot be read, so no turn is judged or written. */
+/** Why the host held a resident call back (ADR-0773), as the governed call names it. */
+export type OwnerRuleTurnHold = Extract<
+  InstructionCaptureAssessmentCall,
+  { status: "deferred" }
+>["reason"];
+
+/**
+ * `judgments_unreadable`: the record exists and cannot be read, so no turn is judged or written.
+ * A `deferred` result names `hold` when the host held a call back; without it the judgment ran
+ * and did not settle, or a `Stop` changed the entry meanwhile.
+ */
 export type OwnerRuleTurnRejudgeResult =
   | { status: "idle" | "unavailable" | "judgments_unreadable" }
-  | { status: "judged" | "deferred"; turnKey: string };
+  | { status: "judged"; turnKey: string }
+  | { status: "deferred"; turnKey: string; hold?: OwnerRuleTurnHold };
 
 /** One resident call's answer: `deferred` when the host held it back, `attempted` when it ran. */
 export type OwnerRuleTurnResidentAnswer =
-  { status: "answered"; value: unknown } | { status: "failed" } | { status: "deferred" };
+  | { status: "answered"; value: unknown }
+  | { status: "failed" }
+  | { status: "deferred"; hold?: OwnerRuleTurnHold };
 
 export type OwnerRuleTurnResidentAsk = (
   entry: TurnJudgmentEntry,
@@ -93,7 +108,9 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
       request: async () => request,
     });
     if (call.status === "assessed") return { status: "answered", value: call.value };
-    return call.status === "deferred" ? { status: "deferred" } : { status: "failed" };
+    return call.status === "deferred"
+      ? { status: "deferred", hold: call.reason }
+      : { status: "failed" };
   };
 }
 
@@ -248,6 +265,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
     openWork === "skip" ? repositoryRules : [...repositoryRules, TURN_PROMISE_REQUIREMENT];
   const residentAsk = options.ask ?? governedAsk(context);
   let deferred = false;
+  let hold: OwnerRuleTurnHold | undefined;
   let judged = false;
   const ask: OwnerRuleTurnAsk = async (call) => {
     if (deferred) return { status: "failed", reason: "call_failed" };
@@ -256,7 +274,10 @@ export async function runOwnerRuleTurnRejudgeCycle(
       if (call.stage === "judge") judged = true;
       return answer;
     }
-    if (answer.status === "deferred") deferred = true;
+    if (answer.status === "deferred") {
+      deferred = true;
+      hold = answer.hold;
+    }
     return { status: "failed", reason: "call_failed" };
   };
   // One call at a time: the host admits one call per repository, so parallel checks would be
@@ -282,9 +303,10 @@ export async function runOwnerRuleTurnRejudgeCycle(
   // A call the host held back, because the host was full or the provider paused, is no attempt:
   // the turn waits as it was for a later cycle. A judgment that ran and did not finish spends one.
   const judgeCalls = target.judgeCalls + (judged ? 1 : 0);
+  const held = hold === undefined ? {} : { hold };
   if (target.kind === "correction") {
     const result = { judgment, end: transcript.end, basis: "turn" as const };
-    return writeJudgedCorrection(root, {
+    const written = await writeJudgedCorrection(root, {
       holder: entry,
       named: target.named,
       result,
@@ -293,13 +315,14 @@ export async function runOwnerRuleTurnRejudgeCycle(
       judgeCalls,
       finished,
     });
+    return written.status === "deferred" && deferred ? { ...written, ...held } : written;
   }
   if (deferred) {
     // The judgment ran and its checks were held back: count the call, so it is not repeated
     // without bound.
     if (judged)
       await write({ ...entry, updatedAt: finished.toISOString(), residentJudgeCalls: judgeCalls });
-    return { status: "deferred", turnKey: entry.turnKey };
+    return { status: "deferred", turnKey: entry.turnKey, ...held };
   }
   const settled = judgedTurnEntry(
     entry,

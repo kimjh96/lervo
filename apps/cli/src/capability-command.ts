@@ -9,6 +9,7 @@ import {
   writeCapabilityLock,
   createCapabilityMigrationPlan,
   applyCapabilityMigration,
+  type CapabilityMigrationPlan,
 } from "@lervo/capabilities";
 import { loadProjectManifest } from "@lervo/project";
 
@@ -26,6 +27,17 @@ export const capabilityUsage = `  lervo capability list [--scope <project|user|a
   lervo capability validate --from <package-directory> [--json]
   lervo capability install --from <package-directory> --scope <project|user> [--apply [--provider <codex|claude>] [--executable <path>]] [--root <path>] [--json]
   lervo capability resolve --capability <package-id> [--capability <package-id> ...] --provider <codex|claude> [--root <path>] [--json]`;
+
+/** The migration plan as text: one line per package, then the folder's ignore mark (ADR-0775). */
+function formatCapabilityMigrationPlan(plan: CapabilityMigrationPlan): string {
+  const steps = [
+    ...plan.items.map((item) => `${item.action} ${item.sourcePath} -> ${item.targetPath}`),
+    ...(plan.packageIgnore === "pending"
+      ? ["mark .lervo/capabilities/.gitignore (host-local packages)"]
+      : []),
+  ];
+  return `Capability migration ${plan.planId}: ${plan.status}\n${steps.join("\n")}\n`;
+}
 
 export async function runCapabilityCommand(
   args: string[],
@@ -64,7 +76,7 @@ export async function runCapabilityCommand(
         io.stdout(
           parsed.values.json
             ? `${JSON.stringify(plan, null, 2)}\n`
-            : `Capability migration ${plan.planId}: ${plan.status}\n${plan.items.map((item) => `${item.action} ${item.sourcePath} -> ${item.targetPath}`).join("\n")}\n`,
+            : formatCapabilityMigrationPlan(plan),
         );
         return 0;
       }

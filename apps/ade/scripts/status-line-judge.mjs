@@ -32,10 +32,11 @@ const REST_FRAMES = 6;
  * as a working clause's sweep that stopped (`stalled`), an animation a change started that ended
  * and still holds the line through its last frames (`leftover`), which would pin a place's width or
  * a word's opacity after the change, and a dot that pops (`pop`). Where the scene says when its
- * places settle, it also finds words that still move a frame after that (`late`). Each lists the
- * times it happens, the texts as `text@ms`.
+ * places settle, it also finds words that still move a frame after that (`late`), and where it says
+ * each sentence's tone, a dot in a tone no words on the line have (`tone`). Each lists the times it
+ * happens, the texts as `text@ms`.
  */
-export function judge(frames, settlesBy) {
+export function judge(frames, settlesBy, tones) {
   const inks = frames.map((frame) => frame.ink);
   // Nothing on the line between two frames that both say something: the line folded and opened.
   const first = inks.findIndex((ink) => ink > 0.5);
@@ -60,6 +61,7 @@ export function judge(frames, settlesBy) {
     leftover,
     late: settlesBy === undefined ? [] : lateMoves(frames, settlesBy),
     pop: pops(frames),
+    tone: tones === undefined ? [] : wrongTones(frames, tones),
   };
 }
 
@@ -286,3 +288,30 @@ export const findingsOf = (verdict) =>
   Object.entries(verdict).flatMap(([kind, times]) =>
     times.length === 0 ? [] : [`${kind} at ${times.join(", ")}`],
   );
+
+/**
+ * Frames whose dot shows a tone that none of the scene's sentences on the line has, by `tones`: the
+ * dot takes the tone of the words that come in, so it turns as they start to cross in, never beside
+ * the words they replace (ADE motion, "Working status"). A sentence counts while it shows, or while
+ * it rises into the next frame, since words that come in start from nothing; a frame where none of
+ * the scene's sentences counts says nothing about the dot.
+ */
+function wrongTones(frames, tones) {
+  const found = [];
+  const opacity = (frame, text) =>
+    Math.max(
+      0,
+      ...(frame?.texts ?? []).filter((each) => each.text === text).map((each) => each.opacity),
+    );
+  for (const [at, frame] of frames.entries()) {
+    const { dot } = frame;
+    if (dot === null || dot.seen < 0.05) continue;
+    const on = Object.entries(tones).filter(([text]) => {
+      const now = opacity(frame, text);
+      return now > 0.02 || opacity(frames[at + 1], text) > now;
+    });
+    if (on.length === 0 || on.some(([, tone]) => tone === dot.tone)) continue;
+    found.push(`${dot.tone} beside ${on[0][0]}@${frame.t}`);
+  }
+  return found;
+}

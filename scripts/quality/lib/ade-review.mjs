@@ -23,11 +23,12 @@ export function checklistItems(markdown) {
 
 /**
  * Whether a changed path is part of the ADE's interface, which the checklist covers: the app's
- * source and catalog, and its design system packages (ADR-0742), but not their tests.
+ * source, its design system packages (ADR-0742), and their catalog (ADR-0760), but not their
+ * tests.
  */
 export function isInterfacePath(path) {
   return (
-    /^(?:apps\/ade\/(?:src|catalog)|packages\/(?:ui|design-tokens))\//u.test(path) &&
+    /^(?:apps\/ade\/src|packages\/(?:ui|design-tokens|catalog))\//u.test(path) &&
     !/^packages\/[^/]+\/test\//u.test(path) &&
     !/\.test\.tsx?$/u.test(path)
   );

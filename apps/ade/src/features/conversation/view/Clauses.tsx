@@ -9,13 +9,14 @@
 // its separator before its words, and the separator between two clauses in both sentences stays
 // whole while the gap after it closes (rule 6). A line that showed whole dwells before it changes
 // (rule 2); newer words that come mid-change turn the crossing toward them from the opacities and
-// widths on screen, so only the latest ever settles (rule 1).
+// widths on screen, so only the latest ever settles (rule 1). The ring beside the line takes the tone
+// of the words that come, so it turns as they start to cross in, never beside the words they replace.
 import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
 import { reducedMotion, SweepingWords } from "@lervo/ui";
 
-import type { SentencePart } from "../model/line-content";
+import type { LineContent, SentencePart } from "../model/line-content";
 import {
   type Item,
   type Phase,
@@ -33,10 +34,41 @@ import styles from "./StatusLine.module.css";
 /** Words come back from nearly gone only after the line shows the change whole, so they never blink. */
 const FAINT = 0.5;
 
-/** The sentence's clauses, changing to `form` on the line's one clock. */
-export function Clauses(props: { form: readonly SentencePart[] }) {
+type Tone = LineContent["tone"];
+
+/**
+ * Tells `onTone` the tone of the words that show: a still line that shows what the records say
+ * takes their tone, so one whose tone changes while its words stay takes it at once, and a crossing
+ * takes the tone `coming` its words came with as they start to cross in.
+ */
+function useShownTone(
+  phase: Phase,
+  target: readonly Item[],
+  tones: { coming: Tone; now: Tone },
+  onTone: (tone: Tone) => void,
+) {
+  const { coming, now } = tones;
+  const showsTarget = phase.kind === "still" && same(phase.items, target);
+  useLayoutEffect(() => {
+    if (phase.kind === "crossing") onTone(coming);
+    else if (showsTarget) onTone(now);
+  }, [phase, coming, now, showsTarget, onTone]);
+}
+
+/**
+ * The sentence's clauses, changing to `form` on the line's one clock, and telling `onTone` the
+ * `tone` of the words that show each time it changes.
+ */
+export function Clauses(props: {
+  form: readonly SentencePart[];
+  tone: Tone;
+  onTone: (tone: Tone) => void;
+}) {
   const target = itemsOf(props.form);
   const [phase, setPhase] = useState<Phase>({ kind: "still", items: target });
+  // The tone of the words a crossing on its way brings in.
+  const [coming, comeWith] = useState(props.tone);
+  useShownTone(phase, target, { coming, now: props.tone }, props.onTone);
   const [dwelling, setDwelling] = useState(true);
   const sentence = useRef<HTMLSpanElement>(null);
   // The animations this sentence started, the only ones a change cancels.
@@ -63,6 +95,7 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
   // A change starts from a still line once it dwelled. Under reduced motion it shows at once
   // (principle 9).
   if (phase.kind === "still" && !dwelling && !same(phase.items, target)) {
+    comeWith(props.tone);
     if (reducedMotion()) {
       setDwelling(true);
       setPhase({ kind: "still", items: target });
@@ -104,6 +137,8 @@ export function Clauses(props: { form: readonly SentencePart[] }) {
       fadedBelow(sentence.current, key, item, FAINT),
     );
     if (faint) return;
+    // The words the crossing turns toward bring the tone the records give them now.
+    comeWith(props.tone);
     if (reducedMotion()) settle(target, performance.now());
     else setPhase(retarget(phase.places, target));
     // `wanted` stands for `target`, which is a new array every render.

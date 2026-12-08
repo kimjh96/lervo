@@ -326,8 +326,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/0205-conflict-safe-repository-agent-workforce.md
 # sha256:9b10a35d11984d1baa356d0d88984e1095843b9050c1099627477c8ea611c78f
 /docs/decisions/execution/orchestration/0209-versioned-repository-role-contracts.md
-# sha256:e8afde11ac50a8ec5761b7539190a53dd989fa724f85067b95ff28ee5f9bf326
-/docs/decisions/execution/orchestration/0210-local-first-capability-package-supply-chain.md
 # sha256:69d1f3b837198f4c9fa65acb3001412279c3ca2d383503532eb756e84a245269
 /docs/decisions/execution/orchestration/0212-natural-language-capability-lifecycle.md
 # sha256:99f345b46066a0faaa396580939cb7d2c55586476e9d5c74cf0ebc9a61235c61
@@ -754,8 +752,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0489-migrate-node-configurations-only-inside-the-service-transition.md
 # sha256:df28f299c91d2974cb222ebca54bf2fa9528ab4a289b619f7b029f94488c92e1
 /docs/decisions/operations/services/0492-install-and-verify-node-runtime-dependency-closures.md
-# sha256:3eb30d49650409c702eeb88925bccd35f1cd298a854eb32793945483bfcb897c
-/docs/decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md
 # sha256:4e58e920658904cb1e1baebf488034b412dc098b7419569439fcfe6f359f883b
 /docs/decisions/operations/storage/0003-local-event-store-and-cas.md
 # sha256:e08dff2d0ccbdcab9fdb043018cfa514dcc174381e3d0de9d435f464f98daeaf
@@ -798,8 +794,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/trace/0339-calibrate-short-profile-performance-measurement-floor.md
 # sha256:13b6904851132c33feeebfa4f424f1eac720f79bf7b495293d7d9f0371e28516
 /docs/decisions/operations/trace/0354-enforce-scope-complete-resource-and-terminal-budgets.md
-# sha256:b2ba28da0461398e2c1dfb8d520d909a4e518fb2d6fe3fb10d160675427a6b93
-/docs/decisions/operations/trace/0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md
 # sha256:3ad7074b8b0e2f669148c70b059a6f33dd17b7935ae655520fe73f4d4caf451f
 /docs/decisions/operations/trace/0357-fail-closed-on-unstable-performance-measurement-environments.md
 # sha256:e2a5a7368535eed5c567d4d48c2d9a742769563586e760e24c5a8b170563c6ca
@@ -1118,8 +1112,6 @@ apps/ade/src/i18n/generated/
 /docs/distribution/cli-bundle-construction.md
 # sha256:181ee5f3ca755769f9de8034ddf40ffb4954bdc1b00ae9ac6ce843bf382f9717
 /docs/distribution/cli-bundle-construction/evidence.md
-# sha256:e81f46135aef31044fec5ace75936c6f6579f38e9eabaad845d01cec6caf565d
-/docs/distribution/hub-runtime-distribution.md
 # sha256:ce622e7d4d9d57034187c4d2f8807f6a13b549c2d46e1e12ad5cebd8cc5955ed
 /docs/distribution/knowledge-cli-command-surface.md
 # sha256:ffa052aec93c4a55dc9fc5ec8c925acfb204658981b8e64f0b24f21211760608
@@ -2142,8 +2134,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/capabilities/local-package-contract/discovery-and-selection.md
 # sha256:3764ed81454ca57e3d1a3e8a4529571b301ad1cde4e2bb63ddee7c10d578dde0
 /docs/specifications/execution/capabilities/local-package-contract/reader-and-secret-constraints.md
-# sha256:32882147c893161fd639fb33661d2a607fc6ed03a0f9a924d4e96fd73c7d067c
-/docs/specifications/execution/capabilities/local-package-contract/storage-and-installation.md
 # sha256:5e3d7b328d21bfa830fbeff2ed2c5d6ada27a6aacbe24e125df929c1cac429c4
 /docs/specifications/execution/capabilities/repository-migration.md
 # sha256:8915c34a70be3efbaab25a0af8c975def4ae20ce843d37b89a2a1093c965557a
