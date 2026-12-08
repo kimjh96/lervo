@@ -1,4 +1,4 @@
-export { Arriving } from "./arriving";
+export { Arriving, useArrivesOnMount } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
 export {
   fadeOnFromFrozen,

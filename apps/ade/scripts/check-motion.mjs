@@ -35,9 +35,10 @@ const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezi
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
  * and every leaving over `leave`, all on the fade easing, which starts and ends slowly, so no fade
- * pops in during its first frames or drops out in its last. `ViewPresence` still fades a view that
- * another replaces over `change` until it crosses on one clock (rule 3; pli_ea6b0b25), so a leaving
- * may run over `change` too.
+ * pops in during its first frames or drops out in its last. Old content that new content replaces
+ * in one place leaves over `enter`, on the new content's clock (rule 3), as the launch mark does
+ * under the frame. `ViewPresence` still fades a view that another replaces over `change` until it
+ * crosses on one clock (pli_ea6b0b25), so a leaving may run over `change` too.
  */
 const ARRIVALS = /\blervo-(?:appear|arrive)\b/u;
 const LEAVINGS = /\blervo-leave\b/u;
@@ -47,23 +48,70 @@ function fadeViolations(property, value, file) {
   const easing = value.includes("--motion-easing-fade");
   if (ARRIVALS.test(value) && (!value.includes("--motion-duration-enter") || !easing))
     return [`${file}: an arrival runs over something other than enter on the fade easing`];
-  const over = ["--motion-duration-leave", "--motion-duration-change"];
+  const over = ["--motion-duration-leave", "--motion-duration-enter", "--motion-duration-change"];
   if (LEAVINGS.test(value) && (!over.some((token) => value.includes(token)) || !easing))
-    return [`${file}: a leaving runs over something other than leave or change on the fade easing`];
+    return [
+      `${file}: a leaving runs over something other than leave, enter, or change on the fade easing`,
+    ];
   return [];
 }
 
 /** Fades that start from nothing: the shared arrivals, and keyframes whose start sets opacity. */
 const SHARED_FADE_INS = new Set(["lervo-appear", "lervo-arrive"]);
 
-function fadeInKeyframes(source) {
+const KEYFRAMES = /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu;
+
+/**
+ * The properties that move an opacity when a keyframe sets them: opacity itself, the registered
+ * numbers an opacity is made of (`parts`), and every number an opacity in `source` reads. A fade
+ * made of a number fades the element as much as one made of opacity (Orin, 2026-12-07).
+ */
+function opacityMovers(source, parts) {
+  const movers = new Set(["opacity", ...parts]);
+  for (const [, value] of source.matchAll(/(?:^|[;{\s])opacity\s*:\s*([^;{}]+)/gu))
+    for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu)) movers.add(name);
+  return movers;
+}
+
+/**
+ * The offsets of a keyframe selector list, in percent: `from` is 0 and `to` is 100, in any case, as
+ * CSS reads its keywords, and a percentage is any CSS number, such as `1e2%`. What this cannot read
+ * is NaN, which each caller counts against the keyframes.
+ */
+function stopOffsets(stops) {
+  return stops.split(",").map((stop) => {
+    const text = stop.trim().toLowerCase();
+    if (text === "from") return 0;
+    if (text === "to") return 100;
+    const percent = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)%$/u.exec(text);
+    return percent === null ? Number.NaN : Number(percent[1]);
+  });
+}
+
+/**
+ * The offsets at which the keyframe `body` sets one of `movers`. Stops are read as numbers, so
+ * `0.0%` is the start and `50%` is neither end; matching their text let both pass (Orin,
+ * 2026-12-07).
+ */
+function moverOffsets(body, movers) {
+  const offsets = [];
+  for (const [, stops, declarations] of body.matchAll(/([^{}]*)\{([^{}]*)\}/gu))
+    for (const [, property] of declarations.matchAll(/(--[\w-]+|[a-z-]+)\s*:/gu))
+      if (movers.has(property)) {
+        offsets.push(...stopOffsets(stops));
+        break;
+      }
+  return offsets;
+}
+
+/**
+ * Keyframes that fade in: the shared arrivals, and keyframes that set an opacity before their end.
+ * A stop this cannot read counts as one before the end, so it fails rather than passes.
+ */
+function fadeInKeyframes(source, movers) {
   const names = new Set(SHARED_FADE_INS);
-  for (const match of source.matchAll(
-    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
-  )) {
-    const [, name, body] = match;
-    if (/(?:from|0%)\s*\{[^}]*\bopacity\s*:/u.test(body)) names.add(name);
-  }
+  for (const [, name, body] of source.matchAll(KEYFRAMES))
+    if (moverOffsets(body, movers).some((offset) => !(offset >= 100))) names.add(name);
   return names;
 }
 
@@ -72,8 +120,8 @@ function fadeInKeyframes(source) {
  * blur on an element whose opacity animates, so its glass would show unblurred and then snap. It
  * keeps its glass from the first frame and fades its content instead.
  */
-function blurFadeViolations(source, file) {
-  const fadeIns = fadeInKeyframes(source);
+function blurFadeViolations(source, file, movers) {
+  const fadeIns = fadeInKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     if (!/backdrop-filter\s*:\s*(?!none)/u.test(body)) continue;
@@ -85,13 +133,14 @@ function blurFadeViolations(source, file) {
   return violations;
 }
 
-/** Keyframes that end faded out: the shared leaving, and keyframes whose end sets opacity. */
-function fadeOutKeyframes(source) {
+/**
+ * Keyframes that end faded out: the shared leaving, and keyframes that set an opacity at their end.
+ * A stop this cannot read counts as their end, so it fails rather than passes, as a fade-in's does.
+ */
+function fadeOutKeyframes(source, movers) {
   const names = new Set(["lervo-leave"]);
-  for (const [, name, body] of source.matchAll(
-    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
-  ))
-    if (/(?:to|100%)\s*\{[^}]*\bopacity\s*:/u.test(body)) names.add(name);
+  for (const [, name, body] of source.matchAll(KEYFRAMES))
+    if (moverOffsets(body, movers).some((offset) => !(offset < 100))) names.add(name);
   return names;
 }
 
@@ -102,12 +151,12 @@ function fadeOutKeyframes(source) {
  * `lervo-glass-close` instead, while what it holds fades. On 2026-12-04 menus and sheets still sank
  * by their opacity.
  */
-function glassClosingViolations(source, file) {
+function glassClosingViolations(source, file, movers) {
   const glass = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
     if (/backdrop-filter\s*:\s*(?!none)/u.test(body))
       for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
-  const fadeOuts = fadeOutKeyframes(source);
+  const fadeOuts = fadeOutKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     for (const part of selector.split(",")) {
@@ -125,8 +174,34 @@ function glassClosingViolations(source, file) {
   return violations;
 }
 
-/** The violations in one stylesheet's text. */
-export function motionViolations(css, file) {
+/**
+ * The registered numbers an opacity is made of, such as a status ring's strength and the shared
+ * breath (ADE motion, "Working status"): each is an `@property` of `<number>` syntax that every
+ * stylesheet reads only inside an opacity or inside another such number. They move as the opacity
+ * they make, so a transition or a keyframe may move them.
+ */
+export function opacityParts(sheets) {
+  const sources = sheets.map((css) => css.replace(/\/\*[\s\S]*?\*\//gu, ""));
+  const parts = new Set();
+  for (const source of sources)
+    for (const [, name] of source.matchAll(
+      /@property\s+(--[\w-]+)\s*\{[^}]*syntax\s*:\s*["']<number>["']/gu,
+    ))
+      parts.add(name);
+  // A number read anywhere else, or by a number that is not a part itself, is no part.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const source of sources)
+      for (const [, property, value] of source.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+)/gu))
+        if (property !== "opacity" && !parts.has(property))
+          for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
+            changed = parts.delete(name) || changed;
+  }
+  return parts;
+}
+
+/** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
+export function motionViolations(css, file, parts = new Set()) {
   const violations = [];
   const source = css.replace(/\/\*[\s\S]*?\*\//gu, "");
   for (const match of source.matchAll(
@@ -143,7 +218,8 @@ export function motionViolations(css, file) {
       for (const part of plain.split(",")) {
         const name = part.trim().split(/\s+/u)[0];
         if (name === "none" || name === undefined || name.length === 0) continue;
-        if (!MOVING.has(name)) violations.push(`${file}: transition moves ${name}`);
+        if (!MOVING.has(name) && !parts.has(name))
+          violations.push(`${file}: transition moves ${name}`);
       }
     }
   }
@@ -153,12 +229,15 @@ export function motionViolations(css, file) {
     const [, name, body] = match;
     const glass = /backdrop-filter\s*:/u.test(body);
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
-      if (KEYFRAMED.has(declaration[1]) || (glass && GLASS_CLOSING.has(declaration[1]))) continue;
-      violations.push(`${file}: @keyframes ${name} animates ${declaration[1]}`);
+      const animated = declaration[1];
+      if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
+      if (glass && GLASS_CLOSING.has(animated)) continue;
+      violations.push(`${file}: @keyframes ${name} animates ${animated}`);
     }
   }
-  violations.push(...blurFadeViolations(source, file));
-  violations.push(...glassClosingViolations(source, file));
+  const movers = opacityMovers(source, parts);
+  violations.push(...blurFadeViolations(source, file, movers));
+  violations.push(...glassClosingViolations(source, file, movers));
   return violations;
 }
 
@@ -204,10 +283,11 @@ export function glassMarkViolations(source, file, cssOf, sourceOf = () => undefi
 export async function checkMotion(root) {
   const violations = [];
   const css = new Map();
-  for await (const path of interfaceFiles(root, /\.css$/u)) {
+  for await (const path of interfaceFiles(root, /\.css$/u))
     css.set(path, await readFile(path, "utf8"));
-    violations.push(...motionViolations(css.get(path), relative(root, path)));
-  }
+  const parts = opacityParts([...css.values()]);
+  for (const [path, source] of css)
+    violations.push(...motionViolations(source, relative(root, path), parts));
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)
     if (path.endsWith(".tsx"))

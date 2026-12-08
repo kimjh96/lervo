@@ -3,6 +3,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,7 +11,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
-import { FloatingButton, Presence } from "@lervo/ui";
+import { Arriving, FloatingButton, Presence } from "@lervo/ui";
 
 import { noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
@@ -231,6 +232,7 @@ export function Conversation(props: {
     hasEarlier: window.hasEarlier,
     hasLater: window.hasLater,
     continues: props.continues === true,
+    arriving: useContext(Arriving),
     dockHeight,
     toggles,
     onLoadEarlier: () => props.onLoadEarlier(),

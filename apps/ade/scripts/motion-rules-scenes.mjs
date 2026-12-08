@@ -4,6 +4,8 @@
 // every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
 // ADE motion's audit.
 
+import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
+
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
  * what the page reads, and the rules it holds to.
@@ -343,6 +345,21 @@ export const SCENES = [
     rules: [3],
   },
   {
+    // pli_31daa156: a message's image that finished reading while its view arrived faded in on its
+    // own clock inside the view's fade, at 0.191 where the view's words showed 0.493. Content that
+    // comes to an empty place while its holder arrives shows the holder's opacity from its frame on.
+    name: "late-arrival-in-holder",
+    events: [
+      [0, 1],
+      [80, 2],
+    ],
+    until: 600,
+    reading: { values: ["Projects", "lervo"] },
+    together: ["Projects", "lervo"],
+    joins: 80,
+    rules: [3],
+  },
+  {
     // pli_7361879e: a place inside a view that arrives fades with the view, not again inside it.
     // A view waits for the old view to leave, so the place's own fade had mostly ended by then and
     // it trailed the view by at most 0.011; the scene keeps it on the view's clock.
@@ -353,4 +370,16 @@ export const SCENES = [
     together: ["Ship the release", "lervo"],
     rules: [3],
   },
+  {
+    // The launch mark crosses with the frame that replaces it, on one clock over enter. The mark
+    // once left over leave while the frame waited half of that to arrive, so the window sank to
+    // 0.315 between them (Orin, pli_31daa156).
+    name: "launch",
+    events: [[0, 1]],
+    until: 400,
+    reading: { values: ["Lervo", "Projects"] },
+    crosses: true,
+    rules: [3],
+  },
+  ...RING_SCENES,
 ];

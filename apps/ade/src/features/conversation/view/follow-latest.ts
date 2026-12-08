@@ -41,6 +41,8 @@ export function useFollowLatest(input: {
   hasLater: boolean;
   /** Shows the list at once, when the view continues one already on screen. */
   continues: boolean;
+  /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
+  arriving: boolean;
   /** The floating dock's height, which the list keeps room for below its last item. */
   dockHeight: number;
   /** Counts the tool lines the user opened or closed, which must not move the view. */
@@ -86,6 +88,8 @@ export function useFollowLatest(input: {
   const live = following && !input.hasLater;
   const liveNow = useRef(live);
   liveNow.current = live;
+  const arrivingNow = useRef(input.arriving);
+  arrivingNow.current = input.arriving;
   const last = input.items.at(-1);
   const lastLength = last !== undefined && "text" in last ? last.text.length : 0;
   const totalSize = virtualizer.getTotalSize();
@@ -119,8 +123,9 @@ export function useFollowLatest(input: {
   }, [scroller, live, input.items.length, lastLength, totalSize, input.dockHeight]);
 
   // The list shows once its items are measured and it rests at its end, so the estimated first
-  // layout and the scroll to the end never show; it then arrives with the view. A list that
-  // continues one already on screen, such as new work's first message, shows at once.
+  // layout and the scroll to the end never show; it then fades in. A list placed while its view
+  // still arrives shows at once and fades on the view's clock alone, never again inside it. A list
+  // that continues one already on screen, such as new work's first message, shows at once.
   useLayoutEffect(() => {
     if (placed !== null || !hasItems) return;
     // `lervo:` marks time each step of opening a conversation for the interface harness.
@@ -144,7 +149,7 @@ export function useFollowLatest(input: {
       frames += 1;
       if (element.scrollHeight === previous || frames >= PLACE_FRAMES) {
         performance.mark("lervo:conversation-placed");
-        setPlaced("arrive");
+        setPlaced(arrivingNow.current ? "now" : "arrive");
       } else frame = requestAnimationFrame(settle);
       previous = element.scrollHeight;
     };

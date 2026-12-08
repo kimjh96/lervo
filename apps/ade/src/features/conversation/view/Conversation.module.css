@@ -49,8 +49,9 @@
   visibility: hidden;
 }
 
-/* The conversation arrives with its view once placed; the reply card stays where it is (ADE
-   motion, "Switching workspaces"). */
+/* A conversation placed after its view arrived fades in on its own; one placed while its view
+   arrives shows with it, on the view's clock alone. The reply card stays where it is (ADE motion,
+   "Switching workspaces"). */
 .list[data-placed="arrive"] {
   animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
 }
@@ -171,7 +172,9 @@
 
 /* While the person reads earlier turns, the conversation runs under the working line, so the
    line fades out until the view is back at the live end; the sidebar's ring and the reply card's
-   stop button still show the work (2026-11-28). */
+   stop button still show the work (2026-11-28). The line stays mounted while it hides, so its
+   opened list and its row's height hold; `Presence`, which unmounts what leaves, would lose both
+   (ADE motion, "Following the stream"). */
 .dock [data-working-line] {
   transition: opacity var(--motion-duration-enter) var(--motion-easing-fade);
 }
@@ -197,15 +200,4 @@
 
 .jump button {
   pointer-events: auto;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .row[data-arrived="true"] > *,
-  .list[data-placed="arrive"] {
-    animation: none;
-  }
-
-  .dock [data-working-line] {
-    transition: none;
-  }
 }
