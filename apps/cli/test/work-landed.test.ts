@@ -207,6 +207,17 @@ describe("an approved later commit that carries the result (pli_7b9dc1e7)", () =
     const child = await commitIn(own, "A\nB\nc\n");
     expect((await landedBy(root, [result], [child])).landed.has(result)).toBe(false);
   });
+
+  // A result commit gone from this clone, such as an old head after a force push and gc, leaves
+  // Git unable to say whether a later commit carries it, so nothing counts as carrying it.
+  it("does not count it for a result Git cannot read", async () => {
+    await commitIn(own, "A\nb\nc\n");
+    const child = await commitIn(own, "A\nB\nc\n");
+    await land();
+    const missing = "f".repeat(40);
+    const read = await landedBy(root, [missing], [child]);
+    expect([...read.landed]).toEqual([]);
+  });
 });
 
 describe("onDefaultBranch (ADR-0737)", () => {
