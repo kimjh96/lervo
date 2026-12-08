@@ -452,6 +452,27 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads backdrop-filter and background only where a rule declares them, in any case", () => {
+    // The glass reads matched a property's name anywhere in a rule's text and in lower case only, so
+    // a custom property's value made glass, upper case hid it, and "none" counted (pli_34a1e1b5).
+    const fade = "animation: in var(--motion-duration-enter) var(--motion-easing-fade);";
+    const tint = "background: var(--color-surface-floating);";
+    const css = `
+      .none { backdrop-filter: none; ${tint} ${fade} }
+      .upper { BACKDROP-FILTER: blur(var(--glass-overlay-blur)); Background: var(--color-surface-floating); ${fade} }
+      .quoted { --x-backdrop-filter: "backdrop-filter: blur(var(--glass-overlay-blur))"; ${tint} ${fade} }
+      .later { --x-background: "background: none"; backdrop-filter: blur(var(--glass-overlay-blur)); ${fade} }
+      @keyframes in { from { opacity: 0; } }
+      @keyframes up { from { Opacity: 0; background-image: url(data:image/png;base64,AAAA); } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: @keyframes up animates background-image",
+      "x.css: .upper fades in an element with a backdrop blur",
+      "x.css: .later fades in an element with a backdrop blur",
+      "x.css: .upper opens a glass surface by something other than its glass",
+    ]);
+  });
+
   it("takes no backdrop-filter of none for glass, however it is spaced", () => {
     const css = `
       .plain { backdrop-filter: none; animation: in var(--motion-duration-enter) var(--motion-easing-fade); }
