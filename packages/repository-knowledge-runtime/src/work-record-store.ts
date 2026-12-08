@@ -196,7 +196,8 @@ export function moveWork(
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
   return storage.events.transact((transaction) => {
-    const move = decide(readWorkLedger(storage, input.read ?? readOf(storage)));
+    const ledger = readWorkLedger(storage, input.read ?? readOf(storage));
+    const move = decide(ledger);
     if (!move.ok) return move;
     for (const { type, payload } of move.events) {
       const called =
@@ -211,6 +212,9 @@ export function moveWork(
       );
       transaction.append(draft);
       if (type !== "plan.work.changed") continue;
+      // A record's plan item closes once: a reviewer's later approval on its closed review closes
+      // nothing again (ADR-0771 decision 3).
+      if ((ledger.records.get(payload.record.itemId)?.state ?? "open") !== "open") continue;
       for (const event of workPlanItemEvents(storage, payload.record, draft.eventId, input.now))
         transaction.append(event);
     }

@@ -61,7 +61,8 @@ export async function readDoneLanded(
       const record = latest.records.get(itemId);
       const takes = record !== undefined && heldResult(latest, record, by, ownerDelegate);
       return new Map([
-        ["work_not_approved", missesOf([takes ? record.result!.commit : commit])],
+        // A result that names no commit is taken on the one given (ADR-0771).
+        ["work_not_approved", missesOf([takes ? (record.result!.commit ?? commit) : commit])],
         ["work_result_unapproved", missesOf(under)],
       ]);
     },
