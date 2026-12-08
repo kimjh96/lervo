@@ -1138,5 +1138,12 @@ describe("workflow wiring", () => {
     );
     const index = (test) => verification.steps.findIndex(test);
     assert.ok(index(({ id }) => id === "outcome") < index(({ name }) => name === SETTLE_STEP));
+    // The base-change caller publishes this output as the required check: a settle step that
+    // failed or left a hold open must not reach it as a pass.
+    assert.equal(step.id, "settle");
+    assert.equal(
+      verification.outputs.result,
+      "${{ (steps.settle.outcome == 'failure' && 'failure') || (steps.settle.outputs.hold-open == 'true' && 'held') || steps.outcome.outputs.result }}",
+    );
   });
 });

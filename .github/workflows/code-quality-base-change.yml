@@ -102,7 +102,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHECK_RUN: ${{ needs.hold.outputs.check-run }}
-          # The verification job's own outcome, not the called workflow's aggregate.
+          # The verification job's own outcome, not the called workflow's aggregate. It is `failure`
+          # or `held` when the job's settle step failed or left a main-moved hold open: a pass
+          # published here would be the newest check run of the name and admit the merge (ADR-0786).
           VERIFICATION: ${{ needs.verify.outputs.verification }}
           VERIFY_RESULT: ${{ needs.verify.result }}
         run: |

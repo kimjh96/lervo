@@ -270,9 +270,15 @@ it("verifies a pull request again when its base changes, and only then", async (
     "${{ jobs.verification.outputs.result }}",
   );
   const { verification } = workflow.jobs;
-  assert.equal(verification.outputs.result, "${{ steps.outcome.outputs.result }}");
-  // Only the hold settlement follows the verdict, and it never fails, so the verdict is the job's
-  // (ADR-0786).
+  // A settle step that failed or left a main-moved hold open turns the output from a pass, so the
+  // settle job below never publishes a success newer than that hold (ADR-0786).
+  assert.equal(
+    verification.outputs.result,
+    "${{ (steps.settle.outcome == 'failure' && 'failure') || (steps.settle.outputs.hold-open == 'true' && 'held') || steps.outcome.outputs.result }}",
+  );
+  assert.match(settle.steps[0].run, /^ *success:\*\) conclusion=success ;;$/mu);
+  assert.match(settle.steps[0].run, /^ *\*\) conclusion=failure ;;$/mu);
+  // Only the hold settlement follows the verdict (ADR-0786).
   const [outcome, ...after] = verification.steps.slice(
     verification.steps.findIndex((step) => step.id === "outcome"),
   );
@@ -1140,8 +1146,11 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   const outcomeAt = verification.steps.findIndex(({ id }) => id === "outcome");
   const after = verification.steps.slice(verification.steps.indexOf(baseChange) + 1, outcomeAt);
   assert.deepEqual(
-    verification.steps.slice(outcomeAt).map(({ id, name }) => id ?? name),
-    ["outcome", "Settle the holds a newer main opened on this head"],
+    verification.steps.slice(outcomeAt).map(({ name }) => name),
+    [
+      "Report this job's outcome to a calling workflow",
+      "Settle the holds a newer main opened on this head",
+    ],
   );
   assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
   for (const step of after) assert.doesNotMatch(step.if ?? "", /always\(\)/u, step.name);

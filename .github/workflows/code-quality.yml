@@ -834,7 +834,9 @@ jobs:
     needs: [plan, quality, release-artifacts, gate, supersede, test, distribution]
     if: ${{ always() }}
     outputs:
-      result: ${{ steps.outcome.outputs.result }}
+      # The base-change caller publishes it as the required check, so a settle step that failed or
+      # left a hold open turns a pass into `failure` or `held` (ADR-0786).
+      result: ${{ (steps.settle.outcome == 'failure' && 'failure') || (steps.settle.outputs.hold-open == 'true' && 'held') || steps.outcome.outputs.result }}
     runs-on: ubuntu-latest
     # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
     timeout-minutes: 15
@@ -922,6 +924,7 @@ jobs:
         # After the verdict is written. A hold whose main commit the tested base lacks asks for this
         # run again. A GitHub call that still fails after its retries fails the job, so its own
         # check run refuses the merge instead of admitting an unsettled head (ADR-0786).
+        id: settle
         if: always() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
