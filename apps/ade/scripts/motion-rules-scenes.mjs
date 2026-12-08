@@ -371,6 +371,21 @@ export const SCENES = [
     rules: [3],
   },
   {
+    // pli_65b9760e: a leaving that a later change restarted held every value it moved inline but
+    // let only opacity go when its content came back, so a row that still rose stayed low.
+    name: "row-returns-mid-arrival",
+    events: [
+      [0, 1],
+      [16, 2],
+      [32, 3],
+      [80, 4],
+    ],
+    until: 600,
+    reading: { values: ["lervo", "Saved", "Restarted"] },
+    rests: [["row.y", "room.y"]],
+    rules: [4],
+  },
+  {
     // The launch mark crosses with the frame that replaces it, on one clock over enter. The mark
     // once left over leave while the frame waited half of that to arrive, so the window sank to
     // 0.315 between them (Orin, pli_31daa156).

@@ -318,6 +318,33 @@ export const SCENES: Record<string, Scene> = {
       </Presence>
     )),
   },
+  // A workspace row that starts while its room leaves and comes back: the room leaves while the
+  // row still rises, a later change restarts that leaving, and the room returns (Bora,
+  // pli_65b9760e). State 1 starts the row again in the same room.
+  "row-returns-mid-arrival": {
+    width: 320,
+    states: (
+      [
+        ["Projects", 1],
+        ["Projects", 2],
+        ["Saved", 0],
+        ["Restarted", 0],
+        ["Projects", 2],
+      ] as const
+    ).map(([room, row]) => () => (
+      <Presence contentKey={room} dwell={false}>
+        {row === 0 ? (
+          <span>{room}</span>
+        ) : (
+          <ul className={list.rows} data-probe="room">
+            <li key={row} data-arrived="true" data-probe="row">
+              {PROJECT}
+            </li>
+          </ul>
+        )}
+      </Presence>
+    )),
+  },
   // The launch view leaves as the window's frame arrives in its place.
   launch: {
     width: 320,
