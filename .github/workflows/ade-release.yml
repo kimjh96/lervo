@@ -83,9 +83,10 @@ jobs:
             fi
             # GitHub returns one run of the check per suite, so an older success can sit beside a newer
             # failure or a hold still running. Only the newest run counts, as branch protection reads it
-            # (ADR-0783); a run that has not started yet sorts as the newest.
+            # (ADR-0783). GitHub numbers runs in the order it creates them, and a queued run already carries
+            # its queue time as started_at, which moves when the job starts, so the newest is the highest id.
             verified="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${PINNED_HEAD}/check-runs?check_name=CI%20verification%20(lervo-ci-v1)&per_page=100" \
-              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by([(.started_at // "~"), (.id // 0)]) | last | select(. != null and .status == "completed" and .conclusion == "success") | "verified"')"
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.id) | last | select(. != null and .status == "completed" and .conclusion == "success") | "verified"')"
             [ "${verified}" = "verified" ] ||
               blocked "ade_release_pinned_unverified: the newest CI verification (lervo-ci-v1) check of ${PINNED_HEAD} has not passed."
             preparation="${PINNED_HEAD}"

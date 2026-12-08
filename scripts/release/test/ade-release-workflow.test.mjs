@@ -222,6 +222,9 @@ describe("ADE release workflow", () => {
     }
     // GitHub returns one run per suite (2ab0fa4a9 had a success and a failure): only the newest
     // counts, so an older success never outvotes a newer failure, a running hold, or a queued run.
+    // The newest is the highest id: GitHub gives a queued run its queue time as started_at and moves
+    // it when the job starts, so a run created later can carry an earlier started_at (fb1170fd1's
+    // shards; Orin, #1529), and started_at is whole seconds, so two runs can share one.
     const older = { ...success, id: 1, started_at: "2026-12-08T10:00:00Z" };
     for (const newer of [
       { ...success, id: 2, started_at: "2026-12-08T10:30:00Z", conclusion: "failure" },
@@ -232,7 +235,15 @@ describe("ADE release workflow", () => {
         status: "in_progress",
         conclusion: null,
       },
-      { ...success, id: 2, started_at: null, status: "queued", conclusion: null },
+      { ...success, id: 2, started_at: "2026-12-08T09:50:00Z", status: "queued", conclusion: null },
+      {
+        ...success,
+        id: 2,
+        started_at: "2026-12-08T09:55:00Z",
+        status: "in_progress",
+        conclusion: null,
+      },
+      { ...success, id: 2, started_at: older.started_at, conclusion: "failure" },
     ]) {
       for (const runs of [
         [newer, older],
@@ -253,6 +264,14 @@ describe("ADE release workflow", () => {
           conclusion: "failure",
         },
         { ...older, conclusion: "failure" },
+        { ...success, id: 2, started_at: "2026-12-08T10:30:00Z" },
+      ],
+    });
+    expect(refusal(() => checkOut(pinned))).toBeNull();
+    // A success created after a failure passes though the failure's job started later.
+    await answer("checks.json", {
+      check_runs: [
+        { ...older, started_at: "2026-12-08T10:40:00Z", conclusion: "failure" },
         { ...success, id: 2, started_at: "2026-12-08T10:30:00Z" },
       ],
     });
