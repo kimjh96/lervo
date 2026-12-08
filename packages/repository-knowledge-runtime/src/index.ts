@@ -616,6 +616,7 @@ export {
   type ReportedRules,
 } from "./owner-rule-day-report.js";
 export { followedPath } from "./followed-path.js";
+export { readCallForDenials, type DenialCallReading } from "./denial-call-reading.js";
 export {
   readDenialEffects,
   runOwnerRuleDenialEffectCycle,

@@ -41,6 +41,7 @@ describe("denial effect attention (ADR-0761)", () => {
   it("raises one item per session and rule, naming the agent, the first effect, and the count", () => {
     const items = denialEffectAttentionItems({
       status: "read",
+      pathsWalkedAt: null,
       turns: [
         turn({
           turnKey: "k1",
@@ -93,9 +94,12 @@ describe("denial effect attention (ADR-0761)", () => {
   });
 
   it("counts turns not read whole by why, and raises nothing when every turn was read", () => {
-    expect(denialEffectAttentionItems({ status: "read", turns: [turn({})] })).toEqual([]);
+    expect(
+      denialEffectAttentionItems({ status: "read", pathsWalkedAt: null, turns: [turn({})] }),
+    ).toEqual([]);
     const items = denialEffectAttentionItems({
       status: "read",
+      pathsWalkedAt: null,
       turns: [
         turn({ at: "2026-12-08T09:00:00.000Z", coverage: "none", unread: "provider" }),
         turn({ at: "2026-12-07T09:00:00.000Z", coverage: "none", unread: "provider" }),
@@ -124,10 +128,32 @@ describe("denial effect attention (ADR-0761)", () => {
     });
     const one = denialEffectAttentionItems({
       status: "read",
+      pathsWalkedAt: null,
       turns: [turn({ coverage: "tail" })],
     });
     expect(one[0]!.instruction).toBe(
       "1 agent turn of the last two days was not checked whole for effects a denial refuses: 1 read only in their last part. A breach in them is not known.",
+    );
+  });
+
+  it("counts a turn whose denied directory was not walked whole, once, even when read in part", () => {
+    const items = denialEffectAttentionItems({
+      status: "read",
+      pathsWalkedAt: "2026-12-08T11:30:00.000Z",
+      turns: [
+        turn({ pathsUnread: ["~/orca"] }),
+        turn({ coverage: "tail", pathsUnread: ["~/orca"] }),
+        // A turn not read at all is counted by why, never twice.
+        turn({ coverage: "none", unread: "transcript", pathsUnread: ["~/orca"] }),
+        turn({ pathsUnread: [] }),
+      ],
+    });
+    expect(items[0]).toMatchObject({ provider: 0, transcript: 1, tail: 1, paths: 2 });
+    expect(items[0]!.instruction).toBe(
+      "3 agent turns of the last two days were not checked whole for effects a denial refuses: 1 whose transcript could not be read; 1 read only in their last part; 2 whose denied directory could not be walked whole. A breach in them is not known.",
+    );
+    expect(denialEffectSummary(items[0]!)).toBe(
+      "provider 0 · transcript 1 · tail 1 · paths 2 · since 2026-12-08T11:00:00.000Z",
     );
   });
 

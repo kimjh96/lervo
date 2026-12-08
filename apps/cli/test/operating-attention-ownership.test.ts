@@ -403,6 +403,7 @@ describe("attention authority at consequential effects", () => {
       provider: 1,
       transcript: 0,
       tail: 0,
+      paths: 0,
       since: healthNow.toISOString(),
       unreadableRecord: null,
     },

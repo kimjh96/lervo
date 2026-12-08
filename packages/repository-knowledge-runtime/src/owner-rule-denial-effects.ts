@@ -1,8 +1,10 @@
 // ADR-0761, the after-the-fact audit of denied effects: each agent turn the judgment record names
 // is read once, after it settles, through its provider's `turnToolResults`, and checked against
-// the `tool_call` denials that were in force when each call ran. A review or comment URL a call
-// printed and a path a call wrote are the evidence; the forge is never read (ADR-0700). A turn the
-// audit could not read whole is kept as such, so attention names it instead of passing it.
+// the `tool_call` denials that were in force when each call ran. The evidence is a call that ran
+// though the call-time check, read again the same way, refuses it; a review or comment URL a call
+// printed; and an entry under a denied directory the file system shows changed while a call ran.
+// The forge is never read (ADR-0700). A turn the audit could not read whole is kept as such, so
+// attention names it instead of passing it.
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
@@ -12,9 +14,11 @@ import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import {
   knowledgeRuleCallDenial,
   knowledgeRuleEffectMisses,
-  type KnowledgeRuleEffectCall,
+  type KnowledgeRuleEffectChange,
 } from "@lervo/repository-knowledge";
 
+import { readCallForDenials } from "./denial-call-reading.js";
+import { deniedDirectoryChanges, type DeniedDirectoryChanges } from "./denied-directory-changes.js";
 import { followedPath } from "./followed-path.js";
 import {
   readReportedRules,
@@ -36,7 +40,12 @@ export const DENIAL_EFFECTS_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
 /** How long after its entry last changed a turn is read, so a held turn's continuation is in it. */
 export const DENIAL_EFFECTS_SETTLE_MS = 10 * 60 * 1000;
 /** The most turns one cycle reads, oldest first; the rest wait for the next cycle. */
-export const DENIAL_EFFECTS_TURNS_PER_CYCLE = 40;
+export const DENIAL_EFFECTS_TURNS_PER_CYCLE = 120;
+/**
+ * How long after one walk of the denied directories the next may start. While a `path` denial is
+ * in force, a cycle audits only with a walk, so turns wait for it.
+ */
+export const DENIAL_EFFECTS_WALK_INTERVAL_MS = 30 * 60 * 1000;
 const MAXIMUM_TURNS = 4000;
 const MAXIMUM_MISSES_PER_TURN = 20;
 const MAXIMUM_EFFECT_CHARACTERS = 300;
@@ -58,6 +67,11 @@ export interface DenialEffectTurn {
   provider: string;
   coverage: DenialEffectCoverage;
   unread?: "provider" | "transcript";
+  /**
+   * The `deny path` directories in force for the turn, as the check writes them, whose walk could
+   * not read every entry: a change the walk missed there is not in `misses`.
+   */
+  pathsUnread?: string[];
   misses: DenialEffectMiss[];
 }
 
@@ -72,12 +86,26 @@ export interface DenialEffectMiss {
 }
 
 export type DenialEffectRecord =
-  { status: "read"; turns: DenialEffectTurn[] } | { status: "unreadable" };
+  | {
+      status: "read";
+      turns: DenialEffectTurn[];
+      /** When the denied directories were last walked, or null before the first walk. */
+      pathsWalkedAt: string | null;
+    }
+  | { status: "unreadable" };
 
 export type OwnerRuleDenialEffectCycleResult =
   | { status: "audited"; turns: number; misses: number }
   | { status: "idle" }
+  /** Turns are due under a `path` denial, and the last walk is too recent for the next. */
+  | { status: "walk_waiting"; until: string }
   | { status: "judgments_unreadable" | "record_unreadable" };
+
+/** One walk of a denied directory, from where it starts to the changes since a time. */
+export type DeniedDirectoryWalk = (
+  directory: string,
+  since: number,
+) => Promise<DeniedDirectoryChanges>;
 
 const readings: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
   ["claude", claudeKnowledge],
@@ -95,7 +123,8 @@ function turnOf(value: unknown): DenialEffectTurn | null {
     typeof value.agentId !== "string" ||
     typeof value.sessionDigest !== "string" ||
     !["whole", "tail", "none"].includes(String(value.coverage)) ||
-    !Array.isArray(value.misses)
+    !Array.isArray(value.misses) ||
+    (value.pathsUnread !== undefined && !Array.isArray(value.pathsUnread))
   )
     return null;
   return value as unknown as DenialEffectTurn;
@@ -104,14 +133,21 @@ function turnOf(value: unknown): DenialEffectTurn | null {
 /** The audited turns of the last two days, oldest first; a missing record is empty. */
 export async function readDenialEffects(root: string, now: Date): Promise<DenialEffectRecord> {
   const file = await readPrivateJsonFile(resolve(root, DENIAL_EFFECTS_PATH), MAXIMUM_FILE_BYTES);
-  if (file.status === "absent") return { status: "read", turns: [] };
+  if (file.status === "absent") return { status: "read", turns: [], pathsWalkedAt: null };
   if (file.status === "invalid") return { status: "unreadable" };
   const value = file.value;
   if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.turns))
     return { status: "unreadable" };
+  const walked = value.pathsWalkedAt;
+  if (walked !== undefined && !Number.isFinite(Date.parse(String(walked))))
+    return { status: "unreadable" };
   const turns = value.turns.map(turnOf);
   if (turns.includes(null)) return { status: "unreadable" };
-  return { status: "read", turns: recent(turns as DenialEffectTurn[], now) };
+  return {
+    status: "read",
+    turns: recent(turns as DenialEffectTurn[], now),
+    pathsWalkedAt: walked === undefined ? null : String(walked),
+  };
 }
 
 function recent(turns: readonly DenialEffectTurn[], now: Date): DenialEffectTurn[] {
@@ -162,12 +198,56 @@ function inForceAt(rules: readonly ReportedRule[], at: string): ReportedRule[] {
   return rules.filter((rule) => Date.parse(rule.enforcement?.decidedAt ?? "") <= time);
 }
 
+/** The directories the `path` denials of `rules` name, as the check writes them. */
+function deniedDirectories(rules: readonly ReportedRule[]): string[] {
+  const directories = new Set<string>();
+  for (const rule of rules)
+    for (const point of rule.enforcement?.points ?? []) {
+      if (point.point !== "tool_call") continue;
+      const denial = knowledgeRuleCallDenial(point.check);
+      if (denial !== null && denial !== "invalid" && denial.name === "path")
+        directories.add(denial.under);
+    }
+  return [...directories];
+}
+
+/** What the walks found under each denied directory, and which of them were not read whole. */
+interface DirectoryWalks {
+  changes: ReadonlyMap<string, readonly KnowledgeRuleEffectChange[]>;
+  partial: ReadonlySet<string>;
+}
+
+/**
+ * Walks each denied directory once for the changes of the last two days: where it is once its
+ * links are followed, with `~` as the check reads it. A walk that throws is a walk not read whole.
+ */
+async function walkDirectories(
+  directories: readonly string[],
+  home: string,
+  now: Date,
+  walk: DeniedDirectoryWalk,
+): Promise<DirectoryWalks> {
+  const changes = new Map<string, readonly KnowledgeRuleEffectChange[]>();
+  const partial = new Set<string>();
+  const since = now.getTime() - DENIAL_EFFECTS_RETENTION_MS;
+  for (const under of directories) {
+    const written = under === "~" ? home : under.replace(/^~(?=\/)/u, home);
+    const walked = await walk(followedPath(written), since).catch(
+      (): DeniedDirectoryChanges => ({ changes: [], complete: false }),
+    );
+    changes.set(under, walked.changes);
+    if (!walked.complete) partial.add(under);
+  }
+  return { changes, partial };
+}
+
 async function auditTurn(
   entry: TurnJudgmentEntry & { agentId: string },
   rules: readonly ReportedRule[],
   root: string,
   home: string,
   reading: KnowledgeDeliveryReading | undefined,
+  walks: DirectoryWalks,
 ): Promise<DenialEffectTurn> {
   const turn = {
     turnKey: entry.turnKey,
@@ -184,16 +264,19 @@ async function auditTurn(
     range === null ? null : await readTurnTranscript(range.path, range.start, range.end);
   if (transcript === null) return { ...turn, coverage: "none", unread: "transcript", misses: [] };
   const misses: DenialEffectMiss[] = [];
+  const where = { home, realPath: followedPath, changes: walks.changes };
   for (const result of results.call(reading, transcript.lines)) {
-    const call: KnowledgeRuleEffectCall = {
-      ...result,
-      writtenPaths: reading
-        .toolCalls(result.toolName, result.input, result.workingDirectory ?? root)
-        .flatMap((each) => (each.kind === "write" ? each.paths : [])),
-    };
+    // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse.
+    const { facts } = readCallForDenials(
+      reading,
+      result.toolName,
+      result.input,
+      result.workingDirectory ?? root,
+      home,
+    );
     // A call the transcript gives no time is checked against the rules in force when the turn ended.
     const inForce = inForceAt(rules, result.calledAt ?? result.answeredAt ?? entry.at);
-    for (const miss of knowledgeRuleEffectMisses(inForce, [call], { home, realPath: followedPath }))
+    for (const miss of knowledgeRuleEffectMisses(inForce, [{ ...result, facts }], where))
       misses.push({
         ruleId: miss.ruleId,
         title: miss.title ?? "",
@@ -202,9 +285,13 @@ async function auditTurn(
         at: miss.at ?? entry.at,
       });
   }
+  const pathsUnread = deniedDirectories(inForceAt(rules, entry.at)).filter((under) =>
+    walks.partial.has(under),
+  );
   return {
     ...turn,
     coverage: transcript.earlierNotRead ? "tail" : "whole",
+    ...(pathsUnread.length === 0 ? {} : { pathsUnread }),
     misses: misses.slice(0, MAXIMUM_MISSES_PER_TURN),
   };
 }
@@ -212,6 +299,8 @@ async function auditTurn(
 /**
  * One audit cycle: reads the due agent turns and records what each did that a denial in force
  * should have refused. No provider call and no forge read; it runs on every host's resident.
+ * While a `path` denial is in force, it audits only in a cycle that walks the denied directories,
+ * at most once each half hour, since a walk of a large directory takes seconds.
  */
 export async function runOwnerRuleDenialEffectCycle(input: {
   root: string;
@@ -219,6 +308,7 @@ export async function runOwnerRuleDenialEffectCycle(input: {
   rules?: () => Promise<ReportedRules>;
   readings?: ReadonlyMap<string, KnowledgeDeliveryReading>;
   home?: string;
+  walk?: DeniedDirectoryWalk;
 }): Promise<OwnerRuleDenialEffectCycleResult> {
   const record = await readDenialEffects(input.root, input.now);
   if (record.status === "unreadable") return { status: "record_unreadable" };
@@ -233,6 +323,20 @@ export async function runOwnerRuleDenialEffectCycle(input: {
   const rules = denyingRules(
     (await (input.rules ?? (() => readReportedRules(input.root)))()).rules,
   );
+  const directories = deniedDirectories(rules);
+  const next =
+    record.pathsWalkedAt === null
+      ? -Infinity
+      : Date.parse(record.pathsWalkedAt) + DENIAL_EFFECTS_WALK_INTERVAL_MS;
+  if (directories.length > 0 && input.now.getTime() < next)
+    return { status: "walk_waiting", until: new Date(next).toISOString() };
+  const home = input.home ?? homedir();
+  const walks = await walkDirectories(
+    directories,
+    home,
+    input.now,
+    input.walk ?? deniedDirectoryChanges,
+  );
   const audited: DenialEffectTurn[] = [];
   for (const entry of due)
     audited.push(
@@ -240,12 +344,15 @@ export async function runOwnerRuleDenialEffectCycle(input: {
         entry,
         rules,
         input.root,
-        input.home ?? homedir(),
+        home,
         (input.readings ?? readings).get(entry.provider),
+        walks,
       ),
     );
+  const walkedAt = directories.length > 0 ? input.now.toISOString() : record.pathsWalkedAt;
   await writePrivateJsonFile(resolve(input.root, DENIAL_EFFECTS_PATH), {
     schemaVersion: 1,
+    ...(walkedAt === null ? {} : { pathsWalkedAt: walkedAt }),
     turns: recent([...record.turns, ...audited], input.now),
   });
   return {

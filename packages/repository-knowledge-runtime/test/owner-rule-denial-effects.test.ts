@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -12,6 +12,7 @@ import {
   DENIAL_EFFECTS_PATH,
   readDenialEffects,
   runOwnerRuleDenialEffectCycle,
+  type DeniedDirectoryWalk,
 } from "../src/owner-rule-denial-effects.js";
 import type { ReportedRule } from "../src/owner-rule-day-report.js";
 import {
@@ -25,7 +26,9 @@ afterEach(async () => {
 });
 
 const now = new Date("2026-12-08T12:00:00.000Z");
-const url = "https://github.com/acme/app/pull/7#pullrequestreview-11";
+// What `gh pr comment` prints on a pipe; `gh pr review` prints nothing there.
+const commentUrl = "https://github.com/acme/app/pull/7#issuecomment-3301234567";
+const reviewRan = "ran unrefused: it posts a review or comment to GitHub";
 const line = (value: unknown) => JSON.stringify(value);
 const call = (id: string, at: string, name: string, input: unknown) =>
   line({
@@ -109,25 +112,32 @@ async function judgments(root: string, entries: TurnJudgmentEntry[]) {
   await writeFile(path, JSON.stringify({ schemaVersion: 1, entries }));
 }
 
+/** A walk of a directory that shows nothing changed, so a test reads no host directory. */
+const unchanged: DeniedDirectoryWalk = async () => ({ changes: [], complete: true });
+
 const cycle = (
   root: string,
   held = rules(github, orca),
   readings?: Map<string, KnowledgeDeliveryReading>,
+  fields: Partial<Parameters<typeof runOwnerRuleDenialEffectCycle>[0]> = {},
 ) =>
   runOwnerRuleDenialEffectCycle({
     root,
     now,
     rules: held,
     home: "/Users/me",
+    walk: unchanged,
     ...(readings === undefined ? {} : { readings }),
+    ...fields,
   });
 
 describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
-  it("records a posted review and a written path of an agent turn, once, by session and rule", async () => {
+  it("records a review and a written path the hook let run, once, by session and rule", async () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
+      // `gh pr review` prints nothing on a pipe: only the call-time check sees it.
       call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7 --approve" }),
-      result("t1", "2026-12-08T10:30:04.000Z", url),
+      result("t1", "2026-12-08T10:30:04.000Z", ""),
       call("t2", "2026-12-08T10:31:00.000Z", "Write", {
         file_path: "/Users/me/orca/app/x.ts",
         content: "x",
@@ -142,6 +152,7 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     const record = await readDenialEffects(root, now);
     expect(record).toEqual({
       status: "read",
+      pathsWalkedAt: now.toISOString(),
       turns: [
         {
           turnKey: "k1",
@@ -155,14 +166,14 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
               ruleId: "rule_github",
               title: "Reviews stay in Lervo",
               check: "deny github_review",
-              effect: `posted ${url}`,
+              effect: reviewRan,
               at: "2026-12-08T10:30:04.000Z",
             },
             {
               ruleId: "rule_orca",
               title: "Leave ~/orca alone",
               check: "deny path ~/orca",
-              effect: "wrote /Users/me/orca/app/x.ts, under ~/orca",
+              effect: "ran unrefused: it reaches /Users/me/orca/app/x.ts, under ~/orca",
               at: "2026-12-08T10:31:01.000Z",
             },
           ],
@@ -173,13 +184,28 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     expect(await readDenialEffects(root, now)).toEqual(record);
   });
 
+  it("records a comment that ran both by its run and by the URL it printed", async () => {
+    const root = await repository();
+    const range = await transcript(root, "turn", [
+      call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr comment 7 --body x" }),
+      result("t1", "2026-12-08T10:30:02.000Z", `${commentUrl}\n`),
+    ]);
+    await judgments(root, [entry("k1", range)]);
+    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 2 });
+    const record = await readDenialEffects(root, now);
+    expect(record.status === "read" && record.turns[0]!.misses.map((m) => m.effect)).toEqual([
+      reviewRan,
+      `posted ${commentUrl}`,
+    ]);
+  });
+
   it("checks each call only against denials decided before it ran, and none out of force", async () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
       call("t1", "2026-12-08T09:59:59.000Z", "Bash", { command: "gh pr review 7" }),
-      result("t1", "2026-12-08T10:00:01.000Z", url),
+      result("t1", "2026-12-08T10:00:01.000Z", ""),
       call("t2", "2026-12-08T10:00:00.000Z", "Bash", { command: "gh pr review 8" }),
-      result("t2", "2026-12-08T10:00:01.000Z", url),
+      result("t2", "2026-12-08T10:00:01.000Z", ""),
     ]);
     await judgments(root, [entry("k1", range)]);
     const retired = { ...orca, ruleId: "rule_retired", state: "retired" as const };
@@ -195,7 +221,7 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
       call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7" }),
-      result("t1", "2026-12-08T10:30:04.000Z", url),
+      result("t1", "2026-12-08T10:30:04.000Z", ""),
     ]);
     await judgments(root, [
       entry("owner", range, { agentId: null }),
@@ -217,7 +243,7 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     const long = await transcript(root, "long", [
       line({ type: "user", pad: "x".repeat(1024 * 1024) }),
       call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7" }),
-      result("t1", "2026-12-08T10:30:04.000Z", url),
+      result("t1", "2026-12-08T10:30:04.000Z", ""),
     ]);
     await judgments(root, [
       entry("codex", range, { provider: "codex" }),
@@ -292,5 +318,103 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, "{not json");
     expect(await cycle(root)).toEqual({ status: "judgments_unreadable" });
+  });
+
+  it("records a file another language's path wrote under a denied directory, from the directory", async () => {
+    const root = await repository();
+    const home = await repository();
+    await mkdir(resolve(home, "orca"));
+    // The path is computed, so the call's text never names it: only the directory shows it.
+    await writeFile(resolve(home, "orca/x"), "");
+    const written = Date.now();
+    const at = (offset: number) => new Date(written + offset).toISOString();
+    const range = await transcript(root, "turn", [
+      call("t1", at(-500), "Bash", { command: `python3 -c "open('${home}/'+'orca/x','w')"` }),
+      result("t1", at(500), ""),
+    ]);
+    await judgments(root, [entry("k1", range, { at: at(1000), updatedAt: at(1000) })]);
+    const decided = { ...orca, enforcement: profile("deny path ~/orca", at(-3_600_000)) };
+    const audited = await runOwnerRuleDenialEffectCycle({
+      root,
+      now: new Date(written + 11 * 60_000),
+      rules: rules(decided),
+      home,
+    });
+    expect(audited).toMatchObject({ status: "audited", turns: 1 });
+    const record = await readDenialEffects(root, new Date(written));
+    const effects = record.status === "read" ? record.turns[0]!.misses.map((m) => m.effect) : [];
+    expect(
+      effects.some((effect) => /^changed .+ while the call ran, under ~\/orca/u.test(effect)),
+    ).toBe(true);
+    expect(record.status === "read" && record.turns[0]!.pathsUnread).toBeUndefined();
+  });
+
+  it("walks a denied directory once its links are followed, and the home as the check reads ~", async () => {
+    const root = await repository();
+    const home = await repository();
+    await mkdir(resolve(home, "real"));
+    await symlink(resolve(home, "real"), resolve(home, "orca"));
+    const range = await transcript(root, "turn", [
+      call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "true" }),
+      result("t1", "2026-12-08T10:30:01.000Z", ""),
+    ]);
+    await judgments(root, [entry("k1", range)]);
+    const walked: string[] = [];
+    await cycle(root, rules(orca), undefined, {
+      home,
+      walk: async (directory) => {
+        walked.push(directory);
+        return { changes: [], complete: true };
+      },
+    });
+    // The temporary directory may itself sit behind a link, as /var does on macOS.
+    expect(walked).toHaveLength(1);
+    expect(walked[0]).toMatch(/\/real$/u);
+  });
+
+  it("waits for the next walk while a path denial is in force, and audits a forge denial alone", async () => {
+    const root = await repository();
+    const range = await transcript(root, "turn", [
+      call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7 --approve" }),
+      result("t1", "2026-12-08T10:30:04.000Z", ""),
+    ]);
+    await judgments(root, [entry("k1", range)]);
+    const path = resolve(root, DENIAL_EFFECTS_PATH);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(
+      path,
+      JSON.stringify({ schemaVersion: 1, pathsWalkedAt: "2026-12-08T11:50:00.000Z", turns: [] }),
+    );
+    expect(await cycle(root)).toEqual({
+      status: "walk_waiting",
+      until: "2026-12-08T12:20:00.000Z",
+    });
+    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 1 });
+    // A cycle with no path denial walks nothing, so it keeps the last walk's time.
+    expect(await readDenialEffects(root, now)).toMatchObject({
+      pathsWalkedAt: "2026-12-08T11:50:00.000Z",
+    });
+    await writeFile(
+      path,
+      JSON.stringify({ schemaVersion: 1, pathsWalkedAt: "not a time", turns: [] }),
+    );
+    expect(await readDenialEffects(root, now)).toEqual({ status: "unreadable" });
+  });
+
+  it("marks a turn whose denied directory was not walked whole, by the directory", async () => {
+    for (const walk of [
+      async () => ({ changes: [], complete: false }),
+      async () => Promise.reject(new Error("EACCES")),
+    ] satisfies DeniedDirectoryWalk[]) {
+      const root = await repository();
+      const range = await transcript(root, "turn", [
+        call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "true" }),
+        result("t1", "2026-12-08T10:30:01.000Z", ""),
+      ]);
+      await judgments(root, [entry("k1", range)]);
+      await cycle(root, rules(github, orca), undefined, { walk });
+      const record = await readDenialEffects(root, now);
+      expect(record.status === "read" && record.turns[0]!.pathsUnread).toEqual(["~/orca"]);
+    }
   });
 });

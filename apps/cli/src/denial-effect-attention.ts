@@ -57,16 +57,20 @@ function missedItems(record: Extract<DenialEffectRecord, { status: "read" }>) {
 function unauditedItem(
   record: Extract<DenialEffectRecord, { status: "read" }>,
 ): DenialEffectsUnauditedAttentionItemV1[] {
-  const unread = record.turns.filter((turn) => turn.coverage !== "whole");
+  const walkedPart = (turn: (typeof record.turns)[number]) =>
+    turn.coverage !== "none" && (turn.pathsUnread?.length ?? 0) > 0;
+  const unread = record.turns.filter((turn) => turn.coverage !== "whole" || walkedPart(turn));
   if (unread.length === 0) return [];
   const count = (test: (turn: (typeof unread)[number]) => boolean) => unread.filter(test).length;
   const provider = count((turn) => turn.unread === "provider");
   const transcript = count((turn) => turn.unread === "transcript");
   const tail = count((turn) => turn.coverage === "tail");
+  const paths = count(walkedPart);
   const parts = [
     ...(provider === 0 ? [] : [`${provider} whose provider records no tool output Lervo reads`]),
     ...(transcript === 0 ? [] : [`${transcript} whose transcript could not be read`]),
     ...(tail === 0 ? [] : [`${tail} read only in their last part`]),
+    ...(paths === 0 ? [] : [`${paths} whose denied directory could not be walked whole`]),
   ];
   return [
     {
@@ -77,6 +81,7 @@ function unauditedItem(
       provider,
       transcript,
       tail,
+      paths,
       since: unread.map((turn) => turn.at).sort()[0]!,
       unreadableRecord: null,
       instruction: `${unread.length} agent turn${unread.length === 1 ? "" : "s"} of the last two days ${unread.length === 1 ? "was" : "were"} not checked whole for effects a denial refuses: ${parts.join("; ")}. A breach in them is not known.`,
@@ -98,6 +103,7 @@ export function denialEffectAttentionItems(
         provider: 0,
         transcript: 0,
         tail: 0,
+        paths: 0,
         since: null,
         unreadableRecord: DENIAL_EFFECTS_PATH,
         instruction: `Lervo could not read ${DENIAL_EFFECTS_PATH}, so which agent turns did what a denial refuses is not known, and the audit writes nothing until it reads.`,
@@ -150,5 +156,6 @@ export function denialEffectSummary(item: DenialEffectAttentionItem): string {
   if (item.kind === "owner_rule_denial_missed")
     return `${item.agentId} · ${item.ruleId} · ${item.count} missed · first ${item.firstAt} · ${item.firstEffect}`;
   if (item.unreadableRecord !== null) return `${item.unreadableRecord} not read`;
-  return `provider ${item.provider} · transcript ${item.transcript} · tail ${item.tail} · since ${item.since}`;
+  const paths = item.paths === 0 ? "" : ` · paths ${item.paths}`;
+  return `provider ${item.provider} · transcript ${item.transcript} · tail ${item.tail}${paths} · since ${item.since}`;
 }

@@ -22,15 +22,18 @@ export interface OwnerRuleDenialMissedAttentionItemV1 extends OperatingAttention
   /** Effects of the session the denial refuses, across its audited turns. */
   count: number;
   firstAt: string;
-  /** The first effect, at most 300 characters: `posted <url>` or `wrote <path>, under <dir>`. */
+  /**
+   * The first effect, at most 300 characters: `ran unrefused: <what the check refuses>`,
+   * `posted <url>`, or `changed <path> while the call ran, under <dir>`.
+   */
   firstEffect: string;
 }
 
 /**
  * Agent turns of the last two days the audit could not read whole: the provider records no tool
- * output Lervo reads, the turn's transcript could not be read, or only its last part was read.
- * Also raised, with every count 0, when the audit's own record could not be read, since Lervo
- * writes nothing over bytes it could not read.
+ * output Lervo reads, the turn's transcript could not be read, only its last part was read, or a
+ * denied directory's walk could not read every entry. Also raised, with every count 0, when the
+ * audit's own record could not be read, since Lervo writes nothing over bytes it could not read.
  */
 export interface DenialEffectsUnauditedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "denial_effects_unaudited";
@@ -40,6 +43,8 @@ export interface DenialEffectsUnauditedAttentionItemV1 extends OperatingAttentio
   transcript: number;
   /** Turns read only in their last part, longer than a judgment reads. */
   tail: number;
+  /** Turns read whole or in part whose denied directory the walk could not read whole. */
+  paths: number;
   /** The oldest such turn's end, or null when the record could not be read. */
   since: string | null;
   /** The record's path when it could not be read; null when it was read. */
