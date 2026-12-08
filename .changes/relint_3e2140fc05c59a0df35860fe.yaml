@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3e2140fc05c59a0df35860fe"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Document freshness keeps a standing finding, its debt, and its revert hold across unrelated commits instead of paying to check it again, drops debt only when a complete cycle no longer reports the finding, and keeps it when a bound cut the observation short."

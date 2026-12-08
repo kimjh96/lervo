@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_60b16916d9677c01e34b69c7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read a repository without a coordination home as having no agents when listing them read-only, so the memory rise no longer fails there."
