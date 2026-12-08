@@ -80,4 +80,38 @@ describe("execution stage timing", () => {
       expect.objectContaining<Partial<ExecutionStageTimingError>>({ code: "stage_tree_invalid" }),
     );
   });
+
+  it("takes a stage's own cold state over the profile's, even after the stage finished", async () => {
+    const recorder = new ExecutionStageRecorder({
+      clock: clock([0n, 1n, 2n, 3n, 4n, 5n]),
+      coldState: "unknown",
+    });
+    await recorder.measure("total", null, async () => undefined);
+    await recorder.measure("repository_snapshot", "total", async () => {
+      recorder.observeColdState("repository_snapshot", "warm");
+    });
+    // A deadline settled the stage; its work reports afterwards.
+    await recorder.measure("search", "total", async () => undefined);
+    recorder.observeColdState("search", "cold");
+
+    const coldStates = Object.fromEntries(
+      recorder.snapshot().map((item) => [item.stageId, item.coldState]),
+    );
+    expect(coldStates).toEqual({ total: "unknown", repository_snapshot: "warm", search: "cold" });
+  });
+
+  it("keeps a stage cold once any of its work started cold, and never lets unknown hide a state", async () => {
+    const recorder = new ExecutionStageRecorder({
+      clock: clock([0n, 1n, 2n, 3n]),
+      coldState: "unknown",
+    });
+    recorder.observeColdState("search", "warm");
+    recorder.observeColdState("search", "unknown");
+    await recorder.measure("search", null, async () => undefined);
+    expect(recorder.snapshot()[0]?.coldState).toBe("warm");
+    recorder.observeColdState("search", "cold");
+    recorder.observeColdState("search", "warm");
+    await recorder.measure("search", null, async () => undefined);
+    expect(recorder.snapshot()[0]?.coldState).toBe("cold");
+  });
 });
