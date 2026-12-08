@@ -51,7 +51,7 @@ export interface OwnerTurnCaptureWorkResult {
 
 /**
  * Runs one step in its own process cost scope under `owner_turns`, so a host log names the step
- * that spent the cycle's CPU (pli_97862789: 1,207 of 1,865 owner-turn CPU seconds had no step).
+ * that spent the cycle's CPU (pli_97862789: 1,199 of 1,857 owner-turn CPU seconds had no step).
  * A step that throws before its first await rejects too, so its own `catch` closes it.
  */
 function step<T>(name: string, run: () => Promise<T>): Promise<T> {
