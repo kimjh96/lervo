@@ -21,6 +21,7 @@ import {
   readKnowledgeOwnerWriteRoute,
   readKnowledgeStore,
   readKnowledgeStoreViewSkips,
+  withDocumentFreshnessOwnerLock,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -704,6 +705,70 @@ describe("convergence under store authority", () => {
     output = "";
     expect(await runKnowledgeFreshness(["revert", inView], io)).toBe(1);
     expect(output).toContain("lervo knowledge proposal decline");
+  });
+
+  it("reads the main checkout's view from a linked worktree, which runs no stage (pli_7b7f1e99)", async () => {
+    const root = await moved();
+    const { viewRoot } = await sync(root);
+    const linked = resolve(root, "..", `${resolve(root).split("/").pop()}-linked`);
+    roots.push(linked);
+    git(root, "worktree", "add", "--quiet", "--detach", linked);
+    const at = now().toISOString();
+    await writeFreshnessCycleState(viewRoot, {
+      ...emptyFreshnessCycleState(),
+      lastCycleAt: at,
+      debt: [
+        {
+          findingDigest: `sha256:${"6".repeat(64)}`,
+          documentPath: "docs/guide.md",
+          candidateId: `kfresh_${"a".repeat(24)}`,
+          reason: "budget_exceeded",
+          since: at,
+          attempts: 1,
+          retryAt: at,
+        },
+      ],
+    });
+    // The linked worktree's own state, which no stage writes, is never read.
+    await writeFreshnessCycleState(linked, { ...emptyFreshnessCycleState(), lastCycleAt: at });
+    const sources = await documentFreshnessAttentionSources(linked, now());
+    expect(sources.debt.map(({ documentPath }) => documentPath)).toEqual(["docs/guide.md"]);
+    let output = "";
+    const io = (cwd: string) =>
+      ({
+        cwd,
+        stdout: (text: string) => void (output += text),
+        stderr: (text: string) => void (output += text),
+      }) as never;
+    expect(await runKnowledgeFreshness(["status", "--json"], io(linked)), output).toBe(0);
+    expect(JSON.parse(output)).toMatchObject({
+      lastCycleAt: at,
+      debt: [{ documentPath: "docs/guide.md", reason: "budget_exceeded" }],
+    });
+    output = "";
+    expect(await runKnowledgeFreshness(["status"], io(linked)), output).toBe(0);
+    expect(output).toContain("Lervo debt 1");
+    expect(output).toContain("Lervo debt docs/guide.md · budget_exceeded");
+    // A decision from the linked worktree waits on the main checkout's lock, as its stage does.
+    output = "";
+    const busy = await withDocumentFreshnessOwnerLock(root, () =>
+      runKnowledgeFreshness(["acknowledge", `kfresh_${"f".repeat(24)}`], io(linked)),
+    );
+    expect(busy, output).toBe(1);
+    expect(output).toContain("The knowledge worker holds the repository lock");
+    // The view, and a workspace inside it, have the repository route and read their own state.
+    const workspace = join(viewRoot, ".lervo/state/knowledge/workspaces/w1");
+    git(root, "worktree", "add", "--quiet", "--detach", workspace);
+    await writeFreshnessCycleState(workspace, emptyFreshnessCycleState());
+    await writeFreshnessCycleState(viewRoot, { ...emptyFreshnessCycleState(), lastCycleAt: at });
+    for (const [own, debt] of [
+      [viewRoot, "Lervo debt 0 (no owner action)"],
+      [workspace, "Lervo debt not observed: no cycle ran here"],
+    ] as const) {
+      output = "";
+      expect(await runKnowledgeFreshness(["status"], io(own)), output).toBe(0);
+      expect(output).toContain(debt);
+    }
   });
 
   it("keeps freshness's change through the next turns: harvest, freshness, harvest", async () => {

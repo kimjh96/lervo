@@ -40,7 +40,8 @@ const temporaryRoots: string[] = [];
 const lockCalls = () => vi.mocked(acquireInitializationLock).mock.calls.length;
 const markerCalls = () => vi.mocked(coordinationMarkerFor).mock.calls.length;
 
-// Any GIT_* variable disables coordinate reuse, so tests run without the caller's overrides.
+// A GIT_* variable that may redirect discovery disables coordinate reuse, so tests run without the
+// caller's overrides.
 let gitEnvironment: [string, string | undefined][] = [];
 beforeEach(() => {
   gitEnvironment = Object.entries(process.env).filter(([name]) => name.startsWith("GIT_"));
@@ -240,7 +241,7 @@ describe("remembered coordination homes", () => {
   );
 
   it.skipIf(process.platform === "win32")(
-    "never reuses coordinates while any GIT_* variable is set",
+    "never reuses coordinates while a GIT_* variable that may redirect discovery is set",
     async () => {
       const root = await gitRepository();
       const home = await resolveRepositoryCoordinationHome(root);
@@ -258,6 +259,30 @@ describe("remembered coordination homes", () => {
         // The variable dropped the remembered coordinates; Git is asked once more.
         await expect(inspect(root)).resolves.toEqual(home);
         await reusesCoordinates(root, home);
+      }
+    },
+  );
+
+  // A provider passes its editor and identity to every hook (pli_95283bb6). They change no path Git
+  // discovers, so they kept every hook spawning Git for nothing.
+  it.skipIf(process.platform === "win32")(
+    "reuses coordinates while only GIT_* variables that discovery never reads are set",
+    async () => {
+      const root = await gitRepository();
+      const home = await resolveRepositoryCoordinationHome(root);
+      const set = {
+        GIT_EDITOR: "true",
+        GIT_PAGER: "cat",
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_AUTHOR_NAME: "Lervo",
+      };
+      Object.assign(process.env, set);
+      try {
+        await reusesCoordinates(root, home);
+        process.env.GIT_WORK_TREE = root;
+        await asksGit(root);
+      } finally {
+        for (const name of [...Object.keys(set), "GIT_WORK_TREE"]) delete process.env[name];
       }
     },
   );

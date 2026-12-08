@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a6297970d34cad939b2ae0cd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Wake an agent when a wait it handed Lervo ends, even while work under its record is still open."

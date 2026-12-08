@@ -16,7 +16,11 @@ import {
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { readEnvelope } from "../src/room-envelope.js";
@@ -25,6 +29,7 @@ import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js"
 import { CommandFailure } from "../src/command-error-output.js";
 import { RoomJoinFailures } from "../src/room-join-failures.js";
 import type { HandedRunFiles, HandedRunReading } from "../src/work-wait-files.js";
+import { keepProblemReason, readProblemReasons } from "../src/work-problem-reason.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -155,6 +160,8 @@ class Host {
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId, since) =>
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
+      // The CLI's own port: the reasons and the room's turn words share this host's words.
+      reasons: readProblemReasons,
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       nextNamed: (sessionId, next) => this.nexts.push([sessionId, next]),
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
@@ -352,6 +359,93 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       );
       expect(state).toBe("open");
     });
+  });
+
+  // pli_58e7f215: Orin's two problems in one turn both went out with words about other work, and
+  // neither worker read why its own work came back.
+  it("gives each worker the reason of its own problem when one turn finds two", async () => {
+    // As the CLI keeps them: the reasons and the room's turn words in the one words directory, so
+    // a call that took the turn's words for a reason would show them (Orin, #1412, R3).
+    const state = await mkdtemp(join(tmpdir(), "lervo-problem-reasons-"));
+    onTestFinished(() => rm(state, { recursive: true, force: true }));
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const works = {
+      juno: host.assign("yuna", "juno", root, "parser"),
+      noel: host.assign("yuna", "noel", root, "store"),
+    };
+    await host.deliver(await host.end("yuna"));
+    const reviews = { juno: id(900), noel: id(901) };
+    for (const name of ["juno", "noel"] as const) {
+      host.apply(
+        assignWork(host.ledger, {
+          ...{ itemId: reviews[name], by: agent(name), to: agent("orin"), parentId: works[name] },
+          ...{ title: "review", doneWhen: "a verdict", after: [], reviews: works[name], now: at },
+        }),
+      );
+      await host.deliver(await host.end(name, `${name} asks Orin`));
+    }
+    const reasons = {
+      juno: "J3: the parser drops the last line; keep it and add a test.",
+      noel: "R7: the store loses a write on rename; write it before the rename.",
+    };
+    // One turn of Orin's: both verdicts, then words about neither.
+    for (const name of ["juno", "noel"] as const) {
+      const move = host.apply(
+        finishWork(host.ledger, {
+          ...{ itemId: reviews[name], by: agent("orin"), turnItemId: reviews[name], now: at },
+          result: { commit: null, branch: null, verdict: "problem", messageDigest: null },
+        }),
+      );
+      if (!move.ok) throw new Error(move.code);
+      const kept = await keepProblemReason(reasons[name], {
+        ...{ ledger: host.ledger, move, by: agent("orin"), at },
+      });
+      expect(kept).toBe("");
+    }
+    const words = "#1383 has a new head; I review it when it comes back.";
+    const turns = await host.end("orin", words);
+    expect(of(turns).sort()).toEqual(["juno", "noel"]);
+    for (const turn of turns) {
+      const name = turn.agentId.slice(4) as "juno" | "noel";
+      const other = name === "juno" ? "noel" : "juno";
+      // The turn's words reach the call as its words, and its one problem is the verdict's reason.
+      expect(turn.text).toContain(words);
+      expect(turn.text.split("Problem found by").length - 1).toBe(1);
+      expect(turn.text).toContain(`[Lervo room] Problem found by Orin:\n${reasons[name]}`);
+      expect(turn.text).not.toContain(reasons[other]);
+    }
+    await host.deliver(turns);
+    // Delivered once: Juno fixes and sends the review back, and Orin's approval reaches Juno on
+    // the same record; that call carries no reason, for its last call carried it (Orin, #1412, D1).
+    host.apply(
+      returnWork(host.ledger, {
+        itemId: reviews.juno,
+        by: agent("juno"),
+        turnItemId: reviews.juno,
+      }),
+    );
+    // A reviewer is never shown its own reason: the fix goes back to Orin without J3.
+    const back = await host.end("juno", "Fixed J3.");
+    expect(of(back)).toEqual(["orin"]);
+    expect(back[0]!.text).not.toContain("Problem found by");
+    await host.deliver(back);
+    host.apply(
+      finishWork(host.ledger, {
+        ...{ itemId: reviews.juno, by: agent("orin"), turnItemId: reviews.juno, now: at },
+        result: { commit: null, branch: null, verdict: "approve", messageDigest: null },
+      }),
+    );
+    const approved = await host.end("orin", "Approved the parser fix.");
+    expect(of(approved)).toEqual(["juno"]);
+    expect(callOf(approved[0]!.deliveryId)!.itemId).toBe(works.juno);
+    expect(approved[0]!.text).not.toContain("Problem found by");
+    expect(approved[0]!.text).not.toContain(reasons.juno);
   });
 
   it("calls nobody for text, whoever it names", async () => {

@@ -263,3 +263,78 @@ it("reads each memory entry once per store, shares it frozen, and keeps only wha
   expect(back.entry).not.toBe(first.entry);
   expect(back.entry).toEqual(first.entry);
 });
+
+/** `storage` with a count of the content reads its artifacts serve. */
+function countedReads(storage: ProjectStorage): { storage: ProjectStorage; reads: () => number } {
+  let reads = 0;
+  const artifacts = new Proxy(storage.artifacts, {
+    get(target, property) {
+      if (property === "get")
+        return (uri: string) => {
+          reads += 1;
+          return target.get(uri);
+        };
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+    },
+  });
+  return { storage: { ...storage, artifacts }, reads: () => reads };
+}
+
+// The context server opens the store for every hook it serves. A memo kept per open went with each
+// request, so every hook read and verified the store's whole history again (pli_95283bb6). The next
+// open of the same directory now reads only the event the last fold ends at, and no entry again.
+it("keeps a store's fold and entries across its opens of one directory", async () => {
+  const [handle, other] = await twoHandles();
+  const directory = resolve(roots.at(-1)!, "store");
+  for (let session = 1; session <= 300; session += 1) acknowledge(handle, session);
+  await recordAgentMemory(handle, {
+    entry: entry("merge/style"),
+    checkEvidence: async () => ({ verdict: "verified" }),
+  });
+  const first = { ...handle, directory };
+  const ledger = readKnowledgeStore(first);
+  expect((await readAgentMemory(first, null)).entries).toHaveLength(1);
+
+  const listed = counted({ ...other, directory } as ProjectStorage);
+  const read = countedReads(listed.storage);
+  const next = { ...read.storage, directory };
+  expect(readKnowledgeStore(next)).toBe(ledger);
+  expect(listed.rows()).toBe(1);
+  expect((await readAgentMemory(next, null)).entries).toHaveLength(1);
+  expect(read.reads()).toBe(0);
+});
+
+// One directory can hold another store later, as a store restored from a backup or made again. Its
+// history differs, so the event the kept fold ends at is not its own, and the read starts over.
+it("folds from the start again when a directory's store holds another history", async () => {
+  const [first] = await twoHandles();
+  const [second] = await twoHandles();
+  const directory = resolve(roots.at(-1)!, "store");
+  acknowledge(first, 1);
+  acknowledge(first, 2);
+  acknowledge(second, 1);
+  acknowledge(second, 3);
+  acknowledge(second, 4);
+  expect(sessions({ ...first, directory } as ProjectStorage)).toEqual([1, 2]);
+  expect(sessions({ ...second, directory } as ProjectStorage)).toEqual([1, 3, 4]);
+  expect(readKnowledgeStore({ ...second, directory } as ProjectStorage)).toEqual(
+    readKnowledgeStore(second),
+  );
+});
+
+// The store a directory holds later can also be shorter than the kept fold, as one restored from an
+// older backup or made again: it holds no event at the fold's sequence at all, and the read starts
+// over instead of comparing the hash of an event that does not exist (Orin, #1425).
+it("folds from the start again when a directory's store is shorter than its kept fold", async () => {
+  const [longer] = await twoHandles();
+  const [shorter] = await twoHandles();
+  const directory = resolve(roots.at(-1)!, "store");
+  for (const session of [1, 2, 3]) acknowledge(longer, session);
+  acknowledge(shorter, 7);
+  expect(sessions({ ...longer, directory } as ProjectStorage)).toEqual([1, 2, 3]);
+  expect(sessions({ ...shorter, directory } as ProjectStorage)).toEqual([7]);
+  expect(readKnowledgeStore({ ...shorter, directory } as ProjectStorage)).toEqual(
+    readKnowledgeStore(shorter),
+  );
+});
