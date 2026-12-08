@@ -21,7 +21,7 @@ release_pr_round() {
     read -r total pending bad runs <<<"${summary:-0 0 0}"
     last="PR #$number $sha: ${runs:-}"
     if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then
-      [ "$bad" -eq 0 ] && finish "candidate passed: $last; $(pin_instruction "$number" "$sha")" 0 || finish "candidate failed: $last" 1
+      [ "$bad" -eq 0 ] && finish "candidate passed: $last; $(pin_instruction "$number" "$sha" cli)" 0 || finish "candidate failed: $last" 1
     fi
   else
     prep=$(gh_query run list --workflow "CLI release preparation" --limit 1 --json status,conclusion --jq '.[0]|"\(.status)/\(.conclusion)"') \

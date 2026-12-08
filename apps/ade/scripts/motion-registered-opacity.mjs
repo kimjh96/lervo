@@ -2,7 +2,7 @@
 // from them: WebKit animates such a number on the main thread, so only a mark whose strength
 // changes state while it breathes may (ADE motion, "Performance").
 
-import { canonical } from "./css-canonical.mjs";
+import { readSheet } from "./stylesheet-read.mjs";
 
 /**
  * The registered numbers an opacity is made of, such as a status ring's strength and the shared
@@ -11,7 +11,7 @@ import { canonical } from "./css-canonical.mjs";
  * they make, so a transition or a keyframe may move them.
  */
 export function opacityParts(sheets) {
-  const sources = sheets.map(canonical);
+  const sources = sheets.map((sheet) => readSheet(sheet).source);
   const parts = new Set();
   for (const source of sources)
     for (const [, name] of source.matchAll(
@@ -47,7 +47,7 @@ export const MAIN_THREAD_OPACITY = new Set([
  */
 export function mainThreadOpacityViolations(css, file, parts) {
   if (MAIN_THREAD_OPACITY.has(file)) return [];
-  const source = canonical(css);
+  const { source } = readSheet(css);
   const violations = [];
   for (const [, value] of source.matchAll(/(?:^|[;{\s])opacity\s*:\s*([^;}]+)/gmu))
     for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))

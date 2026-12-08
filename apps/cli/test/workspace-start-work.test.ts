@@ -298,7 +298,15 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
     ]);
     // On Claude, the default, a Claude agent leads it, and so does Orin, hired as `any`.
     await expect(give(claude, ROOT_ITEM, "Port it", "claude")).resolves.toBeInstanceOf(Function);
-    await expect(give(orin)).resolves.toBeInstanceOf(Function);
+    const given = await give(orin);
+    const outcomes = async () =>
+      (
+        (await readOwnerRulePointResults(root, day)) as { results: { outcome: string }[] }
+      ).results.map((entry) => entry.outcome);
+    // The rule is kept only once the work is written to the conversation made for it.
+    expect(await outcomes()).toEqual(["refused", "refused"]);
+    expect(await given(`wsp_${"9".repeat(24)}`)).toBe("");
+    expect(await outcomes()).toEqual(["refused", "refused", "kept"]);
   });
 
   it("is refused where work records are not active", async () => {

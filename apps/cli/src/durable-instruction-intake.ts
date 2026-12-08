@@ -242,7 +242,16 @@ export async function intakeDurableInstruction(input: {
     };
     if (plan.status === "current") {
       await clearHeldOwnerRule(input.repositoryRoot, proposed);
-      return { ...stored, status: "current" };
+      // A rule already current runs no check: each held rule takes the reason the store recorded
+      // when this text was stated (ADR-0782), else `check_not_run`.
+      const recorded = (plan.ruleId === null ? undefined : store?.heldKept.get(plan.ruleId)) ?? [];
+      return {
+        ...stored,
+        status: "current",
+        heldReplacementKept: heldAfterApply(recorded, {
+          heldReplacementPaths: plan.heldReplacementPaths,
+        }),
+      };
     }
     // ADR-0732: derived before the candidate is stored, so its calls never run while the candidate
     // waits in the apply queue, and only where this command applies the rule itself.
@@ -283,6 +292,7 @@ export async function intakeDurableInstruction(input: {
         now: input.now,
         instructionCatalogDigest: catalogDigest(catalog),
         checkedSupersedes: held.supersedes,
+        checkedKept: held.kept,
       }),
     });
     await recordRuleSource(input.repositoryRoot, {
@@ -337,7 +347,7 @@ async function applyHere(
       planId: applied.planId,
       replacedPaths: applied.replacedPaths,
       heldReplacementPaths: applied.heldReplacementPaths,
-      heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied.heldReplacementPaths),
+      heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied),
       commitHash: applied.commitHash,
       scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
       enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),

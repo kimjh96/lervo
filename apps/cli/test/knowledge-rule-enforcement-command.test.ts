@@ -325,7 +325,9 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(report).toContain(
       "  turn_words: the turn judge at Stop: given 1 · kept 0 · violated 1 · cleared 0",
     );
-    expect(report).toContain("  ci: pnpm ade:check: not recorded by Lervo");
+    expect(report).toContain(
+      "  ci: pnpm ade:check: names no workflow job, so Lervo reads no result for it",
+    );
     expect(report).toContain(
       "Escalation steps (ADR-0744): no agent broke one rule in a second turn within a day.",
     );
@@ -427,9 +429,21 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
               sessionDigest: "sha256:s",
               agentId: "agt_noel",
             },
+            {
+              at,
+              ruleId: "rule_review",
+              point: "review",
+              outcome: "violated",
+              check: "",
+              provider: "claude",
+              sessionDigest: "sha256:s",
+              agentId: "agt_orin",
+              subject: "work:pli_1@none",
+            },
           ],
           skipped: 2,
         },
+        ci: { status: "unreadable", reason: "GitHub could not be read through gh" },
         now: new Date("2026-12-07T01:00:00.000Z"),
       }),
     );
@@ -442,7 +456,7 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     const counts = "given 1 · kept 1 · violated 0 · cleared 0 · not judgeable 0 · unchecked 0";
     expect(block("rule_words")).toEqual([`  turn_words: ${counts}`]);
     expect(block("rule_review")).toEqual([
-      "  review: review verdicts are not recorded by Lervo yet",
+      "  review: kept 0 · violated 1 · counts the verdicts that name the rule",
       `  turn judge: ${counts}`,
     ]);
     expect(block("rule_new")).toEqual([
@@ -454,7 +468,10 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       "  tool_call: deny github_review: refused 1 · allowed calls are not counted",
     ]);
     expect(report).toContain(
-      "The day's tool_call refusal record had 2 lines that did not read, not counted.",
+      "The day's point result record had 2 lines that did not read, not counted.",
+    );
+    expect(report).toContain(
+      "CI jobs could not be read when the report was written: GitHub could not be read through gh.",
     );
   });
 });

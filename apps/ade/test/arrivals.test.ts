@@ -4,7 +4,7 @@ import {
   ARRIVAL_MS,
   forgetArrivals,
   withoutArrivals,
-} from "../src/features/conversation/model/arrivals";
+} from "../src/features/workspaces/model/arrivals";
 
 afterEach(() => {
   vi.useRealTimers();

@@ -126,11 +126,11 @@ describe("the elevation check", () => {
     expect(
       elevationViolations(
         ".backdrop { position: fixed; inset: 0; }\n.dock { position: absolute; z-index: 5; }",
-        "packages/ui/src/Sheet/Sheet.module.css",
+        "packages/ui/src/Overlay/Overlay.module.css",
       ),
     ).toEqual([
-      "packages/ui/src/Sheet/Sheet.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
-      "packages/ui/src/Sheet/Sheet.module.css: .dock stacks by 5, not a stacking token",
+      "packages/ui/src/Overlay/Overlay.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
+      "packages/ui/src/Overlay/Overlay.module.css: .dock stacks by 5, not a stacking token",
     ]);
     expect(
       elevationViolations(
@@ -150,6 +150,23 @@ describe("the elevation check", () => {
       ),
     ).toEqual([
       "packages/ui/src/FileChip/FileChip.module.css: .open takes the floating surface without its glass",
+    ]);
+  });
+
+  it("reads a property by its name, not a custom property whose name ends the same", () => {
+    // A custom property keeps a value for a var(); it sets nothing itself (pli_13eac43c).
+    const file = "packages/ui/src/PopoverMenu/PopoverMenu.module.css";
+    expect(
+      elevationViolations(
+        ".dock { --x-position: fixed; --x-z-index: 5; position: absolute; }\n" +
+          ".fill { background: var(--color-surface-floating); --x-backdrop-filter: blur(4px); }\n" +
+          `.pill { ${glass} --x-box-shadow: var(--shadow-menu); }\n` +
+          ".layered { z-index: 5; z-index: var(--stack-overlay); }",
+        file,
+      ),
+    ).toEqual([
+      `${file}: .fill takes the floating surface without its glass`,
+      `${file}: .pill floats on glass without its layer's shadow`,
     ]);
   });
 

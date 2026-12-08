@@ -7,7 +7,7 @@ import type {
 } from "@lervo/session-host-contract";
 
 import { RequestFailure, type SessionHost } from "../../../ports";
-import { forgetArrivals, withoutArrivals } from "./arrivals";
+import { forgetArrivals, withoutArrivals } from "../../workspaces/model";
 import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import { dataUrl } from "./images";

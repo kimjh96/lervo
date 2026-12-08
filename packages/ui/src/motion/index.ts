@@ -1,5 +1,6 @@
 export { Arriving, useArrivesOnMount } from "./arriving";
 export { type ShownItem, useDeparting, useDepartingInPlace } from "./departing";
+export { useItemFade } from "./item-fade";
 export {
   fadeOnFromFrozen,
   fadesOf,
@@ -7,6 +8,7 @@ export {
   markLeaving,
   restartLeaving,
   turnAround,
+  valuesOnScreen,
 } from "./leaving";
 export { dropAfterShown, useMoved, usePlaceKeys } from "./moving";
 export { enteringMs, leavingMs, reducedMotion } from "./reduced-motion";

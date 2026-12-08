@@ -19,7 +19,13 @@ export function PopoverDemo(props: { side?: "below" | "above" }) {
       >
         {props.side === "above" ? "Working on 3" : "@Mira"}
       </Button>
-      <Popover popover={popover} opener={opener} onDismiss={() => setOpen(false)} role="tooltip">
+      <Popover
+        popover={popover}
+        opener={opener}
+        onDismiss={() => setOpen(false)}
+        onAway={() => setOpen(false)}
+        role="tooltip"
+      >
         <p style={{ margin: 0, padding: "var(--space-8) var(--space-12)" }}>
           Mira took the audit at 14:39.
         </p>

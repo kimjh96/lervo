@@ -21,7 +21,6 @@ import type {
 } from "./owner-rule-turn-attention.js";
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
-import type { GhPrMergeReleaseHeldAttentionItemV1 } from "./merge-release-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
@@ -488,7 +487,6 @@ export type OperatingAttentionItemV1 =
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
-  | GhPrMergeReleaseHeldAttentionItemV1
   | RepositoryRuleSetMissedAttentionItemV1
   | SessionBlockLargeAttentionItemV1
   | SessionBlockUnsupportedAttentionItemV1

@@ -1,8 +1,8 @@
 // The motion harness's scenes (ADE motion, "The six motion rules"): the shared `Presence` and
 // `ViewPresence`, the working line, a status ring, a sidebar row's signs with the real working
 // marks, the reply card with its first attachment and its first letter, a tool line, an agent's
-// profile, an unsure message, a wait that replaces a control, and the working line's opened list of
-// agents, each as the states its one place shows. `main.tsx` mounts them.
+// profile, an unsure message, a conversation's row, a wait that replaces a control, and the working
+// line's opened list of agents, each as the states its one place shows. `main.tsx` mounts them.
 
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
@@ -15,6 +15,7 @@ import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
+import { ArrivingRow } from "../../src/features/conversation/view/ArrivingRow";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { ReplyButton } from "../../src/features/conversation/view/ReplyButton";
@@ -23,6 +24,7 @@ import { WholeMessages } from "../../src/features/conversation/view/whole-messag
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
 import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
+import { HELD_SCENES } from "./held-scenes";
 import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
@@ -31,7 +33,7 @@ const ASK = "What should Lervo do?";
 const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
 const PROJECTS = "Projects";
-const PROJECT = "lervo";
+const EARLIER = "Earlier message";
 const LAUNCH_MARK = "Lervo";
 
 /** A scene: what its place shows in each state, how wide the place is, and what a state sets. */
@@ -185,6 +187,7 @@ export const SCENES: Record<string, Scene> = {
     )),
   },
   ...RING_SCENES,
+  ...HELD_SCENES,
   "sidebar-marks": {
     width: 240,
     states: [signs, signs],
@@ -272,6 +275,18 @@ export const SCENES: Record<string, Scene> = {
     width: 360,
     states: [1, 2].map((count) => () => <ListOfAgents agents={lineAgents(count)} />),
   },
+  // A conversation row that the virtual list mounts without its arriving, as on a scroll.
+  "conversation-row": {
+    width: 480,
+    states: [
+      () => null,
+      () => (
+        <ArrivingRow arrived={false} measure={() => undefined}>
+          <p>{EARLIER}</p>
+        </ArrivingRow>
+      ),
+    ],
+  },
   "wait-replaces": {
     width: 480,
     states: [false, true].map((waiting) => () => (
@@ -282,62 +297,10 @@ export const SCENES: Record<string, Scene> = {
       </span>
     )),
   },
-  // The project list's room arrives with the list inside it, as the top-left project switcher
-  // opens: the room's `Presence` holds the list's own `Presence` (pli_7361879e).
-  "nested-arrival": {
-    width: 320,
-    states: [false, true, false].map((open) => () => (
-      <Presence dwell={false}>
-        {open ? (
-          <div>
-            <span>{PROJECTS}</span>
-            <Presence>
-              <ul>
-                <li>{PROJECT}</li>
-              </ul>
-            </Presence>
-          </div>
-        ) : null}
-      </Presence>
-    )),
-  },
-  // Content comes to an empty place while the place's holder still arrives, as a message's image
-  // that finished reading while its conversation faded in (pli_31daa156).
-  "late-arrival-in-holder": {
-    width: 320,
-    states: [null, false, true].map((read) => () => (
-      <Presence dwell={false}>
-        {read === null ? null : (
-          <div>
-            <span>{PROJECTS}</span>
-            <Presence as="span" held fill>
-              {read ? <span>{PROJECT}</span> : null}
-            </Presence>
-          </div>
-        )}
-      </Presence>
-    )),
-  },
   // The launch view leaves as the window's frame arrives in its place.
   launch: {
     width: 320,
     states: [false, true].map((launched) => () => <Launch launched={launched} />),
-  },
-  // A view arrives with a place of its own inside it, as a conversation arrives with its parts.
-  "nested-view-arrival": {
-    width: 600,
-    states: ["Fix the flaky test", "Ship the release"].map((words) => () => (
-      <div style={{ display: "flex", height: "200px" }}>
-        <ViewPresence view={words}>
-          <p style={{ margin: "var(--space-24)" }}>{words}</p>
-          {words === "Ship the release" ? (
-            <Presence>
-              <span>{PROJECT}</span>
-            </Presence>
-          ) : null}
-        </ViewPresence>
-      </div>
-    )),
   },
 };
 

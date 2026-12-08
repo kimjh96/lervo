@@ -3,9 +3,10 @@
 # Usage:
 #   wait-release.sh pr <number> [timeout-seconds]   PR release preparation, then verification of the
 #                                                   current head; a head whose tip is the bot's CLI
-#                                                   preparation is judged as it is and tagged before
-#                                                   it merges (ADR-0767), and any other head that
-#                                                   carries a release preparation must contain main
+#                                                   or ADE preparation is judged as it is and tagged
+#                                                   before it merges (ADR-0767, ADR-0788), and any
+#                                                   other head that carries a release preparation
+#                                                   must contain main
 #   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI,
 #                                                   judged as it is and tagged before it merges
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
@@ -156,8 +157,8 @@ pr_fresh() {
   # caller passes the head it observed so freshness and verification judge the same commit.
   # A head that carries a CLI or ADE release preparation must contain current main: the
   # preparation was verified on its base, and main checks the release metadata exactly after a
-  # release merge (ADR-0572, ADR-0725 decision 3). The caller exempts the bot's CLI preparation,
-  # which is tagged before it merges (ADR-0767). Any other head is judged on the
+  # release merge (ADR-0572, ADR-0725 decision 3). The caller exempts the bot's CLI and ADE
+  # preparations, which are tagged before they merge (ADR-0767, ADR-0788). Any other head is judged on the
   # base it has (ADR-0725 decision 2): main's own full check decides after the merge, and the guard
   # marks a red main. Requiring current main there starved pull requests while main moved, and main
   # gained nothing for it: a pull request run that tests only what it affects publishes no tests
@@ -190,21 +191,21 @@ pr_prepared() {
 }
 
 pin_instruction() {
-  # A passed CLI preparation is tagged before it merges, so main never waits for it and a head
-  # behind main still merges as the bytes its runs verified (ADR-0767).
-  echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its apps/cli/package.json>, then gh pr merge $1 --merge --match-head-commit $2"
+  # A passed CLI or ADE preparation, which pr_prepared read as $3, is tagged before it merges, so
+  # main never waits for its tag and a head behind main still merges as the bytes its runs verified
+  # (ADR-0767, ADR-0788).
+  case $3 in
+    cli) echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its apps/cli/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
+    *) echo "tag it before it merges, once its review approves head $2: gh workflow run ade-release.yml --ref main -f pull_request=$1 -f head=$2, wait for that run to pass and tag ade-v<the version in its apps/ade/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
+  esac
 }
 
 stale_instruction() {
-  # What refreshes a stale head depends on its tip, which pr_prepared read as $2: each workflow
-  # re-prepares only its own bot tip. Any other tip, such as a preparation committed by hand or a
-  # review fix pushed on the bot's preparation, sits on an intent already consumed, so a workflow
-  # would stop on the missing intent and only updating the branch refreshes it (ADR-0749).
-  case $2 in
-    0) echo "rerun its CLI release preparation (gh workflow run release-pull-request.yml -f pull_request=$1)";;
-    4) echo "rerun its ADE release preparation (gh workflow run ade-release-pull-request.yml -f pull_request=$1)";;
-    *) echo "run 'gh pr update-branch $1', since its tip is no release preparation of the bot";;
-  esac
+  # A stale head's tip is neither bot preparation, which is judged as it is: a preparation committed
+  # by hand or a review fix pushed on the bot's preparation sits on an intent already consumed, so
+  # a preparation workflow would stop on the missing intent and only updating the branch refreshes
+  # it (ADR-0749).
+  echo "run 'gh pr update-branch $1', since its tip is no release preparation of the bot"
 }
 
 pr_dispatched() {
@@ -271,7 +272,7 @@ pr_verified() {
   # waits for main's release tag. The ADE preparation publishes no CLI release subjects, so it needs
   # no matrix (ADR-0749).
   local head="$2" code matrix
-  cli_head=""
+  pinned=""
   pr_dispatched "$head"; code=$?
   if [ $code -eq 4 ]; then
     pr_prepared "$head"; code=$?
@@ -286,8 +287,9 @@ pr_verified() {
   fi
   pr_prepared "$head"
   case $? in
-    0) cli_head=1;;
-    1|4) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
+    0) pinned=cli;;
+    4) pinned=ade; [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
+    1) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
     *) last="head $head author unknown"; return 3;;
   esac
   pr_matrix "$head"; matrix=$?
@@ -317,17 +319,17 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
         # The way back depends on the tip, so an unread tip is read again like any unknown state.
         pr_prepared "$head"; code=$?
         [ $code -eq 3 ] && { last="stale head $head: tip author unknown"; pause; continue; }
-        # The bot's CLI preparation is tagged before it merges, so it is judged without current
-        # main; main's newer commits wait for the next release (ADR-0767).
-        [ $code -eq 0 ] ||
-          finish "PR #$target head carries a release preparation but does not contain current main: $(stale_instruction "$target" "$code"), then wait again" 3
+        # The bot's CLI and ADE preparations are tagged before they merge, so they are judged
+        # without current main; main's newer commits wait for the next release (ADR-0767, ADR-0788).
+        [ $code -eq 0 ] || [ $code -eq 4 ] ||
+          finish "PR #$target head carries a release preparation but does not contain current main: $(stale_instruction "$target"), then wait again" 3
       fi
       pr_verified "$target" "$head"; code=$?
       # A head that moved during the checks was not the one judged: judge the new head next round.
       now=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [ "$now" = "$head" ] || { last="head moved from $head to ${now:-unknown}"; pause; continue; }
       if [ $code -eq 0 ]; then
-        [ -n "$cli_head" ] && finish "PR #$target passed at $head; $(pin_instruction "$target" "$head"): $last" 0
+        [ -n "$pinned" ] && finish "PR #$target passed at $head; $(pin_instruction "$target" "$head" "$pinned"): $last" 0
         finish "PR #$target passed at $head (merge with: gh pr merge $target --merge --match-head-commit $head): $last" 0
       fi
       [ $code -eq 1 ] && finish "PR #$target failed: $last" 1

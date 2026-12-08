@@ -6,6 +6,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
   knowledgeAuthority,
+  knowledgeRuleEnforcementChangeProblem,
   knowledgeRuleEnforcementProblem,
   knowledgeRuleProfileItemId,
   serializeKnowledgeRuleProfile,
@@ -32,6 +33,11 @@ export interface KnowledgeRuleEnforcementProfileInput {
    * profile meanwhile, the owner's included, is left as it is and listed in `dropped`.
    */
   placeOn?: string;
+  /**
+   * A denial the rule's profile holds and this one leaves out is dropped only with this set; without
+   * it the write is refused, so a profile written without a check never loses a denial (pli_df9187ad).
+   */
+  dropDenials?: boolean;
 }
 
 export interface KnowledgeRuleEnforcementInput extends KnowledgeRuleEnforcementProfileInput {
@@ -161,7 +167,13 @@ async function profileChange(
     evidenceRefs: decider.by === "lervo" ? [...decider.evidenceRefs] : [],
     decidedAt: now.toISOString(),
   };
-  const problem = knowledgeRuleEnforcementProblem(enforcement);
+  const problem =
+    knowledgeRuleEnforcementProblem(enforcement) ??
+    knowledgeRuleEnforcementChangeProblem(
+      current.enforcement,
+      enforcement,
+      profile.dropDenials === true,
+    );
   if (problem !== null)
     throw new KnowledgeStoreError(
       "knowledge_rule_change_refused",

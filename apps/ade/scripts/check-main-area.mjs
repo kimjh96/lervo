@@ -161,9 +161,9 @@ async function assertWorks(page, scene) {
 const PLACING_FRAMES = 40;
 
 /**
- * Longer than the window's arrival (`motion.duration.enter`) and a view's, which waits for the old
- * view to leave (`change` + `enter`): how long the first frame is late, its fade not yet moved,
- * before the conversation's items arrive (pli_31daa156, pli_ab3a5e38).
+ * Longer than the window's arrival (`motion.duration.enter`) and a view's, which crosses the old
+ * one over `enter` and `leave` (twice the longest, for a margin): how long the first frame is late,
+ * its fade not yet moved, before the conversation's items arrive (pli_31daa156, pli_ab3a5e38).
  */
 const LATE_MS = 400;
 

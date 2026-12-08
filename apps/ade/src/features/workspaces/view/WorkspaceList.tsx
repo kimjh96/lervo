@@ -14,7 +14,6 @@ import {
   SectionHeading,
   type ShownItem,
   StatusDot,
-  useArrivesOnMount,
   useDepartingInPlace,
   useItemSpace,
   useMoved,
@@ -59,21 +58,11 @@ function Row(props: {
   depth: 0 | 1;
   children: ReactNode;
 }) {
-  // Only the row's first render says how it came, as the lists drop their marks once it is shown.
-  // The row keeps its mark until its own fade ends, so the fade runs to its end, and no longer: a
-  // row the list reorders later is moved, which restarts a fade its mark still held on.
-  const [came] = useState<"arrived" | "revealed" | null>(
-    props.arrived ? "arrived" : props.revealed ? "revealed" : null,
-  );
-  const { arriving, ended } = useArrivesOnMount(came !== null);
-  const space = useItemSpace<HTMLLIElement>(came !== null, props.leaving);
+  const space = useItemSpace<HTMLLIElement>(props.arrived || props.revealed, props.leaving);
   return (
     <li
       ref={space}
       data-depth={props.depth === 1 ? "1" : undefined}
-      data-arrived={arriving && came === "arrived" ? "true" : undefined}
-      data-revealed={arriving && came === "revealed" ? "" : undefined}
-      onAnimationEnd={ended}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >
@@ -86,7 +75,7 @@ function Row(props: {
 function Heading(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
   const space = useItemSpace<HTMLHeadingElement>(props.arrived, props.leaving);
   return (
-    <h3 ref={space} className={styles.repository} data-arrived={props.arrived ? "true" : undefined}>
+    <h3 ref={space} className={styles.repository}>
       {props.children}
     </h3>
   );
@@ -223,8 +212,7 @@ function WorkspaceRows(props: {
 /**
  * The rows the latest unfold showed, found in the render that unfolds, so they mount as arrivals,
  * and forgotten once that render is shown, so a row that mounts later for another reason, such as
- * a project switch, does not open its space again. Each row keeps what its first render read until
- * its own fade ends.
+ * a project switch, does not open its space again. Each row reads it once, when it mounts.
  */
 function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): ReadonlySet<string> {
   const [seen, setSeen] = useState(folded);

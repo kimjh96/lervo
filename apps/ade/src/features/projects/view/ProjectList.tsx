@@ -37,7 +37,7 @@ export function ProjectList(props: { context: ProjectMenuContext; current: Repos
   const statuses = useWorkspaceStore((store) => store.statuses);
   const renaming = useProjectStore((store) => store.renaming);
   const add = useAddProject();
-  const [menuAt, setMenuAt] = useState<{ rect: DOMRect; byKey: boolean } | null>(null);
+  const [menuAt, setMenuAt] = useState<{ control: HTMLElement; byKey: boolean } | null>(null);
   const needing = projectsNeedingYou(workspaces, statuses);
   const currentId = props.current.projectId;
   const others = useMemo(() => otherProjects(repositories, currentId), [repositories, currentId]);
@@ -117,7 +117,7 @@ export function ProjectList(props: { context: ProjectMenuContext; current: Repos
             // A click a key made has no pointer detail.
             onClick={(event) =>
               setMenuAt({
-                rect: event.currentTarget.getBoundingClientRect(),
+                control: event.currentTarget,
                 byKey: event.detail === 0,
               })
             }
@@ -129,7 +129,7 @@ export function ProjectList(props: { context: ProjectMenuContext; current: Repos
       {/* motion: Overlays: command palette, menus, popovers */}
       {menuAt === null ? null : (
         <PopoverMenu
-          anchor={menuAt.rect}
+          control={menuAt.control}
           openedByKey={menuAt.byKey}
           label={intl.formatMessage({ id: "projects.add" })}
           items={add.items}
@@ -146,12 +146,7 @@ const entryKey = (entry: { project: Repository }) => entry.project.projectId;
 function ProjectRow(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
   const space = useItemSpace<HTMLLIElement>(props.arrived, props.leaving);
   return (
-    <li
-      ref={space}
-      data-arrived={props.arrived ? "true" : undefined}
-      aria-hidden={props.leaving ? true : undefined}
-      inert={props.leaving}
-    >
+    <li ref={space} aria-hidden={props.leaving ? true : undefined} inert={props.leaving}>
       {props.children}
     </li>
   );

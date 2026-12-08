@@ -27,7 +27,7 @@ export function ParticipantsChip(props: {
   onChange: (chosen: string[]) => void;
 }) {
   const intl = useIntl();
-  const [menuAt, setMenuAt] = useState<{ rect: DOMRect; byKey: boolean } | null>(null);
+  const [menuAt, setMenuAt] = useState<{ control: HTMLElement; byKey: boolean } | null>(null);
   // The proposed Product Owner names its role, not an agent, until Lervo hires it.
   const candidates: readonly Candidate[] = [
     ...(props.proposesProductOwner
@@ -70,7 +70,7 @@ export function ParticipantsChip(props: {
             expanded={menuAt !== null}
             onClick={(event) =>
               setMenuAt({
-                rect: event.currentTarget.getBoundingClientRect(),
+                control: event.currentTarget,
                 byKey: event.detail === 0,
               })
             }
@@ -91,7 +91,7 @@ export function ParticipantsChip(props: {
       {/* motion: Overlays: command palette, menus, popovers */}
       {menuAt === null ? null : (
         <PopoverMenu
-          anchor={menuAt.rect}
+          control={menuAt.control}
           label={intl.formatMessage({ id: "agents.participants.choose" })}
           openedByKey={menuAt.byKey}
           multiple

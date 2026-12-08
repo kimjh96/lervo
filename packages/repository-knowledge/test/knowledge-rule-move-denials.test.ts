@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   knowledgeRuleMoveBreach,
+  knowledgeRuleMoveCheckable,
+  knowledgeRuleMoveChecked,
   knowledgeRuleMoveDeniable,
   knowledgeRuleMoveDenial,
+  knowledgeRuleMoveKept,
   knowledgeRuleMoveRefusal,
   knowledgeRuleMoveRefusalText,
   type KnowledgeRuleMoveFacts,
@@ -130,6 +133,43 @@ describe("owner rule work_record denials (ADR-0743)", () => {
     expect(
       knowledgeRuleMoveDeniable(facts({ receiverProvider: "claude", sessionProvider: "codex" })),
     ).toBe(true);
+  });
+
+  it("checks every move of work other than a review, whoever receives it", () => {
+    const extras: Partial<KnowledgeRuleMoveFacts>[] = [
+      {},
+      { receiverProvider: "claude" },
+      { receiverProvider: "any", move: "hand" },
+      { receiverProvider: null, sessionProvider: null },
+    ];
+    for (const extra of extras) {
+      expect(knowledgeRuleMoveChecked(CODEX, facts(extra))).toBe(true);
+      expect(knowledgeRuleMoveCheckable(facts(extra))).toBe(true);
+    }
+    expect(knowledgeRuleMoveChecked(CODEX, facts({ review: true }))).toBe(false);
+    expect(knowledgeRuleMoveCheckable(facts({ review: true, sessionProvider: "codex" }))).toBe(
+      false,
+    );
+  });
+
+  it("keeps each rule whose denial checked a move it let pass, and none when one refuses", () => {
+    const rules = [
+      rule("rule_a", "deny codex_implementation"),
+      rule("rule_tool", "deny codex_implementation", "tool_call"),
+      rule("rule_text", "assign checks the receiver"),
+      rule("rule_bad", "deny codex"),
+      { ruleId: "rule_none", title: null, enforcement: null },
+      rule("rule_b", "deny codex_implementation"),
+    ];
+    const away = facts({ receiverProvider: "claude" });
+    expect(knowledgeRuleMoveKept(rules, away)).toEqual([
+      { ruleId: "rule_a", check: "deny codex_implementation" },
+      { ruleId: "rule_b", check: "deny codex_implementation" },
+    ]);
+    // A review is not checked, so it keeps no rule.
+    expect(knowledgeRuleMoveKept(rules, facts({ review: true }))).toEqual([]);
+    // A move some rule refuses keeps none, not even another rule's.
+    expect(knowledgeRuleMoveKept(rules, facts({}))).toEqual([]);
   });
 
   it("names the first rule whose work_record denial refuses the move", () => {

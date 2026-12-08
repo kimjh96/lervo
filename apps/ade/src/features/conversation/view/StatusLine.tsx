@@ -150,6 +150,8 @@ function Line(props: {
         popover={list}
         opener={press}
         onDismiss={() => setOpen(false)}
+        // While the person reads earlier turns the line fades and goes inert; its list goes with it.
+        onAway={() => setOpen(false)}
         id={listId}
         className={styles.opened}
       >

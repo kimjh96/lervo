@@ -52,12 +52,53 @@ No event type changes: the supersession is the existing `knowledge.rule.state_ch
 
 - A newer owner statement that reverses an older rule without naming it now takes it out of force, with evidence and an undo, instead of leaving both delivered.
 - A statement with held rules costs one provider call per held rule at intake and in capture.
-- Follow-ups: a held rule superseded as `merged` is not yet listed as a source of the newer rule, as merging in the rule lifecycle describes; capture records no reason for a held rule it kept.
+- The two follow-ups this decision first left open are settled by the amendment below: why a held rule stays is recorded in the statement's version, and a merged rule is listed as a source.
+
+## Amendment: the statement's version records what it kept and merged
+
+Decided on 2026-12-08 for pli_ddffbd3b and pli_c9346b3b. Two gaps stayed after the decision above:
+
+- Capture computed why it kept each held rule and then dropped the reasons (`instruction-capture-settlement.ts` stored only `checked.supersedes`). Intake printed its reasons to the terminal and kept them nowhere. So under the store nothing recorded that two rules stayed in force side by side, or why, and the learned notice named no kept rule from the store.
+- A held rule superseded as `merged` was not listed as a source of the newer rule, which the rule lifecycle's "Merging" section requires.
+
+### Where the record lives
+
+The newer rule's `rule_profile` item holds both records. The owner writer already publishes that item in the statement's own store version.
+
+- **`heldKept`**: `[{ruleId, reason}]`, sorted by rule ID, at most 16. It holds each rule the statement held that its version left in force. `reason` is one of `unrelated`, `scope_not_shared`, `citation_unverified`, `check_failed`, `rule_absent`, `check_deferred`, `check_not_run`, or `rule_changed`. The writer computes the list, because only the writer knows which checked supersessions the hash guard refused (`rule_changed`). A held rule that nothing judged is `check_not_run`. A held rule another write superseded or retired before the version is written is out of force, so it is not listed. Each statement replaces the list. A statement that holds nothing removes it, so an earlier statement's list never reads as current.
+- **`mergedFrom`**: the rule IDs merged into this rule, oldest merge first, at most 64. Each version that supersedes a rule as `merged` appends it. The list stays when the owner restates the rule with new text, because a rule's sources do not depend on its wording. Past the bound the oldest entries drop out. Their `merged` state events stay in the store. The list is the merge history: restoring a source leaves it in the list, and the readers below show only the sources this rule still supersedes.
+
+Privacy: rule IDs and closed reasons only, with no rule text and no owner words. Failure meaning: a profile without `heldKept` records nothing kept. That covers a writer from before this amendment, a statement that held nothing, and a restore, which states nothing. It never means a rule was kept without a reason. A profile with either field malformed does not parse, as any malformed profile does not.
+
+The candidate carries the check's reasons to the apply as `checkedKept: [{ruleId, reason}]`. Validation refuses an empty list, a duplicate, the candidate's own rule, a rule also in `checkedSupersedes`, a reason outside the set, and extra keys. An empty list is left out, so candidate IDs do not change. Capture and intake both fill it, and both apply through the same writer, so the two paths record the same way.
+
+### Where the owner sees it
+
+- **Learned notice**: under the store, a stated rule whose version's profile lists `heldKept` reads `stored owner rule … (kept rule_x (reason), not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)`. A restored rule shows no kept list, since no statement made one.
+- **`lervo knowledge rules show <rule-id>`**: a `Related rules` section shows `Merged from: …`, each listed source that is still `superseded` with `supersededBy` this rule, and `Kept beside it when stated: rule_x (reason)`.
+- **Intake**: `heldReplacementKept` now comes from the writer's list. The repository route records no list, so it shows the check's reasons, and `check_not_run` where no check ran. Before this amendment it showed `rule_changed` for any rule the check never judged. A statement the store already holds as current runs no check and writes no version. Intake reports each held rule with the reason the rule's profile recorded when that text was stated, and `check_not_run` for a held rule the profile does not list. A held rule whose text changed after that statement is `rule_changed`, because the recorded reason judged text the rule no longer has. The owner writer is the only writer of a rule's text and records the list anew with each text, so the comparison is between the two rules' last content versions. A profile-only change, such as a state change or a restore, moves neither version. Before pli_36d3643c, intake returned the held paths with no `heldReplacementKept`.
+
+### Rejected alternatives
+
+- **A new event, or an optional field on `knowledge.rule.state_changed`.** Either one needs event schema 26 and its writer activation. Until a repository activates it, nothing would be recorded at all. The `stated` state event is also emitted only when a rule's state changes, so a restatement would lose the record. The profile is already versioned, published in the statement's own version, and read by older binaries, because the profile parser accepts keys it does not know.
+- **Recording the kept rules on the held rule's profile.** A kept rule is unchanged by the statement. Writing to its profile would publish a version of a rule nobody changed, and its next statement would overwrite the record.
+- **A new ADR.** This settles two follow-ups the decision above listed, on the same day and with the same writer, so it amends that decision.
+
+Failure meaning across versions: an older binary refuses a candidate that carries `checkedKept`, as it refuses `checkedSupersedes`. The CLI and the knowledge resident must therefore run the same release.
 
 ## Verification
 
 - `packages/repository-knowledge/test/knowledge-rule-conflict-contract.test.ts`: the request carries no rule ID; the parser maps citations to IDs and digests the answer; answers out of contract throw.
 - `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: `checkedSupersedes` round-trips, leaves the candidate ID unchanged when empty, and refuses each malformed entry.
 - `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the replay of rule_105c over rule_7f11 supersedes rule_7f11 by Lervo in rule_105c's version with three evidence references; a rule rewritten after the check stays in force; a write without evidence supersedes nothing; each kept reason; a repeat as `merged`; an absent rule asks nothing.
-- `apps/cli/test/knowledge-store-writers.test.ts`: intake supersedes the held rule on a contradiction, in the version of the owner's statement, and keeps it as `unrelated` otherwise.
+- `apps/cli/test/knowledge-store-writers.test.ts`: intake supersedes the held rule on a contradiction, in the version of the owner's statement, and keeps it as `unrelated` otherwise. A statement already current reports the reason its stated version recorded, and `check_not_run` when that version recorded none. It reports `rule_changed` for a held rule rewritten after the statement, even after the stated rule is restored, and keeps the recorded reason when the held rule changed only its profile.
 - `apps/cli/test/instruction-capture-held-check.test.ts`: capture's candidate carries the supersession, no rule ID reaches the provider, and the call records usage at `owner_rule_conflict_check`.
+
+For the amendment:
+
+- `packages/repository-knowledge/test/knowledge-rule-held-kept.test.ts`: each held rule that was not superseded is kept, sorted and bounded, as `rule_changed` or `check_not_run` where that applies. Sources append in merge order and drop the oldest past 64. A malformed `heldKept` or `mergedFrom` makes the profile unreadable.
+- `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: `checkedKept` round-trips, leaves the candidate ID unchanged, and refuses each malformed entry, including a rule the check also superseded.
+- `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the writer records each kept rule with the check's reason. It records `rule_changed` and `check_not_run`, and a later statement that holds nothing removes the list. A repeat makes the held rule a source of the newer rule, kept through a restatement and shown by `rules show`; after the source is restored, or superseded by another rule, `rules show` no longer lists it. A rule replaced by name, or reversed as `newer_statement`, is not a source. A held rule another statement superseded first is not recorded as kept.
+- `apps/cli/test/knowledge-store-writers.test.ts`: intake's version records `unrelated` and `rule_changed` on the statement's profile. A repeat lists the held rule as a source.
+- `apps/cli/test/instruction-capture-held-check.test.ts`: capture's candidate carries `checkedKept`. Its apply records the reason in the statement's profile and reports it.
+- `apps/cli/test/learned-notice-store.test.ts`: the learned notice shows `kept rule_x (scope_not_shared)` from the store and shows no kept list for a restored rule.

@@ -4,7 +4,9 @@
 // every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
 // ADE motion's audit.
 
+import { HELD_SCENES } from "./motion-rules-held-scenes.mjs";
 import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
+import { ROW_SCENES } from "./motion-rules-row-scenes.mjs";
 
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
@@ -153,38 +155,6 @@ export const SCENES = [
     rules: [1, 3],
   },
   {
-    // Audit 7: the signs' gap opens in one frame when a row's first agent starts working.
-    name: "sidebar-marks",
-    events: [[0, 1]],
-    until: 400,
-    probes: ["signs.w", "pin.x"],
-    rules: [4],
-  },
-  {
-    // Audit 7: the gap closes in one frame when the row's last agent stops.
-    name: "sidebar-marks",
-    label: "sidebar-marks-leave",
-    start: 1,
-    events: [[0, 0]],
-    until: 400,
-    probes: ["signs.w", "pin.x"],
-    rules: [4],
-  },
-  {
-    // Audit 7: the row's last agent stops and starts again while the marks' space closes; the
-    // space and the gap beside it open again from where they are.
-    name: "sidebar-marks",
-    label: "sidebar-marks-return",
-    start: 1,
-    events: [
-      [0, 0],
-      [96, 1],
-    ],
-    until: 600,
-    probes: ["signs.w", "pin.x"],
-    rules: [4],
-  },
-  {
     // Audit 8: the card's top padding jumps when its first attachment arrives.
     name: "first-attachment",
     events: [[0, 1]],
@@ -311,69 +281,6 @@ export const SCENES = [
     rules: [3, 4],
   },
   {
-    // Audit 11: a second agent joins the working line's opened list, and the divider between the
-    // lead and the rest comes with it; the list grows instead of jumping.
-    name: "agent-list",
-    events: [[0, 1]],
-    until: 400,
-    reading: { elements: { list: "[role=region]" } },
-    probes: ["list.h"],
-    once: true,
-    rules: [4],
-  },
-  {
-    // Audit 11: the agent leaves, and the divider with it; the list shrinks instead of jumping.
-    name: "agent-list",
-    label: "agent-list-leave",
-    start: 1,
-    events: [[0, 0]],
-    until: 400,
-    reading: { elements: { list: "[role=region]" } },
-    probes: ["list.h"],
-    once: true,
-    rules: [4],
-  },
-  {
-    // pli_7361879e: the project list's own `Presence` faded in again inside its arriving room, so
-    // the list opened at the square of the room's opacity and closed at the room's. A place that
-    // arrives with its holder shows the holder's opacity in every frame, opening and closing.
-    name: "nested-arrival",
-    events: [
-      [0, 1],
-      [400, 2],
-    ],
-    until: 800,
-    reading: { values: ["Projects", "lervo"] },
-    together: ["Projects", "lervo"],
-    rules: [3],
-  },
-  {
-    // pli_31daa156: a message's image that finished reading while its view arrived faded in on its
-    // own clock inside the view's fade, at 0.191 where the view's words showed 0.493. Content that
-    // comes to an empty place while its holder arrives shows the holder's opacity from its frame on.
-    name: "late-arrival-in-holder",
-    events: [
-      [0, 1],
-      [80, 2],
-    ],
-    until: 600,
-    reading: { values: ["Projects", "lervo"] },
-    together: ["Projects", "lervo"],
-    joins: 80,
-    rules: [3],
-  },
-  {
-    // pli_7361879e: a place inside a view that arrives fades with the view, not again inside it.
-    // A view waits for the old view to leave, so the place's own fade had mostly ended by then and
-    // it trailed the view by at most 0.011; the scene keeps it on the view's clock.
-    name: "nested-view-arrival",
-    events: [[0, 1]],
-    until: 800,
-    reading: { values: ["Fix the flaky test", "Ship the release", "lervo"] },
-    together: ["Ship the release", "lervo"],
-    rules: [3],
-  },
-  {
     // The launch mark crosses with the frame that replaces it, on one clock over enter. The mark
     // once left over leave while the frame waited half of that to arrive, so the window sank to
     // 0.315 between them (Orin, pli_31daa156).
@@ -384,5 +291,7 @@ export const SCENES = [
     crosses: true,
     rules: [3],
   },
+  ...ROW_SCENES,
   ...RING_SCENES,
+  ...HELD_SCENES,
 ];

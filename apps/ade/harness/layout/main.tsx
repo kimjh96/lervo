@@ -25,6 +25,7 @@ import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessag
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
+import { arrivals } from "./arrivals";
 import { following, followingAppend } from "./following";
 import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { speakers } from "./speakers";
@@ -251,6 +252,7 @@ function notice(): void {
       marksUnfold: typeof marksUnfold;
       marksArrive: typeof marksArrive;
       marksActive: typeof marksActive;
+      arrivals: ReturnType<typeof arrivals>;
     };
   }
 ).__layout = {
@@ -267,4 +269,5 @@ function notice(): void {
   marksUnfold,
   marksArrive,
   marksActive,
+  arrivals: arrivals(root, intl),
 };

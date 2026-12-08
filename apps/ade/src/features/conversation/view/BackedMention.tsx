@@ -152,8 +152,7 @@ export function BackedMention(props: {
           hide();
           pill.current?.focus();
         }}
-        // The popover hangs where the name was; once the conversation scrolls, it is elsewhere.
-        onScrollAway={hide}
+        onAway={hide}
         id={described}
         role="tooltip"
         className={read !== null && "work" in read ? styles.popover : styles.small}

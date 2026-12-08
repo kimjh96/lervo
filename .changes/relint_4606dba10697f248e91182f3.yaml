@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4606dba10697f248e91182f3"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Merges are no longer refused or held for a release: the release-held and release-behind hooks, the release merge window, and the gh_pr_merge_release_held attention are removed, because CLI and ADE releases are now tagged at their approved head before they merge."

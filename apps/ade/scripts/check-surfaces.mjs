@@ -14,6 +14,7 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
+import { declarations, declares } from "./declarations.mjs";
 import { interfaceFiles, UI_SOURCE } from "./interface-sources.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
@@ -27,8 +28,9 @@ export const SHARED = UI_SOURCE;
 const FIXED = new Set(["apps/ade/src/app/launch.css"]);
 
 /** A floating surface's material: its fill, its blur, or a floating layer's shadow. */
-const FLOATING_MATERIAL =
-  /--color-surface-floating(?:-card)?\b|backdrop-filter\s*:\s*(?!none)|--shadow-(?:menu|window|floating-card)\b/u;
+const holdsFloatingMaterial = (body) =>
+  /--color-surface-floating(?:-card)?\b|--shadow-(?:menu|window|floating-card)\b/u.test(body) ||
+  declares(body, "backdrop-filter", /^(?!none\b)/u);
 
 /**
  * The rings drawn on purpose, each with why: a radio option's ring is the glyph of a choice not yet
@@ -148,16 +150,6 @@ const spread = (values, sides) => {
   ];
 };
 
-const declarations = (body) =>
-  body
-    .split(";")
-    // A declaration marked `!important` draws the same line, so the mark is read off its value.
-    .map((declaration) =>
-      /^\s*([a-z-]+)\s*:\s*([\s\S]*?)\s*(?:!\s*important\s*)?$/iu.exec(declaration),
-    )
-    .filter((match) => match !== null)
-    .map(([, property, value]) => [property, value]);
-
 /** Whether a rule's border draws a line on all four sides, however its properties are written. */
 const drawsBox = (body) => {
   const set = Object.fromEntries(SIDES.map((side) => [side, {}]));
@@ -242,11 +234,11 @@ const shared = (file) => file.startsWith(SHARED);
 export function stylesheetViolations(css, file) {
   const violations = [];
   for (const { selector, body } of rules(css)) {
-    if (!shared(file) && FLOATING_MATERIAL.test(body))
+    if (!shared(file) && holdsFloatingMaterial(body))
       violations.push(
         `${file}: ${selector} builds a floating surface outside ${SHARED}; compose a shared component`,
       );
-    if (!shared(file) && !FIXED.has(file) && /position\s*:\s*fixed/u.test(body))
+    if (!shared(file) && !FIXED.has(file) && declares(body, "position", /^fixed$/u))
       violations.push(
         `${file}: ${selector} stands over the window outside ${SHARED}; compose a shared component`,
       );

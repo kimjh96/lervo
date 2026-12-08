@@ -6,21 +6,30 @@ import { dirname, resolve } from "node:path";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, expect, it, vi } from "vitest";
 
-// Every Git command the turn end runs goes through `execFile`; the clock moves past the turn end's
-// bound once `k` of them have finished, so each step after the k-th must see the bound.
+// Every Git command the turn end runs goes through `execFile`, and every read of the turn's own
+// files goes through `lstat`. The clock moves past the turn end's bound once `bound` Git commands
+// have finished or `readBound` such reads have started, so each step after that must see the bound.
 const git = vi.hoisted(() => ({
   on: false,
   started: [] as number[],
   finished: 0,
   bound: 0,
+  reads: 0,
+  readBound: Infinity,
   /** The turn's own files the turn end read after the bound passed. */
   lateReads: [] as string[],
+  /** The Git commands the turn end started after the read bound passed. */
+  lateCommands: [] as string[],
 }));
+const TURN_FILE = /(runtime\.ts|notes\.txt)$/;
+const pastBound = () => git.finished >= git.bound || git.reads >= git.readBound;
 vi.mock("node:fs/promises", async (original) => {
   const real = await original<typeof import("node:fs/promises")>();
   const lstat = (path: string, ...rest: unknown[]) => {
-    if (git.on && git.finished >= git.bound && /(runtime\.ts|notes\.txt)$/.test(String(path)))
-      git.lateReads.push(String(path));
+    if (git.on && TURN_FILE.test(String(path))) {
+      if (pastBound()) git.lateReads.push(String(path));
+      git.reads += 1;
+    }
     return (real.lstat as (...forwarded: unknown[]) => unknown)(path, ...rest);
   };
   return { ...real, lstat, default: { ...real, lstat } };
@@ -35,6 +44,7 @@ vi.mock("node:child_process", async (original) => {
     [promisify.custom]: (file: string, argv: string[], options: object) => {
       if (!git.on || file !== "git") return run(file, argv, options);
       git.started.push(git.finished);
+      if (git.reads >= git.readBound) git.lateCommands.push(argv.join(" "));
       return run(file, argv, options).finally(() => {
         git.finished += 1;
       });
@@ -57,10 +67,13 @@ const { captureTerminalRepositorySnapshot } =
 const roots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
+  git.bound = 0;
+  git.readBound = Infinity;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-it("starts no Git command, web write, or suspicion set once the turn end's bound passes at any step (pli_0112a7d7)", async () => {
+/** A repository whose turn committed a change to a file a document names and left a new file. */
+async function turnWithChange() {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-end-steps-"));
   roots.push(root);
   const run = (...args: string[]) =>
@@ -93,34 +106,31 @@ it("starts no Git command, web write, or suspicion set once the turn end's bound
   run("commit", "-q", "-m", "change the runtime");
   await write("notes.txt", "not yet committed\n");
   const uncheckedPath = resolve(root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json");
-
   const frozen = performance.now();
-  vi.spyOn(performance, "now").mockImplementation(() =>
-    git.finished >= git.bound ? frozen + 2_600 : frozen,
-  );
-  for (git.bound = 1; ; git.bound += 1) {
-    const bound = git.bound;
+  vi.spyOn(performance, "now").mockImplementation(() => (pastBound() ? frozen + 2_600 : frozen));
+  /** One turn end from a clean count, with no unchecked change left by the run before. */
+  const stop = async () => {
     git.started = [];
     git.finished = 0;
+    git.reads = 0;
     git.lateReads = [];
+    git.lateCommands = [];
     await rm(uncheckedPath, { force: true });
     git.on = true;
-    const block = await freshnessBlockAtStop({
-      workingDirectory: root,
-      providerSessionId: "session-steps",
-      observationId,
-      turnStartedAt,
-      now: new Date(),
-    });
-    git.on = false;
-    // The turn end ran every Git command before the bound reached it: the steps are all covered.
-    if (git.started.length < bound) {
-      expect(block).toContain("docs/specs/runtime.md");
-      break;
+    try {
+      return await freshnessBlockAtStop({
+        workingDirectory: root,
+        providerSessionId: "session-steps",
+        observationId,
+        turnStartedAt,
+        now: new Date(),
+      });
+    } finally {
+      git.on = false;
     }
-    const step = `after Git command ${bound}`;
-    expect(git.started, step).toEqual(Array.from({ length: bound }, (_, index) => index));
-    expect(git.lateReads, step).toEqual([]);
+  };
+  /** What a turn end the bound stopped leaves: no block, the old web, and one unchecked change. */
+  const expectStopped = async (block: string | null, step: string) => {
     expect(block, step).toBeNull();
     expect(
       readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH))?.observedRevision,
@@ -131,7 +141,48 @@ it("starts no Git command, web write, or suspicion set once the turn end's bound
       (await readDocumentFreshnessUncheckedChanges(root)).map((change) => change.reasonCode),
       step,
     ).toEqual(["deadline_exceeded"]);
+  };
+  return { stop, expectStopped };
+}
+
+it("starts no Git command, web write, or suspicion set once the turn end's bound passes at any step (pli_0112a7d7)", async () => {
+  const { stop, expectStopped } = await turnWithChange();
+  for (git.bound = 1; ; git.bound += 1) {
+    const bound = git.bound;
+    const block = await stop();
+    // The turn end ran every Git command before the bound reached it: the steps are all covered.
+    if (git.started.length < bound) {
+      expect(block).toContain("docs/specs/runtime.md");
+      break;
+    }
+    const step = `after Git command ${bound}`;
+    expect(git.started, step).toEqual(Array.from({ length: bound }, (_, index) => index));
+    expect(git.lateReads, step).toEqual([]);
+    await expectStopped(block, step);
   }
   // The turn end reads the turn's change, its authored files, and the core's tracked files and head.
   expect(git.bound).toBeGreaterThan(10);
+}, 60_000);
+
+it("starts no Git command or further read once the bound passes while it reads the turn's files", async () => {
+  const { stop, expectStopped } = await turnWithChange();
+  git.bound = Infinity;
+  for (git.readBound = 1; ; git.readBound += 1) {
+    const readBound = git.readBound;
+    const block = await stop();
+    // The turn end read every file before the bound reached it: the reads are all covered.
+    if (git.reads < readBound) {
+      expect(block).toContain("docs/specs/runtime.md");
+      break;
+    }
+    const step = `after file read ${readBound}`;
+    // The read that passed the bound is the last one, and no Git command follows it, including the
+    // `ls-files` that finds the turn's authored files right after the reads.
+    expect(git.lateReads, step).toEqual([]);
+    expect(git.reads, step).toBe(readBound);
+    expect(git.lateCommands, step).toEqual([]);
+    await expectStopped(block, step);
+  }
+  // The turn changed `src/runtime.ts` and wrote `notes.txt`; the turn end reads both.
+  expect(git.readBound).toBeGreaterThan(2);
 }, 60_000);
