@@ -2,7 +2,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
-import { DENIAL_EFFECTS_PATH, type DenialEffectTurn } from "@lervo/repository-knowledge-runtime";
+import {
+  DENIAL_EFFECTS_PATH,
+  readDenialEffects,
+  runOwnerRuleDenialEffectCycle,
+  TURN_JUDGMENT_RECORD_PATH,
+  type DenialEffectTurn,
+  type TurnJudgmentEntry,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -186,6 +193,86 @@ describe("denial effect attention (ADR-0761)", () => {
     expect(denialEffectSummary(items[0]!)).toBe(
       "provider 0 · transcript 0 · tail 1 · unattributed 2 · since 2026-12-08T10:00:05.000Z",
     );
+  });
+
+  it("raises a miss for a Codex turn that printed a review URL, from the audit's own run", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-denial-attention-"));
+    roots.push(root);
+    const url = "https://github.com/acme/app/pull/7#pullrequestreview-2";
+    // A Codex rollout's direct shell call and its output, as Codex 0.174.0 records them.
+    const text = `${[
+      { type: "turn_context", payload: { cwd: "/w" } },
+      {
+        timestamp: "2026-12-08T10:30:00.000Z",
+        type: "response_item",
+        payload: {
+          type: "function_call",
+          name: "exec_command",
+          arguments: JSON.stringify({ cmd: "gh pr review 7 --approve && gh pr view 7 --json url" }),
+          call_id: "c1",
+        },
+      },
+      {
+        timestamp: "2026-12-08T10:30:02.000Z",
+        type: "response_item",
+        payload: { type: "function_call_output", call_id: "c1", output: `Output:\n${url}\n` },
+      },
+    ]
+      .map((record) => JSON.stringify(record))
+      .join("\n")}\n`;
+    const transcript = resolve(root, "rollout.jsonl");
+    await writeFile(transcript, text);
+    const judgments = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(dirname(judgments), { recursive: true });
+    const entry: TurnJudgmentEntry = {
+      turnKey: "k1",
+      at: "2026-12-08T11:00:00.000Z",
+      updatedAt: "2026-12-08T11:00:00.000Z",
+      agentId: "agt_a",
+      sessionDigest: "sha256:s1",
+      turnDigest: "sha256:t1",
+      provider: "codex",
+      judge: null,
+      status: "judged",
+      rules: [],
+      violations: [],
+      transcript: { path: transcript, start: 0, end: Buffer.byteLength(text) },
+    };
+    await writeFile(judgments, JSON.stringify({ schemaVersion: 1, entries: [entry] }));
+    const rule = {
+      ruleId: "rule_a",
+      title: "Reviews stay in Lervo",
+      state: "active" as const,
+      enforcement: {
+        basedOn: `sha256:${"a".repeat(64)}`,
+        points: [{ point: "tool_call" as const, check: "deny github_review" }],
+        none: null,
+        noMechanism: [],
+        by: "owner" as const,
+        evidenceRefs: [],
+        decidedAt: "2026-12-08T10:00:00.000Z",
+      },
+    };
+    await runOwnerRuleDenialEffectCycle({
+      root,
+      now,
+      rules: async () => ({ rules: [rule], unreadable: [] }),
+      walk: async () => ({ changes: [], complete: true }),
+    });
+    const items = await readDenialEffectAttention(root, now);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: "owner_rule_denial_missed",
+      itemId: "owner_rule_denial_missed:sha256:s1:rule_a",
+      agentId: "agt_a",
+      count: 2,
+      firstEffect: "ran unrefused: it posts a review or comment to GitHub",
+    });
+    const record = await readDenialEffects(root, now);
+    expect(record.status === "read" && record.turns[0]!.misses.map((m) => m.effect)).toEqual([
+      "ran unrefused: it posts a review or comment to GitHub",
+      `posted ${url}`,
+    ]);
   });
 
   it("asks the owner to repair a record Lervo could not read", async () => {
