@@ -100,6 +100,90 @@ function step(now: number) {
   }
 }
 
+/** Lets the page run the tasks a change queued, as React's renders and effects, a few turns deep. */
+async function settle() {
+  for (let turn = 0; turn < 4; turn += 1)
+    await new Promise<void>((done) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => done();
+      channel.port2.postMessage(null);
+    });
+}
+
+/**
+ * A box outside the line whose size changes when a frame needs the page to render. The fake clock
+ * moves the line's time, but WebKit sends an animation's `finish` event only in a rendering update,
+ * which runs on real time: a frame read without one showed a move that had ended as still holding
+ * the line for as many frames as the runner ran between two updates, so a fast runner failed
+ * `start` on one run in CI and passed on the next (pli_48f21e6b, 2026-12-08). A resize observation
+ * is delivered in the same update after those events are sent.
+ */
+const marker = document.body.appendChild(document.createElement("div"));
+marker.style.cssText =
+  "position: absolute; inset-block-start: 0; inset-inline-start: 0; block-size: 1px; inline-size: 1px; pointer-events: none";
+let rendered: (() => void) | null = null;
+new ResizeObserver(() => {
+  const done = rendered;
+  rendered = null;
+  done?.();
+}).observe(marker);
+
+/** Script moves whose end the components were told of in a rendering update. */
+const told = new WeakSet<Animation>();
+
+/**
+ * Waits for one rendering update when a script move ended since the last one, as the frame on
+ * screen that shows its end has; a frame with no ended move needs none, which keeps the check fast.
+ */
+async function tellEnds() {
+  const ended = document
+    .getAnimations()
+    .filter(
+      (animation) =>
+        animation.playState === "finished" &&
+        !("animationName" in animation) &&
+        !("transitionProperty" in animation) &&
+        !told.has(animation),
+    );
+  if (ended.length === 0) return;
+  await new Promise<void>((done) => {
+    rendered = done;
+    marker.style.inlineSize = marker.style.inlineSize === "1px" ? "2px" : "1px";
+  });
+  for (const animation of ended) told.add(animation);
+}
+
+/**
+ * One watched frame in one call, so a driver pays one trip to the page a frame: the clock moved to
+ * `now` once the driver moved the fake clock, the scene's `steps` due shown, the clock moved to
+ * `now` again so the moves they started begin now, a rendering update that tells the components of
+ * the moves that ended, and what the line shows. The page runs its queued tasks after each part.
+ */
+async function frame(name: string, steps: readonly number[], now: number, moved: boolean) {
+  if (moved) {
+    step(now);
+    await settle();
+  }
+  for (const index of steps) {
+    show(name, index);
+    await settle();
+  }
+  step(now);
+  await settle();
+  await tellEnds();
+  await settle();
+  return read();
+}
+
+/** Shows a scene's records before its changes with `index` -1, or after its change `index`. */
+function show(name: string, index: number) {
+  const scene = SCENES[name];
+  if (scene === undefined) throw new Error(`no scene ${name}`);
+  const records = index < 0 ? scene.before : scene.steps[index]?.[1];
+  if (records === undefined) throw new Error(`no step ${index} in ${name}`);
+  render(records, scene.width);
+}
+
 /** An element's painted opacity: its own times its ancestors', 0 when hidden. */
 function seen(element: Element): number {
   if (getComputedStyle(element).visibility === "hidden") return 0;
@@ -229,14 +313,7 @@ function read() {
       { steps: scene.steps.map(([ms]) => ms), watchMs: scene.watchMs },
     ]),
   ),
-  /** Shows a scene's records before its changes with `step` -1, or after its change `step`. */
-  show(name: string, step: number) {
-    const scene = SCENES[name];
-    if (scene === undefined) throw new Error(`no scene ${name}`);
-    const records = step < 0 ? scene.before : scene.steps[step]?.[1];
-    if (records === undefined) throw new Error(`no step ${step} in ${name}`);
-    render(records, scene.width);
-  },
+  show,
   clear() {
     render(none, 640);
   },
@@ -245,5 +322,5 @@ function read() {
     lateFrames = frames;
   },
   tick: step,
-  read,
+  frame,
 };
