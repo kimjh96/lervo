@@ -1,4 +1,4 @@
-# ADR-0784: Count review, ci, and work_record results in the daily owner rule report
+# ADR-0785: Count review, ci, and work_record results in the daily owner rule report
 
 Status: `accepted`
 Decision date: 2026-12-08
