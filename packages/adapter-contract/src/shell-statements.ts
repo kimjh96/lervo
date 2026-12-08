@@ -24,6 +24,11 @@ export type Words = {
    * expansion, as `$x` or a backtick not after `\`.
    */
   readonly expandedBodies?: readonly boolean[];
+  /**
+   * Whether `&&`, `||`, or `|` joins the statement to the next, as one sublist: `;`, `&`, and a
+   * line end end it.
+   */
+  readonly chained?: true;
 };
 
 /** A statement as it is read, with whether each word holds a quote or a `\`. */
@@ -189,9 +194,9 @@ export function shellStatements(command: string): Words[] {
     quotes = false;
     started = false;
   };
-  const endStatement = () => {
+  const endStatement = (chained = false) => {
     endWord();
-    if (words.length > 0) all.push({ words, expanded, quoted });
+    if (words.length > 0) all.push({ words, expanded, quoted, ...(chained && { chained }) });
     words = [];
     expanded = [];
     quoted = [];
@@ -255,11 +260,11 @@ export function shellStatements(command: string): Words[] {
       lineStart = all.length;
     } else if (char === ";") endStatement();
     else if (char === "&" && command[at + 1] === "&") {
-      endStatement();
+      endStatement(true);
       at += 1;
     } else if (char === "&" && command[at + 1] !== ">" && !/[<>]$/u.test(word)) endStatement();
     else if (char === "|" && !word.endsWith(">")) {
-      endStatement();
+      endStatement(true);
       if (command[at + 1] === "|") at += 1;
     } else {
       // `$x`, `$1`, `$'…'`; a `$` before a space, `"`, or an operator is the text `$`.

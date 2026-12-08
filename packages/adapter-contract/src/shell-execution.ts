@@ -136,7 +136,7 @@ function readText(text: string, depth: number, reading: Reading): void {
   }
   const statements = shellStatements(text);
   // A loop may run the statements of its body, and the substitutions in them, more than once.
-  const loops = shellLoopRepeats(statements.map((statement) => statement.words));
+  const loops = shellLoopRepeats(statements);
   statements.forEach((statement, at) =>
     readRepeating(reading, reading.repeats || loops[at]!, () =>
       readStatement(statement, depth, reading),

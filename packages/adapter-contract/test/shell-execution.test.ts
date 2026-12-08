@@ -428,6 +428,7 @@ describe("what a shell command runs (ADR-0743)", () => {
       "for f in a b; do echo $f; done; lervo work wait --run -- cp ./build/lervo ~/bin/lervo",
       "while false; do true; done && lervo work wait --run -- cp a ~/bin/lervo",
       "while false { true; }; lervo work wait --run -- cp a ~/bin/lervo",
+      "foreach f (a b); true; end; lervo work wait --run -- cp a ~/bin/lervo",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
@@ -452,6 +453,14 @@ describe("what a shell command runs (ADR-0743)", () => {
       "( for f (a b) { true; cp ./tool.sh ~/bin/cp; } )",
       "( repeat 2 { true; cp ./tool.sh ~/bin/cp; } )",
       "(until false; do for g in 1; do true; done; cp ./tool.sh ~/bin/cp; done)",
+      // zsh's short forms: a header with no `do` or `{` repeats the sublist after it, with the
+      // pipelines `&&`, `||`, or `|` join to it, and `foreach` repeats its list up to `end`.
+      "for f in a b; cp ./tool.sh ~/bin/cp",
+      "for f in a b; true && cp ./tool.sh ~/bin/cp",
+      "for f in a b\ntrue || cp ./tool.sh ~/bin/cp",
+      "repeat 2 true | cp ./tool.sh ~/bin/cp",
+      "foreach f (a b); true; cp ./tool.sh ~/bin/cp; end",
+      "foreach f (a b)\ntrue\ncp ./tool.sh ~/bin/cp\nend",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({
         command,
@@ -463,6 +472,10 @@ describe("what a shell command runs (ADR-0743)", () => {
       "for f in a; do { echo $f; }; done; cp ./tool.sh ~/bin/cp",
       "(while false; do true; done); cp ./tool.sh ~/bin/cp",
       "( while false; do true; done ); cp ./tool.sh ~/bin/cp",
+      // A short form's sublist ends at `;` or a line end, and a loop's `done` joins no sublist.
+      "for f in a b; true; cp ./tool.sh ~/bin/cp",
+      "for f in a b; do true; done && cp ./tool.sh ~/bin/cp",
+      "foreach f (a b); true; end; cp ./tool.sh ~/bin/cp",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
