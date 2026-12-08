@@ -31,6 +31,7 @@ import { CommandFailure } from "../src/command-error-output.js";
 import { RoomJoinFailures } from "../src/room-join-failures.js";
 import type { HandedRunFiles, HandedRunReading } from "../src/work-wait-files.js";
 import { keepProblemReason, readProblemReasons } from "../src/work-problem-reason.js";
+import { keepAnswerWords } from "../src/work-answer-words.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -405,7 +406,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       );
       if (!move.ok) throw new Error(move.code);
       const kept = await keepProblemReason(reasons[name], {
-        ...{ ledger: host.ledger, move, by: agent("orin"), at },
+        ...{ move, by: agent("orin"), at },
       });
       expect(kept).toBe("");
     }
@@ -447,6 +448,38 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(callOf(approved[0]!.deliveryId)!.itemId).toBe(works.juno);
     expect(approved[0]!.text).not.toContain("Problem found by");
     expect(approved[0]!.text).not.toContain(reasons.juno);
+  });
+
+  // pli_d1c21572: an answer's words go with the record it answered, apart from the turn's words.
+  it("gives the asker the answer kept with the record, once", async () => {
+    const state = await mkdtemp(join(tmpdir(), "lervo-answers-"));
+    onTestFinished(() => rm(state, { recursive: true, force: true }));
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root, "parser");
+    await host.deliver(await host.end("yuna"));
+    host.apply(askWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("yuna") }));
+    await host.deliver(await host.end("juno", "Keep the old parser or not?"));
+    const move = host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
+    if (!move.ok) throw new Error(move.code);
+    const answer = "Keep it until #1494 lands.";
+    expect(await keepAnswerWords(answer, { move, by: agent("yuna"), at })).toBe("");
+    const turns = await host.end("yuna", "Answered Juno; on to the release.");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]!.text).toContain(`[Lervo room] Answer from Yuna:\n${answer}`);
+    await host.deliver(turns);
+    // Its next call carries it no more.
+    host.apply(askWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("yuna") }));
+    await host.deliver(await host.end("juno", "And the tag?"));
+    host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
+    const again = await host.end("yuna", "Tag it after.");
+    expect(of(again)).toEqual(["juno"]);
+    expect(again[0]!.text).not.toContain("Answer from");
   });
 
   it("calls nobody for text, whoever it names", async () => {

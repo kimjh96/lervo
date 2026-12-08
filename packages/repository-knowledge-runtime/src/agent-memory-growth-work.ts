@@ -12,7 +12,7 @@ import {
 
 import { baseRef, git } from "./agent-memory-git.js";
 import { GROWING_WEEKS } from "./agent-memory-growth-weeks.js";
-import { moveWork, readWorkLedger } from "./work-record-store.js";
+import { LERVO_PARTY_EVENT_SCHEMA_VERSION, moveWork, readWorkLedger } from "./work-record-store.js";
 
 /**
  * ADR-0726 decision 4, as amended: memory that grew four weeks in a row means a way out stopped
@@ -20,13 +20,6 @@ import { moveWork, readWorkLedger } from "./work-record-store.js";
  * and no product owner or lead in between, and closes that work once a later week ends without
  * growing. The growth check judges; this module only opens and closes the records.
  */
-
-/**
- * The oldest event schema whose every reader knows the Lervo party. Lervo party readers shipped in
- * 0.91.0 and schema 24 readers in 0.93.0, so a repository writing 24 or later can roll back only to
- * a release that reads a record Lervo requested (ADR-0759).
- */
-export const LERVO_PARTY_EVENT_SCHEMA_VERSION = 24;
 
 /** The ways out, merge by subject, supersede, and retire, as files of this repository. */
 export const AGENT_MEMORY_WAY_OUT_PATHS = [

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { recordWait } from "../src/work-record-wait-of.js";
 import { waitForRecord } from "../src/work-record-waits.js";
 import { landingCommits, resultsLanded } from "../src/work-record-landed.js";
-import { sameParty } from "../src/work-record.js";
+import { LERVO, sameParty, type WorkParty } from "../src/work-record.js";
 import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /**
@@ -22,6 +22,12 @@ function uncoveredResult() {
   expect(room.done(juno, work).ok).toBe(true);
   return { room, root, work, review };
 }
+
+/** Who made each change of a move. */
+const authors = (move: { readonly events: readonly { type: string; payload: object }[] }) =>
+  move.events.flatMap(({ type, payload }) =>
+    type === "plan.work.changed" ? [(payload as { by: WorkParty }).by] : [],
+  );
 
 const shownIn = (move: ReturnType<Room["end"]>) =>
   move.ok ? move.events.filter(({ type }) => type === "plan.work.shown").length : -1;
@@ -130,9 +136,14 @@ describe("the wait of a record (ADR-0737)", () => {
     const { room, work } = ownerHeld(commit);
     expect(landingCommits(room.ledger)).toEqual([commit]);
     expect(resultsLanded(room.ledger, new Set(), { now: at }).events).toEqual([]);
-    room.apply(resultsLanded(room.ledger, new Set([commit]), { now: at }));
+    const closed = resultsLanded(room.ledger, new Set([commit]), { now: at });
+    room.apply(closed);
     expect(room.record(work)).toMatchObject({ state: "done" });
     expect(room.ledger.causes.get(work)).toBe("landed");
+    // Lervo closed it from what Git said, and called its worker; the owner did neither (pli_28645ebe).
+    expect(authors(closed).length).toBeGreaterThan(0);
+    expect(new Set(authors(closed).map(({ kind }) => kind))).toEqual(new Set(["lervo"]));
+    expect(room.ledger.causedBy.get(work)).toEqual(LERVO);
   });
 
   it("closes no result without a commit, and none the owner stopped", () => {
@@ -162,6 +173,7 @@ describe("the wait of a record (ADR-0737)", () => {
     room.apply(called);
     expect(room.record(work)).toMatchObject({ state: "open", with: yuna });
     expect(room.ledger.causes.get(work)).toBe("ready");
+    expect(authors(called)).toEqual([LERVO]);
     // Once: the change is new, so a second look finds nothing it was shown waiting.
     expect(resultsLanded(room.ledger, new Set([commit]), { now: at }).events).toEqual([]);
   });

@@ -32,6 +32,7 @@ import {
   type KnowledgeStoreStage,
 } from "./upgrade-knowledge-store-stage.js";
 import { NEEDS_FOREGROUND_UPGRADE, type UpgradeActor } from "./upgrade-actor.js";
+import { followerLeavesKnowledgeStage } from "./upgrade-knowledge-ignored.js";
 import { inspectRegisteredNodeUpgrade, type NodeUpgradeStage } from "./upgrade-node.js";
 import {
   inspectKnowledge,
@@ -305,10 +306,13 @@ export async function createRepositoryUpgradePlan(
       ? stage
       : ({ ...stage, disposition: "lervo_debt", reason: "owner_hold" } as T);
   // ADR-0708: the host follower writes no repository byte, so a knowledge stage it would apply,
-  // now or after an earlier stage, waits for a foreground upgrade.
+  // now or after an earlier stage, waits for a foreground upgrade. A plan that changes only paths
+  // Git ignores leaves nothing to commit, so the follower applies it (pli_4f7ad103).
+  const knowledgeNow = held(knowledge).disposition;
   const knowledgeWaits =
     options.actor === "host_follower" &&
-    (held(knowledge).disposition === "safe_apply" || held(knowledge).disposition === "deferred");
+    (knowledgeNow === "deferred" ||
+      (knowledgeNow === "safe_apply" && followerLeavesKnowledgeStage(knowledge)));
   const heldStages = {
     capabilities: held({ disposition: capabilityDisposition }).disposition,
     workforce: held(workforce),

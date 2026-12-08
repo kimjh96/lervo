@@ -2,7 +2,7 @@
 // branch. A result the owner holds closes; one an agent holds calls that agent once, which judges
 // the record's done-when itself. One its reviews do not approve gives each reviewer whose word holds
 // it a review of what landed (pli_78809554). The core reads Git; this decides from what it read.
-import { OWNER, sameParty, type WorkLedger } from "./work-record.js";
+import { LERVO, sameParty, type WorkLedger } from "./work-record.js";
 import { unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import { reviewWhatLanded } from "./work-record-landed-review.js";
@@ -30,7 +30,8 @@ const NOTHING_LANDED: WorkLanded = new Map();
  * reviews approve it, with cause `landed`, and calls the agent that holds such a result once, when
  * its holder was last shown it waiting for that landing. One whose reviews do not approve it gives
  * each reviewer whose word holds it a review of what landed, once. A result the owner stopped
- * stays: only the owner's word ends it.
+ * stays: only the owner's word ends it. Lervo makes these changes from what Git says, so they are
+ * by Lervo, never by the owner (pli_28645ebe).
  */
 export function resultsLanded(
   ledger: WorkLedger,
@@ -38,7 +39,7 @@ export function resultsLanded(
   look: LandingLook,
 ): Extract<WorkMove, { readonly ok: true }> {
   const landed = look.landed ?? NOTHING_LANDED;
-  const draft = new WorkDraft(ledger, OWNER);
+  const draft = new WorkDraft(ledger, LERVO);
   const ended: string[] = [];
   for (const record of ledger.records.values()) {
     const commit = record.result?.commit;

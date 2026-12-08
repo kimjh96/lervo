@@ -74,13 +74,13 @@ function why(
 ): string {
   // ADR-0768: only the owner's delegate is called on what the owner holds.
   if (record.with.kind === "owner")
-    return `The owner holds this work (${ownerReason(record)}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back or answer it with \`lervo work return ${record.itemId}\`, or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
+    return `The owner holds this work (${ownerReason(record)}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back with \`lervo work return ${record.itemId}\` (an answer adds \`--answer <text>\`), or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
   if (record.result !== null && !leavingTakes(record))
     return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return\`; leaving it sends it one step up.`;
   if (record.result !== null)
     return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return`.";
   if (record.question)
-    return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
+    return `${nameOf(record.worker)} asks you. Answer with \`lervo work return --answer <text>\`; they read it with the record at once.`;
   const wait = waitEnded(ledger, record);
   // A wait the agent handed Lervo ended (ADR-0730): it says how.
   const handed = wait?.on == null ? null : handedWaitWhy(wait, waitOutput);
@@ -121,6 +121,8 @@ export function workCallText(input: {
   readonly waitOutput?: string | null;
   /** Each `done --problem` reason kept for this record since its last call (pli_58e7f215). */
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
+  /** Each answer kept for this record since its last call (pli_d1c21572). */
+  readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
 }): string {
   const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
@@ -129,6 +131,9 @@ export function workCallText(input: {
     // A verdict's own reason, apart from its turn's words, which may speak of other work.
     ...(input.problems ?? []).map(
       ({ by, text }) => `${MARK} Problem found by ${nameOf(by)}:\n${text.trim()}`,
+    ),
+    ...(input.answers ?? []).map(
+      ({ by, text }) => `${MARK} Answer from ${nameOf(by)}:\n${text.trim()}`,
     ),
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,

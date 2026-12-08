@@ -19,6 +19,11 @@ import type { FreshnessCycleState } from "./freshness-state-store.js";
  * exhausted before paging opens again once.
  */
 const FRESHNESS_REQUEST_PAGING = "lervo.document-freshness.request-pages.v1";
+/**
+ * ADR-0780: a request the document keeps over its bound is split by the document's sections where
+ * ADR-0751 deferred it, so a recovery exhausted before section pages opens again once.
+ */
+const FRESHNESS_DOCUMENT_PAGING = "lervo.document-freshness.document-pages.v1";
 
 export function freshnessRecoveryKey(
   entry: PrioritizedDocumentFreshnessFinding,
@@ -33,6 +38,7 @@ export function freshnessRecoveryKey(
       policy,
       DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
       FRESHNESS_REQUEST_PAGING,
+      FRESHNESS_DOCUMENT_PAGING,
     ]),
   );
 }

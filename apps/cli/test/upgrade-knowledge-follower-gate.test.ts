@@ -1,6 +1,6 @@
 import { mkdtempSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -94,7 +94,15 @@ async function ownedElsewhere(root: string): Promise<void> {
 interface Plan {
   status: string;
   applicableStages: string[];
-  stages: { knowledge: { disposition: string; reason: string; planId: string | null } };
+  stages: {
+    knowledge: {
+      disposition: string;
+      reason: string;
+      planId: string | null;
+      planKind?: string;
+      writesRepository?: boolean;
+    };
+  };
 }
 
 /** Runs `body` as the host follower's upgrade pass does (ADR-0708). */
@@ -110,12 +118,16 @@ async function asFollower<T>(body: () => Promise<T>): Promise<T> {
 }
 
 async function apply(root: string): Promise<{
+  appliedStages: string[];
   skippedStages: Array<{ stage: string; reason: string }>;
 }> {
   const output: string[] = [];
   const errors: string[] = [];
   await runCli(["upgrade", "--apply", "--json"], io(root, output, errors), isolatedAdmission);
-  return JSON.parse(output.join("")) as { skippedStages: Array<{ stage: string; reason: string }> };
+  return JSON.parse(output.join("")) as {
+    appliedStages: string[];
+    skippedStages: Array<{ stage: string; reason: string }>;
+  };
 }
 
 async function plan(root: string): Promise<Plan> {
@@ -196,4 +208,87 @@ describe("upgrade knowledge stages leave their change in the working tree (ADR-0
       expect((await plan(root)).stages.knowledge.disposition).toBe("safe_apply");
     }
   }, 30_000);
+
+  it("applies a stage that changes only paths Git ignores, and holds the next one that writes the repository (pli_4f7ad103)", async () => {
+    const root = await repository();
+    // The repository ignores its knowledge projection, as lervo and digimon do.
+    await writeFile(resolve(root, ".git/info/exclude"), "docs/knowledge/\n");
+    await apply(root);
+    commitRepository(root, "chore: commit the knowledge sources");
+    await rm(resolve(root, "docs/knowledge"), { recursive: true, force: true });
+    const status = async () =>
+      (await execute("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"])).stdout;
+    const before = await status();
+    const ready = await asFollower(() => plan(root));
+    expect(ready.stages.knowledge).toMatchObject({
+      disposition: "safe_apply",
+      planKind: "knowledge_materialization",
+      writesRepository: false,
+    });
+    expect(ready.applicableStages).toContain("knowledge");
+    const receipt = await asFollower(() => apply(root));
+    expect(receipt.appliedStages).toContain("knowledge_materialization");
+    await expect(access(resolve(root, "docs/knowledge/index.md"))).resolves.toBeUndefined();
+    // The stage that applying it exposes writes the repository, so it waits; the loop asks again
+    // of every stage instead of trusting the plan's first answer.
+    expect(receipt.skippedStages).toEqual([
+      { stage: "knowledge", reason: NEEDS_FOREGROUND_UPGRADE },
+    ]);
+    // Every byte the follower wrote is one Git ignores: nothing waits for a commit.
+    expect(await status()).toBe(before);
+    expect((await asFollower(() => plan(root))).stages.knowledge).toMatchObject({
+      disposition: "lervo_debt",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+  }, 60_000);
+
+  // Orin, #1512: the plan moves an ignored flat manifest to a shard Git does not ignore. Its one
+  // unignored path is the move's destination, so the stage writes the repository and waits.
+  it("holds a stage whose only unignored path is where a move puts an ignored file", async () => {
+    const root = await repository();
+    // Converged in the foreground and committed whole, so only the manifest below is left.
+    await apply(root);
+    const commitAll = async (message: string) => {
+      await execute("git", ["-C", root, "add", "-A"]);
+      await execute("git", ["-C", root, "commit", "-q", "--no-verify", "-m", message], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Developer",
+          GIT_AUTHOR_EMAIL: "dev@example.invalid",
+          GIT_COMMITTER_NAME: "Developer",
+          GIT_COMMITTER_EMAIL: "dev@example.invalid",
+        },
+      });
+    };
+    await commitAll("chore: converge");
+    await appendFile(resolve(root, ".gitignore"), "\n.lervo/generated/semantic-manifests/*.json\n");
+    await commitAll("chore: ignore flat semantic manifests");
+    const flat = `.lervo/generated/semantic-manifests/sem_${"ab".repeat(12)}.json`;
+    await mkdir(resolve(root, ".lervo/generated/semantic-manifests"), { recursive: true });
+    await writeFile(resolve(root, flat), JSON.stringify({ kind: "semantic", outputs: [] }));
+    const status = async () =>
+      (await execute("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"])).stdout;
+    const before = await status();
+    // Git ignores the flat manifest, and nothing is under the shard yet.
+    expect(before).not.toContain("semantic-manifests/");
+    const waiting = await asFollower(() => plan(root));
+    expect(waiting.stages.knowledge).toMatchObject({
+      disposition: "lervo_debt",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+    const receipt = await asFollower(() => apply(root));
+    expect(receipt.skippedStages).toContainEqual({
+      stage: "knowledge",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+    // No untracked shard is left for someone to commit, and the flat manifest stays.
+    expect(await status()).toBe(before);
+    await expect(access(resolve(root, flat))).resolves.toBeUndefined();
+    // A foreground upgrade applies the same plan, so the move it holds is a real one.
+    const foreground = await plan(root);
+    expect(foreground.stages.knowledge).toMatchObject({
+      disposition: "safe_apply",
+      writesRepository: true,
+    });
+  }, 60_000);
 });

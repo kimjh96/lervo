@@ -182,6 +182,23 @@ const TONES: Record<string, Scene> = {
       "Yuna · Needs you": "attention",
     },
   },
+  // Someone needs the owner 60 ms into a change to other work: the crossing turns toward "Needs
+  // you" mid-way, so the dot takes the tone those words bring as the crossing turns (Bora,
+  // pli_325ec077).
+  "needs-mid-crossing": {
+    width: 640,
+    before: r([at("Yuna", "Writing a reply")]),
+    steps: [
+      [0, r([at("Yuna", "Thinking")])],
+      [60, r([at("Yuna", "", { needs: true })])],
+    ],
+    watchMs: 1600,
+    tones: {
+      "Yuna · Writing a reply": "working",
+      "Yuna · Thinking": "working",
+      "Yuna · Needs you": "attention",
+    },
+  },
   "work-after-needs": {
     width: 640,
     before: r([at("Yuna", "", { needs: true })]),
