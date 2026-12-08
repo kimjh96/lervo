@@ -55,10 +55,10 @@
   padding-inline: calc(var(--size-ring-gap) + var(--size-ring-width)) var(--space-8);
 }
 
-/* The dot's strength is its base less its breath: the depth of the breath times where the wave
-   is. Each is registered, so a change of state moves the base and the depth over `change` while
-   the wave runs on; no animation is ever taken off the dot, since WebKit then cuts the strength to
-   the new state's at once instead of leaving it from the strength on screen. */
+/* The dot's strength is its base less its breath: the depth of the breath times where the shared
+   breath `--lervo-breath` is. Each is registered, so a change of state moves the base and the depth
+   over `change` while the breath runs on; no animation is ever taken off the dot, since WebKit then
+   cuts the strength to the new state's at once instead of leaving it from the strength on screen. */
 @property --dot-base {
   syntax: "<number>";
   inherits: false;
@@ -71,16 +71,10 @@
   initial-value: 0;
 }
 
-@property --dot-wave {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 /* The line's state, in the sidebar ring's language: blue and breathing while an agent works,
    amber and still while someone or a stopped loop waits on the owner, and blue and still at the
    breath's faintest while only work left in the background runs. A status is not a control, so its
-   color and strength change over `change`. The wave rests while the dot is still and starts from
+   color and strength change over `change`. The breath rests while the dot is still and starts from
    full strength, so a breath that starts or stops never jumps. */
 .dot {
   --dot-base: 1;
@@ -91,13 +85,13 @@
   height: var(--size-dot-default);
   border-radius: var(--radius-full);
   background: var(--color-status-working);
-  opacity: calc(var(--dot-base) - var(--dot-depth) * var(--dot-wave));
+  opacity: calc(var(--dot-base) - var(--dot-depth) * var(--lervo-breath));
   transition:
     background-color var(--motion-duration-change) var(--motion-easing-standard),
     --dot-base var(--motion-duration-change) var(--motion-easing-fade),
     --dot-depth var(--motion-duration-change) var(--motion-easing-fade);
-  animation: breathe var(--motion-duration-breathe) var(--motion-easing-breathe) infinite alternate
-    paused;
+  animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
+    infinite alternate paused;
 }
 
 .dot[data-tone="working"] {
@@ -112,16 +106,6 @@
 
 .dot[data-tone="background"] {
   --dot-base: var(--motion-breathe-min-opacity);
-}
-
-@keyframes breathe {
-  from {
-    --dot-wave: 0;
-  }
-
-  to {
-    --dot-wave: 1;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

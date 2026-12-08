@@ -5,6 +5,11 @@ import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The motion check is a plain build script without type declarations.
 import { checkMotion, glassMarkViolations, motionViolations } from "../scripts/check-motion.mjs";
+import {
+  SHARED_MOTION,
+  sharedKeyframeCopies,
+  sharedKeyframes,
+} from "../scripts/motion-shared-keyframes.mjs";
 // @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
   mainThreadOpacityViolations,
@@ -136,6 +141,25 @@ describe("the motion check", () => {
         parts,
       ),
     ).toEqual([]);
+  });
+
+  it("rejects a keyframe that copies a shared one, whatever it names or moves", () => {
+    const shared = sharedKeyframes(`
+      @keyframes lervo-breathe { from { --lervo-breath: 0; } to { --lervo-breath: 1; } }
+      @keyframes lervo-leave { to { opacity: 0; } }
+    `);
+    // The status line's dot breathed its own wave, and the menu's rows left by their own fade.
+    const copies = `
+      @keyframes breathe { from { --dot-wave: 0; } to { --dot-wave: 1; } }
+      @KEYFRAMES Fade { TO { OPACITY: 0 } }
+      @keyframes half { 0% { --dot-wave: 0; } 100% { --dot-wave: 0.5; } }
+      @keyframes dim { to { opacity: 0.5; } }
+    `;
+    expect(sharedKeyframeCopies(copies, "x.css", shared)).toEqual([
+      "x.css: @keyframes breathe copies the shared lervo-breathe; name global(lervo-breathe)",
+      "x.css: @keyframes Fade copies the shared lervo-leave; name global(lervo-leave)",
+    ]);
+    expect(sharedKeyframeCopies(copies, SHARED_MOTION, shared)).toEqual([]);
   });
 
   it("rejects literal durations and easings, layout transitions, and layout keyframes", () => {
