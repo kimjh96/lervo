@@ -122,6 +122,11 @@ function crossesOnOneClock(frames, scene) {
     if (late !== undefined)
       return `"${answer.value}" still shows whole at ${late.t} ms, after the change at ${answer.at} ms`;
   }
+  const back = scene.returns;
+  if (back !== undefined) {
+    const failure = turnsOnItsSpace(frames, back);
+    if (failure !== null) return failure;
+  }
   const step = strengthChanges(frames, scene);
   if (step !== null) return step;
   const cut = scene.interrupted;
@@ -134,6 +139,34 @@ function crossesOnOneClock(frames, scene) {
   return jump === undefined
     ? null
     : `"${cut.value}" had reached ${fixed(reached)} when cut off at ${cut.at} ms, then shows ${fixed(jump.values[cut.value])} at ${jump.t} ms`;
+}
+
+/** How far, as a share of the way, content that comes back may run from its space. */
+const RETURNING = 0.1;
+
+/**
+ * Rule 3, for content that comes back while it leaves: it turns around from the opacity on screen
+ * on the clock its space reopens on. From the change on, it has come as far back toward whole as
+ * its space has toward its size, both from where they stood the frame before, so it never flashes
+ * whole, never falls further, never ends whole ahead of its space, and is whole at the end (Orin,
+ * pli_81911251).
+ */
+function turnsOnItsSpace(frames, back) {
+  const before = frames.filter((frame) => frame.t < back.at).at(-1);
+  const after = frames.filter((frame) => frame.t >= back.at);
+  const from = before?.values[back.value] ?? 0;
+  const size = before === undefined ? 0 : measure(before, back.probe);
+  const end = measure(frames.at(-1), back.probe);
+  if (from >= WHOLE || Math.abs(end - size) <= STILL_PX)
+    return `"${back.value}" at ${fixed(from)} and ${back.probe} at ${fixed(size)} px before ${back.at} ms leave nothing to come back, so nothing was measured`;
+  for (const frame of after) {
+    const seen = ((frame.values[back.value] ?? 0) - from) / (1 - from);
+    const opened = (measure(frame, back.probe) - size) / (end - size);
+    if (Math.abs(seen - opened) > RETURNING)
+      return `at ${frame.t} ms "${back.value}" has come ${fixed(seen)} of the way back from ${fixed(from)}, and its space ${fixed(opened)}`;
+  }
+  const last = frames.at(-1).values[back.value] ?? 0;
+  return last >= WHOLE ? null : `"${back.value}" ends at ${fixed(last)}, not whole`;
 }
 
 /** The value of a probe such as `signs.w` in a frame: a box's x, y, width, or height. */

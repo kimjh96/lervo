@@ -16,20 +16,18 @@
   width: var(--size-thumbnail);
   height: var(--size-thumbnail);
   margin-inline-end: var(--space-8);
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 .file {
   display: flex;
   max-width: calc(100% - var(--space-8));
   margin-inline-end: var(--space-8);
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* `useItemSpace` fades an item that is added or removed with its width. */
 .tile[data-leaving],
 .file[data-leaving] {
   pointer-events: none;
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
 .open {
@@ -150,10 +148,5 @@
 @media (prefers-reduced-motion: reduce) {
   .tile[data-preparing]::after {
     animation: none;
-  }
-
-  .tile[data-leaving],
-  .file[data-leaving] {
-    visibility: hidden;
   }
 }
