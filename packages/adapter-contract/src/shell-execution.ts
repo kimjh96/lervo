@@ -329,10 +329,12 @@ function readProgram(
   else if (program === "eval") readText(words.slice(1).join(" "), depth + 1, reading);
   else if (program === "find")
     for (const run of findCommands(words)) readWords(run, run, [], depth + 1, reading);
-  else if (program === "lervo" && words.includes("--"))
-    // `lervo work wait --run -- <command>` and the like run the words after `--`.
-    readWords(words.slice(words.indexOf("--") + 1), [], [], depth + 1, reading);
-  else if (textRun(words) !== null) {
+  else if (program === "lervo" && words.includes("--")) {
+    // `lervo work wait --run -- <command>` and the like run the words after `--`, as written: a
+    // script named by its path is the file it runs, judged against what the call wrote.
+    const command = words.slice(words.indexOf("--") + 1);
+    readWords(command, command, [], depth + 1, reading);
+  } else if (textRun(words) !== null) {
     const text = textRun(words)!;
     if (text === "input") readInput(input, written, depth, reading);
     else readText(text, depth + 1, reading);

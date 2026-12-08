@@ -299,6 +299,29 @@ describe("what a shell command runs (ADR-0743)", () => {
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
 
+  it("reads the command after lervo's -- as one it runs, not files it writes", () => {
+    // The release skill's wait, handed to Lervo, is the repository's script: it was refused as
+    // code the call wrote, since every word of `lervo` was taken for a file it writes.
+    for (const command of [
+      "lervo work wait --run -- .agents/skills/deploy-lervo-release/scripts/wait-release.sh pr 1529",
+      "lervo work wait pli_1 --run --within 90m -- bash scripts/x.sh pr 1",
+      "cd /x && lervo work wait --run -- ./scripts/x.sh",
+    ])
+      expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
+    // A script the same call writes is still its own code when Lervo runs it, by path or by shell.
+    for (const command of [
+      "printf 'gh pr create --title bad' > x.sh && lervo work wait --run -- ./x.sh",
+      "printf 'gh pr create --title bad' > x.sh; lervo work wait --run -- sh x.sh",
+      "cat > /tmp/w.sh <<'EOF'\ngh pr create --title bad\nEOF\nlervo work wait --run -- /tmp/w.sh",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+    // Words before `--` are still files `lervo` may write.
+    expect(shellExecution("lervo x out.sh -- true; ./out.sh").hidden).toEqual(["out.sh"]);
+  });
+
   it("reads what a queue, xargs, or ssh runs from its input, and refuses what it cannot see", () => {
     for (const command of [
       "at now <<< 'gh pr review 1'",
