@@ -20,6 +20,8 @@ import {
 } from "../src/document-freshness-unresolved.js";
 import { queuedDocumentFreshnessSuspicions } from "../src/document-freshness-suspicion-queue.js";
 import { refreshRelationWeb } from "../src/relation-web-refresh.js";
+import { readRelationWebStore, RELATION_WEB_STATE_PATH } from "../src/relation-web-store.js";
+import { WorkDeadlineExceededError } from "../src/work-deadline.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -195,7 +197,7 @@ describe("ADR-0716 turn end", () => {
       expect(later.suspicions.map((item) => item.documentPath)).toEqual(["docs/specs/runtime.md"]);
   });
 
-  it("records deadline_exceeded instead of a set its caller stopped waiting for", async () => {
+  it("records deadline_exceeded instead of a set its caller stopped waiting for, and stops before the web", async () => {
     const repo = await repository(living);
     await repo.write("src/runtime.ts", "export const alive = false;\n");
     const code = repo.commit("change the runtime");
@@ -216,10 +218,26 @@ describe("ADR-0716 turn end", () => {
       deadlineAt: performance.now() - 1,
     });
     expect(late).toMatchObject({ status: "unchecked", reasonCode: "deadline_exceeded" });
+    // pli_0112a7d7: work its caller abandoned neither rebuilds nor writes the checkout's web.
+    expect(
+      readRelationWebStore(resolve(repo.root, RELATION_WEB_STATE_PATH))?.observedRevision,
+    ).toBe(repo.base);
     expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
       { enforcementPoint: "turn_end", reasonCode: "deadline_exceeded" },
     ]);
+  });
+
+  it("refreshes no web past its deadline and keeps the stored one", async () => {
+    const repo = await repository(living);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    await expect(
+      refreshRelationWeb(repo.root, { commands: [], now, deadlineAt: performance.now() - 1 }),
+    ).rejects.toBeInstanceOf(WorkDeadlineExceededError);
+    expect(
+      readRelationWebStore(resolve(repo.root, RELATION_WEB_STATE_PATH))?.observedRevision,
+    ).toBe(repo.base);
   });
 
   it("lets the resident skip the commits a turn end checked", async () => {

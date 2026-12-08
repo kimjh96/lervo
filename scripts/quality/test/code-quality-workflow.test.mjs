@@ -160,7 +160,7 @@ describe("code-quality workflow", () => {
     );
     assert.equal(
       runs.find((run) => run.startsWith("pnpm test")),
-      "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+      "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
         CI_TEST_SHARD_COUNT,
     );
     // A pull request's plan hands the shards the units it affects (ADR-0725).
@@ -665,7 +665,7 @@ it("records test input ledgers without changing which tests run or the verdict",
   assert.equal(run.env.LERVO_CI_TEST_LEDGER_DIRECTORY, "${{ runner.temp }}/lervo-ci-test-ledger");
   assert.equal(
     run.run,
-    "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+    "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
       CI_TEST_SHARD_COUNT,
   );
   const upload = job.steps.at(-1);
@@ -688,12 +688,13 @@ it("records test input ledgers without changing which tests run or the verdict",
     "retention-days": 7,
     overwrite: true,
   });
-  // Only the test job and the shadow comparison know the ledger; planning, reuse and the
-  // aggregate never read it, and no job consumes the shadow comparison.
+  // Only the test job, the shadow comparison and the placement record know the ledger; planning,
+  // reuse and the aggregate never read it, and no job consumes the shadow or the record.
   for (const [name, definition] of Object.entries(workflow.jobs)) {
-    if (name !== "test" && name !== "test-shadow")
+    if (!["test", "test-shadow", "test-profile"].includes(name))
       assert.doesNotMatch(JSON.stringify(definition), /LEDGER|ledger/u, name);
     assert.ok(![definition.needs ?? []].flat().includes("test-shadow"), name);
+    assert.ok(![definition.needs ?? []].flat().includes("test-profile"), name);
   }
   for (const script of ["ci-plan.mjs", "ci-reuse.mjs", "ci-result.mjs", "ci-receipt.mjs"])
     assert.doesNotMatch(
@@ -746,6 +747,73 @@ it("compares predicted test reuse in a shadow job that can never fail the run", 
     ],
   );
   assert.ok(!workflow.jobs.verification.needs.includes("test-shadow"));
+});
+
+it("places shards by the times recent main runs measured, never changing what runs", async () => {
+  // A 294 s file the committed profile lacked shared a shard with four more, which took 721 s
+  // (ADR-0779). Main runs keep their measured times in the cache; the plan hands one profile on.
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const cache = "@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+  const restore = {
+    path: "${{ runner.temp }}/lervo-ci-test-profile",
+    key: "lervo-ci-test-profile-v1-latest",
+    "restore-keys": "lervo-ci-test-profile-v1-",
+  };
+  const plan = workflow.jobs.plan;
+  assert.equal(plan.outputs.testProfile, "${{ steps.profile.outputs.testProfile }}");
+  const planNames = plan.steps.map(({ name }) => name);
+  const planRestore =
+    plan.steps[planNames.indexOf("Restore the test placement profile measured on main")];
+  assert.equal(planRestore.uses, `actions/cache/restore${cache}`);
+  assert.deepEqual(planRestore.with, restore);
+  const choose = plan.steps[planNames.indexOf("Choose the test placement profile")];
+  assert.equal(choose.id, "profile");
+  assert.equal(
+    choose.run,
+    'node scripts/quality/ci-test-profile.mjs select "${RUNNER_TEMP}/lervo-ci-test-profile"',
+  );
+  const run = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+  assert.equal(run.env.LERVO_CI_TEST_PROFILE, "${{ needs.plan.outputs.testProfile }}");
+
+  const job = workflow.jobs["test-profile"];
+  assert.deepEqual(job.needs, ["plan", "test"]);
+  assert.equal(job["continue-on-error"], true);
+  assert.equal(job.permissions, undefined);
+  for (const condition of [
+    "!cancelled()",
+    "github.ref == 'refs/heads/main'",
+    "(github.event_name == 'push' || github.event_name == 'schedule')",
+    "needs.plan.outputs.coverage == 'full'",
+    "needs.plan.outputs.testSelection == 'full'",
+    "needs.plan.outputs.reuseTests == ''",
+    "(needs.test.result == 'success' || needs.test.result == 'failure')",
+    "vars.LERVO_CI_TEST_LEDGER != 'off'",
+  ])
+    assert.ok(job.if.includes(condition), condition);
+  const names = job.steps.map(({ name }) => name);
+  const download = job.steps[names.indexOf("Download this run's test input ledgers")];
+  assert.deepEqual(download.with, {
+    pattern: "lervo-ci-test-ledger-*",
+    path: "${{ runner.temp }}/lervo-ci-test-profile-ledgers",
+  });
+  const stored = job.steps[names.indexOf("Restore the stored test times")];
+  assert.equal(stored.uses, `actions/cache/restore${cache}`);
+  assert.deepEqual(stored.with, restore);
+  const record = job.steps[names.indexOf("Add this run's test times and rebuild the profile")];
+  assert.equal(record.id, "record");
+  const save = job.steps.at(-1);
+  assert.equal(save.uses, `actions/cache/save${cache}`);
+  assert.equal(save.if, "steps.record.outputs.recorded == 'true'");
+  // A cache entry is immutable, so each run saves its own and the prefix restores the newest.
+  assert.deepEqual(save.with, {
+    path: "${{ runner.temp }}/lervo-ci-test-profile",
+    key: "lervo-ci-test-profile-v1-${{ github.run_id }}-${{ github.run_attempt }}",
+  });
+  assert.ok(
+    names.indexOf("Download this run's test input ledgers") <
+      names.indexOf("Add this run's test times and rebuild the profile"),
+  );
+  assert.ok(!workflow.jobs.verification.needs.includes("test-profile"));
 });
 
 it("verifies distribution wherever main will reuse the result", async () => {

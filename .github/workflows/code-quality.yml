@@ -63,6 +63,8 @@ jobs:
       # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
       testSelection: ${{ steps.plan.outputs.testSelection }}
       testUnits: ${{ steps.plan.outputs.testUnits }}
+      # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
+      testProfile: ${{ steps.profile.outputs.testProfile }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -111,6 +113,17 @@ jobs:
           RELEASE_METADATA: ${{ steps.plan.outputs.releaseMetadata }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-reuse.mjs
+      - name: Restore the test placement profile measured on main
+        # Main runs keep the profile of their newest test times in the Actions cache (ADR-0779). The
+        # plan reads it once, so every shard of the run places files by the same profile.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lervo-ci-test-profile
+          key: lervo-ci-test-profile-v1-latest
+          restore-keys: lervo-ci-test-profile-v1-
+      - name: Choose the test placement profile
+        id: profile
+        run: node scripts/quality/ci-test-profile.mjs select "${RUNNER_TEMP}/lervo-ci-test-profile"
 
   quality:
     name: ESLint and Prettier
@@ -472,7 +485,7 @@ jobs:
           git config --global init.defaultBranch main
       - name: Test release metadata that reused test results do not cover
         if: env.REUSED_RUN == '' && needs.plan.outputs.reuseTests != ''
-        run: pnpm exec vitest run --config=scripts/quality/ci-vitest.config.mjs --maxWorkers=2 --testTimeout=30000 scripts/release/test packages/repository-knowledge-runtime/test/canonical-source-facts.test.ts
+        run: pnpm exec vitest run --config=scripts/quality/ci-vitest.config.mjs --maxWorkers=2 scripts/release/test packages/repository-knowledge-runtime/test/canonical-source-facts.test.ts
       - name: Archive exact build outputs
         if: env.REUSED_RUN == ''
         run: node scripts/quality/ci-build.mjs create "${RUNNER_TEMP}/lervo-ci-build"
@@ -610,7 +623,9 @@ jobs:
         if: env.REUSED_RUN == ''
         env:
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
-        run: pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
+          # ADR-0779: one profile for every shard of the run; empty places by the committed one.
+          LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
+        run: pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
       - name: Salvage the test input ledger of a cancelled shard
         # A cancelled shard never reaches the end of its run, where the full ledger is written; this
         # writes a partial ledger from the results it recorded so far. It never fails the shard.
@@ -629,6 +644,56 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
+
+  test-profile:
+    name: Record test placement times
+    # Keeps this main run's measured test times for the shard placement of the runs after it
+    # (ADR-0779). No job needs it and it never fails the run: the times change which shard runs a
+    # file, never which files run or the verdict. Only a full run on main has every file's time.
+    needs: [plan, test]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.testSelection == 'full' && needs.plan.outputs.reuseTests == '' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Download this run's test input ledgers
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: lervo-ci-test-ledger-*
+          path: ${{ runner.temp }}/lervo-ci-test-profile-ledgers
+      - name: Restore the stored test times
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lervo-ci-test-profile
+          key: lervo-ci-test-profile-v1-latest
+          restore-keys: lervo-ci-test-profile-v1-
+      - name: Add this run's test times and rebuild the profile
+        id: record
+        run: node scripts/quality/ci-test-profile.mjs record "${RUNNER_TEMP}/lervo-ci-test-profile-ledgers" "${RUNNER_TEMP}/lervo-ci-test-profile"
+      - name: Store the rebuilt profile for the next runs
+        if: steps.record.outputs.recorded == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lervo-ci-test-profile
+          key: lervo-ci-test-profile-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
   test-shadow:
     name: Test reuse shadow

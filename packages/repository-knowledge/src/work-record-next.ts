@@ -98,18 +98,15 @@ export function nextStepsOfTurn(
 }
 
 /**
- * A named step as a conversation shows it: the record, the agent that gave it, the agent that
- * holds it, each null when not an agent, and its title.
+ * A named step as a conversation shows it: the record, the party that gave it, the party that holds
+ * it, and its title. Each party keeps its kind, so a surface never reads Lervo as a person.
  */
 export interface ShownNextStep {
   readonly itemId: string;
-  readonly requesterId: string | null;
-  readonly holderId: string | null;
+  readonly requester: WorkParty;
+  readonly holder: WorkParty;
   readonly title: string;
 }
-
-const agentIdOf = (party: WorkParty): string | null =>
-  party.kind === "agent" ? party.agentId : null;
 
 /**
  * The named steps as the ledger holds them now, in the order named, so a surface can draw them
@@ -123,8 +120,8 @@ export function shownNextSteps(ledger: WorkLedger, next: readonly string[]): Sho
     return [
       {
         itemId,
-        requesterId: agentIdOf(record.requester),
-        holderId: agentIdOf(record.with),
+        requester: record.requester,
+        holder: record.with,
         title: record.title,
       },
     ];

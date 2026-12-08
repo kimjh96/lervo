@@ -7,8 +7,10 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
+import { canonical } from "./css-canonical.mjs";
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
 
 const MOVING = new Set([
   "opacity",
@@ -41,33 +43,12 @@ const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/iu;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/iu;
 
 /**
- * A stylesheet as every check reads it: without comments, and with the names CSS reads in any case
- * written in one. At-rule, property, and function names are lowercase and lose a vendor prefix, so
- * `@-webkit-keyframes`, `OPACITY`, and `BLUR(` are what they draw; custom properties, classes, and
- * keyframe names keep their case, which CSS reads. Each check once matched only the lowercase form
- * and let `@KEYFRAMES` or `ANIMATION:` close a glass by its opacity (Orin, 2026-12-07).
- */
-function canonical(css) {
-  const vendor = String.raw`(?:-(?:webkit|moz|ms|o)-)?`;
-  return css
-    .replace(/\/\*[\s\S]*?\*\//gu, "")
-    .replaceAll(
-      new RegExp(`@${vendor}([a-z][\\w-]*)`, "giu"),
-      (_, name) => `@${name.toLowerCase()}`,
-    )
-    .replaceAll(
-      new RegExp(`([{;]\\s*)${vendor}([a-z][\\w-]*)(?=\\s*:)`, "giu"),
-      (_, before, name) => `${before}${name.toLowerCase()}`,
-    )
-    .replaceAll(/(?<![\w-])([a-z][\w-]*)\(/giu, (_, name) => `${name.toLowerCase()}(`);
-}
-
-/**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
  * and every leaving over `leave`, all on the fade easing, which starts and ends slowly, so no fade
- * pops in during its first frames or drops out in its last. `ViewPresence` still fades a view that
- * another replaces over `change` until it crosses on one clock (rule 3; pli_ea6b0b25), so a leaving
- * may run over `change` too.
+ * pops in during its first frames or drops out in its last. Old content that new content replaces
+ * in one place leaves over `enter`, on the new content's clock (rule 3), as the launch mark does
+ * under the frame. `ViewPresence` still fades a view that another replaces over `change` until it
+ * crosses on one clock (pli_ea6b0b25), so a leaving may run over `change` too.
  */
 const ARRIVALS = /\blervo-(?:appear|arrive|glass-open)\b/u;
 const LEAVINGS = /\blervo-(?:leave|glass-close)\b/u;
@@ -77,9 +58,11 @@ function fadeViolations(property, value, file) {
   const easing = value.includes("--motion-easing-fade");
   if (ARRIVALS.test(value) && (!value.includes("--motion-duration-enter") || !easing))
     return [`${file}: an arrival runs over something other than enter on the fade easing`];
-  const over = ["--motion-duration-leave", "--motion-duration-change"];
+  const over = ["--motion-duration-leave", "--motion-duration-enter", "--motion-duration-change"];
   if (LEAVINGS.test(value) && (!over.some((token) => value.includes(token)) || !easing))
-    return [`${file}: a leaving runs over something other than leave or change on the fade easing`];
+    return [
+      `${file}: a leaving runs over something other than leave, enter, or change on the fade easing`,
+    ];
   return [];
 }
 
@@ -248,32 +231,6 @@ function glassOpeningViolations(source, file) {
   return violations;
 }
 
-/**
- * The registered numbers an opacity is made of, such as a status ring's strength and the shared
- * breath (ADE motion, "Working status"): each is an `@property` of `<number>` syntax that every
- * stylesheet reads only inside an opacity or inside another such number. They move as the opacity
- * they make, so a transition or a keyframe may move them.
- */
-export function opacityParts(sheets) {
-  const sources = sheets.map(canonical);
-  const parts = new Set();
-  for (const source of sources)
-    for (const [, name] of source.matchAll(
-      /@property\s+(--[\w-]+)\s*\{[^}]*syntax\s*:\s*["']<number>["']/gu,
-    ))
-      parts.add(name);
-  // A number read anywhere else, or by a number that is not a part itself, is no part.
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const source of sources)
-      for (const [, property, value] of source.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+)/gu))
-        if (property !== "opacity" && !parts.has(property))
-          for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
-            changed = parts.delete(name) || changed;
-  }
-  return parts;
-}
-
 /** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
 export function motionViolations(css, file, parts = new Set()) {
   const violations = [];
@@ -363,7 +320,10 @@ export async function checkMotion(root) {
     css.set(path, await readFile(path, "utf8"));
   const parts = opacityParts([...css.values()]);
   for (const [path, source] of css)
-    violations.push(...motionViolations(source, relative(root, path), parts));
+    violations.push(
+      ...motionViolations(source, relative(root, path), parts),
+      ...mainThreadOpacityViolations(source, relative(root, path), parts),
+    );
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)
     if (path.endsWith(".tsx"))

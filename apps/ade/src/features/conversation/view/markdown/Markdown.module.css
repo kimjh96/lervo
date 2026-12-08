@@ -17,12 +17,6 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .arriving {
-    animation: none;
-  }
-}
-
 .heading {
   font-weight: var(--font-weight-medium);
 }

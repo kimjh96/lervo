@@ -15,7 +15,7 @@ export async function collectLocalKnowledgeSources(
 ): Promise<RepositorySupplementalSource[]> {
   const storage = await openProjectStorage(repositoryRoot);
   try {
-    // Verification results are a typed read; only the recent window traverses the whole chain.
+    // Verification results are a typed read; the recent window resumes after its anchor (ADR-0778).
     const verificationSources = await collectVerificationResultSources({
       events: storage.events,
       artifacts: storage.artifacts,
@@ -24,6 +24,7 @@ export async function collectLocalKnowledgeSources(
     const recent = collectRecentExecutionEventSources({
       events: storage.events,
       maximumEvents: LOCAL_KNOWLEDGE_EXECUTION_EVENT_LIMIT,
+      anchorRoot: repositoryRoot,
     });
     return [...verificationSources, ...recent].sort((left, right) =>
       left.path.localeCompare(right.path),
@@ -92,6 +93,7 @@ export async function collectInteractiveKnowledgeSources(
         events: storage.events,
         maximumEvents: LOCAL_KNOWLEDGE_EXECUTION_EVENT_LIMIT,
         operationalFailures: "rethrow",
+        anchorRoot: repositoryRoot,
       });
     } catch (error) {
       if (!unverifiableEvidence(error)) throw error;

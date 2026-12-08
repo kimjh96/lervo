@@ -55,8 +55,11 @@ export async function baseBranchCommits(
 ): Promise<BaseBranchCommits> {
   // One read names every commit of the range with the paths it touched, so the paths of the
   // owner's commits cost no Git process per commit. Renames stay two paths, so both sides compare.
+  // `--root` lists a root commit's paths even where `log.showRoot` is false, so it never looks like
+  // a commit that changes nothing.
   const log = await git(root, [
     "log",
+    "--root",
     "--reverse",
     "--date=raw",
     "--no-renames",

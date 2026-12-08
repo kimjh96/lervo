@@ -16,13 +16,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent[data-arrived="true"] {
-    animation: none;
-  }
-
   .agent[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }
 

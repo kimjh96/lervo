@@ -6,6 +6,7 @@ import { validateSchema, type CapabilityLock } from "@lervo/schemas";
 
 import { hashCapabilityPackageFiles, readCapabilityPackage } from "./package-reader.js";
 import { isPathInsideDirectory } from "./path-boundary.js";
+import { keepProjectCapabilitiesLocal } from "./project-package-ignore.js";
 import {
   CapabilityPackageError,
   type CapabilityResolution,
@@ -326,6 +327,7 @@ export async function installCapabilityPackage(input: {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+  if (input.scope === "project") await keepProjectCapabilitiesLocal(input.repositoryRoot);
   await writeVerifiedPackage(target, input.package);
   return target;
 }

@@ -15,27 +15,16 @@ import styles from "./Sheet.module.css";
 /** The sheet's field, input, and button classes, for the forms it holds. */
 export { styles as sheetStyles };
 
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /**
  * How a sheet closes: Cancel, Escape wherever the focus is in it, a click outside, and a dismissal
- * from outside, such as a change that succeeded, all play its closing before it unmounts; under
- * reduced motion it leaves at once.
+ * from outside, such as a change that succeeded, all play its closing, and it unmounts when that
+ * ends. Under reduced motion the closing lasts no time (ADE motion, principle 9), so it still ends,
+ * at once, through the same path.
  */
 function useClosing(dismissed: boolean, onClose: () => void, onGone: () => void) {
   const [closing, setClosing] = useState(false);
   const leaving = closing || dismissed;
-  useEffect(() => {
-    if (dismissed && reducedMotion()) onGone();
-  }, [dismissed, onGone]);
-  const close = useCallback(() => {
-    if (!reducedMotion()) {
-      setClosing(true);
-      return;
-    }
-    onClose();
-    onGone();
-  }, [onClose, onGone]);
+  const close = useCallback(() => setClosing(true), []);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;

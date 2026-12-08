@@ -18,8 +18,9 @@ import { linePause } from "../../src/features/conversation/view/messages";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import { tick } from "../motion/clock";
-import { none, type Records, scenesOf, TEAM } from "./scenes";
+import { hold, tick } from "../motion/clock";
+import { none, type Records, TEAM } from "./scene-records";
+import { scenesOf } from "./scenes";
 
 const SUMMARY = {
   roleId: "core-engineer",
@@ -63,6 +64,7 @@ function render(records: Records, width: number) {
       </RawIntlProvider>,
     ),
   );
+  hold();
 }
 
 /**
@@ -218,6 +220,7 @@ function dotOf(place: Element) {
     own: Number(style.opacity),
     seen: seen(dot),
     color: style.backgroundColor,
+    tone: dot.getAttribute("data-tone"),
   };
 }
 
@@ -332,6 +335,7 @@ function read() {
         watchMs: scene.watchMs,
         settlesBy: scene.settlesBy,
         fleeting: scene.fleeting,
+        tones: scene.tones,
       },
     ]),
   ),

@@ -1540,8 +1540,8 @@ describe("the next steps a turn named (ADR-0731)", () => {
         [
           {
             itemId: root,
-            requesterId: record.requester.kind === "agent" ? record.requester.agentId : null,
-            holderId: agent("juno").agentId,
+            requester: record.requester,
+            holder: record.with,
             title: record.title,
           },
         ],

@@ -43,7 +43,10 @@ import {
   terminalContextPreparedBeforeV15,
   terminalTurnObservedBeforeV12,
 } from "./terminal-observation-event.js";
-import { executionStagesObservedBeforeV13 } from "./execution-observability-event.js";
+import {
+  executionStagesObservedBeforeV13,
+  executionStagesObservedBeforeV25,
+} from "./execution-observability-event.js";
 
 export const eventTypesV1 = [
   "run.requested",
@@ -284,7 +287,12 @@ export const eventTypesV22 = [...eventTypesV21, ...workRecordEventTypes] as cons
 export const eventTypesV23 = [...eventTypesV22, ...knowledgeTurnEventTypes] as const;
 /** ADR-0726: a delivery's memory measures (`knowledgeStoreBeforeV24`); no new event type. */
 export const eventTypesV24 = eventTypesV23;
-export const eventTypes = eventTypesV24;
+/**
+ * pli_3c352860: stage catalog 3 times each `Stop` operation under its own stage
+ * (`executionStagesObservedBeforeV25`); no new event type.
+ */
+export const eventTypesV25 = eventTypesV24;
+export const eventTypes = eventTypesV25;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -353,6 +361,7 @@ const eventEnvelopeInvariants = [
   resourceUsageBeforeV11,
   terminalTurnObservedBeforeV12,
   executionStagesObservedBeforeV13,
+  executionStagesObservedBeforeV25,
   terminalContextPreparedBeforeV15,
   agentContextPromotedBeforeV16,
   terminalTurnObservedBeforeV17,
@@ -456,6 +465,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV22 }, schemaVersion: { const: 22 } } },
     { properties: { type: { enum: eventTypesV23 }, schemaVersion: { const: 23 } } },
     { properties: { type: { enum: eventTypesV24 }, schemaVersion: { const: 24 } } },
+    { properties: { type: { enum: eventTypesV25 }, schemaVersion: { const: 25 } } },
   ],
 } as const;
 
@@ -549,7 +559,11 @@ export type EventEnvelopeV24 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 24;
   type: (typeof eventTypesV24)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV24, "schemaVersion"> & {
+export type EventEnvelopeV25 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 25;
+  type: (typeof eventTypesV25)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV25, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -574,7 +588,8 @@ export type EventEnvelope = Omit<EventEnvelopeV24, "schemaVersion"> & {
     | 21
     | 22
     | 23
-    | 24;
+    | 24
+    | 25;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -586,4 +601,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV24)[number];
+export type EventType = (typeof eventTypesV25)[number];

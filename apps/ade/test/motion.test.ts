@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The motion check is a plain build script without type declarations.
+import { checkMotion, glassMarkViolations, motionViolations } from "../scripts/check-motion.mjs";
+// @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
-  checkMotion,
-  glassMarkViolations,
-  motionViolations,
+  mainThreadOpacityViolations,
   opacityParts,
-} from "../scripts/check-motion.mjs";
+} from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
 import { isCut } from "../scripts/frame-cut.mjs";
 
@@ -52,10 +52,11 @@ describe("the motion check", () => {
       .b { animation: lervo-leave var(--motion-duration-exit) var(--motion-easing-exit) forwards; }
       .c { animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade); }
       .d { animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      .e { animation: lervo-leave var(--motion-duration-enter) var(--motion-easing-fade) forwards; }
     `;
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: an arrival runs over something other than enter on the fade easing",
-      "x.css: a leaving runs over something other than leave or change on the fade easing",
+      "x.css: a leaving runs over something other than leave, enter, or change on the fade easing",
     ]);
   });
 
@@ -97,6 +98,44 @@ describe("the motion check", () => {
     ]);
     // An unregistered property cannot be interpolated, so it is no part either.
     expect(opacityParts([".d { opacity: var(--free); }"]).size).toBe(0);
+  });
+
+  it("lets only a status ring and the status line's dot make their opacity of a registered number", () => {
+    // A wait's dot read the shared breath and repainted on the main thread (Bora, #1428).
+    const breath = `@property --lervo-breath { syntax: "<number>"; inherits: false; initial-value: 0; }`;
+    const dot = `.dot { opacity: calc(1 - 0.6 * var(--lervo-breath)); }`;
+    const parts = opacityParts([breath, dot]);
+    expect(mainThreadOpacityViolations(dot, "a/FooterNotices.module.css", parts)).toEqual([
+      "a/FooterNotices.module.css: opacity reads the registered --lervo-breath, which repaints on the main thread; breathe by opacity keyframes",
+    ]);
+    expect(
+      mainThreadOpacityViolations(dot, "packages/ui/src/StatusRing/StatusRing.module.css", parts),
+    ).toEqual([]);
+    // The status line's dot changes state while it breathes, as the ring does (ADE motion,
+    // "Performance").
+    expect(
+      mainThreadOpacityViolations(
+        dot,
+        "apps/ade/src/features/conversation/view/StatusLine.module.css",
+        parts,
+      ),
+    ).toEqual([]);
+    // CSS reads property and function names in any case, so the check does too (Bora on #1428).
+    for (const written of [
+      `.dot { OPACITY: calc(1 - 0.6 * var(--lervo-breath)); }`,
+      `.dot { Opacity: calc(1 - 0.6 * VAR(--lervo-breath)); }`,
+    ])
+      expect(
+        mainThreadOpacityViolations(written, "a/FooterNotices.module.css", parts),
+      ).toHaveLength(1);
+    // An opacity of tokens or literals is the compositor's.
+    expect(
+      mainThreadOpacityViolations(
+        ".dot { opacity: var(--motion-breathe-min-opacity); }",
+        "a.css",
+        parts,
+      ),
+    ).toEqual([]);
   });
 
   it("rejects literal durations and easings, layout transitions, and layout keyframes", () => {

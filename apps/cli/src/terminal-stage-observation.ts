@@ -14,6 +14,7 @@ import type {
 
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import type { TerminalHookDelivery } from "./terminal-hook-delivery.js";
+import { terminalStageCatalog } from "./terminal-stage-catalog.js";
 
 export interface TerminalStageObservationPort {
   readonly deadlineMs?: number;
@@ -115,6 +116,7 @@ export class TerminalStageObservation implements TerminalStageObservationPort {
     this.recorder.finish(this.total, outcome);
     const profileBytes = executionEnvironmentProfileBytes(this.profile);
     const profileHash = executionEnvironmentProfileHash(this.profile);
+    const stages = this.recorder.snapshot();
     const result: TerminalStageObservationResult = {
       profileBytes,
       profileHash,
@@ -124,10 +126,10 @@ export class TerminalStageObservation implements TerminalStageObservationPort {
         terminalObservationId,
         ...(terminalHook === undefined ? {} : { terminalHook }),
         observationSetId: `stgobs_${randomUUID().replaceAll("-", "").slice(0, 24)}`,
-        stageCatalogVersion: 2,
+        stageCatalogVersion: terminalStageCatalog(stages),
         environmentProfileDigest: profileHash,
         repositoryProfile: this.profile.repositoryProfile,
-        stages: this.recorder.snapshot(),
+        stages,
       },
     };
     this.finalized = result;

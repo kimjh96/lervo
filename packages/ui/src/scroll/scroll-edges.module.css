@@ -38,9 +38,3 @@
 .edges[data-hidden-below] {
   --scroll-edge-bottom: var(--scroll-edge);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .edges {
-    transition: none;
-  }
-}

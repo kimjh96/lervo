@@ -1,7 +1,8 @@
 import { RepositorySnapshotError } from "@lervo/orchestrator";
 import { EventStoreError } from "@lervo/project-storage";
+import { withProcessCostScope } from "@lervo/repository-knowledge";
 import type { ExecutionStageId } from "@lervo/execution-contract";
-import type { TerminalHookFailureReason } from "@lervo/schemas";
+import { terminalStopStageIds, type TerminalHookFailureReason } from "@lervo/schemas";
 
 import { abandonTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 import { TerminalWorkspaceIsolationError } from "./terminal-workspace-contract.js";
@@ -36,18 +37,37 @@ export function terminalHookFailureReason(error: unknown): TerminalHookFailureRe
 
 /**
  * Runs `operation` until `deadlineMs`. Past it the hook goes on without the result, and the
- * operation, which keeps running, is reported as abandoned under `name`.
+ * operation, which keeps running, is reported as abandoned under `name`. It runs in a process-cost
+ * scope of that name, so a context server that exits for it can say where it still waits.
  */
-export async function withinTerminalDeadline<T>(
+export function withinTerminalDeadline<T>(
   deadlineMs: number,
   name: TerminalWorkName,
   operation: () => Promise<T>,
   reason: TerminalHookFailureReason = "hook_deadline_exceeded",
 ): Promise<T> {
+  return raceTerminalDeadline(
+    deadlineMs,
+    name,
+    () => withProcessCostScope(name, operation),
+    reason,
+  );
+}
+
+/**
+ * Races the work `start` returns against `deadlineMs`. The caller opens the process-cost scope
+ * around its own work, never around a wrapper that can settle before that work does.
+ */
+async function raceTerminalDeadline<T>(
+  deadlineMs: number,
+  name: TerminalWorkName,
+  start: () => Promise<T>,
+  reason: TerminalHookFailureReason,
+): Promise<T> {
   const remaining = deadlineMs - performance.now();
   if (remaining <= 0) throw new TerminalHookFailure(reason);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = operation();
+  const work = start();
   try {
     return await Promise.race([
       work,
@@ -64,22 +84,42 @@ export async function withinTerminalDeadline<T>(
   }
 }
 
+/** The catalog 3 `Stop` stages a budget bounds; the other two are only timed (`observe`). */
+const lifecycleStopStages = new Set<ExecutionStageId>(
+  terminalStopStageIds.filter(
+    (stage) => stage !== "session_checkpoint" && stage !== "stop_decision",
+  ),
+);
+
 function stageFailure(stage: ExecutionStageId): TerminalHookFailureReason {
   if (stage === "repository_snapshot") return "repository_snapshot_failed";
   if (["corpus_preparation", "query_projection", "context_assembly", "search"].includes(stage))
     return "knowledge_inspection_failed";
   if (stage === "event_commit") return "event_persistence_failed";
-  if (stage === "lifecycle_inspection") return "lifecycle_inspection_failed";
+  // A `Stop`'s catalog 3 stages split what `lifecycle_inspection` held.
+  if (stage === "lifecycle_inspection" || lifecycleStopStages.has(stage))
+    return "lifecycle_inspection_failed";
   if (stage === "repository_discovery") return "repository_discovery_failed";
   if (stage === "ingress_integrity") return "hook_input_invalid";
   return "unexpected_error";
 }
 
+/** A hook's stages under one budget, and the stages it only times. */
+export type BudgetedTerminalStages = TerminalStageObservationPort & {
+  deadlineMs: number;
+  /**
+   * Times `operation` as `stage` and nothing more: no deadline, no cancellation, and its error
+   * passes through unchanged. A `Stop`'s session checkpoint and stop decision ran unmeasured
+   * before catalog 3 named them, and naming a stage must not change what the hook answers.
+   */
+  observe<T>(stage: ExecutionStageId, operation: () => Promise<T>): Promise<T>;
+};
+
 /** Shared absolute deadlines prevent sequential stages from each spending a full hook budget. */
 export function budgetTerminalStages(
   timing: TerminalStageObservationPort,
   startedAt = performance.now(),
-): TerminalStageObservationPort & { deadlineMs: number } {
+): BudgetedTerminalStages {
   const deadlineMs = startedAt + (TERMINAL_HOOK_BUDGET_MS * 2) / 3;
   const snapshotDeadlineMs = startedAt + TERMINAL_HOOK_BUDGET_MS / 2;
   const cancelled = new AbortController();
@@ -90,8 +130,10 @@ export function budgetTerminalStages(
     parent?: ExecutionStageId,
   ): Promise<T> => {
     if (cancelled.signal.aborted) return Promise.reject(cancelled.signal.reason);
+    // The abort settles the wrapper while the operation goes on, so the stage's scope is the
+    // operation's own: a server that exits then still names the stage it waits in (pli_c65a9dd1).
     const bounded = () =>
-      withinTerminalDeadline(
+      raceTerminalDeadline(
         stage === "repository_snapshot" ? snapshotDeadlineMs : deadlineMs,
         stage,
         () =>
@@ -101,7 +143,7 @@ export function budgetTerminalStages(
             Promise.resolve()
               .then(() => {
                 if (cancelled.signal.aborted) throw cancelled.signal.reason;
-                const work = operation();
+                const work = withProcessCostScope(stage, operation);
                 timing.trackWork?.(work, stage);
                 return work;
               })
@@ -138,6 +180,7 @@ export function budgetTerminalStages(
     observationDeadlineMs: startedAt + TERMINAL_HOOK_BUDGET_MS,
     measure: (stage, operation) => measure(stage, operation),
     measureChild: (stage, parent, operation) => measure(stage, operation, parent),
+    observe: (stage, operation) => timing.measure(stage, operation),
     settle: async () => {
       while (pending.size > 0) await Promise.allSettled([...pending]);
     },

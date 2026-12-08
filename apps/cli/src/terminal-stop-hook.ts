@@ -298,7 +298,7 @@ async function recordStopObservation({
   );
   // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A
   // failure loses only this observation.
-  await timing.measure("lifecycle_inspection", () =>
+  await timing.measure("turn_governance", () =>
     recordTurnGovernance({
       root,
       turnKey: expectation.contextEventId,
@@ -307,7 +307,7 @@ async function recordStopObservation({
       at: occurredAt,
     }).catch(() => undefined),
   );
-  await timing.measure("lifecycle_inspection", () =>
+  await timing.measure("context_outcomes", () =>
     // Outcomes read the changed files, so they observe the checkout. A linked worktree's own store
     // selects no writer, so its outcomes stay unobserved until they can record into `root`.
     observeHostContextOutcomes({
