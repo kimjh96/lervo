@@ -84,16 +84,16 @@
   border-radius: var(--radius-md);
   background: linear-gradient(
       100deg,
-      transparent 20%,
+      transparent 30%,
       color-mix(
           in srgb,
           var(--color-text-primary) calc(var(--opacity-tint-shimmer) * 100%),
           transparent
         )
         50%,
-      transparent 80%
+      transparent 70%
     )
-    0 0 / 200% 100%;
+    0 0 / 300% 100%;
   opacity: 0;
   transition: opacity var(--motion-duration-leave) var(--motion-easing-fade);
   content: "";
@@ -102,17 +102,8 @@
 
 .tile[data-preparing]::after {
   opacity: 1;
-  animation: sweep var(--motion-duration-shimmer) var(--motion-easing-shimmer) infinite;
-}
-
-@keyframes sweep {
-  from {
-    background-position: 150% 0;
-  }
-
-  to {
-    background-position: -50% 0;
-  }
+  animation: global(lervo-sweep) var(--motion-duration-shimmer) var(--motion-easing-shimmer)
+    infinite;
 }
 
 /* A control on the card, over the item's corner: an opaque fill, so it reads over any image, set
@@ -157,8 +148,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tile,
-  .file,
   .tile[data-preparing]::after {
     animation: none;
   }

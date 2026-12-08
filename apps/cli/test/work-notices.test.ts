@@ -1,3 +1,4 @@
+import { LERVO, OWNER, type WorkParty } from "@lervo/repository-knowledge";
 import { coreLinkProtocolDocument } from "@lervo/session-host-contract";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
@@ -77,10 +78,11 @@ describe("lines for a conversation (ADR-0700)", () => {
     const { made, written, write } = notices();
     made.sendWith(write);
     const item = `pli_${"b".repeat(24)}`;
+    const agent = (agentId: string): WorkParty => ({ kind: "agent", agentId, workspaceId: "wsp" });
     const step = (n: number) => ({
       itemId: item,
-      requesterId: n === 0 ? null : "agt_eren",
-      holderId: "agt_orin",
+      requester: n === 0 ? OWNER : n === 3 ? LERVO : agent("agt_eren"),
+      holder: n === 4 ? LERVO : agent("agt_orin"),
       title: n === 1 ? "x".repeat(400) : `Review #${n}`,
     });
     made.add("s1", "work_next", nextShown(Array.from({ length: 20 }, (_, n) => step(n))));
@@ -88,9 +90,12 @@ describe("lines for a conversation (ADR-0700)", () => {
     made.add("s1", "work_next", nextShown([]));
     const lines = written.flatMap(({ notices: sent }) => sent as { parameters: object }[]);
     const [named, none] = lines.map(({ parameters }) => parameters as Record<string, string>);
-    // A party that is not an agent reads `-`; the line holds at most 16 steps.
+    // A person reads `-` and Lervo `lervo`, never a person's `-` (pli_ea026e37); the line holds at
+    // most 16 steps.
     expect(named!.next0).toBe(`${item} - agt_orin Review #0`);
     expect(named!.next2).toBe(`${item} agt_eren agt_orin Review #2`);
+    expect(named!.next3).toBe(`${item} lervo agt_orin Review #3`);
+    expect(named!.next4).toBe(`${item} agt_eren lervo Review #4`);
     expect(Object.keys(named!)).toHaveLength(16);
     // A long title is cut with an ellipsis where the link would refuse the value.
     expect(named!.next1).toHaveLength(NOTICE_VALUE_UNITS);

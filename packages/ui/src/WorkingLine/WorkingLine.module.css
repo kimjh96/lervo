@@ -29,17 +29,8 @@
     )
     0 0 / 300% 100%;
   background-clip: text;
-  animation: sweep var(--motion-duration-shimmer) var(--motion-easing-shimmer) infinite;
-}
-
-@keyframes sweep {
-  from {
-    background-position: 100% 0;
-  }
-
-  to {
-    background-position: 0% 0;
-  }
+  animation: global(lervo-sweep) var(--motion-duration-shimmer) var(--motion-easing-shimmer)
+    infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

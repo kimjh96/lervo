@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_654740b44610611abce849ba"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A context server that exits for an overrun now names, in its host log line, the scopes its abandoned work still waits in, such as knowledge_delivery/rules, with each scope's open count and age."

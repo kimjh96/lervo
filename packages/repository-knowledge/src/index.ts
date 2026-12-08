@@ -36,8 +36,11 @@ export * from "./git-ignored-paths.js";
 export {
   measureProcessCost,
   observeProcessCost,
+  openProcessCostScopes,
   recordSynchronousGitProcess,
+  watchOpenProcessCostScopes,
   withProcessCostScope,
+  type OpenProcessCostScope,
   type ProcessCostMeasurement,
   type ProcessCostScope,
   type ProcessCostSnapshot,

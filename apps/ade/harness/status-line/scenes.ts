@@ -4,71 +4,11 @@
 // work replayed with their own timing. `main.tsx` shows them on the virtual clock.
 import { motion } from "@lervo/design-tokens";
 
-import type { BackgroundLine } from "../../src/features/conversation/model/background-line";
 import type { LinePause } from "../../src/features/conversation/model/line-content";
-import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import replayPair from "./replay-pair.json";
 import replaySolo from "./replay-solo.json";
 import replayTeam from "./replay-team.json";
-
-export const TEAM = ["Yuna", "Haru", "Eren", "Orin", "Sena", "Noel"] as const;
-type Name = (typeof TEAM)[number];
-
-/** What the line reads at one moment. */
-export interface Records {
-  readonly agents: readonly LineAgent[];
-  readonly background: BackgroundLine | null;
-  readonly pause: LinePause | null;
-}
-
-/** An agent at work, or waiting on the owner with `needs`. */
-function at(name: Name, activity: string, more: { needs?: boolean; retrying?: boolean } = {}) {
-  return {
-    agentId: `agt_${name}`,
-    name,
-    lead: name === "Yuna",
-    needsYou: more.needs === true,
-    retrying: more.retrying === true,
-    activity: more.needs === true ? "Needs you" : activity,
-    startedAtMs: -120_000,
-  } satisfies LineAgent;
-}
-
-/** Work left running after the turns of `names`, one command each. */
-function left(...names: Name[]): BackgroundLine {
-  return {
-    agents: names.map((name) => ({
-      agentId: `agt_${name}`,
-      name,
-      tasks: [
-        { id: `task_${name}`, kind: "command", description: "pnpm test --watch", startedAtMs: -1 },
-      ],
-      unconfirmed: false,
-    })),
-  };
-}
-
-const r = (
-  agents: LineAgent[],
-  background: BackgroundLine | null = null,
-  pause: LinePause | null = null,
-): Records => ({ agents, background, pause });
-export const none = r([]);
-
-/** A scene: the records before, then what changes at each time, and how long to watch. */
-export interface Scene {
-  readonly width: number;
-  readonly before: Records;
-  readonly steps: readonly (readonly [atMs: number, records: Records])[];
-  readonly watchMs: number;
-  /** When every place must have stopped moving, in milliseconds after the first step. */
-  readonly settlesBy?: number;
-  /**
-   * Words, as the line shows them with their agent, that a record turns away from while the words
-   * before them are still above half: the line turns back before they show whole.
-   */
-  readonly fleeting?: string;
-}
+import { at, left, type Name, none, r, type Scene, TEAM } from "./scene-records";
 
 /**
  * A stretch of real agent work, from session transcripts with their own timing: each step the
@@ -222,6 +162,42 @@ const STRESS: Record<string, Scene> = {
   "replay-team": replayed(replayTeam),
 };
 
+/**
+ * The dot's tone beside the words: someone needs the owner while the words of their work still
+ * dwell, and goes back to work. The dot turns amber only as "Needs you" comes in, and back only as
+ * the work's words do (Mira, pli_00931cd7).
+ */
+const TONES: Record<string, Scene> = {
+  "needs-after-work": {
+    width: 640,
+    before: r([at("Yuna", "Writing a reply")]),
+    steps: [
+      [0, r([at("Yuna", "Thinking")])],
+      [400, r([at("Yuna", "", { needs: true })])],
+    ],
+    watchMs: 1600,
+    tones: {
+      "Yuna · Writing a reply": "working",
+      "Yuna · Thinking": "working",
+      "Yuna · Needs you": "attention",
+    },
+  },
+  "work-after-needs": {
+    width: 640,
+    before: r([at("Yuna", "", { needs: true })]),
+    steps: [
+      [0, r([at("Yuna", "Thinking")])],
+      [400, r([at("Yuna", "Read is running")])],
+    ],
+    watchMs: 1600,
+    tones: {
+      "Yuna · Needs you": "attention",
+      "Yuna · Thinking": "working",
+      "Yuna · Read is running": "working",
+    },
+  },
+};
+
 /** Every scene, with the pause the line shows when agents stopped in a loop. */
 export function scenesOf(paused: LinePause): Record<string, Scene> {
   const SCENES: Record<string, Scene> = {
@@ -371,5 +347,5 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
     },
   };
 
-  return { ...SCENES, ...STRESS };
+  return { ...SCENES, ...STRESS, ...TONES };
 }
