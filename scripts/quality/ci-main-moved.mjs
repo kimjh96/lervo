@@ -10,7 +10,9 @@
 //   settle  In Code quality's verification job: completes the holds the tested base covers with
 //           this run's verdict. Otherwise it opens the hold again, newer than the job's own check
 //           run, and asks `wait` to rerun the run when the tested base lacks the hold's `main`.
-//           When a call still fails after its retries, it fails the job instead of admitting it.
+//           A failed run whose plan chose no base, as for a head that conflicts with `main`,
+//           fails the holds. When a call still fails after its retries, it fails the job instead
+//           of admitting it.
 //   wait    Dispatched with a run id: waits for that run to end, then reruns it when a hold of its
 //           head is still open, or fails the holds when GitHub will not run it again.
 import { appendFileSync } from "node:fs";
@@ -210,11 +212,15 @@ export async function settle({
         }
       }
     }
-    const decision = settleDecision({ holds, covered, verification, superseded });
+    const untested = !isRevision(testedBase);
+    const decision = settleDecision({ holds, covered, verification, superseded, untested });
     if (decision.reopen) {
       // Opened before the wait is asked for: if the dispatch fails, the head stays blocked rather
       // than admitted on this job's verdict for a base without the hold's `main`.
       const mainSha = decision.reopen.external_id;
+      const unread = untested
+        ? `This run (${verification}) tested this head on no \`main\`, so not on \`main\` at ${mainSha}.`
+        : `Whether \`main\` at ${testedBase} contains ${mainSha} could not be read.`;
       await openHold(api, repository, {
         headSha,
         mainSha,
@@ -222,7 +228,7 @@ export async function settle({
         summary:
           decision.action === "rerun"
             ? `Code quality tested this head on \`main\` at ${testedBase}, which does not contain ${mainSha}, so it runs again (ADR-0786).`
-            : `Whether \`main\` at ${testedBase} contains ${mainSha} could not be read. Run Code quality again to verify this head on current \`main\` (ADR-0786).`,
+            : `${unread} Run Code quality again to verify this head on current \`main\` (ADR-0786).`,
       });
     }
     if (decision.action === "rerun") {
@@ -232,6 +238,15 @@ export async function settle({
       log(
         `::warning::A hold on ${headSha} stays open: its main commit or the tested base is unreadable`,
       );
+    } else if (decision.action === "untested") {
+      for (const hold of decision.holds) {
+        await completeHold(api, repository, hold, {
+          conclusion: decision.conclusion,
+          runUrl,
+          summary: `Code quality failed before it chose a \`main\` to test this head on, as when the head does not merge cleanly into \`main\`; the run's plan job names the cause. So this hold for \`main\` at ${hold.external_id} fails: push to this pull request to verify it on current \`main\`, or run Code quality again when the plan failed for a transient reason (ADR-0786).`,
+        });
+      }
+      log(`Failed ${decision.holds.length} of ${holds.length} holds on ${headSha}: no tested base`);
     } else if (decision.action === "settle") {
       for (const hold of decision.holds) {
         await completeHold(api, repository, hold, {
