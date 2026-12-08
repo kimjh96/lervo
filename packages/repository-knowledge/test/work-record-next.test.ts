@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { returnWork } from "../src/work-record-answers.js";
-import { assignWork } from "../src/work-record-moves.js";
+import { lervoAsks } from "../src/work-record-lervo.js";
+import { assignWork, finishWork } from "../src/work-record-moves.js";
 import {
   bringsBack,
   MAXIMUM_NEXT_STEPS,
@@ -11,7 +12,7 @@ import {
   unreachedNextSteps,
   withNextSteps,
 } from "../src/work-record-next.js";
-import { foldWorkLedger } from "../src/work-record.js";
+import { foldWorkLedger, LERVO, OWNER } from "../src/work-record.js";
 import { haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const session = `sha256:${"a".repeat(64)}`;
@@ -40,17 +41,48 @@ describe("next steps named as records (pli_a0cabb24)", () => {
     expect(shownNextSteps(room.ledger, [given, unknown, own])).toEqual([
       {
         itemId: given,
-        requesterId: "agt_juno",
-        holderId: "agt_orin",
+        requester: juno,
+        holder: orin,
         title: room.ledger.records.get(given)!.title,
       },
       // The owner gave it, who is no agent.
       {
         itemId: own,
-        requesterId: null,
-        holderId: "agt_juno",
+        requester: OWNER,
+        holder: juno,
         title: room.ledger.records.get(own)!.title,
       },
+    ]);
+  });
+
+  it("names Lervo as Lervo, whether it gave the work or holds its result (pli_ea026e37)", () => {
+    const room = new Room();
+    const asked = room.newId();
+    room.apply(
+      lervoAsks(room.ledger, {
+        itemId: asked,
+        to: orin,
+        title: "Fix the way out that let memory grow",
+        doneWhen: "The next week does not grow",
+        now: "2026-12-06T10:00:00.000Z",
+        since: "2026-12-06T00:00:00.000Z",
+      }),
+    );
+    expect(shownNextSteps(room.ledger, [asked])).toMatchObject([
+      { itemId: asked, requester: LERVO, holder: orin },
+    ]);
+    room.apply(
+      finishWork(room.ledger, {
+        itemId: asked,
+        by: orin,
+        turnItemId: asked,
+        result: { commit: null, branch: null, verdict: null, messageDigest: null },
+        now: "2026-12-06T11:00:00.000Z",
+      }),
+    );
+    // The result waits for Lervo's check: Lervo holds it, not the owner.
+    expect(shownNextSteps(room.ledger, [asked])).toMatchObject([
+      { itemId: asked, requester: LERVO, holder: LERVO },
     ]);
   });
 
