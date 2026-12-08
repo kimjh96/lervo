@@ -935,9 +935,9 @@
     "defaultMessage": "Working: {names}",
     "description": "Read aloud by assistive technology when who is on the working line changes, never at each new activity; {names} lists them in a fixed order, such as \"Juno, Orin · Needs you, Yuna\"."
   },
-  "conversation.working.listHeading": {
-    "defaultMessage": "{working, plural, one {# working} other {# working}}{needs, plural, =0 {} other { · # needs you}}",
-    "description": "The heading of the opened list of agents on the working line: how many work, and how many wait on the owner."
+  "conversation.working.listLabel": {
+    "defaultMessage": "Agents at work",
+    "description": "The accessible name of the opened list of agents on the working line, read by a screen reader when the list takes focus; the list shows no heading."
   },
   "conversation.working.elapsed": {
     "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
