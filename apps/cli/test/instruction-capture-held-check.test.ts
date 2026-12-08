@@ -1,0 +1,236 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { listDurableInstructionCandidates, sha256 } from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { writeKnowledge } from "@lervo/repository-knowledge-runtime";
+
+import { enqueueInstructionCapture } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
+import { runInstructionCaptureCycle } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-stage.js";
+import { fixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
+import { runEventContractCommand } from "../src/event-contract-command.js";
+import type { CliIo } from "../src/types.js";
+
+// ADR-0782: the capture cycle judges each rule a captured statement holds, so a rule the owner's
+// words reverse without naming it is superseded with the statement (pli_36da0b0b).
+const execute = promisify(execFile);
+const fixtureProvider = resolve(
+  import.meta.dirname,
+  "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
+);
+const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+
+const oldRuleId = `rule_${"a".repeat(24)}`;
+const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
+const oldRule = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${oldRuleId}\n---\n\n# Restrict work to one host\n\nRun Lervo on the Mac only.\n`;
+const ownerTurn = "From now on resolve Mac and WSL conflicts without restricting work to one host.";
+const statement = "Resolve Mac and WSL conflicts without restricting work to one host.";
+
+const fixtures: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
+afterEach(async () => {
+  for (const f of fixtures.splice(0)) {
+    await f.storage.close();
+    await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+function io(root: string, stdin = "") {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const value: CliIo = {
+    cwd: root,
+    stdin: async () => stdin,
+    stdout: (message) => stdout.push(message),
+    stderr: (message) => stderr.push(message),
+  };
+  return { value, stdout, stderr };
+}
+
+/** Activates the checkout's event writer at schema 20, which the knowledge store writes. */
+async function activateStoreWriter(root: string): Promise<void> {
+  const evidence = io(root);
+  expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
+  const plan = io(root, evidence.stdout.join(""));
+  const arguments_ = ["activate", "--stdin", "--schema-version", "20", "--json"];
+  expect(await runEventContractCommand(arguments_, plan.value), plan.stderr.join("")).toBe(0);
+  const planId = JSON.parse(plan.stdout.join("")).planId as string;
+  const applied = io(root, evidence.stdout.join(""));
+  expect(
+    await runEventContractCommand([...arguments_, "--apply", planId], applied.value),
+    applied.stderr.join(""),
+  ).toBe(0);
+}
+
+/** A capture fixture whose store holds `oldRule`, as a migrated checkout's does. */
+async function storeCaptureFixture() {
+  const base = await fixture(true, false, false, 0, 4);
+  fixtures.push(base);
+  const providerDirectory = resolve(base.directory, "capture-provider");
+  await mkdir(providerDirectory, { recursive: true });
+  const executable = resolve(providerDirectory, "claude");
+  await copyFile(fixtureProvider, executable);
+  await execute("chmod", ["0700", executable]);
+  await activateStoreWriter(base.root);
+  const store = await openKnowledgeStoreStorage(base.root);
+  try {
+    const bytes = new TextEncoder().encode(oldRule);
+    await writeKnowledge(store, {
+      request: {
+        requestId: `kwr_${"1".repeat(24)}`,
+        origin: "owner",
+        baseVersion: 0,
+        afterRequestIds: [],
+        changes: [{ itemId: oldRuleId, kind: "owner_rule", contentHash: sha256(bytes) }],
+      },
+      contents: new Map([[sha256(bytes), bytes]]),
+      writer: "local",
+    });
+    store.events.append({
+      eventId: "evt_knowledgemigrated01",
+      projectId: store.manifest.projectId,
+      runId: "run_knowledgemigrate1",
+      sessionId: "ses_knowledgemigrate1",
+      type: "knowledge.migration.recorded",
+      schemaVersion: 20,
+      occurredAt: "2026-11-30T08:00:00.000Z",
+      actor: { kind: "system" },
+      policyVersion: sha256("lervo.knowledge-store.v1"),
+      payload: {
+        projectId: store.manifest.projectId,
+        repositoryId: store.manifest.projectId,
+        planId: `kmp_${"2".repeat(24)}`,
+        phase: "applied",
+        itemCount: 1,
+        planDigest: sha256("plan"),
+        storeVersion: 1,
+        occurredAt: "2026-11-30T08:00:00.000Z",
+      },
+    });
+  } finally {
+    await store.close();
+  }
+  await writeFile(
+    resolve(providerDirectory, "instruction-capture-plan.json"),
+    JSON.stringify({
+      [digest(ownerTurn)]: {
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: {
+            disposition: "canonical",
+            speechAct: "directive",
+            authority: "explicit_user",
+            durability: "repository",
+            operation: "replace",
+            scope: { kind: "repository", paths: [] },
+            title: "Keep both hosts available",
+            statement,
+            exceptions: [],
+            risk: "low",
+            conflict: "possible",
+            confidence: "high",
+            reasonIds: ["owner_stated_repository_rule"],
+            replaces: [oldPath],
+          },
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    }),
+  );
+  return {
+    ...base,
+    conflictAnswer: (value: unknown) =>
+      writeFile(resolve(providerDirectory, "rule-conflict-plan.json"), JSON.stringify(value)),
+    async calls(): Promise<Array<Record<string, unknown>>> {
+      return (await readFile(resolve(providerDirectory, "instruction-capture-calls.jsonl"), "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    },
+    async capture() {
+      await enqueueInstructionCapture({
+        repositoryRoot: base.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        conversation: null,
+        messageId: `msg_${"3".repeat(24)}`,
+        now: new Date(),
+      });
+      return runInstructionCaptureCycle({
+        storage: base.storage,
+        provider: "claude",
+        executable,
+        admissionDirectory: base.admissionDirectory,
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        now: () => new Date(),
+      });
+    },
+  };
+}
+
+describe("capture judges a rule the owner's words reverse without naming it (ADR-0782)", () => {
+  it("stores the statement with the held rule the check found reversed, sent without an ID", async () => {
+    const f = await storeCaptureFixture();
+    await f.conflictAnswer({
+      schemaVersion: 1,
+      sharedScope: true,
+      relation: "contradict",
+      citations: [
+        { rule: "older", sentence: "Run Lervo on the Mac only." },
+        { rule: "newer", sentence: statement },
+      ],
+    });
+    expect(await f.capture()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(candidate?.checkedSupersedes).toEqual([
+      {
+        ruleId: oldRuleId,
+        olderContentHash: sha256(new TextEncoder().encode(oldRule)),
+        reason: "newer_statement",
+        evidenceRefs: expect.any(Array),
+      },
+    ]);
+    expect(candidate?.checkedSupersedes?.[0]?.evidenceRefs).toHaveLength(3);
+    // One governed call outside the share, and neither rule's ID reached the model.
+    expect((await f.calls()).filter((call) => call.task === "owner_rule_conflict_check")).toEqual([
+      { task: "owner_rule_conflict_check", ruleIdSent: false },
+    ]);
+    const usage = f.events
+      .list({ limit: 1_000 })
+      .filter(
+        (event) =>
+          event.type === "resource.usage.recorded" &&
+          (event.payload as { stage?: unknown }).stage === "owner_rule_conflict_check",
+      );
+    expect(usage).toHaveLength(1);
+  });
+
+  it("stores the statement with no decision when the check finds the two unrelated", async () => {
+    const f = await storeCaptureFixture();
+    expect(await f.capture()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(candidate).toBeDefined();
+    expect(candidate?.checkedSupersedes).toBeUndefined();
+  });
+
+  it("defers the capture, storing no candidate, when the provider cannot answer the check", async () => {
+    const f = await storeCaptureFixture();
+    await f.conflictAnswer({ quota: true });
+    expect(await f.capture()).toMatchObject({
+      status: "completed",
+      instructionCandidateCount: 0,
+      deferred: "knowledge_provider_paused",
+    });
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+  });
+});

@@ -17,8 +17,9 @@ export interface KnowledgeRuleConflictVerdict {
   /** The sentences that show the relation, each quoted from the rule it names. */
   citations: readonly { ruleId: string; sentence: string }[];
   /**
-   * The event ID (`evt_…`) of the check that produced this verdict. It becomes the change's first
-   * evidence reference, which takes only an event ID or a sha256 digest, so a model run ID is refused.
+   * The check that produced this verdict: an event ID (`evt_…`) or the sha256 digest of the check's
+   * answer. It becomes the change's first evidence reference, which takes only an event ID or a
+   * sha256 digest, so a model run ID is refused.
    */
   checkRef: string;
 }
