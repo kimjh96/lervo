@@ -194,7 +194,7 @@ describe("the motion check", () => {
       .menu { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
       .menu[data-closing] { animation: sink var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes sink { to { opacity: 0; transform: scale(var(--motion-scale)); } }
-      .sheet { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .sheet { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade); }
       .backdrop[data-closing] .sheet { animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes glass-close { to { background-color: transparent; box-shadow: none; backdrop-filter: blur(0); } }
       @keyframes tint { to { background-color: transparent; } }
@@ -202,6 +202,32 @@ describe("the motion check", () => {
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: @keyframes tint animates background-color",
       "x.css: .menu[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
+  it("opens a glass surface only as its closing played backwards", () => {
+    const css = `
+      .menu { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: menu-rise var(--motion-duration-change) var(--motion-easing-standard); }
+      @keyframes menu-rise { from { transform: scale(var(--motion-scale)); } }
+      .menu[data-closing] { animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      .blur { backdrop-filter: blur(var(--glass-backdrop-blur)); animation: blur-in var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes blur-in { from { backdrop-filter: blur(0); } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: glass closes by lervo-glass-close but never opens by lervo-glass-open",
+      "x.css: .menu opens a glass surface by something other than its glass",
+    ]);
+    const mirrored = css.replace(
+      "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
+      "global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade)",
+    );
+    expect(motionViolations(mirrored, "x.css")).toEqual([]);
+    const late = css.replace(
+      "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
+      "global(lervo-glass-open) var(--motion-duration-change) var(--motion-easing-standard)",
+    );
+    expect(motionViolations(late, "x.css")).toEqual([
+      "x.css: an arrival runs over something other than enter on the fade easing",
     ]);
   });
 

@@ -13,12 +13,6 @@
   }
 }
 
-@keyframes lervo-rise {
-  from {
-    transform: scale(var(--motion-scale));
-  }
-}
-
 @keyframes lervo-leave {
   to {
     opacity: 0;

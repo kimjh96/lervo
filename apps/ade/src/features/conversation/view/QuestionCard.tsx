@@ -325,8 +325,8 @@ function Card(props: CardProps) {
 
 /**
  * The place above the reply card that holds the waiting questions' card. The card floats on glass
- * over the conversation, as the reply card does: it rises from its bottom edge with its glass from
- * the first frame and leaves by its glass (ADE motion, principle 13). What the owner chose for each
+ * over the conversation, as the reply card does: it rises from its bottom edge as its glass rises
+ * from nothing, and leaves by its glass, the same motion played forward (ADE motion, principle 13). What the owner chose for each
  * question stays while they move between askers, until its question no longer waits.
  */
 export function QuestionDock(props: {
