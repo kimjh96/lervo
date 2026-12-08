@@ -36,9 +36,9 @@ export const workReadResultSchema = {
           ],
           properties: {
             itemId: identifierSchema,
-            /** The agent that gave the work; null when a person or Lervo did. */
+            /** The agent that gave the work; null when the person did. */
             fromAgentId: { anyOf: [identifierSchema, { type: "null" }] },
-            /** The agent the work went to; null when a person or Lervo holds it. */
+            /** The agent the work went to; null when the person holds it. */
             toAgentId: { anyOf: [identifierSchema, { type: "null" }] },
             title: { type: "string", maxLength: 2_000 },
             /** Only for new work and a review. */

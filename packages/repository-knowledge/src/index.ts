@@ -36,8 +36,11 @@ export * from "./git-ignored-paths.js";
 export {
   measureProcessCost,
   observeProcessCost,
+  openProcessCostScopes,
   recordSynchronousGitProcess,
+  watchOpenProcessCostScopes,
   withProcessCostScope,
+  type OpenProcessCostScope,
   type ProcessCostMeasurement,
   type ProcessCostScope,
   type ProcessCostSnapshot,
@@ -390,6 +393,7 @@ export * from "./relation-web-suspects.js";
 export * from "./relation-web-stats.js";
 export * from "./relation-web-store.js";
 export { relationWebSuccessors } from "./relation-web-supersession.js";
+export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export {
   refreshRelationWeb,
   repositoryTrackedFiles,

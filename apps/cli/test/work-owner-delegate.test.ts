@@ -394,16 +394,23 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(reads).toBe(4);
   }, 30_000);
 
-  it("says in the resident that the delegate did not read, by its code alone", () => {
+  it("says in the resident what did not read, by its code and its error's names, never its words", () => {
     const reported: string[] = [];
     const ports = residentRoomPorts(
       () => false,
       (message) => reported.push(message),
       () => undefined,
     );
-    ports.ownerDelegate?.unreadable("/repository", new Error("secret detail"));
-    ports.unreadable("/repository", new Error("secret detail"));
-    expect(reported).toEqual(["owner_delegate_unreadable", "work_records_unreadable"]);
+    const cause = Object.assign(new Error("open /repository/.lervo secret detail"), {
+      code: "ENOENT",
+    });
+    const error = new Error("secret detail", { cause });
+    ports.ownerDelegate?.unreadable("/repository", error);
+    ports.unreadable("/repository", Object.assign(new SyntaxError("secret detail"), { code: 7 }));
+    expect(reported).toEqual([
+      "owner_delegate_unreadable error=Error cause=Error:ENOENT",
+      "work_records_unreadable error=SyntaxError:7",
+    ]);
   });
 
   it("tells the delegate that the owner holds it and what it may do", async () => {

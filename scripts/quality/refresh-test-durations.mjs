@@ -14,7 +14,8 @@ import { readCiTestLedgerRun } from "./lib/ci-test-ledger-runs.mjs";
 import { downloadCiTestLedgerRuns, findCiTestLedgerRuns } from "./lib/ci-test-ledger-sources.mjs";
 
 /**
- * Rewrites the CI timing profile. From the test ledgers of the newest full CI runs (ADR-0565),
+ * Rewrites the committed CI timing profile, which shards place by when no main run has stored a
+ * measured one (ADR-0779). From the test ledgers of the newest full CI runs (ADR-0565),
  * found and downloaded with the GitHub CLI:
  *   node scripts/quality/refresh-test-durations.mjs --from-ci [--window 5]
  * From test ledgers already downloaded, one directory per full run:

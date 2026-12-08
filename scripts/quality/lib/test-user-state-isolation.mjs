@@ -37,3 +37,6 @@ delete process.env.LERVO_SESSION_LABEL;
 // A pull request's shard runs with the units its plan selected (ADR-0725). A test that loads the
 // CI configuration itself must see the configuration as written, not that shard's selection.
 delete process.env.LERVO_CI_TEST_UNITS;
+// The same holds for the profile the plan handed the shard (ADR-0779): a test of the sequencer
+// places by the committed profile.
+delete process.env.LERVO_CI_TEST_PROFILE;
