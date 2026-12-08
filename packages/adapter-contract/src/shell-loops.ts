@@ -33,8 +33,13 @@ export function shellLoopRepeats(statements: readonly (readonly string[])[]): bo
     let repeats = blocks.includes("loop") || opening === "condition";
     // A header's body opens in the next statement or not at all.
     if (opening === "header" && !BODIES.has(loopWord(statement[0] ?? ""))) opening = null;
+    // Past a loop word, only the word that opens its body counts: zsh's `for f (a b) {`,
+    // `repeat 2 {`, and `while false {` open it in the same statement.
+    let seeking = false;
     for (const word of statement) {
       const bare = loopWord(word);
+      if (seeking && !BODIES.has(bare)) continue;
+      seeking = false;
       if (BODIES.has(bare)) {
         // A body a loop opens runs again; a `{` group that opens no loop runs as often as it is in.
         const block: Block = bare === "do" || opening !== null ? "loop" : "group";
@@ -47,15 +52,11 @@ export function shellLoopRepeats(statements: readonly (readonly string[])[]): bo
         blocks.pop();
         break;
       }
-      if (CONDITIONS.has(bare)) {
-        opening = "condition";
+      if (CONDITIONS.has(bare) || HEADERS.has(bare)) {
+        opening = CONDITIONS.has(bare) ? "condition" : "header";
         repeats = true;
+        seeking = true;
         continue;
-      }
-      if (HEADERS.has(bare)) {
-        opening = "header";
-        repeats = true;
-        break;
       }
       if (!PRECEDING.has(bare)) break;
     }

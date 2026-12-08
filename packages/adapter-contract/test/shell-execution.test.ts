@@ -427,6 +427,7 @@ describe("what a shell command runs (ADR-0743)", () => {
       // Only a loop's body runs again: a statement after the loop runs once.
       "for f in a b; do echo $f; done; lervo work wait --run -- cp ./build/lervo ~/bin/lervo",
       "while false; do true; done && lervo work wait --run -- cp a ~/bin/lervo",
+      "while false { true; }; lervo work wait --run -- cp a ~/bin/lervo",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
@@ -442,6 +443,10 @@ describe("what a shell command runs (ADR-0743)", () => {
       // A condition runs again before each pass.
       "while cp ./tool.sh ~/bin/cp; do true; done",
       "for f in a b; { echo $f; cp ./tool.sh ~/bin/cp; }",
+      // zsh's short forms open the body in the header's or the condition's own statement.
+      "for f (a b) { true; cp ./tool.sh ~/bin/cp; }",
+      "repeat 2 { true; cp ./tool.sh ~/bin/cp; }",
+      "while true { true; cp ./tool.sh ~/bin/cp; }",
       "(until false; do for g in 1; do true; done; cp ./tool.sh ~/bin/cp; done)",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({
