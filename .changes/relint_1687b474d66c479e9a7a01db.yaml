@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1687b474d66c479e9a7a01db"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The ADE core keeps running when its work-records wake cannot read an event, such as one a newer CLI wrote; it logs why once and wakes for the change once a read succeeds."
