@@ -121,8 +121,9 @@ function link(
     return context(sessionId);
   };
   const timers: { at: number; run: () => void }[] = [];
+  let now = Date.parse("2026-12-02T10:00:00.000Z");
   const made = new WorkLink(room, readContext, {
-    now: () => Date.parse("2026-12-02T10:00:00.000Z"),
+    now: () => now,
     schedule: (run, delayMs) => {
       const timer = { at: delayMs, run };
       timers.push(timer);
@@ -156,6 +157,7 @@ function link(
     end,
     change: () => records(),
     setDue: (next: RoomDelivery[]) => (due = next),
+    setNow: (at: string) => (now = Date.parse(at)),
   };
 }
 
@@ -236,6 +238,23 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(made.runs("juno")).toBe(false);
     await end("juno", [], [begins]);
     expect(made.runs("juno")).toBe(true);
+  });
+
+  // pli_da69b098: a call waited days for whatever turn the agent that changed its record ran next.
+  it("says whether a running turn may have run at a time: one that began by then", async () => {
+    const { made, end, setNow } = link();
+    made.sent("juno", CALL, false);
+    setNow("2026-12-02T10:05:00.000Z");
+    made.sent("juno", undefined, true);
+    expect(made.runs("juno")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T10:00:00.000Z")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T09:59:59.999Z")).toBe(false);
+    await end("orin", [], [begins]);
+    expect(made.runs("orin", "2026-12-02T10:04:00.000Z")).toBe(false);
+    expect(made.runs("orin", "2026-12-02T10:05:00.000Z")).toBe(true);
+    await end("orin", [{ kind: "normal" }], [finished]);
+    expect(made.runs("orin", "2026-12-02T10:05:00.000Z")).toBe(false);
   });
 
   it("takes a turn whose process ended for a cut off one, and a session without a turn for nothing", async () => {
@@ -443,6 +462,8 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     const { made, did } = link({ cutOffFails: 1 });
     made.watch(() => undefined, { running: ["juno"], unknown: [] });
     expect(made.runs("juno")).toBe(true);
+    // Its beginning came before this process, so it may have run at any time (pli_da69b098).
+    expect(made.runs("juno", "2026-11-30T00:00:00.000Z")).toBe(true);
     await made.settled();
     made.exited("juno");
     await made.settled();

@@ -72,7 +72,7 @@ async function watchRecords(
  * read (ADR-0768).
  */
 export function residentRoomPorts(
-  runs: (sessionId: string) => boolean,
+  runs: WorkRoomPorts["runs"],
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
   joinFailures?: RoomJoinFailures,
@@ -98,7 +98,7 @@ export function residentWorkLink(
 ): WorkLink {
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
-  const runs = (sessionId: string) => link?.runs(sessionId) === true;
+  const runs = (sessionId: string, at?: string) => link?.runs(sessionId, at) === true;
   const room = new WorkRoom(residentRoomPorts(runs, report, notice, joinFailures));
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again.

@@ -147,14 +147,14 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
 }
 
 /**
- * The ports of the resident process; `runs` says whether a turn of a session runs now,
- * `unreadable` takes a repository whose records could not be read, `mentioned` what a turn's
- * end said of its names, `unrecorded` a held end judged before a call that was not saved,
- * `nextNamed` the next steps a turn named, and `delegateUnreadable` a repository whose owner's
- * delegate could not be read.
+ * The ports of the resident process; `runs` says whether a turn of a session runs now, or with a
+ * time, whether one that may have run then still runs, `unreadable` takes a repository whose
+ * records could not be read, `mentioned` what a turn's end said of its names, `unrecorded` a held
+ * end judged before a call that was not saved, `nextNamed` the next steps a turn named, and
+ * `delegateUnreadable` a repository whose owner's delegate could not be read.
  */
 export function workRoomPorts(
-  runs: (sessionId: string) => boolean,
+  runs: WorkRoomPorts["runs"],
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
   unrecorded: WorkRoomPorts["unrecorded"],
