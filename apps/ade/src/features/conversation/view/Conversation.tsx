@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type CSSProperties,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -163,6 +164,27 @@ export function SpeakerPlace(props: {
 }
 
 /**
+ * The dock's height, which the list keeps as room below its last item and which follows the
+ * reply's text. It is measured before the first paint, and each later height renders in the
+ * rendering update that observed it, before that frame paints: as an ordinary update it came a
+ * frame late, and the space under the log followed the card behind it (ADE motion, rule 5; audit
+ * 15).
+ */
+function useDockHeight(dock: RefObject<HTMLDivElement | null>): number {
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const element = dock.current;
+    if (element === null) return;
+    const measure = () => setHeight(element.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(() => flushSync(measure));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [dock]);
+  return height;
+}
+
+/**
  * The native conversation, virtualized: only items near the viewport mount, and their heights
  * are measured once per item. It follows the live end until the user scrolls up, by however
  * little, and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages load at
@@ -203,7 +225,7 @@ export function Conversation(props: {
   const roomArrived = useRoomStore((store) => store.arrived);
   const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
-  const [dockHeight, setDockHeight] = useState(0);
+  const dockHeight = useDockHeight(dock);
   // A tool line or a turn's summary card the user opens or closes keeps its line in place.
   const toggles = useToolLineToggles() + useTurnSummaryToggles();
   const opens = useToolLineOpens() + useTurnSummaryOpens();
@@ -220,19 +242,6 @@ export function Conversation(props: {
     () => queuedReplies(window.items, queuedSince),
     [window.items, queuedSince],
   );
-
-  // The list keeps room below its last item for the dock, whose height follows the reply's text.
-  // It is measured before the first paint, and each later height renders in the rendering update
-  // that observed it, before that frame paints: as an ordinary update it came a frame late, and
-  // the space under the log followed the card behind it (ADE motion, rule 5; audit 15).
-  useLayoutEffect(() => {
-    const element = dock.current;
-    if (element === null) return;
-    setDockHeight(element.offsetHeight);
-    const observer = new ResizeObserver(() => flushSync(() => setDockHeight(element.offsetHeight)));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
 
   const { virtualizer, live, placed, follow } = useFollowLatest({
     scroller,
