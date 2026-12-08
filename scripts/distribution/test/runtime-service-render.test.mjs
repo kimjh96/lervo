@@ -306,12 +306,14 @@ describe("host release follower service definition", () => {
     );
   });
 
-  it("runs the follower at standard priority while the other services stay in the background (ADR-0577)", () => {
+  it("runs the follower at interactive priority while the other services stay in the background (ADR-0577, ADR-0792)", () => {
     const processType = (definition) =>
       /<key>ProcessType<\/key>\n {2}<string>([A-Za-z]+)<\/string>/u.exec(definition)?.[1];
     const follower = formatRuntimeServiceDefinition({ ...input, manager: "launchd" });
-    expect(processType(follower)).toBe("Standard");
-    expect(follower).not.toContain("<string>Background</string>");
+    // `Standard` runs the context server and its lanes at utility priority, below the provider
+    // that waits on their hooks.
+    expect(processType(follower)).toBe("Interactive");
+    expect(follower).not.toMatch(/<string>(Background|Standard)<\/string>/u);
     const others = [
       { runtime: "node", instance: nodeInstance },
       { runtime: "knowledge-host", instance: null },
