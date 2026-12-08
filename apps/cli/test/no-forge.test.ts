@@ -27,6 +27,9 @@ const MAY = [
   /^apps\/cli\/src\/host-(?:release-source|follow)/u,
   // Names git subcommands to count their cost; it runs none.
   /^packages\/repository-knowledge\/src\/process-cost-git-command\.ts$/u,
+  // The resident's daily rule report reads the day's CI jobs, like host-follow a resident
+  // observation; no work record, turn, or memory reads or waits for it (ADR-0784).
+  /^packages\/repository-knowledge-runtime\/src\/owner-rule-ci-results\.ts$/u,
 ];
 
 describe("what may ask GitHub (ADR-0700)", () => {

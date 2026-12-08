@@ -12,6 +12,7 @@ import {
   type OwnerRuleCiForge,
   type OwnerRuleCiJob,
 } from "../src/owner-rule-ci-results.js";
+import { ownerRuleDayReportPoints } from "../src/owner-rule-day-report-points.js";
 import {
   OWNER_RULE_POINT_RESULTS_DIRECTORY,
   readOwnerRulePointResults,
@@ -122,7 +123,7 @@ describe("the ci point's results (ADR-0743)", () => {
         ciChecks,
         forge: github,
       }),
-    ).toEqual({ status: "read", results: 5 });
+    ).toEqual({ status: "read", results: 5, unresolved: [] });
     expect(github.calls).toEqual([
       "runs commit-convention.yml 2026-12-05..2026-12-06",
       "jobs 11",
@@ -151,7 +152,7 @@ describe("the ci point's results (ADR-0743)", () => {
         ciChecks,
         forge: github,
       }),
-    ).toEqual({ status: "read", results: 0 });
+    ).toEqual({ status: "read", results: 0, unresolved: [] });
   });
 
   it("reads nothing when no rule in force names a ci point", async () => {
@@ -165,12 +166,12 @@ describe("the ci point's results (ADR-0743)", () => {
         ciChecks: checks,
         forge: github,
       }),
-    ).toEqual({ status: "read", results: 0 });
+    ).toEqual({ status: "read", results: 0, unresolved: [] });
     expect(checks).not.toHaveBeenCalled();
     expect(github.calls).toEqual([]);
   });
 
-  it("reads no workflow for a reference the repository's workflows do not run", async () => {
+  it("names, without reading it, each job the repository's workflows no longer run", async () => {
     const github = forge({}, {});
     expect(
       await recordOwnerRuleCiResults({
@@ -180,8 +181,77 @@ describe("the ci point's results (ADR-0743)", () => {
         ciChecks: async () => [],
         forge: github,
       }),
-    ).toEqual({ status: "read", results: 0 });
+    ).toEqual({
+      status: "read",
+      results: 0,
+      unresolved: [
+        ".github/workflows/commit-convention.yml#commitlint",
+        ".github/workflows/quality.yml#lint",
+      ],
+    });
     expect(github.calls).toEqual([]);
+  });
+
+  it("shows a ci point whose job was renamed as unread, never as a day with no result (Bora, #1521)", async () => {
+    const tests = ".github/workflows/ci.yml#tests";
+    const renamed = [{ ruleId: "rule_tests", enforcement: profile([tests]) }];
+    const ci = await recordOwnerRuleCiResults({
+      root: await root(),
+      day: "2026-12-06",
+      rules: renamed,
+      ciChecks: async () => [],
+      forge: forge({}, {}),
+    });
+    expect(
+      ownerRuleDayReportPoints("rule_tests", renamed[0]!.enforcement, { results: [], ci }),
+    ).toEqual([
+      {
+        point: "ci",
+        check: tests,
+        counted: false,
+        kept: null,
+        violated: null,
+        note: `CI jobs not read: the repository's workflows no longer run ${tests}`,
+      },
+    ]);
+  });
+
+  it("reads the jobs still run and leaves unread a point one of whose jobs is gone", async () => {
+    const at = await root();
+    const github = forge(
+      { "commit-convention.yml": [11] },
+      { 11: [job(1, "commitlint", "success")] },
+    );
+    const only = async () => [
+      { check: ".github/workflows/commit-convention.yml#commitlint", name: "commitlint" },
+    ];
+    const ci = await recordOwnerRuleCiResults({
+      root: at,
+      day: "2026-12-06",
+      rules,
+      ciChecks: only,
+      forge: github,
+    });
+    expect(ci).toEqual({
+      status: "read",
+      results: 2,
+      unresolved: [".github/workflows/quality.yml#lint"],
+    });
+    const read = await readOwnerRulePointResults(at, "2026-12-06");
+    if (read === "unreadable") throw new Error("unreadable");
+    // The title rule names only the job still run, so it counts; the other names a gone job too.
+    expect(
+      ownerRuleDayReportPoints("rule_titles", rules[0]!.enforcement, { results: read.results, ci }),
+    ).toMatchObject([{ kept: 1, violated: 0, note: null }]);
+    expect(
+      ownerRuleDayReportPoints("rule_both", rules[1]!.enforcement, { results: read.results, ci }),
+    ).toMatchObject([
+      {
+        kept: null,
+        violated: null,
+        note: "CI jobs not read: the repository's workflows no longer run .github/workflows/quality.yml#lint",
+      },
+    ]);
   });
 
   it("leaves the day's ci counts unread, never zero, when anything cannot be read or written", async () => {

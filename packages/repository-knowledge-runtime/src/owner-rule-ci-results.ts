@@ -2,7 +2,8 @@
 // the resident writes the day's report, it reads through `gh` the runs of each named workflow and
 // their jobs, and records each job that finished that day as the rule's `ci` result: `kept` for
 // success, `violated` for failure. A job that was skipped, cancelled, or is still running says
-// nothing of the rule. GitHub that cannot be read leaves the day's `ci` counts unread, never zero.
+// nothing of the rule. GitHub that cannot be read leaves the day's `ci` counts unread, never zero,
+// and so does a named job the repository's workflows no longer run.
 import type { KnowledgeRuleCiCheck, KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 
 import { ghRunner, type Runner } from "./github-cli-runner.js";
@@ -28,9 +29,13 @@ export interface OwnerRuleCiForge {
   jobs(runId: number): Promise<OwnerRuleCiJob[]>;
 }
 
-/** How the day's CI jobs were read: how many results they gave, or why they could not be read. */
+/**
+ * How the day's CI jobs were read: how many results they gave and which named jobs the
+ * repository's workflows no longer run, so none of theirs was read, or why none could be read.
+ */
 export type OwnerRuleCiRead =
-  { status: "read"; results: number } | { status: "unreadable"; reason: string };
+  | { status: "read"; results: number; unresolved: string[] }
+  | { status: "unreadable"; reason: string };
 
 /** More runs than this in a day are not read in part; the day's `ci` counts stay unread. */
 const MAXIMUM_RUNS = 1000;
@@ -78,16 +83,24 @@ export function ghOwnerRuleCiForge(
 
 type CiRule = Pick<KnowledgeRuleProfile, "ruleId" | "enforcement">;
 
-/** Each named workflow's jobs to read, with the rule and check text each result belongs to. */
+/**
+ * Each named workflow's jobs to read, with the rule and check text each result belongs to, and the
+ * named jobs the repository's workflows no longer run: a job renamed or removed since the point was
+ * placed gives no result, and its point must not read as one that saw none.
+ */
 function targetsOf(rules: readonly CiRule[], ciChecks: readonly KnowledgeRuleCiCheck[]) {
   const names = new Map(ciChecks.map((ci) => [ci.check, ci.name ?? ci.check.split("#")[1]!]));
   const targets = new Map<string, { ruleId: string; check: string; name: string }[]>();
+  const unresolved = new Set<string>();
   for (const rule of rules)
     for (const { point, check } of rule.enforcement?.points ?? []) {
       if (point !== "ci") continue;
       for (const reference of ownerRuleCiJobReferences(check)) {
         const name = names.get(reference);
-        if (name === undefined) continue;
+        if (name === undefined) {
+          unresolved.add(reference);
+          continue;
+        }
         const workflow = reference.split("#")[0]!;
         targets.set(workflow, [
           ...(targets.get(workflow) ?? []),
@@ -95,7 +108,7 @@ function targetsOf(rules: readonly CiRule[], ciChecks: readonly KnowledgeRuleCiC
         ]);
       }
     }
-  return targets;
+  return { targets, unresolved: [...unresolved].sort() };
 }
 
 /** The results one job gives the rules whose `ci` point names it, when it finished on `day`. */
@@ -141,7 +154,7 @@ export async function recordOwnerRuleCiResults(input: {
   const named = input.rules.some((rule) =>
     rule.enforcement?.points.some((point) => point.point === "ci"),
   );
-  if (!named) return { status: "read", results: 0 };
+  if (!named) return { status: "read", results: 0, unresolved: [] };
   const ciChecks = await input.ciChecks().catch(() => null);
   if (ciChecks === null)
     return { status: "unreadable", reason: "the repository's workflows could not be read" };
@@ -154,9 +167,10 @@ export async function recordOwnerRuleCiResults(input: {
   const seen = new Set(
     already.results.map((each) => JSON.stringify([each.ruleId, each.subject, each.outcome])),
   );
+  const { targets: byWorkflow, unresolved } = targetsOf(input.rules, ciChecks);
   const found: OwnerRulePointResult[] = [];
   try {
-    for (const [workflow, targets] of targetsOf(input.rules, ciChecks)) {
+    for (const [workflow, targets] of byWorkflow) {
       // A job that finished on the day may belong to a run created the day before.
       const runs = await input.forge.runs(workflow.split("/").at(-1)!, `${previous}..${input.day}`);
       if (runs.length > MAXIMUM_RUNS)
@@ -181,5 +195,5 @@ export async function recordOwnerRuleCiResults(input: {
     if (!recorded) return { status: "unreadable", reason: "the results could not be recorded" };
     results += 1;
   }
-  return { status: "read", results };
+  return { status: "read", results, unresolved };
 }

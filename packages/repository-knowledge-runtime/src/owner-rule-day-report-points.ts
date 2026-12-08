@@ -64,7 +64,10 @@ function count(
   ).length;
 }
 
-/** The `ci` point's row: its jobs' counts, unless the day's CI jobs were not read. */
+/**
+ * The `ci` point's row: its jobs' counts, unless the day's CI jobs were not read or a job it names
+ * is one the repository's workflows no longer run, whose results were never read.
+ */
 function ciPoint(
   ruleId: string,
   check: string,
@@ -72,9 +75,19 @@ function ciPoint(
   ci: OwnerRuleCiRead | undefined,
 ): OwnerRuleDayReportPoint {
   const base = { point: "ci" as const, check, counted: false };
-  if (ownerRuleCiJobReferences(check).length === 0) return { ...base, note: NOTES.ciUnnamed };
+  const references = ownerRuleCiJobReferences(check);
+  if (references.length === 0) return { ...base, note: NOTES.ciUnnamed };
   if (ci?.status === "unreadable")
     return { ...base, kept: null, violated: null, note: `CI jobs not read: ${ci.reason}` };
+  // A part counted is no count either: one job gone leaves the whole point unread.
+  const gone = references.filter((reference) => ci?.unresolved.includes(reference) === true);
+  if (gone.length > 0)
+    return {
+      ...base,
+      kept: null,
+      violated: null,
+      note: `CI jobs not read: the repository's workflows no longer run ${gone.join(", ")}`,
+    };
   const kept = count(results, ruleId, "ci", check, "kept");
   const violated = count(results, ruleId, "ci", check, "violated");
   const note =

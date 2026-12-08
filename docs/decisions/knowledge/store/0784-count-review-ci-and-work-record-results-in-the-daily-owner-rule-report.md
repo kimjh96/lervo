@@ -51,6 +51,8 @@ The read is all or nothing. It is `unreadable` with a reason when any of these h
 
 The report then shows each `ci` count as unknown and gives the reason, never zero. A check that names no workflow job, such as a test file, shows that Lervo reads no result for it. The read happens only when the judgment record reads ([ADR-0757](0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md)), and only for the rules in force. A read that throws is `unreadable` with "the CI read failed".
 
+A named job the repository's workflows no longer run, because it was renamed or removed after the point was placed, has no name to match on the forge, so none of its results is read. The read lists it as unresolved, and each `ci` point that names it shows unknown counts with "CI jobs not read: the repository's workflows no longer run <reference>", never zero. A point that names one such job and one job still run is unknown as a whole, since a partial count would read as the whole. The jobs still run are read as before for the other points.
+
 ### The report counts every point
 
 Each row shows, per point:
@@ -61,7 +63,7 @@ Each row shows, per point:
 - `review`: kept and violated, counting the verdicts that name the rule;
 - `ci`: kept and violated, or unknown with the reason.
 
-When the day's results do not read, each count from them is unknown, never zero. The JSON report adds `ci`, which is how the jobs were read: `{"status": "read", "results": N}` or `{"status": "unreadable", "reason": ...}`.
+When the day's results do not read, each count from them is unknown, never zero. The JSON report adds `ci`, which is how the jobs were read: `{"status": "read", "results": N, "unresolved": [...]}` or `{"status": "unreadable", "reason": ...}`.
 
 ## Rejected alternatives
 
@@ -73,11 +75,14 @@ When the day's results do not read, each count from them is unknown, never zero.
 
 - A `review` count depends on reviewers naming the rules they judged. A verdict that names none adds nothing.
 - The resident's daily cycle now calls GitHub for each workflow a rule's `ci` point names, about one call per workflow plus one per run.
+- The read stays inside the forge boundary that [ADR-0700](../../coordination/work-records/0700-call-agents-only-when-work-changes.md) and the no-forge test hold: like `host-follow`, it is a resident observation, run only by the daily report step. No work record, turn, or memory reads it or waits for it. The no-forge test names this one module as allowed.
+- Runs are read from the day before the report's day. A job that finished on the day in a run created two or more days earlier, such as a rerun of an old run, is not counted.
 - It has not been checked against GitHub whether `gh api .../actions/workflows/<file name>/runs` resolves each named workflow by its file name, or whether the forge's job names match the names the workflows give. Both are checked the first day after install.
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/owner-rule-ci-results.test.ts`: the day boundary, matrix instances, skipped and cancelled jobs, no second record of the same result, every unreadable case, and the `gh` arguments.
+- `packages/repository-knowledge-runtime/test/owner-rule-ci-results.test.ts`: the day boundary, matrix instances, skipped and cancelled jobs, no second record of the same result, every unreadable case, a job the workflows no longer run left unread on its point, and the `gh` arguments.
+- `apps/cli/test/no-forge.test.ts`: this module is the only one of the daily report that may ask the forge.
 - `packages/repository-knowledge-runtime/test/owner-rule-day-report.test.ts`: per-point counts, unknown counts, and the cycle that reads CI before the report and never when the judgment record does not read.
 - `apps/cli/test/work-command-rule-refusal.test.ts`, `apps/cli/test/work-rule-point-results.test.ts`, `apps/cli/test/work-rule-move-refusal.test.ts`, and `apps/cli/test/workspace-start-work.test.ts`: `kept` recorded only after the move is written, the verdict refusals, and review results.
 - In use: one day after install, `lervo knowledge rules report` shows `review`, `ci`, and `work_record` counts beside `turn_words`, or the reason a `ci` count is unknown.

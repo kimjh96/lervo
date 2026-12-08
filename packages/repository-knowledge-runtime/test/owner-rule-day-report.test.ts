@@ -394,8 +394,8 @@ describe("the daily owner rule report (ADR-0743)", () => {
       violated: null,
       note: "CI jobs not read: GitHub could not be read through gh",
     });
-    const read = of({ status: "read", results: 1 });
-    expect(read.ci).toEqual({ status: "read", results: 1 });
+    const read = of({ status: "read", results: 1, unresolved: [] });
+    expect(read.ci).toEqual({ status: "read", results: 1, unresolved: [] });
     expect(read.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
       kept: 1,
       violated: 0,
@@ -459,7 +459,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
       );
       expect(given.map((rule) => rule.ruleId)).not.toContain("rule_gone");
       expect(given.map((rule) => rule.ruleId)).not.toContain("rule_retired");
-      return { status: "read" as const, results: 1 };
+      return { status: "read" as const, results: 1, unresolved: [] };
     });
     await runOwnerRuleDayReportCycle({
       root,
@@ -469,7 +469,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
     expect(ci).toHaveBeenCalledWith("2026-12-06", expect.any(Array));
     const written = await readOwnerRuleDayReport(root, "2026-12-06");
-    expect(written?.ci).toEqual({ status: "read", results: 1 });
+    expect(written?.ci).toEqual({ status: "read", results: 1, unresolved: [] });
     expect(written?.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
       kept: 0,
       violated: 1,
@@ -520,7 +520,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
     await writeFile(file, "{torn");
     const read = async () => ({ rules, unreadable: [] });
     // No report is written, so GitHub is not read for one either.
-    const ci = vi.fn(async () => ({ status: "read" as const, results: 0 }));
+    const ci = vi.fn(async () => ({ status: "read" as const, results: 0, unresolved: [] }));
     expect(await runOwnerRuleDayReportCycle({ root, now, rules: read, ci })).toEqual({
       status: "judgments_unreadable",
       day: "2026-12-06",
