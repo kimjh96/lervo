@@ -2,10 +2,10 @@
 // the turn reached, so two `done --problem` in one turn sent both workers the same unrelated words,
 // and each verdict's own reason reached no worker. `done --problem <reason>` keeps the reason with
 // each record its move calls for the problem, and the call to that record's worker carries it.
-import type { WorkAgent, WorkLedger, WorkMove } from "@lervo/repository-knowledge";
+import type { WorkMove } from "@lervo/repository-knowledge";
 
 import { problemReasonOf } from "./work-command-arguments.js";
-import { keepMoveWords } from "./work-move-words.js";
+import { keepMoveWords, type MoveWordsInput } from "./work-move-words.js";
 import { readWorkWords, type WorkExchange } from "./work-words-store.js";
 
 /** The records a problem verdict's move changed: the review it ended, and each it calls back. */
@@ -25,12 +25,7 @@ export function problemRecords(move: Extract<WorkMove, { ok: true }>): string[] 
  */
 export async function keepProblemReason(
   problem: string | undefined,
-  input: {
-    readonly ledger: WorkLedger;
-    readonly move: Extract<WorkMove, { ok: true }>;
-    readonly by: WorkAgent;
-    readonly at: string;
-  },
+  input: MoveWordsInput,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   if (problem === undefined || input.move.events.length === 0) return "";

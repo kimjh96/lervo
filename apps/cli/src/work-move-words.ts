@@ -1,32 +1,46 @@
 // A move's own words, kept per record apart from its turn's words: a problem's reason
 // (pli_58e7f215) and an answer (pli_d1c21572). Each is kept with every record the move changed, at
 // the revision the move left it, and the call to that record's worker carries it once.
-import { sameParty, type WorkAgent, type WorkLedger } from "@lervo/repository-knowledge";
+import { sameParty, type WorkAgent, type WorkMove } from "@lervo/repository-knowledge";
 
 import { keepWorkWords, workWordsDirectory, type WorkExchange } from "./work-words-store.js";
 
+/** A move that writes, and who made it when. */
+export interface MoveWordsInput {
+  readonly move: Extract<WorkMove, { ok: true }>;
+  readonly by: WorkAgent;
+  readonly at: string;
+}
+
 /**
  * Keeps a move's own words, a reason or an answer, with each of these records at the revision the
- * move left it. Null when kept; otherwise what went wrong, which never undoes the move.
+ * move leaves it, read from the move itself: an answer is kept before its move is written
+ * (pli_d1c21572). A record the move does not change keeps nothing. Null when kept; otherwise what
+ * went wrong, which never undoes the move.
  */
 export async function keepMoveWords(
   itemIds: readonly string[],
-  input: { readonly ledger: WorkLedger; readonly by: WorkAgent; readonly at: string },
+  input: MoveWordsInput,
   kind: "reason" | "answer",
   text: string,
   environment: NodeJS.ProcessEnv,
 ): Promise<string | null> {
-  const { ledger, by, at } = input;
+  const { move, by, at } = input;
+  const changes = new Map(
+    move.events.flatMap((event) =>
+      event.type === "plan.work.changed" ? [[event.payload.record.itemId, event.payload]] : [],
+    ),
+  );
   return keepWorkWords(
     itemIds,
     (itemId) => {
-      const record = ledger.records.get(itemId);
-      if (record === undefined) return null;
+      const change = changes.get(itemId);
+      if (change === undefined) return null;
       return {
-        revision: record.revision,
-        cause: kind === "reason" ? "problem" : (ledger.causes.get(itemId) ?? null),
+        revision: change.record.revision,
+        cause: kind === "reason" ? "problem" : change.cause,
         by: { agentId: by.agentId, workspaceId: by.workspaceId },
-        at: ledger.changedAt.get(itemId) ?? at,
+        at,
         text,
         [kind]: true,
       };

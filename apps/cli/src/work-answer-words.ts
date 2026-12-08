@@ -2,22 +2,22 @@
 // once and makes the record it asks about the asker's move, but the answerer's words reached the
 // asker only with the call, which waits for both conversations' turns to end; a turn of the asker
 // in between read the record as plain work and asked again (pli_bc978ee6, 2026-12-08). `lervo work
-// return --answer <text>` keeps the words with each record the answer changed, at the revision it
-// left each, so the asker reads them wherever it reads the record: its next tool call, its list and
-// turn context, and the call.
+// return --answer <text>` keeps the words with each record the answer changes, at the revision it
+// leaves each, before the move is written (Orin, #1505: kept after it, a tool call in between said
+// the answer without them, once). The asker reads them wherever it reads the record: its next tool
+// call, its list and turn context, and the call.
 import {
   questionClosed,
   sameAgent,
   type QuestionClosed,
   type WorkAgent,
   type WorkLedger,
-  type WorkMove,
   type WorkParty,
   partyName,
 } from "@lervo/repository-knowledge";
 
 import { answerTextOf, WorkUsageError } from "./work-command-arguments.js";
-import { keepMoveWords } from "./work-move-words.js";
+import { keepMoveWords, type MoveWordsInput } from "./work-move-words.js";
 import { readWorkWords, type WorkExchange } from "./work-words-store.js";
 
 /**
@@ -48,18 +48,14 @@ export function answerOfReturn(
 }
 
 /**
- * Keeps the answer with each record the move changed: the question it ended, and the record that
- * became the asker's move. A miss never undoes the answer: it comes back as the line that tells
- * the answerer what was not kept; empty when it was kept.
+ * Keeps the answer with each record the move changes: the question it ends, and the record that
+ * becomes the asker's move; `lervo work return` runs it before the move is written. A miss never
+ * undoes the answer: it comes back as the line that tells the answerer what was not kept; empty
+ * when it was kept.
  */
 export async function keepAnswerWords(
   answer: string | null,
-  input: {
-    readonly ledger: WorkLedger;
-    readonly move: Extract<WorkMove, { ok: true }>;
-    readonly by: WorkAgent;
-    readonly at: string;
-  },
+  input: MoveWordsInput,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   if (answer === null || input.move.events.length === 0) return "";
@@ -73,20 +69,34 @@ export async function keepAnswerWords(
     : `The answer was written, but its words were not kept for the asker (${missed}). Tell them with an @mention: ${answer}`;
 }
 
-/** The answer kept with a record at this revision; null when none was kept there. */
-export function answerAt(exchanges: readonly WorkExchange[], revision: number): string | null {
+/**
+ * The answer its answerer kept with a record at this revision; null when none was kept there. Only
+ * an agent's `return --answer` keeps words: an owner's answer has none, and words another agent
+ * kept at the same revision, such as those of an answer whose write started over, are not its.
+ */
+export function answerAt(
+  exchanges: readonly WorkExchange[],
+  revision: number,
+  by: WorkParty,
+): string | null {
+  if (by.kind !== "agent") return null;
   return (
-    exchanges.findLast((exchange) => exchange.answer === true && exchange.revision === revision)
-      ?.text ?? null
+    exchanges.findLast(
+      (exchange) =>
+        exchange.answer === true &&
+        exchange.revision === revision &&
+        exchange.by.agentId === by.agentId,
+    )?.text ?? null
   );
 }
 
-/** The answer kept with the record at its revision, read from this host's words. */
+/** The answer `by` kept with the record at its revision, read from this host's words. */
 export async function readAnswer(
   record: { readonly itemId: string; readonly revision: number },
+  by: WorkParty,
   directory?: string,
 ): Promise<string | null> {
-  return answerAt(await readWorkWords(record.itemId, directory), record.revision);
+  return answerAt(await readWorkWords(record.itemId, directory), record.revision, by);
 }
 
 /** An answer as a line says it: what happened, then its words, or that they were not kept. */
@@ -115,7 +125,7 @@ export async function questionEnded(
   const closed = current === undefined ? null : questionClosed(ledger, current);
   if (closed === null) return null;
   const question = ledger.records.get(closed.questionId)!;
-  const words = closed.how === "answered" ? await readAnswer(question, directory) : null;
+  const words = closed.how === "answered" ? await readAnswer(question, closed.by, directory) : null;
   return { ...closed, words };
 }
 

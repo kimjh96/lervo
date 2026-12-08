@@ -115,7 +115,7 @@ async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise
   );
   const turn = turnItemId === null ? undefined : ledger.records.get(turnItemId);
   if (turn !== undefined && answeredBy(ledger, turn) !== null) answered.push(turn);
-  const words = await answersRead(answered);
+  const words = await answersRead(ledger, answered);
   const change = workChangeOf(ledger, digest, self, words);
   const own =
     change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
@@ -126,12 +126,18 @@ async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise
 }
 
 /**
- * The answers kept with the answered records the lines name, read before the lines are built
- * (pli_d1c21572); a record without one is said without it.
+ * The answers kept with the answered records the lines name, each by its answerer, read before the
+ * lines are built (pli_d1c21572); a record without one is said without it.
  */
-async function answersRead(records: readonly WorkRecord[]): Promise<AnswerWords> {
+async function answersRead(
+  ledger: WorkLedger,
+  records: readonly WorkRecord[],
+): Promise<AnswerWords> {
   const read = await Promise.all(
-    records.map(async (record) => [record.itemId, await readAnswer(record)] as const),
+    records.map(async (record) => {
+      const by = answeredBy(ledger, record);
+      return [record.itemId, by === null ? null : await readAnswer(record, by)] as const;
+    }),
   );
   return new Map(read);
 }

@@ -21,11 +21,12 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { workChangeBeforeTool } from "../src/terminal-work-change.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { readWorkWords } from "../src/work-words-store.js";
 import { withLearned } from "./work-learned-fixture.js";
 import {
   caller,
@@ -38,6 +39,31 @@ import {
 } from "./agent-session-fixture.js";
 
 useSessionFixture();
+
+/**
+ * Runs before each record's words are kept, once set: a tool call of the asker's that comes while
+ * an answer is being kept (Orin, #1505), or a change somebody makes meanwhile.
+ */
+const keeping = vi.hoisted(() => ({
+  probe: null as
+    | ((
+        itemIds: readonly string[],
+        revision: (itemId: string) => number | undefined,
+      ) => Promise<void>)
+    | null,
+}));
+vi.mock("../src/work-words-store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/work-words-store.js")>();
+  return {
+    ...actual,
+    keepWorkWords: async (...args: Parameters<typeof actual.keepWorkWords>) => {
+      const [itemIds, exchange] = args;
+      const ids = [...itemIds];
+      await keeping.probe?.(ids, (itemId) => exchange(itemId)?.revision);
+      return actual.keepWorkWords(ids, exchange, args[2]);
+    },
+  };
+});
 
 const party = (agentId: string): WorkAgent => ({
   kind: "agent",
@@ -292,6 +318,25 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
     );
   });
 
+  /** The asker's pre-tool hook, told into its own file. */
+  const askerHook = async (root: string, agentId: string) => {
+    const told = resolve(await mkdtemp(resolve(tmpdir(), "lervo-told-")), "told.json");
+    return () =>
+      workChangeBeforeTool({
+        evidenceRoot: root,
+        provider: "claude",
+        providerSessionId: sessionOf(agentId),
+        agent: { agentId, conversationId: CONVERSATION },
+        toldPath: told,
+      });
+  };
+  const probing = (probe: NonNullable<typeof keeping.probe>) => {
+    keeping.probe = probe;
+    onTestFinished(() => {
+      keeping.probe = null;
+    });
+  };
+
   it("is read by the asker's running turn at its next tool call, and in its list", async () => {
     const { at, work } = await askedAndTurning();
     const answer = "Publish after #1494 lands.\nThen tag it.";
@@ -321,5 +366,110 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
     expect(json.answers).toEqual([
       expect.objectContaining({ itemId: work, how: "answered", words: answer }),
     ]);
+  });
+  // Orin, #1505: the words were kept after the move was written, and a tool call of the asker's in
+  // between said the answer without them, once, and never again.
+  it("is never said without its words to a tool call that comes while they are kept", async () => {
+    const { at, work } = await askedAndTurning();
+    const hook = await askerHook(at.root, at.mira);
+    await hook();
+    const during: (string | null)[] = [];
+    probing(async () => {
+      during.push(await hook());
+    });
+    const answer = "Publish after #1494 lands.";
+    expect((await at.run(at.yuna, "return", work, "--answer", answer)).code).toBe("ok");
+    // Kept before the move is written: that call sees no change yet, and the next one the answer.
+    expect(during).toEqual([null]);
+    const line = await hook();
+    expect(line).toContain(`${at.yuna} answered your question:\n  ${answer}`);
+    expect(line).not.toContain("not kept");
+  });
+
+  // The answer the owner's delegate gives also makes the record the question asks about its asker's
+  // move. When that record changes between the read and the write, the move starts over, and its
+  // words are kept again at the revision the write leaves it, never only at the one first planned.
+  it("keeps its words at the revisions the move writes when another record changed meanwhile", async () => {
+    const at = await team();
+    const root = await at.owner(at.yuna);
+    const work = (
+      await at.run(
+        at.yuna,
+        "assign",
+        "--to",
+        at.mira,
+        ...words("Publish the patch"),
+        "--parent",
+        root,
+      )
+    ).itemId!;
+    await at.end(at.yuna, root);
+    expect(await at.begin(at.mira)).toBe(work);
+    const asked = await at.run(at.mira, "ask", "--to", "owner", "--title", "Publish now?");
+    expect(asked.code).toBe("ok");
+    const question = asked.itemId!;
+    await at.end(at.mira, work);
+    const hired = io(at.root);
+    await runAgentCommand(["hire", "--role", "product-owner", "--write", "--json"], hired.value);
+    const delegate = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    await launchSession(delegate);
+    const kept: (number | undefined)[] = [];
+    probing(async (_itemIds, revision) => {
+      kept.push(revision(work));
+      if (kept.length > 1) return;
+      // Somebody changes the record the question asks about while the answer is kept.
+      await at.move((current) => {
+        const record = current.records.get(work)!;
+        const changed = { ...record, revision: record.revision + 1, urgent: true };
+        return {
+          ok: true,
+          itemId: work,
+          events: [
+            {
+              type: "plan.work.changed",
+              payload: { record: changed, cause: "up", by: party(at.yuna) },
+            },
+          ],
+        };
+      });
+    });
+    const answer = "Publish after #1494 lands.";
+    expect((await at.run(delegate, "return", question, "--answer", answer)).code).toBe("ok");
+    const written = (await at.ledger()).records.get(work)!.revision;
+    expect(kept).toEqual([written - 1, written]);
+    const exchanges = await readWorkWords(work);
+    expect(exchanges.filter((exchange) => exchange.answer === true).at(-1)).toMatchObject({
+      revision: written,
+      text: answer,
+    });
+  });
+
+  // Orin, #1505 (H1): the answer to the record the asker's turn is for is read on the hook's path,
+  // not handed to the line by a test.
+  it("is said with its words on the record the asker's turn is for", async () => {
+    const at = await team();
+    const root = await at.owner(at.yuna);
+    const work = (
+      await at.run(
+        at.yuna,
+        "assign",
+        "--to",
+        at.mira,
+        ...words("Publish the patch"),
+        "--parent",
+        root,
+      )
+    ).itemId!;
+    await at.end(at.yuna, root);
+    expect(await at.begin(at.mira)).toBe(work);
+    // Mira asks Yuna and works on while Yuna answers.
+    expect((await at.run(at.mira, "ask", "--to", at.yuna)).code).toBe("ok");
+    const hook = await askerHook(at.root, at.mira);
+    await hook();
+    const answer = "Publish after #1494 lands.";
+    expect((await at.run(at.yuna, "return", work, "--answer", answer)).code).toBe("ok");
+    const line = await hook();
+    expect(line).toContain("Lervo work changed while you work on it");
+    expect(line).toContain(`${at.yuna} answered your question:\n  ${answer}`);
   });
 });

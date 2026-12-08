@@ -406,7 +406,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       );
       if (!move.ok) throw new Error(move.code);
       const kept = await keepProblemReason(reasons[name], {
-        ...{ ledger: host.ledger, move, by: agent("orin"), at },
+        ...{ move, by: agent("orin"), at },
       });
       expect(kept).toBe("");
     }
@@ -468,9 +468,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     const move = host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
     if (!move.ok) throw new Error(move.code);
     const answer = "Keep it until #1494 lands.";
-    expect(
-      await keepAnswerWords(answer, { ledger: host.ledger, move, by: agent("yuna"), at }),
-    ).toBe("");
+    expect(await keepAnswerWords(answer, { move, by: agent("yuna"), at })).toBe("");
     const turns = await host.end("yuna", "Answered Juno; on to the release.");
     expect(of(turns)).toEqual(["juno"]);
     expect(turns[0]!.text).toContain(`[Lervo room] Answer from Yuna:\n${answer}`);

@@ -135,6 +135,26 @@ describe("a question another agent ended (pli_d1c21572)", () => {
     expect(answeredBy(room.ledger, room.record(question))).toBeNull();
   });
 
+  // Orin, #1505 (Q1): taking up a record the owner stopped is `answered` too, but it gives the record
+  // to whoever was stopped, who is not the worker that asked.
+  it("names nothing when another agent takes up the stopped record the worker asked about", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, sena, root, "Publish the patch");
+    room.calls();
+    expect(room.ask(sena, work, yuna).ok).toBe(true);
+    expect(room.record(work)).toMatchObject({ with: yuna, question: true });
+    room.stop(yuna);
+    expect(room.record(work)).toMatchObject({ with: { kind: "owner" }, stopped: yuna });
+    const turn = room.owner(yuna);
+    const taken = returnWork(room.ledger, { itemId: work, by: yuna, turnItemId: turn });
+    room.apply(written(taken, "t1"));
+    expect(room.ledger.causes.get(work)).toBe("answered");
+    expect(room.record(work)).toMatchObject({ with: yuna, worker: sena, stopped: null });
+    expect(answeredBy(room.ledger, room.record(work))).toBeNull();
+    expect(questionClosed(room.ledger, room.record(work))).toBeNull();
+  });
+
   it("names nothing once a later change by the answerer is not the answer", () => {
     const { room, work, question } = asking();
     // Juno answers as the owner's delegate (ADR-0765), and the call with the answer is made.

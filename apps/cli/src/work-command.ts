@@ -16,7 +16,14 @@ import {
   WorkUsageError,
   type WorkAction,
 } from "./work-command-arguments.js";
-import { change, itemOf, turnItemOf, type Context, type MoveAction } from "./work-command-moves.js";
+import {
+  change,
+  itemOf,
+  turnItemOf,
+  type BeforeMove,
+  type Context,
+  type MoveAction,
+} from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
 import { refusalFailure } from "./work-done-landed.js";
@@ -113,7 +120,17 @@ export async function runWorkCommand(
       const answering = before === null ? null : (context.item ?? turnItemOf(context, before));
       const answer =
         answering === null ? null : answerOfReturn(before!, answering, caller.agent, values.answer);
-      const move = await change(context, action as MoveAction);
+      // Its words are kept before the move is written, so no reader sees the answer without them.
+      const at = context.now.toISOString();
+      let unanswered = "";
+      const keepAnswer: BeforeMove | undefined =
+        answer === null
+          ? undefined
+          : async (planned) => {
+              const input = { move: planned, by: caller.agent, at };
+              unanswered = await keepAnswerWords(answer, input, environment);
+            };
+      const move = await change(context, action as MoveAction, keepAnswer);
       if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {
         io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));
@@ -136,10 +153,8 @@ export async function runWorkCommand(
                 `The work changed, but what you learned was not kept (${error instanceof Error ? error.message : String(error)}). Keep it with \`lervo agent memory record\`: ${values.learned!.trim()}`,
             );
       // pli_58e7f215: a problem's reason goes with each record it sends back, for that worker.
-      const reason = { ledger, move, by: caller.agent, at: context.now.toISOString() };
+      const reason = { move, by: caller.agent, at };
       const unkept = await keepProblemReason(values.problem, reason, environment);
-      // pli_d1c21572: the answer's words go with the records it changed, for the asker to read.
-      const unanswered = await keepAnswerWords(answer, reason, environment);
       const notes = [learned, unkept, unanswered].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
