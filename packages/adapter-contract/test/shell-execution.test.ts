@@ -320,6 +320,14 @@ describe("what a shell command runs (ADR-0743)", () => {
       });
     // Words before `--` are still files `lervo` may write.
     expect(shellExecution("lervo x out.sh -- true; ./out.sh").hidden).toEqual(["out.sh"]);
+    // The command is cut at lervo's first `--`; a later `--` is the command's own.
+    for (const command of [
+      "lervo work wait --run -- scripts/x.sh -- --flag",
+      "lervo work wait --run -- pnpm run x -- --flag",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+    // Only lervo's words are cut: another program's operand after `--` is still a file it writes.
+    expect(shellExecution('cp "$(which gh)" -- ./hh && ./hh pr review 1').hidden).not.toEqual([]);
   });
 
   it("reads what a queue, xargs, or ssh runs from its input, and refuses what it cannot see", () => {
