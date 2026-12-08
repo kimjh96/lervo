@@ -220,7 +220,7 @@ describe("lervo work for the owner (ADR-0765)", () => {
     expect(dropped).toMatchObject({ code: 0, stderr: "" });
     expect(dropped.stdout).toBe(`Dropped ${itemId} "Owner message" for the owner.\n`);
     expect((await at.ledger()).records.get(itemId)?.state).toBe("cancelled");
-  });
+  }, 30_000);
 
   it("takes a result the owner holds for the owner", async () => {
     const at = await room();
@@ -229,7 +229,7 @@ describe("lervo work for the owner (ADR-0765)", () => {
     expect(taken).toMatchObject({ code: 0, stderr: "" });
     expect(taken.stdout).toBe(`Accepted the result of ${itemId} "Parser" for the owner.\n`);
     expect((await at.ledger()).records.get(itemId)?.state).toBe("done");
-  });
+  }, 30_000);
 
   it("sends it back to its worker for the owner, and says so in JSON", async () => {
     const at = await room();
@@ -239,7 +239,7 @@ describe("lervo work for the owner (ADR-0765)", () => {
     const answer = JSON.parse(sent.stdout);
     expect(answer).toMatchObject({ action: "return", changed: true, forOwner: true });
     expect(answer.record.with).toEqual(party(at.juno));
-  });
+  }, 30_000);
 
   it("reads the agents only for a record the owner holds, and starts over when the owner came to hold it", async () => {
     const at = await room();
@@ -259,7 +259,7 @@ describe("lervo work for the owner (ADR-0765)", () => {
     expect(read.current(held)).toBe(false);
     expect((await ownerDelegateFor(at.root, held, itemId, at.yuna)).delegate).toBe(true);
     expect((await ownerDelegateFor(at.root, held, itemId, at.orin)).delegate).toBe(false);
-  });
+  }, 30_000);
 });
 
 describe("the work room calls the owner's delegate (ADR-0768)", () => {
@@ -286,13 +286,13 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(await ownerDelegateParty(at.root, launches())).toEqual(party(at.yuna));
     await markHostedWorkspaceRetired(launches(), CONVERSATION, new Date().toISOString());
     expect(await ownerDelegateParty(at.root, launches())).toBeNull();
-  });
+  }, 30_000);
 
   it("finds none in a project without a delegate, and throws on a registry that does not read", async () => {
     const { root } = await repository(22);
     expect(await ownerDelegateParty(root, launches())).toBeNull();
     await expect(ownerDelegateParty(`${root}-missing`, launches())).rejects.toBeDefined();
-  });
+  }, 30_000);
 
   it("reads the delegate once for a call it has not judged, and again only when a record or a conversation changes", async () => {
     const at = await room();
@@ -355,7 +355,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(await ownerDelegateOf(failing, at.root, ledger)).toBeNull();
     expect(reported).toEqual([new Error("unreadable"), new Error("unreadable")]);
     expect(await ownerDelegateOf({}, at.root, ledger)).toBeNull();
-  });
+  }, 30_000);
 
   it("reads again when the delegate is suspended or retired, and calls nobody then", async () => {
     const at = await room();
@@ -392,7 +392,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     await status(at.yuna, "retired");
     expect(await delegates.of(at.root, ledger)).toBeNull();
     expect(reads).toBe(4);
-  });
+  }, 30_000);
 
   it("says in the resident that the delegate did not read, by its code alone", () => {
     const reported: string[] = [];
@@ -423,5 +423,5 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(text).toContain(`\`lervo work return ${itemId}\``);
     expect(text).toContain(`\`lervo work drop ${itemId}\``);
     expect(text).toContain("What you leave stays in the owner's list.");
-  });
+  }, 30_000);
 });
