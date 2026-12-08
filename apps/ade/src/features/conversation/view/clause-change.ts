@@ -1,9 +1,8 @@
 // How the status line's sentence changes, as pure evaluation (ADE motion, "Working status"): which
-// clauses stay, change, leave, or arrive, where a clause that leaves keeps its place, what the
-// separator after each place does in the first half, and how long the places take to move.
-// `Clauses.tsx` plays the result on the line's one clock.
-import { motion } from "@lervo/design-tokens";
-
+// clauses keep their place, where a clause that leaves keeps its place while it closes, which words
+// each place holds as they cross, and what the separator after each place does. `Clauses.tsx`
+// plays the result on the line's one clock, where every place moves and every crossing ends at
+// `enter`.
 import type { SentencePart } from "../model/line-content";
 
 export interface Item {
@@ -13,36 +12,44 @@ export interface Item {
   readonly comma: boolean;
 }
 
-/** One clause in the first half: what it still shows, and what becomes of it. */
-export interface Going {
-  readonly key: string;
-  /** The words still on screen; nothing for a clause that arrives. */
-  readonly shown: Item | null;
-  /** What its place holds while the old words go: those words, or an arriving clause's new ones, unseen. */
-  readonly held: Item;
-  readonly fate: "stays" | "changes" | "leaves" | "arrives";
+/** Words in a place while they cross: the words, and the opacity they mount at. */
+export interface Layer {
+  readonly item: Item;
+  readonly mounts: 0 | 1;
 }
 
-/** What the separator after a place does in the first half. */
-export type After = "whole" | "fades" | "hidden";
+/** The separator after a place while places move: the opacity it mounts at, and the one it goes to. */
+export interface After {
+  readonly mounts: 0 | 1;
+  readonly to: 0 | 1;
+}
+
+/** One clause's place while the sentence changes. */
+export interface Place {
+  readonly key: string;
+  /** Every words the place has held in this change, in the order they came; none leaves before it ends. */
+  readonly layers: readonly Layer[];
+  /** The words it goes to, or null while it closes. */
+  readonly target: Item | null;
+  /** The separator after it, or null where none stands. */
+  readonly after: After | null;
+  /** The place opens from nothing in this step, as a clause that arrives. */
+  readonly opens: boolean;
+  /** The place came empty in this change, so nothing it held showed whole. */
+  readonly arrived: boolean;
+}
 
 export type Phase =
-  | { readonly kind: "still"; readonly items: readonly Item[] }
   | {
-      readonly kind: "out";
-      readonly going: readonly Going[];
-      readonly next: readonly Item[];
-      /** The clauses whose words are not on screen as this half starts. */
-      readonly unseen: ReadonlySet<string>;
-      /** The separator after each place that has one, by the place's key. */
-      readonly after: ReadonlyMap<string, After>;
+      readonly kind: "still";
+      readonly items: readonly Item[];
+      /** When the line showed whole on the clock timers read, or unset where that is when it renders. */
+      readonly since?: number;
     }
   | {
-      readonly kind: "in";
-      readonly items: readonly Item[];
-      /** The clauses whose words, and whose separators, fade in. */
-      readonly words: ReadonlySet<string>;
-      readonly commas: ReadonlySet<string>;
+      readonly kind: "crossing";
+      readonly places: readonly Place[];
+      readonly next: readonly Item[];
     };
 
 export const itemsOf = (form: readonly SentencePart[]): Item[] =>
@@ -60,106 +67,102 @@ export const same = (a: readonly Item[], b: readonly Item[]) =>
     );
   });
 
-/** The new clauses in order, each clause that leaves kept after the clause it followed. */
-export function going(old: readonly Item[], next: readonly Item[]): Going[] {
-  const result: Going[] = next.map((item) => {
-    const was = old.find((each) => each.key === item.key);
-    if (was === undefined) return { key: item.key, shown: null, held: item, fate: "arrives" };
-    return {
-      key: item.key,
-      shown: was,
-      held: was,
-      fate: was.text === item.text ? "stays" : "changes",
-    };
-  });
-  old.forEach((item, at) => {
-    if (next.some((each) => each.key === item.key)) return;
-    const before = old
-      .slice(0, at)
-      .findLast((each) => result.some((kept) => kept.key === each.key));
-    const place =
-      before === undefined ? 0 : result.findIndex((kept) => kept.key === before.key) + 1;
-    result.splice(place, 0, { key: item.key, shown: item, held: item, fate: "leaves" });
+const alike = (a: Item, b: Item) => a.kind === b.kind && a.text === b.text;
+
+/** The new clauses' keys in order, each key that leaves kept after the key it followed. */
+export function orderOf(old: readonly string[], next: readonly string[]): string[] {
+  const result = [...next];
+  old.forEach((key, at) => {
+    if (next.includes(key)) return;
+    const before = old.slice(0, at).findLast((each) => result.includes(each));
+    result.splice(before === undefined ? 0 : result.indexOf(before) + 1, 0, key);
   });
   return result;
 }
 
-/**
- * The separator after each place in the first half, which stands where the separator before the
- * next clause on screen stood. It stays whole only between words that show before the change and
- * after it, on both sides, and while its place has a clause after it in the new sentence; otherwise
- * it fades with what goes. One that was not on screen as the half starts stays unseen.
- */
-export function separatorsOf(
-  clauses: readonly Going[],
-  next: readonly Item[],
-  unseen: ReadonlySet<string>,
-  unseenAfter: ReadonlySet<string>,
-): Map<string, After> {
-  const result = new Map<string, After>();
-  const steady = (clause: Going) => clause.fate === "stays" && !unseen.has(clause.key);
-  clauses.forEach((clause, at) => {
-    const later = clauses.slice(at + 1);
-    if (clause.fate === "arrives" || later.every((each) => each.fate === "arrives")) return;
-    const index = next.findIndex((item) => item.key === clause.key);
-    if (unseenAfter.has(clause.key)) result.set(clause.key, "hidden");
-    else if (
-      index !== -1 &&
-      index < next.length - 1 &&
-      clauses.slice(0, at + 1).some(steady) &&
-      later.some(steady)
-    )
-      result.set(clause.key, "whole");
-    else result.set(clause.key, "fades");
-  });
-  return result;
-}
-
-/** The new clauses whose separator after them is not whole once the first half ends. */
-export const unseenAfterOf = (next: readonly Item[], after: ReadonlyMap<string, After>) =>
-  new Set(
-    next
-      .slice(0, -1)
-      .filter((item) => after.get(item.key) !== "whole")
-      .map((item) => item.key),
-  );
-
-export const outOf = (
-  old: readonly Item[],
-  next: readonly Item[],
-  unseen: ReadonlySet<string>,
-  unseenAfter: ReadonlySet<string>,
-): Phase => {
-  const clauses = going(old, next);
-  return {
-    kind: "out",
-    going: clauses,
-    next,
-    unseen,
-    after: separatorsOf(clauses, next, unseen, unseenAfter),
-  };
+/** Whether a clause stands after `key` in `items`, so a separator follows it there. */
+const followed = (items: readonly Item[], key: string) => {
+  const at = items.findIndex((item) => item.key === key);
+  return at !== -1 && at < items.length - 1;
 };
 
 /**
- * Whether the latest sentence brings back words this first half faded out. The line then finishes
- * the change it started and shows the latest after it, as a fast host does, instead of turning
- * back to words that just went, which would blink them (rule 3).
+ * The places as a still sentence starts to change to `next`. A place that stays keeps its words
+ * whole; one whose words change holds the old words whole and the new ones unseen, to cross; one
+ * that arrives opens empty with its new words unseen. The separator after a place, which stood
+ * before the clause after it, stays whole only where it stands between clauses on both sides before
+ * and after, fades where it stood only before, and comes where it stands only after (rule 6).
  */
-export const bringsBack = (phase: Extract<Phase, { kind: "out" }>, latest: readonly Item[]) =>
-  phase.going.some(
-    (clause) =>
-      (clause.fate === "changes" || clause.fate === "leaves") &&
-      !phase.unseen.has(clause.key) &&
-      latest.some((item) => item.key === clause.key && item.text === clause.shown?.text),
-  );
-
-/** The fastest a place moves, in px per ms: at the easing's steepest, under 12 px a frame. */
-const MOVE_SPEED = 0.45;
+export function crossingOf(old: readonly Item[], next: readonly Item[]): Phase {
+  const places = orderOf(
+    old.map((item) => item.key),
+    next.map((item) => item.key),
+  ).map((key): Place => {
+    const was = old.find((item) => item.key === key);
+    const target = next.find((item) => item.key === key) ?? null;
+    const layers: Layer[] = [];
+    if (was !== undefined) layers.push({ item: was, mounts: 1 });
+    if (target !== null && (was === undefined || !alike(was, target)))
+      layers.push({ item: target, mounts: 0 });
+    const before = followed(old, key);
+    const after = followed(next, key);
+    return {
+      key,
+      layers,
+      target,
+      after: before || after ? { mounts: before ? 1 : 0, to: after ? 1 : 0 } : null,
+      opens: was === undefined,
+      arrived: was === undefined,
+    };
+  });
+  return { kind: "crossing", places, next };
+}
 
 /**
- * How long the places take to move `distance`: as long as the old words take to go, so the new
- * ones follow at once, and longer only where that would move faster than a person can follow, up
- * to `change` and `enter` together, the time a change of words takes.
+ * The places as a change under way turns toward newer words: each place keeps every words it holds,
+ * which turn toward their new opacity from where they are, words that come back are the ones it
+ * holds, and a clause new to the change opens empty (rule 1).
  */
-export const moveMsOf = (distance: number): number =>
-  Math.min(motion.changeMs + motion.enterMs, Math.max(motion.changeMs, distance / MOVE_SPEED));
+export function retarget(places: readonly Place[], next: readonly Item[]): Phase {
+  const result = orderOf(
+    places.map((place) => place.key),
+    next.map((item) => item.key),
+  ).map((key): Place => {
+    const place = places.find((each) => each.key === key);
+    const target = next.find((item) => item.key === key) ?? null;
+    const layers = [...(place?.layers ?? [])];
+    if (target !== null && !layers.some((layer) => alike(layer.item, target)))
+      layers.push({ item: target, mounts: 0 });
+    const after = followed(next, key);
+    return {
+      key,
+      layers,
+      target,
+      after:
+        place?.after != null
+          ? { mounts: place.after.mounts, to: after ? 1 : 0 }
+          : after
+            ? { mounts: 0, to: 1 }
+            : null,
+      opens: place === undefined,
+      arrived: place?.arrived ?? true,
+    };
+  });
+  return { kind: "crossing", places: result, next };
+}
+
+/**
+ * The words that `next` brings back while they fade out, by place: the line reads how far each has
+ * faded before it turns toward them, since words that come back from nearly gone would blink.
+ */
+export const returning = (places: readonly Place[], next: readonly Item[]) =>
+  places.flatMap((place) => {
+    const target = next.find((item) => item.key === place.key);
+    if (target === undefined || (place.target !== null && alike(place.target, target))) return [];
+    const layer = place.layers.find((each) => alike(each.item, target));
+    return layer === undefined ? [] : [{ key: place.key, item: layer.item }];
+  });
+
+/** A place that closes with nothing shown after it needs no clipping, since nothing slides in. */
+export const opensEnd = (places: readonly Place[], at: number) =>
+  places[at]?.target === null && places.slice(at + 1).every((place) => place.arrived);

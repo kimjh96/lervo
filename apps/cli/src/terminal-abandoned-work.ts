@@ -34,6 +34,7 @@ export type TerminalWorkName =
   | "push_refusal_record"
   | "release_hold"
   | "room_block"
+  | "rule_call_refusal_record"
   | "session_agent"
   | "session_start"
   | "resume"

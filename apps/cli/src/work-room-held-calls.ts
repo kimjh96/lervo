@@ -9,7 +9,8 @@ import { pendingWorkCalls, sameParty, type WorkAgent } from "@lervo/repository-k
 import type { RoomContext } from "./room-delivery.js";
 import type { EndedWorkTurn } from "./work-room.js";
 import type { HeldEnds } from "./work-room-held-ends.js";
-import { readable, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { ownerDelegateOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { readable } from "./work-room-records.js";
 
 type Judge = (context: RoomContext, sessionId: string, ended: EndedWorkTurn) => Promise<void>;
 
@@ -19,15 +20,20 @@ type Judge = (context: RoomContext, sessionId: string, ended: EndedWorkTurn) => 
  * is told that the end was not recorded: no turn end of its own does that here (rule_71ba2fb3).
  */
 export async function judgeHeldEndsBehindCalls(
-  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "runs" | "now" | "unrecorded">,
+  ports: Pick<
+    WorkRoomPorts,
+    "roots" | "ledger" | "unreadable" | "runs" | "now" | "unrecorded" | "ownerDelegate"
+  >,
   held: HeldEnds,
   judge: Judge,
 ): Promise<void> {
   const holding = held.holdingCalls().filter(({ sessionId }) => !ports.runs(sessionId));
   if (holding.length === 0) return;
   const waiting: WorkAgent[] = [];
-  for await (const [, ledger] of readable(ports))
-    waiting.push(...pendingWorkCalls(ledger, ports.now()).map(({ agent }) => agent));
+  for await (const [root, ledger] of readable(ports)) {
+    const delegate = await ownerDelegateOf(ports, root, ledger);
+    waiting.push(...pendingWorkCalls(ledger, ports.now(), delegate).map(({ agent }) => agent));
+  }
   for (const { sessionId, ended, context } of holding) {
     const agent: WorkAgent = {
       kind: "agent",

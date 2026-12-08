@@ -8,33 +8,6 @@
   line-height: var(--type-meta-line-height);
 }
 
-.line {
-  display: flex;
-  align-items: baseline;
-  justify-self: start;
-  gap: var(--space-8);
-  min-width: 0;
-  padding-block: var(--space-2);
-  padding-inline: var(--space-4);
-  margin-inline: calc(var(--space-4) * -1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  background: transparent;
-  cursor: pointer;
-}
-
-.line:hover {
-  background: var(--color-surface-hover);
-}
-
-.line:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
-}
-
 .caret {
   display: inline-flex;
   flex: none;
@@ -46,12 +19,6 @@
      speaker's name does (owner, 2026-12-05). */
   justify-content: center;
   width: var(--size-mark-sm);
-  transform: rotate(-90deg);
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open="true"] {
-  transform: none;
 }
 
 .sentence {

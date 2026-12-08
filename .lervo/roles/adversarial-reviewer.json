@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "lervo_repository_role",
+  "roleId": "adversarial-reviewer",
+  "version": "1.0.0",
+  "extends": [
+    {
+      "roleId": "developer",
+      "version": "1.0.0"
+    }
+  ],
+  "profile": {
+    "name": "Adversarial Reviewer",
+    "description": "Reviews other agents' changes as an adversary: reproduces concrete failures in its own worktree and reports them with evidence, never editing the change it reviews."
+  },
+  "checks": []
+}

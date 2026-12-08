@@ -167,8 +167,40 @@ it("collects every debt source into one line with count, oldest age, and top rea
   const lines = formatRepositoryHealth(projection, healthNow).split("\n");
   expect(lines.filter((line) => line.includes("Lervo debt"))).toHaveLength(1);
   expect(lines[0]).toMatch(
-    /^Lervo health: Lervo debt \(no owner action\): 5 held, oldest 2d, top reason \S+ \(node_supervision 1, held_effect 2, knowledge_convergence_owner 1\); Lervo retries each; details: lervo application attention --json\./u,
+    /^Lervo health: Lervo debt \(no owner action\): 5 held, oldest 2d, top reason \S+ \(node_supervision 1, held_effect 2, knowledge_convergence_owner 1\); what clears each: lervo application attention --json\./u,
   );
+});
+
+it("claims no retry for a captured decision, which waits for an agent to record or dismiss it", () => {
+  const attention = createOperatingAttentionReport({
+    projectId: "prj_health",
+    workstream: null,
+    workstreamFreshness: null,
+    canonicalization: { coverage: "complete", candidates: [] },
+    knowledgeLifecycle: { coverage: "complete", issues: [] },
+    knowledgeConvergence: { owner: null },
+    observedAt: healthNow,
+  });
+  const captured = {
+    kind: "captured_decision",
+    state: "lervo_debt",
+    heldKind: "cross_check_disagreement",
+    attribution: { waitingSince: "2026-10-30T12:00:00.000Z", requiresUserAction: false },
+  };
+  const projection = healthyProjection();
+  projection.measures.lervoDebt = projectHealthLervoDebt({
+    now: healthNow,
+    attention: { ...attention, items: [captured] },
+    maintenance: null,
+    continuity: null,
+    nodeHealth: null,
+  } as never);
+  const line = formatRepositoryHealth(projection, healthNow)
+    .split("\n")
+    .find((text) => text.includes("Lervo debt"));
+  expect(line).toContain("(captured_decision 1)");
+  expect(line).not.toMatch(/retr(y|ies)/u);
+  expect(line).toContain("what clears each: lervo application attention --json.");
 });
 
 it("reports a missing credential as a notice beside the debt, never as an approval", () => {

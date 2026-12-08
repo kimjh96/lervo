@@ -34,43 +34,19 @@
   min-width: 0;
 }
 
-.asker {
-  display: inline-flex;
-  gap: var(--space-6);
-  align-items: center;
-  height: var(--size-control-md);
-  padding-inline: var(--space-6) var(--space-10);
-  border: 0;
-  border-radius: var(--radius-full);
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--type-meta-size);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color var(--motion-duration-color) var(--motion-easing-standard),
-    background-color var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.asker:hover {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-/* The shown asker and step sit on the quiet fill; only a chosen option takes the selection fill. */
-.asker[aria-selected="true"] {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.asker:focus-visible,
-.stepName:focus-visible,
+/* The keyboard's ring goes around the whole line, as the pointer's fill does: an option's, and
+   the "Other" line's while its mark or its field holds focus the keyboard moved (mockup
+   ade-text-field). A text field matches `:focus-visible` on every press, so the field marks the
+   keyboard's focus with `data-keyboard-focus`, until its first key. */
 .option:focus-visible,
-.otherChoice:focus-visible,
-.quiet:focus-visible,
-.action:focus-visible {
+.other:has(> .otherChoice:focus-visible),
+.other:has(> [data-keyboard-focus]:focus) {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
+}
+
+.otherChoice:focus-visible {
+  outline: none;
 }
 
 /* How many questions the agent asks, on the needs-you color its conversation's dot wears. */
@@ -125,46 +101,6 @@
   gap: var(--space-4);
 }
 
-.stepName {
-  display: inline-flex;
-  gap: var(--space-4);
-  align-items: center;
-  height: var(--size-control-sm);
-  padding-inline: var(--space-8);
-  border: 0;
-  border-radius: var(--radius-full);
-  color: var(--color-text-tertiary);
-  font: inherit;
-  font-size: var(--type-caption-size);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color var(--motion-duration-color) var(--motion-easing-standard),
-    background-color var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.stepName:hover:not(:disabled) {
-  color: var(--color-text-primary);
-}
-
-.stepName[data-done] {
-  color: var(--color-text-secondary);
-}
-
-.stepName[data-done] svg {
-  color: var(--color-accent);
-}
-
-.stepName[aria-current="step"] {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.stepName:disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
-}
-
 /* Options are lines, not boxes: their marks line up with the question's text. */
 .options {
   display: flex;
@@ -200,8 +136,7 @@
 }
 
 .option:disabled,
-.otherChoice:disabled,
-.field:disabled {
+.otherChoice:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;
 }
@@ -252,15 +187,22 @@
   text-wrap: balance;
 }
 
-/* The owner's own words: the choice's mark, then a field that chooses it as they write. */
+/* The owner's own words: the choice's mark, then a field that chooses it as they write. The line
+   is an option's: the same padding, so its words start at the labels' edge, the same height, and
+   the same fills under the pointer, while its field holds the focus, and once chosen. */
 .other {
   display: flex;
   gap: var(--space-10);
   align-items: center;
-  padding-block: var(--space-2);
-  padding-inline: var(--space-6) 0;
+  padding: var(--space-6);
   border-radius: var(--radius-md);
+  cursor: text;
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.other:hover:not(:has(:disabled)),
+.other:has(> input:focus) {
+  background: var(--color-surface-hover-filled);
 }
 
 .other[data-checked] {
@@ -280,31 +222,6 @@
   cursor: pointer;
 }
 
-/* The owner's own words read as one more line until focused: no box, the accent edge on focus
-   (ADE craft rules, 2). */
-.field {
-  flex: 1;
-  min-width: 0;
-  height: var(--size-control-md);
-  padding-inline: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--type-list-size);
-  background: transparent;
-}
-
-/* The focus ring sits inside the field, at the ring's width, in place of its faint edge. */
-.field:focus {
-  outline: none;
-  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
-}
-
-.field::placeholder {
-  color: var(--color-text-tertiary);
-}
-
 /* "Back" as quiet text, how long the questions have waited, and the action: on the quiet fill, and
    on the accent only once it sends, as the reply card's send (ADE craft rules, 5 and 6; composer
    mockup v5). */
@@ -313,58 +230,6 @@
   gap: var(--space-6);
   align-items: center;
   margin-block-start: var(--space-8);
-}
-
-.quiet,
-.action {
-  flex: none;
-  /* One row of buttons shares one least width (ADE craft rules, 5). */
-  min-width: var(--layout-button-min-width);
-  height: var(--size-control-md);
-  padding-inline: var(--space-12);
-  border: 0;
-  border-radius: var(--radius-md);
-  font: inherit;
-  font-size: var(--type-meta-size);
-  cursor: pointer;
-  transition:
-    color var(--motion-duration-color) var(--motion-easing-standard),
-    background-color var(--motion-duration-color) var(--motion-easing-standard),
-    opacity var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.quiet {
-  color: var(--color-text-secondary);
-  background: transparent;
-}
-
-.quiet:hover:not(:disabled) {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.action {
-  color: var(--color-text-primary);
-  background: var(--color-surface-hover-filled);
-}
-
-.action:hover:not(:disabled) {
-  background: var(--color-surface-selected-filled);
-}
-
-.action[data-sends] {
-  color: var(--color-on-accent);
-  background: var(--color-accent);
-}
-
-.action[data-sends]:hover:not(:disabled) {
-  background: var(--color-accent);
-}
-
-.quiet:disabled,
-.action:disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
 }
 
 .failure {

@@ -26,8 +26,22 @@
 
 /* A notice that opens deepens its tint under the pointer, as a mention's fill does; one that does
    not open stays still, so nothing about it reads as pressable (Orin, pli_8425c07b). */
-.notice:has(> button.line:hover) {
+.notice:has(> button:hover) {
   --notice-tint: var(--opacity-tint-notice-active);
+}
+
+/* Held down, the deeper tint takes a step of the primary text color (ADE design system, "States");
+   the flush button inside draws nothing itself. */
+.notice:has(> button:active) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    color-mix(
+      in srgb,
+      var(--notice-color) calc(var(--opacity-tint-notice-active) * 100%),
+      transparent
+    )
+  );
 }
 
 .line {
@@ -38,21 +52,6 @@
   margin: 0;
   padding-block: var(--space-6);
   padding-inline: var(--space-10) var(--space-12);
-  border: 0;
-  border-radius: var(--radius-md);
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  background: transparent;
-}
-
-button.line {
-  cursor: pointer;
-}
-
-.line:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
 }
 
 /* The icon sits in a box as tall as the sentence's first line, at its middle. */
@@ -83,12 +82,6 @@ button.line {
   align-items: center;
   height: calc(var(--type-meta-size) * var(--type-meta-line-height));
   color: var(--color-text-tertiary);
-  transform: rotate(-90deg);
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open="true"] {
-  transform: none;
 }
 
 /* What an opened notice shows starts where its sentence does, inside the tint; each part it holds
