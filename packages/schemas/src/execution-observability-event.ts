@@ -118,7 +118,25 @@ export const executionStageIdsV1 = [
   "total",
 ] as const;
 
-export const executionStageIds = [...executionStageIdsV1, "query_projection"] as const;
+export const executionStageIdsV2 = [...executionStageIdsV1, "query_projection"] as const;
+
+/**
+ * Catalog 3 (schema 25) times each operation of a terminal `Stop` under its own stage, where
+ * catalog 2 summed five of them under `lifecycle_inspection` and left two unmeasured
+ * (pli_3c352860). `lifecycle_inspection` keeps only the lifecycle inspection itself.
+ */
+export const terminalStopStageIds = [
+  "session_checkpoint",
+  "stop_reconciliation",
+  "turn_expectation",
+  "stop_decision",
+  "turn_governance",
+  "context_outcomes",
+] as const;
+
+export type TerminalStopStageId = (typeof terminalStopStageIds)[number];
+
+export const executionStageIds = [...executionStageIdsV2, ...terminalStopStageIds] as const;
 
 export const executionStageIdSchema = { type: "string", enum: executionStageIds } as const;
 
@@ -207,7 +225,7 @@ const executionStagesObservedProperties = {
     anyOf: [{ type: "string", enum: ["UserPromptSubmit", "Stop"] }, { type: "null" }],
   },
   observationSetId: { type: "string", pattern: "^stgobs_[a-f0-9]{24}$" },
-  stageCatalogVersion: { type: "integer", enum: [1, 2] },
+  stageCatalogVersion: { type: "integer", enum: [1, 2, 3] },
   environmentProfileDigest: sha256Schema,
   repositoryProfile: { type: "string", enum: ["small", "medium", "large", "custom"] },
   stages: {
@@ -256,6 +274,24 @@ export const executionStagesObservedEventPayloadSchema = {
       required: ["executionMode", "workId", "terminalObservationId"],
     },
   ],
+  // Catalogs 1 and 2 name no catalog 3 stage.
+  if: { properties: { stageCatalogVersion: { type: "integer", enum: [1, 2] } } },
+  then: {
+    properties: {
+      stages: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            stageId: { type: "string", enum: executionStageIdsV2 },
+            parentStageId: {
+              anyOf: [{ type: "string", enum: executionStageIdsV2 }, { type: "null" }],
+            },
+          },
+        },
+      },
+    },
+  },
   additionalProperties: false,
 } as const;
 
@@ -271,6 +307,25 @@ export const executionStagesObservedBeforeV13 = {
   then: {
     properties: {
       payload: { type: "object", propertyNames: { not: { const: "delivery" } } },
+    },
+  },
+} as const;
+
+/** Keeps stage catalog 3 out of the envelope versions older readers accept. */
+export const executionStagesObservedBeforeV25 = {
+  if: {
+    properties: {
+      type: { const: "execution.stages.observed" },
+      schemaVersion: { type: "integer", maximum: 24 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: {
+        type: "object",
+        properties: { stageCatalogVersion: { type: "integer", maximum: 2 } },
+      },
     },
   },
 } as const;
