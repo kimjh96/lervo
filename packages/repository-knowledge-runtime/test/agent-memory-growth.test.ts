@@ -216,7 +216,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     const root = await grow(storage);
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [agentId],
-      unsent: [],
+      unsent: {},
       work: {},
     });
     // The same week checked again tells nothing more.
@@ -286,7 +286,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     await seed({ [agentId]: 1_000_000 });
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
-      unsent: [],
+      unsent: {},
       work: {},
     });
     const state = await growthState(root);
@@ -297,7 +297,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     await seed({});
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
-      unsent: [],
+      unsent: {},
       work: {},
     });
     expect((await growthState(root)).peaks).toEqual({});
@@ -305,7 +305,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     await seed({ [agentId]: 5 });
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [agentId],
-      unsent: [],
+      unsent: {},
       work: {},
     });
   });
@@ -349,7 +349,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     // A week with no live entry is a week of 0 bytes, not the end of the agent's history.
     expect(
       await checkMemoryGrowth({ root, store: storage, now: new Date("2026-10-19T12:00:00Z") }),
-    ).toEqual({ told: [], unsent: [], work: {} });
+    ).toEqual({ told: [], unsent: {}, work: {} });
     const emptied = await growthState(root);
     expect(emptied.agents[agentId]!.at(-1)).toEqual({ week: "2026-10-19", entries: 0, bytes: 0 });
     expect(emptied.peaks[agentId]).toBe(900_000);
@@ -363,7 +363,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
       });
       expect(
         await checkMemoryGrowth({ root, store: storage, now: new Date(`${day}T12:00:00Z`) }),
-      ).toEqual({ told: [], unsent: [], work: {} });
+      ).toEqual({ told: [], unsent: {}, work: {} });
     }
     expect((await growthState(root)).peaks[agentId]).toBe(1_000_000);
     expect(await readEffectNotices(root)).toEqual([]);
@@ -427,7 +427,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     // A value that is not a byte count passed every comparison and named a growing agent.
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
-      unsent: [],
+      unsent: {},
       work: {},
     });
     const state = await growthState(root);
@@ -443,7 +443,7 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     vi.mocked(recordEffectNotice).mockRejectedValueOnce(new Error("disk full"));
     expect(await checkMemoryGrowth({ root, store: storage, now: lastWeek })).toEqual({
       told: [],
-      unsent: [agentId],
+      unsent: { [agentId]: "notice_write_failed: disk full" },
       work: {},
     });
     const state = await growthState(root);
@@ -456,14 +456,14 @@ describe("memory that keeps growing opens work (ADR-0726 decision 4)", () => {
     vi.mocked(recordEffectNotice).mockResolvedValueOnce(undefined);
     expect(
       await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:05:00Z") }),
-    ).toEqual({ told: [], unsent: [agentId], work: {} });
+    ).toEqual({ told: [], unsent: { [agentId]: "notice_not_kept" }, work: {} });
     expect((await growthState(root)).unsent).toEqual({
       [agentId]: { week: "2026-11-30", code: "notice_not_kept" },
     });
     // The next anchor step, the same week: the notice is written and the week told once.
     expect(
       await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:10:00Z") }),
-    ).toEqual({ told: [agentId], unsent: [], work: {} });
+    ).toEqual({ told: [agentId], unsent: {}, work: {} });
     expect((await growthState(root)).unsent).toEqual({});
     expect(
       (await checkMemoryGrowth({ root, store: storage, now: new Date("2026-11-30T12:20:00Z") }))
