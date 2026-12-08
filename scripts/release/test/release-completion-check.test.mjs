@@ -258,7 +258,14 @@ describe("CLI release completion", () => {
     await git(root, "add", ".");
     await git(root, "commit", "-m", "feat: add next CLI behavior");
     const moved = await git(root, "rev-parse", "HEAD");
-    await git(root, "merge", "--no-ff", "-m", "Merge pull request #2 from lervo/release-cli", prepared);
+    await git(
+      root,
+      "merge",
+      "--no-ff",
+      "-m",
+      "Merge pull request #2 from lervo/release-cli",
+      prepared,
+    );
     const merged = await git(root, "rev-parse", "HEAD");
     const inspect = () => inspectReleaseCompletion({ repositoryRoot: root, baseRevision: moved });
 
