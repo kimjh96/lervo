@@ -192,6 +192,9 @@ async function runFreshnessCrossCheckRound(input: {
     0,
     freshnessCrossCheckRoundBudget(candidate, input.maximumTokens) - candidate.tokensObserved,
   );
+  // ADR-0766: one call is charged at most one candidate budget, which every day that admits the
+  // stage can pay, so a round never waits for a day larger than the daily budget.
+  const bound = Math.min(remaining, input.maximumTokens);
   // ADR-0756: the round is estimated as it is sent, with the fixed cost every call is charged.
   const estimated = freshnessEstimatedRequestTokens({
     source,
@@ -199,10 +202,10 @@ async function runFreshnessCrossCheckRound(input: {
     schema: contract.schema,
     prompt: documentFreshnessCrossCheckInstruction,
   });
-  if (estimated > remaining) return unavailable("freshness_budget_exhausted");
-  // A call can be charged up to the whole remaining candidate budget, so the daily budget must
-  // afford that bound. It resets; until then the cross-check waits without counting a deferral.
-  if (remaining > (input.dailyRemaining ?? Number.POSITIVE_INFINITY))
+  if (estimated > bound) return unavailable("freshness_budget_exhausted");
+  // A call can be charged up to its bound, so the daily budget must afford that bound. It
+  // resets; until then the cross-check waits without counting a deferral.
+  if (bound > (input.dailyRemaining ?? Number.POSITIVE_INFINITY))
     return { candidate, tokensObserved: 0, status: "pending" };
   // Each round and each retry is its own session and run; the first keeps the ADR-0557 identity.
   const round = candidate.crossCheckRounds?.length ?? 0;
@@ -228,7 +231,7 @@ async function runFreshnessCrossCheckRound(input: {
     if (reason === "knowledge_foreground_yield")
       return { candidate, tokensObserved: 0, status: "pending" };
     // A call that reached the provider and then failed may have spent tokens: charge the bound.
-    if (result.attempted === true) return unavailable(reason, remaining, runId);
+    if (result.attempted === true) return unavailable(reason, bound, runId);
     if (
       reason === "knowledge_capacity_unavailable" &&
       review.deferrals + 1 < MAXIMUM_CAPACITY_DEFERRALS
@@ -243,13 +246,12 @@ async function runFreshnessCrossCheckRound(input: {
     }
     return unavailable(reason);
   }
-  // A call that may have reached the model with unobserved usage is charged at the remaining bound.
-  if (result.status === "failed")
-    return unavailable("cross_check_provider_failed", remaining, runId);
+  // A call that may have reached the model with unobserved usage is charged at its bound.
+  if (result.status === "failed") return unavailable("cross_check_provider_failed", bound, runId);
   if (result.usage === null)
-    return unavailable("cross_check_usage_unavailable", remaining, runId, result.provider);
+    return unavailable("cross_check_usage_unavailable", bound, runId, result.provider);
   const observed = result.usage.totalTokens;
-  if (observed > remaining)
+  if (observed > bound)
     return unavailable("freshness_budget_exhausted", observed, runId, result.provider);
   const verdicts = contract.parse(result.value);
   if (verdicts === null)

@@ -422,7 +422,8 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
     { timeout: 120_000 },
     async () => {
       const f = await setup();
-      // The day pays generation and round one, but not the second round's 35,100-token bound.
+      // The day pays generation and round one, but not the second round's call, which may be
+      // charged one candidate budget of 30,000 tokens.
       await writeFile(
         `${f.root}/.lervo/knowledge/policy.yaml`,
         JSON.stringify({
@@ -445,12 +446,12 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         tokensObserved: 11_150 + 13_750,
       });
       expect(await f.read("AGENTS.md")).toBe(AGENTS_V2);
-      // Once 35,100 of the day are left, the next cycle pays it.
+      // Once 30,000 of the day are left, the next cycle pays it.
       const state = await readFreshnessCycleState(f.root);
       expect(state.budget.tokensUsed).toBe(11_150 + 13_750);
       await writeFreshnessCycleState(f.root, {
         ...state,
-        budget: { ...state.budget, tokensUsed: 50_000 - 35_100 },
+        budget: { ...state.budget, tokensUsed: 50_000 - 30_000 },
       });
       await f.cycle(new Date(testNow() + 60_000));
       expect(await tasks()).toEqual([
@@ -464,6 +465,55 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         crossCheck: "agreement",
         tokensObserved: 11_150 + 13_750 + 13_750,
       });
+    },
+  );
+
+  it(
+    "asks a safety edit's second round on a new day when the day budget equals one candidate budget (ADR-0766)",
+    { timeout: 120_000 },
+    async () => {
+      const f = await setup();
+      // Round two's budget is 35,100, more than a 30,000-token day; its call is still charged at
+      // most one candidate budget, so a new day pays it instead of leaving it pending for good.
+      await writeFile(
+        `${f.root}/.lervo/knowledge/policy.yaml`,
+        JSON.stringify({
+          ...(JSON.parse(await f.read(".lervo/knowledge/policy.yaml")) as object),
+          documentFreshness: { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 30_000 },
+        }),
+      );
+      await safetyEditAtTheBound(f);
+      await f.cycle();
+      const tasks = async () => (await f.providerCalls()).map((call) => call.task);
+      expect(await tasks()).toEqual([
+        "document_freshness_candidate",
+        "document_freshness_cross_check",
+      ]);
+      const [waiting] = await listFreshnessCandidates(f.root);
+      expect(waiting).toMatchObject({
+        state: "generated",
+        crossCheckReview: expect.objectContaining({ status: "pending" }),
+        tokensObserved: 11_150 + 13_750,
+      });
+      // A new day: the same-day cycle with the day's spend reset stands in for it.
+      const state = await readFreshnessCycleState(f.root);
+      await writeFreshnessCycleState(f.root, {
+        ...state,
+        budget: { ...state.budget, tokensUsed: 0 },
+      });
+      await f.cycle(new Date(testNow() + 60_000));
+      expect(await tasks()).toEqual([
+        "document_freshness_candidate",
+        "document_freshness_cross_check",
+        "document_freshness_cross_check",
+      ]);
+      const [applied] = await listFreshnessCandidates(f.root);
+      expect(applied).toMatchObject({
+        state: "applied",
+        crossCheck: "agreement",
+        tokensObserved: 11_150 + 13_750 + 13_750,
+      });
+      expect(await f.read("AGENTS.md")).toContain("`v4/argo4/live/engine.py: Limits`");
     },
   );
 
