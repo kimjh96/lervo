@@ -38,7 +38,7 @@ PR, main push, explicit dispatch, or scheduled audit
   -> for code or uncertain changes: build once
        -> manifest and SBOM: exact check for an unreleased version or an edit,
           otherwise generated from the build and reported (ADR-0572)
-       -> four test shards consuming that exact build
+       -> six test shards consuming that exact build (ADR-0774)
   -> one aggregate success/failure result
 
 successful current main
@@ -268,7 +268,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 ### Six test shards (2026-12-08)
 
-[ADR-0772](../../decisions/operations/services/continuous-integration/0772-run-the-code-quality-tests-in-six-shards.md) splits the tests into six shards to shorten the test span of a full run, which a release waits for, and has every reader of shard jobs judge a run by its own matrix:
+[ADR-0774](../../decisions/operations/services/continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) splits the tests into six shards to shorten the test span of a full run, which a release waits for, and has every reader of shard jobs judge a run by its own matrix:
 
 - [ ] The workflow runs six shards, and the reuse receipt, the shadow, the ledger readers, the main guard, and release admission read shard jobs of any count (Sena). Done when its pull request merges.
 - [ ] A day of `main` push runs after the merge is reported on `pli_0acad109` with median and p90 wall time, test span, and shard queue time (Sena). Done when the test span is under 9 minutes against the 12.7-minute median.

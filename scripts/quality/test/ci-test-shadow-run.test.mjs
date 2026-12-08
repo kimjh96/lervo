@@ -697,6 +697,8 @@ describe("shadow comparison", () => {
     });
     expect(written).toMatchObject({ run: { id: "9", revision } });
     expect(report.toolchainDigests).toEqual([SHADOW_TOOLCHAIN]);
+    // This run's jobs are `Tests (shard <n>/CI_TEST_SHARD_COUNT)`; each took 600 seconds.
+    expect(report.shards.map(({ index, jobSeconds }) => [index, jobSeconds])).toEqual([[1, 600]]);
     expect(Object.keys(written.inputs)).toEqual([
       "a.test.ts",
       "b.test.ts",

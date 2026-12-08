@@ -1,5 +1,5 @@
 /**
- * The Code quality test shard jobs (ADR-0496, amended by ADR-0772). `code-quality.yml` runs
+ * The Code quality test shard jobs (ADR-0496, amended by ADR-0774). `code-quality.yml` runs
  * `CI_TEST_SHARD_COUNT` shards named `Tests (shard <n>/<count>)`; `code-quality-workflow.test.mjs`
  * pins the matrix to this count. Readers of earlier runs judge a run by its own matrix, whatever
  * its count, so runs from before a count change still read as complete or incomplete. Release

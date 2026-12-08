@@ -144,7 +144,7 @@ describe("code-quality workflow", () => {
   it("runs the whole test suite in bounded shards after a build", async () => {
     const workflow = parse(await readFile(workflowPath, "utf8"));
     const job = workflow.jobs.test;
-    // The readers of shard jobs take their count from `ci-test-shard-jobs.mjs` (ADR-0772).
+    // The readers of shard jobs take their count from `ci-test-shard-jobs.mjs` (ADR-0774).
     assert.deepEqual(
       job.strategy.matrix.shard,
       Array.from({ length: CI_TEST_SHARD_COUNT }, (_, index) => index + 1),

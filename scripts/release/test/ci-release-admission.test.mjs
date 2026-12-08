@@ -81,7 +81,7 @@ describe("release effect CI admission", () => {
         evaluateReleaseCi({ ...input, jobs: jobs.filter((job) => job !== missing) }).status,
       ).toBe("blocked");
   });
-  it("needs every test shard of the run's own matrix, whatever its count (ADR-0772)", () => {
+  it("needs every test shard of the run's own matrix, whatever its count (ADR-0774)", () => {
     expect(workflowShards).toEqual(shardNames(workflowShards.length));
     expect(coversEveryTestShard(new Set(workflowShards))).toBe(true);
     // A run from before a shard count change is judged by the matrix it ran.

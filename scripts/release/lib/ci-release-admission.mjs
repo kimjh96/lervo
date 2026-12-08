@@ -15,7 +15,7 @@ const releaseDispatchActor = "github-actions[bot]";
 // own matrix of N succeeded, so a run from before a shard count change is judged by its own count.
 const testShardJob = /^Tests \(shard (\d+)\/(\d+)\)$/u;
 
-/** Whether the succeeded job names hold every test shard of one matrix (ADR-0772). */
+/** Whether the succeeded job names hold every test shard of one matrix (ADR-0774). */
 export function coversEveryTestShard(successful) {
   const byCount = new Map();
   for (const name of successful) {
