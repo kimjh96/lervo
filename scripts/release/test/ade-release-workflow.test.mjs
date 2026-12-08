@@ -220,6 +220,44 @@ describe("ADE release workflow", () => {
       await answer("checks.json", checks);
       expect(refusal(() => checkOut(pinned))).toBe("ade_release_pinned_unverified");
     }
+    // GitHub returns one run per suite (2ab0fa4a9 had a success and a failure): only the newest
+    // counts, so an older success never outvotes a newer failure, a running hold, or a queued run.
+    const older = { ...success, id: 1, started_at: "2026-12-08T10:00:00Z" };
+    for (const newer of [
+      { ...success, id: 2, started_at: "2026-12-08T10:30:00Z", conclusion: "failure" },
+      {
+        ...success,
+        id: 2,
+        started_at: "2026-12-08T10:30:00Z",
+        status: "in_progress",
+        conclusion: null,
+      },
+      { ...success, id: 2, started_at: null, status: "queued", conclusion: null },
+    ]) {
+      for (const runs of [
+        [newer, older],
+        [older, newer],
+      ]) {
+        await answer("checks.json", { check_runs: runs });
+        expect(refusal(() => checkOut(pinned))).toBe("ade_release_pinned_unverified");
+      }
+    }
+    // A newer success after an older failure passes, and another app's newer run is not a verdict.
+    await answer("checks.json", {
+      check_runs: [
+        {
+          ...success,
+          id: 3,
+          started_at: "2026-12-08T11:00:00Z",
+          app: { slug: "someone-else" },
+          conclusion: "failure",
+        },
+        { ...older, conclusion: "failure" },
+        { ...success, id: 2, started_at: "2026-12-08T10:30:00Z" },
+      ],
+    });
+    expect(refusal(() => checkOut(pinned))).toBeNull();
+    git("checkout", "--quiet", "main");
     await answer("checks.json", passed);
 
     // The pull request's ref must still be the approved head when it is fetched.
@@ -235,6 +273,22 @@ describe("ADE release workflow", () => {
     expect(refusal(() => checkOut({ ...pinned, PINNED_HEAD: later }))).toBe(
       "ade_release_pinned_not_preparation",
     );
+    // Each half refuses on its own: a version change under another subject, and the subject
+    // without a version change.
+    for (const [message, path, content] of [
+      ["feat(ade): bump the version", "apps/ade/package.json", '{"version":"0.3.0"}\n'],
+      ["chore(ade): prepare release", "apps/ade/notes.txt", "again\n"],
+    ]) {
+      git("checkout", "--quiet", "prepare");
+      await write(path, content);
+      const half = commit(message);
+      git("push", "--quiet", "--force", "origin", `${half}:refs/pull/7/head`);
+      git("checkout", "--quiet", "main");
+      await answer("pr.json", { ...open, headRefOid: half });
+      expect(refusal(() => checkOut({ ...pinned, PINNED_HEAD: half }))).toBe(
+        "ade_release_pinned_not_preparation",
+      );
+    }
 
     // The version is already tagged at another commit.
     git("push", "--quiet", "--force", "origin", `${head}:refs/pull/7/head`);

@@ -134,6 +134,16 @@ describe("ADE release preparation (ADR-0615)", () => {
     expect(
       await planAdeRelease(root, { taggedVersions: async () => ["0.1.0", "0.0.9"] }),
     ).toMatchObject({ version: "0.1.1" });
+    // 0.9.1 sorts above 0.10.0 as text, and the first tag is not the highest in either order.
+    const nine = await ade("0.9.0");
+    await createReleaseIntent(nine, { impact: "patch", summary, target: "ade" });
+    for (const tagged of [
+      ["0.9.0", "0.10.0"],
+      ["0.10.0", "0.9.0"],
+    ])
+      await expect(
+        planAdeRelease(nine, { taggedVersions: async () => tagged }),
+      ).rejects.toMatchObject({ code: "ade_version_already_tagged" });
     await expect(
       planAdeRelease(root, {
         taggedVersions: async () => {

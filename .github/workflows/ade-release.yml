@@ -81,10 +81,13 @@ jobs:
               git diff --quiet "${PINNED_HEAD}^" "${PINNED_HEAD}" -- apps/ade/package.json; then
               blocked "ade_release_pinned_not_preparation: ${PINNED_HEAD} in #${PULL_REQUEST} is not a '${subject}' commit that sets the ADE version."
             fi
-            verified="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${PINNED_HEAD}/check-runs?check_name=CI%20verification%20(lervo-ci-v1)" \
-              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .status == "completed" and .conclusion == "success")] | length')"
-            [ "${verified:-0}" -gt 0 ] ||
-              blocked "ade_release_pinned_unverified: ${PINNED_HEAD} has no passed CI verification (lervo-ci-v1) check."
+            # GitHub returns one run of the check per suite, so an older success can sit beside a newer
+            # failure or a hold still running. Only the newest run counts, as branch protection reads it
+            # (ADR-0783); a run that has not started yet sorts as the newest.
+            verified="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${PINNED_HEAD}/check-runs?check_name=CI%20verification%20(lervo-ci-v1)&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by([(.started_at // "~"), (.id // 0)]) | last | select(. != null and .status == "completed" and .conclusion == "success") | "verified"')"
+            [ "${verified}" = "verified" ] ||
+              blocked "ade_release_pinned_unverified: the newest CI verification (lervo-ci-v1) check of ${PINNED_HEAD} has not passed."
             preparation="${PINNED_HEAD}"
           else
             version="$(git show HEAD:apps/ade/package.json | jq -r '.version')"
