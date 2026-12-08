@@ -112,10 +112,13 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     });
     await turnJudgmentAtReenteredStop(input, ports);
     const entries = await record(root);
+    // It names the stretch it judged, so the resident judges it again (ADR-0764).
     expect(entries[0]!.afterHold).toEqual({
       status: "unchecked",
       reason: "check_unfinished",
       violations: [],
+      transcript: { path: entries[0]!.transcript!.path, start: 1, end: 2 },
+      at: now.toISOString(),
     });
     // Never "held, put right": the turn's words after the hold were not decided.
     expect(ownerRuleViolatedItems(entries, now)).toMatchObject([
@@ -696,9 +699,15 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     transcript.lines.push(assistant("m2", "앞선 턴의 영어를 고쳤어요."));
     await turnJudgmentAtReenteredStop(input, ports);
     const entries = await readTurnJudgments(root, later);
+    const own = entries[1]!;
     expect(entries.map((item) => item.afterHold)).toEqual([
-      { status: "judged", violations: [] },
-      { status: "judged", violations: [] },
+      { status: "judged", violations: [], by: own.turnKey },
+      {
+        status: "judged",
+        violations: [],
+        transcript: { path: own.transcript!.path, start: 1, end: 2 },
+        at: later.toISOString(),
+      },
     ]);
     expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
       { count: 1, sentBack: 1, putRight: 1 },
@@ -917,9 +926,16 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     });
     await turnJudgmentAtReenteredStop(input, ports);
     const entries = await readTurnJudgments(root, later);
+    const own = entries[1]!;
     expect(entries.map((item) => item.afterHold)).toEqual([
-      { status: "unchecked", reason: "check_unfinished", violations: [] },
-      { status: "unchecked", reason: "check_unfinished", violations: [] },
+      { status: "unchecked", reason: "check_unfinished", violations: [], by: own.turnKey },
+      {
+        status: "unchecked",
+        reason: "check_unfinished",
+        violations: [],
+        transcript: { path: own.transcript!.path, start: 1, end: 2 },
+        at: later.toISOString(),
+      },
     ]);
     expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
       { count: 1, sentBack: 1, putRight: 0 },
@@ -961,7 +977,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     await turnJudgmentAtReenteredStop(input, ports);
     const [named, own] = await readTurnJudgments(root, later);
     // The turn put RULE right; its OTHER violation belongs to the holding turn alone.
-    expect(named!.afterHold).toEqual({ status: "judged", violations: [] });
+    expect(named!.afterHold).toEqual({ status: "judged", violations: [], by: own!.turnKey });
     expect(own!.afterHold).toMatchObject({
       status: "judged",
       violations: [{ ruleId: OTHER.ruleId, quote: "TODO 남았어요." }],
@@ -977,10 +993,40 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     transcript.lines.push(assistant("m2", "Still English."));
     ports.clock = () => TURN_JUDGMENT_HANDLER_LIMIT_MS;
     await turnJudgmentAtReenteredStop(input, ports);
-    expect((await readTurnJudgments(root, later)).map((item) => item.afterHold)).toEqual([
-      { status: "unchecked", reason: "budget", violations: [] },
-      { status: "unchecked", reason: "budget", violations: [] },
+    const entries = await readTurnJudgments(root, later);
+    const own = entries[1]!;
+    // The stretch is named, so the resident judges what no `Stop` had time for (ADR-0764).
+    expect(entries.map((item) => item.afterHold)).toEqual([
+      { status: "unchecked", reason: "budget", violations: [], by: own.turnKey },
+      {
+        status: "unchecked",
+        reason: "budget",
+        violations: [],
+        transcript: { path: own.transcript!.path, start: 1, end: 2 },
+        at: later.toISOString(),
+      },
     ]);
+  });
+
+  it("records the stretch of a correction it cannot judge for want of its rules", async () => {
+    const { ports, input, transcript, root, later } = await heldForEarlierTurn();
+    transcript.lines.push(assistant("m2", "Still English."));
+    ports.rules = async () => null;
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [named, own] = await readTurnJudgments(root, later);
+    expect(named!.afterHold).toEqual({
+      status: "unchecked",
+      reason: "rules_unreadable",
+      violations: [],
+      by: own!.turnKey,
+    });
+    expect(own!.afterHold).toEqual({
+      status: "unchecked",
+      reason: "rules_unreadable",
+      violations: [],
+      transcript: { path: own!.transcript!.path, start: 1, end: 2 },
+      at: later.toISOString(),
+    });
   });
 
   it("records the holding turn's correction unchecked too when its own check had not finished", async () => {
@@ -994,8 +1040,14 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     ports.clock = () => TURN_JUDGMENT_HANDLER_LIMIT_MS;
     await turnJudgmentAtReenteredStop(input, ports);
     expect((await readTurnJudgments(root, later)).map((item) => item.afterHold)).toEqual([
-      { status: "unchecked", reason: "budget", violations: [] },
-      { status: "unchecked", reason: "budget", violations: [] },
+      { status: "unchecked", reason: "budget", violations: [], by: own!.turnKey },
+      {
+        status: "unchecked",
+        reason: "budget",
+        violations: [],
+        transcript: { path: own!.transcript!.path, start: 1, end: 2 },
+        at: later.toISOString(),
+      },
     ]);
   });
 
@@ -1012,8 +1064,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: "Still English." }, ports);
     const entries = await readTurnJudgments(root, secondStop);
     expect(entries.map((item) => item.turnKey)).toEqual([named!.turnKey, own!.turnKey]);
+    // No stretch is named: no later judgment can read the turn's words after its hold.
     expect(entries.map((item) => item.afterHold)).toEqual([
-      { status: "unchecked", reason: "transcript_unreadable", violations: [] },
+      { status: "unchecked", reason: "transcript_unreadable", violations: [], by: own!.turnKey },
       { status: "unchecked", reason: "transcript_unreadable", violations: [] },
     ]);
     expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
