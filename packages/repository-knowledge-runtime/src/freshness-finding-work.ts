@@ -24,6 +24,11 @@ const FRESHNESS_REQUEST_PAGING = "lervo.document-freshness.request-pages.v1";
  * ADR-0751 deferred it, so a recovery exhausted before section pages opens again once.
  */
 const FRESHNESS_DOCUMENT_PAGING = "lervo.document-freshness.document-pages.v1";
+/**
+ * ADR-0790: a path whose diff fits no page alone is cut into pieces of its hunks where ADR-0751
+ * deferred it, so a recovery exhausted before diff pieces opens again once.
+ */
+const FRESHNESS_DIFF_PIECES = "lervo.document-freshness.diff-pieces.v1";
 
 export function freshnessRecoveryKey(
   entry: PrioritizedDocumentFreshnessFinding,
@@ -39,6 +44,7 @@ export function freshnessRecoveryKey(
       DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
       FRESHNESS_REQUEST_PAGING,
       FRESHNESS_DOCUMENT_PAGING,
+      FRESHNESS_DIFF_PIECES,
     ]),
   );
 }
