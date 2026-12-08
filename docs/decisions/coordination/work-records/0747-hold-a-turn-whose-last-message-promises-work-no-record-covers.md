@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
-Amended by: [ADR-0770](../../knowledge/store/turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (the hold asks only for a record)
+Amended by: [ADR-0770](../../knowledge/store/turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (the hold asks only for a record), [ADR-0796](../../knowledge/store/turn-judgment/0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) (a `Stop` judges no earlier turn's promise)
 Amends: [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md) ("Lervo checks the records, never the words", and Limits), [ADR-0738](../../knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (open work, the check, and what counts as unfinished), [ADR-0700](0700-call-agents-only-when-work-changes.md) (item 2 of "The seven items")
 Related: [ADR-0745](../../knowledge/store/turn-judgment/0745-judge-unchecked-turns-while-turns-run.md) (the resident judges unchecked turns), [next steps](../../../specifications/knowledge/work-records/next-steps.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [the replay](../../../evidence/quality/turn-promise-replay.md), pli_4a504f6d
 

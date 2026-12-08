@@ -194,7 +194,7 @@ describe("a violation no hold reached (ADR-0753)", () => {
     expect(formatRuleViolations(report(written, now))).toContain("(not held yet)");
     const later = { turnKey: "turn-later", sessionDigest: own.sessionDigest };
     expect(
-      unheldTurns(unheldCandidates(written, later, [], now), () => false).map(
+      unheldTurns(unheldCandidates(written, later, now), () => false).map(
         (entry) => entry.turnKey,
       ),
     ).toEqual([third.turnKey]);
@@ -230,7 +230,7 @@ describe("a violation no hold reached (ADR-0753)", () => {
     const later = { turnKey: "turn-later", sessionDigest: rewritten.sessionDigest };
     const entries = [rewritten, afterHeld, fresh];
     expect(
-      unheldTurns(unheldCandidates(entries, later, [], now), () => false).map(
+      unheldTurns(unheldCandidates(entries, later, now), () => false).map(
         (entry) => entry.turnKey,
       ),
     ).toEqual([fresh.turnKey]);
@@ -452,7 +452,7 @@ describe("a break of the conversation language, counted and never held (ADR-0770
     const entries = [first, second, todo];
     expect(
       unheldTurns(
-        unheldCandidates(entries, later, [], now),
+        unheldCandidates(entries, later, now),
         (ruleId) => ruleId === LANGUAGE.ruleId,
       ).map((entry) => entry.turnKey),
     ).toEqual([todo.turnKey]);
@@ -567,7 +567,7 @@ describe("a break of the conversation language, counted and never held (ADR-0770
       afterHold: { status: "judged", violations: [violation("English after the hold.")] },
     });
     const later = { turnKey: "turn-later", sessionDigest: after.sessionDigest };
-    const candidates = unheldCandidates([after], later, [], now);
+    const candidates = unheldCandidates([after], later, now);
     expect(candidates.map((entry) => entry.turnKey)).toEqual([after.turnKey]);
     expect(unheldTurns(candidates, (ruleId) => ruleId === LANGUAGE.ruleId)).toEqual([]);
   });
