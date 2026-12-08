@@ -683,6 +683,10 @@
     "defaultMessage": "You · {title}",
     "description": "A next step the agent left with you, the person in the conversation, in the line under its message, such as a question to you: {title} is the work's title."
   },
+  "conversation.next.lervo": {
+    "defaultMessage": "Lervo · {title}",
+    "description": "A next step the agent left with Lervo, such as the result of work Lervo gave it, in the line under its message: {title} is the work's title. Lervo is the product's name."
+  },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."

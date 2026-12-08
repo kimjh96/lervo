@@ -67,6 +67,25 @@ describe('a next step a person gave or holds (ADE rooms, "Next steps")', () => {
     );
   });
 
+  it("never names Lervo as you: its records stay words, with Lervo named when it holds one", () => {
+    // Lervo asked Eren for work (lervoAsks), and Eren, whose turn it is, holds it.
+    const held = line(`${ITEM} lervo agt_eren Grow the memory`, true);
+    expect(held).not.toContain('role="button"');
+    expect(held).not.toContain("You");
+    expect(held).toContain(">Grow the memory<");
+    // Eren gave the result, and the record is back with Lervo.
+    const back = line(`${ITEM} lervo lervo Grow the memory`, true);
+    expect(back).not.toContain('role="button"');
+    expect(back).not.toContain("You");
+    expect(back).toContain("Lervo · Grow the memory");
+  });
+
+  it("names no one as you from a core that does not read people, whose `-` may be Lervo", () => {
+    const old = line(`${ITEM} agt_eren - Grow the memory`, false);
+    expect(old).not.toContain("You");
+    expect(old).toContain(">Grow the memory<");
+  });
+
   it("names the person who gave the work as you, and says what the work was", () => {
     const card = inIntl(createElement(WorkCard, { work: work({ fromAgentId: null }) }));
     // The giver is the route's first party; the team list here names no agent, so Orin is "An agent".

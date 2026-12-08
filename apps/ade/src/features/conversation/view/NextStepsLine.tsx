@@ -24,10 +24,10 @@ export function NextStepsPlace(props: { named: NamedSteps | undefined }) {
 /**
  * The records a turn named as its next steps, under its last agent message (Mira's mockup,
  * pli_64502687): a quiet "Next", then each record as a backed name's pill that opens its work. A
- * record the agent holds reads as its title, one it gave out as who holds it and the title, and one
- * it left with the person as "You" and the title. A turn
- * that named none shows nothing: whether a turn promised work it never recorded is Lervo's turn
- * check, not a line under every turn.
+ * record the agent holds reads as its title, one it gave out as who holds it and the title, one it
+ * left with the person as "You" and the title, and one left with Lervo as "Lervo" and the title. A
+ * turn that named none shows nothing: whether a turn promised work it never recorded is Lervo's
+ * turn check, not a line under every turn.
  */
 function NextStepsLine(props: { named: NamedSteps }) {
   const { named } = props;
@@ -41,15 +41,25 @@ function NextStepsLine(props: { named: NamedSteps }) {
   const textOf = (step: NextStep) => {
     // A core before the title names no one, so its value reads as the record's short number alone.
     if (step.title === null) return shortItem(step.itemId);
-    const { title } = step;
-    if (step.holderId === null)
-      return intl.formatMessage({ id: "conversation.next.yours" }, { title });
-    return step.holderId === named.sender
-      ? title
-      : intl.formatMessage(
-          { id: "conversation.next.given" },
-          { agent: nameOf(step.holderId), title },
-        );
+    const { title, holder } = step;
+    switch (holder.kind) {
+      case "agent":
+        return holder.agentId === named.sender
+          ? title
+          : intl.formatMessage(
+              { id: "conversation.next.given" },
+              { agent: nameOf(holder.agentId), title },
+            );
+      // `-` is the person only from a core that reads people; before, it may be Lervo.
+      case "person":
+        return readsPeople
+          ? intl.formatMessage({ id: "conversation.next.yours" }, { title })
+          : title;
+      case "lervo":
+        return intl.formatMessage({ id: "conversation.next.lervo" }, { title });
+      case "unknown":
+        return title;
+    }
   };
   return (
     <p className={styles.next}>
@@ -59,8 +69,8 @@ function NextStepsLine(props: { named: NamedSteps }) {
       {named.steps.map((step) => {
         const text = textOf(step);
         const backed = stepRead(step, named, readsPeople);
-        // A value that names no one, a record a person gave or holds from a core that cannot read
-        // people, or a core that cannot read records stays words.
+        // A value that names no one, a record Lervo gave or holds, a record a person gave or holds
+        // from a core that cannot read people, or a core that cannot read records stays words.
         return read === null || backed === null ? (
           <span key={step.itemId} className={styles.step}>
             {text}

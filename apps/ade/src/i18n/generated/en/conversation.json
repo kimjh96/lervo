@@ -650,6 +650,16 @@
       "value": "title"
     }
   ],
+  "conversation.next.lervo": [
+    {
+      "type": 0,
+      "value": "Lervo · "
+    },
+    {
+      "type": 1,
+      "value": "title"
+    }
+  ],
   "conversation.next.word": [
     {
       "type": 0,
