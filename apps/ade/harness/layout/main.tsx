@@ -1,7 +1,8 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
-// sidebar footer's notice line, and a room's changes of speaker (`speakers.tsx`).
+// sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
+// conversation to open lines in (`following.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -23,6 +24,7 @@ import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessag
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
+import { following, followingAppend } from "./following";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -239,6 +241,16 @@ function notice(): void {
       tools: typeof tools;
       notice: typeof notice;
       speakers: () => void;
+      following: () => void;
+      followingAppend: () => void;
     };
   }
-).__layout = { show, unsure, tools, notice, speakers: () => speakers(root, intl) };
+).__layout = {
+  show,
+  unsure,
+  tools,
+  notice,
+  speakers: () => speakers(root, intl),
+  following: () => following(root, intl),
+  followingAppend,
+};

@@ -27,12 +27,6 @@
   align-items: center;
   justify-content: center;
   width: var(--size-mark-sm);
-  transform: rotate(-90deg);
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open="true"] {
-  transform: none;
 }
 
 /* A summary the core could not read: the line's quiet type, without its press target. */

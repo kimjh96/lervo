@@ -19,12 +19,6 @@
      speaker's name does (owner, 2026-12-05). */
   justify-content: center;
   width: var(--size-mark-sm);
-  transform: rotate(-90deg);
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open="true"] {
-  transform: none;
 }
 
 .sentence {
@@ -44,10 +38,4 @@
   font-size: var(--type-mono-size);
   overflow-wrap: anywhere;
   user-select: text;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .caret {
-    transition: none;
-  }
 }

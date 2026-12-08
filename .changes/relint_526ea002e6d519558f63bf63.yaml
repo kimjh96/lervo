@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_526ea002e6d519558f63bf63"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Judge a held turn's correction again in the knowledge resident when its second Stop left it unchecked, and record the stretch that Stop read."

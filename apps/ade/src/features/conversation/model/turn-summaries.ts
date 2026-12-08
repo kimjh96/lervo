@@ -19,6 +19,10 @@ export interface TurnSummariesState {
   readonly entries: Readonly<Record<string, TurnSummaryEntry>>;
   /** Turns whose summary card the user opened. */
   readonly opened: ReadonlySet<string>;
+  /** How many times the user opened or closed a card, so the list can keep its line in place. */
+  readonly toggles: number;
+  /** How many of those toggles opened a card, the only ones that can push the list's end away. */
+  readonly opens: number;
   readonly toggle: (turn: string) => void;
   /** Asks the core once for a turn's summary. */
   readonly load: (turn: string, window: TurnWindow) => void;
@@ -52,11 +56,14 @@ export function createTurnSummariesStore(
         ),
       ),
       opened: new Set(opened),
+      toggles: 0,
+      opens: 0,
       toggle: (turn) =>
         set((state) => {
           const opened = new Set(state.opened);
-          if (!opened.delete(turn)) opened.add(turn);
-          return { opened };
+          const opening = !opened.delete(turn);
+          if (opening) opened.add(turn);
+          return { opened, toggles: state.toggles + 1, opens: state.opens + (opening ? 1 : 0) };
         }),
       load: (turn, window) => {
         if (get().entries[turn] !== undefined) return;

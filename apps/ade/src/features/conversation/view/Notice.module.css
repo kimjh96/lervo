@@ -82,12 +82,6 @@
   align-items: center;
   height: calc(var(--type-meta-size) * var(--type-meta-line-height));
   color: var(--color-text-tertiary);
-  transform: rotate(-90deg);
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open="true"] {
-  transform: none;
 }
 
 /* What an opened notice shows starts where its sentence does, inside the tint; each part it holds

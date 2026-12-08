@@ -122,8 +122,9 @@ interface GovernedCallIdentity {
   stage: string;
   /**
    * A scope call for an owner rule text an applied statement marked and no derivation has
-   * decided (ADR-0733). It does not spend the cycle's provider quantum and is admitted outside
-   * the foreground share's spacing; the caller bounds it to two calls per text.
+   * decided (ADR-0733), or an enforcement call of a text no derivation has run on (ADR-0769). It
+   * does not spend the cycle's provider quantum and is admitted outside the foreground share's
+   * spacing; the caller bounds it to two calls per text.
    */
   placement?: boolean;
   /**

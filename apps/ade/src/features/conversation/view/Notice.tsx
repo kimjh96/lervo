@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from "react";
-import { ChevronDownIcon, FailureIcon, InfoIcon, LineButton, WarningIcon } from "@lervo/ui";
+import { DisclosureCaret, FailureIcon, InfoIcon, LineButton, WarningIcon } from "@lervo/ui";
 
 import type { NoticeSeverity } from "./notice-sentences";
 import styles from "./Notice.module.css";
@@ -47,12 +47,8 @@ export function Notice({
         >
           <span className={styles.line}>
             {line}
-            <span
-              className={styles.caret}
-              data-open={props.opens.opened ? "true" : undefined}
-              aria-hidden="true"
-            >
-              <ChevronDownIcon size="sm" />
+            <span className={styles.caret}>
+              <DisclosureCaret open={props.opens.opened} closed="end" />
             </span>
           </span>
         </LineButton>
