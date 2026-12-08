@@ -262,6 +262,13 @@ let recording: { name: Surface; frames: unknown[]; handle: number } | null = nul
 /** When the record started, and each wheel event that reached the page while it ran, and where. */
 let startedAt = 0;
 let wheels: { t: number; on: string }[] = [];
+/**
+ * A timer's reading every 25 ms while the record runs: when it ran and where the document's
+ * animation clock stood, which moves only when the page renders. Frames that stop while these run
+ * on say the page stopped rendering, not that the record stopped asking.
+ */
+let ticks: { t: number; timeline: number }[] = [];
+let ticker = 0;
 const onWheel = (event: Event) => {
   const target = event.target instanceof Element ? event.target : null;
   const on =
@@ -280,6 +287,11 @@ const onWheel = (event: Event) => {
     const frames: unknown[] = [];
     startedAt = Math.round(performance.now());
     wheels = [];
+    ticks = [];
+    ticker = window.setInterval(() => {
+      const timeline = Math.round(Number(document.timeline.currentTime ?? 0));
+      ticks.push({ t: Math.round(performance.now()), timeline });
+    }, 25);
     window.addEventListener("wheel", onWheel, { capture: true, passive: true });
     const each = () => {
       if (recording === null) return;
@@ -289,17 +301,18 @@ const onWheel = (event: Event) => {
     recording = { name, frames, handle: requestAnimationFrame(each) };
   },
   /**
-   * Ends the record: its frames, when it started and stopped, the wheels it heard, and the
-   * surface as it stands at the stop, which a frame that never painted would not show.
+   * Ends the record: its frames, when it started and stopped, the wheels it heard, the timer's
+   * readings of the animation clock, and the surface as it stands at the stop, which a frame that never painted would not show.
    */
   stop() {
     const done = recording;
     recording = null;
     window.removeEventListener("wheel", onWheel, { capture: true });
+    window.clearInterval(ticker);
     if (done !== null) cancelAnimationFrame(done.handle);
     const stoppedAt = Math.round(performance.now());
     const end = done === null ? null : frameOf(done.name);
-    return { frames: done?.frames ?? [], startedAt, stoppedAt, wheels, end };
+    return { frames: done?.frames ?? [], startedAt, stoppedAt, wheels, ticks, end };
   },
   read: frameOf,
 };

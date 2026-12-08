@@ -118,11 +118,12 @@ async function play(page, site, { surface, act, byKey }) {
 /**
  * What happened over a case's `record`, in ms from its start: the frames painted and the longest
  * wait between two, what the sidebar and the conversation did, which wheels reached the page and
- * where, and how the surface stood at the stop. A surface that never closed in its frames says by
- * this whether nothing moved its opener, no wheel landed where the case aimed, or the page painted
- * no frame after the close (pli_03a3a405).
+ * where, how far the document's animation clock moved while a timer ran, and how the surface
+ * stood at the stop. A surface that never closed in its frames says by this whether nothing moved
+ * its opener, no wheel landed where the case aimed, or the page stopped rendering after the close
+ * (pli_03a3a405).
  */
-function logOf({ frames, startedAt, stoppedAt, wheels, end }) {
+function logOf({ frames, startedAt, stoppedAt, wheels, ticks, end }) {
   const [first] = frames;
   const last = frames.at(-1);
   const at = (t) => `${t - startedAt}`;
@@ -138,11 +139,15 @@ function logOf({ frames, startedAt, stoppedAt, wheels, end }) {
     wheels.length === 0
       ? "no wheel reached the page"
       : wheels.map((wheel) => `a wheel on ${wheel.on} at ${at(wheel.t)}`).join(", ");
+  const clock =
+    ticks.length === 0
+      ? "no timer ran"
+      : `a timer ran ${ticks.length} times to ${at(ticks.at(-1).t)} ms while the animation clock moved to ${at(Math.max(...ticks.map((tick) => tick.timeline)))} ms`;
   const stood =
     end === null || !end.shows
       ? "gone"
       : `${end.leaving ? "leaving" : "open"}, its opener ${end.inert ? "inert" : "live"}, the sidebar at ${end.scrolled} px`;
-  return `${painted}; ${sidebar}; ${conversation}; ${heard}; at the stop the surface stood ${stood}`;
+  return `${painted}; ${sidebar}; ${conversation}; ${heard}; ${clock}; at the stop the surface stood ${stood}`;
 }
 
 /** Why a case's record fails, or null. */
