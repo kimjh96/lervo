@@ -287,11 +287,12 @@ describe("CLI release completion", () => {
     await git(root, "commit", "-m", "Merge pull request #2 from lervo/release-cli");
     await expect(inspect()).resolves.toMatchObject({ valid: false });
 
-    // A later push whose base already holds the tag gains nothing from it.
+    // A later push whose base already holds the tag gains nothing from it, even when it returns
+    // a file to the tagged bytes: here it reverts the next release's change without intent.
     await git(root, "reset", "--hard", merged);
-    await writeFile(resolve(root, "packages/bundled/src/index.ts"), "export const bundled = 3;\n");
+    await writeFile(resolve(root, "apps/cli/src/main.ts"), "export const value = 1;\n");
     await git(root, "add", ".");
-    await git(root, "commit", "-m", "fix: change bundled behavior without intent");
+    await git(root, "commit", "-m", "revert: drop the next CLI behavior without intent");
     await expect(
       inspectReleaseCompletion({ repositoryRoot: root, baseRevision: merged }),
     ).resolves.toMatchObject({ valid: false });
