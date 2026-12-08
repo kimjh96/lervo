@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e9881ef3c06c82a945116ab9"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "The knowledge resident now derives and stores the enforcement profile of an owner rule in force that has none for its current text, one rule per cycle, so a rule intake could not place does not stay no_profile until the owner sets one."

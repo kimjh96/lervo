@@ -8,7 +8,7 @@ import {
   openProjectStorage,
   type KnowledgeStoreStorage,
 } from "@lervo/project-storage";
-import { listAgents } from "@lervo/agent-workforce";
+import { readAgentRoleId } from "@lervo/agent-workforce";
 import {
   agentMemoryReaches,
   findAnchors,
@@ -71,8 +71,7 @@ export async function readSessionMemory(input: {
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
   // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold.
-  const role = await listAgents(input.evidenceRoot, { readOnly: true }).then(
-    (agents) => agents.find((agent) => agent.agentId === input.agentId)?.roleId ?? null,
+  const role = await readAgentRoleId(input.evidenceRoot, input.agentId, { readOnly: true }).catch(
     () => null,
   );
   const agentId = input.agentId;

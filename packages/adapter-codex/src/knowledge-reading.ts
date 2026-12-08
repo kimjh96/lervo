@@ -9,9 +9,10 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
-  shellCommandWords,
   shellConsequentialActions,
-  shellStatements,
+  shellExecution,
+  shellGitHubUnread,
+  shellNamedPaths,
 } from "@lervo/adapter-contract/shell";
 
 /**
@@ -42,12 +43,20 @@ function patchedPaths(input: unknown, workingDirectory: string): string[] {
   return [...paths];
 }
 
-/** The shell command of a `Bash` call: a string, or the words of an argument vector. */
+/** One argument vector word as shell text that reads back as the same word. */
+function quoted(word: string): string {
+  return /^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * The shell command of a `Bash` call: a string, or the words of an argument vector, each quoted,
+ * so `["bash", "-lc", "gh pr review 1"]` reads as the script it runs, not as `bash -lc gh`.
+ */
 function shellCommand(input: unknown): string | null {
   const command = (input ?? {}) as { command?: unknown };
   if (typeof command.command === "string") return command.command;
   if (Array.isArray(command.command) && command.command.every((word) => typeof word === "string"))
-    return (command.command as string[]).join(" ");
+    return (command.command as string[]).map(quoted).join(" ");
   return null;
 }
 
@@ -68,9 +77,27 @@ export function codexKnowledgeToolCalls(
   if (toolName !== "Bash") return [];
   const command = shellCommand(input);
   if (command === null) return [];
-  return shellStatements(command).flatMap(({ words }) =>
-    shellConsequentialActions(shellCommandWords(words)),
+  return shellExecution(command).statements.flatMap(({ words }) =>
+    shellConsequentialActions(words),
   );
+}
+
+/**
+ * Every absolute path a Codex tool call reaches (ADR-0743): the directory it runs in, the files a
+ * patch writes, and the absolute or home paths of a shell command's words, with `~` read as `home`.
+ */
+export function codexNamedPaths(
+  toolName: string,
+  input: unknown,
+  workingDirectory: string,
+  home: string,
+): string[] {
+  if (toolName === "apply_patch")
+    return [...new Set([resolve(workingDirectory), ...patchedPaths(input, workingDirectory)])];
+  const command = toolName === "Bash" ? shellCommand(input) : null;
+  return command === null
+    ? [resolve(workingDirectory)]
+    : shellNamedPaths(command, workingDirectory, home);
 }
 
 const answer = (hookSpecificOutput: Record<string, string>) =>
@@ -87,6 +114,11 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   // Lervo observes no Codex compaction, so each prompt carries its most relevant rules again.
   contextResetSources: "each_prompt",
   toolCalls: codexKnowledgeToolCalls,
+  namedPaths: codexNamedPaths,
+  githubUnread: (toolName, input) => {
+    const command = toolName === "Bash" ? shellCommand(input) : null;
+    return command === null ? null : shellGitHubUnread(command);
+  },
   contextAnswer: (context) => answer({ additionalContext: context }),
   denyAnswer: (reason) =>
     answer({

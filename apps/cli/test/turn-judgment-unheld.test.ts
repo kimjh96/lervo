@@ -116,6 +116,7 @@ describe("a violation no hold reached (ADR-0753)", () => {
     expect(entries.find((entry) => entry.turnKey === resident.turnKey)!.afterHold).toEqual({
       status: "judged",
       violations: [],
+      by: own.turnKey,
     });
     expect(report(entries, now).violations).toMatchObject([
       { quote: "Resident found English.", held: true, holdAwaited: false, putRight: true },

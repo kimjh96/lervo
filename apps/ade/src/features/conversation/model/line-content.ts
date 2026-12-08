@@ -1,10 +1,14 @@
 // What the status line above the reply card says (Lervo ADE rooms, "The working line"; owner,
-// 2026-12-06): the marks of who is on it, then one sentence of clauses. Each clause has a key that
-// stays while its words change, so the line changes only the clause that changed.
+// 2026-12-06 and 2026-12-07): one dot that says the line's state, then one sentence of clauses. Each
+// clause has a key that stays while its words change, so the line changes only the clause that
+// changed.
 import type { BackgroundLine } from "./background-line";
 import type { LineAgent } from "./working-line";
 
-/** The ring around the marks: someone works, only background work runs, or someone waits. */
+/**
+ * The dot's state: someone works, only background work runs, or someone, or a stopped loop, waits
+ * on the owner.
+ */
 export type LineTone = "working" | "background" | "attention";
 
 /** What a part of the sentence is about, which sets how it reads. */
@@ -17,13 +21,9 @@ export interface SentencePart {
   readonly text: string;
 }
 
-/** Everything the line shows: whose marks, the ring around them, and the sentence's forms. */
+/** Everything the line shows: the dot's state and the sentence's forms. */
 export interface LineContent {
-  /** The agents whose marks show, every one of them: the line shows no count (owner, 2026-12-06). */
-  readonly marks: readonly string[];
-  readonly tone: LineTone | null;
-  /** No agent has a mark to show, such as while the workspace is created: the working dot. */
-  readonly dot: boolean;
+  readonly tone: LineTone;
   /** The sentence, fullest first: the line shows the first that fits. */
   readonly forms: readonly (readonly SentencePart[])[];
   /** Whether pressing the line opens more than it says: two agents or more, or background work. */
@@ -64,10 +64,11 @@ interface Clause {
 }
 
 /**
- * The line's content, or null when it has nothing to say. One working agent alone reads as its
- * activity, since its mark says who. Anyone else on the line names everyone, each part in a fixed
- * order: who needs the owner, who retries, who works, and whose work runs in the background. Two
- * or more at work read as their names and "Working", never each one's activity.
+ * The line's content, or null when it has nothing to say. It names everyone on it, each part in a
+ * fixed order: who needs the owner, who retries, who works, and whose work runs in the background.
+ * One agent at work reads as its name and activity; two or more read as their names and "Working",
+ * never each one's activity. Only the lead with no name yet, as while the workspace is created,
+ * reads as its activity alone.
  */
 export function lineContentOf(
   agents: readonly LineAgent[],
@@ -79,28 +80,27 @@ export function lineContentOf(
   const lead = agents.find((agent) => agent.lead);
   const left = background?.agents ?? [];
   if (named.length === 0 && left.length === 0) {
-    if (lead !== undefined)
-      return single(lead.activity, lead.needsYou ? "needs" : "work", [], true);
+    if (lead !== undefined) {
+      const kind = lead.needsYou ? "needs" : "work";
+      return {
+        tone: lead.needsYou ? "attention" : "working",
+        forms: [[{ key: "work", kind, text: lead.activity }]],
+        opens: false,
+      };
+    }
     if (pause === null) return null;
     const forms = [[{ key: "paused", kind: "paused" as const, text: pause.full }]];
     // Where the whole sentence does not fit, the short one keeps what the owner can do.
     if (pause.short !== pause.full)
       forms.push([{ key: "paused", kind: "paused", text: pause.short }]);
-    return { marks: [], tone: null, dot: false, forms, opens: false };
+    // A stopped loop waits on the owner's reply, so the dot is still and amber.
+    return { tone: "attention", forms, opens: false };
   }
   const needs = named.filter((agent) => agent.needsYou);
   const retries = named.filter((agent) => !agent.needsYou && agent.retrying);
   const works = named.filter((agent) => !agent.needsYou && !agent.retrying);
-  const marks = [
-    ...named.map((agent) => agent.agentId),
-    ...left.map((agent) => agent.agentId).filter((id) => !named.some((a) => a.agentId === id)),
-  ];
   const tone: LineTone =
     works.length + retries.length > 0 ? "working" : needs.length > 0 ? "attention" : "background";
-  if (works.length + retries.length === 1 && needs.length === 0 && left.length === 0) {
-    const only = works[0] ?? retries[0];
-    if (only !== undefined) return single(only.activity, "work", marks, false);
-  }
   const names = (list: readonly string[], most: number): string =>
     words.list(
       list.length <= most ? list : [...list.slice(0, most - 1), words.more(list.length - most + 1)],
@@ -166,23 +166,12 @@ export function lineContentOf(
     short.add(kind);
     forms.push(formOf());
   }
-  return { marks, tone, dot: false, forms, opens: marks.length > 1 || left.length > 0 };
+  return { tone, forms, opens: named.length > 1 || left.length > 0 };
 }
 
-function single(
-  text: string,
-  kind: ClauseKind,
-  marks: readonly string[],
-  dot: boolean,
-): LineContent {
-  return {
-    marks,
-    tone: kind === "needs" ? "attention" : "working",
-    dot,
-    forms: [[{ key: "work", kind, text }]],
-    opens: false,
-  };
-}
+/** Whether the line says only that a loop stopped, with no one on it. */
+export const pausedOnly = (content: LineContent): boolean =>
+  content.forms[0]?.every((part) => part.kind === "paused") === true;
 
 /** The words a form says, which name it: the same words are the same content. */
 export const formKey = (form: readonly SentencePart[]): string =>
@@ -190,6 +179,4 @@ export const formKey = (form: readonly SentencePart[]): string =>
 
 /** The words the whole content says, which change only when the line's words do. */
 export const contentKey = (content: LineContent): string =>
-  [content.marks.join(","), content.tone, content.dot, content.opens, ...content.forms.map(formKey)]
-    .map(String)
-    .join("||");
+  [content.tone, content.opens, ...content.forms.map(formKey)].map(String).join("||");

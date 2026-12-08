@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ea9a8f107e1660ec0d58bf7c"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "The pre-tool hook refuses an agent's call that an owner rule's tool_call point denies: a GitHub review or comment, a pull request title that is not a Conventional Commits header, or a path under a named directory. The daily rule report counts each rule's refusals."

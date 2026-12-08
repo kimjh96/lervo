@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { codexKnowledge, codexKnowledgeToolCalls } from "../src/knowledge-reading.js";
+import {
+  codexKnowledge,
+  codexKnowledgeToolCalls,
+  codexNamedPaths,
+} from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
 
@@ -74,5 +78,49 @@ describe("Codex knowledge reading (ADR-0687)", () => {
     // Lervo observes neither Codex's compaction nor what reached its model.
     expect(codexKnowledge.contextResetSources).toBe("each_prompt");
     expect(codexKnowledge.modelContexts).toBeUndefined();
+  });
+});
+
+describe("where a Codex tool call reaches (ADR-0743)", () => {
+  const home = "/Users/noel";
+
+  it("reads a shell command's paths, a patch's files, and otherwise the working directory", () => {
+    expect(codexNamedPaths("Bash", { command: "ls $HOME/orca" }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/orca",
+    ]);
+    // A command array is read as its words quoted, so `bash -lc`'s script is one word, read as a
+    // relative path too, and as the statements it runs, which reach a home path.
+    expect(codexNamedPaths("Bash", { command: ["bash", "-lc", "cd ~/orca"] }, cwd, home)).toEqual([
+      "/repo",
+      "/repo/cd ~/orca",
+      "/Users/noel/orca",
+    ]);
+    const patch = ["*** Begin Patch", "*** Add File: /Users/noel/orca/a.md", "+x", "*** End Patch"];
+    expect(codexNamedPaths("apply_patch", { command: patch.join("\n") }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/orca/a.md",
+    ]);
+    expect(codexNamedPaths("web_search", { query: "x" }, cwd, home)).toEqual(["/repo"]);
+    expect(codexKnowledge.namedPaths("Bash", { command: "pwd" }, cwd, home)).toEqual(["/repo"]);
+  });
+
+  it("reads an argument vector's words as written, and the code it cannot read that names GitHub", () => {
+    const review = [{ kind: "action", action: "review", githubPost: true }];
+    expect(
+      codexKnowledgeToolCalls("Bash", { command: ["bash", "-lc", "gh pr review 1"] }, cwd),
+    ).toEqual(review);
+    expect(
+      codexKnowledgeToolCalls("Bash", { command: ["sh", "-c", "eval 'gh pr review 1'"] }, cwd),
+    ).toEqual(review);
+    // A word holding a quote or `$` stays one word, never shell text of its own.
+    expect(
+      codexKnowledgeToolCalls("Bash", { command: ["echo", "it's $(gh pr review 1)"] }, cwd),
+    ).toEqual([]);
+    expect(
+      codexKnowledge.githubUnread("Bash", { command: ["python3", "-c", "x('gh pr review 1')"] }),
+    ).toBe("python3\n-c\nx('gh pr review 1')");
+    expect(codexKnowledge.githubUnread("Bash", { command: ["gh", "pr", "view"] })).toBeNull();
+    expect(codexKnowledge.githubUnread("web_search", { query: "gh" })).toBeNull();
   });
 });

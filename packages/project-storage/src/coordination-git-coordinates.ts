@@ -96,16 +96,40 @@ async function acceptedGitDirectory(gitDirectory: string): Promise<boolean> {
 }
 
 /**
+ * `GIT_*` variables that Git's repository discovery never reads: editors, pagers, credentials,
+ * transport, and identity. Provider sessions set some of them, such as `GIT_EDITOR`, and they
+ * used to disable reuse, so every hook in such a session spawned `git` (pli_95283bb6).
+ */
+const DISCOVERY_NEUTRAL_GIT_VARIABLES = new Set([
+  "GIT_EDITOR",
+  "GIT_SEQUENCE_EDITOR",
+  "GIT_MERGE_AUTOEDIT",
+  "GIT_PAGER",
+  "GIT_ASKPASS",
+  "GIT_SSH",
+  "GIT_SSH_COMMAND",
+  "GIT_TERMINAL_PROMPT",
+  "GIT_AUTHOR_NAME",
+  "GIT_AUTHOR_EMAIL",
+  "GIT_AUTHOR_DATE",
+  "GIT_COMMITTER_NAME",
+  "GIT_COMMITTER_EMAIL",
+  "GIT_COMMITTER_DATE",
+]);
+
+/**
  * Inputs that decide a plain checkout's coordinates: the real root, a real owned `.git`
  * directory that Git accepts and that is not a linked-worktree directory, and the exact
- * repository configuration files, which may set `core.worktree` or `core.bare`. Any `GIT_*`
+ * repository configuration files, which may set `core.worktree` or `core.bare`. Any other `GIT_*`
  * variable may redirect discovery, so its presence disables reuse. Null means the checkout is
  * not plain, so its coordinates are never reused.
  */
 async function plainCheckoutInputs(root: string): Promise<string | null> {
   if (
     process.platform === "win32" ||
-    Object.keys(process.env).some((name) => name.startsWith("GIT_"))
+    Object.keys(process.env).some(
+      (name) => name.startsWith("GIT_") && !DISCOVERY_NEUTRAL_GIT_VARIABLES.has(name),
+    )
   )
     return null;
   const uid = process.getuid?.();
