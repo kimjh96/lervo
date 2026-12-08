@@ -9,14 +9,18 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * so a failure that repeats every cycle was never seen, or stopped the steps after it (owner rule
  * rule_71ba2fb3). Each step now runs here: a failure is kept, with when it began and how often it
  * came back, until the step next succeeds, and the CLI shows it as `agent_memory_step_failed`.
+ * `origins` is the subject origin backfill the cycle runs first, and `cycle` the whole cycle around
+ * the steps: its import, the store it opens, and the turns it reads.
  */
 export const AGENT_MEMORY_STEPS = [
+  "origins",
   "reverts",
   "paths_gone",
   "unused",
   "growth",
   "anchors",
   "rise",
+  "cycle",
 ] as const;
 export type AgentMemoryStep = (typeof AGENT_MEMORY_STEPS)[number];
 

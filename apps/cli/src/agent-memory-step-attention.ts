@@ -30,8 +30,10 @@ export function agentMemoryStepAttentionItems(
     instruction:
       `The agent memory step ${failure.step} failed ${failure.failures === 1 ? "once" : `${failure.failures} times`} ` +
       `since ${failure.firstAt}, last with ${failure.code}. The knowledge resident runs it again ` +
-      `when it is next due and the steps after it still ran; a step that keeps failing is a ` +
-      `defect of its module.`,
+      (failure.step === "cycle"
+        ? `in its next cycle; no step of the failed cycle ran after the throw. A cycle that keeps `
+        : `when it is next due and the steps after it still ran; a step that keeps `) +
+      `failing is a defect of its module.`,
   }));
 }
 
