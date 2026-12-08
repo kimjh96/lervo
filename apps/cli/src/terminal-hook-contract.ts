@@ -150,7 +150,7 @@ export interface TerminalLifecycleInspection {
   issues: Array<{ code: string; command: string; detail?: string }>;
   /** Agent-owned document drift attention (ADR-0464); excluded from `status`. */
   knowledgeAdvisories?: Array<{ code: string; command: string; detail?: string }>;
-  /** The knowledge lifecycle is the one recorded for this revision, not inspected now (ADR-0773). */
+  /** The knowledge lifecycle is the one recorded for this revision, not inspected now (ADR-0776). */
   knowledgeRecorded?: true;
   /** Host service attention, such as an unreachable user manager (ADR-0573); excluded from `status`. */
   serviceAdvisories?: Array<{ code: string; command: string; detail?: string }>;

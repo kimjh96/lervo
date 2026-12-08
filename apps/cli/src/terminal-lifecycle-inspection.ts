@@ -45,7 +45,7 @@ export async function terminalTurnDeclarationRequired(root: string): Promise<boo
 /**
  * The checkout's knowledge lifecycle. `as_recorded` takes the entry the last complete inspection
  * recorded for this revision, whatever execution events it read, and inspects completely only when
- * there is none (ADR-0773): collecting those events walks the whole event log.
+ * there is none (ADR-0776): collecting those events walks the whole event log.
  */
 async function inspectLifecycleKnowledge(
   coordinates: Omit<
@@ -71,7 +71,7 @@ async function inspectLifecycleKnowledge(
  * receipts; `checkoutRoot`, a linked worktree when it differs, holds the files, branch, and
  * integration the turn worked on. `knowledgeEvidence: "as_recorded"` takes the knowledge lifecycle
  * the last complete inspection recorded for this revision, whatever execution events it read, and
- * inspects completely only when there is none (ADR-0773); a turn's gates keep the exact match.
+ * inspects completely only when there is none (ADR-0776); a turn's gates keep the exact match.
  */
 export async function inspectTerminalLifecycle(
   root: string,
