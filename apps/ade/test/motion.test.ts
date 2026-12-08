@@ -99,7 +99,7 @@ describe("the motion check", () => {
     expect(opacityParts([".d { opacity: var(--free); }"]).size).toBe(0);
   });
 
-  it("lets only a status ring make its opacity of a registered number", () => {
+  it("lets only a status ring and the status line's dot make their opacity of a registered number", () => {
     // A wait's dot read the shared breath and repainted on the main thread (Bora, #1428).
     const breath = `@property --lervo-breath { syntax: "<number>"; inherits: false; initial-value: 0; }`;
     const dot = `.dot { opacity: calc(1 - 0.6 * var(--lervo-breath)); }`;
@@ -109,6 +109,15 @@ describe("the motion check", () => {
     ]);
     expect(
       mainThreadOpacityViolations(dot, "packages/ui/src/StatusRing/StatusRing.module.css", parts),
+    ).toEqual([]);
+    // The status line's dot changes state while it breathes, as the ring does (ADE motion,
+    // "Performance").
+    expect(
+      mainThreadOpacityViolations(
+        dot,
+        "apps/ade/src/features/conversation/view/StatusLine.module.css",
+        parts,
+      ),
     ).toEqual([]);
     // An opacity of tokens or literals is the compositor's.
     expect(
