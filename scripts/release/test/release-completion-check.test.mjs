@@ -251,6 +251,7 @@ describe("CLI release completion", () => {
     const prepared = await git(root, "rev-parse", "HEAD");
     await git(root, "switch", "main");
     await writeFile(resolve(root, "apps/cli/src/main.ts"), "export const value = 2;\n");
+    await writeFile(resolve(root, "apps/cli/src/next.ts"), "export const next = 1;\n");
     await createReleaseIntent(root, {
       impact: "minor",
       summary: "Add a CLI behavior that the next release carries.",
@@ -292,6 +293,27 @@ describe("CLI release completion", () => {
     await writeFile(resolve(root, "packages/bundled/src/index.ts"), "export const bundled = 9;\n");
     await git(root, "add", ".");
     await git(root, "commit", "-m", "Merge pull request #2 from lervo/release-cli");
+    await expect(inspect()).resolves.toMatchObject({ valid: false });
+
+    // Main changed these paths after the tag's merge base, so the tag's bytes there undo the next
+    // release's work without intent: a deletion of a file the tag never had and a revert to the
+    // tagged file both ride the merge and are refused.
+    for (const undo of [
+      () => rm(resolve(root, "apps/cli/src/next.ts")),
+      () => writeFile(resolve(root, "apps/cli/src/main.ts"), "export const value = 1;\n"),
+    ]) {
+      await git(root, "reset", "--hard", moved);
+      await git(root, "merge", "--no-ff", "--no-commit", prepared);
+      await undo();
+      await git(root, "add", "--all");
+      await git(root, "commit", "-m", "Merge pull request #2 from lervo/release-cli");
+      await expect(inspect()).resolves.toMatchObject({ valid: false });
+    }
+
+    // A squash merge carries the tagged bytes, but the tag commit never reaches history.
+    await git(root, "reset", "--hard", moved);
+    await git(root, "merge", "--squash", prepared);
+    await git(root, "commit", "-m", "chore(cli): prepare release (#2)");
     await expect(inspect()).resolves.toMatchObject({ valid: false });
 
     // A later push whose base already holds the tag gains nothing from it, even when it returns
