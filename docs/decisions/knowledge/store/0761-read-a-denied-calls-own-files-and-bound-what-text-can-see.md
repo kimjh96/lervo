@@ -80,6 +80,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - `NODE_OPTIONS=--max-old-space-size=4096 pnpm test`, `PERL5OPT=-MList::Util=sum`, and a `data:` URL that starts no process pass. A `-e` script whose text says `system "…"` is refused under a GitHub denial, as one that calls `system(…)` already was.
 - `git <alias>` for an alias in the repository's configuration is read as the program `git-<alias>`, so its operands that name `gh` are refused under a GitHub denial.
 - Each new refusal branch has a test that fails when the branch is removed.
+- `pwsh -enc <base64>`, in any of the forms PowerShell's parser accepts, is refused under a GitHub denial, since no word shows its code. Those forms come from the parser's source; no PowerShell ran them. PHP's `-r`, `-B`, `-R`, and `-E` are unverified: no PHP was installed to run them on 2026-12-08.
 
 ## Alternatives considered
 

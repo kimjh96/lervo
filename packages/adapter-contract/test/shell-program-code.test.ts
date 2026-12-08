@@ -286,6 +286,50 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       expect({ words, inline: inline(...words) }).toEqual({ words, inline: false });
   });
 
+  it("reads PowerShell's switches as its command-line parser does, by any prefix in any case", () => {
+    const read = (option: string) => {
+      const { inline, hidden } = interpreterCode(["pwsh", option, "x"]);
+      return { option, inline, hidden };
+    };
+    // `-Command` from its shortest `c`, and `-CommandWithArgs` and `-cwa` only in full.
+    for (const option of ["-c", "-co", "-Comm", "-COMMAND", "-cwa", "-CommandWithArgs", "/c"])
+      expect(read(option)).toEqual({ option, inline: true, hidden: false });
+    // `-EncodedCommand` from its shortest `e`, and `-ec`; a second like dash, an en dash, an em
+    // dash, a horizontal bar, or `/`, and spaces around the word, as the parser trims it.
+    for (const option of [
+      "-e",
+      "-enc",
+      "-ENC",
+      "-EncodedCommand",
+      "-encodedc",
+      "-ec",
+      "--enc",
+      "\u2013enc",
+      "\u2014ec",
+      "\u2015e",
+      "/enc",
+      " -enc ",
+    ])
+      expect(read(option)).toEqual({ option, inline: true, hidden: true });
+    // `-ex` is `-ExecutionPolicy`, `-ep` its other name, `-cw` and `-commandw` no switch, `-f` a
+    // file, and two unlike dashes or two slashes leave no name the parser knows.
+    for (const option of ["-ex", "-ep", "-cw", "-commandw", "-f", "-\u2013enc", "//enc", "-encx"])
+      expect(read(option)).toEqual({ option, inline: false, hidden: false });
+    expect(interpreterCode(["python3", "-enc", "x"]).hidden).toBe(false);
+  });
+
+  it("hides PowerShell's base64 code, which no word of the call shows", () => {
+    const encoded = Buffer.from("gh pr review 1 --approve", "utf16le").toString("base64");
+    for (const command of [
+      `pwsh -EncodedCommand ${encoded}`,
+      `pwsh -NoProfile -enc ${encoded}`,
+      `powershell -ec ${encoded}`,
+      `pwsh -e ${encoded}`,
+    ])
+      expect({ command, refused: refused(command) }).toEqual({ command, refused: true });
+    expect(refused("pwsh -NoProfile -File build.ps1")).toBe(false);
+  });
+
   it("splits NODE_OPTIONS at spaces outside double quotes only, and RUBYOPT at any whitespace", () => {
     const interpreters = (assignment: string) =>
       shellAssignmentCode([assignment, "pnpm"], ["pnpm"], ["pnpm"], []).interpreters;
