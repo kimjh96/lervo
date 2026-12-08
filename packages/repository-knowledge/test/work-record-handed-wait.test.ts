@@ -246,6 +246,46 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(room.calls()).toEqual([`haru:${work}`]);
   });
 
+  /**
+   * Haru's record waits for other work of Haru's, and Haru gave work under it to `by`, who ends it.
+   * Then Haru ends the work the record waited for, which calls Haru, and hands the record a wait.
+   * Work Haru gave itself closes when it ends, so only another party's result is shown with the call.
+   */
+  function readiedWithResultUnder(by: typeof haru) {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const before = room.given(yuna, haru, root);
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    const under = room.given(haru, by, work);
+    room.calls();
+    room.done(by, under, "a".repeat(40), null, under);
+    room.done(haru, before, null, null, before);
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on: "run",
+        now: later(1),
+        until: later(120),
+      }),
+    );
+    return { room, work };
+  }
+
+  // Bora, #1459: Juno's result under the record calls nobody itself and rides on Haru's own call,
+  // so holding that call back kept Juno's result from Haru until the wait ended.
+  it("still delivers the worker's own call when another party's result rides on it", () => {
+    const { room, work } = readiedWithResultUnder(juno);
+    expect(room.calls()).toContain(`haru:${work}`);
+    expect(heldWait(room.ledger, work)).toMatchObject({ on: "run" });
+  });
+
+  it("still holds back the worker's own call when the work it ended under the record was its own", () => {
+    const { room, work } = readiedWithResultUnder(haru);
+    expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+  });
+
   it("ends for good when the record leaves the worker; its late end changes nothing", () => {
     const { room, work, since } = handed("run");
     room.done(haru, work);

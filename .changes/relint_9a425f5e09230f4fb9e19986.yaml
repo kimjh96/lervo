@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9a425f5e09230f4fb9e19986"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A run or time wait an agent hands Lervo answers the call its own last change made before it, such as ending the work its record waited for, so the agent is no longer woken as its turn ends; the wait's end calls it, and calls by others or after the wait are delivered as before."
