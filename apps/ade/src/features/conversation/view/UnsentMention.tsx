@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { motion } from "@lervo/design-tokens";
-import { Popover, usePopover } from "@lervo/ui";
+import { Mention, Popover, usePopover } from "@lervo/ui";
 
 import { useAgentStore } from "../../agents";
 import styles from "./UnsentMention.module.css";
@@ -47,26 +47,18 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
   };
   return (
     <>
-      <span
+      <Mention
         ref={pill}
-        role="button"
-        tabIndex={0}
-        className={styles.unsent}
-        aria-expanded={open}
-        aria-label={intl.formatMessage({ id: "conversation.mention.notSentLabel" }, { to })}
-        aria-describedby={open ? why : undefined}
-        onClick={() => (open ? hide() : show())}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          if (open) hide();
-          else show();
-        }}
+        tone="unsent"
+        expanded={open}
+        label={intl.formatMessage({ id: "conversation.mention.notSentLabel" }, { to })}
+        describedBy={open ? why : undefined}
+        onPress={() => (open ? hide() : show())}
         onPointerEnter={() => (open ? settle() : later(show))}
         onPointerLeave={() => (open ? later(hide) : settle())}
       >
         {props.name}
-      </span>
+      </Mention>
       <Popover
         popover={popover}
         opener={pill}

@@ -24,6 +24,9 @@ const SCROLL_EDGE = new Map([
   ["--scroll-edge-bottom", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
 ]);
 const VIEWPORT = /(?<![\w.])(\d*\.?\d+)(vh|vw|dvh|svh|lvh)\b/gu;
+/** A mix strength made of tokens alone: one token, or tokens added and subtracted, times 100%. */
+const TOKEN_STRENGTH =
+  /calc\(\s*(?:var\([^)]*\)|\(\s*var\([^)]*\)(?:\s*[-+]\s*var\([^)]*\))+\s*\))\s*\*\s*100%\s*\)/gu;
 /** Functions whose literal argument is a design value; each one's neutral value is allowed. */
 const FUNCTIONS =
   /\b(scale|scaleX|scaleY|brightness|saturate|contrast|blur)\(\s*(-?\d*\.?\d+)(px)?\s*\)/gu;
@@ -83,9 +86,10 @@ export function stylesheetViolations(css, file, breakpoints) {
     if (SIZING.test(property) && /^var\(--type-[a-z-]+-line-height\)$/u.test(value.trim()))
       violations.push(`${file}: ${property} uses a unitless line height as a length`);
     // A mix's strength is a token, written `calc(var(--token) * 100%)` (2026-12-04, mention fills,
-    // veils, and tints at 5% to 55%).
+    // veils, and tints at 5% to 55%), or a sum or difference of tokens, such as a mention's tint
+    // lifted by the pressed step (2026-12-08); a number in the sum is still a literal.
     for (const mix of colorMixes(value))
-      if (PERCENT.test(mix.replaceAll(/calc\(\s*var\([^)]*\)\s*\*\s*100%\s*\)/gu, "")))
+      if (PERCENT.test(mix.replaceAll(TOKEN_STRENGTH, "")))
         violations.push(`${file}: ${property} mixes a color at a strength that is not a token`);
     PERCENT.lastIndex = 0;
     for (const [length, number] of plain.matchAll(VIEWPORT))

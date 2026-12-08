@@ -1,0 +1,20 @@
+/* The mark is the button: no padding, edge, or fill of its own, no line box under it, and the
+   ring follows its circle. */
+.button {
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Held down, the mark darkens a step, as a photo does when pressed (ADE design system, "States"). */
+.button:active {
+  filter: brightness(var(--filter-image-pressed));
+}
+
+.button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

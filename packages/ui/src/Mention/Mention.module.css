@@ -1,0 +1,56 @@
+/* A mention pill: its tone's color over a tint of it. A backed name rests at 14% and deepens to 24%
+   under the pointer and while its popover is open (Mira's mockup, pli_9c40afe0). An unsent name
+   stays at 10% and 15%, the most that keeps the failed color at 4.5:1 on the darkest conversation
+   backdrop in both modes (Mira, 2026-12-03). */
+.mention {
+  --mention-color: var(--color-accent);
+  --mention-rest: var(--opacity-tint-mention);
+  --mention-active: var(--opacity-tint-mention-active);
+
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-link);
+  font-weight: var(--font-weight-medium);
+  background: color-mix(
+    in srgb,
+    var(--mention-color) calc(var(--mention-rest) * 100%),
+    transparent
+  );
+  box-decoration-break: clone;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.mention[data-unsent] {
+  --mention-color: var(--color-status-failed);
+  --mention-rest: var(--opacity-tint-unsent);
+  --mention-active: var(--opacity-tint-unsent-active);
+
+  color: var(--color-status-failed);
+}
+
+.mention:hover,
+.mention[aria-expanded="true"] {
+  background: color-mix(
+    in srgb,
+    var(--mention-color) calc(var(--mention-active) * 100%),
+    transparent
+  );
+}
+
+/* Held down, the deeper tint lifts by the pressed step instead of taking a step of the primary
+   text color: the deeper tint is already the most that keeps the words at 4.5:1, and a step of
+   the primary text color brought the failed color to 3.9:1 in light mode (ADE design system,
+   "States"). A lighter tint only raises the words' contrast, in both modes. */
+.mention:active {
+  background: color-mix(
+    in srgb,
+    var(--mention-color) calc((var(--mention-active) - var(--opacity-tint-pressed)) * 100%),
+    transparent
+  );
+}
+
+.mention:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

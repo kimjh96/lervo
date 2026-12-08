@@ -109,21 +109,3 @@ li[data-depth="1"] button {
   font-size: var(--type-note-size);
   line-height: calc(var(--type-list-size) * var(--type-list-line-height));
 }
-
-/* The fold of a conversation with sub-conversations: the tool line's caret, quiet, which turns to
-   point at the row when folded, on the clock of the rows it shows (ADE motion, "Disclosure: tool activity, details"). */
-.fold {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-}
-
-/* The fold's pointer target reaches the smallest target size around its icon without making the
-   row taller (ADE craft rules, 23). */
-.fold::after {
-  position: absolute;
-  inset: calc((100% - var(--size-target-min)) / 2);
-  content: "";
-}

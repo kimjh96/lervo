@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type MouseEvent, useState } from "react";
 import { useIntl } from "react-intl";
-import { PopoverMenu } from "@lervo/ui";
+import { MarkButton, PopoverMenu } from "@lervo/ui";
 
 import {
   useApplicationCommands,
@@ -12,7 +12,6 @@ import {
 } from "../../../ports";
 import { chooseAgentMark, clearAgentMark } from "../model/marks";
 import { AgentMark } from "./AgentMark";
-import styles from "./AgentProfile.module.css";
 
 /**
  * The agent's mark at the head of its profile. Where the core sets marks, it is a button: an agent
@@ -61,9 +60,9 @@ export function ProfileMark(props: {
   if (!props.editable) return <AgentMark agent={agent} size="lg" />;
   return (
     <>
-      <button type="button" className={styles.markButton} aria-label={label} onClick={edit}>
+      <MarkButton label={label} onClick={edit}>
         <AgentMark agent={agent} size="lg" />
-      </button>
+      </MarkButton>
       {/* motion: Overlays: command palette, menus, popovers */}
       {menu === null ? null : (
         <PopoverMenu

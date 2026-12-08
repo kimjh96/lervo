@@ -1,0 +1,50 @@
+/* One 12 px icon in the tertiary text inside a quiet round target. Its margins give back what its
+   target is taller than the meta line, so the line keeps its height and what follows it never
+   moves (Orin, pli_cfee4103); its hit area reaches the smallest target the same way. */
+.button {
+  position: relative;
+  margin-block: calc(
+    (var(--type-meta-size) * var(--type-meta-line-height) - var(--size-target-marker)) / 2
+  );
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-target-marker);
+  height: var(--size-target-marker);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-text-tertiary);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.button::after {
+  position: absolute;
+  inset: calc((100% - var(--size-target-min)) / 2);
+  content: "";
+}
+
+.button:hover,
+.button[aria-expanded="true"] {
+  background: var(--color-surface-hover-filled);
+}
+
+/* Held down, the quiet fill takes a step of the primary text color (ADE design system, "States"). */
+.button:active {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover-filled)
+  );
+}
+
+.button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.button svg {
+  display: block;
+}

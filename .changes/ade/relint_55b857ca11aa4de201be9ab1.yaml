@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_55b857ca11aa4de201be9ab1"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A profile mark, a mention, the origin marker, and the sidebar fold now draw shared controls from the design system, and a held mention lifts its tint instead of darkening it"
