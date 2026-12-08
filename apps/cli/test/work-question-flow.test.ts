@@ -17,9 +17,14 @@ import {
   type WorkMove,
 } from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
+import { workChangeBeforeTool } from "../src/terminal-work-change.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { withLearned } from "./work-learned-fixture.js";
 import {
@@ -66,6 +71,7 @@ async function team() {
   const ledger = () => store((storage) => readWorkLedger(storage));
   let messages = 0;
   return {
+    root,
     yuna: juno,
     eren: orin,
     mira,
@@ -233,5 +239,87 @@ describe("work chained after the owner's answer (pli_98646d07)", () => {
       result: { commit: at.commit },
     });
     expect(await owners()).toEqual([]);
+  });
+});
+
+/**
+ * pli_d1c21572: on 2026-12-08 Yuna answered Sena's question pli_bc978ee6 at 05:03:57 while another
+ * turn of Sena's ran; the answer's words came only with the call after that turn, and the turn
+ * read its record as plain work and asked the owner again (pli_cc0a757e at 05:12:36). Here the
+ * answer comes before the asker's turn ends, and that turn reads it at once.
+ */
+describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
+  async function askedAndTurning() {
+    const at = await team();
+    const root = await at.owner(at.yuna);
+    const work = (
+      await at.run(
+        at.yuna,
+        "assign",
+        "--to",
+        at.mira,
+        ...words("Publish the patch"),
+        "--parent",
+        root,
+      )
+    ).itemId!;
+    await at.end(at.yuna, root);
+    expect(await at.begin(at.mira)).toBe(work);
+    expect((await at.run(at.mira, "ask")).code).toBe("ok");
+    await at.end(at.mira, work);
+    expect(await at.begin(at.yuna)).toBe(work);
+    // The owner writes to Mira: that turn runs while Yuna answers.
+    const turn = await at.owner(at.mira);
+    return { at, work, turn };
+  }
+
+  const text = async (root: string, agentId: string, ...args: string[]) => {
+    const session = io(root);
+    const code = await runWorkCommand(args, session.value, caller(agentId));
+    return { code, stdout: session.stdout.join(""), stderr: session.stderr.join("") };
+  };
+
+  it("refuses an answer without its words, and changes nothing", async () => {
+    const { at, work } = await askedAndTurning();
+    expect((await at.run(at.yuna, "return", work)).code).toBe("work_usage");
+    expect((await at.ledger()).records.get(work)).toMatchObject({
+      question: true,
+      with: party(at.yuna),
+    });
+    // Only an answer takes the words: the asker taking its own question back does not.
+    expect((await at.run(at.mira, "return", work, "--answer", "Never mind.")).code).toBe(
+      "work_usage",
+    );
+  });
+
+  it("is read by the asker's running turn at its next tool call, and in its list", async () => {
+    const { at, work } = await askedAndTurning();
+    const answer = "Publish after #1494 lands.\nThen tag it.";
+    expect((await at.run(at.yuna, "return", work, "--answer", answer)).code).toBe("ok");
+    expect((await at.ledger()).records.get(work)).toMatchObject({
+      question: false,
+      with: party(at.mira),
+    });
+    const said = `${at.yuna} answered your question:\n  Publish after #1494 lands.\n  Then tag it.`;
+    const told = resolve(await mkdtemp(resolve(tmpdir(), "lervo-told-")), "told.json");
+    const hook = () =>
+      workChangeBeforeTool({
+        evidenceRoot: at.root,
+        provider: "claude",
+        providerSessionId: sessionOf(at.mira),
+        agent: { agentId: at.mira, conversationId: CONVERSATION },
+        toldPath: told,
+      });
+    const line = await hook();
+    expect(line).toContain(work);
+    expect(line).toContain(said);
+    // Told once; the list still says it while the record waits for the asker.
+    expect(await hook()).toBeNull();
+    const list = await text(at.root, at.mira, "list");
+    expect(list.stdout).toContain(said);
+    const json = JSON.parse((await text(at.root, at.mira, "list", "--json")).stdout);
+    expect(json.answers).toEqual([
+      expect.objectContaining({ itemId: work, how: "answered", words: answer }),
+    ]);
   });
 });

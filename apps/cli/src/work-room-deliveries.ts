@@ -33,7 +33,7 @@ import {
   type HandedRunReading,
 } from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
-import { problemReasonsFor } from "./work-problem-reason.js";
+import { keptWordsFor } from "./work-move-words.js";
 import type { WorkExchange } from "./work-words-store.js";
 
 export interface OwnerDelegatePort {
@@ -254,11 +254,10 @@ export class WorkDeliveries {
     const since = ledger.changedAt.get(call.itemId) ?? null;
     const deliveryId = deliveryIdOf(call);
     const called = ledger.called.get(call.itemId) ?? 0;
-    const reasons = problemReasonsFor(
-      (await this.ports.reasons?.(call.itemId)) ?? [],
-      called,
-      call.agent,
-    );
+    const exchanges = (await this.ports.reasons?.(call.itemId)) ?? [];
+    const reasons = keptWordsFor(exchanges, called, call.agent, "reason");
+    // pli_d1c21572: an answer to the agent's question, kept with the record it answered.
+    const answers = keptWordsFor(exchanges, called, call.agent, "answer");
     const message = await callMessage(
       (id) => this.ports.contextOf(id),
       { by, call, opening, kept: kept?.text ?? null },
@@ -279,6 +278,7 @@ export class WorkDeliveries {
       message,
       nameOf: (party) => nameOf(context, party),
       problems: reasons,
+      answers,
       waitOutput: runWaitOutput(root, ledger, call.itemId),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.

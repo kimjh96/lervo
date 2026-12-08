@@ -1,11 +1,13 @@
 // ADR-0700: a turn is never cut off when its work changes, yet its agent should not finish work
 // that is no longer its own. When somebody else drops, puts aside, closes, hands on, or stops the
 // record a turn is for, the agent's next tool call says so, once, beside the rules it brings. A
-// change that leaves the record with the agent, such as an answer or a result from below, comes as
-// a call after the turn and is not said here. A change to the agent's other records, in any
+// change that leaves the record with the agent, such as a result from below, comes as a call after
+// the turn and is not said here; an answer to the agent's question is said with its words, so the
+// turn does not ask again (pli_d1c21572). A change to the agent's other records, in any
 // conversation, is said beside it (pli_98646d07, terminal-work-elsewhere.ts).
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
+  answeredBy,
   finishedByOwnSession,
   sameParty,
   workChangedElsewhere,
@@ -13,14 +15,22 @@ import {
   type WorkReadFrom,
   type WorkAgent,
   type WorkLedger,
+  type WorkRecord,
 } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import type { SessionAgent } from "./session-agent.js";
+import { answerText, readAnswer } from "./work-answer-words.js";
 import { workLine } from "./work-command-text.js";
-import { actor, became, who, workElsewhereText } from "./terminal-work-elsewhere.js";
+import {
+  actor,
+  became,
+  who,
+  workElsewhereText,
+  type AnswerWords,
+} from "./terminal-work-elsewhere.js";
 import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
 
 /** A change somebody else made to the record a session's turn is for, not told yet. */
@@ -31,7 +41,12 @@ export interface ChangedWork {
 }
 
 /** What became of the record, said to the agent whose turn is for it; null when nothing left it. */
-function whatBecame(ledger: WorkLedger, itemId: string, agent: WorkAgent): string | null {
+function whatBecame(
+  ledger: WorkLedger,
+  itemId: string,
+  agent: WorkAgent,
+  words: AnswerWords,
+): string | null {
   const record = ledger.records.get(itemId)!;
   const by = ledger.causedBy.get(itemId) ?? { kind: "owner" };
   const forOwner = ledger.forOwner.has(itemId);
@@ -47,6 +62,8 @@ function whatBecame(ledger: WorkLedger, itemId: string, agent: WorkAgent): strin
   if (!sameParty(record.worker, agent) && !sameParty(record.requester, agent))
     return `${actor(by, forOwner)} handed it to ${worker}; leave it to them.`;
   if (!sameParty(record.with, agent)) return `it is with ${who(record.with)} now.`;
+  const answerer = answeredBy(ledger, record);
+  if (answerer !== null) return answerText(became.answered(answerer), words.get(itemId) ?? null);
   return null;
 }
 
@@ -55,13 +72,14 @@ export function workChangeOf(
   ledger: WorkLedger,
   sessionDigest: string,
   agent: WorkAgent,
+  words: AnswerWords = new Map(),
 ): ChangedWork | null {
   const call = ledger.sessions.get(sessionDigest);
   const record = call === undefined ? undefined : ledger.records.get(call.itemId);
   if (record === undefined || record.revision <= call!.revision) return null;
   const by = ledger.causedBy.get(record.itemId);
   if (by !== undefined && sameParty(by, agent)) return null;
-  const what = whatBecame(ledger, record.itemId, agent);
+  const what = whatBecame(ledger, record.itemId, agent, words);
   return what === null
     ? null
     : {
@@ -85,11 +103,6 @@ interface Told {
 /** The lines for the turn's own record and for the agent's other records, each told once. */
 async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise<string | null> {
   const { digest, path } = told;
-  const change = workChangeOf(ledger, digest, self);
-  const own =
-    change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
-      ? change.text
-      : null;
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
   // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
   const elsewhere = await readSince(path, digest, ledger.changes, (after) => {
@@ -97,8 +110,30 @@ async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise
     if (from === null) return [];
     return workChangedElsewhere(ledger, { agent: self, turnItemId, from });
   });
-  const lines = [own, workElsewhereText(elsewhere, self)].filter((text) => text !== null);
+  const answered = elsewhere.flatMap(({ record, change }) =>
+    change === "answered" ? [record] : [],
+  );
+  const turn = turnItemId === null ? undefined : ledger.records.get(turnItemId);
+  if (turn !== undefined && answeredBy(ledger, turn) !== null) answered.push(turn);
+  const words = await answersRead(answered);
+  const change = workChangeOf(ledger, digest, self, words);
+  const own =
+    change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
+      ? change.text
+      : null;
+  const lines = [own, workElsewhereText(elsewhere, self, words)].filter((text) => text !== null);
   return lines.length === 0 ? null : lines.join("\n\n");
+}
+
+/**
+ * The answers kept with the answered records the lines name, read before the lines are built
+ * (pli_d1c21572); a record without one is said without it.
+ */
+async function answersRead(records: readonly WorkRecord[]): Promise<AnswerWords> {
+  const read = await Promise.all(
+    records.map(async (record) => [record.itemId, await readAnswer(record)] as const),
+  );
+  return new Map(read);
 }
 
 /**

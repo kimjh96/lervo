@@ -21,6 +21,7 @@ import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command
 import { heldTarget } from "./work-held-target.js";
 import { refusalFailure } from "./work-done-landed.js";
 import { learnedLine } from "./work-learned-command.js";
+import { answerOfReturn, answersOf, keepAnswerWords } from "./work-answer-words.js";
 import { checkLessonOfMove } from "./work-lesson-first.js";
 import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
@@ -65,12 +66,19 @@ export async function runWorkCommand(
         misses: new Map(),
       };
       if (action === "list") {
+        const ledger = readWorkLedger(storage);
         const own = ownWork(
-          readWorkLedger(storage),
+          ledger,
           caller.agent,
           await delegateToList(roots.evidenceRoot, caller.agent.agentId, warn),
         );
-        io.stdout(json ? answerJson(own, warnings) : ownWorkText(own, caller.agent));
+        // pli_d1c21572: an answer to the agent's question is read with the record it answered.
+        const answers = await answersOf(ledger, own.move);
+        io.stdout(
+          json
+            ? answerJson({ ...own, answers }, warnings)
+            : ownWorkText(own, caller.agent, answers),
+        );
         return 0;
       }
       if (program.length > 0 && action !== "wait")
@@ -100,6 +108,11 @@ export async function runWorkCommand(
       // A lesson that cannot be kept refuses the whole command before anything changes, so the
       // agent can run it again with what was missing (pli_dcb45a59).
       await checkLessonOfMove(context, roots, action!, (ledger) => turnItemOf(context, ledger));
+      // pli_d1c21572: a return that answers another agent's question says the answer, checked first.
+      const before = action === "return" ? readWorkLedger(storage) : null;
+      const answering = before === null ? null : (context.item ?? turnItemOf(context, before));
+      const answer =
+        answering === null ? null : answerOfReturn(before!, answering, caller.agent, values.answer);
       const move = await change(context, action as MoveAction);
       if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {
@@ -125,7 +138,9 @@ export async function runWorkCommand(
       // pli_58e7f215: a problem's reason goes with each record it sends back, for that worker.
       const reason = { ledger, move, by: caller.agent, at: context.now.toISOString() };
       const unkept = await keepProblemReason(values.problem, reason, environment);
-      const notes = [learned, unkept].filter((line) => line !== "");
+      // pli_d1c21572: the answer's words go with the records it changed, for the asker to read.
+      const unanswered = await keepAnswerWords(answer, reason, environment);
+      const notes = [learned, unkept, unanswered].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
