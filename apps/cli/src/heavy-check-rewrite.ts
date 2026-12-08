@@ -24,9 +24,11 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
  * What the shell does when the slot step fails: a wait that gave up (75) or a signal (128 and
  * above) stops the command, and any other failure, such as a runtime an upgrade pruned (1) or one
  * that failed its integrity check (2), runs it with a line saying it has no slot, since a slot
- * that cannot be taken must not stop the check. `$?` is the slot step's status on entry.
+ * that cannot be taken must not stop the check. `$?` is the slot step's status on entry. A stop
+ * ends with that status, so the hook's 75 and a signal's 128 + n reach the caller; the line's
+ * `printf` cannot stop the command, since a closed stderr must not skip the check (Bora, #1485).
  */
-const UNSLOTTED_UNLESS_STOPPED = `{ __lervo_slot=$?; [ "$__lervo_slot" -ne ${CHECK_SLOT_GAVE_UP_STATUS} ] && [ "$__lervo_slot" -lt 128 ] && printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2; }`;
+const UNSLOTTED_UNLESS_STOPPED = `{ __lervo_slot=$?; if [ "$__lervo_slot" -ne ${CHECK_SLOT_GAVE_UP_STATUS} ] && [ "$__lervo_slot" -lt 128 ]; then printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2 || :; else (exit "$__lervo_slot"); fi; }`;
 
 /** The program that takes the slot: the hook runtime's own Node and entry, the same version. */
 export interface CheckSlotRuntime {

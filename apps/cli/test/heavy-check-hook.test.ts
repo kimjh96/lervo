@@ -9,7 +9,7 @@ import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { repository } from "./knowledge-delivery-fixture.js";
 
 /** The shell step that runs the original without a slot unless the slot step gave up or was stopped. */
-const UNSLOTTED = `{ __lervo_slot=$?; [ "$__lervo_slot" -ne 75 ] && [ "$__lervo_slot" -lt 128 ] && printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2; }`;
+const UNSLOTTED = `{ __lervo_slot=$?; if [ "$__lervo_slot" -ne 75 ] && [ "$__lervo_slot" -lt 128 ]; then printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2 || :; else (exit "$__lervo_slot"); fi; }`;
 
 const now = new Date("2026-12-04T08:30:00.000Z");
 const entry = "/Users/me/.lervo/terminal-hooks/abc/runtime-v2.mjs";

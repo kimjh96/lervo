@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { checkSlotWaitSeconds, heavyCheckRewrite } from "../src/heavy-check-rewrite.js";
 
 /** The shell step that runs the original without a slot unless the slot step gave up or was stopped. */
-const UNSLOTTED = `{ __lervo_slot=$?; [ "$__lervo_slot" -ne 75 ] && [ "$__lervo_slot" -lt 128 ] && printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2; }`;
+const UNSLOTTED = `{ __lervo_slot=$?; if [ "$__lervo_slot" -ne 75 ] && [ "$__lervo_slot" -lt 128 ]; then printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2 || :; else (exit "$__lervo_slot"); fi; }`;
 
 const runtime = {
   node: "/usr/local/bin/node",

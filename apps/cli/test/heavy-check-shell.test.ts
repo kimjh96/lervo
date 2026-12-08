@@ -1,5 +1,5 @@
 // ADR-0717: what a shell does with the replaced command. A wait that gave up or a signal stops the
-// original; any other failure of the slot step, such as a runtime an upgrade pruned, runs it with a
+// original and ends the command with its status; any other failure of the slot step, such as a runtime an upgrade pruned, runs it with a
 // line saying it has no slot. Each shell runs one short command; no heavy process starts.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -51,10 +51,21 @@ describe.each(shells)("the replaced command in %s (ADR-0717)", (shell) => {
     expect(result.status).toBe(0);
   });
 
-  it.each([75, 129, 130, 143])("runs nothing when the slot step ends with %i", (status) => {
-    const result = run(replaced(runtime), status);
-    expect(result.stdout).toBe("");
-    expect(result.status).not.toBe(0);
+  it.each([75, 129, 130, 143])(
+    "runs nothing when the slot step ends with %i, and ends with that status",
+    (status) => {
+      const result = run(replaced(runtime), status);
+      expect(result.stdout).toBe("");
+      // The caller tells a wait that gave up from a signal by this status (Bora, #1485).
+      expect(result.status).toBe(status);
+    },
+  );
+
+  it("runs the original without a slot even when the no-slot line cannot be written", () => {
+    // A closed stderr fails the line's printf; the check still runs (Bora, #1485).
+    const result = run(`{ ${replaced(runtime)}\n} 2>&-`, 1);
+    expect(result.stdout).toBe("ran\n");
+    expect(result.status).toBe(0);
   });
 
   it("runs the original with a no-slot line when the runtime is gone (Bora, pli_0a5f3a82)", () => {
