@@ -14,6 +14,7 @@ import {
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgent } from "./session-agent.js";
+import { answersOf, type QuestionEnded } from "./work-answer-words.js";
 import { workLine } from "./work-command-text.js";
 import { moveHint, ownerHint, ownWork, waitHint, type OwnWork } from "./work-own-records.js";
 
@@ -143,21 +144,24 @@ function namedNobodyLine(
   return `${list} called nobody: no work links you, and a name asks nothing. Give work with \`lervo work assign\`, or send it on a record with \`lervo work return\`.`;
 }
 
-export function terminalWorkContext(
+export async function terminalWorkContext(
   storage: ProjectStorage,
   session: SessionAgent | null,
   sessionDigest?: string,
   names: ReadonlyMap<string, string> = new Map(),
   delegate: TerminalOwnerDelegate = false,
-): TerminalWork {
+): Promise<TerminalWork> {
   const agent = agentOf(session);
   if (agent === null) return NONE;
   let own: OwnWork;
+  let answers: QuestionEnded[];
   let fromOwner: boolean;
   let named: string | null;
   try {
     const ledger = readWorkLedger(storage);
     own = ownWork(ledger, agent, delegate === true);
+    // pli_d1c21572: a record whose question was just answered is read with the answer.
+    answers = await answersOf(ledger, own.move);
     fromOwner = startedByOwner(ledger, agent, sessionDigest);
     named = namedNobodyLine(ledger.unbacked.get(partyKey(agent)) ?? [], names);
   } catch {
@@ -187,7 +191,7 @@ export function terminalWorkContext(
     headline: [`Lervo work: ${counts.join(", ")} (\`lervo work list\`).`, ...notes].join("\n"),
     lines: [
       ...lines(mine, (record) =>
-        own.move.includes(record) ? moveHint(record) : waitHint(record, agent, own),
+        own.move.includes(record) ? moveHint(record, answers) : waitHint(record, agent, own),
       ),
       ...(forOwner.length === 0
         ? []

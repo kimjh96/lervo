@@ -240,13 +240,27 @@ const ACTIONS: Readonly<Record<MoveAction, Action>> = {
   next: async (context) => nameNextSteps(stepsCaller(context), context.next ?? []),
 };
 
-export async function change(context: Context, action: MoveAction): Promise<WorkMove> {
+/**
+ * What a command keeps beside the records before its move is written, such as an answer's words
+ * (pli_d1c21572): it runs on the move decided from the latest read, so what it keeps is in place
+ * before any reader sees the move.
+ */
+export type BeforeMove = (move: Extract<WorkMove, { ok: true }>) => Promise<void>;
+
+export async function change(
+  context: Context,
+  action: MoveAction,
+  before?: BeforeMove,
+): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
-    const decided = await ACTIONS[action](context, readWorkLedger(context.storage));
+    const ledger = readWorkLedger(context.storage);
+    const decided = await ACTIONS[action](context, ledger);
     // A move that names its next steps names them in the same write (pli_a0cabb24).
     const decide = decideWithSteps(action, decided, stepsCaller(context), context.next);
+    const planned = before === undefined ? null : decide(ledger);
+    if (planned?.ok === true && planned.events.length > 0) await before!(planned);
     try {
-      return moveWork(context.storage, decide, {
+      return moveWork(context.storage, planned === null ? decide : asPlanned(decide, planned), {
         now: context.now.toISOString(),
         executedBy: context.executedBy,
       });
@@ -260,3 +274,27 @@ export async function change(context: Context, action: MoveAction): Promise<Work
     }
   }
 }
+
+/**
+ * The move only as `before` saw it: one that changes other records, or leaves them at other
+ * revisions, starts over, so nothing is written beside a revision the move did not write.
+ */
+function asPlanned(decide: Decide, planned: WorkMove): Decide {
+  return (latest) => {
+    const move = decide(latest);
+    if (changedTo(move) !== changedTo(planned)) throw new WorkChangedMeanwhile();
+    return move;
+  };
+}
+
+/** Each record a move changes, at the revision it leaves it; a refusal by its code. */
+const changedTo = (move: WorkMove): string =>
+  move.ok
+    ? move.events
+        .flatMap((event) =>
+          event.type === "plan.work.changed"
+            ? [`${event.payload.record.itemId}@${event.payload.record.revision}`]
+            : [],
+        )
+        .join(" ")
+    : `refused ${move.code}`;
