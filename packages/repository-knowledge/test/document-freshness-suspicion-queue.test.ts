@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   documentFreshnessConnected,
@@ -153,13 +153,37 @@ describe("ADR-0716 suspicion queue", () => {
     directories.push(root);
     const first = set("31", "2026-12-04T00:00:01.000Z", [document("docs/a.md", null)]);
     const second = set("32", "2026-12-04T00:00:02.000Z", [document("docs/b.md", null)]);
-    await Promise.all([
-      updateDocumentFreshnessSuspicionSets(root, now, async (sets) => {
-        await new Promise((done) => setTimeout(done, 50));
+    // The second writer starts while the first holds the lock, and the first keeps it until the
+    // second has tried to take it. The lock reads the clock right before each attempt and after
+    // each refusal, so a clock read while the first holds is the second's attempt. The clock stands
+    // still, so the second's wait never runs out however slow the runner is (pli_95f37d1e).
+    let holding = false;
+    let contended = false;
+    let secondDone = false;
+    let secondWriter: Promise<unknown> | null = null;
+    const standing = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => {
+      if (holding) contended = true;
+      return standing;
+    });
+    try {
+      await updateDocumentFreshnessSuspicionSets(root, now, async (sets) => {
+        holding = true;
+        secondWriter = updateDocumentFreshnessSuspicionSets(root, now, (stored) => [
+          ...stored,
+          second,
+        ]).finally(() => {
+          secondDone = true;
+        });
+        while (!contended && !secondDone) await new Promise((done) => setTimeout(done, 5));
+        holding = false;
         return [...sets, first];
-      }),
-      updateDocumentFreshnessSuspicionSets(root, now, (sets) => [...sets, second]),
-    ]);
+      });
+      await secondWriter;
+    } finally {
+      clock.mockRestore();
+    }
+    expect(contended).toBe(true);
     expect(
       (await readDocumentFreshnessSuspicionSets(root)).map((item) => item.suspicionSetId).sort(),
     ).toEqual([first.suspicionSetId, second.suspicionSetId]);
