@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { describe, it } from "vitest";
 import { parse } from "yaml";
@@ -678,6 +679,53 @@ describe("settling in the verification job", () => {
     }
   });
 
+  // Orin F2 and F3 (pli_8fa8c151): ADR-0786 decision 4 tries again on the network or HTTP 5xx,
+  // waiting 2 s and then 4 s.
+  it("tries a network failure or any HTTP 5xx again, after 2 s and then 4 s", async () => {
+    for (const status of [0, 500, 502]) {
+      let reads = 0;
+      const { action } = await settleWith({
+        [`GET repos/${repository}/commits/${head1391}/check-runs`]: () => {
+          reads += 1;
+          if (reads === 1) throw new GitHubCallError(`status ${status}`, status);
+          return { check_runs: [holdRun] };
+        },
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "behind" },
+      });
+      assert.equal(action, "rerun", `status ${status}`);
+    }
+    const waits = [];
+    const { action } = await settleWith(
+      {
+        [`GET repos/${repository}/commits/${head1391}/check-runs`]: () => {
+          throw new GitHubCallError("HTTP 503", 503);
+        },
+      },
+      { sleep: async (ms) => waits.push(ms) },
+    );
+    assert.equal(action, "failed");
+    assert.deepEqual(waits, [2_000, 4_000]);
+  });
+
+  // Orin F4 (pli_8fa8c151): a reopened hold that no wait reruns would stay open while the job passes.
+  it("fails the step when asking the wait to rerun keeps failing", async () => {
+    for (const failures of [1, 3]) {
+      let dispatches = 0;
+      const { action, logs } = await settleWith({
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "behind" },
+        [`POST repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`]:
+          () => {
+            dispatches += 1;
+            if (dispatches <= failures) throw new GitHubCallError("HTTP 502", 502);
+            return null;
+          },
+      });
+      assert.equal(action, failures === 1 ? "rerun" : "failed");
+      assert.equal(dispatches, failures === 1 ? 2 : 3);
+      if (failures === 3) assert.match(logs.at(-1), /^::error::/u);
+    }
+  });
+
   it("fails the step and never throws when it cannot read or write", async () => {
     const unreadable = await settleWith({
       [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: () => {
@@ -923,17 +971,28 @@ describe("GitHub calls", () => {
 
   // Orin F1 (pli_8fa8c151): only the process exit code fails the job's own check run, so the
   // settle step is run as the workflow runs it, not only through settle().
+  // A base-change run publishes the job's verdict output as the required check, so the step also
+  // reports a hold it left open: a pass published over it would be newest and admit the merge.
   it("fails the settle step's process only when the holds cannot be settled", async () => {
-    async function settleProcess(holdsStatus) {
+    async function settleProcess(holdsStatus, { holds = [], compare = "ahead" } = {}) {
       const seen = [];
       const server = createServer((request, response) => {
-        seen.push(`${request.method} ${request.url.split("?")[0]}`);
-        if (request.url.includes("/check-runs?")) {
-          response.writeHead(holdsStatus, { "content-type": "application/json" });
-          response.end(JSON.stringify({ check_runs: [] }));
-        } else response.writeHead(404).end("{}");
+        const route = `${request.method} ${request.url.split("?")[0]}`;
+        seen.push(route);
+        const reply = (status, body) =>
+          response.writeHead(status, { "content-type": "application/json" }).end(body);
+        if (request.url.includes("/check-runs?"))
+          reply(holdsStatus, JSON.stringify({ check_runs: holds }));
+        else if (route.startsWith("GET ") && route.includes("/compare/"))
+          reply(200, JSON.stringify({ status: compare }));
+        else if (route.startsWith("POST ") && route.endsWith("/check-runs")) reply(201, "{}");
+        else if (route.startsWith("PATCH ") && route.includes("/check-runs/")) reply(200, "{}");
+        else if (route.endsWith("/dispatches")) response.writeHead(204).end();
+        else reply(404, "{}");
       });
       await new Promise((done) => server.listen(0, "127.0.0.1", done));
+      const directory = await mkdtemp(join(tmpdir(), "settle-output-"));
+      const outputFile = join(directory, "output");
       let child;
       try {
         child = spawn(
@@ -951,6 +1010,7 @@ describe("GitHub calls", () => {
               VERIFICATION: "success",
               SUPERSEDED: "",
               RUN_URL: runUrl,
+              GITHUB_OUTPUT: outputFile,
             },
             stdio: ["ignore", "pipe", "ignore"],
           },
@@ -961,13 +1021,25 @@ describe("GitHub calls", () => {
           child.on("close", done);
           setTimeout(() => done("running"), 10_000).unref();
         });
-        return { code, seen, stdout };
+        const output = await readFile(outputFile, "utf8").catch(() => "");
+        return { code, seen, stdout, output };
       } finally {
         child?.kill();
         await new Promise((done) => server.close(done));
+        await rm(directory, { recursive: true, force: true });
       }
     }
     const holdsPath = `GET /repos/${repository}/commits/${head1391}/check-runs`;
+    const openHoldPath = `POST /repos/${repository}/check-runs`;
+    const hold = (externalId) => ({
+      id: 31,
+      name: REQUIRED_CHECK,
+      status: "in_progress",
+      external_id: externalId,
+      output: { title: MAIN_MOVED_HOLD_TITLE },
+    });
+    const mainSha = "c".repeat(40);
+    const comparePath = `GET /repos/${repository}/compare/${mainSha}...${"d".repeat(40)}`;
     // A refusal is not tried again, so the step fails at once and names why.
     const refused = await settleProcess(403);
     assert.equal(refused.code, 1);
@@ -977,6 +1049,31 @@ describe("GitHub calls", () => {
     const unheld = await settleProcess(200);
     assert.equal(unheld.code, 0, unheld.stdout);
     assert.deepEqual(unheld.seen, [holdsPath]);
+    assert.equal(unheld.output, "");
+    // A hold the tested base covers is settled and leaves nothing open.
+    const settled = await settleProcess(200, { holds: [hold(mainSha)] });
+    assert.equal(settled.code, 0, settled.stdout);
+    assert.deepEqual(settled.seen, [
+      holdsPath,
+      comparePath,
+      `PATCH /repos/${repository}/check-runs/31`,
+    ]);
+    assert.equal(settled.output, "");
+    // A hold for a main the base lacks is opened again and the run asked to rerun: it stays open.
+    const behind = await settleProcess(200, { holds: [hold(mainSha)], compare: "behind" });
+    assert.equal(behind.code, 0, behind.stdout);
+    assert.deepEqual(behind.seen, [
+      holdsPath,
+      comparePath,
+      openHoldPath,
+      `POST /repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`,
+    ]);
+    assert.equal(behind.output, "hold-open=true\n");
+    // A hold whose main commit is unreadable is opened again too, and nothing reruns it.
+    const unknown = await settleProcess(200, { holds: [hold("not-a-commit")] });
+    assert.equal(unknown.code, 0, unknown.stdout);
+    assert.deepEqual(unknown.seen, [holdsPath, openHoldPath]);
+    assert.equal(unknown.output, "hold-open=true\n");
   });
 });
 
@@ -1039,7 +1136,7 @@ describe("workflow wiring", () => {
         "${{ steps.disposition.outputs.superseded-by }}",
       ],
     );
-    const names = verification.steps.map(({ id, name }) => id ?? name);
-    assert.ok(names.indexOf("outcome") < names.indexOf(SETTLE_STEP));
+    const index = (test) => verification.steps.findIndex(test);
+    assert.ok(index(({ id }) => id === "outcome") < index(({ name }) => name === SETTLE_STEP));
   });
 });

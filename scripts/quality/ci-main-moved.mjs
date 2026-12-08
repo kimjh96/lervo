@@ -317,6 +317,10 @@ async function main() {
     });
     // A failed step fails the job's own check run, which then refuses the merge (ADR-0786).
     if (action === "failed") process.exitCode = 1;
+    // A hold this step opened again stays open past the job, so the base-change caller, which
+    // publishes the job's verdict as the required check, must not publish it as a pass.
+    if (["rerun", "unknown"].includes(action) && process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, "hold-open=true\n");
     return;
   }
   // Both stop before the release reserve (ADR-0718); `settle` runs in a pull request's own job.
