@@ -20,7 +20,7 @@
     "apps/cli/src/repository-command.ts:runRepositoryCommand": 274,
     "apps/cli/src/repository-replica-service.ts:prepareReplicaService": 169,
     "apps/cli/src/terminal-compact-context.ts:prepareCompactTerminalPromptContext": 171,
-    "apps/cli/src/terminal-hook-command.ts:executeTerminalHookCommand": 163,
+    "apps/cli/src/terminal-hook-command.ts:executeTerminalHookCommand": 159,
     "apps/cli/src/terminal-lifecycle-inspection.ts:inspectTerminalLifecycle": 179,
     "apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn": 203,
     "apps/cli/src/upgrade-apply.ts:applyRepositoryUpgrade": 177,
