@@ -13,6 +13,7 @@ const facts = (extra: Partial<KnowledgeRuleMoveFacts>): KnowledgeRuleMoveFacts =
   move: "assign",
   receiverProvider: "codex",
   review: false,
+  sessionProvider: null,
   ...extra,
 });
 
@@ -44,12 +45,45 @@ describe("owner rule work_record denials (ADR-0743)", () => {
     );
   });
 
-  it("allows a review given to Codex and any work given to a Claude or any-provider agent", () => {
+  it("allows a review to any receiver and other work to a Claude agent", () => {
     expect(knowledgeRuleMoveBreach(CODEX, facts({ review: true }))).toBeNull();
     expect(knowledgeRuleMoveBreach(CODEX, facts({ move: "hand", review: true }))).toBeNull();
     expect(knowledgeRuleMoveBreach(CODEX, facts({ receiverProvider: "claude" }))).toBeNull();
-    // The rule names a receiver whose registry provider is codex, not one that may run on it.
-    expect(knowledgeRuleMoveBreach(CODEX, facts({ receiverProvider: "any" }))).toBeNull();
+    expect(
+      knowledgeRuleMoveBreach(CODEX, facts({ receiverProvider: "any", review: true })),
+    ).toBeNull();
+    expect(
+      knowledgeRuleMoveBreach(
+        CODEX,
+        facts({ receiverProvider: "any", review: true, sessionProvider: "codex" }),
+      ),
+    ).toBeNull();
+    expect(
+      knowledgeRuleMoveBreach(
+        CODEX,
+        facts({ receiverProvider: "claude", sessionProvider: "claude" }),
+      ),
+    ).toBeNull();
+  });
+
+  it("refuses other work to an any-provider agent unless its conversation runs on Claude", () => {
+    // An `any` agent may run on Codex, so only a conversation started on Claude settles it.
+    expect(knowledgeRuleMoveBreach(CODEX, facts({ receiverProvider: "any" }))).toBe(
+      "it gives work other than a review to an agent whose provider is any, which may run on Codex",
+    );
+    expect(knowledgeRuleMoveBreach(CODEX, facts({ receiverProvider: "any", move: "hand" }))).toBe(
+      "it hands work other than a review to an agent whose provider is any, which may run on Codex",
+    );
+    expect(
+      knowledgeRuleMoveBreach(CODEX, facts({ receiverProvider: "any", sessionProvider: "claude" })),
+    ).toBeNull();
+  });
+
+  it("refuses other work in a conversation that runs on Codex, whoever receives it", () => {
+    for (const receiverProvider of ["claude", "any", "codex", null] as const)
+      expect(
+        knowledgeRuleMoveBreach(CODEX, facts({ receiverProvider, sessionProvider: "codex" })),
+      ).toBe("it gives work other than a review in a conversation that runs on codex");
   });
 
   it("refuses a move whose receiver it could not read, never letting it pass unchecked", () => {
@@ -67,6 +101,13 @@ describe("owner rule work_record denials (ADR-0743)", () => {
     expect(knowledgeRuleMoveDeniable(facts({ receiverProvider: null }))).toBe(true);
     expect(knowledgeRuleMoveDeniable(facts({ review: true }))).toBe(false);
     expect(knowledgeRuleMoveDeniable(facts({ receiverProvider: "claude" }))).toBe(false);
+    expect(knowledgeRuleMoveDeniable(facts({ receiverProvider: "any" }))).toBe(true);
+    expect(
+      knowledgeRuleMoveDeniable(facts({ receiverProvider: "any", sessionProvider: "claude" })),
+    ).toBe(false);
+    expect(
+      knowledgeRuleMoveDeniable(facts({ receiverProvider: "claude", sessionProvider: "codex" })),
+    ).toBe(true);
   });
 
   it("names the first rule whose work_record denial refuses the move", () => {
@@ -93,6 +134,7 @@ describe("owner rule work_record denials (ADR-0743)", () => {
       move: "hand",
       receiverProvider: "codex",
       review: false,
+      sessionProvider: null,
     })!;
     expect(knowledgeRuleMoveRefusalText(refusal, true)).toBe(
       "Refused by owner rule rule_55bb (Rule rule_55bb): it hands work other than a review to an agent whose provider is codex. No work was given (deny codex_implementation). Lervo recorded the refusal as this rule's work_record result.",

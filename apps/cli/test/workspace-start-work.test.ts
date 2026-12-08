@@ -49,9 +49,22 @@ async function setup(schema: 21 | 22 = 22) {
   };
   const now = new Date();
   const { projectId } = await loadProjectManifest(root);
-  const give = (agentId: string, parentId: string | null = ROOT_ITEM, title = "Port it") =>
+  const give = (
+    agentId: string,
+    parentId: string | null = ROOT_ITEM,
+    title = "Port it",
+    provider?: string,
+  ) =>
     givesWorkThere(
-      { repository: projectId, agentId, title, doneWhen: "It is ported.", parentId, now },
+      {
+        repository: projectId,
+        agentId,
+        title,
+        doneWhen: "It is ported.",
+        parentId,
+        ...(provider === undefined ? {} : { provider }),
+        now,
+      },
       caller(juno),
     );
   /** The owner writes to Juno, which starts Juno's turn. */
@@ -225,15 +238,19 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
   it("is refused before a conversation is made when an owner rule denies giving it", async () => {
     const { root, orin, store, give, owner } = await setup();
     await owner();
-    const hired = io(root);
-    expect(
-      await runAgentCommand(
-        ["hire", "--role", "developer", "--provider", "codex", "--write", "--json"],
-        hired.value,
-      ),
-      hired.stderr.join(""),
-    ).toBe(0);
-    const codex = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    const hire = async (provider: string) => {
+      const hired = io(root);
+      expect(
+        await runAgentCommand(
+          ["hire", "--role", "developer", "--provider", provider, "--write", "--json"],
+          hired.value,
+        ),
+        hired.stderr.join(""),
+      ).toBe(0);
+      return (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    };
+    const codex = await hire("codex");
+    const claude = await hire("claude");
     await migrateRulesToStore(
       root,
       new Map([
@@ -264,6 +281,23 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
     expect(await readOwnerRulePointResults(root, day)).toMatchObject({
       results: [{ ruleId: STORE_COMMAND_RULE_ID, point: "work_record" }],
     });
+    // A conversation started on Codex runs its lead there, whatever the registry says of it.
+    await expect(give(claude, ROOT_ITEM, "Port it", "codex")).rejects.toMatchObject({
+      code: "work_rule_refused",
+      details: { ruleId: STORE_COMMAND_RULE_ID },
+      message: expect.stringContaining(
+        "it gives work other than a review in a conversation that runs on codex",
+      ),
+    });
+    expect(await store((storage) => readWorkLedger(storage).records.size)).toBe(1);
+    expect(
+      ((await readOwnerRulePointResults(root, day)) as { results: unknown[] }).results,
+    ).toEqual([
+      expect.objectContaining({ ruleId: STORE_COMMAND_RULE_ID, point: "work_record" }),
+      expect.objectContaining({ ruleId: STORE_COMMAND_RULE_ID, point: "work_record" }),
+    ]);
+    // On Claude, the default, a Claude agent leads it, and so does Orin, hired as `any`.
+    await expect(give(claude, ROOT_ITEM, "Port it", "claude")).resolves.toBeInstanceOf(Function);
     await expect(give(orin)).resolves.toBeInstanceOf(Function);
   });
 

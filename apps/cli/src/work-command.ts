@@ -101,7 +101,7 @@ const assign: Action = async (context, ledger) => {
     const handed = ledger.records.get(itemId);
     // A record that is not there is refused by the move itself, which says why.
     if (handed !== undefined)
-      await refuseRuleDeniedMove(context, to.agentId, "hand", handed.reviews !== null);
+      await refuseRuleDeniedMove(context, to.agentId, "hand", handed.reviews !== null, null);
     const changedFiles = await broughtChanges(context, handed);
     return (latest) => handWork(latest, { itemId, by: caller.agent, to, changedFiles });
   }
@@ -112,7 +112,7 @@ const assign: Action = async (context, ledger) => {
   );
   if (!named.every((value) => ITEM_ID.test(value)))
     throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
-  await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined);
+  await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined, null);
   const itemId = `pli_${randomBytes(12).toString("hex")}`;
   return (latest) =>
     assignWork(latest, {

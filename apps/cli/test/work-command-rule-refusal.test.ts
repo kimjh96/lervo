@@ -33,18 +33,25 @@ interface Answer {
   text: string;
 }
 
-/** A repository whose one owner rule is in the store, with Juno, Orin, and a Codex agent. */
+/**
+ * A repository whose one owner rule is in the store, with Juno and Orin, hired with the default
+ * provider `any`, and a Claude and a Codex agent.
+ */
 async function setup() {
   const { root, juno, orin } = await repository(22);
-  const hired = io(root);
-  expect(
-    await runAgentCommand(
-      ["hire", "--role", "developer", "--provider", "codex", "--write", "--json"],
-      hired.value,
-    ),
-    hired.stderr.join(""),
-  ).toBe(0);
-  const codex = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+  const hire = async (provider: string) => {
+    const hired = io(root);
+    expect(
+      await runAgentCommand(
+        ["hire", "--role", "developer", "--provider", provider, "--write", "--json"],
+        hired.value,
+      ),
+      hired.stderr.join(""),
+    ).toBe(0);
+    return (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+  };
+  const codex = await hire("codex");
+  const claude = await hire("claude");
   await migrateRulesToStore(
     root,
     new Map([[STORE_COMMAND_RULE_ID, RULE_TEXT]]),
@@ -102,7 +109,7 @@ async function setup() {
   };
   const results = async () =>
     readOwnerRulePointResults(root, new Date().toISOString().slice(0, 10));
-  return { root, juno, orin, codex, run, deny, records, results };
+  return { root, juno, orin, claude, codex, run, deny, records, results };
 }
 
 const work = (title: string, ...extra: string[]) => [
@@ -153,27 +160,49 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
     });
   });
 
-  it("allows a review given to Codex and work given to a Claude or any-provider agent", async () => {
+  it("allows a review given to Codex or an any-provider agent, and work given to Claude", async () => {
     const at = await setup();
     await at.deny("work_record=deny codex_implementation");
-    const parser = await at.run(at.juno, "assign", "--to", at.orin, ...work("Write the parser"));
+    const parser = await at.run(at.juno, "assign", "--to", at.claude, ...work("Write the parser"));
     expect(parser.code, parser.text).toBe(0);
-    const review = await at.run(
-      at.juno,
-      "assign",
-      "--to",
-      at.codex,
-      ...work("Review the parser", "--reviews", parser.record!.itemId),
-    );
-    expect(review.code, review.text).toBe(0);
+    for (const reviewer of [at.codex, at.orin]) {
+      const review = await at.run(
+        at.juno,
+        "assign",
+        "--to",
+        reviewer,
+        ...work("Review the parser", "--reviews", parser.record!.itemId),
+      );
+      expect(review.code, review.text).toBe(0);
+    }
     expect(await at.results()).toEqual({ results: [], skipped: 0 });
+  });
+
+  it("refuses work other than a review to an any-provider agent, which may run on Codex", async () => {
+    const at = await setup();
+    await at.deny("work_record=deny codex_implementation");
+    const count = (await at.records()).size;
+    const refused = await at.run(at.juno, "assign", "--to", at.orin, ...work("Write the lexer"));
+    expect(refused.code).toBe(1);
+    expect(refused.error).toMatchObject({
+      code: "work_rule_refused",
+      ruleId: STORE_COMMAND_RULE_ID,
+    });
+    expect(refused.error?.message).toContain(
+      "it gives work other than a review to an agent whose provider is any, which may run on Codex",
+    );
+    expect((await at.records()).size).toBe(count);
+    expect((await at.results()) as { results: unknown[] }).toMatchObject({
+      results: [{ point: "work_record", outcome: "refused", agentId: at.juno }],
+    });
   });
 
   it("refuses handing work other than a review to Codex, and allows handing a review", async () => {
     const at = await setup();
     await at.deny("work_record=deny codex_implementation");
-    const parser = await at.run(at.juno, "assign", "--to", at.orin, ...work("Write the parser"));
-    // The review is Juno's own, then handed to Codex below; Orin, who writes the parser, may not.
+    const parser = await at.run(at.juno, "assign", "--to", at.claude, ...work("Write the parser"));
+    expect(parser.code, parser.text).toBe(0);
+    // The review is Juno's own, then handed to Codex below.
     const review = await at.run(
       at.juno,
       "assign",
@@ -189,7 +218,7 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
       "it hands work other than a review to an agent whose provider is codex",
     );
     expect((await at.records()).get(parser.record!.itemId)?.worker).toMatchObject({
-      agentId: at.orin,
+      agentId: at.claude,
     });
 
     const reviewHanded = await at.run(at.juno, "assign", review.record!.itemId, "--to", at.codex);

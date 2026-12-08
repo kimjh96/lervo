@@ -31,6 +31,11 @@ export interface KnowledgeRuleMoveFacts {
   receiverProvider: "codex" | "claude" | "any" | null;
   /** Whether the work is a review of other work, as `--reviews` makes it. */
   review: boolean;
+  /**
+   * The provider the conversation the move opens runs on, as `lervo workspace start --provider`
+   * names it, or null when the move opens none and the receiver works where it already runs.
+   */
+  sessionProvider: string | null;
 }
 
 /**
@@ -46,10 +51,15 @@ export function knowledgeRuleMoveBreach(
     case "codex_implementation": {
       if (facts.review) return null;
       const verb = facts.move === "assign" ? "gives" : "hands";
+      if (facts.sessionProvider === "codex")
+        return `it ${verb} work other than a review in a conversation that runs on codex`;
       if (facts.receiverProvider === null)
         return `Lervo could not read the receiver's provider, so it cannot tell it ${verb} work other than a review to Codex`;
-      return facts.receiverProvider === "codex"
-        ? `it ${verb} work other than a review to an agent whose provider is codex`
+      if (facts.receiverProvider === "codex")
+        return `it ${verb} work other than a review to an agent whose provider is codex`;
+      // An `any` agent may run on Codex, unless the conversation the move opens runs on Claude.
+      return facts.receiverProvider === "any" && facts.sessionProvider !== "claude"
+        ? `it ${verb} work other than a review to an agent whose provider is any, which may run on Codex`
         : null;
     }
   }
