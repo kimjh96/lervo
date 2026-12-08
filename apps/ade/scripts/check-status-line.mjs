@@ -4,13 +4,17 @@
 // light and in dark: its everyday changes, the rapid changes it holds the line to, and three
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
-// that blinks, two contents of one place at once, a separator alone, words that jump more than
-// 12 px in 16 ms, or a state dot that pops: gone, moved, or cut to another opacity or color in one
-// frame (`status-line-judge.mjs`). It plays every scene once more in light with the end of
-// every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
-// the next record never rests on the host's speed. It fails too while working words show with a
-// sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
-// change started has ended and still holds the line at the end of a scene.
+// that blinks, two contents of one place at once, a separator alone, words that move at once
+// instead of easing, words that still move after the time a scene says its places settle by, or a
+// state dot that pops: gone, moved, or cut to another opacity or color in one frame
+// (`status-line-judge.mjs`). It fails, too, on a frame in which the sentence or one clause stands
+// empty between its old words and its new, which cross in one place, even while the place stays
+// open, and on words a scene's record turned away from above half that still show whole. It plays
+// every scene once more in light with the end of every move heard three frames late, as a loaded CI
+// host hears it, so the order of a move's end and the next record never rests on the host's speed.
+// It fails too while working words show with a sweep that no longer runs, as a sweep that a clause
+// change cancelled, and while a fade or move a change started has ended and still holds the line at
+// the end of a scene.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
@@ -25,7 +29,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
-import { findingsOf, judge } from "./status-line-judge.mjs";
+import { findingsOf, hollows, judge, wholeAt } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
 /** How long the cleared line and then a scene's first records settle, in virtual milliseconds. */
@@ -87,7 +91,8 @@ async function play(page, name, scene, pass) {
     if (shots !== null) {
       const folder = join(shots, name);
       mkdirSync(folder, { recursive: true });
-      const box = await page.locator("[data-place]").boundingBox();
+      // The line's own place, which has no key; each clause's place inside it names its clause.
+      const box = await page.locator('[data-place=""]').boundingBox();
       await page.screenshot({
         clip: { x: box.x - 8, y: box.y - 6, width: box.width + 16, height: 34 },
         path: join(folder, `${pass}-${String(t).padStart(4, "0")}.png`),
@@ -129,7 +134,20 @@ try {
           throw new Error(`no scene ${options.scene}`);
         for (const [name, scene] of Object.entries(scenes)) {
           if (options.scene !== undefined && name !== options.scene) continue;
-          const findings = findingsOf(judge(await play(page, name, scene, pass)));
+          const frames = await play(page, name, scene, pass);
+          const findings = findingsOf(judge(frames, scene.settlesBy));
+          // Old words never go before the new show: they cross in one place.
+          const hollow = hollows(frames);
+          if (hollow.length > 0)
+            findings.push(
+              `hollow at ${hollow.join(", ")}: the sentence or a clause shows no words between old and new`,
+            );
+          // Words the line turns back from above half never show whole.
+          const whole = scene.fleeting === undefined ? [] : wholeAt(frames, scene.fleeting);
+          if (whole.length > 0)
+            findings.push(
+              `whole at ${whole.join(", ")}: ${scene.fleeting} showed though the line turned back from it`,
+            );
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(
