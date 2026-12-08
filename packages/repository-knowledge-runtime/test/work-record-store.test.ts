@@ -46,7 +46,7 @@ const agent = (name: string): WorkAgent => ({
 });
 const [yuna, juno, orin, haru] = [agent("yuna"), agent("juno"), agent("orin"), agent("haru")];
 
-async function open(root: string, writableEventSchemaVersion: 21 | 22 = 22) {
+async function open(root: string, writableEventSchemaVersion: 21 | 22 | 24 = 22) {
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
   const events = await SQLiteEventStore.open({
@@ -113,6 +113,34 @@ const done = (itemId: string, by: WorkAgent) => ({
   turnItemId: itemId,
   result: { commit: null, branch: null, verdict: null, messageDigest: null },
   now,
+});
+
+describe("a change of Lervo's own (pli_28645ebe)", () => {
+  it("is by Lervo where every reader knows Lervo, and by the owner below schema 24", async () => {
+    for (const [schema, kind] of [
+      [24, "lervo"],
+      [22, "owner"],
+    ] as const) {
+      const storage = await open(await project(), schema);
+      const work = begin(storage);
+      const move = moveWork(
+        storage,
+        (ledger) => {
+          const draft = new WorkDraft(ledger, LERVO);
+          draft.change(work, "ready", {}, true);
+          return draft.move(work);
+        },
+        { now },
+      );
+      const authors = move.ok
+        ? move.events.flatMap((event) =>
+            event.type === "plan.work.changed" ? [event.payload.by] : [],
+          )
+        : [];
+      expect(authors).toEqual([{ kind }]);
+      expect(readWorkLedger(storage).causedBy.get(work)).toEqual({ kind });
+    }
+  });
 });
 
 describe("the work record store (ADR-0700)", () => {

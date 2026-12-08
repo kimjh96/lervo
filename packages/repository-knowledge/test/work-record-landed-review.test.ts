@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LERVO, type WorkParty } from "../src/work-record.js";
 import { unapprovedWords } from "../src/work-record-approval.js";
 import { resultsLanded } from "../src/work-record-landed.js";
 import { landedReviewerAskId, landedReviewId } from "../src/work-record-landed-review.js";
@@ -33,13 +34,28 @@ function landedPastApproval(verdict: "approve" | "problem" = "approve") {
 const look = (room: Room, onMain = new Set([merge])) =>
   resultsLanded(room.ledger, onMain, { landed, now: at });
 
+/**
+ * Lervo starts the record from what Git said, so every change of the look is by Lervo and the
+ * record is caused by Lervo, never by the owner (pli_28645ebe).
+ */
+function startedByLervo(move: ReturnType<typeof look>, room: Room, itemId: string) {
+  const authors = move.events.flatMap(({ type, payload }) =>
+    type === "plan.work.changed" ? [(payload as { by: WorkParty }).by] : [],
+  );
+  expect(authors.length).toBeGreaterThan(0);
+  expect(new Set(authors.map(({ kind }) => kind))).toEqual(new Set(["lervo"]));
+  expect(room.ledger.causedBy.get(itemId)).toEqual(LERVO);
+}
+
 describe("a result that landed past its approval (pli_78809554)", () => {
   it("gives the reviewer a review of what landed after its approval, once", () => {
     const { room, work } = landedPastApproval();
     expect(look(room, new Set()).events).toEqual([]);
-    const started = room.apply(look(room));
+    const move = look(room);
+    const started = room.apply(move);
     const itemId = landedReviewId(work, merge, orin.agentId);
     expect(started).toMatchObject({ ok: true, itemId });
+    startedByLervo(move, room, itemId);
     expect(room.record(itemId)).toMatchObject({
       reviews: work,
       parentId: work,
@@ -116,7 +132,9 @@ describe("a result that landed past its approval (pli_78809554)", () => {
   function asksWorkerOnce(room: Room, work: string, worker: typeof juno, name: string) {
     room.calls();
     const itemId = landedReviewerAskId(work, merge);
-    expect(room.apply(look(room))).toMatchObject({ ok: true, itemId });
+    const move = look(room);
+    expect(room.apply(move)).toMatchObject({ ok: true, itemId });
+    startedByLervo(move, room, itemId);
     expect(room.record(itemId)).toMatchObject({
       parentId: work,
       requester: worker,
