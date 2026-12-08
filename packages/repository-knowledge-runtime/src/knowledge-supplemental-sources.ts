@@ -21,7 +21,11 @@ export async function collectLocalKnowledgeSources(
     });
     return [
       ...verificationSources,
-      ...collectExecutionEventSourcePages({ events: storage.events, limits: policy.limits }).flat(),
+      ...collectExecutionEventSourcePages({
+        events: storage.events,
+        limits: policy.limits,
+        anchorRoot: repositoryRoot,
+      }).flat(),
     ].sort((left, right) => left.path.localeCompare(right.path));
   } finally {
     await storage.close();

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1b9082d85ed31ed6f3097fb3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Each motion has one owner: arrivals inside an arriving view, the launch crossing, menu checks, and a message image fade once, and dead reduced-motion copies are gone"

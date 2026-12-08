@@ -30,6 +30,16 @@ export const BackedWorkProvider = WorkReader.Provider;
 export const useBackedWorkReader = (): BackedWorkReader | null => useContext(WorkReader);
 
 /**
+ * Whether the reader also reads work a person gave or holds, with the person as a null party: only
+ * a core that advertises `work.read_people`, through a session host whose contract takes a null
+ * party, answers it; an older one answers `work: null`, so a next step a person gave or holds then
+ * stays words.
+ */
+const ReadsPeople = createContext(false);
+export const ReadsPeopleProvider = ReadsPeople.Provider;
+export const useReadsPeople = (): boolean => useContext(ReadsPeople);
+
+/**
  * Gives the text of one agent message the core's judgment of its mentions, and the pills a name
  * that called nobody and a backed name read as. The markdown that draws the text loads without the conversation's
  * words, so the pill comes from here rather than from an import of its own.

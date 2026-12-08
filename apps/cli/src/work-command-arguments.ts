@@ -12,7 +12,7 @@ export const workUsage = [
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
-  "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work return <item-id> [--answer <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
   "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
@@ -28,6 +28,7 @@ export const workUsage = [
   "    record it is not linked to, such as your merge for the release record: no step of rule 2 runs while it is open,",
   "    and your next turn starts when it ends (ADR-0737).",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
+  "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson, replacing one you were shown; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
@@ -89,6 +90,7 @@ function parseOptions(args: string[]) {
       branch: { type: "string" },
       approve: { type: "boolean" },
       problem: { type: "string" },
+      answer: { type: "string" },
       aside: { type: "boolean" },
       run: { type: "boolean" },
       within: { type: "string" },
@@ -126,7 +128,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   assign: ["to", "in", "title", "done-when", "parent", "after", "reviews", "next"],
   done: ["commit", "branch", "approve", "problem", "next", ...LEARNED],
   ask: ["to", "title", "done-when", "next", ...LEARNED],
-  return: ["commit", "branch", "next", ...LEARNED],
+  return: ["answer", "commit", "branch", "next", ...LEARNED],
   drop: ["aside", "next"],
   next: [],
   wait: ["run", "within", "until", "for"],
@@ -174,6 +176,7 @@ export function checkWorkArguments(
   if (other !== undefined) throw new WorkUsageError(`${action} takes no --${other}.`);
   checkLearned(action, values);
   if (values.problem !== undefined) problemReasonOf(values.problem);
+  if (values.answer !== undefined) answerTextOf(values.answer);
 }
 
 /**
@@ -187,6 +190,16 @@ export function problemReasonOf(value: string): string {
       `--problem takes the reason, 1 to ${EXCHANGE_CHARACTERS} characters: what is wrong and what would fix it.`,
     );
   return reason;
+}
+
+/** The words of `--answer` (pli_d1c21572): what the asker reads as the answer. */
+export function answerTextOf(value: string): string {
+  const answer = value.trim();
+  if (answer === "" || [...answer].length > EXCHANGE_CHARACTERS)
+    throw new WorkUsageError(
+      `--answer takes the answer, 1 to ${EXCHANGE_CHARACTERS} characters: what the asker reads.`,
+    );
+  return answer;
 }
 
 /**

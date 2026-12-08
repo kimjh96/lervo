@@ -85,14 +85,15 @@ export function Presence(props: {
   const wanted: Wanted | null = shownOf(props.children)
     ? { key: props.contentKey ?? "content", node: props.children }
     : null;
-  // Content that mounts with an arriving holder fades in with it, not again inside it.
+  // Content that mounts or comes with an arriving holder fades in with it, not again inside it.
   const holderArrives = useContext(Arriving);
   const [state, setState] = useState(() =>
     initialPresence(wanted, props.enterOnMount !== false && !holderArrives),
   );
   // The layers follow the children during render, so the leaving content is still at hand.
   const urgent = !(props.dwell ?? (props.arrival ?? "fade") === "fade");
-  if (differs(state, wanted)) setState(want(state, wanted, urgent));
+  if (differs(state, wanted))
+    setState(want(state, wanted, urgent, holderArrives ? "arrives" : "shows"));
   const dwelling = state.dwelling;
   useEffect(() => {
     if (dwelling === null) return;

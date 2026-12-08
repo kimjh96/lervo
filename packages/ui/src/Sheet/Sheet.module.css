@@ -261,17 +261,3 @@
     backdrop-filter: blur(0) saturate(1);
   }
 }
-
-/* Under reduced motion the window opens and closes at once; script unmounts it without waiting. */
-@media (prefers-reduced-motion: reduce) {
-  .blur,
-  .veil,
-  .sheet,
-  .content,
-  .backdrop[data-closing] .blur,
-  .backdrop[data-closing] .veil,
-  .backdrop[data-closing] .content,
-  .backdrop[data-closing] .sheet {
-    animation: none;
-  }
-}

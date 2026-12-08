@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -61,3 +61,8 @@ export const turnRulesCheckedEventSchemaVersion = 23 as const;
  * characters of memory it gave and the time its hook spent selecting memory (ADR-0726).
  */
 export const memoryDeliveryMeasureEventSchemaVersion = 24 as const;
+/**
+ * The writer version whose `execution.stages.observed` may use stage catalog 3, which times each
+ * operation of a terminal `Stop` under its own stage (pli_3c352860).
+ */
+export const stopStageCatalogEventSchemaVersion = 25 as const;

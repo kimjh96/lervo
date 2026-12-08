@@ -612,8 +612,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0275-refine-provider-shadow-decision-route.md
 # sha256:adad93331280393f009b2e442e013a92dde88dee1d22c59dca3d8460e0acef67
 /docs/decisions/knowledge/repository/0403-expand-execution-event-source-capacity.md
-# sha256:427241a453d4cc4416238c2ed29d22b3e0f647c5d58482ef3b343a496373b694
-/docs/decisions/knowledge/repository/0437-stream-validated-recent-execution-evidence.md
 # sha256:d3155c1cfb4a31280201916434eab503608ac45bc6cbb9b12e00ff6ee4c724e5
 /docs/decisions/knowledge/repository/0620-bounded-role-based-document-layout.md
 # sha256:3b172812fd625ed31c85231628b8182a25b23c35aa043a410f79ae1eff3a4954
@@ -2666,8 +2664,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/knowledge-snapshot-cache.md
 # sha256:85b167dfaea468dcc3f93861b1a76788d4819b26c696249869f61a7a2301e75a
 /docs/specifications/execution/stage-observation-and-performance/compact-terminal-context/runtime-dispatch.md
-# sha256:6a811ae7ce935113c1a8810d317662a7b88d4b608d1f830db21ee692e3bda925
-/docs/specifications/execution/stage-observation-and-performance/direct-terminal-stages.md
 # sha256:7ddabd90e4f0baad131b6806904eb7895812ba289cb59ac09c4bac3f49f548a1
 /docs/specifications/execution/stage-observation-and-performance/observation-contract.md
 # sha256:614f9014676620334af56a80d25689cb034835531afe2533d7d9892b05c95242
@@ -2810,8 +2806,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/output-selection-and-git-mutation.md
 # sha256:9f449a8ebd317ca4e845f764dcc6606daa5b30b79f6e0a907ccb8d7f37aba052
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/snapshot-advancement.md
-# sha256:5355e8e894c29c44715ae0f9f9a371aade8ef8eb8fdad013bef52015a6698f39
-/docs/specs/background-knowledge-convergence/runtime/verification-and-acceptance.md
 # sha256:4dd1527bb50e1fdaa72abbf12c344f05eb7d57e8babf74d5a034c8d450a64467
 /docs/specs/background-knowledge-convergence/scheduling-and-events.md
 # sha256:dad81a2b23d9d704f5b9e31909095a6c5c204aa1dd37b8546ae75db68c6cb1f1
@@ -2894,6 +2888,4 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence/rewrite-ownership.md
 # sha256:4ee6f449ce97236d66a98d1c700d538dc193116bc9c745c1d1b4db99be205b46
 /docs/specs/repository-knowledge-lifecycle-convergence/semantic-durable-rule-intake.md
-# sha256:1b541781983a4430fbac6407f255f2bc8149db7e8b7bbaf6dde49c5dffdd9954
-/docs/specs/repository-knowledge-query.md
 # lervo:end knowledge-format-frozen

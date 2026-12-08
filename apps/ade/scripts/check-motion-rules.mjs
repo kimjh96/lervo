@@ -33,7 +33,8 @@ const labelOf = (scene) => scene.label ?? scene.name;
 /**
  * Lets the page run its tasks and two rendering updates, where animation events are sent. The fake
  * clock holds frame callbacks, so a resize observation, which the update sends after animation
- * events, marks each one.
+ * events, marks each one. What an update starts is held where it stands right after it, so the
+ * real time the runner takes until the next frame moves nothing.
  */
 const settle = (page) =>
   page.evaluate(async () => {
@@ -60,9 +61,12 @@ const settle = (page) =>
       });
     await task();
     await update();
+    globalThis.__motion.hold();
     await task();
     await update();
+    globalThis.__motion.hold();
     await task();
+    globalThis.__motion.hold();
   });
 
 /**

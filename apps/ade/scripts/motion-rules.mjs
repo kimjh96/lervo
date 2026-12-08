@@ -53,6 +53,8 @@ function dwells(frames, scene) {
 
 /** In a place that crosses, the values' opacities sum to within this of 1 in every frame. */
 const CROSSING = 0.1;
+/** One frame at 60 Hz, in ms. */
+const FRAME_MS = 1000 / 60;
 
 /**
  * Rule 3: in a place that changes from one content to another, the old and the new cross on one
@@ -85,9 +87,11 @@ function crossesOnOneClock(frames, scene) {
         return `at ${frame.t} ms the place's values sum to ${fixed(sum)}, not 1: ${shown(frame) || "nothing shows"}`;
     }
   // A place that arrives or leaves with its holder shows the holder's opacity in every frame: it
-  // never fades again on its own clock inside the holder's fade.
+  // never fades again on its own clock inside the holder's fade. Content that `joins` the holder
+  // later does so from the second frame after it comes, the first that can paint it.
+  const joined = frames.filter((frame) => frame.t > (scene.joins ?? -Infinity) + 2 * FRAME_MS);
   for (const value of held)
-    for (const frame of frames) {
+    for (const frame of joined) {
       const [own, its] = [frame.values[value] ?? 0, frame.values[holder] ?? 0];
       if (Math.abs(own - its) > SHOWS)
         return `at ${frame.t} ms "${value}" shows ${fixed(own)} inside "${holder}" at ${fixed(its)}`;

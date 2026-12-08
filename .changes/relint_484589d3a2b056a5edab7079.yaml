@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_484589d3a2b056a5edab7079"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The host follower applies a knowledge stage that changes only paths Git ignores instead of holding it as needs_foreground_upgrade, and the AGENTS.md route block keeps the blank lines Prettier puts next to its markers."

@@ -32,6 +32,8 @@ const HOST_RELEASES = {
   workRead: "0.21.0",
   /** `session.attach` takes `follows`, so a room's lane lets a resting agent's provider stop. */
   follows: "0.22.0",
+  /** `work.read` takes and answers a person as a null party, the first release after 0.26.2. */
+  workReadPeople: "0.27.0",
 } as const;
 
 /** A request or field that only some session host releases know. */

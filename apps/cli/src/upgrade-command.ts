@@ -143,12 +143,13 @@ async function runRepositoryUpgradeCommand(
       timing: services.knowledgeMaterializationWait,
     });
     const host = upgradeHost(services.upgradeHost);
+    const actor = upgradeActorFrom(process.env);
     const plan = () =>
       materialization.run(
         () =>
           createRepositoryUpgradePlan(root, host, {
             knowledgeStore: values["knowledge-store"] === true,
-            actor: upgradeActorFrom(process.env),
+            actor,
           }),
         knowledgeStageRefusedByMarker,
       );
@@ -176,11 +177,15 @@ async function runRepositoryUpgradeCommand(
         const current = await plan();
         assertApplicableUpgrade(current);
         clock.lap("plan");
-        return applyRepositoryUpgrade(current, materialization, host, exclusion, clock, {
-          ...(services.crossCheckPlan === undefined
-            ? {}
-            : { crossCheckPlan: services.crossCheckPlan }),
-        });
+        return applyRepositoryUpgrade(
+          current,
+          materialization,
+          host,
+          exclusion,
+          clock,
+          services.crossCheckPlan === undefined ? {} : { crossCheckPlan: services.crossCheckPlan },
+          actor,
+        );
       },
     );
     const receipt = await withCliResidents(

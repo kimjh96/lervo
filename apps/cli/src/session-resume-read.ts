@@ -100,7 +100,7 @@ export async function readResumeBlock(input: ResumeReadInput): Promise<string | 
           snapshot,
           freshness: await workstreamFreshness(input.worktree, snapshot, changes),
         };
-      const own = terminalWorkContext(storage, input.agent);
+      const own = await terminalWorkContext(storage, input.agent);
       work = [...(own.headline === null ? [] : [own.headline]), ...own.lines];
     } finally {
       await storage.close();
