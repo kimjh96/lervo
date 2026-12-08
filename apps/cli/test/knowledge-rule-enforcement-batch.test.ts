@@ -81,7 +81,11 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
     const before = await deliverable(root);
     const from = await profilesFile(root, [
       { ruleId: first, points: ["ci=pnpm ade:check", "review"] },
-      { ruleId: second, points: ["tool_call", "ci=title job"], noMechanism: ["review"] },
+      {
+        ruleId: second,
+        points: ["tool_call=deny pull_request_title", "ci=title job"],
+        noMechanism: ["review"],
+      },
     ]);
 
     const stored = await run(root, ["set", "--from", from, "--evidence", evidence, "--json"]);
@@ -109,7 +113,7 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
       [second]: expect.objectContaining({
         points: [
           { point: "ci", check: "title job" },
-          { point: "tool_call", check: "" },
+          { point: "tool_call", check: "deny pull_request_title" },
         ],
       }),
     });
@@ -121,10 +125,11 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
     );
     expect((await deliverable(root)).version).toBe(after.version);
 
-    // Changing one rule stores only that rule and names the one already held.
+    // Changing one rule stores only that rule and names the one already held; it leaves out the
+    // rule's denial, so it says it drops it.
     const changed = await profilesFile(root, [
       { ruleId: first, points: ["ci=pnpm ade:check", "review"] },
-      { ruleId: second, none: "policy" },
+      { ruleId: second, none: "policy", dropDenials: true },
     ]);
     const one = await run(root, ["set", "--from", changed, "--evidence", evidence]);
     expect(one.stdout).toContain(
@@ -181,13 +186,93 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
       evidence,
     ]);
     expect(mixed.status).toBe(1);
-    expect(mixed.stderr).toContain("give no rule ID, --point, --no-mechanism, or --none with it");
+    expect(mixed.stderr).toContain(
+      "give no rule ID, --point, --no-mechanism, --none, or --drop-denial with it",
+    );
     const named = await run(root, ["set", first, "--from", from, "--evidence", evidence]);
     expect(named.status).toBe(1);
 
     const after = await deliverable(root);
     expect(after.version).toBe(before.version);
     expect(after.rules.every((held) => held.enforcement === undefined)).toBe(true);
+  });
+
+  it("never drops a denial a file leaves out, and refuses a call or move point with no check (pli_df9187ad)", async () => {
+    const root = await migrated();
+    const denied = await profilesFile(root, [
+      { ruleId: first, points: ["review"] },
+      { ruleId: second, points: ["tool_call=deny pull_request_title", "ci=title job"] },
+    ]);
+    expect((await run(root, ["set", "--from", denied, "--evidence", evidence])).status).toBe(0);
+    const before = await deliverable(root);
+    const refusals: [unknown[], string][] = [
+      // The 2026-12-07 batch named the point without its check, so the denial was never stored.
+      [
+        [{ ruleId: second, points: ["tool_call", "ci=title job"] }],
+        `Rule ${second}'s enforcement profile was not stored: point tool_call names no check`,
+      ],
+      [
+        [
+          {
+            ruleId: second,
+            points: ["tool_call=titles are read by the turn judge", "ci=title job"],
+          },
+        ],
+        "it leaves out tool_call: deny pull_request_title, which the rule's profile denies now",
+      ],
+      [[{ ruleId: second, none: "policy" }], "it leaves out tool_call: deny pull_request_title"],
+      [
+        [
+          { ruleId: first, points: ["review", "work_record"] },
+          { ruleId: second, points: ["tool_call=deny pull_request_title", "ci=title job"] },
+        ],
+        `Rule ${first}'s enforcement profile was not stored: point work_record names no denial`,
+      ],
+      [
+        [{ ruleId: first, points: ["work_record=a move that gives Codex work"] }],
+        "point work_record names no denial",
+      ],
+    ];
+    for (const [rules, reason] of refusals) {
+      const refused = await run(root, [
+        "set",
+        "--from",
+        await profilesFile(root, rules),
+        "--evidence",
+        evidence,
+      ]);
+      expect(refused.status, JSON.stringify(rules)).toBe(1);
+      expect(refused.stderr).toContain(reason);
+    }
+    // One rule's own `set` is held to the same: it drops a denial only with --drop-denial.
+    const one = ["set", second, "--point", "ci=title job", "--evidence", evidence];
+    const kept = await run(root, one);
+    expect(kept.status).toBe(1);
+    expect(kept.stderr).toContain("it leaves out tool_call: deny pull_request_title");
+    expect((await deliverable(root)).version).toBe(before.version);
+
+    // A denial named again, beside a new check, keeps it; --drop-denial drops it on purpose.
+    const moved = await profilesFile(root, [
+      {
+        ruleId: first,
+        points: ["review", "work_record=deny codex_implementation"],
+      },
+      {
+        ruleId: second,
+        points: ["ci=title job", "tool_call=deny pull_request_title", "turn_words"],
+      },
+    ]);
+    expect((await run(root, ["set", "--from", moved, "--evidence", evidence])).status).toBe(0);
+    const dropped = await run(root, [...one, "--drop-denial"]);
+    expect(dropped.status, dropped.stderr).toBe(0);
+    const held = new Map(
+      (await deliverable(root)).rules.map((rule) => [rule.ruleId, rule.enforcement?.points]),
+    );
+    expect(held.get(first)).toEqual([
+      { point: "review", check: "" },
+      { point: "work_record", check: "deny codex_implementation" },
+    ]);
+    expect(held.get(second)).toEqual([{ point: "ci", check: "title job" }]);
   });
 
   it("reads a --from path only when it is a file within 256 KiB", async () => {
@@ -224,6 +309,10 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
       ['{"rules":[{"points":["review"]}]}', "rules[0] names no ruleId"],
       [`{"rules":[{"ruleId":"${first}","points":"review"}]}`, "points is a list of strings"],
       [`{"rules":[{"ruleId":"${first}","none":3}]}`, "none is a reason"],
+      [
+        `{"rules":[{"ruleId":"${first}","none":"policy","dropDenials":"yes"}]}`,
+        "dropDenials is true or false",
+      ],
       [`{"rules":[{"ruleId":"${first}"}]}`, `Give rule ${first}'s points`],
       [
         `{"rules":[{"ruleId":"${first}","points":["review"],"none":"policy"}]}`,

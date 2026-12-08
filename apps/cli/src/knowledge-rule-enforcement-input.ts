@@ -41,10 +41,18 @@ export function parseEnforcementPoint(value: string): KnowledgeRuleEnforcementPo
       };
 }
 
-/** One rule's points, gaps, and reason, as `--point`, `--no-mechanism`, and `--none` give them. */
+/**
+ * One rule's points, gaps, and reason, as `--point`, `--no-mechanism`, and `--none` give them, and
+ * `--drop-denial` when a denial its profile holds is left out on purpose.
+ */
 export function enforcementProfile(
   ruleId: string,
-  given: { point?: readonly string[]; noMechanism?: readonly string[]; none?: string },
+  given: {
+    point?: readonly string[];
+    noMechanism?: readonly string[];
+    none?: string;
+    dropDenials?: boolean;
+  },
 ): KnowledgeRuleEnforcementProfileInput {
   const points = (given.point ?? []).map(parseEnforcementPoint);
   const noMechanism = (given.noMechanism ?? []).map((value) =>
@@ -63,6 +71,7 @@ export function enforcementProfile(
     points,
     none: (given.none ?? null) as KnowledgeRuleUnenforcedReason | null,
     noMechanism,
+    ...(given.dropDenials === true ? { dropDenials: true } : {}),
   };
 }
 
@@ -74,7 +83,7 @@ const strings = (value: unknown, field: string, at: string): string[] | undefine
 };
 
 /**
- * `--from <file>`: `{ "rules": [{ "ruleId", "points"?, "noMechanism"?, "none"? }] }`, each entry
+ * `--from <file>`: `{ "rules": [{ "ruleId", "points"?, "noMechanism"?, "none"?, "dropDenials"? }] }`, each entry
  * written as the options of one rule. Any entry given wrongly refuses the whole file.
  */
 export function parseEnforcementProfiles(text: string): KnowledgeRuleEnforcementProfileInput[] {
@@ -96,7 +105,10 @@ export function parseEnforcementProfiles(text: string): KnowledgeRuleEnforcement
     const at = `rules[${index}]`;
     if (typeof entry !== "object" || entry === null || Array.isArray(entry))
       throw new EnforcementUsageError(`${at} is not an object.`);
-    const { ruleId, points, noMechanism, none, ...rest } = entry as Record<string, unknown>;
+    const { ruleId, points, noMechanism, none, dropDenials, ...rest } = entry as Record<
+      string,
+      unknown
+    >;
     const unknown = Object.keys(rest);
     if (unknown.length > 0)
       throw new EnforcementUsageError(`${at} has fields no profile has: ${unknown.join(", ")}.`);
@@ -104,12 +116,15 @@ export function parseEnforcementProfiles(text: string): KnowledgeRuleEnforcement
       throw new EnforcementUsageError(`${at} names no ruleId.`);
     if (none !== undefined && typeof none !== "string")
       throw new EnforcementUsageError(`${at}: none is a reason.`);
+    if (dropDenials !== undefined && typeof dropDenials !== "boolean")
+      throw new EnforcementUsageError(`${at}: dropDenials is true or false.`);
     const point = strings(points, "points", at);
     const gaps = strings(noMechanism, "noMechanism", at);
     return enforcementProfile(ruleId, {
       ...(point === undefined ? {} : { point }),
       ...(gaps === undefined ? {} : { noMechanism: gaps }),
       ...(none === undefined ? {} : { none }),
+      ...(dropDenials === true ? { dropDenials } : {}),
     });
   });
 }

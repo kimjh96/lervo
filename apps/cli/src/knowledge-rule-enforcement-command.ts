@@ -40,8 +40,9 @@ import type { CliIo } from "./types.js";
 export { parseEnforcementPoint } from "./knowledge-rule-enforcement-input.js";
 
 export const knowledgeRuleEnforcementUsage = [
-  "  lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
-  '  lervo knowledge rules enforcement set --from <file> [--evidence <evt_…|sha256:…>...] [--root <path>] [--json]   (file: { "rules": [{ "ruleId", "points": ["<point>[=<check>]"], "noMechanism": ["<point>"], "none": "<reason>" }] }, stored as one version)',
+  "  lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--drop-denial] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
+  '  lervo knowledge rules enforcement set --from <file> [--evidence <evt_…|sha256:…>...] [--root <path>] [--json]   (file: { "rules": [{ "ruleId", "points": ["<point>[=<check>]"], "noMechanism": ["<point>"], "none": "<reason>", "dropDenials": true }] }, stored as one version)',
+  "    A tool_call point names its check: a denial (deny github_review, deny pull_request_title, deny path <path>) or what the turn judge reads; a work_record point names its denial (deny codex_implementation). A denial the profile holds is left out only with --drop-denial (dropDenials in a file).",
   "  lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]",
 ].join("\n");
 
@@ -90,6 +91,7 @@ interface EnforcementSetValues {
   point?: string[];
   "no-mechanism"?: string[];
   none?: string;
+  "drop-denial"?: boolean;
   from?: string;
   evidence?: string[];
   root?: string;
@@ -112,6 +114,7 @@ async function givenProfiles(
         ...(values.point === undefined ? {} : { point: values.point }),
         ...(values["no-mechanism"] === undefined ? {} : { noMechanism: values["no-mechanism"] }),
         ...(values.none === undefined ? {} : { none: values.none }),
+        ...(values["drop-denial"] === true ? { dropDenials: true } : {}),
       }),
     ];
   }
@@ -119,10 +122,11 @@ async function givenProfiles(
     ruleId !== undefined ||
     values.point !== undefined ||
     values["no-mechanism"] !== undefined ||
-    values.none !== undefined
+    values.none !== undefined ||
+    values["drop-denial"] !== undefined
   )
     throw new EnforcementUsageError(
-      "--from names every rule and its profile; give no rule ID, --point, --no-mechanism, or --none with it.",
+      "--from names every rule and its profile; give no rule ID, --point, --no-mechanism, --none, or --drop-denial with it.",
     );
   return readEnforcementProfiles(resolve(cwd, values.from));
 }
@@ -200,6 +204,7 @@ export async function runKnowledgeRuleEnforcement(
         point: { type: "string", multiple: true },
         "no-mechanism": { type: "string", multiple: true },
         none: { type: "string" },
+        "drop-denial": { type: "boolean" },
         from: { type: "string" },
         evidence: { type: "string", multiple: true },
         root: { type: "string" },
