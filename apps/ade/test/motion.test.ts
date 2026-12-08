@@ -483,6 +483,16 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads a keyframe stop's custom property as itself, never as the declaration its value names", () => {
+    // A stop whose custom property held "backdrop-filter: blur(0)" keyed a blur on the old read (#1570).
+    const css = `
+      @keyframes drift { from { --x-backdrop-filter: backdrop-filter: blur(0); opacity: 1; } }
+    `;
+    expect(motionViolations(css, "packages/ui/src/Sheet/Sheet.module.css")).toEqual([
+      "packages/ui/src/Sheet/Sheet.module.css: @keyframes drift animates --x-backdrop-filter",
+    ]);
+  });
+
   it("takes no backdrop-filter of none for glass, however it is spaced", () => {
     const css = `
       .plain { backdrop-filter: none; animation: in var(--motion-duration-enter) var(--motion-easing-fade); }
