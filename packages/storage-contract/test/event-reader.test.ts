@@ -230,6 +230,38 @@ describe("bounded event reader contract", () => {
     ).toThrow(expect.objectContaining({ code: "event_sequence_invalid" }));
   });
 
+  it("resumes a snapshot after a known event and proves the head extends it", () => {
+    const values = [event(1), event(2), event(3), event(4)];
+    const events = reader(values);
+    const visited: number[] = [];
+    visitEventSnapshot({
+      events,
+      throughSeq: 4,
+      throughHash: "hash_4",
+      from: { seq: 2, eventHash: "hash_2" },
+      visit: (item) => visited.push(item.seq),
+    });
+    expect(visited).toEqual([3, 4]);
+    expect(events.list).toHaveBeenCalledWith({ afterSeq: 2, limit: 1_000 });
+    const visit = () => undefined;
+    // An anchor the head does not extend, or one already at the head with another hash.
+    expect(() =>
+      visitEventSnapshot({ events, throughSeq: 4, from: { seq: 2, eventHash: "hash_x" }, visit }),
+    ).toThrow(expect.objectContaining({ code: "event_sequence_invalid" }));
+    expect(() =>
+      visitEventSnapshot({
+        events,
+        throughSeq: 4,
+        throughHash: "hash_4",
+        from: { seq: 4, eventHash: "hash_x" },
+        visit,
+      }),
+    ).toThrow(expect.objectContaining({ code: "event_sequence_invalid" }));
+    expect(() =>
+      visitEventSnapshot({ events, throughSeq: 4, from: { seq: 5, eventHash: "hash_5" }, visit }),
+    ).toThrow(TypeError);
+  });
+
   it("verifies every predecessor link and the observed head of a project snapshot", () => {
     const visit = () => undefined;
     expect(() =>
