@@ -1,6 +1,8 @@
+import { execFile as execFileCallback } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -9,8 +11,49 @@ import {
   cliTaggedVersions,
   createReleasePreparationPlan,
   nextCliVersion,
+  remoteTaggedVersions,
 } from "../lib/release-preparation.mjs";
 import { releaseDigest } from "../lib/release-intent.mjs";
+
+const execFile = promisify(execFileCallback);
+const git = (cwd, ...args) =>
+  execFile(
+    "git",
+    [
+      "-c",
+      "user.name=Release Test",
+      "-c",
+      "user.email=release-test@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "tag.gpgsign=false",
+      ...args,
+    ],
+    { cwd },
+  );
+
+/** A bare origin holding a lightweight and an annotated CLI tag, an ADE tag, and a suffixed one. */
+async function taggedOrigin() {
+  const origin = await mkdtemp(resolve(tmpdir(), "lervo-release-origin-"));
+  const seed = await mkdtemp(resolve(tmpdir(), "lervo-release-seed-"));
+  roots.push(origin, seed);
+  await git(origin, "init", "--quiet", "--bare");
+  await git(seed, "init", "--quiet");
+  await git(seed, "commit", "--quiet", "--allow-empty", "-m", "seed");
+  await git(seed, "tag", "v0.1.1");
+  await git(seed, "tag", "--annotate", "v0.2.0", "-m", "v0.2.0");
+  await git(seed, "tag", "ade-v0.9.0");
+  await git(seed, "tag", "v0.3.0-rc.1");
+  await git(seed, "push", "--quiet", origin, "--tags");
+  return origin;
+}
+
+async function withOrigin(root, origin) {
+  await git(root, "init", "--quiet");
+  await git(root, "remote", "add", "origin", origin);
+  return root;
+}
 
 const roots = [];
 // No test fixture has a remote; each names the CLI versions tagged there.
@@ -137,6 +180,36 @@ describe("CLI release preparation", () => {
       "",
     ].join("\n");
     expect(cliTaggedVersions(output)).toEqual(["0.94.0", "0.10.2"]);
+  });
+
+  it("reads the tags of the real origin when no reader is given (ADR-0767)", async () => {
+    // pli_f6490271: every other test passes its own reader, so the default one the release workflow
+    // uses ran in none of them.
+    const origin = await taggedOrigin();
+    const root = await withOrigin(
+      await fixture([{ impact: "patch", summary: "Correct a release below a published tag." }]),
+      origin,
+    );
+    expect((await remoteTaggedVersions(root)).sort()).toEqual(["0.1.1", "0.2.0"]);
+    await expect(
+      createReleasePreparationPlan({ repositoryRoot: root, sourceRevision: "f".repeat(40) }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        code: "release_version_already_tagged",
+        message: expect.stringContaining("v0.2.0 already exists and v0.1.1 is not above it"),
+      }),
+    );
+  });
+
+  it("throws when the origin cannot be read, and never prepares as untagged", async () => {
+    const root = await fixture([
+      { impact: "patch", summary: "Correct a release whose remote cannot be read." },
+    ]);
+    await withOrigin(root, resolve(root, "missing-origin.git"));
+    await expect(remoteTaggedVersions(root)).rejects.toThrow(/ls-remote/u);
+    await expect(
+      createReleasePreparationPlan({ repositoryRoot: root, sourceRevision: "f".repeat(40) }),
+    ).rejects.toThrow(/ls-remote/u);
   });
 
   it("refuses a version below one a pinned candidate already published (ADR-0767)", async () => {
