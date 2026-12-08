@@ -4,7 +4,10 @@
 // cannot follow its opener through a scroll in the frame the scroll paints, so it must close: in no
 // frame may it stand whole where its opener was. A scroll elsewhere must leave it open and still.
 // Closing gives the focus back to the opener without scrolling to it, so the view stays where the
-// person scrolled it (pli_1ec71566).
+// person scrolled it (pli_1ec71566). Whether a surface closed is read at the stop by a timer, not
+// from the frames: Linux WebKit can stop rendering as a surface starts to leave, so neither a frame
+// nor the leave's end comes, while timers still run (pli_03a3a405). A page that kept rendering must
+// also have taken the surface away.
 // After 0.91.0 the list over the working line stayed open over the faded, inert line while the
 // owner read earlier turns, and a sidebar menu stayed where its control had been.
 //
@@ -21,6 +24,8 @@ import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 const STILL_PX = 0.5;
 /** Past the longest leave, so a surface that closed is gone. */
 const LEAVE_MS = 700;
+/** How long, in ms, before the stop the last frame may come for the page to count as rendering. */
+const PAINTING_MS = 120;
 
 const OPENERS = {
   line: "[data-working-line] [aria-controls]",
@@ -106,11 +111,25 @@ async function open(page, surface, site, byKey) {
 }
 
 /** Plays a case and returns its record, read from just before the scroll until the leave ends. */
-async function play(page, site, { surface, act, byKey }) {
+async function play(page, site, { surface, act, byKey, closes }) {
   await open(page, surface, site, byKey);
   await page.evaluate((name) => globalThis.__popovers.record(name), surface);
   await page.waitForTimeout(100);
   await act(page);
+  // A timer asks whether the surface left, since frames may stop as it starts to.
+  if (closes)
+    await page
+      .waitForFunction(
+        (name) => {
+          const now = globalThis.__popovers.read(name);
+          return !now.shows || now.leaving;
+        },
+        surface,
+        { polling: 25, timeout: LEAVE_MS },
+      )
+      .catch((error) => {
+        if (error.name !== "TimeoutError") throw error;
+      });
   await page.waitForTimeout(LEAVE_MS);
   return page.evaluate(() => globalThis.__popovers.stop());
 }
@@ -150,9 +169,12 @@ function logOf({ frames, startedAt, stoppedAt, wheels, ticks, end }) {
   return `${painted}; ${sidebar}; ${conversation}; ${heard}; ${clock}; at the stop the surface stood ${stood}`;
 }
 
+/** Whether the page stopped rendering before the stop, so the last frames do not show the end. */
+const stoppedRendering = ({ frames, stoppedAt }) => stoppedAt - frames.at(-1).t > PAINTING_MS;
+
 /** Why a case's record fails, or null. */
 function judge(record, { closes, byKey }) {
-  const { frames } = record;
+  const { frames, end } = record;
   const [first] = frames;
   if (first === undefined || !first.shows || first.leaving) return "the surface did not show open";
   const moved = (frame) =>
@@ -166,7 +188,13 @@ function judge(record, { closes, byKey }) {
     if (moved(frame))
       return `at ${frame.t} ms the surface stands open ${frame.dy - first.dy} px from its opener`;
   }
-  if (closes && frames.at(-1).shows) return `the surface never closed; ${logOf(record)}`;
+  if (end === null) return "the record had no reading at its stop";
+  const closed = !end.shows || end.leaving;
+  if (!closes && closed)
+    return `by the stop the surface closed though its opener stayed; ${logOf(record)}`;
+  if (closes && !closed) return `the surface never closed; ${logOf(record)}`;
+  if (closes && end.shows && !stoppedRendering(record))
+    return `the surface left but was never taken away; ${logOf(record)}`;
   // The sidebar only ever moves the way the wheel moved it: closing never scrolls it back.
   let furthest = first.scrolled;
   for (const frame of frames) {
@@ -174,7 +202,7 @@ function judge(record, { closes, byKey }) {
       return `at ${frame.t} ms the sidebar scrolled back ${furthest - frame.scrolled} px`;
     furthest = Math.max(furthest, frame.scrolled);
   }
-  if (byKey === true && !frames.at(-1).focused) return "closing gave the focus back to nothing";
+  if (byKey === true && !end.focused) return "closing gave the focus back to nothing";
   return null;
 }
 
@@ -188,8 +216,13 @@ async function main() {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const each of CASES) {
-      const failure = judge(await play(page, server, each), each);
+      const record = await play(page, server, each);
+      const failure = judge(record, each);
       if (failure !== null) failures.push(`${each.name}: ${failure}`);
+      else if (each.closes && record.end.shows && stoppedRendering(record))
+        console.log(
+          `note    ${each.name}: the page stopped rendering as the surface left; ${logOf(record)}`,
+        );
     }
     assert.deepEqual(errors, [], "the page threw");
   } finally {
