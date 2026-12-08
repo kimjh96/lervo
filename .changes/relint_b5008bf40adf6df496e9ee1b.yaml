@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_5565a6b66a7e9e52d0dc92a3"
+"intentId": "relint_b5008bf40adf6df496e9ee1b"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "Owner-rule denials read a CLI call's operands as files it writes only for commands that write local files, aliases, and extensions, so a repository named to a settings or check command no longer refuses the next lervo statement"
