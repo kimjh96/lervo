@@ -1,5 +1,6 @@
 // ADR-0725, decision 3: a release pull request merges only when its head contains the base, and
-// while it is brought up to date, other agents' merges wait in a release merge window. Both read
+// while it is brought up to date, other agents' merges wait in a release merge window. A CLI
+// release whose head already carries its tag merges behind the base and opens none (ADR-0767). Both read
 // local Git after the hook's fetch. The window lives in the clone's common Git directory, so every
 // worktree of the clone on this host reads the same one.
 import { execFile } from "node:child_process";
@@ -89,6 +90,18 @@ export async function gitContains(
   const { status } = await git(root, ["merge-base", "--is-ancestor", ancestor, commit]);
   if (status === 0 || status === 1) return status === 0;
   throw new Error("release_window_git_failed");
+}
+
+/**
+ * Whether a CLI release tag names `commit` itself (ADR-0767): a pinned candidate tagged before it
+ * merges is a released version, so merging it behind the base brings only verified, tagged bytes.
+ * An annotated tag counts by the commit it peels to. It reads local tags, which the hook's first
+ * fetch brought; any Git failure throws.
+ */
+export async function releaseTagged(root: string, commit: string): Promise<boolean> {
+  const { status, stdout } = await git(root, ["tag", "--points-at", commit, "--list", "v*"]);
+  if (status !== 0) throw new Error("release_window_git_failed");
+  return stdout.trim() !== "";
 }
 
 /**

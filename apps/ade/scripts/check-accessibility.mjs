@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { contrastFailures, contrastSelfCheck, measured } from "./accessibility-contrast.mjs";
-import { buildCatalog, serve, webkit } from "./harness-page.mjs";
+import { buildCatalog, open, serve, webkit } from "./harness-page.mjs";
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
@@ -213,12 +213,12 @@ async function zoomFailures(page) {
   });
 }
 
-async function open(browser, site, mode, viewport) {
+async function openCatalog(browser, site, mode, viewport) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   // A busy machine draws slowly; a slow page is not a failure of the interface.
   page.setDefaultTimeout(120_000);
   await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
-  await page.goto(site.url);
+  await open(page, site.url);
   await page.waitForSelector("section");
   await page.evaluate((theme) => {
     document.documentElement.dataset.theme = theme;
@@ -240,14 +240,14 @@ try {
   const browser = await (await webkit()).launch();
   try {
     for (const mode of ["light", "dark"]) {
-      const page = await open(browser, site, mode, { width: 1200, height: 900 });
+      const page = await openCatalog(browser, site, mode, { width: 1200, height: 900 });
       for (const line of await axeViolations(page)) failures.push(`${mode} ${line}`);
       if (mode === "light") await contrastSelfCheck(page);
       for (const line of await contrastFailures(page)) failures.push(`${mode} ${line}`);
       if (mode === "light") failures.push(...(await keyboardFailures(page)));
       if (mode === "light") failures.push(...(await sheetFailures(page)));
       await page.close();
-      const zoomed = await open(browser, site, mode, ZOOMED);
+      const zoomed = await openCatalog(browser, site, mode, ZOOMED);
       for (const line of await zoomFailures(zoomed)) failures.push(`${mode} ${line}`);
       await zoomed.close();
     }

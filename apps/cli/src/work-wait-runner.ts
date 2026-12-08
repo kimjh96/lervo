@@ -43,6 +43,16 @@ export interface RunnerPorts {
    * to stop listening. Tests call it themselves.
    */
   readonly onStop?: (stop: () => void) => () => void;
+  /**
+   * Arms the deadline: calls `fire` once `ms` have passed, and answers how to disarm it. Tests fire
+   * it themselves once the program has started, since a real deadline races the program's start.
+   */
+  readonly atDeadline?: (fire: () => void, ms: number) => () => void;
+}
+
+function armDeadline(fire: () => void, ms: number): () => void {
+  const timer = setTimeout(fire, ms);
+  return () => clearTimeout(timer);
 }
 
 /** Signals the program's process group, which it leads; nothing when it is gone. */
@@ -125,7 +135,7 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
   // with it the kill that follows, so a program that ignores `SIGTERM` would run on unwatched.
   const unlisten = (ports.onStop ?? listenForStop)(end);
   ports.tell("started");
-  const deadline = setTimeout(
+  const disarm = (ports.atDeadline ?? armDeadline)(
     () => {
       timedOut = true;
       end();
@@ -134,7 +144,7 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
   );
   const { code, signal } = await exited;
   unlisten();
-  clearTimeout(deadline);
+  disarm();
   clearTimeout(kill);
   await output.close();
   const exit: HandedRunExit = {
