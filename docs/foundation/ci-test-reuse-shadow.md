@@ -65,7 +65,7 @@ A process reads a variable by its name, so a closure is `run_environment_read` w
 
 ## History
 
-The job lists every completed Code quality run of this repository created in the last 30 hours, skipping the current run, forks and other workflows. A run is trusted when it verified `main` (a push or the daily audit that concluded `success` with all four test shards passing) or when it is a pull request whose four test shards all succeeded. A cancelled run, such as a pull request run a newer push superseded, is not trusted. Untrusted runs still load their ledgers, because a failure they recorded revokes reuse. Trusted runs also load their input index. A ledger or index naming another run, or an index for another revision, is a load failure.
+The job lists every completed Code quality run of this repository created in the last 30 hours, skipping the current run, forks and other workflows. A run is trusted when it verified `main` (a push or the daily audit that concluded `success` with every test shard of its matrix passing) or when it is a pull request whose test shards all succeeded. A run is judged by its own matrix, so a four-shard run from before [ADR-0772](../decisions/operations/services/continuous-integration/0772-run-the-code-quality-tests-in-six-shards.md) still counts. A cancelled run, such as a pull request run a newer push superseded, is not trusted. Untrusted runs still load their ledgers, because a failure they recorded revokes reuse. Trusted runs also load their input index. A ledger or index naming another run, or an index for another revision, is a load failure.
 
 Loading fails closed. Each of the following makes the history incomplete and every file `history_incomplete`:
 

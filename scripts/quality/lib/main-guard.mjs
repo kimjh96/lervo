@@ -1,4 +1,5 @@
 import { validTestFile } from "./ci-test-selection.mjs";
+import { CI_TEST_SHARD_JOB as TEST_JOB } from "./ci-test-shard-jobs.mjs";
 import { validSearch } from "./main-guard-search.mjs";
 
 /**
@@ -47,7 +48,6 @@ const CONSEQUENT_JOBS = new Set(["CI verification (lervo-ci-v1)", "Test reuse sh
  * release completion check is not one of them: a missing intent is a real break.
  */
 export const RELEASE_METADATA_STEPS = new Set(["Verify release manifest", "Verify release SBOM"]);
-const TEST_JOB = /^Tests \(shard \d+\/\d+\)$/u;
 
 /**
  * What failed in a run, from its failed jobs and each one's failed steps:

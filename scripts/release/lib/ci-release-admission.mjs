@@ -10,6 +10,26 @@ const verificationJob = "CI verification (lervo-ci-v1)";
 // run's actor is this bot; a rerun keeps it. A run a person dispatched on a branch of their own,
 // even one carrying the bot's name as a commit author, never admits a tag (ADR-0767).
 const releaseDispatchActor = "github-actions[bot]";
+// Release scripts may not import quality scripts, so this repeats the shard rule of
+// `scripts/quality/lib/ci-test-shard-jobs.mjs`: a run covers its tests when shards 1 to N of its
+// own matrix of N succeeded, so a run from before a shard count change is judged by its own count.
+const testShardJob = /^Tests \(shard (\d+)\/(\d+)\)$/u;
+
+/** Whether the succeeded job names hold every test shard of one matrix (ADR-0772). */
+export function coversEveryTestShard(successful) {
+  const byCount = new Map();
+  for (const name of successful) {
+    const match = testShardJob.exec(name);
+    if (!match) continue;
+    const count = Number(match[2]);
+    byCount.set(count, (byCount.get(count) ?? new Set()).add(Number(match[1])));
+  }
+  if (byCount.size !== 1) return false;
+  const [[count, shards]] = byCount;
+  return (
+    count >= 1 && Array.from({ length: count }, (_, index) => shards.has(index + 1)).every(Boolean)
+  );
+}
 
 /** Whether a cancelled `main` push run is superseded, as its verification job recorded. */
 function superseded(run, jobs) {
@@ -66,11 +86,10 @@ export function evaluateReleaseCi({
     return { status: "blocked", reason: "release_ci_aggregate_missing" };
   if (
     requireFull &&
-    ![
-      "Release manifest and SBOM",
-      "Distribution smoke checks",
-      ...[1, 2, 3, 4].map((shard) => `Tests (shard ${shard}/4)`),
-    ].every((name) => successful.has(name))
+    (!["Release manifest and SBOM", "Distribution smoke checks"].every((name) =>
+      successful.has(name),
+    ) ||
+      !coversEveryTestShard(successful))
   )
     return { status: "blocked", reason: "release_ci_full_coverage_missing" };
   const build = jobs.find((job) => job.name === "Release manifest and SBOM");
