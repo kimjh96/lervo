@@ -231,7 +231,8 @@ type Surface = keyof typeof SURFACES;
 /**
  * One frame of a surface and its opener: where the surface's top-left stands from its opener's,
  * how much of it shows, whether it is on its way out, whether the opener is inert or holds the
- * focus, and how far the sidebar is scrolled.
+ * focus, how far the sidebar is scrolled, and how far the conversation stands above its live end
+ * and whether it follows it, so a list that never closed says whether the conversation moved.
  */
 function frameOf(name: Surface) {
   const control = document.querySelector(SURFACES[name].opener);
@@ -241,7 +242,9 @@ function frameOf(name: Surface) {
   const inert = control.closest("[inert]") !== null;
   const focused = control.contains(document.activeElement);
   const scrolled = Math.round(document.querySelector("[data-sidebar]")!.scrollTop * 100) / 100;
-  const around = { inert, focused, scrolled };
+  const log = document.querySelector('[role="log"]')!;
+  const below = Math.round(log.scrollHeight - log.scrollTop - log.clientHeight);
+  const around = { inert, focused, scrolled, below, live: log.hasAttribute("data-live") };
   if (shown === null) return { shows: false, opacity: 0, leaving: true, dx: 0, dy: 0, ...around };
   const box = shown.getBoundingClientRect();
   return {
@@ -256,15 +259,20 @@ function frameOf(name: Surface) {
 }
 
 let recording: { name: Surface; frames: unknown[]; handle: number } | null = null;
+/** When, while recording, a wheel event last reached the conversation, or null. */
+let wheeledAt: number | null = null;
+const onWheel = () => (wheeledAt = Math.round(performance.now()));
 
 (globalThis as { __popovers?: unknown }).__popovers = {
   show,
   /** Reads `name` every frame until `stop`. */
   record(name: Surface) {
     const frames: unknown[] = [];
+    wheeledAt = null;
+    document.querySelector('[role="log"]')!.addEventListener("wheel", onWheel, { passive: true });
     const each = () => {
       if (recording === null) return;
-      frames.push({ t: Math.round(performance.now()), ...frameOf(name) });
+      frames.push({ t: Math.round(performance.now()), wheeledAt, ...frameOf(name) });
       recording.handle = requestAnimationFrame(each);
     };
     recording = { name, frames, handle: requestAnimationFrame(each) };
@@ -272,6 +280,7 @@ let recording: { name: Surface; frames: unknown[]; handle: number } | null = nul
   stop() {
     const done = recording;
     recording = null;
+    document.querySelector('[role="log"]')?.removeEventListener("wheel", onWheel);
     if (done !== null) cancelAnimationFrame(done.handle);
     return done?.frames ?? [];
   },

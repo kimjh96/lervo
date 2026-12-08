@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 /** How far, in px, a surface that stays may stand from where it opened: rounding only. */
 const STILL_PX = 0.5;
@@ -92,8 +92,8 @@ const CASES = [
  * or by Return on its focused opener when `byKey`: WebKit never focuses a button a click presses, so
  * only a surface a key opened has a control to give the focus back to.
  */
-async function open(page, surface, url, byKey) {
-  await page.goto(url);
+async function open(page, surface, site, byKey) {
+  await openServed(page, site);
   await page.waitForFunction(() => globalThis.__popovers !== undefined);
   await page.evaluate(() => globalThis.__popovers.show("light"));
   await page.waitForTimeout(800);
@@ -106,13 +106,36 @@ async function open(page, surface, url, byKey) {
 }
 
 /** Plays a case and returns its frames, read from just before the scroll until the leave ends. */
-async function play(page, url, { surface, act, byKey }) {
-  await open(page, surface, url, byKey);
+async function play(page, site, { surface, act, byKey }) {
+  await open(page, surface, site, byKey);
   await page.evaluate((name) => globalThis.__popovers.record(name), surface);
   await page.waitForTimeout(100);
   await act(page);
   await page.waitForTimeout(LEAVE_MS);
   return page.evaluate(() => globalThis.__popovers.stop());
+}
+
+/**
+ * What the conversation did over `frames`: how far it stood above its live end,
+ * whether it still followed it, and when a wheel reached it. A list over the working line closes
+ * only once the view leaves the live end, so this tells a scroll that never came from one the view
+ * did not count as the person's (pli_03a3a405).
+ */
+function logOf(frames) {
+  const [first] = frames;
+  const last = frames.at(-1);
+  const since = (t) => `${t - first.t} ms`;
+  const moved = frames.find((frame) => frame.below !== first.below);
+  const scrolled =
+    moved === undefined
+      ? `stayed ${first.below} px above its live end`
+      : `moved from ${first.below} px above its live end at ${since(moved.t)} to ${last.below} px`;
+  const heard =
+    last.wheeledAt === null
+      ? "no wheel reached it"
+      : `a wheel reached it at ${since(last.wheeledAt)}`;
+  const follows = last.live ? "still followed the live end" : "left the live end";
+  return `the conversation ${scrolled} and ${follows} by ${since(last.t)}; ${heard}`;
 }
 
 /** Why a case's frames fail, or null. */
@@ -130,7 +153,7 @@ function judge(frames, { closes, byKey }) {
     if (moved(frame))
       return `at ${frame.t} ms the surface stands open ${frame.dy - first.dy} px from its opener`;
   }
-  if (closes && frames.at(-1).shows) return "the surface never closed";
+  if (closes && frames.at(-1).shows) return `the surface never closed; ${logOf(frames)}`;
   // The sidebar only ever moves the way the wheel moved it: closing never scrolls it back.
   let furthest = first.scrolled;
   for (const frame of frames) {
@@ -152,7 +175,7 @@ async function main() {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const each of CASES) {
-      const failure = judge(await play(page, server.url, each), each);
+      const failure = judge(await play(page, server, each), each);
       if (failure !== null) failures.push(`${each.name}: ${failure}`);
     }
     assert.deepEqual(errors, [], "the page threw");
