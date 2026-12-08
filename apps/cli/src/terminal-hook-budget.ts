@@ -1,5 +1,6 @@
 import { RepositorySnapshotError } from "@lervo/orchestrator";
 import { EventStoreError } from "@lervo/project-storage";
+import { withProcessCostScope } from "@lervo/repository-knowledge";
 import type { ExecutionStageId } from "@lervo/execution-contract";
 import type { TerminalHookFailureReason } from "@lervo/schemas";
 
@@ -36,7 +37,8 @@ export function terminalHookFailureReason(error: unknown): TerminalHookFailureRe
 
 /**
  * Runs `operation` until `deadlineMs`. Past it the hook goes on without the result, and the
- * operation, which keeps running, is reported as abandoned under `name`.
+ * operation, which keeps running, is reported as abandoned under `name`. It runs in a process-cost
+ * scope of that name, so a context server that exits for it can say where it still waits.
  */
 export async function withinTerminalDeadline<T>(
   deadlineMs: number,
@@ -47,7 +49,7 @@ export async function withinTerminalDeadline<T>(
   const remaining = deadlineMs - performance.now();
   if (remaining <= 0) throw new TerminalHookFailure(reason);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = operation();
+  const work = withProcessCostScope(name, operation);
   try {
     return await Promise.race([
       work,
