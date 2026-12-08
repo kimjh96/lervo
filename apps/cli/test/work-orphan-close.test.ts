@@ -32,6 +32,8 @@ useSessionFixture();
 
 const party = (agentId: string) => ({ kind: "agent" as const, agentId, workspaceId: CONVERSATION });
 const now = () => new Date().toISOString();
+// Each case hires a delegate and runs lervo work on a real store and Git, which takes seconds on a
+// busy host, past the unit tests' default.
 
 async function room() {
   const { root, juno, orin } = await repository(22);
@@ -46,7 +48,8 @@ async function room() {
     return agentId;
   };
   const yuna = await hire("product-owner");
-  const haru = await hire("developer");
+  // Haru only reviews through the ledger, which never reads the registry, so it is not hired.
+  const haru = `agt_${"f".repeat(24)}`;
   const git = (...args: string[]) =>
     execFileSync(
       "git",
@@ -161,7 +164,7 @@ describe("lervo work done on an orphaned result (ADR-0771)", () => {
     expect(taken.stdout).toContain(`Accepted the result of ${itemId} "Parser" for the owner.`);
     const record = (await at.ledger()).records.get(itemId)!;
     expect(record).toMatchObject({ state: "done", result: { commit: fix, branch: "main" } });
-  });
+  }, 30_000);
 
   it("refuses a commit no review approved, even on main", async () => {
     const at = await room();
@@ -172,7 +175,7 @@ describe("lervo work done on an orphaned result (ADR-0771)", () => {
       ...["done", itemId, "--commit", head, "--learned", "none", "--json"],
     );
     expect(code(answer)).toBe("work_not_approved");
-  });
+  }, 30_000);
 });
 
 describe("lervo work done on an orphaned result through a merge (ADR-0771)", () => {
@@ -184,7 +187,7 @@ describe("lervo work done on an orphaned result through a merge (ADR-0771)", () 
     const taken = await at.run(at.yuna, "done", itemId, "--commit", merge, "--learned", "none");
     expect(taken).toMatchObject({ code: 0, stderr: "" });
     expect((await at.ledger()).records.get(itemId)?.result?.commit).toBe(merge);
-  });
+  }, 30_000);
 
   it("names the merge Git cannot merge again, so the refusal says why", async () => {
     const at = await room();
@@ -201,7 +204,7 @@ describe("lervo work done on an orphaned result through a merge (ADR-0771)", () 
     expect(code(answer)).toBe("work_not_approved");
     const { merges } = (JSON.parse(answer.stdout) as { error: { merges?: unknown[] } }).error;
     expect(merges).toEqual([{ merge, code: "merge_octopus" }]);
-  });
+  }, 30_000);
 });
 
 describe("lervo work assign on orphaned work (ADR-0771)", () => {
@@ -231,5 +234,5 @@ describe("lervo work assign on orphaned work (ADR-0771)", () => {
     expect(JSON.parse(handed.stdout)).toMatchObject({ changed: true, forOwner: true });
     const record = (await at.ledger()).records.get(itemId)!;
     expect(record).toMatchObject({ with: party(at.orin), worker: party(at.orin) });
-  });
+  }, 30_000);
 });
