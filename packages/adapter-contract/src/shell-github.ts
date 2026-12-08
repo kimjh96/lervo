@@ -175,6 +175,50 @@ export function ghReads(words: readonly string[]): boolean {
 }
 
 /**
+ * The `gh` commands with subcommands that write local files, each with its other subcommands,
+ * which only send to or read from GitHub. The ones left out write files: `repo` `clone`, `fork`,
+ * and `create`; `gist clone`; `release`, `run`, and `attestation` `download`; `codespace cp`;
+ * `extension` `create`, `install`, and `upgrade`; `pr checkout`; and `issue develop`.
+ */
+const EXTENSION_NAMES = "browse exec list remove search";
+const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
+  [
+    "repo",
+    "archive autolink delete deploy-key edit gitignore license list rename set-default sync unarchive view",
+  ],
+  ["gist", "create delete edit list rename view"],
+  ["release", "create delete delete-asset edit list upload verify verify-asset view"],
+  ["run", "cancel delete list rerun view watch"],
+  ["attestation", "trusted-root verify"],
+  ["codespace", "code create delete edit jupyter list logs ports rebuild ssh stop view"],
+  ["extension", EXTENSION_NAMES],
+  ["ext", EXTENSION_NAMES],
+  ["extensions", EXTENSION_NAMES],
+  [
+    "pr",
+    "checks close comment create diff edit list lock merge ready reopen review revert status unlock update-branch view",
+  ],
+  [
+    "issue",
+    "close comment create delete edit list lock pin reopen status transfer unlock unpin view",
+  ],
+]);
+
+/**
+ * Whether a `gh` statement's operands, program first and options after the command, may name
+ * files it writes (ADR-0761): an alias or an extension, which Lervo cannot read; a subcommand that
+ * writes local files, such as `gh repo clone o/r x` or `gh release download -O ./x`; and a
+ * subcommand Lervo does not know of a command that has one. Every other `gh` command only sends
+ * to or reads from GitHub, so its operands are names: `gh repo edit o/r`, `gh api repos/o/r`.
+ */
+export function ghWritesOperands(words: readonly string[]): boolean {
+  const command = words[1] ?? "";
+  if (!GH_COMMANDS.has(command)) return true;
+  const names = GH_NAME_ONLY.get(command);
+  return names !== undefined && !names.split(" ").includes(words[2] ?? "");
+}
+
+/**
  * The `title` field a `gh api` call sends, and whether it is read from a file (`-F title=@file`);
  * `input` when the body comes from `--input`, whose fields Lervo does not read.
  */

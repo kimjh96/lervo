@@ -354,14 +354,35 @@ describe("what a shell command runs (ADR-0743)", () => {
       "gh pr view 1 --json title kimjh96/lervo && ./lervo",
       "lervo work wait --run -- gh pr create --repo kimjh96/lervo --title x",
       "gh pr edit 1 -R o/lervo --title x; gh --hostname h/lervo pr merge 1; lervo work list",
+      // A repository or endpoint named as an operand is a name too, whatever the command sends.
+      "gh repo set-default kimjh96/lervo && lervo work list",
+      "gh repo edit kimjh96/lervo --enable-auto-merge && lervo work list",
+      "gh repo sync kimjh96/lervo && lervo work list",
+      "gh api -X PATCH repos/kimjh96/lervo -f delete_branch_on_merge=true && lervo work list",
+      "gh issue close 1 -c lervo && lervo work list",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
-    // A gh command that may write a file still writes each other operand, and `--repo` is gh's alone.
+    // A gh command that may write a file still writes each other operand, and `--repo` is gh's alone:
+    // a clone, a download, a codespace copy, a checkout, an alias or extension, and a subcommand
+    // Lervo does not know of a command that has one.
     for (const command of [
       "gh release download v1 -O ./lervo && ./lervo",
       "gh release download v1 -p lervo && ./lervo",
       "gh repo clone o/x lervo && ./lervo",
+      "gh repo clone o/lervo && lervo work list",
+      "gh repo fork o/lervo --clone && lervo work list",
+      "gh gist clone 1 lervo && ./lervo",
       "gh run download 1 -R o/x -n lervo && ./lervo",
+      "gh codespace cp remote:x ./lervo && ./lervo",
+      "gh repo create o/lervo --clone && lervo work list",
+      "gh attestation download ./lervo -R o/x && ./lervo",
+      "gh extension create lervo && ./lervo",
+      "gh ext install o/lervo && lervo work list",
+      "gh extensions upgrade lervo && ./lervo",
+      "gh pr checkout 1 -b lervo && ./lervo",
+      "gh issue develop 1 -n lervo && ./lervo",
+      "gh repo grab o/lervo && lervo work list",
+      "gh lervo-ext o/lervo && lervo work list",
       "tool --repo o/lervo && ./lervo",
     ])
       expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({

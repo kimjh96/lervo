@@ -4,7 +4,7 @@
 // or `cp "$(which gh)" ./hh && ./hh pr review 1`.
 import { basename } from "node:path";
 
-import { ghReads } from "./shell-github.js";
+import { ghWritesOperands } from "./shell-github.js";
 
 /**
  * Programs whose operands are never files they write, so a word after one is not a file the
@@ -41,13 +41,15 @@ function namedFile(word: string | undefined): NamedFile | null {
 
 /**
  * The operands a statement's program may write as files. None for a program in `READ_ONLY`, nor
- * for a `gh` read, which writes no file but its output: `gh pr checks 1 --repo o/lervo` writes no
- * `lervo`. Before `--` for a program that runs the words after it. Each other one otherwise, but
- * for the repository or host a `gh` option names: `gh release download -O ./lervo` may write one.
+ * for a `gh` command that writes no local file (`ghWritesOperands`): `gh pr checks 1 --repo
+ * o/lervo` and `gh repo edit o/lervo` write no `lervo`. Before `--` for a program that runs the
+ * words after it. Each other one otherwise, but for the repository or host a `gh` option names:
+ * `gh release download -O ./lervo` may write one.
  */
 function writtenOperands(words: readonly string[]): string[] {
   const program = words[0];
-  if (program === undefined || READ_ONLY.has(program) || ghReads(words)) return [];
+  if (program === undefined || READ_ONLY.has(program)) return [];
+  if (program === "gh" && !ghWritesOperands(words)) return [];
   const dashes = RUNS_AFTER_DASHES.has(program) ? words.indexOf("--") : -1;
   const operands = words.slice(1, dashes === -1 ? undefined : dashes);
   return operands.filter(

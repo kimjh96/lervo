@@ -343,6 +343,10 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
       "lervo work wait --run -- gh pr checks 1539 --watch",
       "lervo work wait --run -- gh pr checks 1539 --repo kimjh96/lervo --watch",
       "lervo work wait pli_x --run --within 90m -- gh -R kimjh96/lervo pr checks 1539 --watch --fail-fast 2>&1 | tail -3",
+      // A repository or endpoint named as an operand writes no file `lervo` either.
+      "gh repo set-default kimjh96/lervo && lervo work list",
+      "gh repo edit kimjh96/lervo --enable-auto-merge && lervo work list",
+      "gh api -X PATCH repos/kimjh96/lervo -f delete_branch_on_merge=true && lervo work list",
     ])
       expect({ command, refused: await reason(command) }).toEqual({ command, refused: undefined });
     for (const command of [

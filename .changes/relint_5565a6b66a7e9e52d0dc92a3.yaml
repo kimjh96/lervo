@@ -2,4 +2,4 @@
 "intentId": "relint_5565a6b66a7e9e52d0dc92a3"
 "package": "@lervo/cli"
 "impact": "patch"
-"summary": "Owner-rule denials no longer read a read-only CLI call's operands or its repository option as files the call writes, so a check watch handed to lervo work wait passes"
+"summary": "Owner-rule denials read a CLI call's operands as files it writes only for commands that write local files, aliases, and extensions, so a repository named to a settings or check command no longer refuses the next lervo statement"
