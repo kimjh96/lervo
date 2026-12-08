@@ -290,7 +290,16 @@ function writtenRecord(entries: readonly TurnJudgmentEntry[]): {
   return { entries: written, text: `${JSON.stringify({ schemaVersion: 1, entries: written })}\n` };
 }
 
-async function writeRecord(root: string, text: string): Promise<void> {
+/**
+ * Writes `text` as the state file `file` of this directory, private to the user, through a
+ * temporary file renamed over it; the caller holds the file's lock. The line checks of ADR-0744
+ * keep their record beside the turn judgments the same way.
+ */
+export async function writeTurnJudgmentStateFile(
+  root: string,
+  file: string,
+  text: string,
+): Promise<void> {
   let directory = resolve(root);
   for (const part of TURN_JUDGMENT_STATE_ROOT.split("/")) {
     directory = resolve(directory, part);
@@ -301,14 +310,14 @@ async function writeRecord(root: string, text: string): Promise<void> {
     if (!observed.isDirectory() || observed.isSymbolicLink())
       throw new Error("The turn judgment state directory is invalid.");
   }
-  const temporary = resolve(directory, `.turn-judgments-${randomUUID()}.tmp`);
+  const temporary = resolve(directory, `.${file}-${randomUUID()}.tmp`);
   try {
     await writeFile(temporary, text, {
       mode: 0o600,
       flag: "wx",
     });
     await chmod(temporary, 0o600);
-    await rename(temporary, resolve(directory, STATE_FILE));
+    await rename(temporary, resolve(directory, file));
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
@@ -373,7 +382,7 @@ export async function writeTurnJudgments(
       const taken = new Set(written.map((entry) => entry.turnKey));
       const latest = current.filter((entry) => !taken.has(entry.turnKey));
       const record = writtenRecord(kept([...latest, ...written], options.now));
-      await writeRecord(root, record.text);
+      await writeTurnJudgmentStateFile(root, STATE_FILE, record.text);
       const stored = new Set(record.entries.map((entry) => entry.turnKey));
       return written.map((entry) => entry.turnKey).filter((turnKey) => stored.has(turnKey));
     },

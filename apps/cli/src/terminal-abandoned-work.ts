@@ -24,6 +24,8 @@ export type TerminalWorkName =
   /** The hook itself, which had not answered. */
   | "hook"
   | "knowledge_delivery"
+  /** A tool hook's part of a line check (ADR-0744): a denial it owes, or a check it starts. */
+  | "line_check"
   | "merge_refusal_record"
   | "note_recall"
   | "observation_close"

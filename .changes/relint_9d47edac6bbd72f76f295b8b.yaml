@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9d47edac6bbd72f76f295b8b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "For an agent that broke a conversation-language owner rule in two turns of the last day, the next tool call after a confirmed break is denied once, quoting the line, and asks only that later lines keep the rule; rule violations show which break a line check found."

@@ -646,6 +646,20 @@ export {
   type OwnerRuleCiRead,
 } from "./owner-rule-ci-results.js";
 export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js";
+export {
+  MAXIMUM_TURN_LINE_CHECKS,
+  readTurnLineChecks,
+  settledTurnLineCheck,
+  TURN_LINE_CHECK_RECORD_PATH,
+  TURN_LINE_CHECK_RETENTION_MS,
+  TURN_LINE_CHECK_RUNNING_MS,
+  TurnLineCheckRecordUnreadableError,
+  updateTurnLineChecks,
+  type TurnLineCheck,
+  type TurnLineCheckRecord,
+  type TurnLineCheckUncheckedReason,
+  type TurnLineCheckViolation,
+} from "./turn-line-checks.js";
 export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {
   recordKnowledgeRuleEnforcement,

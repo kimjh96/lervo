@@ -29,8 +29,9 @@ export interface TurnJudgmentJob {
 
 export type { TurnRangeJudgment } from "@lervo/repository-knowledge-runtime";
 
-export async function judgeTurnRange(
-  job: TurnJudgmentJob,
+/** Judges a stretch; the job's entry is not read, so a line check (ADR-0744) passes none. */
+export async function judgeTurnRange<Job extends Omit<TurnJudgmentJob, "entry">>(
+  job: Job,
   provider: string,
   executionRoot: string,
   ports: Pick<TurnJudgmentStopPorts, "reading" | "transcript">,

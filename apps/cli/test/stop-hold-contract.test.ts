@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 
 import { HELD_MESSAGE_SHOWN, joinStopBlocks } from "../src/terminal-stop-decision.js";
 import { turnJudgmentHoldText } from "../src/turn-judgment-hold-text.js";
+import { ownerRuleRepeatPromptLine } from "../src/owner-rule-repeat-attention.js";
+import { turnLineCheckDenial } from "../src/turn-line-check-tool.js";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const cliSource = resolve(repository, "apps/cli/src");
@@ -173,5 +175,31 @@ describe("the Stop hold contract (ADR-0770)", () => {
     expect(
       turnJudgmentHoldText([{ earlierTurnEndedAt: null, violations: [], ruleText }]),
     ).toBeNull();
+  });
+
+  // pli_175444bb: an agent restated lines already shown when told of them outside a hold.
+  it("says a shown line stays as written wherever Lervo names one outside a hold", () => {
+    const denial = turnLineCheckDenial([
+      { ruleId: "rule_language", kind: "message", index: 2, quote: "Checking the layout." },
+    ]);
+    const repeat = ownerRuleRepeatPromptLine({
+      agentId: "agt_one",
+      ruleId: "rule_language",
+      step: 2,
+      count: 2,
+      turns: [
+        { at: "2026-12-08T16:54:00.000Z", quote: "Sending the mock." },
+        { at: "2026-12-08T17:08:00.000Z", quote: "Checking the layout." },
+      ],
+    } as Parameters<typeof ownerRuleRepeatPromptLine>[0]);
+    for (const text of [denial, repeat]) {
+      expect(asksAgain(text)).toEqual([]);
+      expect(text).toMatch(/already shown stays as written|already shown and stays as written/u);
+    }
+    expect(denial).toMatch(/Keep the rule in every line from here on/u);
+    expect(repeat).toMatch(/keep the rule from your next line on/u);
+    // The repeat module also writes the owner's own step, which may ask to restate a rule, so only
+    // its prompt line is read above; every string of the line check's module is read here.
+    expect(literals("apps/cli/src/turn-line-check-tool.ts").flatMap(asksAgain)).toEqual([]);
   });
 });
