@@ -59,7 +59,7 @@ export function workClosedSince(
     if (record.state === "open" || !read(record)) return [];
     const closedAt = ledger.changedAt.get(record.itemId) ?? record.createdAt;
     if (!(Date.parse(closedAt) > after)) return [];
-    return [{ ...item(record, "closed after the turn ended"), closedAt }];
+    return [{ ...item(record, "open when the turn ended"), closedAt }];
   });
 }
 

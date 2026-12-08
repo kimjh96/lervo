@@ -21,7 +21,7 @@ Cause: a first `Stop` also judges up to two of the session's earlier unchecked t
 ## Decision
 
 - **A `Stop` judges its own turn only.** The first `Stop` makes one judgment, of the turn that just ended, within the deadline ADR-0784 set: the handler limit less 3 seconds, and no call with less than 8 seconds left.
-- **Earlier turns are the resident's.** An `unchecked` turn is judged by the knowledge resident, which drains every due turn in one cycle (ADR-0773) whether or not a turn runs. Its calls take the `owner_rule_turn_rejudge` purpose, outside the foreground share, as before. The resident judges a promise against the records open when the turn ended, as ADR-0747 states for it, so the `Stop` no longer reads records closed since then.
+- **Earlier turns are the resident's.** An `unchecked` turn is judged by the knowledge resident, which drains every due turn in one cycle (ADR-0773) whether or not a turn runs. Its calls take the `owner_rule_turn_rejudge` purpose, outside the foreground share, as before. The resident judges a promise against the records open when the turn ended, as ADR-0747 states for it, so a first `Stop` no longer reads records closed since an earlier turn ended.
 - **What the resident confirms is held at the next `Stop`.** A violation the resident records is held at the session's next first `Stop` that holds, through ADR-0753: the two oldest entries of the last day with a violation no hold reached, without judging them again. An `unchecked` entry whose judgment confirmed a violation before a check did not finish is one of them, since nothing judges it at a `Stop` anymore.
 - **The second `Stop` is unchanged.** It still judges what a held turn wrote after its hold, and judges the turn again when the first judgment did not finish, within its own time.
 
@@ -38,7 +38,7 @@ Cause: a first `Stop` also judges up to two of the session's earlier unchecked t
 - A violation in a turn whose `Stop` did not finish is held at the session's first `Stop` after the resident records it, instead of the next `Stop`. When the resident judges it while that `Stop` runs, the hold waits one more `Stop`. A session with no later turn holds nothing, as before.
 - A hold names at most two other turns, the ones ADR-0753 takes, instead of four.
 - A turn the resident fails to judge in its two attempts, or in three calls, was left to the session's next `Stop`. It now stays `unchecked`, reads as `unjudged` after a day, and `rule_compliance_unchecked` counts it, so no judgment is passed as kept. Each resident call has 120 seconds, not a `Stop`'s 22 for the whole judgment, so a turn that fails there twice would most likely fail at a `Stop` too.
-- The `Stop` reads one set of rules and one set of open records, so the `earlierTurn` option of the rule selection and the read of records closed since an earlier turn ended are removed. `workClosedSince` stays for the resident.
+- A first `Stop` reads one set of rules and one set of open records, so the `earlierTurn` option of the rule selection is removed. The read of records closed since a turn ended stays for the resident and for a second `Stop` that judges its turn whole again (ADR-0747).
 
 ## Verification
 

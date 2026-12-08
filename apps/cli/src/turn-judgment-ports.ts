@@ -7,6 +7,7 @@ import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  sameParty,
   turnPromiseDoneWhen,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
@@ -21,6 +22,7 @@ import {
   type TurnJudgmentEntry,
   type TurnJudgmentRecord,
   type TurnPromiseWorkItem,
+  workClosedSince,
   type TurnTranscript,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -39,12 +41,15 @@ export interface TurnJudgmentStopPorts {
     providerSessionId: string,
   ): Promise<{ agentId: string; conversationId: string | null } | null>;
   /**
-   * The agent's open work records, each with its done-when (ADR-0747); null when the repository
-   * keeps no work records yet. A store that cannot be read rejects.
+   * The agent's open work records, each with its done-when (ADR-0747), and with `since` the records
+   * that closed after it, each with when it closed, for an earlier turn judged against the records
+   * open when it ended; null when the repository keeps no work records yet. A store that cannot be
+   * read rejects.
    */
   openWork(
     root: string,
     agent: { agentId: string; conversationId: string },
+    since: string | null,
   ): Promise<TurnPromiseWorkItem[] | null>;
   rules: typeof turnJudgmentRules;
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
@@ -87,6 +92,7 @@ export interface TurnJudgmentStopPorts {
 async function agentOpenWork(
   root: string,
   agent: { agentId: string; conversationId: string },
+  since: string | null,
 ): Promise<TurnPromiseWorkItem[] | null> {
   const storage = await openProjectStorage(root);
   try {
@@ -110,12 +116,22 @@ async function agentOpenWork(
         record,
         state: record.worker.kind === "agent" ? `given to ${record.worker.agentId}` : "given out",
       })),
-    ].map(({ record, state }): TurnPromiseWorkItem => ({
-      itemId: record.itemId,
-      title: record.title,
-      doneWhen: turnPromiseDoneWhen(record.doneWhen),
-      state,
-    }));
+    ]
+      .map(({ record, state }): TurnPromiseWorkItem => ({
+        itemId: record.itemId,
+        title: record.title,
+        doneWhen: turnPromiseDoneWhen(record.doneWhen),
+        state,
+      }))
+      .concat(
+        since === null
+          ? []
+          : workClosedSince(
+              ledger,
+              (record) => sameParty(record.worker, party) || sameParty(record.requester, party),
+              since,
+            ),
+      );
   } finally {
     await storage.close();
   }
@@ -130,7 +146,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
       ? { agentId: found.agent.agentId, conversationId: found.agent.conversationId }
       : null;
   },
-  openWork: (root, agent) => agentOpenWork(root, agent),
+  openWork: (root, agent, since) => agentOpenWork(root, agent, since),
   rules: turnJudgmentRules,
   transcript: readTurnTranscript,
   transcriptEnd: async (path) => {
