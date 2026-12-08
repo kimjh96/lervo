@@ -1220,6 +1220,55 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     // An active rule said again is current: nothing is published.
     expect(await intake(root)).toMatchObject({ status: "current", ruleId });
   });
+
+  it("reactivates a dormant rule the owner restates in the same words from the same sources, each time it went dormant (pli_6b411deb)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const first = await intake(root);
+    expect(first.status).toBe("applied");
+    const { ruleId } = first;
+    const sleep = () =>
+      withStore(root, (storage) =>
+        changeKnowledgeRule(storage, {
+          ruleId,
+          request: {
+            kind: "state",
+            toState: "dormant",
+            reason: "scope_unmatched",
+            by: "lervo",
+            evidenceRefs: ["evt_lastmatch01"],
+          },
+        }),
+      );
+    const reactivations = () =>
+      withStore(root, async (storage) =>
+        storage.events
+          .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+          .map((event) => event.payload as { ruleId: string; toState: string; by: string })
+          .filter((payload) => payload.ruleId === ruleId && payload.toState === "active")
+          .map(({ by }) => by),
+      );
+    const state = () =>
+      withStore(
+        root,
+        async (storage) =>
+          (await readDeliverableKnowledgeRules(storage, root)).rules.find(
+            (rule) => rule.ruleId === ruleId,
+          )?.state,
+      );
+    // Nothing in the checkout changes between the statements, so each plans from the same
+    // sources; only the rule's state in the store differs, and the statement is a new one.
+    await sleep();
+    expect(await intake(root)).toMatchObject({ status: "applied", ruleId });
+    expect(await state()).toBe("active");
+    expect(await reactivations()).toEqual(["owner", "owner"]);
+    // Dormant again with the same profile as before: the next statement is new too.
+    await sleep();
+    expect(await intake(root)).toMatchObject({ status: "applied", ruleId });
+    expect(await state()).toBe("active");
+    expect(await reactivations()).toEqual(["owner", "owner", "owner"]);
+    expect(await intake(root)).toMatchObject({ status: "current", ruleId });
+  });
 });
 
 describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout step 4)", () => {
