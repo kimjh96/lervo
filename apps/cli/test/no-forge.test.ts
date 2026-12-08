@@ -26,7 +26,7 @@ const MAY = [
   /^apps\/cli\/src\/service-tool-directories\.ts$/u,
   /^apps\/cli\/src\/host-(?:release-source|follow)/u,
   // Names git subcommands to count their cost; it runs none.
-  /^packages\/repository-knowledge\/src\/process-cost-observation\.ts$/u,
+  /^packages\/repository-knowledge\/src\/process-cost-git-command\.ts$/u,
 ];
 
 describe("what may ask GitHub (ADR-0700)", () => {

@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ChildProcess } from "node:child_process";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
-import { basename } from "node:path";
 import { performance } from "node:perf_hooks";
+
+import { gitSubcommand, isGit } from "./process-cost-git-command.js";
 
 /** One scope's inclusive cost: nested scopes are also counted in their parents. */
 export interface ProcessCostScope {
@@ -51,90 +52,22 @@ const MAXIMUM_SCOPES = 256;
 const MAXIMUM_SUBCOMMANDS = 48;
 const MAXIMUM_SCOPE_DEPTH = 4;
 const SCOPE_NAME = /^[a-z][a-z0-9_.-]{0,47}$/u;
-/** Git's global options that consume the next argument as their value. */
-const GLOBAL_OPTIONS_WITH_VALUE = new Set([
-  "-C",
-  "-c",
-  "--git-dir",
-  "--work-tree",
-  "--namespace",
-  "--super-prefix",
-  "--config-env",
-  "--shallow-file",
-  "--attr-source",
-]);
-/**
- * Git commands Lervo runs. Any other name, such as an alias or a value read where a command was
- * expected, counts as `other`, so no argument value can reach a report.
- */
-const GIT_SUBCOMMANDS = new Set([
-  "add",
-  "apply",
-  "archive",
-  "branch",
-  "bundle",
-  "cat-file",
-  "check-attr",
-  "check-ignore",
-  "checkout",
-  "checkout-index",
-  "cherry",
-  "cherry-pick",
-  "clean",
-  "clone",
-  "commit",
-  "commit-tree",
-  "config",
-  "describe",
-  "diff",
-  "diff-index",
-  "diff-tree",
-  "fetch",
-  "for-each-ref",
-  "grep",
-  "hash-object",
-  "init",
-  "log",
-  "ls-files",
-  "ls-remote",
-  "ls-tree",
-  "merge",
-  "merge-base",
-  "merge-tree",
-  "mv",
-  "notes",
-  "patch-id",
-  "prune",
-  "pull",
-  "push",
-  "read-tree",
-  "remote",
-  "replace",
-  "reset",
-  "restore",
-  "rev-list",
-  "rev-parse",
-  "revert",
-  "rm",
-  "shortlog",
-  "show",
-  "show-ref",
-  "stash",
-  "status",
-  "switch",
-  "symbolic-ref",
-  "tag",
-  "update-index",
-  "update-ref",
-  "var",
-  "version",
-  "worktree",
-  "write-tree",
-]);
+
+/** A scope that started and has not settled, for a process that must say what it waits for. */
+export interface OpenProcessCostScope {
+  scope: string;
+  /** How many runs of the scope are open. */
+  count: number;
+  /** How long the oldest of them has run. */
+  ageMilliseconds: number;
+}
 
 const contexts = new AsyncLocalStorage<CostContext>();
 const processObservers = new Set<CostTally>();
+/** Start times of each open scope's runs, kept only while something watches them. */
+const openScopes = new Map<string, Set<{ readonly startedAt: number }>>();
 let activeMeasurements = 0;
+let openScopeWatchers = 0;
 let subscribed = false;
 
 /** A report object without a prototype, so no key can shadow or reach `Object.prototype`. */
@@ -182,22 +115,14 @@ function createTally(): CostTally {
   };
 }
 
-function observing(): boolean {
+/** Whether anything tallies cost: wall, CPU, and Git processes per scope. */
+function counting(): boolean {
   return processObservers.size > 0 || activeMeasurements > 0;
 }
 
-/** The Git command after global options when it is one Lervo runs; otherwise `other`. */
-function gitSubcommand(args: readonly string[]): string {
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index]!;
-    if (GLOBAL_OPTIONS_WITH_VALUE.has(arg)) {
-      index++;
-      continue;
-    }
-    if (arg.startsWith("-")) continue;
-    return GIT_SUBCOMMANDS.has(arg) ? arg : OVERFLOW;
-  }
-  return OVERFLOW;
+/** Whether a scope is more than a plain call: it is tallied, or its open runs are watched. */
+function observing(): boolean {
+  return counting() || openScopeWatchers > 0;
 }
 
 function recordGit(args: readonly string[]): void {
@@ -206,10 +131,6 @@ function recordGit(args: readonly string[]): void {
   const scope = context?.scope || UNSCOPED;
   for (const tally of context?.tallies ?? []) tally.gitProcess(scope, subcommand);
   for (const tally of processObservers) tally.gitProcess(scope, subcommand);
-}
-
-function isGit(file: string | undefined): boolean {
-  return file !== undefined && /^git(?:\.exe)?$/iu.test(basename(file));
 }
 
 // Every asynchronous spawn publishes its ChildProcess before `spawn` assigns its arguments; the
@@ -224,10 +145,10 @@ function onChildProcess(message: unknown): void {
 }
 
 function updateSubscription(): void {
-  if (observing() && !subscribed) {
+  if (counting() && !subscribed) {
     subscribe("child_process", onChildProcess);
     subscribed = true;
-  } else if (!observing() && subscribed) {
+  } else if (!counting() && subscribed) {
     unsubscribe("child_process", onChildProcess);
     subscribed = false;
   }
@@ -238,7 +159,7 @@ function updateSubscription(): void {
  * records its arguments here before it runs.
  */
 export function recordSynchronousGitProcess(args: readonly string[]): void {
-  if (observing()) recordGit(args);
+  if (counting()) recordGit(args);
 }
 
 /**
@@ -259,7 +180,10 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
   const tallies = parent?.tallies ?? [];
   const startedAt = performance.now();
   const cpuBefore = process.cpuUsage();
+  const open = openScopeWatchers > 0 ? openRun(scope, startedAt) : null;
   const settle = () => {
+    open?.();
+    if (tallies.length === 0 && processObservers.size === 0) return;
     const cpu = process.cpuUsage(cpuBefore);
     const wall = performance.now() - startedAt;
     for (const tally of [...tallies, ...processObservers]) {
@@ -281,6 +205,55 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
   if (result instanceof Promise) result.then(settle, settle);
   else settle();
   return result;
+}
+
+/** Registers one run of `scope` as open; the returned call removes it. */
+function openRun(scope: string, startedAt: number): () => void {
+  const key = openScopes.has(scope) || openScopes.size < MAXIMUM_SCOPES ? scope : OVERFLOW;
+  let runs = openScopes.get(key);
+  if (runs === undefined) {
+    runs = new Set();
+    openScopes.set(key, runs);
+  }
+  const run = { startedAt };
+  runs.add(run);
+  return () => {
+    runs.delete(run);
+    if (runs.size === 0 && openScopes.get(key) === runs) openScopes.delete(key);
+  };
+}
+
+/**
+ * Keeps the scopes that start from now on readable while they run, until the returned call. A
+ * process that may have to exit with work still running watches them, so it can say which scope
+ * that work waits in; scopes are labels only, so this keeps no path or argument.
+ */
+export function watchOpenProcessCostScopes(): () => void {
+  openScopeWatchers += 1;
+  let closed = false;
+  return () => {
+    if (closed) return;
+    closed = true;
+    openScopeWatchers -= 1;
+    if (openScopeWatchers === 0) openScopes.clear();
+  };
+}
+
+/**
+ * The scopes with open runs, the longest-running first, at most `limit` of them. A scope nested in
+ * another is listed with its full path, and its parents are open as well.
+ */
+export function openProcessCostScopes(
+  limit = 16,
+  now = performance.now(),
+): { scopes: OpenProcessCostScope[]; omitted: number } {
+  const all = [...openScopes].map(([scope, runs]) => {
+    let oldest = now;
+    for (const run of runs) oldest = Math.min(oldest, run.startedAt);
+    return { scope, count: runs.size, ageMilliseconds: Math.round(now - oldest) };
+  });
+  all.sort((a, b) => b.ageMilliseconds - a.ageMilliseconds || a.scope.localeCompare(b.scope));
+  return { scopes: all.slice(0, limit), omitted: Math.max(0, all.length - limit) };
 }
 
 /** Process-wide observation for tests and measurement harnesses; `close` stops counting. */
