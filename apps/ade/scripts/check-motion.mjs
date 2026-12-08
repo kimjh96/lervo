@@ -7,6 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
+import { declarations, declares } from "./declarations.mjs";
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
@@ -55,12 +56,21 @@ const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/iu;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/iu;
 
 /**
- * A rule that sets a backdrop blur: any `backdrop-filter` but `none`. The space before `none` is
- * read whole, so `backdrop-filter: none` is no glass (Orin, pli_cb33fefb). Every property is read
- * only where a declaration starts with its name: a custom property whose name ends in it, such as
- * `--panel-backdrop-filter`, sets nothing (Bora, pli_cb5beead).
+ * Whether a rule body sets a backdrop blur: any `backdrop-filter` but `none`, so
+ * `backdrop-filter: none` is no glass however it is spaced (Orin, pli_cb33fefb). Every property is
+ * read as a declaration (`declarations.mjs`): a custom property sets nothing, whether its name ends
+ * in `backdrop-filter`, such as `--panel-backdrop-filter` (Bora, pli_cb5beead), or its value holds
+ * text that reads like one. Matching the text instead counted such a value as glass, and the glass
+ * surfaces' own pattern still took `backdrop-filter: none` for a blur.
  */
-const BLURS = /(?<![\w-])backdrop-filter\s*:(?!\s*none\b)/iu;
+const blurs = (body) => declares(body, "backdrop-filter", /^(?!none$)[\s\S]/iu);
+
+/** The properties each stop of a keyframe body sets, with the stop's selector text. */
+const stopsOf = (body) =>
+  [...body.matchAll(/([^{}]*)\{([^{}]*)\}/gu)].map(([, stops, inner]) => [
+    stops,
+    declarations(inner).map(([property]) => property),
+  ]);
 /**
  * A selector that styles a closing or leaving surface, with or without a value, in any namespace:
  * `[*|data-closing]` and `[|data-closing]` match the same element (Orin, pli_cb33fefb).
@@ -131,12 +141,8 @@ function stopOffsets(stops) {
  */
 function moverOffsets(body, movers) {
   const offsets = [];
-  for (const [, stops, declarations] of body.matchAll(/([^{}]*)\{([^{}]*)\}/gu))
-    for (const [, property] of declarations.matchAll(/(--[\w-]+|[a-z-]+)\s*:/gu))
-      if (movers.has(property)) {
-        offsets.push(...stopOffsets(stops));
-        break;
-      }
+  for (const [stops, properties] of stopsOf(body))
+    if (properties.some((property) => movers.has(property))) offsets.push(...stopOffsets(stops));
   return offsets;
 }
 
@@ -176,7 +182,7 @@ function blurFadeViolations(source, file, movers) {
   const fadeIns = fadeInKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
-    if (!BLURS.test(body)) continue;
+    if (!blurs(body)) continue;
     const names = animationOf(body)?.match(/[\w-]+/gu) ?? [];
     if (names.some((name) => fadeIns.has(name)))
       violations.push(`${file}: ${selector.trim()} fades in an element with a backdrop blur`);
@@ -205,7 +211,7 @@ function fadeOutKeyframes(source, movers) {
 function glassClosingViolations(source, file, movers) {
   const glass = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
-    if (BLURS.test(body)) for (const name of subjectClasses(selector)) glass.add(name);
+    if (blurs(body)) for (const name of subjectClasses(selector)) glass.add(name);
   const fadeOuts = fadeOutKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
@@ -232,10 +238,7 @@ const subjectClasses = (selector) =>
 function glassSurfaces(source) {
   const surfaces = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
-    if (
-      /(?<![\w-])backdrop-filter\s*:\s*(?!none)/u.test(body) &&
-      /(?<![\w-])background(?:-color)?\s*:/u.test(body)
-    )
+    if (blurs(body) && declares(body, ["background", "background-color"]))
       for (const name of subjectClasses(selector)) surfaces.add(name);
   return surfaces;
 }
@@ -296,13 +299,13 @@ export function motionViolations(css, file, parts = new Set()) {
     }
   }
   for (const [, name, body] of source.matchAll(KEYFRAMES)) {
-    const glass = /(?<![\w-])backdrop-filter\s*:/u.test(body);
+    const keyed = stopsOf(body).flatMap(([, properties]) => properties);
+    const glass = keyed.includes("backdrop-filter");
     if (glass && !BLUR_OWNERS.has(file))
       violations.push(
         `${file}: @keyframes ${name} keys a blur; overlays and glass open and close by the shared motion`,
       );
-    for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
-      const animated = declaration[1];
+    for (const animated of keyed) {
       if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
       if (glass && GLASS_CLOSING.has(animated)) continue;
       violations.push(`${file}: @keyframes ${name} animates ${animated}`);
@@ -319,7 +322,7 @@ export function motionViolations(css, file, parts = new Set()) {
 export function glassClasses(css) {
   const classes = new Set();
   for (const { selector, body } of rulesOf(readSheet(css).source)) {
-    if (!/(?<![\w-])backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
+    if (!declares(body, "backdrop-filter", /^blur\(var\(/u)) continue;
     for (const name of subjectClasses(selector)) classes.add(name);
   }
   return classes;

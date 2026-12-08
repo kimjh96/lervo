@@ -464,6 +464,23 @@ describe("the motion check", () => {
     expect(motionViolations(css, "x.css")).toEqual([]);
   });
 
+  it("reads glass only from a declared backdrop-filter, never from a custom property", () => {
+    const blur = "blur(var(--glass-overlay-blur))";
+    const fade = "animation: in var(--motion-duration-enter) var(--motion-easing-fade);";
+    const css = `
+      .noted { --x-backdrop-filter: backdrop-filter: ${blur}; ${fade} }
+      .tinted { background: var(--color-surface-floating); backdrop-filter: none; ${fade} }
+      .glass { --x-backdrop-filter: none; backdrop-filter: ${blur}; ${fade} }
+      @keyframes in { from { opacity: 0; } }
+      @keyframes drift { from { --x-backdrop-filter: backdrop-filter: blur(0); opacity: 1; } }
+    `;
+    // A custom property's value is kept for a var(), and a blur of none tints no glass surface.
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: @keyframes drift animates --x-backdrop-filter",
+      "x.css: .glass fades in an element with a backdrop blur",
+    ]);
+  });
+
   it("names a stylesheet it cannot read rather than passing what it skipped", () => {
     expect(motionViolations(".a { color: red; } .b { color: ", "x.css")).toEqual([
       expect.stringMatching(/^x\.css: cannot read the stylesheet: /u),
