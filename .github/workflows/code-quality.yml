@@ -472,7 +472,7 @@ jobs:
           git config --global init.defaultBranch main
       - name: Test release metadata that reused test results do not cover
         if: env.REUSED_RUN == '' && needs.plan.outputs.reuseTests != ''
-        run: pnpm exec vitest run --config=scripts/quality/ci-vitest.config.mjs --maxWorkers=2 --testTimeout=30000 scripts/release/test packages/repository-knowledge-runtime/test/canonical-source-facts.test.ts
+        run: pnpm exec vitest run --config=scripts/quality/ci-vitest.config.mjs --maxWorkers=2 scripts/release/test packages/repository-knowledge-runtime/test/canonical-source-facts.test.ts
       - name: Archive exact build outputs
         if: env.REUSED_RUN == ''
         run: node scripts/quality/ci-build.mjs create "${RUNNER_TEMP}/lervo-ci-build"
@@ -610,7 +610,7 @@ jobs:
         if: env.REUSED_RUN == ''
         env:
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
-        run: pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
+        run: pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
       - name: Salvage the test input ledger of a cancelled shard
         # A cancelled shard never reaches the end of its run, where the full ledger is written; this
         # writes a partial ledger from the results it recorded so far. It never fails the shard.

@@ -160,7 +160,7 @@ describe("code-quality workflow", () => {
     );
     assert.equal(
       runs.find((run) => run.startsWith("pnpm test")),
-      "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+      "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
         CI_TEST_SHARD_COUNT,
     );
     // A pull request's plan hands the shards the units it affects (ADR-0725).
@@ -665,7 +665,7 @@ it("records test input ledgers without changing which tests run or the verdict",
   assert.equal(run.env.LERVO_CI_TEST_LEDGER_DIRECTORY, "${{ runner.temp }}/lervo-ci-test-ledger");
   assert.equal(
     run.run,
-    "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+    "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
       CI_TEST_SHARD_COUNT,
   );
   const upload = job.steps.at(-1);
