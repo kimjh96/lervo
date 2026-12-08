@@ -84,7 +84,9 @@ function ports(input: {
   return { value, recorded, read };
 }
 
-async function failureOf(promise: Promise<void>): Promise<CommandFailure> {
+const NOTHING = { results: [], note: null };
+
+async function failureOf(promise: Promise<unknown>): Promise<CommandFailure> {
   const error = await promise.then(
     () => null,
     (thrown: unknown) => thrown,
@@ -127,21 +129,61 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     expect(used.recorded).toHaveLength(1);
   });
 
-  it("allows a review given to anyone and work given to Claude without reading the rules", async () => {
-    for (const [provider, review, session] of [
-      ["codex", true, ROOM],
-      ["any", true, ROOM],
-      ["any", true, { provider: "codex" }],
-      ["claude", false, ROOM],
-      ["claude", false, { provider: "claude" }],
-      ["any", false, { provider: "claude" }],
-      ["any", false, ROOM],
+  it("allows a review given to anyone without reading the rules, which no denial checks", async () => {
+    for (const [provider, session] of [
+      ["codex", ROOM],
+      ["any", ROOM],
+      ["any", { provider: "codex" }],
     ] as const) {
       const used = ports({ provider });
       await expect(
-        refuseRuleDeniedMove(at, "agt_other", "assign", review, session, used.value),
-      ).resolves.toBeUndefined();
+        refuseRuleDeniedMove(at, "agt_other", "assign", true, session, used.value),
+      ).resolves.toEqual(NOTHING);
       expect(used.read.rules).toBe(0);
+      expect(used.recorded).toEqual([]);
+    }
+  });
+
+  it("lets other work given away from Codex pass, keeping the rule whose denial checked it", async () => {
+    for (const [provider, session] of [
+      ["claude", ROOM],
+      ["claude", { provider: "claude" }],
+      ["any", { provider: "claude" }],
+      ["any", ROOM],
+    ] as const) {
+      const used = ports({ provider });
+      await expect(
+        refuseRuleDeniedMove(at, "agt_other", "hand", false, session, used.value),
+      ).resolves.toEqual({
+        results: [
+          {
+            at: "2026-12-08T01:00:00.000Z",
+            ruleId: "rule_55bb",
+            point: "work_record",
+            outcome: "kept",
+            check: "deny codex_implementation",
+            provider: "claude",
+            sessionDigest: sha256("session-1"),
+            agentId: "agt_noel",
+          },
+        ],
+        note: null,
+      });
+      expect(used.read.rules).toBe(1);
+      // The caller records it once the move is written, never before.
+      expect(used.recorded).toEqual([]);
+    }
+  });
+
+  it("lets a move no denial would refuse pass when the rules cannot be read, and says it is not counted", async () => {
+    for (const rules of [new Error("store unreadable"), { rules: [], unreadable: ["rule_x"] }]) {
+      const used = ports({ provider: "claude", rules });
+      await expect(
+        refuseRuleDeniedMove(at, "agt_claude", "assign", false, ROOM, used.value),
+      ).resolves.toEqual({
+        results: [],
+        note: "Lervo could not read the owner rules, so no rule's work_record point counts this move as kept.",
+      });
       expect(used.recorded).toEqual([]);
     }
   });
@@ -165,7 +207,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     const review = ports({ provider: "claude", conversation: "codex" });
     await expect(
       refuseRuleDeniedMove(at, "agt_other", "assign", true, ROOM, review.value),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual(NOTHING);
     expect(review.read.rules).toBe(0);
   });
 
@@ -204,7 +246,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     });
     await expect(
       refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used.value),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual(NOTHING);
     expect(used.read.rules).toBe(1);
     expect(used.recorded).toEqual([]);
   });
@@ -277,7 +319,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     };
     await expect(
       refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual(NOTHING);
     vi.mocked(readReportedRules).mockResolvedValue({
       rules: [{ ...codexOnlyReviews, state: "active" }],
       unreadable: [],
@@ -305,7 +347,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     };
     await expect(
       refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual(NOTHING);
     expect(readReportedRules).not.toHaveBeenCalled();
   });
 

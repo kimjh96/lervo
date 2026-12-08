@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
+import type { WorkRecord } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
@@ -34,6 +35,7 @@ import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
 import { keepProblemReason } from "./work-problem-reason.js";
+import { recordRulePoints, pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
@@ -71,6 +73,7 @@ export async function runWorkCommand(
         now: new Date(),
         executedBy: await caller.executedBy(),
         misses: new Map(),
+        rulePoints: pendingRulePoints(),
       };
       if (action === "list") {
         const ledger = readWorkLedger(storage);
@@ -143,19 +146,8 @@ export async function runWorkCommand(
         action === "done" &&
         record.worker.kind === "agent" &&
         record.worker.agentId !== caller.agent.agentId;
-      // ADR-0726 decision 1: what the agent learned, in its own words, kept with the change. The
-      // record and its verdicts already say what was done, so no entry is written for that.
-      const learned =
-        values.learned === undefined || move.events.length === 0
-          ? ""
-          : await learnedLine(context, roots, record, values).catch(
-              (error: unknown) =>
-                `The work changed, but what you learned was not kept (${error instanceof Error ? error.message : String(error)}). Keep it with \`lervo agent memory record\`: ${values.learned!.trim()}`,
-            );
-      // pli_58e7f215: a problem's reason goes with each record it sends back, for that worker.
-      const reason = { move, by: caller.agent, at };
-      const unkept = await keepProblemReason(values.problem, reason, environment);
-      const notes = [learned, unkept, unanswered].filter((line) => line !== "");
+      const beside = await keepBesideMove(context, roots, record, move, environment);
+      const notes = [...beside, unanswered].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
@@ -187,4 +179,33 @@ export async function runWorkCommand(
     else writeCommandError(io, error, { json });
     return 1;
   }
+}
+
+/**
+ * What a written move keeps beside it, each in its own store: what the agent learned (ADR-0726
+ * decision 1, in its own words; the record and its verdicts already say what was done), a
+ * problem's reason for each record it sends back (pli_58e7f215), and the owner rule results the
+ * move gathered (ADR-0743, counted only for a move that was written). Each note says what could not
+ * be kept; the move stands either way.
+ */
+async function keepBesideMove(
+  context: Context,
+  roots: { readonly evidenceRoot: string; readonly executionRoot: string },
+  record: WorkRecord,
+  move: Parameters<BeforeMove>[0],
+  environment: NodeJS.ProcessEnv,
+): Promise<string[]> {
+  const { values } = context;
+  const written = move.events.length > 0;
+  const learned =
+    values.learned === undefined || !written
+      ? ""
+      : await learnedLine(context, roots, record, values).catch(
+          (error: unknown) =>
+            `The work changed, but what you learned was not kept (${error instanceof Error ? error.message : String(error)}). Keep it with \`lervo agent memory record\`: ${values.learned!.trim()}`,
+        );
+  const reason = { move, by: context.caller.agent, at: context.now.toISOString() };
+  const unkept = await keepProblemReason(values.problem, reason, environment);
+  const uncounted = written ? await recordRulePoints(roots.evidenceRoot, context.rulePoints) : "";
+  return [learned, unkept, uncounted];
 }
