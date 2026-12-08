@@ -10,6 +10,7 @@ import {
   recordForegroundShareGrant,
 } from "../src/foreground-share.js";
 import {
+  FOREGROUND_SHARE_WAIT_MS,
   recordForegroundShareClassGrant,
   type ForegroundShareClass,
 } from "../src/foreground-share-fairness.js";
@@ -68,6 +69,29 @@ it("leaves the share where an earlier call left it, with the waiting class still
   expect(await ask("owner_turns", open + 1)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
   expect(await ask("convergence", open + 2)).toBe("granted");
   expect(await ask("owner_turns", open + 3)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+});
+
+it("keeps a refusal made while the returned grant was held, so that class still waits", async () => {
+  const { ask, directory } = await host();
+  expect(await ask("convergence", start, false, "/repo/c")).toBe("granted");
+  expect(await ask("owner_turns", start + 60_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  // Past the wait, the refusal above no longer keeps owner turns waiting.
+  const t = start + FOREGROUND_SHARE_WAIT_MS + 2 * 60_000;
+  const held = await acquireKnowledgeProviderAdmission({
+    repositoryRoot: "/repo/a",
+    provider: "claude",
+    shareClass: "owner_turns",
+    liveWorkPending: async () => true,
+    directory,
+    now: () => new Date(t),
+  });
+  expect(held).not.toBeNull();
+  // Refused while the grant is held, owner turns wait again; the unused grant goes back.
+  expect(await ask("owner_turns", t + 1, false, "/repo/b")).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  await held!.release({ unused: true });
+  // Convergence was served more recently than owner turns, so it yields to them.
+  expect(await ask("convergence", t + 2, false, "/repo/c")).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  expect(await ask("owner_turns", t + 3, false, "/repo/b")).toBe("granted");
 });
 
 it("never undoes a grant made after the one it returns", async () => {

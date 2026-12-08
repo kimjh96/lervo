@@ -306,6 +306,25 @@ describe("held-capture review (ADR-0710)", () => {
     await other?.release();
   });
 
+  it("spends the foreground share on a review that calls", { timeout: 60_000 }, async () => {
+    const f = await reviewFixture({ [PILL]: { verdict: "work_decision" } });
+    await holdLervosItems(f.root);
+    await f.admitProvider();
+    await f.cycle(at("01:00"), true);
+    expect(await f.calls()).toEqual([
+      expect.objectContaining({ task: "held_capture_review", heldCount: 5 }),
+    ]);
+    // The call took the share, so another repository's turn-time call right after waits its spacing.
+    await expect(
+      acquireKnowledgeProviderAdmission({
+        repositoryRoot: "/repo/other",
+        provider: "claude",
+        liveWorkPending: async () => true,
+        directory: f.admissionDirectory,
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
+  });
+
   it("keeps the record of a closed rule for 30 days, then removes it", async () => {
     const f = await reviewFixture({
       [REPHRASINGS[0]!]: { verdict: "covered", coveredBy: "AGENTS.md" },

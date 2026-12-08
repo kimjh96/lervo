@@ -37,8 +37,9 @@ export function foregroundShareBeforeGrant(
 
 /**
  * Restores each row only while it still holds this grant, so a later grant is never undone. A
- * class that was refused while the call held the share still waits, from the earlier of its two
- * refusals.
+ * class refused while the call held the share keeps that refusal, its latest, as every refusal
+ * does (`recordForegroundShareRefusal`), so it still waits; one not refused since waits again
+ * from the refusal the grant cleared.
  */
 export function returnForegroundShareGrant(db: DatabaseSync, grant: ForegroundShareGrant): void {
   const share = sqliteRow(
@@ -54,7 +55,7 @@ export function returnForegroundShareGrant(db: DatabaseSync, grant: ForegroundSh
   }
   const classRow = classRowOf(db, grant.shareClass);
   if (classRow?.grantedAt !== grant.grantedAt) return;
-  const refusedAt = grant.classRow?.refusedAt ?? classRow.refusedAt;
+  const refusedAt = classRow.refusedAt ?? grant.classRow?.refusedAt ?? null;
   if (grant.classRow === null && refusedAt === null)
     db.prepare("DELETE FROM foreground_share_classes WHERE share_class=?").run(grant.shareClass);
   else
