@@ -364,6 +364,11 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   async function safetyEditAtTheBound(f: FreshnessFixture) {
     ownership.managed.add("AGENTS.md");
     await argoHistory(f, { "AGENTS.md": AGENTS_V2 });
+    await planSafetyEdit(f, 13_450);
+  }
+
+  /** Plans the safety edit's two hunks; each cross-check round is charged its input plus 300. */
+  async function planSafetyEdit(f: FreshnessFixture, crossCheckInputTokens: number) {
     await f.plan({
       "AGENTS.md": {
         operation: "edit",
@@ -380,7 +385,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
           },
         ],
         inputTokens: 10_850,
-        crossCheckInputTokens: 13_450,
+        crossCheckInputTokens,
       },
     });
   }
@@ -465,6 +470,49 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         crossCheck: "agreement",
         tokensObserved: 11_150 + 13_750 + 13_750,
       });
+    },
+  );
+
+  it(
+    "rejects a second round that observed more than one candidate budget, though under its round's remainder (ADR-0766)",
+    { timeout: 120_000 },
+    async () => {
+      const f = await setup();
+      await writeFile(
+        `${f.root}/.lervo/knowledge/policy.yaml`,
+        JSON.stringify({
+          ...(JSON.parse(await f.read(".lervo/knowledge/policy.yaml")) as object),
+          documentFreshness: { maximumTokensPerCandidate: 30_000, maximumTokensPerDay: 50_000 },
+        }),
+      );
+      await safetyEditAtTheBound(f);
+      await f.cycle();
+      const [waiting] = await listFreshnessCandidates(f.root);
+      expect(waiting).toMatchObject({
+        state: "generated",
+        crossCheckReview: expect.objectContaining({ status: "pending" }),
+      });
+      // Round two's remainder is 35,100, but its call is bounded by one candidate budget, so
+      // 32,000 observed tokens are over its bound and the round is unavailable, not a verdict.
+      await planSafetyEdit(f, 31_700);
+      const state = await readFreshnessCycleState(f.root);
+      await writeFreshnessCycleState(f.root, {
+        ...state,
+        budget: { ...state.budget, tokensUsed: 50_000 - 30_000 },
+      });
+      await f.cycle(new Date(testNow() + 60_000));
+      expect((await f.providerCalls()).map((call) => call.task)).toEqual([
+        "document_freshness_candidate",
+        "document_freshness_cross_check",
+        "document_freshness_cross_check",
+      ]);
+      const [rejected] = await listFreshnessCandidates(f.root);
+      expect(rejected).toMatchObject({
+        state: "rejected",
+        rejection: { reasonCode: "freshness_budget_exhausted", rejectorKind: "budget" },
+        tokensObserved: 11_150 + 13_750 + 32_000,
+      });
+      expect(await f.read("AGENTS.md")).toBe(AGENTS_V2);
     },
   );
 
