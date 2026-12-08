@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) (one cycle judges every due turn and correction)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("The second `Stop`"), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (what the resident judges), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (the entries a hold named), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Sent back once, Unfinished), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md) (`correctionsUnchecked`)
 
 ## Context
@@ -35,4 +36,4 @@ A held correction is often left `unchecked` because the second `Stop` ran out of
 - An `unchecked` correction recorded after this change is judged again within the resident's bounds, so a held violation reads as put right or not instead of staying unchecked.
 - The 9 `unchecked` corrections recorded before this change record no stretch and are not judged again; they stay visible as corrections no judgment reached until the record's 7 days drop them.
 - A held turn with no `afterHold`, because its second `Stop` never ran or never recorded, is unchanged: nothing recorded what it wrote after the hold. It stays visible as a correction no judgment reached.
-- The resident's one judgment per cycle is shared by turns and corrections.
+- The resident's one judgment per cycle is shared by turns and corrections. [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) lets one cycle judge every due turn and correction in turn.
