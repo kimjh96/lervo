@@ -1,6 +1,8 @@
-// The status line's frame judge (Lervo ADE rooms, "The working line"), ported from the mockup the
-// owner confirmed on 2026-12-06. `check-status-line.mjs` reads a scene's 16 ms frames and fails on
+// The status line's frame judge (Lervo ADE rooms, "The working line"), ported from the mockups the
+// owner confirmed on 2026-12-06 and 2026-12-07. `check-status-line.mjs` reads a scene's 16 ms frames and fails on
 // anything it finds.
+
+import { isCut } from "./frame-cut.mjs";
 
 /**
  * A text whose place moves more than this in one 16 ms frame, and more than `CUT` times as far as in
@@ -13,6 +15,9 @@ const SEPARATOR = /^[,·]$/u;
 /** The time between two frames the check reads. */
 const FRAME_MS = 16;
 
+/** The dot stays still: its place may move at most this far between two frames. */
+const DOT_MOVE_PX = 0.5;
+
 /**
  * An ended animation that still holds the line in this many last frames was left behind: a host that
  * hears a fade end three frames late keeps it that long before the next half cancels it.
@@ -24,11 +29,11 @@ const REST_FRAMES = 6;
  * say something (`empty`), a text that dims and comes back while it stays the same (`blink`), two
  * contents of one place at once (`overlap`), a separator with no words beside it (`orphan`),
  * words whose place moves at once instead of easing (`jump`), words whose animation does not run,
- * as a working clause's sweep that stopped (`stalled`), and an animation a change started that ended
+ * as a working clause's sweep that stopped (`stalled`), an animation a change started that ended
  * and still holds the line through its last frames (`leftover`), which would pin a place's width or
- * a word's opacity after the change. Where the scene says when its places settle, it also finds
- * words that still move a frame after that (`late`). Each lists the times it happens, the texts as
- * `text@ms`.
+ * a word's opacity after the change, and a dot that pops (`pop`). Where the scene says when its
+ * places settle, it also finds words that still move a frame after that (`late`). Each lists the
+ * times it happens, the texts as `text@ms`.
  */
 export function judge(frames, settlesBy) {
   const inks = frames.map((frame) => frame.ink);
@@ -54,7 +59,45 @@ export function judge(frames, settlesBy) {
     stalled,
     leftover,
     late: settlesBy === undefined ? [] : lateMoves(frames, settlesBy),
+    pop: pops(frames),
   };
+}
+
+/**
+ * The state dot changing in a way the eye catches (owner, 2026-12-07): gone while the line says
+ * something (`gone@ms`), moved while it stays (`moved@ms`), its own opacity cut in one frame, as
+ * `frame-cut.mjs` judges a cut (`dimmed@ms`), or its color changed in one frame with none between, as a
+ * dot put back in another state would (`recolored@ms`). The line coming and going takes the dot
+ * with it, so a dot the line has not fully shown counts only for its color and its own opacity.
+ */
+function pops(frames) {
+  const found = [];
+  const said = (frame) => frame.texts.some((each) => each.opacity > 0.9);
+  const whole = (dot) => dot !== null && dot.own > 0 && dot.seen / dot.own > 0.99;
+  for (const [at, frame] of frames.entries()) {
+    const { dot } = frame;
+    if (said(frame) && (dot === null || dot.seen < 0.05)) found.push(`gone@${frame.t}`);
+    const before = frames[at - 1]?.dot ?? null;
+    if (dot === null || before === null) continue;
+    if (
+      whole(dot) &&
+      whole(before) &&
+      Math.max(Math.abs(dot.left - before.left), Math.abs(dot.top - before.top)) > DOT_MOVE_PX
+    )
+      found.push(`moved@${frame.t}`);
+    const earlier = frames[at - 2]?.dot ?? null;
+    const sooner = earlier === null ? 0 : Math.abs(before.own - earlier.own);
+    if (isCut(Math.abs(dot.own - before.own), sooner)) found.push(`dimmed@${frame.t}`);
+    // A change that starts and ends between the same two frames had nothing between.
+    const later = frames[at + 1]?.dot ?? null;
+    if (
+      dot.color !== before.color &&
+      (earlier === null || earlier.color === before.color) &&
+      (later === null || later.color === dot.color)
+    )
+      found.push(`recolored@${frame.t}`);
+  }
+  return found;
 }
 
 /**

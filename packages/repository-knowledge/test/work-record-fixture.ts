@@ -8,7 +8,8 @@ import {
 } from "../src/work-record.js";
 import { shownResults } from "../src/work-record-shown.js";
 import type { WorkMove } from "../src/work-record-draft.js";
-import { askWork, assignWork, dropWork, finishWork, handWork } from "../src/work-record-moves.js";
+import { dropWork } from "../src/work-record-drop.js";
+import { askWork, assignWork, finishWork, handWork } from "../src/work-record-moves.js";
 import {
   endWorkTurn,
   ownerStopped,

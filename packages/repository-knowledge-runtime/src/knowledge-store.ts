@@ -14,6 +14,7 @@ import {
 
 import type * as eventIdentity from "./knowledge-store-event-identity.js";
 import { draft, type KnowledgeVersionEvent, type StoreDraft } from "./knowledge-store-events.js";
+import { storeMemo } from "./knowledge-store-memo.js";
 import {
   KnowledgeStoreError,
   requireMemoryWritable,
@@ -61,12 +62,13 @@ interface LedgerFold {
 }
 
 /**
- * The ledger each open store last folded. A read folds only the ledger events after it onto it, so
- * a tool hook's delivery folds nothing while the store does not move (pli_2936fbd1), and a read
- * after a write folds that write, not the store's whole history again (pli_1592bd40). A closed
- * store drops its entry with itself.
+ * The ledger each store last folded, kept across the store's opens (pli_95283bb6). A read folds
+ * only the ledger events after it onto it, so a tool hook's delivery folds nothing while the store
+ * does not move (pli_2936fbd1), and a read after a write folds that write, not the store's whole
+ * history again (pli_1592bd40). `foldOn` checks the fold against the store it reads, so a fold
+ * another open of the same directory kept is used only while that store still holds its history.
  */
-const folded = new WeakMap<KnowledgeStoreStorage, LedgerFold>();
+const folded = storeMemo<LedgerFold>();
 
 /** The ledger up to the store's newest ledger event, folded on from the store's last fold. */
 function readLedgerFold(storage: KnowledgeStoreStorage): LedgerFold {

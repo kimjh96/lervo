@@ -96,6 +96,7 @@ describe("the status line judge's jumps", () => {
       overlap: 0,
       stalled: [],
       held: [],
+      dot: { left: 0, top: 0, own: 1, seen: 1, color: "rgb(0, 0, 0)" },
       texts: texts.map(([text, opacity, left]) => ({ text, opacity, left, clause: "work" })),
     }));
 

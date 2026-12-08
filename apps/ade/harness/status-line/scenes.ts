@@ -337,6 +337,21 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Thinking")])]],
       watchMs: 560,
     },
+    // The dot through every state, each held long enough to settle (owner, 2026-12-07): work, a
+    // wait on the owner, work again, only background work, work, and a stopped loop. Each change
+    // lands at a different point of the breath.
+    tones: {
+      width: 640,
+      before: r([at("Yuna", "Thinking")]),
+      steps: [
+        [0, r([at("Yuna", "", { needs: true })])],
+        [700, r([at("Yuna", "Thinking")])],
+        [1900, r([], left("Yuna"))],
+        [2600, r([at("Yuna", "Writing a reply")], left("Haru"))],
+        [3500, r([], null, paused)],
+      ],
+      watchMs: 4200,
+    },
   };
 
   return { ...SCENES, ...STRESS };

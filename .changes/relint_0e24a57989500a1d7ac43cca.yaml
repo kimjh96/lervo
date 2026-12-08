@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0e24a57989500a1d7ac43cca"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A --learned-path that is a directory in the checkout names that directory as the lesson's subject, with or without a trailing slash, instead of its parent."

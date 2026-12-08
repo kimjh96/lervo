@@ -1,13 +1,15 @@
 // ADR-0743, "A daily report per rule": one row per owner rule for a UTC day, with its enforcement
 // points and what each point recorded. The turn judge's counts come from the host-private judgment
-// record; a point whose results Lervo does not record shows that it does not, never a count it
-// did not see. The knowledge resident writes the previous day's report once.
+// record and a `tool_call` denial's refusals from the point result record; a point whose results
+// Lervo does not record shows that it does not, never a count it did not see. The knowledge
+// resident writes the previous day's report once.
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  knowledgeRuleCallDenial,
   knowledgeRuleUnenforced,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleEnforcementPointKind,
@@ -16,6 +18,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
+import {
+  readOwnerRulePointResults,
+  type OwnerRulePointResult,
+} from "./owner-rule-point-results.js";
 import { ownerRuleEscalations, type OwnerRuleEscalation } from "./owner-rule-repeats.js";
 import { readTurnJudgmentRecord, type TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
@@ -46,8 +52,17 @@ export interface OwnerRuleDayReportPoint {
    * point's results are not in a record Lervo keeps yet, and `note` says so.
    */
   counted: boolean;
+  /**
+   * The calls a `tool_call` denial refused that day; null when the point is not a denial or the
+   * day's point result record could not be read, and absent in a report written before it.
+   */
+  refused?: number | null;
   note: string | null;
 }
+
+/** The day's point result record as a report read it: how many lines it skipped, or unreadable. */
+export type OwnerRuleDayReportPointResults =
+  { status: "read"; skipped: number } | { status: "unreadable" };
 
 export interface OwnerRuleDayReportRow {
   ruleId: string;
@@ -80,10 +95,12 @@ export interface OwnerRuleDayReport {
    * a report written before the steps were recorded, so no agent is shown as below them.
    */
   escalation: OwnerRuleEscalation[] | null;
+  /** The point result record the counts came from; absent in a report written before it. */
+  pointResults?: OwnerRuleDayReportPointResults;
 }
 
 const NOTES: Record<Exclude<KnowledgeRuleEnforcementPointKind, "turn_words">, string> = {
-  tool_call: "denials are not recorded by Lervo yet",
+  tool_call: "delivers the rule at the call; no call is refused",
   work_record: "refused moves are not recorded by Lervo yet",
   review: "review verdicts are not recorded by Lervo yet",
   ci: "not recorded by Lervo",
@@ -107,12 +124,23 @@ const emptyCounts = (): OwnerRuleTurnJudgeCounts => ({
   unchecked: 0,
 });
 
-function pointsOf(enforcement: KnowledgeRuleEnforcement): OwnerRuleDayReportPoint[] {
-  return enforcement.points.map(({ point, check }) =>
-    point === "turn_words"
-      ? { point, check, counted: true, note: null }
-      : { point, check, counted: false, note: NOTES[point] },
-  );
+function pointsOf(
+  ruleId: string,
+  enforcement: KnowledgeRuleEnforcement,
+  results: readonly OwnerRulePointResult[] | "unreadable",
+): OwnerRuleDayReportPoint[] {
+  return enforcement.points.map(({ point, check }): OwnerRuleDayReportPoint => {
+    if (point === "turn_words") return { point, check, counted: true, note: null };
+    const denial = point === "tool_call" ? knowledgeRuleCallDenial(check) : null;
+    if (denial === null || denial === "invalid")
+      return { point, check, counted: false, note: NOTES[point] };
+    if (results === "unreadable")
+      return { point, check, counted: false, refused: null, note: "refusals could not be read" };
+    const refused = results.filter(
+      (result) => result.ruleId === ruleId && result.point === point && result.check === check,
+    ).length;
+    return { point, check, counted: false, refused, note: "allowed calls are not counted" };
+  });
 }
 
 export type ReportedRule = Pick<KnowledgeRuleProfile, "ruleId" | "title" | "state" | "enforcement">;
@@ -148,8 +176,11 @@ export function ownerRuleDayReport(input: {
   entries: readonly TurnJudgmentEntry[];
   rules: readonly ReportedRule[];
   unreadable: readonly string[];
+  /** The day's point results, from `readOwnerRulePointResults`. */
+  pointResults: Awaited<ReturnType<typeof readOwnerRulePointResults>>;
   now: Date;
 }): OwnerRuleDayReport {
+  const results = input.pointResults === "unreadable" ? "unreadable" : input.pointResults.results;
   const from = Date.parse(`${input.day}T00:00:00.000Z`);
   const entries = input.entries.filter((entry) => {
     const at = Date.parse(entry.at);
@@ -176,7 +207,7 @@ export function ownerRuleDayReport(input: {
         ruleId: rule.ruleId,
         title: rule.title,
         inForce: true,
-        points: enforcement === null ? null : pointsOf(enforcement),
+        points: enforcement === null ? null : pointsOf(rule.ruleId, enforcement, results),
         none: enforcement?.none ?? null,
         noMechanism: enforcement?.noMechanism ?? [],
         unenforced: knowledgeRuleUnenforced(enforcement),
@@ -206,6 +237,10 @@ export function ownerRuleDayReport(input: {
     rules: rows,
     unreadable: [...input.unreadable].sort(),
     escalation: ownerRuleEscalations(input.entries, from, from + DAY_MS),
+    pointResults:
+      input.pointResults === "unreadable"
+        ? { status: "unreadable" }
+        : { status: "read", skipped: input.pointResults.skipped },
   };
 }
 
@@ -291,14 +326,15 @@ export async function runOwnerRuleDayReportCycle(input: {
   const day = ownerRuleReportDay(undefined, input.now);
   if ((await lstat(ownerRuleDayReportPath(input.root, day)).catch(() => null)) !== null)
     return { status: "present", day };
-  const [record, rules] = await Promise.all([
+  const [record, rules, pointResults] = await Promise.all([
     readTurnJudgmentRecord(input.root, input.now),
     input.rules(),
+    readOwnerRulePointResults(input.root, day),
   ]);
   if (record.status === "unreadable") return { status: "judgments_unreadable", day };
   await writeReport(
     input.root,
-    ownerRuleDayReport({ day, entries: record.entries, ...rules, now: input.now }),
+    ownerRuleDayReport({ day, entries: record.entries, ...rules, pointResults, now: input.now }),
   );
   return { status: "written", day, pruned: await pruneReports(input.root, day) };
 }

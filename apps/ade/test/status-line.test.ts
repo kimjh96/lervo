@@ -71,19 +71,17 @@ const read = (content: LineContent | null): string[] =>
   content?.forms.map((form) => form.map((part) => part.text).join(", ")) ?? [];
 
 describe("what the status line says", () => {
-  it("reads one agent at work alone as its activity, its mark saying who", () => {
+  it("names one agent at work alone beside its activity, since no mark says who (owner, 2026-12-07)", () => {
     const content = contentOf([yuna]);
-    expect(read(content)).toEqual(["Thinking"]);
-    expect(content?.marks).toEqual(["agt_Yuna"]);
+    expect(read(content)[0]).toBe("Yuna · Thinking");
     expect(content?.opens).toBe(false);
     expect(content?.tone).toBe("working");
   });
 
-  it("shows the working dot while no agent has a mark, as while the workspace is created", () => {
+  it("reads the lead with no name yet as its activity alone, as while the workspace is created", () => {
     const content = contentOf([agent(null, "Creating the workspace", { lead: true })]);
-    expect(content?.dot).toBe(true);
-    expect(content?.marks).toEqual([]);
     expect(read(content)).toEqual(["Creating the workspace"]);
+    expect(content?.tone).toBe("working");
   });
 
   it("names two or more at work and says they work, never each one's activity", () => {
@@ -132,7 +130,7 @@ describe("what the status line says", () => {
     expect(read(contentOf([yuna], background("Haru")))[0]).toBe(
       "Yuna · Thinking, Haru · In background",
     );
-    // Work in the background alone opens the list too, in the quiet ring.
+    // Work in the background alone opens the list too, with the faint, still dot.
     const left = contentOf([], background("Haru"));
     expect(read(left)).toEqual(["Haru · In background"]);
     expect(left?.tone).toBe("background");
@@ -145,20 +143,15 @@ describe("what the status line says", () => {
     expect(read(content)[0]).toBe("Yuna and Orin · Need you");
   });
 
-  it("names who needs the owner beside the one at work, never the worker's activity alone", () => {
-    // One agent at work reads as its activity only while nobody else is on the line (Orin, Q3).
+  it("names who needs the owner beside the one at work, and works while anyone works", () => {
     const content = contentOf([haru, orin]);
     expect(read(content)[0]).toBe("Orin · Needs you, Haru · Read is running");
-    expect(content?.marks).toEqual(["agt_Haru", "agt_Orin"]);
+    expect(content?.tone).toBe("working");
+    expect(content?.opens).toBe(true);
   });
 
-  it("shows each agent's mark once, even while it works in the background too", () => {
-    // An agent on the line and in the background keeps one mark (Orin, Q9).
-    expect(contentOf([yuna], background("Yuna", "Haru"))?.marks).toEqual(["agt_Yuna", "agt_Haru"]);
-  });
-
-  it("reads a lead without a mark that needs the owner as needing, in amber", () => {
-    // While the workspace is created, the lead has no mark; its need still reads as one (Orin, Q11).
+  it("reads a lead with no name yet that needs the owner as needing, in amber", () => {
+    // While the workspace is created, the lead has no name; its need still reads as one (Orin, Q11).
     const content = contentOf([agent(null, "", { lead: true, needsYou: true })]);
     expect(content?.tone).toBe("attention");
     expect(content?.forms[0]?.[0]?.kind).toBe("needs");
@@ -179,13 +172,15 @@ describe("what the status line says", () => {
   });
 
   it("leaves off the agents the shown team does not name", () => {
-    expect(read(contentOf([yuna, agent(null, "Thinking")]))).toEqual(["Thinking"]);
+    expect(read(contentOf([yuna, agent(null, "Thinking")]))[0]).toBe("Yuna · Thinking");
   });
 
   it("says a stopped loop while nothing else is on it, and its short words where those do not fit", () => {
     const loop = linePause(intl, { decider: "Yuna" });
     expect(loop.short).toBe("Stopped in a loop · reply to resume");
     expect(read(contentOf([], null, loop))).toEqual([loop.full, loop.short]);
+    // A stopped loop waits on the owner's reply: the dot stands still in amber.
+    expect(contentOf([], null, loop)?.tone).toBe("attention");
     expect(read(contentOf([], null, linePause(intl, { decider: null })))).toEqual([
       "Agents stopped · Reply to start again",
       "Stopped · reply to start again",
@@ -415,6 +410,36 @@ describe("the status line's surfaces", () => {
     const line = rule(css("StatusLine.module.css"), "\\.line");
     expect(line).toContain("height: var(--size-mark-sm);");
     expect(line).toContain("white-space: nowrap;");
+  });
+
+  it("says the line's state with one dot that breathes, stands amber, or stands faint (owner, 2026-12-07)", () => {
+    const sheet = css("StatusLine.module.css");
+    const dot = rule(sheet, "\\.dot");
+    expect(dot).toContain("width: var(--size-dot-default);");
+    expect(dot).toContain("background: var(--color-status-working);");
+    // The strength is the base less the breath, each registered, so a change of state crosses over
+    // the change duration from the strength on screen; WebKit cuts it where an animation is taken off.
+    expect(sheet).toMatch(/@property --dot-base \{\s*syntax: "<number>";/u);
+    expect(sheet).toMatch(/@property --dot-depth \{\s*syntax: "<number>";/u);
+    expect(sheet).toMatch(/@property --dot-wave \{\s*syntax: "<number>";/u);
+    expect(dot).toContain("opacity: calc(var(--dot-base) - var(--dot-depth) * var(--dot-wave));");
+    expect(dot).toMatch(/transition:\s*background-color var\(--motion-duration-change\)/u);
+    expect(dot).toContain("--dot-base var(--motion-duration-change)");
+    expect(dot).toContain("--dot-depth var(--motion-duration-change)");
+    // The breath is never taken off the dot: it rests while the dot is still.
+    expect(dot).toMatch(
+      /animation:\s*breathe\s+var\(--motion-duration-breathe\)\s+var\(--motion-easing-breathe\)\s+infinite\s+alternate\s+paused;/u,
+    );
+    const working = rule(sheet, '\\.dot\\[data-tone="working"\\]');
+    expect(working).toContain("--dot-depth: calc(1 - var(--motion-breathe-min-opacity));");
+    expect(working).toContain("animation-play-state: running;");
+    expect(working).not.toMatch(/(?:^|[\s;])animation:/u);
+    expect(rule(sheet, '\\.dot\\[data-tone="attention"\\]')).toContain(
+      "background: var(--color-status-needs-you);",
+    );
+    expect(rule(sheet, '\\.dot\\[data-tone="background"\\]')).toContain(
+      "--dot-base: var(--motion-breathe-min-opacity);",
+    );
   });
 
   it("opens one list above the line on the shared popover's glass (ADE craft rules, 1 and 14)", () => {

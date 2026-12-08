@@ -109,6 +109,34 @@ function seen(element: Element): number {
   return opacity;
 }
 
+/** How wide `box` shows inside the boxes that clip it up to `place`, as a closing place does. */
+function shownWidth(element: Element, box: DOMRect, place: Element): number {
+  let left = box.left;
+  let right = box.right;
+  for (let at = element.parentElement; at !== null && at !== place; at = at.parentElement) {
+    if (getComputedStyle(at).overflowX === "visible") continue;
+    const clip = at.getBoundingClientRect();
+    left = Math.max(left, clip.left);
+    right = Math.min(right, clip.right);
+  }
+  return right - left;
+}
+
+/** The state dot in this frame: where it is, its own opacity, how visible, and its color. */
+function dotOf(place: Element) {
+  const dot = place.querySelector("[data-tone]");
+  if (dot === null) return null;
+  const box = dot.getBoundingClientRect();
+  const style = getComputedStyle(dot);
+  return {
+    left: box.left,
+    top: box.top,
+    own: Number(style.opacity),
+    seen: seen(dot),
+    color: style.backgroundColor,
+  };
+}
+
 /**
  * The words on the line whose style names an endless animation that none runs, as a working
  * clause's sweep that something cancelled: a cancelled CSS animation stays off while its element
@@ -141,8 +169,10 @@ function read() {
     const box = element.getBoundingClientRect();
     const filled = style.backgroundColor !== "rgba(0, 0, 0, 0)" && box.width > 0 && box.width <= 24;
     if (own === "" && !filled) continue;
-    // Measuring candidates and words only a screen reader hears are not on the line.
+    // Measuring candidates, words only a screen reader hears, and words a closing place cut off
+    // are not on the line.
     if (style.visibility === "hidden" || box.width <= 1 || box.height <= 1) continue;
+    if (shownWidth(element, box, place) <= 1) continue;
     const opacity = seen(element);
     ink = Math.max(ink, opacity);
     if (own !== "")
@@ -197,7 +227,7 @@ function read() {
       ];
       return `${name}:${moves.join("+")}`;
     });
-  return { ink, texts, overlap, stalled: stalledOf(place), held };
+  return { ink, texts, overlap, stalled: stalledOf(place), held, dot: dotOf(place) };
 }
 
 (globalThis as { __line?: unknown }).__line = {

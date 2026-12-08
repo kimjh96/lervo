@@ -9,7 +9,8 @@ import { pendingWorkCalls, sameParty, type WorkAgent } from "@lervo/repository-k
 import type { RoomContext } from "./room-delivery.js";
 import type { EndedWorkTurn } from "./work-room.js";
 import type { HeldEnds } from "./work-room-held-ends.js";
-import { readable, type WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import { readable } from "./work-room-records.js";
 
 type Judge = (context: RoomContext, sessionId: string, ended: EndedWorkTurn) => Promise<void>;
 
