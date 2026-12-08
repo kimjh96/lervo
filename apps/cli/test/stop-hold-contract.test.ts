@@ -15,36 +15,54 @@ import { turnJudgmentHoldText } from "../src/turn-judgment-hold-text.js";
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const cliSource = resolve(repository, "apps/cli/src");
 
-/**
- * Every source whose strings a `Stop` hold carries: each `*-stop.ts` module, and the modules the
- * blocks `stopBlockReason` and the first `Stop` join take their text from.
- */
-const HOLD_SOURCES = [
-  ...readdirSync(cliSource)
-    .filter((name) => name.endsWith("-stop.ts"))
-    .map((name) => `apps/cli/src/${name}`),
-  "apps/cli/src/terminal-stop-decision.ts",
-  "apps/cli/src/turn-judgment-hold-text.ts",
-  "apps/cli/src/reconciliation-message.ts",
-  "apps/cli/src/conversation-turn-reconciliation.ts",
-  "apps/cli/src/terminal-freshness-turn-end.ts",
-  "packages/repository-knowledge/src/document-freshness-turn-end.ts",
-];
+/** The modules that give a `Stop` its answer: the hook, and the decision whose blocks it joins. */
+const STOP_ENTRIES = ["terminal-stop-hook.ts", "terminal-stop-decision.ts"];
+
+/** The CLI modules a source imports directly. */
+function directImports(name: string): string[] {
+  const text = readFileSync(resolve(cliSource, name), "utf8");
+  return [...text.matchAll(/from "\.\/([\w-]+)\.js"/gu)].map((match) => `${match[1]}.ts`);
+}
 
 /**
- * A clause that asks for words again: write, send, or say, then again or over; or repeat,
- * restate, rewrite, or resend. A clause that says not or never is the opposite, as in
- * `HELD_MESSAGE_SHOWN`.
+ * Every source whose strings a `Stop` hold carries: the stop entries and each module they import
+ * directly, such as a worker's block in the hook itself, each `*-stop.ts` module, and the modules
+ * that write a block's text one import further.
+ */
+const HOLD_SOURCES = [
+  ...new Set([
+    ...STOP_ENTRIES,
+    ...STOP_ENTRIES.flatMap(directImports),
+    ...readdirSync(cliSource).filter((name) => name.endsWith("-stop.ts")),
+    "turn-judgment-hold-text.ts",
+    "reconciliation-message.ts",
+  ]),
+]
+  .sort()
+  .map((name) => `apps/cli/src/${name}`)
+  .concat("packages/repository-knowledge/src/document-freshness-turn-end.ts");
+
+/**
+ * An ask for words again: write, send, or say, then again or over; or repeat, restate, rewrite,
+ * or resend.
  */
 const ASKS_AGAIN =
-  /\b(?:writ(?:e|es|ing|ten)|send(?:s|ing)?|say(?:s|ing)?)\b[^.;:!?]*\b(?:again|over)\b|\b(?:repeat|restat|rewrit|resend|re-send|re-writ)\w*/iu;
-const NEGATED = /\b(?:not|never)\b|n't\b/iu;
+  /\b(?:writ(?:e|es|ing|ten)|send(?:s|ing)?|say(?:s|ing)?)\b[^.;:!?]*\b(?:again|over)\b|\b(?:repeat|restat|rewrit|resend|re-send|re-writ)\w*/giu;
+/**
+ * A not or never right before the ask, at most one word between, forbids it, as in
+ * `HELD_MESSAGE_SHOWN`; one elsewhere in the clause, as in "again, not in another", does not.
+ */
+const NEGATES_NEXT = /(?:\b(?:not|never)|n't)\s+(?:\w+\s+)?$/iu;
 
 /** The clauses of `text` that ask for a message again. */
 function asksAgain(text: string): string[] {
   return text
     .split(/[.;:!?](?:\s|$)/u)
-    .filter((clause) => ASKS_AGAIN.test(clause) && !NEGATED.test(clause));
+    .filter((clause) =>
+      [...clause.matchAll(ASKS_AGAIN)].some(
+        (ask) => !NEGATES_NEXT.test(clause.slice(0, ask.index)),
+      ),
+    );
 }
 
 /** The text of every string and template literal of a source, a template's parts joined. */
@@ -79,11 +97,31 @@ describe("the Stop hold contract (ADR-0770)", () => {
       asksAgain("For each promise with no record: or write the message again without the promise."),
     ).toHaveLength(1);
     expect(asksAgain("Restate your answer in Korean.")).toHaveLength(1);
+    // A negation elsewhere in the clause leaves the ask standing.
+    expect(
+      asksAgain(
+        "Put it right by writing the message again in the conversation's language, not in another.",
+      ),
+    ).toHaveLength(1);
+    expect(asksAgain("If the turn did not end, write your last message again.")).toHaveLength(1);
     expect(asksAgain(HELD_MESSAGE_SHOWN)).toEqual([]);
-    expect(asksAgain("Writing the name again without `@` does not take it back.")).toEqual([]);
+    expect(asksAgain("Never send it again.")).toEqual([]);
+    expect(asksAgain("Do not ever repeat it.")).toEqual([]);
   });
 
   it("has no hold source that asks for the message again", () => {
+    // The hook writes a worker's block itself, and the decision takes each block it joins from
+    // a module it imports directly.
+    expect(HOLD_SOURCES).toEqual(
+      expect.arrayContaining([
+        "apps/cli/src/terminal-stop-hook.ts",
+        "apps/cli/src/text-handoff-stop.ts",
+        "apps/cli/src/next-steps-stop.ts",
+        "apps/cli/src/turn-judgment-ask.ts",
+        "apps/cli/src/conversation-turn-reconciliation.ts",
+        "apps/cli/src/terminal-freshness-turn-end.ts",
+      ]),
+    );
     const asks = HOLD_SOURCES.flatMap((path) =>
       literals(path).flatMap((text) => asksAgain(text).map((clause) => `${path}: ${clause}`)),
     );

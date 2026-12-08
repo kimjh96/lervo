@@ -45,16 +45,17 @@ A rule placed in `every_reply` that fixes the conversation language (`fixedLangu
 
 - **The same test everywhere.** The hold reads `fixedLanguage` from the turn's rules. `lervo knowledge rules violations` and the `owner_rule_violated` attention item read it from the same built set.
 - **The rules cannot be read.** The report and the attention item then show no violation as counted, and the report says that a language break may show as awaiting a hold that never comes. The hold already does not run when the rules cannot be read.
-- **The record is unchanged.** Entries keep their schema. A language violation held before this change still shows as `held`.
+- **The record is unchanged.** Entries keep their schema. An entry does not say which of its violations its hold named, so a language violation on any held entry, one held before this change included, shows as counted. The record keeps seven days, so this misreads only a hold of that week.
 
 ### Visible
 
-- `lervo knowledge rules violations` shows a counted violation as `counted, not held` or `after the turn was held; counted, not held`, never as `not held yet`. Its JSON gives `countedRules` at the top and `counted` on each violation, and `holdAwaited` is false for a counted one.
+- `lervo knowledge rules violations` shows a counted violation as `counted, not held` or `after the turn was held; counted, not held`, never as `not held yet`, and never as held or put right when its turn was held for another rule. Its JSON gives `countedRules` at the top and `counted` on each violation, and `held`, `holdAwaited`, `putRight`, and `correctionUnchecked` are false or null for a counted one.
+- The command and the attention read let every read settle before they answer. With `Promise.all`, a refusal for an unreadable judgment record returned while the rule set build still wrote `delivery/repository-rules.json` under the state directory.
 - `owner_rule_violated` for a counted rule carries `counted: true` and counts no turn in `sentBack`. Its instruction says that the rule's breaks are counted and never held, and asks the agent to keep it in the turns ahead. The attention line prints `counted, not held` in place of the sent-back counts.
 
 ### A contract test guards the rule
 
-`apps/cli/test/stop-hold-contract.test.ts` reads every string literal of the hold sources through the TypeScript parser: each `*-stop.ts` file of the CLI, `terminal-stop-decision.ts`, `turn-judgment-hold-text.ts`, the reconciliation messages, and both freshness turn-end checks. It fails when one asks for a message again: `write`, `send`, or `say` followed by `again` or `over` in the same clause, or `repeat`, `restate`, `rewrite`, or `resend`. A clause that negates with `not`, `never`, or `n't` is a prohibition, not an ask. The test also checks that `joinStopBlocks` ends with `HELD_MESSAGE_SHOWN` once and is stable when joined again, and that every branch of the owner-rule hold text, joined, asks for nothing again.
+`apps/cli/test/stop-hold-contract.test.ts` reads every string literal of the hold sources through the TypeScript parser: `terminal-stop-hook.ts` and `terminal-stop-decision.ts`, each CLI module either imports directly, each `*-stop.ts` file, `turn-judgment-hold-text.ts`, the reconciliation messages, and the package freshness turn-end check. The sources come from the imports, so a block the hook writes itself, such as a worker's, is read too. It fails when one asks for a message again: `write`, `send`, or `say` followed by `again` or `over` in the same clause, or `repeat`, `restate`, `rewrite`, or `resend`. A `not`, `never`, or `n't` right before the ask, with at most one word between, makes it a prohibition. A negation elsewhere in the clause, as in "again in the conversation's language, not in another", leaves the ask standing. The test also checks that `joinStopBlocks` ends with `HELD_MESSAGE_SHOWN` once and is stable when joined again, and that every branch of the owner-rule hold text, joined, asks for nothing again.
 
 ## Consequences
 

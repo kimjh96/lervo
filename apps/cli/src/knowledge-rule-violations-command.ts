@@ -14,6 +14,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { settledReads } from "./settled-reads.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import {
   correctedRule,
@@ -59,6 +60,7 @@ export interface RuleViolationsReport {
     quote: string;
     /** `first_stop` for what the first `Stop` judged; `after_hold` for what the turn wrote after. */
     found: "first_stop" | "after_hold";
+    /** Whether a hold named this violation; one whose rule is counted never is (ADR-0770). */
     held: boolean;
     /** Its rule is counted and never held, so no hold awaits it (ADR-0770). */
     counted: boolean;
@@ -107,7 +109,11 @@ export function ruleViolationsReport(input: {
     }
     const afterHold = entry.afterHold;
     const correction = heldCorrection(entry, byTurn);
-    for (const violation of entry.violations)
+    for (const violation of entry.violations) {
+      // An entry held for another rule is marked `held`, yet its hold never named a counted
+      // break, so that break was neither held nor put right.
+      const isCounted = counted.has(violation.ruleId);
+      const held = entry.held === true && !isCounted;
       violations.push({
         at: entry.at,
         agentId: entry.agentId,
@@ -116,15 +122,16 @@ export function ruleViolationsReport(input: {
         index: violation.index,
         quote: violation.quote,
         found: "first_stop",
-        held: entry.held === true,
-        counted: counted.has(violation.ruleId),
-        holdAwaited: entry.held !== true && !counted.has(violation.ruleId) && awaited(entry),
+        held,
+        counted: isCounted,
+        holdAwaited: entry.held !== true && !isCounted && awaited(entry),
         putRight:
-          entry.held !== true || correction?.status !== "judged"
+          !held || correction?.status !== "judged"
             ? null
             : correctedRule(correction, violation.ruleId),
-        correctionUnchecked: unjudgedCorrections.get(entry) ?? null,
+        correctionUnchecked: held ? (unjudgedCorrections.get(entry) ?? null) : null,
       });
+    }
     // An earlier turn's after-hold violations are the holding turn's, listed with its entry.
     for (const violation of entry.heldBy === undefined ? (afterHold?.violations ?? []) : [])
       violations.push({
@@ -135,7 +142,7 @@ export function ruleViolationsReport(input: {
         index: violation.index,
         quote: violation.quote,
         found: "after_hold",
-        held: afterHold!.heldBy !== undefined,
+        held: afterHold!.heldBy !== undefined && !counted.has(violation.ruleId),
         counted: counted.has(violation.ruleId),
         holdAwaited:
           afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),
@@ -226,7 +233,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
     const since = violationsSince(values.since, now);
     // The record is the host's: a linked worktree reads the registered checkout's.
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-    const [entries, unrecorded, countedRules] = await Promise.all([
+    const [entries, unrecorded, countedRules] = await settledReads([
       readTurnJudgments(roots.evidenceRoot, now),
       readUnrecordedTurnJudgments(roots.evidenceRoot, now, now.getTime() - since.getTime()),
       countedOnlyRuleIds({

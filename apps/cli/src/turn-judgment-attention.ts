@@ -23,6 +23,7 @@ import {
 
 import { storeRecordedAuthority } from "./knowledge-host-authority.js";
 import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
+import { settledReads } from "./settled-reads.js";
 import { correctedRule, heldCorrection, uncheckedCorrections } from "./turn-judgment-correction.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 
@@ -254,7 +255,7 @@ export async function readOwnerRuleTurnAttention(
   repositoryRoot: string,
   now: Date,
 ): Promise<OwnerRuleTurnAttentionItem[]> {
-  const [record, unrecorded, authority, countedRules] = await Promise.all([
+  const [record, unrecorded, authority, countedRules] = await settledReads([
     readTurnJudgmentRecord(repositoryRoot, now),
     readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
     // The ledger the third step's cycle reads, so the report never promises a raise it does not

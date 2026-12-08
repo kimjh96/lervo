@@ -465,6 +465,127 @@ describe("a break of the conversation language, counted and never held (ADR-0770
     expect(counted([first]).violations).toMatchObject([{ counted: true, holdAwaited: false }]);
   });
 
+  it("shows a language break on a turn held for another rule as counted, never put right", () => {
+    // The hold named only the TODO, and the turn's correction kept both rules.
+    const held = judged("turn-held", null, {
+      held: true,
+      violations: [violation("TODO here.", OTHER.ruleId), violation("And English.")],
+      afterHold: { status: "judged", violations: [] },
+    });
+    // Another turn, held before, wrote English after its hold, and no hold takes that.
+    const after = judged("turn-after", "Held English.", {
+      held: true,
+      afterHold: { status: "judged", violations: [violation("English after the hold.")] },
+    });
+    const shown = counted([held, after]);
+    expect(shown.violations).toMatchObject([
+      { quote: "TODO here.", held: true, counted: false, putRight: true },
+      {
+        quote: "And English.",
+        held: false,
+        counted: true,
+        holdAwaited: false,
+        putRight: null,
+        correctionUnchecked: null,
+      },
+      { quote: "Held English.", found: "first_stop", held: false, counted: true, putRight: null },
+      {
+        quote: "English after the hold.",
+        found: "after_hold",
+        held: false,
+        counted: true,
+        holdAwaited: false,
+      },
+    ]);
+    const text = formatRuleViolations(shown);
+    expect(text).toContain('"TODO here." (held, put right)');
+    expect(text).toContain('"And English." (counted, not held)');
+    expect(text).toContain(
+      '"English after the hold." (after the turn was held; counted, not held)',
+    );
+    expect(text).not.toContain("could not be read");
+  });
+
+  it("never shows a language break written after a hold as held, though a later hold took the turn", () => {
+    // A later turn's hold took this turn's after-hold TODO; the English beside it stays counted.
+    const after = judged("turn-after", null, {
+      held: true,
+      violations: [violation("TODO here.", OTHER.ruleId)],
+      afterHold: {
+        status: "judged",
+        heldBy: "turn-later",
+        violations: [violation("TODO after.", OTHER.ruleId), violation("English after the hold.")],
+      },
+    });
+    const shown = counted([after]);
+    expect(shown.violations.filter((item) => item.found === "after_hold")).toMatchObject([
+      { quote: "TODO after.", held: true, counted: false },
+      { quote: "English after the hold.", held: false, counted: true, holdAwaited: false },
+    ]);
+    const text = formatRuleViolations(shown);
+    expect(text).toContain('"TODO after." (after the turn was held; held at a later turn)');
+    expect(text).toContain(
+      '"English after the hold." (after the turn was held; counted, not held)',
+    );
+  });
+
+  it("names an unjudged correction only for the rule the hold named", () => {
+    const held = judged("turn-held", null, {
+      held: true,
+      violations: [violation("TODO here.", OTHER.ruleId), violation("And English.")],
+      afterHold: { status: "unchecked", reason: "budget", violations: [] },
+    });
+    const shown = counted([held]);
+    expect(shown.violations).toMatchObject([
+      { quote: "TODO here.", held: true, putRight: null, correctionUnchecked: "budget" },
+      { quote: "And English.", held: false, counted: true, correctionUnchecked: null },
+    ]);
+    const text = formatRuleViolations(shown);
+    expect(text).toContain('"TODO here." (held, correction not judged: budget)');
+    expect(text).toContain('"And English." (counted, not held)');
+  });
+
+  it("says the counted rules are unknown when the rules could not be read", () => {
+    const shown = ruleViolationsReport({
+      entries: [judged("turn-english", "English.")],
+      unrecorded: 0,
+      since: new Date(now.getTime() - 86_400_000),
+      agentId: null,
+      now,
+      countedRules: null,
+    });
+    expect(shown.violations).toMatchObject([{ counted: false, holdAwaited: true }]);
+    expect(formatRuleViolations(shown)).toContain(
+      "The rules could not be read, so no violation is shown as counted only",
+    );
+  });
+
+  it("takes no turn whose only unheld break after its hold is a language break", () => {
+    const after = judged("turn-after", "TODO here.", {
+      held: true,
+      violations: [violation("TODO here.", OTHER.ruleId)],
+      afterHold: { status: "judged", violations: [violation("English after the hold.")] },
+    });
+    const later = { turnKey: "turn-later", sessionDigest: after.sessionDigest };
+    const candidates = unheldCandidates([after], later, [], now);
+    expect(candidates.map((entry) => entry.turnKey)).toEqual([after.turnKey]);
+    expect(unheldTurns(candidates, (ruleId) => ruleId === LANGUAGE.ruleId)).toEqual([]);
+  });
+
+  it("marks an unheld turn's language break unheld when a hold takes only what it wrote after", async () => {
+    // Its own break is the language rule's; its second Stop found a TODO it wrote after.
+    const rejudged = judged("turn-rejudged", "English first.", {
+      afterHold: { status: "judged", violations: [violation("TODO after.", OTHER.ruleId)] },
+    });
+    const { reason, own, byKey } = await nextStop([rejudged], undefined, [LANGUAGE]);
+    expect(reason).toContain('"TODO after."');
+    expect(reason).not.toContain("English first.");
+    const marked = byKey(rejudged.turnKey);
+    expect(marked.held).toBeUndefined();
+    expect(marked.heldBy).toBeUndefined();
+    expect(marked.afterHold).toMatchObject({ heldBy: own.turnKey });
+  });
+
   it("never counts a language break as sent back on the attention line", () => {
     const held = judged("turn-held", null, {
       held: true,
