@@ -1003,6 +1003,38 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     });
   });
 
+  it("runs a text never derived before a kept proposal whose check keeps being held back (ADR-0769)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { ruleId: intakeRuleId } = await intake(root, failedCheck);
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const calls: string[] = [];
+    const heldCheck: KnowledgeRuleScopeAsk = async (call) =>
+      call.stage === "check" ? { status: "deferred" } : everyReplyScope(calls)(call);
+    const first = await enforcementCycle(root, heldCheck, at(0));
+    expect(first.status).toBe("waiting");
+    const firstId = "ruleId" in first ? first.ruleId : null;
+    const otherId = firstId === oldRuleId ? intakeRuleId : oldRuleId;
+    // The kept proposal would go first among rules that never waited, but its check waited, so
+    // the text never derived runs first.
+    expect(await enforcementCycle(root, heldCheck, at(1))).toEqual({
+      status: "waiting",
+      ruleId: otherId,
+    });
+    expect(calls).toEqual(["enforcement:derive", "enforcement:derive"]);
+    const state = await readKnowledgeRuleEnforcementState(root);
+    expect(Object.keys(state.held).sort()).toEqual([oldRuleId, intakeRuleId].sort());
+    expect(state.attempts).toEqual({});
+    // Both kept: the check held back longest ago runs next, without proposing again.
+    calls.length = 0;
+    expect(await enforcementCycle(root, everyReplyScope(calls), at(2))).toMatchObject({
+      status: "placed",
+      ruleId: firstId,
+    });
+    expect(calls).toEqual(["enforcement:check"]);
+  });
+
   it("admits a text's first derivation on intake's terms and a retry through the share (ADR-0733, ADR-0743)", async () => {
     const root = await clone();
     await migrate(root);
