@@ -151,8 +151,11 @@ interface GovernedCallIdentity {
   ownerTurnAssessment?: boolean;
 }
 
+/** How a call is admitted and measured, before what it reads names it. */
+type GovernedCallTerms = Omit<GovernedCallIdentity, "captureId">;
+
 /** The admission purpose of a call made outside the share, or none for a share call. */
-function outsideSharePurpose(call: GovernedCallIdentity): OutsideSharePurpose | undefined {
+function outsideSharePurpose(call: GovernedCallTerms): OutsideSharePurpose | undefined {
   if (call.placement === true) return "owner_rule_placement";
   if (call.turnRejudge === true) return "owner_rule_turn_rejudge";
   if (call.crossCheck === true) return "owner_rule_cross_check";
@@ -169,6 +172,11 @@ interface GovernedCallInputs {
   request(): Promise<ProviderJsonRequest>;
 }
 
+/** A prepared call's inputs, with the capture ID that names the call by what was read. */
+interface PreparedCallInputs extends GovernedCallInputs {
+  captureId: string;
+}
+
 /**
  * One governed no-capability call: background spend needs the reviewed convergence delegation,
  * the shared host admission, and an unpaused provider. The adapter gives the provider no tools;
@@ -178,11 +186,32 @@ interface GovernedCallInputs {
 export async function runGovernedCaptureCall(
   input: GovernedCall & GovernedCallInputs,
 ): Promise<InstructionCaptureAssessmentCall> {
-  const { catalogEntries, sourceRevision, request, ...call } = input;
-  return runPreparedGovernedCall({
-    ...call,
-    prepare: async () => ({ catalogEntries, sourceRevision, request }),
+  const {
+    catalogEntries,
+    sourceRevision,
+    request,
+    call: { captureId, ...terms },
+    ...rest
+  } = input;
+  return runPreparedGovernedCall<never>({
+    ...rest,
+    call: terms,
+    prepare: async () => ({ captureId, catalogEntries, sourceRevision, request }),
   });
+}
+
+/**
+ * The governed call for inputs that cost a repository read and name the call: `prepare` runs only
+ * once the call is admitted, so a deferred call reads nothing. It returns null when what it read
+ * needs no call; the admission is then released and nothing is sent (pli_d7c085ae).
+ */
+export function runGovernedCaptureCallOnAdmission(
+  input: Omit<GovernedCall, "call"> & {
+    call: GovernedCallTerms;
+    prepare(): Promise<PreparedCallInputs | null>;
+  },
+): Promise<InstructionCaptureAssessmentCall | null> {
+  return runPreparedGovernedCall(input);
 }
 
 interface GovernedCall {
@@ -195,9 +224,12 @@ interface GovernedCall {
  * The governed call for inputs that cost a repository read: `prepare` runs only once the call is
  * admitted, so a call deferred for the foreground or for capacity reads nothing (pli_97862789).
  */
-async function runPreparedGovernedCall(
-  input: GovernedCall & { prepare(): Promise<GovernedCallInputs> },
-): Promise<InstructionCaptureAssessmentCall> {
+async function runPreparedGovernedCall<Unneeded extends null = never>(
+  input: Omit<GovernedCall, "call"> & {
+    call: GovernedCallTerms;
+    prepare(): Promise<PreparedCallInputs | Unneeded>;
+  },
+): Promise<InstructionCaptureAssessmentCall | Unneeded> {
   const purpose = outsideSharePurpose(input.call);
   const outsideQuantum = purpose !== undefined;
   if (
@@ -251,9 +283,10 @@ async function runPreparedGovernedCall(
   if (admission === null) return { status: "deferred", reason: "knowledge_capacity_unavailable" };
   try {
     const inputs = await input.prepare();
+    if (inputs === null) return inputs;
     const measured = {
       context,
-      call: input.call,
+      call: { ...input.call, captureId: inputs.captureId },
       catalogEntries: inputs.catalogEntries,
       sourceRevision: inputs.sourceRevision,
       admissionObservationHash: admission.observationHash,
@@ -309,10 +342,9 @@ export async function assessInstructionCapture(input: {
   captureId: string;
   prepare(): Promise<InstructionCaptureAssessmentInputs>;
 }): Promise<InstructionCaptureAssessmentCall> {
-  return runPreparedGovernedCall({
+  return runPreparedGovernedCall<never>({
     context: input.context,
     call: {
-      captureId: input.captureId,
       runPrefix: "capture",
       turnEventPrefix: "kcap",
       stage: INSTRUCTION_CAPTURE_STAGE,
@@ -322,6 +354,7 @@ export async function assessInstructionCapture(input: {
     async prepare() {
       const prepared = await input.prepare();
       return {
+        captureId: input.captureId,
         catalogEntries: prepared.catalogEntries,
         sourceRevision: prepared.sourceRevision,
         async request() {
