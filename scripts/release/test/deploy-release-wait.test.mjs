@@ -53,7 +53,13 @@ case "$1 $2" in
         echo "$reads" >"$FAKE_TRACE.reads"
         if [ -n "\${FAKE_MOVED_HEAD:-}" ] && [ "$reads" -gt 1 ]; then echo "$FAKE_MOVED_HEAD"; else echo "$FAKE_HEAD"; fi ;;
     esac ;;
-  'pr checks') echo "$FAKE_CHECKS"; exit "\${FAKE_CHECKS_STATUS:-0}" ;;
+  'pr checks')
+    # FAKE_CHECKS_JSON is a gh pr checks --json answer; jq then evaluates the script's own filter.
+    if [ -n "\${FAKE_CHECKS_JSON:-}" ]; then
+      while [ "$1" != --jq ]; do shift; done
+      printf '%s' "$FAKE_CHECKS_JSON" | jq -r "$2"
+    else echo "$FAKE_CHECKS"; fi
+    exit "\${FAKE_CHECKS_STATUS:-0}" ;;
   'run rerun') echo "$FAKE_TAG_MATRIX_AFTER_RERUN" >"$FAKE_TRACE.rerun" ;;
   api\\ *compare*)
     # FAKE_COMPARE_JSON is a compare response; jq then evaluates the script's own filter on it.
@@ -280,6 +286,64 @@ describe("deploy-lervo-release pull-request wait", () => {
       "0",
     );
     assert.equal(pending.status, 2, pending.stdout);
+  });
+
+  // #1451 on 2026-12-08 (aff968faa): a base change cancelled the pull request run 48022907927, and
+  // run 48028235329 held the required check on the same head (ADR-0783). The held check is created
+  // through the API, so its link names the check run, not an Actions run.
+  it("leaves out the cancels of a run whose own CI verification passed", async () => {
+    const author = { FAKE_AUTHOR: "Owner|feat: add capability" };
+    const runs = "https://github.com/owner/lervo/actions/runs";
+    const check = (name, bucket, run) => ({ name, bucket, link: `${run}/job/1` });
+    const cancelled = `${runs}/48022907927`;
+    const baseChange = `${runs}/48028235329`;
+    const superseded = [
+      check("Conventional Commits", "pass", `${runs}/48028235231`),
+      check("Tests (shard 1/6)", "cancel", cancelled),
+      check("Report dispatched verification on the commit", "cancel", cancelled),
+      check("CI verification (lervo-ci-v1)", "pass", cancelled),
+      {
+        name: "CI verification (lervo-ci-v1)",
+        bucket: "pass",
+        link: "https://github.com/owner/lervo/runs/147348248096",
+      },
+      check("Verify on the new base / Tests (shard 1/6)", "pass", baseChange),
+    ];
+    const held = await wait({
+      ...author,
+      FAKE_PROTECTION_REQUIRED: "CI verification (lervo-ci-v1)",
+      FAKE_CHECKS_JSON: JSON.stringify(superseded),
+    });
+    assert.equal(held.status, 0, held.stdout);
+    assert.match(held.trace, /pr checks 7 --json name,bucket,link --jq/u);
+
+    // The cancelled run's own verification failed, as before ADR-0783: its cancels still count.
+    const unjudged = superseded.map((entry) =>
+      entry.link.startsWith(cancelled) && entry.bucket === "pass"
+        ? { ...entry, bucket: "fail" }
+        : entry,
+    );
+    const failed = await wait({
+      ...author,
+      FAKE_CHECKS_JSON: JSON.stringify(unjudged),
+      FAKE_CHECKS_STATUS: "1",
+    });
+    assert.equal(failed.status, 1, failed.stdout);
+    assert.match(failed.stdout, /Tests \(shard 1\/6\)=cancel/u);
+
+    // Another run's passed verification judges nothing here, and a cancel without a run link stays.
+    for (const stray of [
+      check("Test reuse shadow", "cancel", `${runs}/48022907999`),
+      { name: "GitGuardian", bucket: "cancel", link: "" },
+    ]) {
+      const result = await wait({
+        ...author,
+        FAKE_CHECKS_JSON: JSON.stringify([...superseded, stray]),
+        FAKE_CHECKS_STATUS: "1",
+      });
+      assert.equal(result.status, 1, `${stray.name}: ${result.stdout}`);
+      assert.match(result.stdout, new RegExp(`${stray.name}=cancel`, "u"));
+    }
   });
 
   // #1307 passed while Code quality had not started yet: a required check that has not reported

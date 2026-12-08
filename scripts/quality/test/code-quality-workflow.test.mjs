@@ -1107,16 +1107,28 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   const named = verification.steps.find(
     ({ name }) => name === "Superseded: a newer main commit runs the tests",
   );
-  assert.equal(named.if, "always() && steps.disposition.outputs.status == 'superseded'");
-  assert.equal(verification.steps[verification.steps.indexOf(named) - 1].id, "disposition");
-  // The cancel can land while the job runs: every step up to the mark has a status function, so
+  assert.equal(named.if, "always() && steps.disposition.outputs.superseded-by == 'main_head'");
+  const disposition = verification.steps[verification.steps.indexOf(named) - 1];
+  assert.equal(disposition.id, "disposition");
+  // It reads only this pull request's base-change runs on this head (ADR-0783).
+  assert.equal(disposition.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+  assert.equal(disposition.env.PULL_REQUEST, "${{ github.event.pull_request.number }}");
+  // A pull request run that a base change cancelled names its own reason (ADR-0783), so release
+  // admission never reads it as a superseded main push.
+  const baseChange = verification.steps[verification.steps.indexOf(named) + 1];
+  assert.equal(baseChange.name, "Superseded: a base change verifies this head");
+  assert.equal(
+    baseChange.if,
+    "always() && steps.disposition.outputs.superseded-by == 'base_change'",
+  );
+  // The cancel can land while the job runs: every step up to the marks has a status function, so
   // GitHub keeps it instead of cancelling it with the run.
-  for (const step of verification.steps.slice(0, verification.steps.indexOf(named) + 1))
+  for (const step of verification.steps.slice(0, verification.steps.indexOf(baseChange) + 1))
     assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
-  // The receipts after the mark keep the default condition: a run that failed or was cancelled
+  // The receipts after the marks keep the default condition: a run that failed or was cancelled
   // publishes no receipt for later runs to reuse. The last step only writes the job's status to an
   // output for the base-change caller, which must hear a failure too, so it alone runs always.
-  const after = verification.steps.slice(verification.steps.indexOf(named) + 1, -1);
+  const after = verification.steps.slice(verification.steps.indexOf(baseChange) + 1, -1);
   assert.equal(verification.steps.at(-1).id, "outcome");
   assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
   for (const step of after) assert.doesNotMatch(step.if ?? "", /always\(\)/u, step.name);
@@ -1163,19 +1175,19 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       assert.deepEqual(await record(cancelled), {
         status: 0,
         receipt: "superseded",
-        output: "status=superseded\n",
+        output: "status=superseded\nsuperseded-by=main_head\n",
       });
     // A cancel request that failed leaves a run whose tests never ran: it fails, never passes.
     assert.deepEqual(await record("failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\n",
+      output: "status=failed\nsuperseded-by=\n",
     });
     // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
     assert.deepEqual(await record("skipped", "failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\n",
+      output: "status=failed\nsuperseded-by=\n",
     });
   } finally {
     await rm(root, { recursive: true, force: true });
