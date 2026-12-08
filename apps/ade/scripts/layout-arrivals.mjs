@@ -2,6 +2,7 @@
 // conversation that arrives enters with the arrival fade once, and switching to another project and
 // back, which mounts the rows again, plays no second one. Until 2026-12-08 the workspace store kept
 // every arrival while the conversation was listed, so each return replayed the fade.
+/* global document -- handed to the page */
 import assert from "node:assert/strict";
 
 import { arrivalFades, keepArrivalFades } from "./arrival-fades.mjs";
@@ -36,5 +37,26 @@ export const arrivalChecks = {
     await page.evaluate(() => globalThis.__layout.arrivals.show("prj_one"));
     await page.waitForTimeout(SETTLED_MS);
     await arrivedOnce(page, "switching projects and back replayed the arrival");
+  },
+  // A leaving row collapses its height in the same frame as its fade, and that animation names no
+  // opacity. It once cleared the row's leaving, so a return from nothing counted as a second arrival
+  // (Orin, pli_46100a74). The scene plays that order on one element, so no timing decides it.
+  "a row returning from nothing is no arrival, whatever plays while it leaves": async (page) => {
+    await keepArrivalFades(page);
+    const counted = await page.evaluate(() => {
+      const arrivals = () => globalThis.__arrivalFades.length;
+      const row = document.createElement("li");
+      document.body.append(row);
+      row.animate([{ opacity: 1 }, { opacity: 0 }], 200);
+      row.animate([{ height: "20px" }, { height: "0px" }], 200);
+      row.animate([{ opacity: 0, offset: 0 }], 200);
+      const returned = arrivals();
+      // Once it has returned, a fade from nothing on the same row arrives again.
+      row.animate([{ opacity: 0 }, { opacity: 1 }], 200);
+      const replayed = arrivals();
+      row.remove();
+      return { returned, replayed };
+    });
+    assert.deepEqual(counted, { returned: 0, replayed: 1 }, "the counter misread a return");
   },
 };

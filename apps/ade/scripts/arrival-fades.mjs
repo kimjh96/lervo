@@ -23,6 +23,9 @@ export const keepArrivalFades = (page) =>
     Element.prototype.animate = function (keyframes, options) {
       const animation = animate.call(this, keyframes, options);
       const frames = Array.isArray(keyframes) ? keyframes : [];
+      // An animation that names no opacity, such as a leaving row's height, neither leaves nor
+      // returns; it once cleared the leaving mark and a return from nothing counted (Orin).
+      if (!frames.some((frame) => frame?.opacity !== undefined)) return animation;
       const from = Number(frames[0]?.opacity);
       const to = frames.length > 1 ? Number(frames.at(-1)?.opacity) : undefined;
       const returning = globalThis.__leaving.has(this);
