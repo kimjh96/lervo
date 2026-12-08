@@ -32,6 +32,7 @@ import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
+import { claimPushedHeads } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
@@ -147,14 +148,14 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
 }
 
 /**
- * The ports of the resident process; `runs` says whether a turn of a session runs now,
- * `unreadable` takes a repository whose records could not be read, `mentioned` what a turn's
- * end said of its names, `unrecorded` a held end judged before a call that was not saved,
- * `nextNamed` the next steps a turn named, and `delegateUnreadable` a repository whose owner's
- * delegate could not be read.
+ * The ports of the resident process; `runs` says whether a turn of a session runs now, or with a
+ * time, whether one that may have run then still runs, `unreadable` takes a repository whose
+ * records could not be read, `mentioned` what a turn's end said of its names, `unrecorded` a held
+ * end judged before a call that was not saved, `nextNamed` the next steps a turn named, and
+ * `delegateUnreadable` a repository whose owner's delegate could not be read.
  */
 export function workRoomPorts(
-  runs: (sessionId: string) => boolean,
+  runs: WorkRoomPorts["runs"],
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
   unrecorded: WorkRoomPorts["unrecorded"],
@@ -221,6 +222,10 @@ export function workRoomPorts(
     },
     landed: landedBy,
     onMain: onDefaultBranch,
+    pushed: async (sessionId) => {
+      const worktree = await worktreeOf(sessionId).catch(() => null);
+      return worktree === null ? null : claimPushedHeads(worktree);
+    },
     lastMessage: async (sessionId, since, addressed) => {
       const transcript = await sessionTranscript(sessionId).catch(() => null);
       const sinceMs = since === null || Number.isNaN(Date.parse(since)) ? null : Date.parse(since);

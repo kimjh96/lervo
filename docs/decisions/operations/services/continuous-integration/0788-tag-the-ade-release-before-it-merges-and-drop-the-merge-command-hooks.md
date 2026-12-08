@@ -4,7 +4,7 @@ Status: `proposed`
 Decision date: 2026-12-08
 Amends: [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md) (decision 2 and the ADE limit: the ADE is tagged before it merges too, and no hook reads a merge), [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) and [ADR-0749](../../../release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (the bot's ADE preparation is judged as it is)
 Supersedes: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) decision 5 (the hold between a release merge and its tag), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) decision 3 (the up-to-date release merge and its window)
-Related: [ADR-0588](../../../release/packaging/0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md), [ADR-0686](../../../knowledge/maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), [ADR-0748](../../../coordination/work-records/0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md), `pli_74f5686d`
+Related: [ADR-0588](../../../release/packaging/0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md), [ADR-0686](../../../knowledge/maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), [ADR-0748](../../../coordination/work-records/0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md) (superseded by [ADR-0789](../../../coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md)), `pli_74f5686d`
 
 ## Context
 
@@ -53,7 +53,7 @@ After the release review approves head `<sha>`, the commands are `gh workflow ru
 
 - **Removed.** The checkout hold that fetched the base and tags for each merge, its refusals (`release_in_flight`, `release_pr_behind`, `release_merge_window`, `release_unreadable`), the window record `lervo/release-merge-window.json`, the attempt record `.lervo/state/knowledge/gh-pr-merge-release-held.json`, and the `gh_pr_merge_release_held` attention are removed from `lervo`. Records left on a host are never read again.
 - **Kept.** The adapter's classification of a merge action and its target stays. The owner-rule turn judgment reads it as evidence of what a turn did ([ADR-0738](../../../knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md)); it never refuses a call.
-- **Merge result.** ADR-0748's turn hold also matches the merge command. It is replaced in a follow-up under `pli_74f5686d`: the record's landing is read from the commits that reach `main`, so a merge through any path lands the record. Until then ADR-0748 is unchanged.
+- **Merge result.** ADR-0748's turn hold also matches the merge command. [ADR-0789](../../../coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md) replaces it: a record with no result commit lands when a head its agent pushed reaches `main`, so a merge through any path lands the record, and the hold is removed.
 
 No event or state is added. The workflow inputs, the refusal codes, `ade_version_already_tagged`, and the wait's output lines are the whole contract.
 
@@ -80,4 +80,4 @@ No event or state is added. The workflow inputs, the refusal codes, `ade_version
 
 1. This ADR, the workflow, the release scripts, the wait, and the hook removal in one pull request, reviewed by Orin. The removal ships as a `minor` CLI change.
 2. **Transition.** Until the release that carries this change is installed, the installed hook still refuses a behind release merge. Merge such a release after a pinned tag exists, or after the new CLI is installed.
-3. The merge-result follow-up of decision 4 in its own pull request (Haru).
+3. The merge-result follow-up of decision 4, [ADR-0789](../../../coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md), in its own pull request (Haru).

@@ -15,6 +15,7 @@ export const workRecordEventTypes = [
   "plan.work.next",
   "plan.work.waiting",
   "plan.work.shown",
+  "plan.work.pushed",
 ] as const;
 
 const itemId = { type: "string", pattern: "^pli_[a-f0-9]{24}$" } as const;
@@ -390,4 +391,23 @@ export const planWorkWaitingEventPayloadSchema = {
     "revision",
     "occurredAt",
   ],
+} as const;
+
+/**
+ * ADR-0789: a head an agent's checkout pushed while the record its turn was for had no result
+ * commit, with `landedRevision` null; or that head on the default branch, with `landedRevision` the
+ * revision whose call tells the record's holder so. Lervo's pre-push hook names the head and the
+ * remote ref; the work room writes both events. A commit and a ref name only: no text.
+ */
+export const planWorkPushedEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    itemId,
+    commit: { type: "string", pattern: "^[a-f0-9]{40,64}$" },
+    ref: { type: "string", pattern: "^refs/[!-~]{1,250}$" },
+    landedRevision: { anyOf: [revision, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: ["itemId", "commit", "ref", "landedRevision", "occurredAt"],
 } as const;
