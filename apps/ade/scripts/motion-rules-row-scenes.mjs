@@ -49,6 +49,7 @@ export const ROW_SCENES = [
     until: 400,
     reading: { cuts: { cut: GROUP_MARKS } },
     probes: ["cut1.w", "group.w"],
+    follows: [["cut1.w", "group.w"]],
     rules: [4],
   },
   {
@@ -60,6 +61,7 @@ export const ROW_SCENES = [
     until: 400,
     reading: { cuts: { cut: GROUP_MARKS } },
     probes: ["cut1.w", "group.w"],
+    follows: [["cut1.w", "group.w"]],
     rules: [4],
   },
   {
@@ -75,6 +77,7 @@ export const ROW_SCENES = [
     until: 600,
     reading: { cuts: { cut: GROUP_MARKS } },
     probes: ["cut1.w", "group.w"],
+    follows: [["cut1.w", "group.w"]],
     rules: [4],
   },
   {

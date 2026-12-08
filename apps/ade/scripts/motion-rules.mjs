@@ -141,6 +141,13 @@ function crossesOnOneClock(frames, scene) {
     : `"${cut.value}" had reached ${fixed(reached)} when cut off at ${cut.at} ms, then shows ${fixed(jump.values[cut.value])} at ${jump.t} ms`;
 }
 
+/**
+ * How far, as a share of its range, a probe may run from the pair it follows. Two moves on one
+ * clock differ by under 0.01; the same move on a linear easing instead of the fade easing differs
+ * by up to 0.09 (pli_15a486e7).
+ */
+const FOLLOWING = 0.03;
+
 /** How far, as a share of the way, content that comes back may run from its space. */
 const RETURNING = 0.1;
 
@@ -183,7 +190,8 @@ const measure = (frame, probe) => {
  * frame to the last, or, for a space that closes and opens again to where it started, the range
  * it covers. A scene's mount is not a move. What a scene names `held` sits beside a place whose
  * space is held, and never moves at all, and an icon it names `centered` stays in its control's
- * middle. A probe a scene pairs in `rests` ends level with its pair once the place settles.
+ * middle. A probe a scene pairs in `rests` ends level with its pair once the place settles, and
+ * one it pairs in `follows` moves through its range on its pair's clock.
  */
 function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
@@ -212,6 +220,24 @@ function sizesMove(all, scene) {
       if (Math.abs(x) > 0.25 || Math.abs(y) > 0.25)
         return `${inner} sits ${fixed(x)}, ${fixed(y)} px from the middle of ${outer} at ${frame.t} ms`;
     }
+  }
+  // A probe a scene pairs in `follows` moves on its pair's clock: in every frame it has come as far
+  // through its range as its pair has, so a mark's cut never opens ahead of the place beside it, as
+  // a reversed transition's shortened clock once did (pli_15a486e7). One that never moves measured
+  // nothing.
+  for (const [probe, pair] of scene.follows ?? []) {
+    const shares = [probe, pair].map((each) => {
+      const values = frames.map((frame) => measure(frame, each));
+      const [low, high] = [Math.min(...values), Math.max(...values)];
+      return high - low > STILL_PX ? values.map((value) => (value - low) / (high - low)) : null;
+    });
+    if (shares.includes(null))
+      return `${shares[0] === null ? probe : pair} never moves, so nothing was measured`;
+    const off = frames.findIndex(
+      (_, index) => Math.abs(shares[0][index] - shares[1][index]) > FOLLOWING,
+    );
+    if (off >= 0)
+      return `at ${frames[off].t} ms ${probe} has come ${fixed(shares[0][off])} of its way and ${pair} ${fixed(shares[1][off])}`;
   }
   // A place whose space is held, such as the reply card's button place, never moves what is beside
   // it: those probes keep their first frame's value while the place's content comes and goes.

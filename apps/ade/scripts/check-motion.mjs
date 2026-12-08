@@ -29,10 +29,6 @@ const MOVING = new Set([
   // It repaints only the list's mask, and only when an edge starts or stops hiding rows.
   "--scroll-edge-top",
   "--scroll-edge-bottom",
-  // A mark in a group is cut around the mark after it; the cut's radius opens and closes as that
-  // mark fades in and out (ADE motion, "Coming and going"). It repaints only that mark's mask, and
-  // only while a mark joins or leaves the group.
-  "--mark-cut",
 ]);
 // The working line's highlight moves across its text with `background-position`; it repaints
 // only that line while an agent works (ADE motion, "Working status"). An overlay's blur eases in
