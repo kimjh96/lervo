@@ -72,6 +72,9 @@ function why(
   nameOf: NameOf,
   waitOutput: string | null,
 ): string {
+  // ADR-0768: only the owner's delegate is called on what the owner holds.
+  if (record.with.kind === "owner")
+    return `The owner holds this work (${ownerReason(record)}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back or answer it with \`lervo work return ${record.itemId}\`, or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
   if (record.result !== null && !leavingTakes(record))
     return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return\`; leaving it sends it one step up.`;
   if (record.result !== null)
@@ -95,14 +98,15 @@ function why(
   return "This work is yours.";
 }
 
+/** Why a record waits for the owner. */
+function ownerReason(record: WorkRecord): string {
+  if (record.stopped) return "the owner stopped it";
+  return record.question ? "it asks the owner" : "it stopped";
+}
+
 /** One line for a record that waits for the owner. */
 export function ownerLine(record: WorkRecord): string {
-  const reason = record.stopped
-    ? "the owner stopped it"
-    : record.question
-      ? "it asks the owner"
-      : "it stopped";
-  return `- ${record.itemId} "${record.title}" (${reason})`;
+  return `- ${record.itemId} "${record.title}" (${ownerReason(record)})`;
 }
 
 export function workCallText(input: {

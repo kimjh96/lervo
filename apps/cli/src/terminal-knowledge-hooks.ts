@@ -1,7 +1,12 @@
 // Where terminal hooks deliver knowledge (ADR-0687, delivery): the session start, a tool call the
 // pre-tool hook sends, and a prompt of a session whose pre-tool hook never ran. Each answers within
 // its budget and fails open: a hook that cannot deliver says nothing and never blocks the session.
-import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
+import { homedir } from "node:os";
+
+import type {
+  KnowledgeDeliveryReading,
+  KnowledgeSessionStartSource,
+} from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   installedRuleParts,
@@ -95,6 +100,45 @@ export async function answerKnowledgeHook(
   await shown();
 }
 
+/**
+ * What the provider's reading tells of one tool call: its actions, or none and `classified`
+ * false when the reading fails; for owner-rule denials (ADR-0743), every path it reaches, null
+ * when that reading fails, and the code it runs that the reading cannot read and that names
+ * GitHub. A failed read of that code leaves the call unclassified for the denials alone
+ * (`readForDenials`), so a GitHub denial refuses it rather than let it pass unchecked.
+ */
+function readToolCall(
+  reading: KnowledgeDeliveryReading,
+  input: ParsedPreToolUseInput,
+  workingDirectory: string,
+  home: string,
+): {
+  calls: TerminalKnowledgeCall[];
+  classified: boolean;
+  namedPaths: string[] | null;
+  githubUnread: string | null;
+  readForDenials: boolean;
+} {
+  const attempt = <T>(read: () => T): { value: T } | null => {
+    try {
+      return { value: read() };
+    } catch {
+      return null;
+    }
+  };
+  const { toolName, toolInput } = input;
+  const calls = attempt(() => reading.toolCalls(toolName, toolInput, workingDirectory));
+  const named = attempt(() => reading.namedPaths(toolName, toolInput, workingDirectory, home));
+  const unread = attempt(() => reading.githubUnread(toolName, toolInput));
+  return {
+    calls: calls?.value ?? [],
+    classified: calls !== null,
+    namedPaths: named?.value ?? null,
+    githubUnread: unread?.value ?? null,
+    readForDenials: calls !== null && unread !== null,
+  };
+}
+
 async function knowledgeHookAnswer(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
@@ -114,14 +158,13 @@ async function knowledgeHookAnswer(
   // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
   const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
-  let calls: TerminalKnowledgeCall[] = [];
-  let classified = true;
-  try {
-    calls = reading.toolCalls(input.toolName, input.toolInput, workingDirectory);
-  } catch {
-    calls = [];
-    classified = false;
-  }
+  const home = environment.HOME ?? homedir();
+  const { calls, classified, namedPaths, githubUnread, readForDenials } = readToolCall(
+    reading,
+    input,
+    workingDirectory,
+    home,
+  );
   // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
   // is refused before anything else, whatever the session's rules say, since nothing would check it.
   if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
@@ -190,6 +233,7 @@ async function knowledgeHookAnswer(
         agent: lookup,
         versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
         answering: () => answering,
+        call: { namedPaths, classified: readForDenials, githubUnread, home },
       },
       environment,
     });
