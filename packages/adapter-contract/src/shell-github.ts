@@ -2,12 +2,36 @@
 // merges (ADR-0725), whether it posts a review or a comment, and the title a `gh pr create`,
 // `gh pr edit`, or `gh api` call sets (ADR-0743), and whether its words can be read at all
 // (ADR-0761). Nothing here runs `gh` or reads the network.
-/** `gh`'s own commands; another first word is an alias or an extension, which Lervo cannot read. */
+/**
+ * `gh`'s own commands, by the name it documents, and `co`, its shipped alias for `pr checkout`;
+ * another first word is an alias or an extension, which Lervo cannot read.
+ */
 const GH_COMMANDS = new Set(
-  "agent-task alias api attestation auth browse cache co codespace completion config copilot ext extension extensions gist gpg-key help issue label org pr preview project release repo ruleset run search secret ssh-key status variable version workflow".split(
+  "agent-task alias api attestation auth browse cache co codespace completion config copilot extension gist gpg-key help issue label org pr preview project release repo ruleset run search secret ssh-key status variable version workflow".split(
     " ",
   ),
 );
+
+/** The other names `gh` ships for its commands, each with the command it runs. */
+const GH_COMMAND_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["agent", "agent-task"],
+  ["agents", "agent-task"],
+  ["agent-tasks", "agent-task"],
+  ["at", "attestation"],
+  ["cs", "codespace"],
+  ["ext", "extension"],
+  ["extensions", "extension"],
+  ["rs", "ruleset"],
+]);
+
+/** The command a `gh` statement runs, by the name `gh` documents it under, so each name reads alike. */
+function ghCommand(words: readonly string[]): string {
+  const word = words[1] ?? "";
+  return GH_COMMAND_ALIASES.get(word) ?? word;
+}
+
+/** The `gh agent-task` subcommands that only read; another one starts an agent. */
+const AGENT_TASK_READS = new Set(["list", "view"]);
 
 /** `gh api`'s options whose value is the next word. */
 const API_TAKES_VALUE = new Set([
@@ -183,7 +207,6 @@ export function ghReads(words: readonly string[]): boolean {
  * (`repoClones`); `gist clone`; `release`, `run`, and `attestation` `download`; `codespace cp`;
  * and `extension` `create`, `install`, and `upgrade`.
  */
-const EXTENSION_NAMES = "browse exec list remove search";
 const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
   [
     "repo",
@@ -194,9 +217,7 @@ const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
   ["run", "cancel delete list rerun view watch"],
   ["attestation", "trusted-root verify"],
   ["codespace", "code create delete edit jupyter list logs ports rebuild ssh stop view"],
-  ["extension", EXTENSION_NAMES],
-  ["ext", EXTENSION_NAMES],
-  ["extensions", EXTENSION_NAMES],
+  ["extension", "browse exec list remove search"],
   [
     "pr",
     "checkout checks close comment create diff edit list lock merge ready reopen review revert status unlock update-branch view",
@@ -235,7 +256,7 @@ function repoClones(words: readonly string[]): boolean {
  * `gh repo edit o/r`, `gh api repos/o/r`, `gh pr checkout 1 -b x`.
  */
 export function ghWritesOperands(words: readonly string[]): boolean {
-  const command = words[1] ?? "";
+  const command = ghCommand(words);
   if (!GH_COMMANDS.has(command) || command === "copilot") return true;
   if (command === "repo" && (words[2] === "fork" || words[2] === "create"))
     return repoClones(words);
@@ -315,11 +336,17 @@ export function pullRequestTitle(words: readonly string[]): string | null {
 /**
  * A `gh` command Lervo cannot read: one whose command or subcommand is an expansion, which could
  * be `pr review`, or a `gh api` call whose target it cannot see, is hidden; an alias or an
- * extension is unread. Null for a `gh` command the actions read.
+ * extension is unread, and so is a command that hands an agent work in words, which then runs
+ * what Lervo never sees: `gh copilot`, which runs the Copilot CLI agent, and an `agent-task`
+ * other than a read, which starts the Copilot coding agent on a pull request it titles. Null for
+ * a `gh` command the actions read.
  */
 export function ghUnreadable(words: readonly string[]): "hidden" | "unread" | null {
   if (EXPANSION.test(words[1] ?? "") || (words[1] !== "api" && EXPANSION.test(words[2] ?? "")))
     return "hidden";
   if (words[1] === "api") return apiTargetUnseen(words) ? "hidden" : null;
-  return /^[a-z]/u.test(words[1] ?? "") && !GH_COMMANDS.has(words[1]!) ? "unread" : null;
+  const command = ghCommand(words);
+  if (command === "copilot") return "unread";
+  if (command === "agent-task" && !AGENT_TASK_READS.has(words[2] ?? "")) return "unread";
+  return /^[a-z]/u.test(command) && !GH_COMMANDS.has(command) ? "unread" : null;
 }

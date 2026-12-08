@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d85ef774d9429602b8c1ffea"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Pull request owner-rule denials refuse the Copilot CLI command and an agent task that starts the Copilot coding agent, which act where Lervo cannot see, and read each shipped command alias as the command it names"
