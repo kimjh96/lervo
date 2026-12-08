@@ -121,6 +121,31 @@ describe("design tokens", () => {
     expect(motion).not.toContain("--motion-duration-color");
   });
 
+  it("refuses a shadow token of none in any mode, which voids a list that names it", async () => {
+    // `inset 0 0 0 1px …, var(--shadow-raised)` dropped its ring in dark while raised was none.
+    const tokens = JSON.parse(await read(TOKEN_FILE)) as {
+      shadow: Record<string, { $value: string; $extensions?: Record<string, unknown> }>;
+    };
+    for (const [name, token] of Object.entries(tokens.shadow)) {
+      const modes = (token.$extensions?.["dev.lervo.modes"] ?? {}) as Record<string, string>;
+      for (const value of [token.$value, ...Object.values(modes)])
+        expect(value.trim(), `shadow.${name}`).not.toBe("none");
+    }
+    const withNone = (mode: "dark" | "light") => {
+      const copy = structuredClone(tokens);
+      const raised = copy.shadow.raised!;
+      raised.$extensions = {
+        "dev.lervo.modes": {
+          ...(raised.$extensions?.["dev.lervo.modes"] as object),
+          [mode]: "none",
+        },
+      };
+      return copy;
+    };
+    for (const mode of ["dark", "light"] as const)
+      expect(() => renderTokenCss(withNone(mode)), mode).toThrow('never "none"');
+  });
+
   it("fails the build when the token file or an output it writes is gone", async () => {
     // A moved output would otherwise reappear where nothing reads it (ADR-0742).
     const root = await mkdtemp(join(tmpdir(), "design-tokens-"));

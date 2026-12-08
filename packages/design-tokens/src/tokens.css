@@ -228,8 +228,8 @@
     --shadow-window: 0 30px 80px rgba(0,0,0,0.45);
     --shadow-menu: 0 8px 24px rgba(0,0,0,0.40), 0 1px 3px rgba(0,0,0,0.30);
     --shadow-floating-card: 0 12px 32px rgba(0,0,0,0.38);
-    --shadow-raised: none;
-    --shadow-selected: none;
+    --shadow-raised: 0 0 0 transparent;
+    --shadow-selected: 0 0 0 transparent;
   }
 }
 
@@ -277,8 +277,8 @@
   --shadow-window: 0 30px 80px rgba(0,0,0,0.45);
   --shadow-menu: 0 8px 24px rgba(0,0,0,0.40), 0 1px 3px rgba(0,0,0,0.30);
   --shadow-floating-card: 0 12px 32px rgba(0,0,0,0.38);
-  --shadow-raised: none;
-  --shadow-selected: none;
+  --shadow-raised: 0 0 0 transparent;
+  --shadow-selected: 0 0 0 transparent;
 }
 
 /* Increased contrast: an opaque window tint, secondary text a step darker or lighter, stronger borders. */

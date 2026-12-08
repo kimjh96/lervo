@@ -40,7 +40,18 @@ function* leaves(group, path = []) {
 const kebab = (part) => part.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`);
 const property = (path) => `--${path.map(kebab).join("-")}`;
 
+/**
+ * A shadow a mode leaves out. Components list a shadow token after their own ring, as in
+ * `inset 0 0 0 1px …, var(--shadow-raised)`, and `none` in such a list makes the whole
+ * declaration invalid, which dropped the ring in dark mode. A shadow token is never `none`.
+ */
+const NO_SHADOW = "0 0 0 transparent";
+
 function cssValue(token, value) {
+  if (token.$type === "shadow" && String(value).trim() === "none")
+    throw new Error(
+      `A shadow token is never "none": a list that names it after a ring drops the whole box-shadow. Write "${NO_SHADOW}".`,
+    );
   if (token.$type === "fontFamily")
     return value.map((name) => (name.includes(" ") ? `"${name}"` : name)).join(", ");
   if (token.$type === "cubicBezier") return `cubic-bezier(${value.join(", ")})`;

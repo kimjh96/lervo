@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_361fb4edf24eac1777add16f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "In dark mode a file chip, the turn summary card, and the first run's card keep their faint edge, which a shadow token of none had dropped"

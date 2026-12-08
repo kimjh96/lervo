@@ -164,7 +164,7 @@ The palette (`palette.*`) holds the solid colors that the semantic color tokens 
 | `shadow.window`       | `0 30px 80px rgba(0,0,0,0.45)`                              | `0 30px 70px rgba(40,52,80,0.18)`, with a 1 px `rgba(20,30,50,0.06)` ring             |
 | `shadow.menu`         | `0 8px 24px rgba(0,0,0,0.40)`, `0 1px 3px rgba(0,0,0,0.30)` | `0 6px 20px rgba(40,52,80,0.14)`, `0 1px 3px rgba(40,52,80,0.08)`, with the 1 px ring |
 | `shadow.floatingCard` | `0 12px 32px rgba(0,0,0,0.38)`                              | `0 1px 2px rgba(40,52,80,0.06)`, `0 8px 28px rgba(40,52,80,0.11)`, with no ring       |
-| `shadow.raised`       | none; borders separate layers                               | `0 8px 24px rgba(40,52,80,0.08)`                                                      |
+| `shadow.raised`       | empty (`0 0 0 transparent`); borders separate layers        | `0 8px 24px rgba(40,52,80,0.08)`                                                      |
 
 ## Motion
 
