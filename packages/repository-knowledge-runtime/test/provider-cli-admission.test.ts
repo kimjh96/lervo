@@ -317,6 +317,73 @@ it("does not admit an identity that changes while probing and retries transient 
   expect(failed).toHaveBeenCalledTimes(before + 1);
 });
 
+it.each([25, 26])(
+  "records an identity re-check that timed out after the probe as unfinished, not changed, at writer %i",
+  async (writer) => {
+    const f = await fixture();
+    (f.input.storage as { writableEventSchemaVersion: number }).writableEventSchemaVersion = writer;
+    const command = f.ports.command;
+    let probed = false;
+    const ports: ProviderCliDetectionPorts = {
+      ...f.ports,
+      command: vi.fn<ProviderCliDetectionPorts["command"]>(async (executable, args, ...rest) =>
+        probed && args[0] === "--version"
+          ? { status: "timed_out", stdout: "" }
+          : command(executable, args, ...rest),
+      ),
+    };
+    const probe = vi.fn(async () => {
+      probed = true;
+      return { admitted: true as const, probeResultHash: sha256("passed") };
+    });
+    const result = await resolveAdmittedProviderCli({
+      ...f.input,
+      ports,
+      allowed: ["claude"],
+      probe,
+    });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(result.selected).toBeNull();
+    expect(result.projection.providers).toContainEqual(
+      expect.objectContaining({
+        provider: "claude",
+        admitted: false,
+        reason: "identity_check_unfinished",
+      }),
+    );
+    const rejected = [...f.events.values()].filter(
+      (event) => (event as { type: string }).type === "provider.cli.rejected",
+    );
+    // Schemas 1 through 25 have no reason for it, so a writer below 26 records no event.
+    expect(rejected).toEqual(
+      writer < 26
+        ? []
+        : [
+            expect.objectContaining({
+              schemaVersion: 26,
+              payload: expect.objectContaining({
+                provider: "claude",
+                reason: "identity_check_unfinished",
+              }),
+            }),
+          ],
+    );
+    // The transient backoff applies: no new probe before 60 seconds, one after.
+    probed = false;
+    await resolveAdmittedProviderCli({ ...f.input, ports, allowed: ["claude"], probe });
+    expect(probe).toHaveBeenCalledTimes(1);
+    probed = false;
+    const retried = await resolveAdmittedProviderCli({
+      ...f.input,
+      ports: f.ports,
+      allowed: ["claude"],
+      probe: vi.fn(async () => ({ admitted: true as const, probeResultHash: sha256("passed") })),
+      now: new Date(f.input.now.getTime() + 60_001),
+    });
+    expect(retried.selected).toMatchObject({ provider: "claude" });
+  },
+);
+
 it("publishes detected providers without model probes when continuity only observes cached admission", async () => {
   const f = await fixture();
   const observed = await resolveAdmittedProviderCli({ ...f.input, admissionMode: "cached" });

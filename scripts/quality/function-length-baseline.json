@@ -106,7 +106,7 @@
     "packages/repository-knowledge-runtime/src/practice-draft.ts:draftOrReviewPractice": 193,
     "packages/repository-knowledge-runtime/src/practice-materialization.ts:materializePractice": 190,
     "packages/repository-knowledge-runtime/src/practice-stage.ts:runPracticeLearningCycle": 152,
-    "packages/repository-knowledge-runtime/src/provider-cli-admission.ts:admitProviderCli": 176,
+    "packages/repository-knowledge-runtime/src/provider-cli-admission.ts:admitProviderCli": 162,
     "packages/repository-knowledge-runtime/src/worker.ts:runKnowledgeWorkerCycle": 233,
     "packages/repository-knowledge-runtime/src/workforce.ts:withConvergenceAssignment": 272,
     "packages/repository-knowledge/src/compiler.ts:desiredOutputs": 245,

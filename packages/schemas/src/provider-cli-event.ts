@@ -19,11 +19,17 @@ export const providerCliExposedTools = [
   "permission_request",
   "other",
 ] as const;
-export const providerCliRejectionReasons = [
+/** The reasons a schema 1 through 25 envelope can carry. */
+export const providerCliRejectionReasonsBeforeV26 = [
   "capabilities_exposed",
   "probe_failed",
   "probe_timed_out",
   "identity_changed",
+] as const;
+/** Schema 26 adds `identity_check_unfinished` (`providerCliRejectedBeforeV26`). */
+export const providerCliRejectionReasons = [
+  ...providerCliRejectionReasonsBeforeV26,
+  "identity_check_unfinished",
 ] as const;
 const common = {
   provider: { enum: ["codex", "claude"] },
@@ -71,3 +77,24 @@ export type ProviderCliAdmittedEventPayload = FromSchema<
 export type ProviderCliRejectedEventPayload = FromSchema<
   typeof providerCliRejectedEventPayloadSchema
 >;
+/**
+ * The identity check after an admission probe that did not finish is `identity_check_unfinished`
+ * from schema 26 (pli_bbce7687); schemas 1 through 25 reject it.
+ */
+export const providerCliRejectedBeforeV26 = {
+  if: {
+    properties: {
+      type: { const: "provider.cli.rejected" },
+      schemaVersion: { type: "integer", maximum: 25 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: {
+        type: "object",
+        properties: { reason: { enum: providerCliRejectionReasonsBeforeV26 } },
+      },
+    },
+  },
+} as const;

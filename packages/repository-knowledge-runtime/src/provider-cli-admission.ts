@@ -50,6 +50,31 @@ export async function resolveAdmittedProviderCli(
   return withProviderCliCacheLock(directory, () => admitProviderCli({ ...input, directory }));
 }
 
+/**
+ * A probe result holds only while the executable it probed is still the one identified. A re-check
+ * that failed or timed out observed no change, so it is unfinished, never `identity_changed`.
+ */
+async function recheckedProbeResult(
+  identity: ProviderCliIdentity,
+  result: ProviderCliProbeResult,
+  ports: ProviderCliDetectionPorts,
+  environment: NodeJS.ProcessEnv,
+): Promise<ProviderCliProbeResult> {
+  const after = await identifyProviderCli(
+    identity.provider,
+    identity.executable,
+    ports,
+    environment,
+    identity,
+  ).catch(() => null);
+  if (after?.identityHash === identity.identityHash) return result;
+  return {
+    admitted: false,
+    reason: after === null ? "identity_check_unfinished" : "identity_changed",
+    exposedTools: [],
+  };
+}
+
 async function admitProviderCli(input: ResolveProviderCliInput) {
   const ports = input.ports ?? defaultProviderCliDetectionPorts();
   const now = input.now ?? new Date();
@@ -161,24 +186,10 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
         }
         entry = {
           identityHash: identity.identityHash,
-          result,
+          result: await recheckedProbeResult(identity, result, ports, detected.environment),
           probedAt: now.toISOString(),
           failures: Math.min(32, (cached?.failures ?? 0) + 1),
         };
-        const after = await identifyProviderCli(
-          provider,
-          identity.executable,
-          ports,
-          detected.environment,
-          identity,
-        ).catch(() => null);
-        if (after?.identityHash !== identity.identityHash)
-          entry = {
-            identityHash: identity.identityHash,
-            result: { admitted: false, reason: "identity_changed", exposedTools: [] },
-            probedAt: now.toISOString(),
-            failures: Math.min(32, (cached?.failures ?? 0) + 1),
-          };
       }
       if (entry === undefined) continue;
       if (entry.result.admitted) {
