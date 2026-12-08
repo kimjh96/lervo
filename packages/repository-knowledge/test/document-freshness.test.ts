@@ -93,6 +93,10 @@ describe("document freshness finding", () => {
     expect(finding({ documentHash: `sha256:${"e".repeat(64)}` }).findingDigest).not.toBe(
       first.findingDigest,
     );
+    // The observed revision is not identity: an unrelated commit keeps attempts, debt, and holds.
+    const moved = finding({ currentRevision: "f".repeat(40) });
+    expect(moved.currentRevision).toBe("f".repeat(40));
+    expect(moved.findingDigest).toBe(first.findingDigest);
   });
 
   it("maps relation reasons and leaves the informational target_amended without a reason", () => {
