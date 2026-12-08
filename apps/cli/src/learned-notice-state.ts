@@ -35,6 +35,11 @@ export interface LearnedNoticeEntry {
   replaced?: string[];
   /** Rule IDs this owner rule's classifier listed as replaced, which stayed (issue #830). */
   kept?: string[];
+  /**
+   * Why each rule in `kept` stayed, by rule ID, as the store recorded it (ADR-0782); absent from a
+   * commit, whose trailer names no reason, and from a store version written before the record.
+   */
+  keptReasons?: Record<string, string>;
   /** ADR-0561: the owner rule was retired (deleted) rather than stored. */
   retired?: true;
   /**
@@ -97,6 +102,16 @@ const KINDS = ["owner_rule", "skill", "canonical", "freshness", "effect", "updat
 const strings = (value: unknown): boolean =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
+function validKeptReasons(value: Record<string, string> | undefined): boolean {
+  return (
+    value === undefined ||
+    (typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.values(value).every((reason) => typeof reason === "string"))
+  );
+}
+
 function validScope(scope: LearnedScopeNotice | undefined): boolean {
   return (
     scope === undefined ||
@@ -145,6 +160,7 @@ function validNotice(value: unknown): value is LearnedNotice {
             entry.replaced.every((path) => typeof path === "string"))) &&
         (entry.kept === undefined ||
           (Array.isArray(entry.kept) && entry.kept.every((id) => typeof id === "string"))) &&
+        validKeptReasons(entry.keptReasons) &&
         (entry.retired === undefined || entry.retired === true) &&
         validScope(entry.scope) &&
         (entry.freshness === undefined ||

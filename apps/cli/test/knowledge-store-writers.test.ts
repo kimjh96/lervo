@@ -603,7 +603,7 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
    */
   async function intakeReplacing(
     root: string,
-    relation: "contradict" | "unrelated",
+    relation: "contradict" | "unrelated" | "repeat",
     afterCheck: () => Promise<void> = async () => {},
   ) {
     await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
@@ -726,9 +726,14 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
       `kept, not named as replaced: ${oldPath} (conflict check: ${oldRuleId} unrelated)`,
     );
     await withStore(root, async (storage) => {
-      expect(
-        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), oldRuleId),
-      ).toMatchObject({ state: "active" });
+      const ledger = readKnowledgeStore(storage);
+      expect(await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).toMatchObject({
+        state: "active",
+      });
+      // ADR-0782: the statement's own version keeps why the held rule stays.
+      expect(await readKnowledgeRuleProfile(storage, ledger, result.ruleId)).toMatchObject({
+        heldKept: [{ ruleId: oldRuleId, reason: "unrelated" }],
+      });
     });
   });
 
@@ -754,9 +759,32 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
       `kept, not named as replaced: ${oldPath} (conflict check: ${oldRuleId} rule_changed)`,
     );
     await withStore(root, async (storage) => {
-      expect(
-        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), oldRuleId),
-      ).toMatchObject({ state: "active" });
+      const ledger = readKnowledgeStore(storage);
+      expect(await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).toMatchObject({
+        state: "active",
+      });
+      expect(await readKnowledgeRuleProfile(storage, ledger, result.ruleId)).toMatchObject({
+        heldKept: [{ ruleId: oldRuleId, reason: "rule_changed" }],
+      });
+    });
+  });
+
+  it("lists the stored rule the check finds repeated as a source of the new one (rule lifecycle, Merging)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { result } = await intakeReplacing(root, "repeat");
+    expect(result.status).toBe("applied");
+    expect(result.replacedPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([]);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).toMatchObject({
+        state: "superseded",
+        supersededBy: result.ruleId,
+      });
+      const newer = await readKnowledgeRuleProfile(storage, ledger, result.ruleId);
+      expect(newer).toMatchObject({ mergedFrom: [oldRuleId] });
+      expect(newer).not.toHaveProperty("heldKept");
     });
   });
 });

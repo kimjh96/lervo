@@ -230,30 +230,10 @@ export async function verifyPackedOperatingConsumer(consumerRoot, runCli) {
     [assignment.assignmentId],
   );
 
-  const attention = parsed(await runCli(["application", "attention", "--json"]));
-  assert.equal(attention.schemaVersion, 1);
-  assert.equal(attention.kind, "operating_attention.report");
-  assert.equal(attention.workstream.workstreamId, workstream.workstreamId);
-  assert.equal(attention.coverage.workstream, "current");
-  assert.equal(attention.coverage.canonicalization, "complete");
-  assert.equal(attention.coverage.knowledgeLifecycle, "complete");
-  assert.match(attention.reportDigest, /^sha256:[a-f0-9]{64}$/u);
-  assert.equal(
-    attention.limitations.includes(
-      "This report is a read-only projection and grants no review, approval, write, provider, or external-effect authority.",
-    ),
-    true,
-  );
-  assert.equal(
-    attention.items.some(
-      (item) =>
-        item.itemId === canonicalizationCandidate.candidateId &&
-        item.outcomeKind === "no_durable_change" &&
-        // ADR-0561: the background canonical reviewer owns every candidate; the owner never does.
-        item.actionOwner === "reviewer" &&
-        item.requiresUserAction === false,
-    ),
-    true,
+  await verifyPackedAttention(
+    runCli,
+    workstream.workstreamId,
+    canonicalizationCandidate.candidateId,
   );
 
   const handoffId = await verifyPackedHandoffJourney({
@@ -268,4 +248,41 @@ export async function verifyPackedOperatingConsumer(consumerRoot, runCli) {
     assignmentId: assignment.assignmentId,
     handoffId,
   };
+}
+
+/** The operating attention report the fixture's workstream and candidate leave. */
+async function verifyPackedAttention(runCli, workstreamId, candidateId) {
+  const attention = parsed(await runCli(["application", "attention", "--json"]));
+  assert.equal(attention.schemaVersion, 1);
+  assert.equal(attention.kind, "operating_attention.report");
+  assert.equal(attention.workstream.workstreamId, workstreamId);
+  assert.equal(attention.coverage.workstream, "current");
+  assert.equal(attention.coverage.canonicalization, "complete");
+  // ADR-0776: attention reads the lifecycle recorded for this revision ("cached") and inspects it
+  // in full ("complete") only when no command before it recorded one. Either way the inspection it
+  // reports is recorded, so a repeat call reads it as cached.
+  assert.ok(
+    ["complete", "cached"].includes(attention.coverage.knowledgeLifecycle),
+    `attention lifecycle coverage: ${attention.coverage.knowledgeLifecycle}`,
+  );
+  const repeatedAttention = parsed(await runCli(["application", "attention", "--json"]));
+  assert.equal(repeatedAttention.coverage.knowledgeLifecycle, "cached");
+  assert.match(attention.reportDigest, /^sha256:[a-f0-9]{64}$/u);
+  assert.equal(
+    attention.limitations.includes(
+      "This report is a read-only projection and grants no review, approval, write, provider, or external-effect authority.",
+    ),
+    true,
+  );
+  assert.equal(
+    attention.items.some(
+      (item) =>
+        item.itemId === candidateId &&
+        item.outcomeKind === "no_durable_change" &&
+        // ADR-0561: the background canonical reviewer owns every candidate; the owner never does.
+        item.actionOwner === "reviewer" &&
+        item.requiresUserAction === false,
+    ),
+    true,
+  );
 }

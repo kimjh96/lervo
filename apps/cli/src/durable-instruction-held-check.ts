@@ -5,12 +5,9 @@
 import type {
   DurableInstructionCheckedSupersede,
   DurableInstructionPlan,
+  KnowledgeRuleHeldKept,
 } from "@lervo/repository-knowledge";
-import {
-  checkHeldReplacements,
-  generatedRuleIdOf,
-  type HeldReplacementKeptReason,
-} from "@lervo/repository-knowledge-runtime";
+import { checkHeldReplacements, generatedRuleIdOf } from "@lervo/repository-knowledge-runtime";
 
 import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
 
@@ -19,10 +16,7 @@ import type { AskKnowledgeRuleScope } from "./knowledge-rule-scope-ask.js";
  * `check_not_run` when no check could run here, or `rule_changed` when the check found it
  * superseded but its text changed before the apply, so the store left it in force.
  */
-export interface HeldReplacementKept {
-  ruleId: string;
-  reason: HeldReplacementKeptReason | "check_deferred" | "check_not_run" | "rule_changed";
-}
+export type HeldReplacementKept = KnowledgeRuleHeldKept;
 
 export interface IntakeHeldCheck {
   supersedes: DurableInstructionCheckedSupersede[];
@@ -63,14 +57,18 @@ export async function checkIntakeHeldReplacements(input: {
   return { supersedes: checked.supersedes, kept: checked.kept };
 }
 
-/** The reasons of the rules the apply still holds; a rule with none was changed under the check. */
+/**
+ * The rules the apply still holds, with why: as the store recorded them in the rule's version, or
+ * on the repository route, which runs no check and records none, the reasons intake found.
+ */
 export function heldAfterApply(
   kept: readonly HeldReplacementKept[],
-  heldPaths: readonly string[],
+  applied: { heldReplacementPaths: readonly string[]; heldReplacementKept?: HeldReplacementKept[] },
 ): HeldReplacementKept[] {
+  if (applied.heldReplacementKept !== undefined) return applied.heldReplacementKept;
   const reasons = new Map(kept.map((entry) => [entry.ruleId, entry.reason]));
-  return heldPaths.flatMap((path) => {
+  return applied.heldReplacementPaths.flatMap((path) => {
     const ruleId = generatedRuleIdOf(path);
-    return ruleId === undefined ? [] : [{ ruleId, reason: reasons.get(ruleId) ?? "rule_changed" }];
+    return ruleId === undefined ? [] : [{ ruleId, reason: reasons.get(ruleId) ?? "check_not_run" }];
   });
 }

@@ -1,6 +1,6 @@
 import { Component, createRef, type ReactNode } from "react";
 
-import { Arriving } from "../motion";
+import { Arriving, restartLeaving, valuesOnScreen } from "../motion";
 import styles from "./ViewPresence.module.css";
 
 /** Where a glass surface sits in the window, by the edges it hangs from: its sides and its bottom. */
@@ -103,36 +103,10 @@ function movingValues(elements: readonly Element[]): Map<number, Record<string, 
       const effect = animation.effect;
       if (!(effect instanceof KeyframeEffect) || effect.target !== element) continue;
       if (effect.getComputedTiming().iterations === Infinity) continue;
-      const style = getComputedStyle(element);
-      const moved = values.get(index) ?? {};
-      for (const frame of effect.getKeyframes())
-        for (const property of Object.keys(frame))
-          if (!["offset", "computedOffset", "easing", "composite"].includes(property))
-            moved[property] = style.getPropertyValue(
-              property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`),
-            );
-      values.set(index, moved);
+      values.set(index, { ...values.get(index), ...valuesOnScreen(animation) });
     }
   });
   return values;
-}
-
-/**
- * How long a view that has not shown yet still waits for the view before it to leave, or null once
- * any part of it has started to arrive (ADE motion, rules 1 and 3).
- */
-function waitingMs(layer: HTMLElement): number | null {
-  if (!layer.hasAttribute("data-after")) return null;
-  let waits = Number.POSITIVE_INFINITY;
-  for (const animation of layer.getAnimations({ subtree: true })) {
-    const timing = animation.effect?.getComputedTiming();
-    if (timing === undefined || timing.iterations === Infinity) continue;
-    const local = typeof timing.localTime === "number" ? timing.localTime : 0;
-    const delay = timing.delay ?? 0;
-    if (local >= delay) return null;
-    waits = Math.min(waits, delay - local);
-  }
-  return Number.isFinite(waits) ? waits : null;
 }
 
 /**
@@ -172,6 +146,19 @@ function copyOf(layer: HTMLElement): Ghost {
   });
   nextGhost += 1;
   return { id: nextGhost, nodes, scrolls, glass, moving };
+}
+
+/** Writes the values on screen that `movingValues` read as each element's own. */
+function holdValues(
+  elements: readonly Element[],
+  moving: ReadonlyMap<number, Readonly<Record<string, string>>>,
+): void {
+  for (const [index, values] of moving) {
+    const element = elements[index];
+    if (element instanceof HTMLElement)
+      for (const [property, value] of Object.entries(values))
+        element.style.setProperty(property, value);
+  }
 }
 
 /**
@@ -219,16 +206,7 @@ function place(
     element.scrollLeft = left;
   }
   // The copy's own elements count from the layer's children, as the view's did from its layer.
-  const copied = elementsOf(layer);
-  for (const [index, values] of ghost.moving) {
-    const element = copied[index];
-    if (element instanceof HTMLElement)
-      for (const [property, value] of Object.entries(values))
-        element.style.setProperty(
-          property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`),
-          value,
-        );
-  }
+  holdValues(elementsOf(layer), ghost.moving);
   for (const animation of layer.getAnimations({ subtree: true })) {
     const iterations = animation.effect?.getComputedTiming().iterations;
     if (iterations === Infinity) animation.pause();
@@ -237,6 +215,15 @@ function place(
   if (arriving !== null) shareGlass(elements, ghost, arriving);
   // The copy starts leaving only now, so its own motion ends first and its leaving is never
   // finished with it.
+  // Copies of earlier views that still leave start again with this one, on one clock (rule 3).
+  for (const other of layer.parentElement?.children ?? [])
+    if (other !== layer && other instanceof HTMLElement && other.hasAttribute("data-leaving"))
+      restartLeaving(
+        other,
+        other
+          .getAnimations({ subtree: true })
+          .filter((motion) => motion.effect?.getComputedTiming().iterations !== Infinity),
+      );
   layer.setAttribute("data-leaving", "");
   afterMotion(layer.getAnimations({ subtree: true }), left);
 }
@@ -258,9 +245,10 @@ interface State {
 
 /**
  * The main area's views (ADE motion, "Changing views"). When `view` changes, the old view fades out
- * over `motion.duration.change` as a still copy of how it last looked, from the opacity on screen,
- * and only then does the new view fade in over `motion.duration.enter`, so two views never show at
- * once (rule 3). A view that had not shown yet leaves unseen (rule 1). Neither view fades
+ * over `motion.duration.leave` as a still copy of how it last looked, from the opacity on screen,
+ * while the new view fades in over `motion.duration.enter`: the two cross on one clock, so their
+ * opacities add up to 1 and the place is never empty (rule 3). A view that had not shown yet
+ * leaves from the nothing it showed, so it never shows (rule 1). Neither view fades
  * as a whole, since WebKit draws no backdrop blur inside a fading layer: what holds no glass fades,
  * glass in one view arrives and leaves as a floating surface, and glass both views show in one
  * place stays while only its content changes. The copy is inert
@@ -283,29 +271,22 @@ export class ViewPresence extends Component<Props, State> {
     return props.view === state.view ? null : { view: props.view, arriving: true };
   }
 
-  override getSnapshotBeforeUpdate(previous: Props): Ghost | number | null {
+  override getSnapshotBeforeUpdate(previous: Props): Ghost | null {
     const layer = this.current.current;
     if (previous.view === this.props.view || layer === null) return null;
-    // A view that has not shown yet leaves no copy; the next view waits what it still waited.
-    return waitingMs(layer) ?? copyOf(layer);
+    return copyOf(layer);
   }
 
   override componentDidMount(): void {
     this.mounted = true;
   }
 
-  override componentDidUpdate(_previous: Props, _state: State, left: Ghost | number | null): void {
-    if (left === null) return;
-    // A view that never showed leaves no copy, and the next view waits only what it still waited;
-    // a copy leaves over `change`, and the next view's fade waits for it.
+  override componentDidUpdate(_previous: Props, _state: State, ghost: Ghost | null): void {
+    if (ghost === null) return;
+    // The copy leaves as the new view arrives, on the same clock.
+    this.setState((state) => ({ ghosts: [...state.ghosts, ghost] }));
     const layer = this.current.current;
-    if (typeof left === "number") layer?.style.setProperty("--view-delay", `${left}ms`);
-    else {
-      const ghost = left;
-      this.setState((state) => ({ ghosts: [...state.ghosts, ghost] }));
-    }
-    // Either way the view's arrival ends with its own fade, so its marks come off: a view left
-    // marked as arriving replayed its arrival on every part that joined it later, and read as never
+    // The view's arrival ends with its own fade, so its marks come off: a view left marked as arriving replayed its arrival on every part that joined it later, and read as never
     // shown when the next view came (Orin, pli_c222a814).
     const { view } = this.state;
     afterMotion(layer?.getAnimations({ subtree: true }) ?? [], () => {
@@ -333,7 +314,6 @@ export class ViewPresence extends Component<Props, State> {
           ref={this.current}
           className={styles.view}
           data-enter={arriving ? "" : undefined}
-          data-after={arriving ? "" : undefined}
         >
           {/* A place that mounts with the arriving view fades on the view's clock alone. */}
           <Arriving.Provider value={this.context || arriving}>

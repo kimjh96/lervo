@@ -12,7 +12,7 @@ import {
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
-import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
+import { TERMINAL_STOP_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import {
   languageRules,
   recordAndHold,
@@ -27,12 +27,12 @@ import { judgeTurnRange, type TurnJudgmentJob } from "./turn-judgment-run.js";
 /** Claude Code ends a `Stop` handler at 30 seconds (ADR-0738, "Budget from the time left"). */
 const PROVIDER_STOP_LIMIT_MS = 30_000;
 /**
- * When the handler is ended: the provider's limit, or sooner for a served hook, whose context
- * server ends its process once a hook runs past its run limit.
+ * When the handler is ended: the provider's limit, or sooner for a served `Stop`, whose context
+ * server ends its process once the `Stop` runs past its run limit (ADR-0784).
  */
 export const TURN_JUDGMENT_HANDLER_LIMIT_MS = Math.min(
   PROVIDER_STOP_LIMIT_MS,
-  TERMINAL_CONTEXT_RUN_LIMIT_MS,
+  TERMINAL_STOP_RUN_LIMIT_MS,
 );
 /** What the hook keeps for its answer after the calls. */
 export const TURN_JUDGMENT_MARGIN_MS = 3_000;

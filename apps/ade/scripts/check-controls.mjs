@@ -8,6 +8,7 @@ import { relative } from "node:path";
 
 import { controls, interfaceModules, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
+import { readSheet } from "./stylesheet-read.mjs";
 
 /**
  * Disabled controls that show it another way, each with why: a moved or deleted file's chip shows
@@ -24,12 +25,19 @@ const SHOWN_OTHERWISE = new Set([
 
 const escape = (name) => name.replaceAll("-", "\\-");
 
-/** The violations of one class that a control with a `disabled` prop wears. */
+/**
+ * The violations of one class that a control with a `disabled` prop wears, read from its rules as
+ * CSS resolves them, so a nested `&:disabled` dims it and a nested `&:hover` lights it. A
+ * stylesheet the check cannot read is named rather than passed.
+ */
 export function disabledViolations(css, stylesheet, className) {
   if (SHOWN_OTHERWISE.has(`${stylesheet} .${className}`)) return [];
+  const { source, unread } = readSheet(css);
+  if (unread.length > 0)
+    return unread.map((reason) => `${stylesheet}: cannot read the stylesheet: ${reason}`);
   const own = new RegExp(`\\.${escape(className)}(?![\\w-])`, "u");
   const violations = [];
-  const rules = rulesOf(css).filter(({ selector }) => own.test(selector));
+  const rules = rulesOf(source).filter(({ selector }) => own.test(selector));
   const dims = rules.some(
     ({ selector, body }) =>
       /:disabled/u.test(selector) &&

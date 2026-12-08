@@ -535,6 +535,7 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
         version,
         enforcementCarried: false,
         checkedSupersededRuleIds: [],
+        heldKept: [],
       });
     });
   });

@@ -4,10 +4,13 @@ import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  changeKnowledgeRule,
   checkHeldReplacements,
+  readKnowledgeRule,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   readStoreInstructionPlanning,
+  restoreKnowledgeRule,
   writeOwnerKnowledgeRule,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
@@ -16,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { heldAfterApply } from "../src/durable-instruction-held-check.js";
 import { EMPTY_INTAKE_RESULT } from "../src/durable-instruction-intake-outcomes.js";
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { formatKnowledgeRule } from "../src/knowledge-store-format.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
 
 // pli_0db9a6e1: on 2026-12-08 the owner's rule_105c withdrew rule_7f11, but owner words name no
@@ -128,9 +132,10 @@ describe("a newer owner rule supersedes the held rule the conflict check finds i
         state: "superseded",
         supersededBy: NEWER,
       });
-      expect(await readKnowledgeRuleProfile(storage, ledger, NEWER)).toMatchObject({
-        state: "active",
-      });
+      const newer = await readKnowledgeRuleProfile(storage, ledger, NEWER);
+      expect(newer).toMatchObject({ state: "active" });
+      // A reversed rule is replaced, not merged: it is no source of the newer rule.
+      expect(newer).not.toHaveProperty("mergedFrom");
       expect(stateChanges(storage)).toContainEqual(
         expect.objectContaining({
           ruleId: OLDER,
@@ -254,17 +259,204 @@ describe("a newer owner rule supersedes the held rule the conflict check finds i
   });
 });
 
+describe("the statement's version records the held rules it kept and the ones it merged (ADR-0782)", () => {
+  const profileOf = (storage: KnowledgeStoreStorage, ruleId: string) =>
+    readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId);
+
+  it("records each kept rule with the check's reason in the statement's profile", async () => {
+    const root = await storeWithOlderRule();
+    const checked = await check(root, answering({ ...contradiction, sharedScope: false }));
+    if (checked.status !== "checked") throw new Error("checked");
+    await withStore(root, async (storage) => {
+      const written = await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_kept",
+        ruleId: NEWER,
+        text: newerText,
+        supersedes: [],
+        held: { ruleIds: [OLDER], checkedKept: checked.kept },
+      });
+      expect(written.outcome).toBe("publish");
+      expect(written.heldKept).toEqual([{ ruleId: OLDER, reason: "scope_not_shared" }]);
+      expect(await profileOf(storage, NEWER)).toMatchObject({
+        heldKept: [{ ruleId: OLDER, reason: "scope_not_shared" }],
+      });
+      expect(await profileOf(storage, OLDER)).toMatchObject({ state: "active" });
+      // A later statement that holds nothing records nothing kept.
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_again",
+        ruleId: NEWER,
+        text: newerText.replace("instead", "from now on"),
+        supersedes: [],
+      });
+      expect(await profileOf(storage, NEWER)).not.toHaveProperty("heldKept");
+    });
+  });
+
+  it("records a superseded rule whose text changed as rule_changed, and an unchecked one as check_not_run", async () => {
+    const root = await storeWithOlderRule();
+    const checked = await check(root, answering(contradiction));
+    if (checked.status !== "checked") throw new Error("checked");
+    const unchecked = `rule_${"c".repeat(24)}`;
+    await withStore(root, async (storage) => {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_rewritten",
+        ruleId: OLDER,
+        text: olderText.replace("by default", "unless the owner names another"),
+        supersedes: [],
+      });
+      const written = await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_kept",
+        ruleId: NEWER,
+        text: newerText,
+        supersedes: [],
+        checkedSupersedes: checked.supersedes,
+        held: { ruleIds: [unchecked, OLDER], checkedKept: [] },
+      });
+      const expected = [
+        { ruleId: OLDER, reason: "rule_changed" },
+        { ruleId: unchecked, reason: "check_not_run" },
+      ];
+      expect(written.heldKept).toEqual(expected);
+      expect(await profileOf(storage, NEWER)).toMatchObject({ heldKept: expected });
+    });
+  });
+
+  it("lists a held rule merged as a repeat among the newer rule's sources, through a later restatement", async () => {
+    const root = await storeWithOlderRule();
+    const checked = await check(root, answering({ ...contradiction, relation: "repeat" }));
+    if (checked.status !== "checked") throw new Error("checked");
+    await withStore(root, async (storage) => {
+      const written = await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_merged",
+        ruleId: NEWER,
+        text: newerText,
+        supersedes: [],
+        checkedSupersedes: checked.supersedes,
+        held: { ruleIds: [OLDER], checkedKept: checked.kept },
+      });
+      expect(written.heldKept).toEqual([]);
+      expect(await profileOf(storage, OLDER)).toMatchObject({
+        state: "superseded",
+        supersededBy: NEWER,
+      });
+      const merged = await profileOf(storage, NEWER);
+      expect(merged).toMatchObject({ mergedFrom: [OLDER] });
+      expect(merged).not.toHaveProperty("heldKept");
+      const shown = async () =>
+        formatKnowledgeRule((await readKnowledgeRule(storage, root, NEWER))!, null);
+      expect(await shown()).toContain(`--- Related rules ---\nMerged from: ${OLDER}\n`);
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_restated",
+        ruleId: NEWER,
+        text: newerText.replace("instead", "from now on"),
+        supersedes: [],
+      });
+      expect(await profileOf(storage, NEWER)).toMatchObject({ mergedFrom: [OLDER] });
+      expect(await shown()).toContain(`Merged from: ${OLDER}\n`);
+      // Restoring the source undoes the merge: the profile keeps the history, `rules show` drops it.
+      await restoreKnowledgeRule(storage, { ruleId: OLDER, restorer: { by: "owner" } });
+      expect(await profileOf(storage, OLDER)).toMatchObject({ state: "active" });
+      expect(await profileOf(storage, NEWER)).toMatchObject({ mergedFrom: [OLDER] });
+      expect(await shown()).not.toContain("Merged from");
+      // Superseded again, by another rule, it is that rule's to name, not this one's.
+      const other = `rule_${"d".repeat(24)}`;
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_replaced_again",
+        ruleId: other,
+        text: "# Keep the projects under ~/orca where they are\n\nNothing under ~/orca moves.\n",
+        supersedes: [OLDER],
+      });
+      expect(await profileOf(storage, OLDER)).toMatchObject({
+        state: "superseded",
+        supersededBy: other,
+      });
+      expect(await shown()).not.toContain("Merged from");
+    });
+  });
+
+  it("does not record as kept a held rule another statement superseded before this one is written", async () => {
+    const root = await storeWithOlderRule();
+    const checked = await check(root, answering(contradiction));
+    if (checked.status !== "checked") throw new Error("checked");
+    const other = `rule_${"c".repeat(24)}`;
+    await withStore(root, async (storage) => {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_other",
+        ruleId: other,
+        text: "# Keep the projects under ~/orca where they are\n\nNothing under ~/orca moves.\n",
+        supersedes: [OLDER],
+      });
+      const written = await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_late",
+        ruleId: NEWER,
+        text: newerText,
+        supersedes: [],
+        checkedSupersedes: checked.supersedes,
+        held: { ruleIds: [OLDER], checkedKept: [] },
+      });
+      expect(written.heldKept).toEqual([]);
+      expect(await profileOf(storage, NEWER)).not.toHaveProperty("heldKept");
+      expect(await profileOf(storage, OLDER)).toMatchObject({ supersededBy: other });
+    });
+  });
+
+  it("does not record as kept a held rule the owner retired before this one is written", async () => {
+    const root = await storeWithOlderRule();
+    await withStore(root, async (storage) => {
+      await changeKnowledgeRule(storage, {
+        ruleId: OLDER,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      });
+      const written = await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_after_retire",
+        ruleId: NEWER,
+        text: newerText,
+        supersedes: [],
+        held: { ruleIds: [OLDER], checkedKept: [] },
+      });
+      expect(written.heldKept).toEqual([]);
+      expect(await profileOf(storage, NEWER)).not.toHaveProperty("heldKept");
+      expect(await profileOf(storage, OLDER)).toMatchObject({ state: "retired" });
+    });
+  });
+
+  it("does not list a rule a newer statement replaced by name as merged", async () => {
+    const root = await storeWithOlderRule();
+    await withStore(root, async (storage) => {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_named",
+        ruleId: NEWER,
+        text: newerText,
+        supersedes: [OLDER],
+      });
+      expect(await profileOf(storage, NEWER)).not.toHaveProperty("mergedFrom");
+    });
+  });
+});
+
 describe("what intake reports of the rules it held", () => {
-  it("names each kept rule's reason, and a rule the apply still held without one as rule_changed", () => {
+  it("names the reasons the store recorded, and on the repository route the check's, else check_not_run", () => {
+    const unchecked = `rule_${"c".repeat(24)}`;
     expect(
-      heldAfterApply(
-        [{ ruleId: OLDER, reason: "unrelated" }],
-        [heldPath, `docs/instructions/generated/rule_${"c".repeat(24)}.md`],
-      ),
+      heldAfterApply([{ ruleId: OLDER, reason: "unrelated" }], {
+        heldReplacementPaths: [heldPath, `docs/instructions/generated/${unchecked}.md`],
+      }),
     ).toEqual([
       { ruleId: OLDER, reason: "unrelated" },
-      { ruleId: `rule_${"c".repeat(24)}`, reason: "rule_changed" },
+      { ruleId: unchecked, reason: "check_not_run" },
     ]);
+    expect(
+      heldAfterApply([{ ruleId: OLDER, reason: "unrelated" }], {
+        heldReplacementPaths: [heldPath],
+        heldReplacementKept: [{ ruleId: OLDER, reason: "rule_changed" }],
+      }),
+    ).toEqual([{ ruleId: OLDER, reason: "rule_changed" }]);
     const output = formatIntake(
       {
         ...EMPTY_INTAKE_RESULT,

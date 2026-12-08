@@ -143,6 +143,8 @@ export interface WorkspaceStartResult {
   launch: HostedLaunch;
   /** Whether the repository took the hosted session events (`hosted_events_inactive` otherwise). */
   hostedEvents: HostedSessionEventOutcome | "unavailable";
+  /** What the start could not record, such as an owner rule result (ADR-0743); absent when none. */
+  notes?: string[];
   /**
    * Where the workspace started, for the interface to tell the user after the fact; absent when
    * the caller chose the base itself. Counts only: the commits stay in the launch record.

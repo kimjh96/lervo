@@ -2,6 +2,7 @@
 import {
   removeDurableInstructionCandidate,
   type DurableInstructionCandidateInspection,
+  type KnowledgeRuleHeldKept,
 } from "@lervo/repository-knowledge";
 
 export interface AppliedDurableInstruction {
@@ -14,6 +15,11 @@ export interface AppliedDurableInstruction {
   replacedPaths: string[];
   /** Rules the candidate listed as replaced without naming them; they stay (issue #830). */
   heldReplacementPaths: string[];
+  /**
+   * Each held rule with why it stays, as the store recorded it (ADR-0782); absent on the
+   * repository route, which runs no conflict check.
+   */
+  heldReplacementKept?: KnowledgeRuleHeldKept[];
   appliedAt: string;
   /** The rule's commit; null for a rule in the knowledge store or one not committed. */
   commitHash: string | null;

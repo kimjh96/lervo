@@ -24,4 +24,22 @@ describe("the disabled control check", () => {
     expect(disabledViolations(css, "x.css", "primary")).toEqual([]);
     expect(disabledViolations(css, "x.css", "arrow")).toEqual([]);
   });
+
+  it("reads a dim or a hover written nested, as CSS resolves it", () => {
+    const css = `
+      .nested { &:disabled { opacity: var(--opacity-disabled); } }
+      .lit { padding: 0; &:hover { background: var(--color-surface-hover); } }
+    `;
+    expect(disabledViolations(css, "x.css", "nested")).toEqual([]);
+    expect(disabledViolations(css, "x.css", "lit")).toEqual([
+      "x.css: .lit does not dim when disabled",
+      "x.css: .lit:hover changes under the pointer while disabled",
+    ]);
+  });
+
+  it("names a stylesheet it cannot read rather than passing it", () => {
+    expect(disabledViolations(".a { opacity: 0", "x.css", "a")).toEqual([
+      "x.css: cannot read the stylesheet: Unclosed block",
+    ]);
+  });
 });

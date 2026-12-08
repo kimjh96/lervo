@@ -8,6 +8,7 @@ import {
   sha256,
   type DurableInstructionCandidateInspection,
   type KnowledgeRuleEnforcement,
+  type KnowledgeRuleHeldKept,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -34,6 +35,8 @@ export interface StoredDurableInstruction {
   /** The rule paths whose rules this statement superseded in the store. */
   replacedPaths: string[];
   heldReplacementPaths: string[];
+  /** Each rule in `heldReplacementPaths` with why it stays, as the rule's profile records (ADR-0782). */
+  heldReplacementKept: KnowledgeRuleHeldKept[];
   /** Whether the version carried the scope intake derived, which holds only for the same text. */
   scopePlaced: boolean;
   /** Whether the version carried the enforcement profile intake derived for the same text. */
@@ -94,6 +97,11 @@ export async function applyDurableInstructionByRoute(input: {
     ...(candidate.checkedSupersedes === undefined
       ? {}
       : { checkedSupersedes: candidate.checkedSupersedes }),
+    // The rules it holds now, and why the check kept each; the version records each left in force.
+    held: {
+      ruleIds: plan.heldReplacementPaths.flatMap((path) => generatedRuleIdOf(path) ?? []),
+      checkedKept: candidate.checkedKept ?? [],
+    },
     // A restore recorded since the route was read: the candidate stays queued for its rule file.
     whileStoreAuthority: true,
     now: input.now,
@@ -118,6 +126,7 @@ export async function applyDurableInstructionByRoute(input: {
     planId: plan.planId,
     replacedPaths: [...plan.replacedPaths, ...plan.heldReplacementPaths.filter(isChecked)].sort(),
     heldReplacementPaths: plan.heldReplacementPaths.filter((path) => !isChecked(path)),
+    heldReplacementKept: decision.heldKept,
     scopePlaced,
     enforcementPlaced: decision.enforcementCarried,
   };
@@ -150,6 +159,7 @@ export async function applyCandidateByRoute(
     targetPath: candidate.targetPath,
     replacedPaths: stored.replacedPaths,
     heldReplacementPaths: stored.heldReplacementPaths,
+    heldReplacementKept: stored.heldReplacementKept,
     appliedAt: input.now.toISOString(),
     commitHash: null,
     scopePlaced: stored.scopePlaced,

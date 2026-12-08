@@ -74,8 +74,7 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
           hide();
           pill.current?.focus();
         }}
-        // The popover hangs where the name was; once the conversation scrolls, it is elsewhere.
-        onScrollAway={hide}
+        onAway={hide}
         id={why}
         role="tooltip"
         className={styles.popover}

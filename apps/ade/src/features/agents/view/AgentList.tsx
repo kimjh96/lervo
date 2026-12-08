@@ -122,7 +122,7 @@ function Agents(props: { shown: string }) {
   const intl = useIntl();
   const commands = useApplicationCommands();
   const { agents, roles, failure } = useAgentStore();
-  const [menuAt, setMenuAt] = useState<{ rect: DOMRect; byKey: boolean } | null>(null);
+  const [menuAt, setMenuAt] = useState<{ control: HTMLElement; byKey: boolean } | null>(null);
   const { shown } = props;
   // Kept as one array per change of the agents, so its rows can tell departures from renders.
   const team = useMemo(() => teamAgents(agents), [agents]);
@@ -140,7 +140,7 @@ function Agents(props: { shown: string }) {
           label: intl.formatMessage({ id: "agents.hire" }),
           onClick: (event) =>
             setMenuAt({
-              rect: event.currentTarget.getBoundingClientRect(),
+              control: event.currentTarget,
               byKey: event.detail === 0,
             }),
         }}
@@ -171,7 +171,7 @@ function Agents(props: { shown: string }) {
       {/* motion: Overlays: command palette, menus, popovers */}
       {menuAt === null || roles.length === 0 ? null : (
         <PopoverMenu
-          anchor={menuAt.rect}
+          control={menuAt.control}
           label={intl.formatMessage({ id: "agents.hire" })}
           openedByKey={menuAt.byKey}
           wide
