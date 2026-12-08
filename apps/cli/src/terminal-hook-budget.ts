@@ -40,16 +40,34 @@ export function terminalHookFailureReason(error: unknown): TerminalHookFailureRe
  * operation, which keeps running, is reported as abandoned under `name`. It runs in a process-cost
  * scope of that name, so a context server that exits for it can say where it still waits.
  */
-export async function withinTerminalDeadline<T>(
+export function withinTerminalDeadline<T>(
   deadlineMs: number,
   name: TerminalWorkName,
   operation: () => Promise<T>,
   reason: TerminalHookFailureReason = "hook_deadline_exceeded",
 ): Promise<T> {
+  return raceTerminalDeadline(
+    deadlineMs,
+    name,
+    () => withProcessCostScope(name, operation),
+    reason,
+  );
+}
+
+/**
+ * Races the work `start` returns against `deadlineMs`. The caller opens the process-cost scope
+ * around its own work, never around a wrapper that can settle before that work does.
+ */
+async function raceTerminalDeadline<T>(
+  deadlineMs: number,
+  name: TerminalWorkName,
+  start: () => Promise<T>,
+  reason: TerminalHookFailureReason,
+): Promise<T> {
   const remaining = deadlineMs - performance.now();
   if (remaining <= 0) throw new TerminalHookFailure(reason);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = withProcessCostScope(name, operation);
+  const work = start();
   try {
     return await Promise.race([
       work,
@@ -92,8 +110,10 @@ export function budgetTerminalStages(
     parent?: ExecutionStageId,
   ): Promise<T> => {
     if (cancelled.signal.aborted) return Promise.reject(cancelled.signal.reason);
+    // The abort settles the wrapper while the operation goes on, so the stage's scope is the
+    // operation's own: a server that exits then still names the stage it waits in (pli_c65a9dd1).
     const bounded = () =>
-      withinTerminalDeadline(
+      raceTerminalDeadline(
         stage === "repository_snapshot" ? snapshotDeadlineMs : deadlineMs,
         stage,
         () =>
@@ -103,7 +123,7 @@ export function budgetTerminalStages(
             Promise.resolve()
               .then(() => {
                 if (cancelled.signal.aborted) throw cancelled.signal.reason;
-                const work = operation();
+                const work = withProcessCostScope(stage, operation);
                 timing.trackWork?.(work, stage);
                 return work;
               })
