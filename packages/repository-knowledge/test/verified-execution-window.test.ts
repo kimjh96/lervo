@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { computeEventHash } from "@lervo/event-contract";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { ListEventsOptions } from "@lervo/storage-contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   EXECUTION_EVIDENCE_ANCHOR_PATH,
@@ -360,6 +360,53 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
       }),
     ).toEqual(collectExecutionEventSourcePages({ events: counted(rows), limits: pages }));
     expect(paged.reads.newest).toBe(0);
+  });
+
+  it("reads the header and the members from one snapshot while another collection moves the window", () => {
+    const rows = append([], 300);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    collectVerifiedExecutionWindow({
+      events: counted(rows),
+      ...bounds,
+      anchorRoot: root,
+      now: audited,
+    });
+    const throughH1 = append(rows, 6).slice();
+    append(rows, 6);
+    const prepare = DatabaseSync.prototype.prepare;
+    let raced = false;
+    const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      if (!raced && sql.startsWith("SELECT * FROM members")) {
+        raced = true;
+        // Between this collection's header read and its members read, another one moves the
+        // window from the anchor this collection holds to a later head.
+        collectVerifiedExecutionWindow({
+          events: counted(throughH1),
+          ...bounds,
+          anchorRoot: root,
+          now: hours(1),
+        });
+      }
+      return prepare.call(this, sql);
+    });
+    try {
+      const events = counted(rows);
+      const sources = collectVerifiedExecutionWindow({
+        events,
+        ...bounds,
+        anchorRoot: root,
+        now: hours(2),
+      });
+      expect(raced).toBe(true);
+      expect(events.reads.newest).toBe(0);
+      expect(new Set(sources.map((source) => source.path)).size).toBe(sources.length);
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("reads the window newest first again when the carried window does not hold", () => {

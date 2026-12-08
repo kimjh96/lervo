@@ -128,6 +128,25 @@ const headerHolds = (
   Number(header.maximum_bytes) >= bounds.maximumBytes;
 
 /**
+ * The header and the members from one snapshot. Read apart, a collection that moves the window
+ * between the two reads would pair the header through the anchor with members through a later
+ * head, and the events between them would be appended twice.
+ */
+function readSnapshot(db: DatabaseSync): { header: HeaderRow | undefined; members: MemberRow[] } {
+  db.exec("BEGIN");
+  try {
+    const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
+    const members =
+      header === undefined
+        ? []
+        : (db.prepare("SELECT * FROM members ORDER BY position").all() as unknown as MemberRow[]);
+    return { header, members };
+  } finally {
+    db.exec("ROLLBACK");
+  }
+}
+
+/**
  * The window carried through `anchor`, when the database holds one for this adapter, project, and
  * anchor, within bounds at least `bounds`, whose every member matches its hash and whose newest
  * member the store still holds unchanged. Anything else is null and costs one newest-first read.
@@ -141,11 +160,8 @@ export function readCarriedExecutionWindow(input: {
   let db: DatabaseSync | undefined;
   try {
     db = openWindow(input.root);
-    const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
+    const { header, members } = readSnapshot(db);
     if (!headerHolds(header, input.anchor, input.bounds)) return null;
-    const members = db
-      .prepare("SELECT * FROM members ORDER BY position")
-      .all() as unknown as MemberRow[];
     // Positions only grow and only the oldest leave, so a held window is one unbroken run.
     const unbroken = members.every(
       (row, index) =>
