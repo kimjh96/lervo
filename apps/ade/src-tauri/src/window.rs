@@ -10,6 +10,28 @@ use serde_json::json;
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{Emitter, Runtime, Webview, WebviewWindow, Window, WindowEvent};
 
+/// Opens the window `tauri.conf.json` describes, which each configuration, the platform ones
+/// included, leaves to the shell (`create: false`) so that a measured window opens shaped apart
+/// from the user's (`measure`).
+pub fn open<R: Runtime>(
+    app: &tauri::App<R>,
+    measurement: Option<&crate::measure::Measurement>,
+) -> tauri::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    match measurement {
+        Some(measurement) => measurement.shape(window).build()?,
+        None => window.build()?,
+    };
+    Ok(())
+}
+
 /// How long a transparent window waits for its page's first frame before it turns opaque anyway.
 const PAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
 
@@ -150,4 +172,27 @@ fn clicked_just_now() -> bool {
 #[cfg(not(target_os = "macos"))]
 fn clicked_just_now() -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    /// A platform's configuration replaces the whole window list, so each file that lists the
+    /// window must leave it to `open`, or the configured window takes the label `open` needs.
+    #[test]
+    fn every_configuration_leaves_the_window_to_the_shell() {
+        for (name, source) in [
+            ("tauri.conf.json", include_str!("../tauri.conf.json")),
+            (
+                "tauri.macos.conf.json",
+                include_str!("../tauri.macos.conf.json"),
+            ),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(source).expect(name);
+            let windows = config["app"]["windows"].as_array().expect(name);
+            assert!(!windows.is_empty(), "{name} lists no window");
+            for window in windows {
+                assert_eq!(window["create"], false, "{name} creates its window");
+            }
+        }
+    }
 }

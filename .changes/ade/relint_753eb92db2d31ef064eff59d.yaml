@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_753eb92db2d31ef064eff59d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A window the ADE opens for a measurement or a capture keeps its page state in memory apart from your own window, and opens in the light or dark appearance its scenario names without changing the system appearance"

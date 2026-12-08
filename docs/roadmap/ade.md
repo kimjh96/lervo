@@ -227,7 +227,8 @@ On 2026-12-03 the start screen had grown back to 120,141 of its 122,880 gzip byt
 
 **The harness.** `apps/ade/scripts/measure-webview.mjs` runs the webview scenarios against the release shell and the scripted core of `session-host/examples/interface`, one window per scenario. Its header lists the builds it needs.
 
-- **The shell's part.** Only with `LERVO_ADE_MEASURE=<scenario>` and `LERVO_ADE_MEASURE_OUT=<path>` does the shell tell the page its scenario and accept its report.
+- **The shell's part.** Only with `LERVO_ADE_MEASURE=<scenario>` and `LERVO_ADE_MEASURE_OUT=<path>` does the shell tell the page its scenario and accept its report. Such a window keeps its page's state in a WebKit store of its own that lives only in memory, so it never reads or writes the projects and lists of the user's window, and a scenario that ends in `-light` or `-dark` opens the window in that appearance, native material included.
+- **Real-window captures.** `apps/ade/scripts/capture-window.mjs` opens the installed app, or a shell it names, over the scripted core in light or dark, checks that the page shows that appearance in a store of its own, and captures that window alone by its window number. It refuses a shell from before the separate store.
 - **The page's part.** It loads the measurement module, `src/platform/measure/`, lazily. The module drives the app through the DOM, as a person would.
 - **CPU and memory.** The driver samples them for the shell and the WebKit processes that started with it.
 - **Keystrokes.** They come from the page, so the keystroke figure is the interface's share of the echo, without the system's input path.

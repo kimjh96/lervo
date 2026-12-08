@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::window::Color;
-use tauri::{Runtime, WebviewWindow};
+use tauri::{Manager, Runtime, Theme, WebviewWindow, WebviewWindowBuilder};
 
 /// A scenario name the page understands, such as `cold-start` or `idle-hidden`.
 fn scenario_name(value: &str) -> bool {
@@ -39,7 +39,35 @@ impl Measurement {
             main_epoch_ms,
         })
     }
+
+    /// The appearance the scenario names with its `-light` or `-dark` end.
+    fn theme(&self) -> Option<Theme> {
+        if self.scenario.ends_with("-light") {
+            Some(Theme::Light)
+        } else if self.scenario.ends_with("-dark") {
+            Some(Theme::Dark)
+        } else {
+            None
+        }
+    }
+
+    /// Shapes the measured window apart from the user's own: its page keeps its state in a store
+    /// of its own that lives only in memory, so a measurement or capture never reads or writes the
+    /// projects and lists the user's window keeps in the app's WebKit store, and a cold start
+    /// starts from none. A scenario that names an appearance opens this window in it, native
+    /// material included, and leaves the system's appearance alone (ADE craft rules, 17).
+    pub fn shape<'a, R: Runtime, M: Manager<R>>(
+        &self,
+        window: WebviewWindowBuilder<'a, R, M>,
+    ) -> WebviewWindowBuilder<'a, R, M> {
+        window.incognito(true).theme(self.theme())
+    }
 }
+
+/// What a shell that shapes its measured window apart tells the page as `__LERVO_MEASURE__.store`.
+/// `scripts/capture-window.mjs` finds it in a shell before it opens one, because an older shell
+/// measured in the user's own WebKit store.
+const PRIVATE_STORE: &str = "lervo-measure-private-store";
 
 /// The plugin that tells the page its scenario, before any page script runs.
 pub fn plugin<R: Runtime>(measurement: Option<&Measurement>) -> TauriPlugin<R> {
@@ -47,8 +75,8 @@ pub fn plugin<R: Runtime>(measurement: Option<&Measurement>) -> TauriPlugin<R> {
     match measurement {
         Some(measurement) => builder
             .js_init_script(format!(
-                "globalThis.__LERVO_MEASURE__ = {{ scenario: \"{}\", mainEpochMs: {} }};",
-                measurement.scenario, measurement.main_epoch_ms
+                "globalThis.__LERVO_MEASURE__ = {{ scenario: \"{}\", mainEpochMs: {}, store: \"{}\" }};",
+                measurement.scenario, measurement.main_epoch_ms, PRIVATE_STORE
             ))
             .build(),
         None => builder.build(),
@@ -94,7 +122,26 @@ pub fn measure_opaque(
 
 #[cfg(test)]
 mod tests {
-    use super::scenario_name;
+    use super::{Measurement, scenario_name};
+
+    fn measuring(scenario: &str) -> Measurement {
+        Measurement {
+            scenario: scenario.to_owned(),
+            out: "/tmp/report.json".into(),
+            main_epoch_ms: 0,
+        }
+    }
+
+    #[test]
+    fn opens_in_the_appearance_the_scenario_names() {
+        assert_eq!(measuring("start-light").theme(), Some(tauri::Theme::Light));
+        assert_eq!(
+            measuring("long-conversation-dark").theme(),
+            Some(tauri::Theme::Dark)
+        );
+        assert_eq!(measuring("cold-start").theme(), None);
+        assert_eq!(measuring("darkish").theme(), None);
+    }
 
     #[test]
     fn accepts_only_plain_scenario_names() {
