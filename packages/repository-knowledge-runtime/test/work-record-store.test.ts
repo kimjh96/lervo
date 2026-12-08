@@ -381,11 +381,11 @@ describe("the open records a turn's promises are judged against (ADR-0747)", () 
         itemId: work,
         title: "Write the store",
         doneWhen: "Its tests pass",
-        state: "closed after the turn ended",
+        state: "open when the turn ended",
       },
     ]);
     expect(agentOpenWorkRecords(storage, yuna.agentId, now)).toContainEqual(
-      expect.objectContaining({ itemId: work, state: "closed after the turn ended" }),
+      expect.objectContaining({ itemId: work, state: "open when the turn ended" }),
     );
     expect(agentOpenWorkRecords(storage, juno.agentId, later)).toEqual([]);
   });

@@ -177,7 +177,9 @@ async function judgeAfterHold(
       now,
       include: [...first.rules.map((rule) => rule.ruleId), ...namedRules],
     }),
-    turnPromiseWork(ports, input.evidenceRoot, turn.agent),
+    // A turn judged whole again is judged against the records open when it ended, so a record
+    // closed since then is read too; the stretch after the hold reads the records as they are.
+    turnPromiseWork(ports, input.evidenceRoot, turn.agent, whole ? first.at : null),
   ]);
   if (rules === null) {
     await unchecked("rules_unreadable", stretch);
@@ -189,13 +191,13 @@ async function judgeAfterHold(
   const promised = [...first.rules.map((rule) => rule.ruleId), ...namedRules].includes(
     TURN_PROMISE_REQUIREMENT_ID,
   );
-  const { rules: own, openWork } = promiseJudged(
+  const firstRules =
     first.rules.length === 0
       ? rules.selected
-      : first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []),
-    work,
-    first.rules.length === 0 || promised,
-  );
+      : first.rules.flatMap(({ ruleId }) => rules.byId.get(ruleId) ?? []);
+  const add = first.rules.length === 0 || promised;
+  const { rules: own, openWork } = promiseJudged(firstRules, work, add);
+  const openWhenEnded = promiseJudged(firstRules, work, add, first.at).openWork;
   // What the turn wrote about the named rules is counted on its own entry, once.
   const judged = [
     ...own,
@@ -206,13 +208,18 @@ async function judgeAfterHold(
   const bound = await ports.openAsk(input.provider, deadline);
   // The stretch after the hold ends with the message the provider just reported; the stretch the
   // first `Stop` read ended before it.
-  const judge = (start: number, until: number, lastMessage: string | null) =>
+  const judge = (
+    start: number,
+    until: number,
+    lastMessage: string | null,
+    records: typeof openWork = openWork,
+  ) =>
     judgeTurnRange(
       {
         entry: first,
         range: { path: transcript.path, start, end: until },
         lastMessage,
-        openWork,
+        openWork: records,
         rules: judged,
       },
       input.provider,
@@ -231,7 +238,10 @@ async function judgeAfterHold(
   // The turn's own judgment is done again over the stretch the first `Stop` read, as the resident
   // judges it, and what the turn wrote after the hold is its correction as when the first judged
   // it. So the resident judging the entry meanwhile leaves the stretch after the hold recorded.
-  const [result, later] = await Promise.all([judge(transcript.start, transcript.end, null), since]);
+  const [result, later] = await Promise.all([
+    judge(transcript.start, transcript.end, null, openWhenEnded),
+    since,
+  ]);
   // Written only onto the entry as this `Stop` read it: the resident judges an unchecked entry,
   // held or not, while turns run, and a judgment it recorded meanwhile stays. The correction is
   // written after it, as `afterHold` alone, so no race drops it.
