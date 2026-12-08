@@ -5,11 +5,16 @@
 // installed app only after the real-app check passed there and the bundle is signed and carries
 // the tag's version. Every effect goes through `effects`, so a test can show which ones never run.
 
-/** Why an install stopped. Each code names the step that refused, before or after the app moved. */
+/**
+ * Why an install stopped, and what `/Applications/Lervo.app` is then (`app`): `unchanged` when
+ * the old app is still in place, `new` when the tag's build replaced it, and `missing` when the
+ * swap and the way back both failed. The command says exactly that, never more (pli_86067955).
+ */
 export class InstallRefused extends Error {
-  constructor(code, detail) {
+  constructor(code, detail, app = "unchanged") {
     super(`${code}: ${detail}`);
     this.code = code;
+    this.app = app;
   }
 }
 
@@ -35,7 +40,7 @@ const tail = (text, count = 8) => (text ?? "").trimEnd().split("\n").slice(-coun
  * Installs the ADE at `tag` and answers the install record. `paths` gives the checkout (`root`),
  * the shared build cache (`target`), `/Applications` (`applications`), and the release directory
  * (`releases`). `effects.run(command, args, { cwd, env })` answers `{ status, stdout }`; the rest
- * create, rename, write, and hash files. The clean worktree is removed however the install ends.
+ * create, rename, remove, write, and hash files. The clean worktree is removed however the install ends.
  */
 export function installApp(tag, paths, effects) {
   const version = versionOf(tag);
@@ -118,28 +123,24 @@ function installFrom(tree, release, paths, effects) {
       `the bundle says ${shown}, the tag ${release.version}`,
     );
 
-  // Copy beside the installed app first, so the swap is two renames on one volume and a running
-  // window keeps reading the files it opened.
+  // Copy beside the installed app first, so the swap is renames on one volume and a running window
+  // keeps reading the files it opened. Until the swap, any failure removes the copy.
   const stamp = stampOf(effects.now());
   const installed = `${paths.applications}/Lervo.app`;
   const staged = `${paths.applications}/.Lervo.app.installing-${stamp}`;
-  step("ade_install_copy_failed", "ditto", [built, staged]);
-  step("ade_install_signature_invalid", "codesign", ["--verify", "--deep", "--strict", staged]);
-  const hashes = effects.hashes(staged);
-
   const directory = `${paths.releases}/ade-${release.version}`;
-  effects.mkdir(directory);
-  const set = `${paths.applications}/.Lervo.app.replaced-${stamp}`;
-  const replacing = effects.exists(installed);
-  if (replacing) effects.rename(installed, set);
+  let hashes;
+  let replaced;
   try {
-    effects.rename(staged, installed);
+    step("ade_install_copy_failed", "ditto", [built, staged]);
+    step("ade_install_signature_invalid", "codesign", ["--verify", "--deep", "--strict", staged]);
+    hashes = effects.hashes(staged);
+    effects.mkdir(directory);
+    replaced = swap(installed, staged, `${directory}/replaced-Lervo.app-${stamp}`, effects);
   } catch (error) {
-    if (replacing) effects.rename(set, installed);
-    throw new InstallRefused("ade_install_swap_failed", error.message);
+    effects.remove(staged);
+    throw error;
   }
-  const replaced = replacing ? `${directory}/replaced-Lervo.app-${stamp}` : null;
-  if (replaced !== null) step("ade_install_keep_failed", "mv", [set, replaced]);
 
   const record = {
     tag: release.tag,
@@ -151,6 +152,54 @@ function installFrom(tree, release, paths, effects) {
     gate: gate.trimEnd().split("\n").slice(-4),
     hashes,
   };
-  effects.writeFile(`${directory}/installed-${stamp}.json`, `${JSON.stringify(record, null, 2)}\n`);
+  try {
+    effects.writeFile(
+      `${directory}/installed-${stamp}.json`,
+      `${JSON.stringify(record, null, 2)}\n`,
+    );
+  } catch (error) {
+    throw new InstallRefused(
+      "ade_install_record_failed",
+      `${release.tag} is installed, but its record was not written: ${error.message}`,
+      "new",
+    );
+  }
   return record;
+}
+
+/**
+ * Puts `staged` in place of `installed` and answers where the replaced app went, or null when no
+ * app was there. The old app moves straight into the release directory first, so nothing can fail
+ * after the new app took its place; a release directory on another volume refuses before that.
+ */
+function swap(installed, staged, kept, effects) {
+  if (!effects.exists(installed)) {
+    rename("ade_install_swap_failed", staged, installed, effects);
+    return null;
+  }
+  rename("ade_install_keep_failed", installed, kept, effects);
+  try {
+    effects.rename(staged, installed);
+  } catch (error) {
+    try {
+      effects.rename(kept, installed);
+    } catch (back) {
+      throw new InstallRefused(
+        "ade_install_restore_failed",
+        `${error.message}; moving the old app back failed too (${back.message}), so it is at ${kept}`,
+        "missing",
+      );
+    }
+    throw new InstallRefused("ade_install_swap_failed", error.message);
+  }
+  return kept;
+}
+
+/** Renames `from` to `to`, or refuses with `code` while `/Applications/Lervo.app` is unchanged. */
+function rename(code, from, to, effects) {
+  try {
+    effects.rename(from, to);
+  } catch (error) {
+    throw new InstallRefused(code, `${from} could not move to ${to}: ${error.message}`);
+  }
 }

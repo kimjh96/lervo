@@ -18,8 +18,8 @@ const PATHS = {
 const BUILT = "/target/release/bundle/macos/Lervo.app";
 const INSTALLED = "/Applications/Lervo.app";
 const STAGED = `/Applications/.Lervo.app.installing-${STAMP}`;
-const SET_ASIDE = `/Applications/.Lervo.app.replaced-${STAMP}`;
 const RELEASE = "/releases/ade-0.26.2";
+const KEPT = `${RELEASE}/replaced-Lervo.app-${STAMP}`;
 const GATE_PASSED =
   "long-conversation-light: 0 misses\nlong-conversation-dark: 0 misses\nreal-app check: passed\n";
 
@@ -33,14 +33,15 @@ function usual(key: string): Run {
 
 /**
  * A Mac that records every effect in order, one line each. `answer` replaces the usual answer for
- * a command, `installed` says whether an app is already in `/Applications`, and `failRename` names
- * a path whose rename fails.
+ * a command, `installed` says whether an app is already in `/Applications`, `failRename` names the
+ * paths whose rename fails, and `failWrite` fails writing the install record.
  */
 function mac({
   answer = () => undefined,
   installed = true,
-  failRename = "",
-}: { answer?: Answer; installed?: boolean; failRename?: string } = {}) {
+  failRename = [],
+  failWrite = false,
+}: { answer?: Answer; installed?: boolean; failRename?: string[]; failWrite?: boolean } = {}) {
   const effects: string[] = [];
   const environments: Record<string, Record<string, string> | undefined> = {};
   const counts = new Map<string, number>();
@@ -66,10 +67,14 @@ function mac({
     },
     rename(from: string, to: string) {
       effects.push(`rename ${from} ${to}`);
-      if (from === failRename) throw new Error(`EXDEV: cannot move ${from}`);
+      if (failRename.includes(from)) throw new Error(`EXDEV: cannot move ${from}`);
+    },
+    remove(path: string) {
+      effects.push(`remove ${path}`);
     },
     writeFile(path: string, text: string) {
       effects.push(`write ${path} ${text}`);
+      if (failWrite) throw new Error("ENOSPC: no space left");
     },
     hashes: () => ({ Lervo: "a".repeat(64), "lervo-session-host": "b".repeat(64) }),
     now: () => new Date("2026-12-08T02:15:30.000Z"),
@@ -78,15 +83,15 @@ function mac({
 
 /** The effects that bundle, or touch `/Applications` or the release directory. */
 const installing = (effects: string[]) =>
-  effects.filter((line) => /^(ditto|mv|mkdir|rename|write) |bundle-app\.mjs/u.test(line));
+  effects.filter((line) => /^(ditto|mkdir|rename|write) |bundle-app\.mjs/u.test(line));
 const copying = (effects: string[]) =>
-  effects.filter((line) => /^(ditto|mv|rename|write) /u.test(line));
+  effects.filter((line) => /^(ditto|rename|write) /u.test(line));
 
 function refusal(run: () => unknown) {
   try {
     run();
   } catch (error) {
-    return error as Error & { code: string };
+    return error as Error & { code: string; app: string };
   }
   throw new Error("the install did not refuse");
 }
@@ -159,6 +164,41 @@ describe("the ADE install command (pli_770246de)", () => {
     expect(copying(fake.effects)).toEqual([]);
   });
 
+  it("refuses a worktree that is not at the tag's commit, before building", () => {
+    const fake = mac({
+      answer: (key, count) =>
+        key === "git rev-parse" && count === 1
+          ? { status: 0, stdout: `${"0".repeat(40)}\n` }
+          : undefined,
+    });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error.code).toBe("ade_install_tree_changed");
+    expect(error.message).toContain("before building");
+    expect(fake.effects.some((line) => line.startsWith("pnpm"))).toBe(false);
+  });
+
+  it("refuses a built bundle whose signature fails, before copying it", () => {
+    const fake = mac({
+      answer: (key, count) =>
+        key === "codesign" && count === 0 ? { status: 1, stdout: "invalid signature" } : undefined,
+    });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error.code).toBe("ade_install_signature_invalid");
+    expect(fake.effects).toContain(`codesign --verify --deep --strict ${BUILT}`);
+    expect(copying(fake.effects)).toEqual([]);
+  });
+
+  it("removes the copy from /Applications when its signature fails", () => {
+    const fake = mac({
+      answer: (key, count) =>
+        key === "codesign" && count === 1 ? { status: 1, stdout: "invalid signature" } : undefined,
+    });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error).toMatchObject({ code: "ade_install_signature_invalid", app: "unchanged" });
+    expect(installing(fake.effects).slice(-1)).toEqual([`ditto ${BUILT} ${STAGED}`]);
+    expect(fake.effects).toContain(`remove ${STAGED}`);
+  });
+
   it("refuses a bundle whose version is not the tag's, before copying anything", () => {
     const fake = mac({
       answer: (key) =>
@@ -177,9 +217,8 @@ describe("the ADE install command (pli_770246de)", () => {
       "node scripts/bundle-app.mjs",
       `ditto ${BUILT} ${STAGED}`,
       `mkdir ${RELEASE}`,
-      `rename ${INSTALLED} ${SET_ASIDE}`,
+      `rename ${INSTALLED} ${KEPT}`,
       `rename ${STAGED} ${INSTALLED}`,
-      `mv ${SET_ASIDE} ${RELEASE}/replaced-Lervo.app-${STAMP}`,
       `write ${RELEASE}/installed-${STAMP}.json`,
     ]);
     expect(fake.effects).toContain(`codesign --verify --deep --strict ${STAGED}`);
@@ -188,7 +227,7 @@ describe("the ADE install command (pli_770246de)", () => {
       version: "0.26.2",
       commit: COMMIT,
       app: INSTALLED,
-      replaced: `${RELEASE}/replaced-Lervo.app-${STAMP}`,
+      replaced: KEPT,
       gate: GATE_PASSED.trimEnd().split("\n"),
     });
     const written = fake.effects.find((line) => line.startsWith("write ")) ?? "";
@@ -197,23 +236,61 @@ describe("the ADE install command (pli_770246de)", () => {
   });
 
   it("puts the installed app back when the new one cannot take its place", () => {
-    const fake = mac({ failRename: STAGED });
-    expect(refusal(() => installApp("ade-v0.26.2", PATHS, fake)).code).toBe(
-      "ade_install_swap_failed",
-    );
-    expect(fake.effects.filter((line) => line.startsWith("rename "))).toEqual([
-      `rename ${INSTALLED} ${SET_ASIDE}`,
+    const fake = mac({ failRename: [STAGED] });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error).toMatchObject({ code: "ade_install_swap_failed", app: "unchanged" });
+    expect(fake.effects.filter((line) => /^(rename|remove) /u.test(line))).toEqual([
+      `rename ${INSTALLED} ${KEPT}`,
       `rename ${STAGED} ${INSTALLED}`,
-      `rename ${SET_ASIDE} ${INSTALLED}`,
+      `rename ${KEPT} ${INSTALLED}`,
+      `remove ${STAGED}`,
     ]);
     expect(fake.effects.some((line) => line.startsWith("write "))).toBe(false);
+  });
+
+  it("refuses before the swap when the old app cannot move to the release directory (pli_86067955)", () => {
+    const fake = mac({ failRename: [INSTALLED] });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error).toMatchObject({ code: "ade_install_keep_failed", app: "unchanged" });
+    expect(fake.effects.filter((line) => /^(rename|remove) /u.test(line))).toEqual([
+      `rename ${INSTALLED} ${KEPT}`,
+      `remove ${STAGED}`,
+    ]);
+  });
+
+  it("says the app is missing, and where the old one is, when the way back fails too", () => {
+    const fake = mac({ failRename: [STAGED, KEPT] });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error).toMatchObject({ code: "ade_install_restore_failed", app: "missing" });
+    expect(error.message).toContain(KEPT);
+  });
+
+  it("says the new build is installed when only its record cannot be written", () => {
+    const fake = mac({ failWrite: true });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error).toMatchObject({ code: "ade_install_record_failed", app: "new" });
+    expect(fake.effects).not.toContain(`remove ${STAGED}`);
+  });
+
+  it("leaves the installed app in place on every refusal before the swap", () => {
+    const failing: Answer[] = [
+      (key) => (key === "node scripts/check-real-app.mjs" ? { status: 1, stdout: "" } : undefined),
+      (key) => (key === "node scripts/bundle-app.mjs" ? { status: 1, stdout: "" } : undefined),
+      (key) => (key === "ditto" ? { status: 1, stdout: "" } : undefined),
+      (key, count) => (key === "codesign" && count === 1 ? { status: 1, stdout: "" } : undefined),
+    ];
+    for (const answer of failing) {
+      const fake = mac({ answer });
+      expect(refusal(() => installApp("ade-v0.26.2", PATHS, fake)).app).toBe("unchanged");
+      expect(fake.effects.some((line) => line.startsWith(`rename ${INSTALLED}`))).toBe(false);
+    }
   });
 
   it("installs on a Mac with no Lervo yet and records that nothing was replaced", () => {
     const fake = mac({ installed: false });
     const record = installApp("ade-v0.26.2", PATHS, fake);
     expect(record.replaced).toBeNull();
-    expect(fake.effects.filter((line) => /^(rename|mv) /u.test(line))).toEqual([
+    expect(fake.effects.filter((line) => /^(rename|remove) /u.test(line))).toEqual([
       `rename ${STAGED} ${INSTALLED}`,
     ]);
   });

@@ -64,6 +64,15 @@ function hashes(app) {
   );
 }
 
+/** What a stopped install says about `/Applications/Lervo.app`, from what the steps report. */
+function outcome(app) {
+  if (app === "unchanged") return "/Applications/Lervo.app was not replaced.";
+  if (app === "new") return `/Applications/Lervo.app is the ${tag} build.`;
+  if (app === "missing")
+    return "/Applications/Lervo.app is missing: move the old app named above back to it.";
+  return "The install stopped on an unexpected error: check /Applications/Lervo.app.";
+}
+
 /** The scratch directory that holds the clean worktree, removed when the install ends. */
 let scratch;
 
@@ -87,6 +96,7 @@ const effects = {
   exists: existsSync,
   mkdir: (path) => mkdirSync(path, { recursive: true }),
   rename: renameSync,
+  remove: (path) => rmSync(path, { force: true, recursive: true }),
   writeFile: (path, text) => writeFileSync(path, text),
   hashes,
   now: () => new Date(),
@@ -109,7 +119,7 @@ try {
   );
 } catch (error) {
   process.stderr.write(`${error instanceof InstallRefused ? error.message : error.stack}\n`);
-  process.stderr.write("/Applications/Lervo.app was not replaced.\n");
+  process.stderr.write(`${outcome(error instanceof InstallRefused ? error.app : "unknown")}\n`);
   process.exitCode = 1;
 } finally {
   if (scratch !== undefined) rmSync(scratch, { force: true, recursive: true });
