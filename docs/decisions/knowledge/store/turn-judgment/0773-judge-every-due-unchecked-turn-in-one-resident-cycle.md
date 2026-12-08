@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amends: [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (one unchecked turn per cycle), [ADR-0764](0764-judge-an-unchecked-correction-again-in-the-resident.md) (the resident's one judgment per cycle), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Unfinished)
-Related: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)
+Amends: [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (one unchecked turn per cycle), [ADR-0764](0764-judge-an-unchecked-correction-again-in-the-resident.md) (the resident's one judgment per cycle), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Unfinished)
+Related: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)
 
 ## Context
 

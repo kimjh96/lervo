@@ -276,6 +276,18 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect((await record(root))[0]).toMatchObject({ status: "unchecked", reason: "budget" });
   });
 
+  it("still asks 13 seconds into a Stop, within the served Stop's 25-second run limit (ADR-0784)", async () => {
+    // One fast-tier call takes 7.5-19 s since the tier reasons before it answers; 13 s in, a
+    // budget cut at the 20-second run limit of other hooks would have had 4 s left and asked nothing.
+    const { root, ports, input, opened } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      elapsedMs: 13_000,
+    });
+    expect(await turnJudgmentAtStop(input, ports)).toContain('"Now the diffs."');
+    expect(opened()).toBe(1);
+    expect((await record(root))[0]).toMatchObject({ status: "judged", held: true });
+  });
+
   it("makes no call when it cannot write pending, and notes the turn for attention", async () => {
     const { root, ports, input, opened } = await setUp({
       lines: [assistant("m1", "Now the diffs.")],

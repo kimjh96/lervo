@@ -154,7 +154,9 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
       process.env.LERVO_USER_STATE_DIRECTORY!,
     );
     const set = io(root);
-    const args = ["set", STORE_COMMAND_RULE_ID, "--point", `tool_call=${check(root)}`];
+    // Each repository here is the same project, so the rule's denial before it is replaced on purpose.
+    const point = ["--point", `tool_call=${check(root)}`, "--drop-denial"];
+    const args = ["set", STORE_COMMAND_RULE_ID, ...point];
     expect(
       await runKnowledgeRuleEnforcement(
         [...args, "--evidence", sha256("owner turn")],

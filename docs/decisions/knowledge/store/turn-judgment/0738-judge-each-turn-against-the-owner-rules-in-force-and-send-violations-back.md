@@ -3,8 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770
-Amends: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
-Related: [ADR-0731](../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
+Amends: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
+Related: [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
 
 ## Context
 
@@ -23,7 +23,7 @@ The figures come from runs on the Mac on 2026-12-06.
 - **Volume.** Between 05:00 and 09:00 UTC, 35 sessions ended 421 turns, 105 an hour. The agent's own text per turn had a median of 963 characters, a 90th percentile of 2,021, and a maximum of 4,767.
 - **One judgment.** A call with no tools, using `haiku`, read one session's progress lines and the language rule. It answered in 4.3 to 6.0 seconds, with about 4,800 input tokens. For 7 of 8 sessions it named exactly the English lines. For one session it also named two Korean lines that held a version name and `pre-push`.
 - **One check.** A second, independent call judged each named line alone. It kept the English line and cleared both Korean ones, in 4.3 seconds each.
-- **The share.** While turns run, [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) admits background calls at most four times an hour. A judgment per turn cannot be background work.
+- **The share.** While turns run, [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) admits background calls at most four times an hour. A judgment per turn cannot be background work.
 
 ## Decision
 
@@ -44,7 +44,7 @@ At a turn's first `Stop`, Lervo judges what the turn said and did against the ow
 
 ### Which of the 23 rules the judge covers
 
-Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whether a machine checks them and what the day showed. The judge covers each rule whose keeping shows in a turn's words, actions, or open work. Rules about the product's state stay with reviews and checks, because a turn cannot show them. [The coverage table](../../../evidence/quality/owner-rule-turn-judge-coverage.md) maps all 23 rules: twelve are judged, among them the two the day violated (`c57d`, `f6e5`; `f6e5` only against the records the agent holds, since work it never recorded shows nowhere), and eleven product, permission, or policy rules are not. The judgment still answers `not_judgeable` for a rule it cannot judge, so the table is the expected result, and the replay checks it. A rule added later is judged when its answer is not `not_judgeable`, and `lervo knowledge rules violations` lists each rule's `not_judgeable` count, so a new product rule shows as one that reviews must keep.
+Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whether a machine checks them and what the day showed. The judge covers each rule whose keeping shows in a turn's words, actions, or open work. Rules about the product's state stay with reviews and checks, because a turn cannot show them. [The coverage table](../../../../evidence/quality/owner-rule-turn-judge-coverage.md) maps all 23 rules: twelve are judged, among them the two the day violated (`c57d`, `f6e5`; `f6e5` only against the records the agent holds, since work it never recorded shows nowhere), and eleven product, permission, or policy rules are not. The judgment still answers `not_judgeable` for a rule it cannot judge, so the table is the expected result, and the replay checks it. A rule added later is judged when its answer is not `not_judgeable`, and `lervo knowledge rules violations` lists each rule's `not_judgeable` count, so a new product rule shows as one that reviews must keep.
 
 ### Two calls, and code that holds them to the turn
 
@@ -65,7 +65,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
 - **Contracts.** Both response contracts are built with `providerOutputSchema` (ADR-0608).
 - **Who answers.** Both calls run through the host's no-capability provider adapter, the same one scope derivation uses, on the provider's fast tier.
-- **Budget from the time left.** They run as part of the turn, not as background work, so the foreground share of ADR-0675 does not apply. Claude Code ends a `Stop` handler at its 30-second timeout, and on 2026-12-06 Lervo's `Stop` already reached 30.4 seconds once and passed 10 seconds 181 times in 28,848 runs (Orin, review of #1288). The judgment therefore takes the time left until the handler is ended, less a 3-second margin for its answer; a served `Stop` ends at the context server's 20-second limit (amended 2026-12-06). Below 8 seconds it makes no call and records the turn `unchecked` (`budget`). The checks run in parallel within the same deadline.
+- **Budget from the time left.** They run as part of the turn, not as background work, so the foreground share of ADR-0675 does not apply. Claude Code ends a `Stop` handler at its 30-second timeout, and on 2026-12-06 Lervo's `Stop` already reached 30.4 seconds once and passed 10 seconds 181 times in 28,848 runs (Orin, review of #1288). The judgment therefore takes the time left until the handler is ended, less a 3-second margin for its answer; a served `Stop` ends at the context server's 25-second `Stop` run limit (amended 2026-12-06 and by ADR-0784). Below 8 seconds it makes no call and records the turn `unchecked` (`budget`). The checks run in parallel within the same deadline.
 - **Written before it is asked.** Before the first call, the turn's entry is written to the judgment record as `pending`. A judgment that finishes replaces it. A handler that the provider ends at its timeout leaves `pending`, and the next reader counts a `pending` entry older than 60 seconds as `unchecked` (`hook_ended`). A turn is never left with no entry.
 - **One writer at a time.** Every `Stop` of the host writes the same file, about 105 times an hour. Each write holds `withSqliteFileLock` on the file, reads it, merges only its own entries, and writes it back, as the scope attempt record does (#1260). Waiting for the lock counts against the judgment's time left.
 
