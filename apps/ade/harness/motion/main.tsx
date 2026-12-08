@@ -14,7 +14,7 @@ import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import { tick } from "./clock";
+import { hold, tick } from "./clock";
 import { read, type Reading, watch } from "./frames";
 import { SCENES, SUMMARY } from "./scenes";
 
@@ -57,11 +57,14 @@ function show(name: string, state: number): void {
       </RawIntlProvider>,
     );
   });
+  hold();
 }
 
 (globalThis as { __motion?: unknown }).__motion = {
   scenes: Object.keys(SCENES),
   show,
+  /** Holds what a rendering update started where it stands until the next frame moves it. */
+  hold,
   /** Moves the animations to `now`, then reads the frame and the elements that joined or left. */
   frame,
   /**

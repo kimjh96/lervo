@@ -71,9 +71,16 @@ export function differs(state: PresenceState, wanted: Wanted | null): boolean {
  * replaces it (rules 1 and 2), unless `urgent`: a failure, or a change the person made. Otherwise
  * the shown content leaves from where it is while the new content arrives, on one clock (rule 3).
  * Content cut off before it showed whole leaves the same way, from as far as it came, so of a burst
- * only the latest ever shows whole (rule 1).
+ * only the latest ever shows whole (rule 1). Content that comes to an empty place while the place's
+ * `holder` still arrives shows at once, as anything else drawn into the holder then does, so it
+ * fades on the holder's clock alone rather than again inside it (ADE motion, "Coming and going").
  */
-export function want(state: PresenceState, wanted: Wanted | null, urgent: boolean): PresenceState {
+export function want(
+  state: PresenceState,
+  wanted: Wanted | null,
+  urgent: boolean,
+  holder: "arrives" | "shows" = "shows",
+): PresenceState {
   const shown = shownLayer(state);
   if (wanted !== null && shown?.key === wanted.key)
     return {
@@ -86,10 +93,11 @@ export function want(state: PresenceState, wanted: Wanted | null, urgent: boolea
   if (shown === undefined && wanted === null) return { ...state, pending: null };
   if (shown !== undefined && state.dwelling === shown.id && !urgent)
     return { ...state, pending: wanted ?? "removal" };
-  return admit(state, wanted);
+  return admit(state, wanted, holder === "arrives" && shown === undefined);
 }
 
-function admit(state: PresenceState, wanted: Wanted | null): PresenceState {
+/** Puts `wanted` in the place; it shows at once when `joins`, its holder's arrival under way. */
+function admit(state: PresenceState, wanted: Wanted | null, joins = false): PresenceState {
   const shown = shownLayer(state);
   const back =
     wanted === null
@@ -107,7 +115,7 @@ function admit(state: PresenceState, wanted: Wanted | null): PresenceState {
   });
   let nextId = state.nextId;
   if (back === undefined && wanted !== null)
-    layers.push({ ...wanted, id: nextId++, still: false, leaving: false, returning: false });
+    layers.push({ ...wanted, id: nextId++, still: joins, leaving: false, returning: false });
   return { layers, pending: null, dwelling: null, nextId };
 }
 

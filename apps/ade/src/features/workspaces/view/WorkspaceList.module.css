@@ -54,16 +54,9 @@ li[data-revealed]:not([data-leaving]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  li[data-arrived="true"],
-  li[data-revealed],
-  .repository[data-arrived="true"] {
-    animation: none;
-  }
-
   li[data-leaving],
   .repository[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }
 

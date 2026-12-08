@@ -155,6 +155,5 @@
   .tile[data-leaving],
   .file[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }

@@ -71,10 +71,3 @@
   border: 0;
   background: var(--color-border-subtle);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .entryRow[data-arrived]:not([data-leaving]),
-  .entryRow[data-leaving] {
-    animation: none;
-  }
-}

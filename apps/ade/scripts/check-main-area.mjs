@@ -15,7 +15,7 @@
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
-/* global document, getComputedStyle, innerHeight -- handed to the page */
+/* global document, getComputedStyle, innerHeight, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -159,8 +159,111 @@ async function assertWorks(page, scene) {
   assert.ok(typed.header.top < 0.5, `${scene}: typing moved the header ${typed.header.top} px`);
 }
 
+/** The frames a placing is followed for: past the window's or the view's arrival and the list's. */
+const PLACING_FRAMES = 40;
+
+/**
+ * Longer than the window's arrival (`motion.duration.enter`): how long the window's first frame is
+ * late, its fade not yet moved, before the conversation's items arrive (pli_31daa156).
+ */
+const LATE_MS = 250;
+
+/**
+ * Shows `view` and follows each frame until the list is placed and whole: the list's own opacity,
+ * the opacity of the view and the window that hold it, and its opacity as painted through them.
+ *
+ * Every fade that runs before the list is placed holds still until it is placed, then runs, the
+ * window's or the view's and one that starts after the change. So the holder has not moved when
+ * the list is placed, however fast or slow the machine renders it: the check reads why the holder
+ * still arrives, never how quickly the list was measured, which let a slow CI machine place it
+ * after a fade that had run (Bora and Orin on #1430; a view's change failed with 90 ms frames).
+ *
+ * With `late`, the window opens on a conversation with no items yet, as on a machine whose first
+ * frame comes late, and the items arrive after `LATE_MS` of the page's own time, longer than any
+ * clock of the arrival.
+ */
+const followPlacing = (page, view, theme, { late = false } = {}) =>
+  page.evaluate(
+    ([shown, mode, count, lateMs]) =>
+      new Promise((done) => {
+        const frames = [];
+        const opacity = (element) => Number(getComputedStyle(element).opacity);
+        const held = new Set();
+        // Every motion that runs before the list is placed holds still, including one that starts
+        // after the change, such as a view's arrival that restarts as the old view leaves.
+        const hold = () => {
+          for (const animation of document.getAnimations())
+            if (animation.playState === "running") {
+              animation.pause();
+              held.add(animation);
+            }
+        };
+        const tick = () => {
+          const list = document.querySelector("[data-placed]");
+          let through = 1;
+          for (let box = list?.parentElement ?? null; box !== null; box = box.parentElement)
+            through *= opacity(box);
+          const own = list === null ? 1 : opacity(list);
+          frames.push({ placed: list !== null, own, held: through, painted: own * through });
+          if (list === null) hold();
+          else {
+            for (const animation of held) animation.play();
+            held.clear();
+          }
+          if (frames.length >= count) done(frames);
+          else requestAnimationFrame(tick);
+        };
+        globalThis.__mainArea.show(shown, mode, undefined, lateMs > 0);
+        hold();
+        if (lateMs === 0) {
+          requestAnimationFrame(tick);
+          return;
+        }
+        setTimeout(() => {
+          globalThis.__mainArea.deliver(shown);
+          requestAnimationFrame(tick);
+        }, lateMs);
+      }),
+    [view, theme, PLACING_FRAMES, late ? LATE_MS : 0],
+  );
+
+/**
+ * A conversation placed while what holds it still fades in, the window as it opens or a view as it
+ * changes, shows at once and fades on that clock alone: it never fades again inside it, which
+ * showed it at the square of the holder's opacity (ADE motion, "Coming and going"). Its holder
+ * must still arrive when it is placed, or the check proves nothing.
+ */
+function assertPlacedOnItsHoldersClock(frames, scene) {
+  const first = frames.findIndex((frame) => frame.placed);
+  assert.ok(first !== -1, `${scene}: the conversation was never placed`);
+  // The holder's opacity alone: a list that fades on its own reads low through its own opacity too.
+  assert.ok(
+    frames[first].held < 0.9,
+    `${scene}: the conversation was placed with its holder at ${frames[first].held.toFixed(2)}, after it arrived`,
+  );
+  const faded = frames.find((frame) => frame.placed && frame.own < 0.999);
+  assert.ok(
+    faded === undefined,
+    `${scene}: the conversation fades on its own clock to ${faded?.own.toFixed(2)} inside its holder`,
+  );
+}
+
 const checks = Object.fromEntries(
   ["light", "dark"].flatMap((theme) => [
+    [
+      `a conversation placed as the window opens fades with the window alone, however late, in ${theme}`,
+      async (page) => {
+        const frames = await followPlacing(page, ENDED, theme, { late: true });
+        assertPlacedOnItsHoldersClock(frames, `window, ${theme}`);
+      },
+    ],
+    [
+      `a conversation placed as its view arrives fades with the view alone, in ${theme}`,
+      async (page) => {
+        await show(page, "start", theme);
+        assertPlacedOnItsHoldersClock(await followPlacing(page, ENDED, theme), `view, ${theme}`);
+      },
+    ],
     [
       `a long conversation fits the window as the first view, in ${theme}`,
       async (page) => {
