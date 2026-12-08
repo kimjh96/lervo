@@ -42,7 +42,7 @@ The reason asks the agent to:
 2. first record a step of its own with `lervo work assign --to <its agent ID>`, adding `--after <item-id>` when it waits for other work;
 3. or run `lervo work next none`.
 
-The message is already shown, so the reason asks for no repeat: the agent ends with nothing more, or with one short line on what it recorded (pli_f04ac257). A hold by this check and by an unbacked `@Name` says that once.
+The message is already shown, so the reason asks for no repeat: the agent ends with nothing more, or with one short line on what it recorded (pli_f04ac257). A hold by this check and by an unbacked `@Name` says that once. Every hold says it once at the end of the joined answer, and no hold of any kind asks for the message again ([ADR-0770](../../../decisions/knowledge/store/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md)).
 
 The first `Stop` also holds the turn once when a step the session named since the turn began is an open record that another agent holds, and no change of the turn reached that agent: no record was assigned, asked of, returned, or handed to it (pli_42fc216b). This reads the same `reached` list that backs `@Name`s ([names](names.md)). A change on any of that agent's records backs every step it holds. Steps the agent holds itself, and waits, are never listed. The reason names each record with its holder, as `<item-id> (with <agent-id>)`. It asks the agent to put a new ask on a record and name that record, or to record nothing and end when it only waits for that work as it stands.
 

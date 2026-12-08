@@ -2,7 +2,9 @@
 // its turn for. It holds for what it confirmed in its own turn and in the earlier unchecked turns
 // it judged again, and for the session's violations no hold has reached: those a judgment
 // recorded after their turn's `Stop` returned, and those a turn wrote after it was held. The
-// hold and its marks come from one write.
+// hold and its marks come from one write. ADR-0770: a break of the conversation language is
+// counted and never held, since the message that broke it is already shown and a hold could only
+// ask for it again.
 import type { TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentHoldText, type HeldTurnViolations } from "./turn-judgment-hold-text.js";
@@ -15,6 +17,22 @@ export const UNHELD_WITHIN_MS = 86_400_000;
 
 type Violation = TurnJudgmentEntry["violations"][number];
 
+/**
+ * Whether a rule's violations are counted only, never held (ADR-0770): a rule placed in
+ * `every_reply` that fixes the conversation language.
+ */
+export type CountedOnly = (ruleId: string) => boolean;
+
+/** The rules of `rules` that fix the conversation language, as `CountedOnly`. */
+export function languageRules(
+  rules: ReadonlyMap<string, { fixedLanguage?: string | undefined }>,
+): CountedOnly {
+  return (ruleId) => rules.get(ruleId)?.fixedLanguage !== undefined;
+}
+
+const holdable = (violations: readonly Violation[], countedOnly: CountedOnly) =>
+  violations.filter((violation) => !countedOnly(violation.ruleId));
+
 const sameViolation = (left: Violation, right: Violation) =>
   left.ruleId === right.ruleId &&
   left.kind === right.kind &&
@@ -24,32 +42,37 @@ const sameViolation = (left: Violation, right: Violation) =>
 /**
  * What of an entry no hold reached: its own violations while it is not marked `held`, and what
  * its turn wrote after it was held while no later hold took that. What a holding turn wrote is
- * counted on its own entry, so an entry with `heldBy` has no unheld `afterHold`.
+ * counted on its own entry, so an entry with `heldBy` has no unheld `afterHold`. A violation
+ * `countedOnly` names is never unheld.
  */
-export function unheldViolations(entry: TurnJudgmentEntry): {
+export function unheldViolations(
+  entry: TurnJudgmentEntry,
+  countedOnly: CountedOnly,
+): {
   turn: readonly Violation[];
   afterHold: readonly Violation[];
 } {
   const after = entry.afterHold;
   return {
-    turn: entry.held === true ? [] : entry.violations,
+    turn: entry.held === true ? [] : holdable(entry.violations, countedOnly),
     afterHold:
       entry.heldBy !== undefined || after === undefined || after.heldBy !== undefined
         ? []
-        : after.violations,
+        : holdable(after.violations, countedOnly),
   };
 }
 
-const hasUnheld = (entry: TurnJudgmentEntry) => {
-  const unheld = unheldViolations(entry);
+const hasUnheld = (entry: TurnJudgmentEntry, countedOnly: CountedOnly) => {
+  const unheld = unheldViolations(entry, countedOnly);
   return unheld.turn.length > 0 || unheld.afterHold.length > 0;
 };
 
 /**
- * The session's entries with a confirmed violation that no hold reached, at most the two oldest
- * of the last day. Neither the own turn nor an earlier turn judged again with it is taken.
+ * The session's entries of the last day with a violation no hold reached, oldest first. Neither
+ * the own turn nor an earlier turn judged again with it is a candidate. Which of their rules are
+ * counted only is known once the rules are read, so `unheldTurns` takes from these.
  */
-export function unheldTurns(
+export function unheldCandidates(
   record: readonly TurnJudgmentEntry[],
   turn: { turnKey: string; sessionDigest: string },
   earlier: readonly TurnJudgmentEntry[],
@@ -62,9 +85,18 @@ export function unheldTurns(
         item.turnKey !== turn.turnKey &&
         !earlier.some((judged) => judged.turnKey === item.turnKey) &&
         now.getTime() - Date.parse(item.at) < UNHELD_WITHIN_MS &&
-        hasUnheld(item),
+        hasUnheld(item, () => false),
     )
-    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at));
+}
+
+/** The candidates with a violation a hold may name, at most the two oldest. */
+export function unheldTurns(
+  candidates: readonly TurnJudgmentEntry[],
+  countedOnly: CountedOnly,
+): TurnJudgmentEntry[] {
+  return candidates
+    .filter((item) => hasUnheld(item, countedOnly))
     .slice(0, UNHELD_TURNS)
     .map((item) =>
       // Written back as the record stores it: an unchecked entry with no transcript range reads
@@ -79,8 +111,12 @@ export function unheldTurns(
  * own violations, and its `afterHold` marked held by it too, so that turn's correction speaks for
  * both. An `afterHold` already there was the entry's own turn's, written before this hold.
  */
-function markUnheld(entry: TurnJudgmentEntry, holder: string): TurnJudgmentEntry {
-  const unheld = unheldViolations(entry);
+function markUnheld(
+  entry: TurnJudgmentEntry,
+  holder: string,
+  countedOnly: CountedOnly,
+): TurnJudgmentEntry {
+  const unheld = unheldViolations(entry, countedOnly);
   const turn = unheld.turn.length > 0;
   return {
     ...entry,
@@ -115,21 +151,26 @@ export async function recordAndHold(
     earlier: readonly TurnJudgmentEntry[];
     unheld: readonly TurnJudgmentEntry[];
     ruleText: HeldTurnViolations["ruleText"];
+    countedOnly: CountedOnly;
     hold: boolean;
   },
 ): Promise<string | null> {
-  const { jobs, entries, earlier, unheld, ruleText, hold } = judged;
+  const { jobs, entries, earlier, unheld, ruleText, countedOnly, hold } = judged;
   const own = entries.at(-1)!; // The turn this `Stop` ends is the last job.
-  // An earlier turn already held for a violation is not held for it again.
+  // An earlier turn already held for a violation is not held for it again, and a counted one is
+  // never held: a turn that broke only those is recorded with no hold and no mark.
   const fresh = new Map(
     entries.map((item, at): [string, readonly Violation[]] => [
       item.turnKey,
-      jobs[at]!.entry.held === true
-        ? item.violations.filter(
-            (violation) =>
-              !jobs[at]!.entry.violations.some((held) => sameViolation(held, violation)),
-          )
-        : item.violations,
+      holdable(
+        jobs[at]!.entry.held === true
+          ? item.violations.filter(
+              (violation) =>
+                !jobs[at]!.entry.violations.some((held) => sameViolation(held, violation)),
+            )
+          : item.violations,
+        countedOnly,
+      ),
     ]),
   );
   const unheldKeys = new Set(unheld.map((item) => item.turnKey));
@@ -137,7 +178,7 @@ export async function recordAndHold(
     const endedAt = item.turnKey === own.turnKey ? null : item.at;
     if (!unheldKeys.has(item.turnKey))
       return [{ earlierTurnEndedAt: endedAt, violations: fresh.get(item.turnKey)!, ruleText }];
-    const { turn, afterHold } = unheldViolations(item);
+    const { turn, afterHold } = unheldViolations(item, countedOnly);
     return [
       { earlierTurnEndedAt: endedAt, violations: turn, ruleText },
       { earlierTurnEndedAt: endedAt, afterHold: true, violations: afterHold, ruleText },
@@ -156,7 +197,7 @@ export async function recordAndHold(
         item.turnKey === own.turnKey
           ? { ...item, held: true as const }
           : unheldKeys.has(item.turnKey)
-            ? markUnheld(item, own.turnKey)
+            ? markUnheld(item, own.turnKey, countedOnly)
             : fresh.get(item.turnKey)!.length > 0
               ? { ...item, held: true as const, heldBy: own.turnKey }
               : item,

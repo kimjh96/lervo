@@ -25,6 +25,11 @@ export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItem
   putRight: number;
   /** Turns sent back whose correction no judgment reached, so neither put right nor not. */
   correctionUnchecked: number;
+  /**
+   * ADR-0770: the rule fixes the conversation language, so its violations are counted and never
+   * held, and `sentBack`, `putRight`, and `correctionUnchecked` stay 0. Absent for other rules.
+   */
+  counted?: true;
 }
 
 /**

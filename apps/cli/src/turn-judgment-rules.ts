@@ -26,6 +26,11 @@ import { runningTurnRuleIds } from "./terminal-turn-rules-record.js";
 /** A rule the judgment is given, with the content hash the record keeps. */
 export interface TurnJudgmentRule extends OwnerRuleTurnSubject {
   contentHash: string;
+  /**
+   * The conversation language a rule placed in `every_reply` fixes. ADR-0770: a break of it is
+   * counted and never held, since the message that broke it is already shown.
+   */
+  fixedLanguage?: string;
 }
 
 /** The ports a selection reads; tests replace them. */
@@ -81,6 +86,21 @@ export function rulesSelectedBy(
   );
 }
 
+/**
+ * The rules for every action as the judgment is given them, each keeping the conversation
+ * language it fixes, which tells the hold what it only counts (ADR-0770).
+ */
+export function turnJudgmentSubjects(
+  rules: readonly { ruleId: string; contentHash: string; block: string; fixedLanguage?: string }[],
+): TurnJudgmentRule[] {
+  return rules.map(({ ruleId, contentHash, block, fixedLanguage }) => ({
+    ruleId,
+    contentHash,
+    text: block,
+    ...(fixedLanguage === undefined ? {} : { fixedLanguage }),
+  }));
+}
+
 export const defaultTurnJudgmentRulePorts: TurnJudgmentRulePorts = {
   repositoryWide: async ({ evidenceRoot, executionRoot, now }) => {
     const { set } = await loadRepositoryRuleSet({
@@ -90,10 +110,7 @@ export const defaultTurnJudgmentRulePorts: TurnJudgmentRulePorts = {
       now,
       record: false,
     });
-    return (
-      set?.rules.map(({ ruleId, contentHash, block }) => ({ ruleId, contentHash, text: block })) ??
-      null
-    );
+    return set === null ? null : turnJudgmentSubjects(set.rules);
   },
   writesSelected: ({ evidenceRoot, provider, providerSessionId }) =>
     runningTurnRuleIds(evidenceRoot, provider, providerSessionId).catch(() => []),
@@ -122,6 +139,21 @@ export const defaultTurnJudgmentRulePorts: TurnJudgmentRulePorts = {
     }
   },
 };
+
+/**
+ * The rules whose violations are counted and never held (ADR-0770), as the hold reads them: those
+ * of the rules for every action that fix the conversation language. Null when the set cannot be
+ * read.
+ */
+export async function countedOnlyRuleIds(
+  input: { evidenceRoot: string; executionRoot: string; now: Date },
+  ports: Pick<TurnJudgmentRulePorts, "repositoryWide"> = defaultTurnJudgmentRulePorts,
+): Promise<string[] | null> {
+  const wide = await ports.repositoryWide(input).catch(() => null);
+  return (
+    wide?.filter((rule) => rule.fixedLanguage !== undefined).map((rule) => rule.ruleId) ?? null
+  );
+}
 
 /**
  * The rules the turn selected, in rule ID order, and the text of `include`, rules an earlier turn
