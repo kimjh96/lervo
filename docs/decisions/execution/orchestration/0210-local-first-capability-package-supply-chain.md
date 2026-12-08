@@ -5,6 +5,8 @@
 
 Amended by [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md): `lervo capability install --apply` takes no `--approval`. Every package grants an agent new capability, so the install takes the stronger check: two agreeing fresh no-capability sessions, the second preferring the other admitted provider. A disagreement installs nothing and is held as Lervo debt (`stronger_check_disagreement`). An install records its new package directory as a backup, and `lervo state restore <backup-id>` removes it again.
 
+Amended by [ADR-0774](capability-packages/0774-keep-project-capability-packages-out-of-git.md): project packages are host-local state. Before it writes the first one, Lervo creates `.lervo/capabilities/.gitignore` with `*` when that file is missing, so installed package versions never appear as untracked bytes.
+
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the client side of optional Hub sharing is removed. Lervo no longer ships `lervo capability publish`, `lervo capability pull`, their HTTP client, or `capability_hub_failed`. Local validation, installation, resolution, the lock projection, and the Hub registry endpoint stay.
 
 ## Context

@@ -326,8 +326,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/0205-conflict-safe-repository-agent-workforce.md
 # sha256:9b10a35d11984d1baa356d0d88984e1095843b9050c1099627477c8ea611c78f
 /docs/decisions/execution/orchestration/0209-versioned-repository-role-contracts.md
-# sha256:e8afde11ac50a8ec5761b7539190a53dd989fa724f85067b95ff28ee5f9bf326
-/docs/decisions/execution/orchestration/0210-local-first-capability-package-supply-chain.md
 # sha256:69d1f3b837198f4c9fa65acb3001412279c3ca2d383503532eb756e84a245269
 /docs/decisions/execution/orchestration/0212-natural-language-capability-lifecycle.md
 # sha256:99f345b46066a0faaa396580939cb7d2c55586476e9d5c74cf0ebc9a61235c61
@@ -2142,8 +2140,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/capabilities/local-package-contract/discovery-and-selection.md
 # sha256:3764ed81454ca57e3d1a3e8a4529571b301ad1cde4e2bb63ddee7c10d578dde0
 /docs/specifications/execution/capabilities/local-package-contract/reader-and-secret-constraints.md
-# sha256:32882147c893161fd639fb33661d2a607fc6ed03a0f9a924d4e96fd73c7d067c
-/docs/specifications/execution/capabilities/local-package-contract/storage-and-installation.md
 # sha256:5e3d7b328d21bfa830fbeff2ed2c5d6ada27a6aacbe24e125df929c1cac429c4
 /docs/specifications/execution/capabilities/repository-migration.md
 # sha256:8915c34a70be3efbaab25a0af8c975def4ae20ce843d37b89a2a1093c965557a
