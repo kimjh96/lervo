@@ -1,6 +1,12 @@
-import type { ProjectStorage } from "@lervo/project-storage";
-import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 
+import type { ProjectStorage } from "@lervo/project-storage";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
+import { readAgentMemoryStepFailures } from "../src/agent-memory-step-failures.js";
 import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
 
 const order: string[] = [];
@@ -23,8 +29,11 @@ vi.mock("../src/agent-memory-cycle.js", () => ({
   }),
 }));
 
+const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-work-"));
+afterAll(() => rm(root, { recursive: true, force: true }));
+
 const input = {
-  storage: {} as ProjectStorage,
+  storage: { paths: { repositoryRoot: root } } as ProjectStorage,
   provider: "claude" as const,
   signal: new AbortController().signal,
   liveWorkPending: async () => false,
@@ -55,15 +64,56 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     expect(order).toEqual(["capture", "apply", "scope", "memory", "capture", "scope", "memory"]);
   });
 
-  it("leaves the repeat cycle to the host that applies owner rules (ADR-0744)", async () => {
+  it("leaves the repeat and enforcement cycles to the host that applies owner rules (ADR-0743, ADR-0744)", async () => {
     // Only the owner path passes an apply; a cycle without one writes no rule profile.
-    expect((await runOwnerTurnCaptureWork(input)).ruleRepeats).toEqual({
-      status: "not_rule_writer",
-    });
+    const other = await runOwnerTurnCaptureWork(input);
+    expect(other.ruleRepeats).toEqual({ status: "not_rule_writer" });
+    expect(other.ruleEnforcement).toEqual({ status: "not_rule_writer" });
     // A storage with no repository root fails inside the cycle, never out of the work.
-    expect(
-      (await runOwnerTurnCaptureWork({ ...input, applyOwnerStatedInstructions: async () => {} }))
-        .ruleRepeats,
-    ).toEqual({ status: "unavailable" });
+    const rootless = { ...input, storage: {} as ProjectStorage };
+    const work = await runOwnerTurnCaptureWork({
+      ...rootless,
+      applyOwnerStatedInstructions: async () => {},
+    });
+    expect(work.ruleRepeats).toEqual({ status: "unavailable" });
+    expect(work.ruleEnforcement).toEqual({ status: "unavailable" });
+    expect(work.agentMemory).toEqual({ status: "unavailable" });
+  });
+
+  it("keeps a memory cycle that throws as its step, and clears it once a cycle runs through", async () => {
+    // Opening the store or reading a queued turn throws outside the cycle's own steps
+    // (owner rule rule_71ba2fb3): before, the work read it as unavailable and kept nothing.
+    vi.mocked(runAgentMemoryCycle).mockRejectedValueOnce(new Error("store unreadable"));
+    expect((await runOwnerTurnCaptureWork(input)).agentMemory).toEqual({ status: "unavailable" });
+    vi.mocked(runAgentMemoryCycle).mockRejectedValueOnce(new Error("turn unreadable"));
+    await runOwnerTurnCaptureWork(input);
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "cycle", code: "turn unreadable", failures: 2 }),
+    ]);
+    expect((await runOwnerTurnCaptureWork(input)).agentMemory).toEqual({ status: "idle" });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+  });
+
+  it("keeps a memory cycle whose module does not load as its step", async () => {
+    const loose = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-import-"));
+    try {
+      vi.resetModules();
+      vi.doMock("../src/agent-memory-cycle.js", () => {
+        throw new Error("module missing");
+      });
+      const fresh = await import("../src/owner-turn-capture-work.js");
+      const work = await fresh.runOwnerTurnCaptureWork({
+        ...input,
+        storage: { paths: { repositoryRoot: loose } } as ProjectStorage,
+      });
+      expect(work.agentMemory).toEqual({ status: "unavailable" });
+      expect(await readAgentMemoryStepFailures(loose)).toEqual([
+        expect.objectContaining({ step: "cycle", failures: 1 }),
+      ]);
+    } finally {
+      vi.doUnmock("../src/agent-memory-cycle.js");
+      vi.resetModules();
+      await rm(loose, { recursive: true, force: true });
+    }
   });
 });

@@ -32,6 +32,11 @@ export interface StoreInstructionPlanning {
    * profile cannot be read, which delivery does not deliver either.
    */
   inactiveRuleIds: ReadonlySet<string>;
+  /**
+   * The state a rule out of force is in, with the version that set its profile, such as
+   * `dormant@12`; null for a rule in force or absent. A plan is named by it (pli_6b411deb).
+   */
+  readTargetState(path: string): Promise<string | null>;
   /** The rules in force, active or dormant, by their former paths: what capture compares with. */
   rules: ReadonlyArray<{ path: string; content: string; version: number }>;
 }
@@ -54,6 +59,20 @@ async function planningState(
   return profile?.state ?? "active";
 }
 
+/**
+ * The readers a plan takes from a store snapshot, or none while the repository holds the rules, so
+ * every plan of an owner statement reads the store the same way.
+ */
+export function storePlanReaders(store: StoreInstructionPlanning | null) {
+  return store === null
+    ? {}
+    : {
+        readRule: store.readRule,
+        readTarget: store.readTarget,
+        readTargetState: store.readTargetState,
+      };
+}
+
 /** The rule ID a generated rule path names, or undefined for any other path. */
 export function generatedRuleIdOf(path: string): string | undefined {
   return GENERATED_RULE_PATH.exec(path)?.[1];
@@ -70,9 +89,17 @@ export async function storeInstructionPlanning(
   const ledger = readKnowledgeStore(storage);
   const replaceable = new Map<string, string>();
   const active = new Set<string>();
+  const outOfForce = new Map<string, string>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
     const state = await planningState(storage, ledger, item.itemId);
+    if (state !== "active") {
+      const profileItemId = knowledgeRuleProfileItemId(item.itemId);
+      outOfForce.set(
+        item.itemId,
+        `${state}@${ledger.history.get(profileItemId)?.at(-1)?.version ?? 0}`,
+      );
+    }
     if (state === "superseded" || state === "retired") continue;
     replaceable.set(
       item.itemId,
@@ -80,11 +107,6 @@ export async function storeInstructionPlanning(
     );
     if (state === "active") active.add(item.itemId);
   }
-  const inactive = new Set(
-    [...ledger.items.values()]
-      .filter((item) => item.kind === "owner_rule" && !active.has(item.itemId))
-      .map((item) => item.itemId),
-  );
   const read = (path: string) => {
     const ruleId = generatedRuleIdOf(path);
     return ruleId === undefined ? undefined : replaceable.get(ruleId);
@@ -93,7 +115,8 @@ export async function storeInstructionPlanning(
     readRule: async (path) => read(path) ?? null,
     readTarget: async (path) =>
       active.has(generatedRuleIdOf(path) ?? "") ? (read(path) ?? null) : null,
-    inactiveRuleIds: inactive,
+    inactiveRuleIds: new Set(outOfForce.keys()),
+    readTargetState: async (path) => outOfForce.get(generatedRuleIdOf(path) ?? "") ?? null,
     rules: [...replaceable].map(([ruleId, content]) => ({
       path: `docs/instructions/generated/${ruleId}.md`,
       content,

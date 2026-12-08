@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a8e0f3941689299e4519b1e2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name an agent's memory as growing only when four back-to-back weekly rises each pass every earlier week, judged once an earlier week has been dropped, so neither a level memory whose lessons are rewritten nor a new agent's first weeks trigger the growth notice."

@@ -1,0 +1,220 @@
+// ADR-0743, "Rules with no profile are placed by the resident": the knowledge resident derives the
+// enforcement profile of an owner rule in force that has none for its current text, whether intake
+// could not derive one, the rule came from capture, or it was stored before profiles existed. One
+// rule per cycle, through the same proposal and independent check as intake, stored in one version
+// with the evidence of its own two answers.
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  canonicalJson,
+  knowledgeAuthority,
+  knowledgeRuleProfile,
+  sha256,
+  type KnowledgeRuleCiCheck,
+  type KnowledgeRuleProfile,
+} from "@lervo/repository-knowledge";
+
+import {
+  runGovernedCaptureCall,
+  type InstructionCaptureContext,
+} from "./instruction-capture-assessment.js";
+import {
+  readKnowledgeRuleEnforcementState,
+  writeKnowledgeRuleEnforcementEntry,
+  type KnowledgeRuleEnforcementState,
+} from "./knowledge-rule-enforcement-attempts.js";
+import {
+  deriveKnowledgeRuleEnforcementStep,
+  readKnowledgeRuleCiChecks,
+  type KnowledgeRuleEnforcementPlacement,
+} from "./knowledge-rule-enforcement-place.js";
+import { recordKnowledgeRuleEnforcements } from "./knowledge-rule-enforcement-write.js";
+import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import type { KnowledgeRuleScopeAsk } from "./knowledge-rule-scope-derive.js";
+import { currentOwnerRuleIds } from "./knowledge-rule-scope-place.js";
+import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { knowledgeStoreWritable } from "./knowledge-store-writability.js";
+
+export const KNOWLEDGE_RULE_ENFORCEMENT_STAGE = "owner_rule_enforcement";
+/**
+ * How long a text whose derivation ran and placed no profile waits before it is derived again.
+ * The rule stays `no_profile` in `owner_rule_unenforced` meanwhile, so the owner sees it.
+ */
+const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * `placed`: the profile is stored in `version`. `waiting`: a call was held back before it ran, or
+ * the proposal is kept for its check; no attempt is spent. `not_placed`: the derivation ran and
+ * placed nothing, and the text waits a day; `checks_unreadable` spends no call and no attempt.
+ * `dropped`: the rule's text or profile changed while it was derived.
+ */
+export type KnowledgeRuleEnforcementCycleResult =
+  | { status: "unavailable" | "idle" }
+  | { status: "placed"; ruleId: string; version: number }
+  | { status: "waiting" | "dropped"; ruleId: string }
+  | {
+      status: "not_placed";
+      ruleId: string;
+      reason: Extract<KnowledgeRuleEnforcementPlacement, { status: "not_placed" }>["reason"];
+    };
+
+/** The resident's call: governed by the delegation, the host admission, and the budget. */
+function governedAsk(
+  context: InstructionCaptureContext,
+  rule: KnowledgeRuleProfile,
+): KnowledgeRuleScopeAsk {
+  return async ({ stage, systemPrompt, request }) => {
+    const key = sha256(canonicalJson([rule.ruleId, rule.contentHash, "enforcement", stage]));
+    const call = await runGovernedCaptureCall({
+      context,
+      call: {
+        captureId: `kcap_${key.slice(7, 31)}`,
+        runPrefix: stage === "derive" ? "ruleenforce" : "ruleenforcecheck",
+        turnEventPrefix: "kren",
+        stage: KNOWLEDGE_RULE_ENFORCEMENT_STAGE,
+      },
+      systemPrompt,
+      catalogEntries: [],
+      sourceRevision: rule.contentHash,
+      request: async () => request,
+    });
+    if (call.status === "assessed") return { status: "answered", value: call.value };
+    if (call.status === "deferred")
+      return call.attempted === true
+        ? { status: "deferred", attempted: true }
+        : { status: "deferred" };
+    return { status: "failed" };
+  };
+}
+
+interface DueRule {
+  rule: KnowledgeRuleProfile;
+  /** A proposal kept for this text, whose check runs without proposing again. */
+  held: unknown;
+  /** When this text's last derivation placed nothing; null when it never ran. */
+  attemptedAt: number | null;
+}
+
+/**
+ * The next rule due: in force or dormant, with no profile for its current text, and not derived
+ * on that text in the last day without a profile. A kept proposal goes first, then texts never
+ * derived, then the oldest retry, so one rule that keeps failing never starves the others.
+ */
+async function nextDueRule(
+  store: KnowledgeStoreStorage,
+  state: KnowledgeRuleEnforcementState,
+  now: Date,
+): Promise<DueRule | null> {
+  const ledger = readKnowledgeStore(store);
+  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store") return null;
+  const due: DueRule[] = [];
+  for (const item of ledger.items.values()) {
+    if (item.kind !== "owner_rule") continue;
+    const text = new TextDecoder().decode(await readKnowledgeContent(store, item.contentHash));
+    const rule = knowledgeRuleProfile(item.itemId, text, item.contentHash);
+    if (rule === null) continue;
+    const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
+    if (profile.state === "superseded" || profile.state === "retired") continue;
+    if (profile.enforcement !== undefined) continue;
+    const held = state.held[rule.ruleId];
+    const attempt = state.attempts[rule.ruleId];
+    const attemptedAt = attempt?.contentHash === rule.contentHash ? Date.parse(attempt.at) : null;
+    if (held?.contentHash === rule.contentHash) {
+      due.push({ rule, held: held.value, attemptedAt });
+      continue;
+    }
+    if (attemptedAt !== null && now.getTime() - attemptedAt < RETRY_AFTER_MS) continue;
+    due.push({ rule, held: undefined, attemptedAt });
+  }
+  const tier = (each: DueRule) => (each.held !== undefined ? 0 : each.attemptedAt === null ? 1 : 2);
+  due.sort(
+    (left, right) =>
+      tier(left) - tier(right) ||
+      (left.attemptedAt ?? 0) - (right.attemptedAt ?? 0) ||
+      (left.rule.ruleId < right.rule.ruleId ? -1 : 1),
+  );
+  return due[0] ?? null;
+}
+
+/**
+ * One resident cycle of enforcement placement: at most one rule and its two calls. A profile is
+ * stored only on the text it was derived on and only while that text still has none, so an owner
+ * who set one meanwhile keeps theirs.
+ */
+export async function runKnowledgeRuleEnforcementCycle(
+  context: InstructionCaptureContext,
+  options: {
+    openStore?: (root: string) => Promise<KnowledgeStoreStorage>;
+    readCiChecks?: (root: string) => Promise<KnowledgeRuleCiCheck[]>;
+    /** The provider call; the resident's governed one unless a test supplies another. */
+    ask?: (rule: KnowledgeRuleProfile) => KnowledgeRuleScopeAsk;
+  } = {},
+): Promise<KnowledgeRuleEnforcementCycleResult> {
+  const root = context.storage.paths.repositoryRoot;
+  const store = await (options.openStore ?? openKnowledgeStoreStorage)(root);
+  try {
+    if (!knowledgeStoreWritable(store)) return { status: "unavailable" };
+    const now = context.now();
+    const state = await readKnowledgeRuleEnforcementState(root);
+    const due = await nextDueRule(store, state, now);
+    if (due === null) return { status: "idle" };
+    const { rule } = due;
+    // Proposing without the jobs would drop every `ci` point as one the repository does not run.
+    const ciChecks = await (options.readCiChecks ?? readKnowledgeRuleCiChecks)(root).catch(
+      () => null,
+    );
+    if (ciChecks === null)
+      return { status: "not_placed", ruleId: rule.ruleId, reason: "checks_unreadable" };
+    const step = await deriveKnowledgeRuleEnforcementStep({
+      rule,
+      ciChecks,
+      ask: (options.ask ?? ((each) => governedAsk(context, each)))(rule),
+      now,
+      ...(due.held === undefined ? {} : { heldProposal: due.held }),
+    });
+    const record = (entry: Parameters<typeof writeKnowledgeRuleEnforcementEntry>[2]) =>
+      writeKnowledgeRuleEnforcementEntry(root, rule.ruleId, entry, currentOwnerRuleIds(store));
+    const attempt = state.attempts[rule.ruleId];
+    switch (step.status) {
+      case "waiting":
+        return { status: "waiting", ruleId: rule.ruleId };
+      case "held":
+        await record({
+          attempt,
+          held: { contentHash: rule.contentHash, value: step.proposalValue, at: now.toISOString() },
+        });
+        return { status: "waiting", ruleId: rule.ruleId };
+      case "not_placed":
+        await record({
+          attempt: { contentHash: rule.contentHash, at: now.toISOString() },
+          held: undefined,
+        });
+        return { status: "not_placed", ruleId: rule.ruleId, reason: step.reason };
+      case "kept":
+        return { status: "dropped", ruleId: rule.ruleId };
+      case "placed": {
+        const { enforcement } = step;
+        const written = await recordKnowledgeRuleEnforcements(store, {
+          profiles: [
+            {
+              ruleId: rule.ruleId,
+              points: enforcement.points,
+              none: enforcement.none,
+              noMechanism: enforcement.noMechanism,
+              placeOn: rule.contentHash,
+            },
+          ],
+          decider: { by: "lervo", evidenceRefs: enforcement.evidenceRefs },
+          now,
+        });
+        await record({ attempt: undefined, held: undefined });
+        return written.version === null
+          ? { status: "dropped", ruleId: rule.ruleId }
+          : { status: "placed", ruleId: rule.ruleId, version: written.version };
+      }
+      default:
+        return step satisfies never;
+    }
+  } finally {
+    await store.close();
+  }
+}

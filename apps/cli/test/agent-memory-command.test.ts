@@ -737,7 +737,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         subjectFrom: "paths" as const,
         kind: "decision" as const,
         text: "An old lesson on these files that evidence put to rest, kept in its history.",
-        scope: { paths: ["apps/cli/src/old.ts"], actions: [] },
+        scope: { paths: ["apps/cli/src/work-words-store.ts"], actions: [] },
         source: {
           origin: "agent_record" as const,
           sessionDigest: sha256("claude\0other"),

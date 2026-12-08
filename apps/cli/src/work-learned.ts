@@ -53,9 +53,17 @@ export function learnedFillerReason(
   return null;
 }
 
+/**
+ * Whether a lesson's path holds `path`. A glob matches any text from its first `*`; a plain path
+ * holds only itself and what lies under it as a directory, so `packages/repository-knowledge`, as
+ * an entry kept before directories ended in `/`, never holds `packages/repository-knowledge-runtime`.
+ */
 function overlaps(entryPath: string, path: string): boolean {
-  const prefix = entryPath.replace(/\*+.*$/u, "");
-  return entryPath === path || (prefix !== "" && path.startsWith(prefix));
+  const glob = entryPath.indexOf("*");
+  if (glob !== -1) return glob > 0 && path.startsWith(entryPath.slice(0, glob));
+  return (
+    entryPath === path || path.startsWith(entryPath.endsWith("/") ? entryPath : `${entryPath}/`)
+  );
 }
 
 export type LearnedSubject =
@@ -126,6 +134,19 @@ export function chooseLearnedSubject(input: {
   if (named !== undefined && named.entry.subjectFrom !== "paths")
     return {
       refusal: `your lesson "${subject}" is a topic you named, so a lesson by its paths alone does not replace it. Give --learned-subject ${subject} to write its whole new text, or --learned-new-subject <name> for another topic.`,
+    };
+  // The store keeps one item per subject, so the directory's lesson on other files would lose its
+  // text to this one: a lesson on terminal-context-serve.ts replaced memory_3c6f91c1 ("apps/cli/src",
+  // on work-room*.ts) (pli_c82764ba). Either side's path may hold the other's, as a large change
+  // names directories.
+  if (
+    named !== undefined &&
+    !named.entry.scope.paths.some((entryPath) =>
+      input.paths.some((path) => overlaps(entryPath, path) || overlaps(path, entryPath)),
+    )
+  )
+    return {
+      refusal: `your lesson "${subject}" is on other files (${named.entry.scope.paths.slice(0, 3).join(", ") || "no path"}), so a lesson by its paths alone does not replace it. Give --learned-new-subject <name> for this topic, or --learned-subject ${subject} to write that lesson's whole new text.`,
     };
   return { subject, joins: bySubject(subject), fromPaths: true };
 }

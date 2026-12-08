@@ -45,6 +45,19 @@ export type KnowledgeToolCall =
       readonly targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written, such as `owner/name`. */
       readonly repository?: string;
+      /**
+       * A review that posts to GitHub: `gh pr review`, `gh pr comment`, `gh issue comment`, or a
+       * `gh api` post to a review or comment endpoint, never a verdict in a Lervo work record
+       * (ADR-0743).
+       */
+      readonly githubPost?: true;
+      /** The title a `gh pr create`, `gh pr edit`, or `gh api` call sets, as written (ADR-0743). */
+      readonly title?: string;
+      /**
+       * A pull request whose title the call sets where Lervo cannot read it, such as a
+       * `gh pr create --fill` or a `gh api --input` (ADR-0743).
+       */
+      readonly titleUnknown?: true;
     };
 
 /**
@@ -77,6 +90,19 @@ export interface KnowledgeDeliveryReading {
   /** What one tool call does, in order; empty for a call delivery has nothing to say about. */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
   /**
+   * Every absolute path one tool call reaches, inside the checkout or not: the directory it runs
+   * in, the paths its tool fields name, and the absolute or home paths of its shell words, with
+   * `~` and `$HOME` read as `home` (ADR-0743). A rule about a directory reads it.
+   */
+  namedPaths(toolName: string, input: unknown, workingDirectory: string, home: string): string[];
+  /**
+   * The first code one tool call runs that Lervo cannot see, such as code fed to a shell on a
+   * pipe, else the first text it cannot read as statements that names GitHub, such as Python code
+   * that runs `gh`, or null (ADR-0743). A rule that denies a GitHub effect refuses such a call,
+   * since it cannot tell the call stays clear of it.
+   */
+  githubUnread(toolName: string, input: unknown): string | null;
+  /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
    * rule found here reached the model whole (`provider_transcript_match`). Absent for a provider
@@ -90,6 +116,14 @@ export interface KnowledgeDeliveryReading {
    * read: its turns are judged on their last message alone.
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
+  /**
+   * The provider's ID of the prompt that `transcriptLine` records as starting a turn, or null for
+   * any other line: the agent's words, a tool result, a hook's feedback, a compaction summary, or
+   * a subagent's line. A `Stop` that finds no open-turn marker names its turn by the last such
+   * line and judges it from there (ADR-0738). Absent for a provider whose transcript does not show
+   * where a turn's prompt is: such a turn is judged on its last message alone.
+   */
+  turnPrompt?(transcriptLine: string): string | null;
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */

@@ -5,7 +5,8 @@
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
 // that blinks, two contents of one place at once, a separator alone, words that move at once
-// instead of easing, or words that still move after the time a scene says its places settle by
+// instead of easing, words that still move after the time a scene says its places settle by, or a
+// state dot that pops: gone, moved, or cut to another opacity or color in one frame
 // (`status-line-judge.mjs`). A scene that names the record closing its gap in `hollowUntil` must
 // still show its place empty between the old words and the new, so the check changes when that
 // record lands. It plays every scene once more in light with the end of
@@ -26,7 +27,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, open, serve, webkit } from "./harness-page.mjs";
 import { findingsOf, hollows, judge } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
@@ -53,7 +54,10 @@ if (options.shots?.startsWith("-") === true)
   throw new Error(`--shots needs a directory, not ${options.shots}`);
 const shots = options.shots === undefined ? null : resolve(options.shots);
 
-/** Plays one scene on a page and returns its frames, each at its time from the first change. */
+/**
+ * Plays one scene on a page and returns its frames, each at its time from the first change, from
+ * the frame before it.
+ */
 async function play(page, name, scene, pass) {
   let now = 0;
   const step = async () => {
@@ -70,7 +74,8 @@ async function play(page, name, scene, pass) {
   await settle(SETTLE_MS);
   const frames = [];
   let next = 0;
-  for (let t = 0; t <= scene.watchMs; t += FRAME_MS) {
+  // The frame before the first change is read too, so a change at 0 ms has a frame to differ from.
+  for (let t = -FRAME_MS; t <= scene.watchMs; t += FRAME_MS) {
     while (next < scene.steps.length && scene.steps[next] <= t) {
       await page.evaluate(([shown, index]) => globalThis.__line.show(shown, index), [name, next]);
       next += 1;
@@ -111,7 +116,7 @@ try {
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
         await page.clock.install({ time: 0 });
-        await page.goto(site.url);
+        await open(page, site.url);
         await page.waitForFunction(() => globalThis.__line !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
