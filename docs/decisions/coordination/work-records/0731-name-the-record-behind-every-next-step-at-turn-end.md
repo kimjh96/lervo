@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (what a turn's end checks)
-Amended by: [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (promises in the last message), [ADR-0770](../../knowledge/store/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (no hold of any kind asks for the message again)
+Amended by: [ADR-0747](0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) (promises in the last message), [ADR-0770](../../knowledge/store/turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (no hold of any kind asks for the message again)
 Related: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (a wait the agent hands Lervo), [work record names](../../../specifications/knowledge/work-records/names.md), [next steps](../../../specifications/knowledge/work-records/next-steps.md), pli_a0cabb24
 
 ## Context
@@ -77,7 +77,7 @@ A record named as it stood is only earlier work. It cannot carry a new ask of th
 
 Decided on 2026-12-07 for pli_f04ac257. Each hold above, and the hold of a `@Name` no work backs ([names](../../../specifications/knowledge/work-records/names.md)), told the agent to end again with the same message. The conversation already shows every message of the turn, so the room showed the message twice. The repeat was asked for because a call carried only the message the turn ended with: without it, the agent called after the hold would get the short line that ended the turn.
 
-- **The hold.** A hold from these record checks says once that the last message is already shown, and asks for nothing more, or for one short line on what was recorded. It never asks for the message again. Since [ADR-0770](../../knowledge/store/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), the same holds for an owner rule the turn broke: no hold asks for a message to be rewritten.
+- **The hold.** A hold from these record checks says once that the last message is already shown, and asks for nothing more, or for one short line on what was recorded. It never asks for the message again. Since [ADR-0770](../../knowledge/store/turn-judgment/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), the same holds for an owner rule the turn broke: no hold asks for a message to be rewritten.
 - **The words a call carries.** A call now carries each earlier message of the turn that ended a model answer or names another team agent with `@`, then the message the turn ended with, each once ([work records](../../../specifications/knowledge/work-records.md)). So the agent called after the hold gets the message the hold followed, named or not, and a turn that ends on the same words carries them once.
 - **Which message ended an answer.** The provider adapter tells it. A Stop hook runs after the model stopped its answer, so the held message is the one the model stopped with `end_turn`, not one before a tool call. Claude Code reports it on the stream (`takeAnswerEnds`, `HostedAnswerEndReporting`) and marks it on the transcript (`endsAnswer`). Bora found on #1353 that an answer without `@`, such as "please review #1353" with no name, was dropped from the call when only `@` kept a message. Codex runs no hosted hooks, so no hold of its turns shows a message first.
 
