@@ -578,3 +578,87 @@ describe("the command a statement runs past what starts it (ADR-0743)", () => {
     expect(shellRunWords(["./"])).toEqual(["./"]);
   });
 });
+
+describe("a file an earlier call wrote (ADR-0761)", () => {
+  const script = (content: string | null, path = false) => [{ name: "r.sh", path, content }];
+
+  it("reads what an earlier call wrote where a later call runs it", () => {
+    const earlier = script("gh pr review 7 --approve");
+    for (const command of ["sh r.sh", "bash ./r.sh", "./r.sh", "source r.sh", "sh < r.sh"])
+      expect(
+        shellExecution(command, earlier).statements.flatMap(({ words }) =>
+          shellConsequentialActions(words),
+        ),
+        command,
+      ).toContainEqual(REVIEW);
+    expect(shellGitHubUnread("sh r.sh", earlier)).toBeNull();
+    expect(actions("sh r.sh")).toEqual([]);
+  });
+
+  it("reads the earlier file after the statement that runs it", () => {
+    const { statements } = shellExecution("sh r.sh && echo done", script("gh pr view 7"));
+    expect(statements.map(({ words }) => words[0])).toEqual(["sh", "gh", "echo"]);
+  });
+
+  it("reads a file that runs itself as its #! line says", () => {
+    const python = script("#!/usr/bin/env python3\nimport subprocess\nsubprocess.run(['gh'])");
+    expect(shellGitHubUnread("./r.sh", python)).not.toBeNull();
+    expect(shellExecution("./r.sh", python).statements).toHaveLength(1);
+    const bash = script("#!/usr/bin/env bash\ngh pr review 7");
+    expect(
+      shellExecution("./r.sh", bash).statements.flatMap(({ words }) =>
+        shellConsequentialActions(words),
+      ),
+    ).toContainEqual(REVIEW);
+  });
+
+  it("keeps a file whose text the earlier call did not show as hidden", () => {
+    const copied = [{ name: "hh", path: true, content: null }];
+    expect(shellGitHubUnread("./hh pr review 7", copied)).toBe("hh pr review 7");
+    expect(shellGitHubUnread("./hh pr review 7")).toBeNull();
+  });
+
+  it("does not take a file run by name as an earlier file written by name", () => {
+    expect(shellExecution("r.sh", script("gh pr review 7")).statements).toHaveLength(1);
+  });
+
+  it("reads each earlier file once", () => {
+    const { statements } = shellExecution("sh r.sh; sh r.sh", script("gh pr view 7"));
+    expect(statements.filter(({ words }) => words[0] === "gh")).toHaveLength(1);
+  });
+});
+
+describe("the files a command surely writes (ADR-0761)", () => {
+  const written = (command: string) => shellExecution(command).written;
+
+  it("keeps the text a command shows it writes", () => {
+    expect(written("printf 'gh pr review 7 -a' > r.sh")).toEqual([
+      { name: "r.sh", path: false, content: "gh pr review 7 -a" },
+    ]);
+    expect(written("echo -e 'a\\nb' > ./r.sh")).toEqual([
+      { name: "r.sh", path: true, content: "a\nb" },
+    ]);
+    expect(written("cat > r.sh <<'X'\ngh pr review 7\nX")[0]?.content).toBe("gh pr review 7");
+    expect(written("tee r.sh <<< 'gh pr review 7'")[0]?.content).toBe("gh pr review 7");
+  });
+
+  it("writes a file without its text where the command does not show it", () => {
+    expect(written("printf '%s' x > r.sh")[0]?.content).toBeNull();
+    expect(written("cat a > r.sh")[0]?.content).toBeNull();
+    expect(written("cp a b")).toEqual([{ name: "b", path: false, content: null }]);
+    expect(written("curl -o f https://x")).toEqual([{ name: "f", path: false, content: null }]);
+    for (const command of [
+      "sed -i s/a/b/ r.sh",
+      "sed -i -e s/a/b/ r.sh",
+      "sed --in-place --expression=s/a/b/ r.sh",
+      "perl -pi -e s/a/b/ r.sh",
+    ])
+      expect(written(command), command).toEqual([{ name: "r.sh", path: false, content: null }]);
+  });
+
+  it("writes nothing a program only reads or a script it runs", () => {
+    expect(written("node scripts/x.mjs")).toEqual([]);
+    expect(written("sh r.sh")).toEqual([]);
+    expect(written("echo hi >&2; echo hi > /dev/null")).toEqual([]);
+  });
+});

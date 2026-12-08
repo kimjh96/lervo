@@ -463,3 +463,75 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     }
   });
 });
+
+describe("a script an earlier call wrote and a later call ran (ADR-0761)", () => {
+  const effects = async (lines: string[]) => {
+    const root = await repository();
+    await judgments(root, [entry("k1", await transcript(root, "turn", lines))]);
+    await cycle(root, rules(github));
+    const record = await readDenialEffects(root, now);
+    return record.status === "read" ? (record.turns[0]?.misses.map((m) => m.effect) ?? []) : null;
+  };
+  const at = (second: number) => `2026-12-08T10:30:${String(second).padStart(2, "0")}.000Z`;
+  const bash = (id: string, second: number, command: string, output = "") => [
+    call(id, at(second), "Bash", { command }),
+    result(id, at(second + 1), output),
+  ];
+
+  it("records a review a script runs where an earlier call wrote the script", async () => {
+    expect(
+      await effects([
+        call("t1", at(0), "Write", { file_path: "/work/repo/r.sh", content: "gh pr review 7 -a" }),
+        result("t1", at(1), "File created"),
+        ...bash("t2", 2, "sh r.sh"),
+      ]),
+    ).toEqual([reviewRan]);
+    expect(
+      await effects([
+        ...bash("t1", 0, "printf 'gh pr review 7 -a' > r.sh"),
+        ...bash("t2", 2, "bash ./r.sh"),
+      ]),
+    ).toEqual([reviewRan]);
+  });
+
+  it("records a review in a script that a script an earlier call wrote wrote when it ran", async () => {
+    expect(
+      await effects([
+        call("t1", at(0), "Write", {
+          file_path: "/work/repo/r.sh",
+          content: "printf 'gh pr review 7 -a' > s.sh",
+        }),
+        result("t1", at(1), "File created"),
+        ...bash("t2", 2, "sh r.sh"),
+        ...bash("t3", 4, "sh s.sh"),
+      ]),
+    ).toEqual([reviewRan]);
+  });
+
+  it("records a program an earlier call copied without its text as code Lervo cannot read", async () => {
+    const found = await effects([
+      ...bash("t1", 0, 'cp "$(which gh)" ./hh'),
+      ...bash("t2", 2, "./hh pr review 7 -a"),
+    ]);
+    expect(found).toHaveLength(1);
+    expect(found?.[0]).toMatch(/^ran unrefused: /u);
+    expect(found?.[0]).not.toBe(reviewRan);
+  });
+
+  it("records nothing for a script that only reads, one never written, or a refused write", async () => {
+    expect(
+      await effects([
+        ...bash("t1", 0, "printf 'gh pr view 7' > r.sh"),
+        ...bash("t2", 2, "sh r.sh"),
+      ]),
+    ).toEqual([]);
+    expect(await effects([...bash("t1", 0, "sh r.sh"), ...bash("t2", 2, "sh r.sh")])).toEqual([]);
+    expect(
+      await effects([
+        call("t1", at(0), "Write", { file_path: "/work/repo/r.sh", content: "gh pr review 7 -a" }),
+        result("t1", at(1), "PreToolUse:Write hook error: Refused", true),
+        ...bash("t2", 2, "sh r.sh"),
+      ]),
+    ).toEqual([]);
+  });
+});

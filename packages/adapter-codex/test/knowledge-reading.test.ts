@@ -132,3 +132,51 @@ describe("where a Codex tool call reaches (ADR-0743)", () => {
     expect(codexKnowledge.githubReadsOnly("apply_patch", { input: "gh pr view" })).toBe(false);
   });
 });
+
+describe("the files a Codex call surely writes (ADR-0761)", () => {
+  it("reads the lines a patch adds to each file it adds or updates, and a shell's writes", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Add File: scripts/r.sh",
+      "+gh pr review 7 -a",
+      "*** Update File: a.sh",
+      "*** Move to: b.sh",
+      "@@",
+      "-old",
+      "+new",
+      " kept",
+      "*** Delete File: c.sh",
+      "-gone",
+      "*** End Patch",
+    ].join("\n");
+    expect(codexKnowledge.writtenFiles("apply_patch", { input: patch })).toEqual([
+      { name: "r.sh", path: true, content: "gh pr review 7 -a" },
+      { name: "b.sh", path: false, content: "new" },
+    ]);
+    expect(
+      codexKnowledge.writtenFiles("Bash", { command: ["bash", "-lc", "echo hi > r.sh"] }),
+    ).toEqual([{ name: "r.sh", path: false, content: "hi" }]);
+    expect(codexKnowledge.writtenFiles("web_search", { query: "x" })).toEqual([]);
+  });
+
+  it("reads what a later call runs from a file an earlier call wrote", () => {
+    const earlier = codexKnowledge.writtenFiles("apply_patch", {
+      input: "*** Add File: r.sh\n+gh pr review 7 -a",
+    });
+    expect(codexKnowledgeToolCalls("Bash", { command: ["sh", "r.sh"] }, cwd, earlier)).toEqual([
+      { kind: "action", action: "review", githubPost: true },
+    ]);
+    const writer = codexKnowledge.writtenFiles("apply_patch", {
+      input: "*** Add File: w.sh\n+printf 'gh pr review 7 -a' > s.sh",
+    });
+    expect(codexKnowledge.writtenFiles("Bash", { command: ["sh", "w.sh"] }, writer)).toEqual([
+      { name: "s.sh", path: false, content: "gh pr review 7 -a" },
+    ]);
+    expect(codexKnowledge.writtenFiles("Bash", { command: ["sh", "w.sh"] })).toEqual([]);
+    expect(
+      codexKnowledge.githubUnread("Bash", { command: ["./r.sh"] }, [
+        { name: "r.sh", path: false, content: null },
+      ]),
+    ).toBe("r.sh");
+  });
+});
