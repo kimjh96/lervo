@@ -208,8 +208,10 @@ export function landedMissText(misses: readonly LandedMiss[]): string[] {
   );
 }
 
-/** The refs the default branch can mean: the local branch and the remote's copy as last fetched. */
-const DEFAULT_BRANCH_REFS = ["refs/heads/main", "refs/remotes/origin/main"] as const;
+/** The remote's copy of the default branch as last fetched; nothing here fetches it. */
+export const DEFAULT_TRACKING_REF = "refs/remotes/origin/main";
+/** The refs the default branch can mean: the local branch and the remote's copy. */
+const DEFAULT_BRANCH_REFS = ["refs/heads/main", DEFAULT_TRACKING_REF] as const;
 
 /**
  * ADR-0737: which of these commits the default branch holds, locally or in the remote's copy as of

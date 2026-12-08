@@ -43,7 +43,8 @@ function sameHead(first: WorkPushedHead, second: WorkPushedHead): boolean {
 /**
  * The events that keep a turn's pushed heads with its record, newest last. Each head is kept once,
  * at its latest push, so a branch pushed back to an earlier head names that head as the newest; a
- * turn whose heads are already the record's newest adds nothing.
+ * turn whose heads are already the record's newest adds nothing. The commit whose landing already
+ * called the record is not kept again, under any ref, so that landing never calls twice (ADR-0795).
  */
 export function pushedHeadEvents(
   ledger: WorkLedger,
@@ -54,10 +55,14 @@ export function pushedHeadEvents(
   },
 ): WorkLedgerEvent[] {
   const record = pushTarget(ledger, input.itemId, input.agent);
-  if (record === null || input.heads.length === 0) return [];
-  const known = ledger.pushed.get(record.itemId)?.heads ?? [];
-  const latest = input.heads.filter(
-    (head, index) => !input.heads.slice(index + 1).some((later) => sameHead(later, head)),
+  if (record === null) return [];
+  const pushed = ledger.pushed.get(record.itemId);
+  const landed = pushed?.landed?.commit ?? null;
+  const fresh = input.heads.filter((head) => head.commit !== landed);
+  if (fresh.length === 0) return [];
+  const known = pushed?.heads ?? [];
+  const latest = fresh.filter(
+    (head, index) => !fresh.slice(index + 1).some((later) => sameHead(later, head)),
   );
   const newest = known.slice(-latest.length);
   if (newest.length === latest.length && newest.every((kept, at) => sameHead(kept, latest[at]!)))

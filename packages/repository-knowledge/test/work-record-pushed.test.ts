@@ -146,6 +146,32 @@ describe("which pushed heads a record keeps and names (ADR-0789)", () => {
     expect(landedPushOf(room.ledger, room.record(work))).toEqual(newer);
   });
 
+  it("keeps one commit under each ref it was pushed to", () => {
+    const { room, work } = given();
+    const [a, b, elsewhere] = [head("a"), head("b"), head("a", "juno/copy")];
+    for (const one of [a, b, elsewhere]) pushed(room, work, [one]);
+    expect(room.ledger.pushed.get(work)?.heads).toEqual([a, b, elsewhere]);
+    // One turn that pushed them all keeps them all too.
+    const once = given();
+    expect(pushed(once.room, once.work, [a, b, elsewhere])).toHaveLength(3);
+    expect(once.room.ledger.pushed.get(once.work)?.heads).toEqual([a, b, elsewhere]);
+  });
+
+  it("never keeps the commit whose landing called again, so that landing calls once (ADR-0795)", () => {
+    const { room, work } = given();
+    const [landed, copy] = [head("a"), head("a", "juno/copy")];
+    pushed(room, work, [landed]);
+    room.apply(resultsLanded(room.ledger, new Set([landed.commit]), { now: at }));
+    const called = room.record(work).revision;
+    // A claim whose release did not run is read again, and the same commit went to another ref.
+    expect(pushed(room, work, [landed, copy])).toEqual([]);
+    expect(resultsLanded(room.ledger, new Set([landed.commit]), { now: at }).events).toEqual([]);
+    expect(room.record(work).revision).toBe(called);
+    // A new head after it is kept and lands as before.
+    expect(pushed(room, work, [landed, head("b")])).toHaveLength(1);
+    expect(room.ledger.pushed.get(work)?.heads).toEqual([head("b")]);
+  });
+
   it("keeps nothing with a review that a review of a review is for", () => {
     const { room, work } = given();
     const first = room.review(juno, orin, work, work);
