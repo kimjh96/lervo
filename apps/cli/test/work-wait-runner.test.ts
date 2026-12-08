@@ -109,17 +109,25 @@ async function printed(path: string, line: RegExp): Promise<string> {
   }
 }
 
-/** Runs the program with a stop the test calls itself, as the core does once nobody waits. */
+/**
+ * Runs the program with a stop and a deadline the test calls itself: the stop as the core sends it
+ * once nobody waits, and the deadline as its timer fires, but only once the program has started.
+ */
 function stoppable(path: string, runner: ReturnType<typeof ports>) {
   let stop: (() => void) | null = null;
+  let deadline: (() => void) | null = null;
   const running = runHandedProgram(path, {
     ...runner.value,
     onStop: (end) => {
       stop = end;
       return () => undefined;
     },
+    atDeadline: (fire) => {
+      deadline = fire;
+      return () => undefined;
+    },
   });
-  return { running, stop: () => stop?.() };
+  return { running, stop: () => stop?.(), deadline: () => deadline?.() };
 }
 
 describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
@@ -150,30 +158,40 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     });
   });
 
-  it("ends the program's whole group, its own children too", { timeout: 30_000 }, async () => {
-    // The deadline and a stop end the program the same way. The stop comes only once the program
-    // has printed its child's number: a fixed deadline raced the start of the program, and an
-    // empty output read as process 0, which always exists (#1448, shard 2/4).
-    const { path } = await requested(
-      node(
-        "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); console.log(c.pid); setTimeout(() => {}, 60000)",
-      ),
+  for (const [how, timedOut] of [
+    ["at the deadline", true],
+    ["on a stop", false],
+  ] as const) {
+    it(
+      `ends the program's whole group ${how}, its own children too`,
+      { timeout: 30_000 },
+      async () => {
+        // The deadline and the stop each come only once the program has printed its child's number:
+        // a real 300 ms deadline raced the start of the program, and an empty output read as
+        // process 0, which always exists (#1448, shard 2/4).
+        const { path } = await requested(
+          node(
+            "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); console.log(c.pid); setTimeout(() => {}, 60000)",
+          ),
+        );
+        const runner = ports();
+        const control = stoppable(path, runner);
+        const child = Number((await printed(path, /^\d+$/m)).trim());
+        expect(child).toBeGreaterThan(0);
+        if (timedOut) control.deadline();
+        else control.stop();
+        expect(await control.running).toBe(0);
+        expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
+          exitCode: null,
+          signal: "SIGTERM",
+          timedOut,
+        });
+        // The grandchild ends after the group's SIGTERM, but not synchronously: on a loaded host it
+        // can still exist for a while, so look until it is gone, within a bound (PR 1300, shard 4/4).
+        expect(await goneWithin(child, 5_000)).toBe(true);
+      },
     );
-    const runner = ports();
-    const { running, stop } = stoppable(path, runner);
-    const child = Number((await printed(path, /^\d+$/m)).trim());
-    expect(child).toBeGreaterThan(0);
-    stop();
-    expect(await running).toBe(0);
-    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
-      exitCode: null,
-      signal: "SIGTERM",
-      timedOut: false,
-    });
-    // The grandchild ends after the group's SIGTERM, but not synchronously: on a loaded host it can
-    // still exist for a while, so look until it is gone, within a bound (PR 1300, shard 4/4).
-    expect(await goneWithin(child, 5_000)).toBe(true);
-  });
+  }
 
   it(
     "ends a program nobody waits for, with its group, even one that ignores SIGTERM",
