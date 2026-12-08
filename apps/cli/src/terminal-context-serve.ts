@@ -34,7 +34,6 @@ import {
   TERMINAL_CONTEXT_LANE_FLAG,
 } from "./terminal-context-lanes.js";
 import { terminalContextExitLine } from "./terminal-context-exit-line.js";
-import { watchEventLoopStalls } from "./terminal-event-loop-stalls.js";
 import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
@@ -151,10 +150,9 @@ function enterStore(entry: string): string {
  */
 export async function serveTerminalContext(entry: string): Promise<void> {
   const store = enterStore(entry);
-  // For the process's life: an overrun's line names the scopes its work still waits in and the
-  // stalls that held them.
+  // For the process's life: an overrun's line names the scopes its work still waits in. The stalls
+  // that held them are watched only while a request runs (terminal-context-server.ts).
   watchOpenProcessCostScopes();
-  watchEventLoopStalls();
   // A lane starts while this process may hold a session's values; it gets the server's own.
   const ownEnvironment = { ...process.env };
   let release = () => undefined as void;
@@ -226,7 +224,6 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
   if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
   const store = enterStore(entry);
   watchOpenProcessCostScopes();
-  watchEventLoopStalls();
   let served: TerminalContextLane | null = null;
   let stopping = false;
   // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.

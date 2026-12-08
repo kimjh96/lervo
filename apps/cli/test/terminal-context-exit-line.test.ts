@@ -2,7 +2,7 @@ import { watchOpenProcessCostScopes, withProcessCostScope } from "@lervo/reposit
 import { afterEach, expect, it, vi } from "vitest";
 
 import { terminalContextExitLine } from "../src/terminal-context-exit-line.js";
-import { watchEventLoopStalls } from "../src/terminal-event-loop-stalls.js";
+import { eventLoopWatchArmed, holdEventLoopWatch } from "../src/terminal-event-loop-stalls.js";
 import { budgetTerminalStages, withinTerminalDeadline } from "../src/terminal-hook-budget.js";
 import { TerminalStageObservation } from "../src/terminal-stage-observation.js";
 
@@ -83,7 +83,7 @@ it("names the stalls that held the process, the one its exit ends included (pli_
   // before the exit; its line showed no sign of the 19 s it was held.
   vi.useFakeTimers();
   let clock = 0;
-  closes.push(watchEventLoopStalls(() => clock));
+  closes.push(holdEventLoopWatch(() => clock));
   const stalls = () => terminalContextExitLine(2, "run_limit", "tool", []).contextServerExit.stalls;
   // Ordinary lateness is no stall.
   clock = 250 + 400;
@@ -104,4 +104,27 @@ it("names the stalls that held the process, the one its exit ends included (pli_
     { milliseconds: 19_000, endedMillisecondsAgo: 6_250 },
     { milliseconds: 4_000, endedMillisecondsAgo: 0 },
   ]);
+});
+
+it("arms the stall watch only while a hold is open, and forgets its stalls once none is", () => {
+  // ADR-0602 (pli_af38552e): an idle process arms no timer.
+  vi.useFakeTimers();
+  let clock = 0;
+  expect(eventLoopWatchArmed()).toBe(false);
+  const first = holdEventLoopWatch(() => clock);
+  const second = holdEventLoopWatch(() => clock);
+  expect(vi.getTimerCount()).toBe(1);
+  clock = 250 + 5_000;
+  vi.advanceTimersByTime(250);
+  first();
+  // A second release of one hold changes nothing; the other still holds the watch and its stalls.
+  first();
+  expect(eventLoopWatchArmed()).toBe(true);
+  vi.spyOn(performance, "now").mockReturnValue(clock);
+  const stalls = () => terminalContextExitLine(1, "run_limit", "tool", []).contextServerExit.stalls;
+  expect(stalls()).toEqual([{ milliseconds: 5_000, endedMillisecondsAgo: 0 }]);
+  second();
+  expect(eventLoopWatchArmed()).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(stalls()).toEqual([]);
 });

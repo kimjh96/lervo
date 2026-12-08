@@ -6,6 +6,7 @@
     "packages/project-storage/src",
     "packages/event-store-sqlite/src",
     "apps/cli/src/knowledge-host-residents.ts",
+    "apps/cli/src/terminal-event-loop-stalls.ts",
     "packages/conversation-control/src",
     "packages/conversation-responder/src",
     "packages/sync/src"
@@ -256,6 +257,12 @@
       "kind": "loop",
       "count": 1,
       "reason": "Gives the event loop back between two pages of one work-ledger read that is bounded by its caller's deadline; armed only while pages remain to fold, never while idle (pli_c65a9dd1)."
+    },
+    {
+      "path": "apps/cli/src/terminal-event-loop-stalls.ts",
+      "kind": "interval",
+      "count": 1,
+      "reason": "Stall watch for a context server's exit line, armed only while a served request runs or drains and cleared once the last one settled, so an idle server or lane arms no timer (ADR-0602, pli_af38552e)."
     }
   ]
 }

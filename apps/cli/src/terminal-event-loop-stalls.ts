@@ -3,6 +3,10 @@
 // still have been held by synchronous work that ended before the exit: on 2026-12-08 a whole-history
 // work-ledger read held lanes for 17 to 40 s, and a hook beside it showed only its own awaits
 // (pli_c65a9dd1). Durations only: nothing of a session, path, or prompt.
+//
+// An exit line is written only while a served request runs or drains, so the watch looks only then:
+// each request holds it from its commit until it settled, and an idle process arms no timer
+// (ADR-0602, pli_af38552e).
 
 /** How often the watch looks; a stall is the time a look came late by. */
 const TICK_MS = 250;
@@ -26,13 +30,9 @@ interface Watch {
 }
 
 let watch: Watch | null = null;
+let holds = 0;
 
-/**
- * Watches the event loop until the returned function ends the watch and forgets its stalls; a call
- * while one watches changes nothing. `now` is for tests and is read on `performance.now()`'s clock.
- */
-export function watchEventLoopStalls(now: () => number = () => performance.now()): () => void {
-  if (watch !== null) return () => undefined;
+function startWatch(now: () => number): Watch {
   let expected = now() + TICK_MS;
   const stalls: Watch["stalls"] = [];
   const timer = setInterval(() => {
@@ -46,11 +46,31 @@ export function watchEventLoopStalls(now: () => number = () => performance.now()
   }, TICK_MS);
   // The watch never keeps a process alive on its own.
   timer.unref();
-  watch = { stalls, expected: () => expected, timer };
+  return { stalls, expected: () => expected, timer };
+}
+
+/**
+ * Holds the watch until the returned function releases this hold; the first hold starts it and the
+ * last release stops it and forgets its stalls. A release after the first changes nothing. `now` is
+ * for tests, is read on `performance.now()`'s clock, and counts only for the hold that starts it.
+ */
+export function holdEventLoopWatch(now: () => number = () => performance.now()): () => void {
+  holds += 1;
+  watch ??= startWatch(now);
+  let released = false;
   return () => {
-    clearInterval(timer);
+    if (released) return;
+    released = true;
+    holds -= 1;
+    if (holds > 0 || watch === null) return;
+    clearInterval(watch.timer);
     watch = null;
   };
+}
+
+/** Whether the watch holds a timer now: only while a hold is open. */
+export function eventLoopWatchArmed(): boolean {
+  return watch !== null;
 }
 
 /**
