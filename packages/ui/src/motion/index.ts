@@ -9,7 +9,7 @@ export {
   turnAround,
 } from "./leaving";
 export { useMoved, usePlaceKeys } from "./moving";
-export { changingMs, enteringMs, leavingMs, reducedMotion } from "./reduced-motion";
+export { enteringMs, leavingMs, reducedMotion } from "./reduced-motion";
 export {
   closedMargins,
   holdSpace,
