@@ -50,7 +50,6 @@ describe("a file an ADE check names", () => {
 
   it("fails the control check when a control it lets pass is gone", async () => {
     expect(await checkControls(await emptyRoot())).toEqual([
-      gone("packages/ui/src/AttachmentTray/AttachmentTray.module.css", "control"),
       gone("packages/ui/src/FileChip/FileChip.module.css", "control"),
       gone("packages/ui/src/SegmentedControl/SegmentedControl.module.css", "control"),
       gone("packages/ui/src/TextButton/TextButton.module.css", "control"),

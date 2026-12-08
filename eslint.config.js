@@ -414,8 +414,6 @@ export default defineConfig(
     files: [
       // A select field with a visible label.
       "apps/ade/src/features/agents/view/RoleFields.tsx",
-      // An image thumbnail button, shared with the attachment tray.
-      "apps/ade/src/features/conversation/view/MessageImages.tsx",
       // A question's option rows.
       "apps/ade/src/features/conversation/view/QuestionOptions.tsx",
       // The disclosure row (pli_a62f7f35).

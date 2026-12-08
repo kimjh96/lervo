@@ -23,6 +23,7 @@ import { feedbackEntries } from "./entries-feedback";
 import { menuEntries } from "./entries-menus";
 import { sheetEntries } from "./entries-sheets";
 import { textEntries } from "./entries-text";
+import { ImageButtonDemo } from "./ImageButtonDemo";
 import { MovingRowsDemo } from "./MovingRowsDemo";
 import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
 
@@ -185,6 +186,23 @@ export const entries: readonly Entry[] = [
           </MarkButton>
         ),
       },
+    ],
+  },
+  {
+    module: "ImageButton",
+    name: "Image button",
+    purpose:
+      "An image that opens at full size when pressed: it brightens under the pointer, darkens a step held down, and holds its place with a quiet fill until the image is read.",
+    use: [
+      "An image a message carries, in its own shape or as a square tile",
+      "A thumbnail waiting in an input card's tray",
+    ],
+    avoid: ["A project's or an agent's mark (mark button)", "A picture that opens nothing"],
+    variants: [
+      { name: "In a message", render: () => <ImageButtonDemo kind="lone" /> },
+      { name: "Tiles", render: () => <ImageButtonDemo kind="tiles" /> },
+      { name: "Being read", render: () => <ImageButtonDemo kind="reading" /> },
+      { name: "Being prepared", render: () => <ImageButtonDemo kind="preparing" /> },
     ],
   },
   ...textEntries,

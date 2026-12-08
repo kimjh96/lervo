@@ -30,52 +30,13 @@
   pointer-events: none;
 }
 
-.open {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  cursor: zoom-in;
-}
-
-/* Held down, the image darkens a step, as a photo does when pressed (ADE design system,
-   "States"). */
-.open:active:not(:disabled) {
-  filter: brightness(var(--filter-image-pressed));
-}
-
-.open:disabled {
-  cursor: default;
-}
-
-.open:focus-visible,
 .remove:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }
 
-.image {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-md);
-  object-fit: cover;
-}
-
-/* A thumbnail still being prepared is faint, and the working line's sweep passes over it (ADE
-   motion, "Waiting"). Once it is ready, the faintness and the sweep fade out over leave. */
-.image {
-  transition: opacity var(--motion-duration-leave) var(--motion-easing-fade);
-}
-
-.tile[data-preparing] .image {
-  opacity: var(--opacity-disabled);
-}
-
+/* A thumbnail still being prepared is drawn faint by `ImageButton`, and the working line's sweep
+   passes over it (ADE motion, "Waiting"). Once it is ready, the sweep fades out over leave. */
 .tile::after {
   position: absolute;
   inset: 0;

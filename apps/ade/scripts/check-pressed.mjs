@@ -25,11 +25,11 @@ const SHOWN_OTHERWISE = new Set([
 /**
  * The controls that are an image, each with why, and the only ones whose press may darken by
  * `filter.imagePressed`: a brightness step darkens in dark mode too, so on any other control it
- * would break "lighter in dark". The attachment tray's `.open` is the attached image's thumbnail,
+ * would break "lighter in dark". An image button is an attached or sent image's thumbnail,
  * and a mark button is a project's or an agent's image or letter mark.
  */
 const IMAGE_CONTROLS = new Set([
-  "packages/ui/src/AttachmentTray/AttachmentTray.module.css .open",
+  "packages/ui/src/ImageButton/ImageButton.module.css .button",
   "packages/ui/src/MarkButton/MarkButton.module.css .button",
 ]);
 

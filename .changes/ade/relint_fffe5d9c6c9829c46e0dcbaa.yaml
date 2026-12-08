@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fffe5d9c6c9829c46e0dcbaa"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An image in a message and a thumbnail in the attachment tray now draw one shared image button: both brighten under the pointer and darken a step when pressed."

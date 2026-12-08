@@ -4,6 +4,7 @@ import styles from "./AttachmentTray.module.css";
 import { useDepartingInPlace } from "../motion";
 import { FileChip } from "../FileChip";
 import { CloseIcon } from "../icons";
+import { ImageButton } from "../ImageButton";
 import { Presence } from "../Presence";
 import { useItemSpace } from "../motion";
 
@@ -58,15 +59,12 @@ export function AttachmentTray(props: {
           leaving={leaving}
           preparing={image.preparing === true}
         >
-          <button
-            type="button"
-            className={styles.open}
-            disabled={image.preparing}
+          <ImageButton
+            src={image.src}
+            alt={image.alt}
+            disabled={image.preparing === true}
             onClick={() => props.onOpenImage(props.images.indexOf(image))}
-          >
-            {/* The image's text names the button. */}
-            <img className={styles.image} src={image.src} alt={image.alt} />
-          </button>
+          />
           {/* The remove button fades in once the image is ready, rather than appearing in one
               frame; it overhangs the tile, so its place takes no space. */}
           <Presence as="span">
