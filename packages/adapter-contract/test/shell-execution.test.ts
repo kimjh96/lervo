@@ -25,6 +25,8 @@ describe("what a shell command runs (ADR-0743)", () => {
       "eval 'gh pr review 1'",
       "eval gh pr review 1",
       "/opt/homebrew/bin/gh pr review 1",
+      "/opt/*/bin/gh pr review 1",
+      "{gh pr review 1}",
       "env GH_HOST=x gh pr review 1",
       "env -S 'gh pr review' 1",
       "env -u X - gh pr review 1",
@@ -47,6 +49,12 @@ describe("what a shell command runs (ADR-0743)", () => {
       "ls a.txt(e:'gh pr review 1':)",
       "ls *(u:root:e[gh\\ pr\\ review\\ 1])",
       "ls *(eX'gh pr review 1'X) > out",
+      // Which group zsh reads as qualifiers depends on what follows and on the files there:
+      // `""` ends the word, `a=` and `.N` are names a file may have. Lervo reads every group.
+      "echo .(e:'gh pr review 1':)\"\"",
+      "echo a=(e:'gh pr review 1':)",
+      "echo .(N)(e:'gh pr review 1':)",
+      "ls x(e:'gh pr review 1':)y",
       "find . -name x -exec gh pr review 1 \\;",
       "command gh pr review 1",
       "timeout 30 gh pr review 1",
@@ -85,9 +93,9 @@ describe("what a shell command runs (ADR-0743)", () => {
       "echo 'gh pr review 1'",
       "cat <<'EOF'\n$(gh pr review 1)\nEOF",
       "echo '$(gh pr review 1)'",
-      // A group runs no qualifier inside quotes, or before more of its word.
+      // A group runs no qualifier inside quotes.
       "echo \"a.txt(e:'gh pr review 1':) x\"",
-      "ls x(e:'gh pr review 1':)y",
+      "echo 'a.txt(e:gh pr review 1:)'",
       "ls 2>&1 >/dev/null",
     ])
       expect({ command, actions: actions(command) }).toEqual({ command, actions: [] });
@@ -120,8 +128,34 @@ describe("what a shell command runs (ADR-0743)", () => {
       "node -e \"require('child_process').execSync('g' + 'h pr review 1')\"",
       "python3 -c \"import os; os.system('g' + 'h pr review 1')\"",
       'osascript -e \'do shell script "g" & "h pr review 1"\'',
+      // zsh evaluates a value again under `(e)` or `~`, and makes a program of `=name` or a pattern.
+      "echo ${(e):-'$(gh pr review 1)'}",
+      'echo "${(e):-\\$(gh pr review 1)}"',
+      "echo ${(e)x}",
+      "echo ${(%e)x}",
+      "echo ${(j:,:e)x}",
+      "echo ${(l:20::0:)x}${(l(20)(0)e)y}",
+      "echo ${x:-${(e)y}}",
+      "echo $~x",
+      "echo ${^~x}",
+      "echo ${~:-.(e:gh\\ pr\\ review\\ 1:)}",
+      "cat <<EOF\n${(e)x}\nEOF",
+      "=gh pr review 1",
+      "command {gh,pr} review 1",
+      "g? pr review 1",
+      "/usr/bin/g? pr review 1",
     ])
       expect({ command, hidden: hidden(command).length > 0 }).toEqual({ command, hidden: true });
+    // `[` with no `]` in its word is the program `[`, and a flag that evaluates nothing is read.
+    for (const command of [
+      "[ -f x ] && echo y",
+      "[[ -f x ]] || echo y",
+      "echo ${(j:e:)x} ${(s.e.)x} ${(l:5::e:r(e)(e))x} ${#x} ${x:-e} '${(e)x}' \\${(e)x} a==b",
+      "cat <<'EOF'\n${(e)x}\nEOF",
+      "git log --format='[%h] %s'",
+      "./a=b x",
+    ])
+      expect({ command, hidden: hidden(command) }).toEqual({ command, hidden: [] });
     expect(shellGitHubUnread("G=g; ${G}h pr review 1")).toBe("G=g; ${G}h pr review 1");
     // Code in a file is repository code, not the call's: Lervo does not read it, and a rule
     // about GitHub does not refuse it.
@@ -416,9 +450,9 @@ describe("the commands a shell command runs inside its words (ADR-0743)", () => 
     // A glob qualifier's `e` string, with its quotes removed, and its `+` command's name.
     expect(shellSubstitutions("ls *(e{'a b'}) *(+f) *(+'g'h.)")).toEqual(["a b", "f", "gh"]);
     expect(shellSubstitutions('ls *(e:"a \\$x \\q":)')).toEqual(["a $x \\q"]);
-    expect(shellSubstitutions("ls f() $((x+1)) x(e:a:)y (e:b:) '*(e:c:)' \"*(e:d:) x\"")).toEqual(
-      [],
-    );
+    // A group zsh may read as qualifiers anywhere in a word, as `.(N)(e:a:)` where `.N` is a file.
+    expect(shellSubstitutions("ls x(e:a:)y .(N)(e:b:) a=(e:c:)")).toEqual(["a", "b", "c"]);
+    expect(shellSubstitutions("ls f() $((x+1)) (e:b:) '*(e:c:)' \"*(e:d:) x\"")).toEqual([]);
     expect(shellSubstitutions("cat <<EOF\n*(e:a:)\nEOF")).toEqual([]);
   });
 });

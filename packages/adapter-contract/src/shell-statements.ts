@@ -13,7 +13,8 @@ export type Words = {
   /**
    * Whether the shell may make each word, by place, other than it is written: by an expansion
    * outside single quotes, `$x`, `${x}`, `$(…)`, a backtick, `<(…)`, or `$'…'`, whose escapes
-   * Lervo does not decode; or by braces or a glob outside quotes. `'$x'` and `"\$x"` are the text
+   * Lervo does not decode; by braces or a glob outside quotes; or by zsh's `=name` at the word's
+   * start, the path of the command `name`. `'$x'` and `"\$x"` are the text
    * `$x`, and `"$x"` is what `x` holds.
    */
   readonly expanded: readonly boolean[];
@@ -263,6 +264,8 @@ export function shellStatements(command: string): Words[] {
     } else {
       // `$x`, `$1`, `$'…'`; a `$` before a space, `"`, or an operator is the text `$`.
       if (char === "$" && /^[^\s";&|<>)]$/u.test(following)) expands = true;
+      // zsh's `=gh` at a word's start is the path of the command `gh`, which `PATH` finds.
+      if (char === "=" && !started && /^[^\s;&|<>=]$/u.test(following)) expands = true;
       word += char;
       // A `(` here is a subshell's, in a command's place, never a glob's group.
       bare += char === "(" ? "_" : char;

@@ -62,12 +62,13 @@ export function braceWords(word: string): string[] {
 }
 
 /**
- * A glob's characters: `*`, `?`, `[`, and `(`, which opens zsh's group `(a|b)` and, after `*`,
- * `?`, `+`, `@`, or `!`, bash's extended glob. zsh's `EXTENDED_GLOB` adds `^`, `#`, and `~`, which
- * are off by default and not read here, and its `<1-9>` makes only digits, which no option name
- * holds.
+ * A glob's characters: `*`, `?`, a `[` that a later `]` closes, and `(`, which opens zsh's group
+ * `(a|b)` and, after `*`, `?`, `+`, `@`, or `!`, bash's extended glob. A `[` with no `]` after it
+ * is the text `[`, so `[ -f x ]`'s first word is the program `[`. zsh's `EXTENDED_GLOB` adds `^`,
+ * `#`, and `~`, which are off by default and not read here, and its `<1-9>` makes only digits,
+ * which no option name holds.
  */
-const GLOB = /[*?[(]/u;
+const GLOB = /[*?(]|\[.*\]/u;
 /**
  * A word that may begin with `-`: so written, by a glob whose first part may match it (`*`, `?`, a
  * group, an extended glob, or a bracket that is negated, names `-`, or holds a range or a class).

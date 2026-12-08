@@ -4,6 +4,7 @@
 // `env GH_HOST=x gh pr review` run `gh pr review`.
 import { basename } from "node:path";
 
+import { braceWords } from "./shell-path-words.js";
 import { shellStatements } from "./shell-statements.js";
 
 /** Words that open a compound command or negate one, before the command it runs. */
@@ -148,7 +149,9 @@ function readRun(statement: readonly string[]): { words: string[]; assignments: 
   const assignments: string[] = [];
   for (let pass = 0; pass < 32 && words.length > 0; pass += 1) {
     const first = words[0]!;
-    if (/^[({]/u.test(first)) {
+    // A `(` or `{` that opens a group, as zsh's `{gh pr review 1}` does; `{gh,pr}` is braces,
+    // which make the program of other words.
+    if (/^[({]/u.test(first) && braceWords(first)[0] === first) {
       const rest = first.replace(/^[({]+/u, "");
       words = rest === "" ? words.slice(1) : [rest, ...words.slice(1)];
       continue;

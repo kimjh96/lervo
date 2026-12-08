@@ -38,7 +38,7 @@ import {
   type CommandWrite,
 } from "./shell-run-files.js";
 import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
-import { shellSubstitutions } from "./shell-substitutions.js";
+import { shellEvaluatesValue, shellSubstitutions } from "./shell-substitutions.js";
 import { shellExpansions } from "./shell-word-expansions.js";
 import { shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
 
@@ -125,6 +125,7 @@ function readText(text: string, depth: number, reading: Reading): void {
   }
   for (const statement of shellStatements(text)) readStatement(statement, depth, reading);
   for (const inner of shellSubstitutions(text)) readText(inner, depth + 1, reading);
+  if (shellEvaluatesValue(text)) reading.hidden.push(text);
 }
 
 function readStatement(statement: Words, depth: number, reading: Reading): void {
@@ -313,9 +314,10 @@ function readProgram(
   addRun(reading, runAs ?? program, false, words);
   const code = programCode(words);
   if (code !== null) readProgramCode(code, words, depth, reading);
-  // A program named by a variable or a substitution: what runs depends on text set elsewhere in
-  // the command, or outside it, so the whole command is what Lervo cannot read.
-  if (EXPANSION.test(program)) reading.hidden.push(reading.command);
+  // A program named by a variable or a substitution, or one the shell makes of a pattern or zsh's
+  // `=name`, `{gh,pr} review` or `g? pr review`: what runs depends on text set elsewhere or on the
+  // files there, so the whole command is what Lervo cannot read.
+  if (EXPANSION.test(program) || reading.made(program)) reading.hidden.push(reading.command);
   else if (SHELLS.has(program)) {
     const code = shellCode(words);
     if (code === "input") readInput(input, written, depth, reading);
