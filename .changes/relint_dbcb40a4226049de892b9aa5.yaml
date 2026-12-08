@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dbcb40a4226049de892b9aa5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name a crossed peer message's parent or sub relation from the conversation links again, live and when a transcript is read back."

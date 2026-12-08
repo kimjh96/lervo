@@ -5,6 +5,7 @@ import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
 import { settleTurnEffects } from "./agent-memory-effects.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
+import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
 import { backfillSubjectOrigins } from "./agent-memory-subject-origins.js";
 import { readAgentMemoryTurn } from "./agent-memory-turn.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
@@ -88,7 +89,14 @@ export async function runAgentMemoryCycle(
       now,
     });
     // ADR-0693 decision 8: team levels and growth, every 6 hours.
-    result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
+    // A failed rise is kept like the anchor steps' failures and runs again when next due.
+    const rise = await runAgentMemoryStep({
+      root,
+      step: "rise",
+      now,
+      run: () => riseAgentMemory(context, store),
+    });
+    result.rose = rise?.rose ?? 0;
     const idle =
       turns.length === 0 &&
       expired === 0 &&

@@ -9,7 +9,7 @@ An agent changes [work records](../work-records.md) with `lervo work` ([ADR-0700
 lervo work list
 lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
 lervo work assign <item-id> --to <agent-id> [--in <workspace-id>]
-lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem]
+lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>]
 lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>]
 lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]

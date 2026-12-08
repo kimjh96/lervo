@@ -212,4 +212,52 @@ describe("a turn that merged while its record has no result commit is held once 
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("reads a turn without a marker from the line of its prompt (pli_95cff379)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-merge-turn-"));
+    try {
+      const transcriptPath = resolve(root, "session.jsonl");
+      const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+      const prompt = (id: string) =>
+        line({
+          type: "user",
+          uuid: `u-${id}`,
+          promptId: id,
+          turnPromptId: id,
+          message: { content: "go" },
+        });
+      const merge = (id: string, pullRequest: number) =>
+        line({
+          type: "assistant",
+          isSidechain: false,
+          message: {
+            id,
+            content: [
+              {
+                type: "tool_use",
+                id: `t-${id}`,
+                name: "Bash",
+                input: { command: `gh pr merge ${pullRequest}` },
+              },
+            ],
+          },
+        });
+      const input = { root, provider: "claude" as const, providerSessionId: sessionId };
+      const turn = () =>
+        defaultMergeResultPorts.turn({ ...input, transcriptPath, workingDirectory: "/repo" });
+      // A prompt answered from the cached base, or degraded, opens no marker.
+      await writeFile(
+        transcriptPath,
+        `${merge("msg_0", 1357)}${prompt("p1")}${merge("msg_1", 1358)}`,
+      );
+      expect((await turn())?.merges).toEqual([
+        { kind: "action", action: "merge", pullRequest: 1358 },
+      ]);
+      // A transcript with no prompt line has no turn start to read from, so it is not asked.
+      await writeFile(transcriptPath, merge("msg_1", 1358));
+      expect(await turn()).toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -73,19 +73,23 @@ const RESOLVED_STATES = new Set<DocumentFreshnessCandidateV1["state"]>([
  * when its candidate and single regeneration both met cross-check disagreement or both left the
  * value undetermined, or at once when a candidate exhausted its token budget. Each later failed
  * retry doubles the backoff; an applied, verified, reverted, or superseded latest candidate clears
- * the debt, and an open retry keeps it unchanged.
+ * the debt, and an open retry keeps it unchanged. Given `observed`, the findings a cycle just
+ * observed, a finding outside it holds no debt: admission never retries a finding the cycle does not
+ * report (ADR-0735), so its debt could only age in health.
  */
 export function projectDocumentFreshnessDebt(input: {
   candidates: readonly DebtCandidate[];
   previous: readonly DocumentFreshnessDebt[];
   now: Date;
+  observed?: ReadonlySet<string>;
 }): DocumentFreshnessDebt[] {
   const byFinding = new Map<string, DebtCandidate[]>();
   for (const candidate of input.candidates)
-    byFinding.set(candidate.findingDigest, [
-      ...(byFinding.get(candidate.findingDigest) ?? []),
-      candidate,
-    ]);
+    if (input.observed === undefined || input.observed.has(candidate.findingDigest))
+      byFinding.set(candidate.findingDigest, [
+        ...(byFinding.get(candidate.findingDigest) ?? []),
+        candidate,
+      ]);
   const previous = new Map(input.previous.map((debt) => [debt.findingDigest, debt]));
   const debts: DocumentFreshnessDebt[] = [];
   for (const [findingDigest, group] of byFinding) {
