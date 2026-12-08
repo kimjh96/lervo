@@ -317,9 +317,14 @@ it("does not admit an identity that changes while probing and retries transient 
   expect(failed).toHaveBeenCalledTimes(before + 1);
 });
 
-it.each([25, 26])(
-  "records an identity re-check that timed out after the probe as unfinished, not changed, at writer %i",
-  async (writer) => {
+it.each([
+  [25, "timed_out"],
+  [26, "timed_out"],
+  [26, "failed"],
+  [26, "threw"],
+] as const)(
+  "records an identity re-check that did not finish after the probe as unfinished, not changed, at writer %i when it %s",
+  async (writer, failure) => {
     const f = await fixture();
     (f.input.storage as { writableEventSchemaVersion: number }).writableEventSchemaVersion = writer;
     const command = f.ports.command;
@@ -328,7 +333,9 @@ it.each([25, 26])(
       ...f.ports,
       command: vi.fn<ProviderCliDetectionPorts["command"]>(async (executable, args, ...rest) =>
         probed && args[0] === "--version"
-          ? { status: "timed_out", stdout: "" }
+          ? failure === "threw"
+            ? Promise.reject(new Error("spawn failed"))
+            : { status: failure, stdout: "" }
           : command(executable, args, ...rest),
       ),
     };
@@ -381,6 +388,54 @@ it.each([25, 26])(
       now: new Date(f.input.now.getTime() + 60_001),
     });
     expect(retried.selected).toMatchObject({ provider: "claude" });
+  },
+);
+
+it.each([
+  ["the executable is removed", "removed"],
+  ["the executable is no longer executable", "not_executable"],
+  ["the version command answers without a version", "unreadable_version"],
+] as const)(
+  "records a finished re-check that observed a difference as changed, not unfinished, when %s",
+  async (_name, change) => {
+    const f = await fixture();
+    (f.input.storage as { writableEventSchemaVersion: number }).writableEventSchemaVersion = 26;
+    const command = f.ports.command;
+    let probed = false;
+    const ports: ProviderCliDetectionPorts = {
+      ...f.ports,
+      command: vi.fn<ProviderCliDetectionPorts["command"]>(async (executable, args, ...rest) =>
+        probed && change === "unreadable_version" && args[0] === "--version"
+          ? { status: "completed", stdout: "Claude Code" }
+          : command(executable, args, ...rest),
+      ),
+    };
+    const probe = vi.fn(async () => {
+      probed = true;
+      if (change === "removed") await unlink(f.claude);
+      if (change === "not_executable") await chmod(f.claude, 0o600);
+      return { admitted: true as const, probeResultHash: sha256("passed") };
+    });
+    const result = await resolveAdmittedProviderCli({
+      ...f.input,
+      ports,
+      allowed: ["claude"],
+      probe,
+    });
+    expect(result.selected).toBeNull();
+    expect(result.projection.providers).toContainEqual(
+      expect.objectContaining({ provider: "claude", admitted: false, reason: "identity_changed" }),
+    );
+    expect(
+      [...f.events.values()].filter(
+        (event) => (event as { type: string }).type === "provider.cli.rejected",
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        schemaVersion: 4,
+        payload: expect.objectContaining({ provider: "claude", reason: "identity_changed" }),
+      }),
+    ]);
   },
 );
 

@@ -11,6 +11,7 @@ import {
   type ProviderCliIdentity,
 } from "./provider-cli-detection.js";
 import { detectProviderCliPaths } from "./provider-cli-detection.js";
+import { observeProviderCli, type ProviderCliIdentification } from "./provider-cli-identity.js";
 import { readProviderCliCache, readProviderCliOverrides } from "./provider-cli-store.js";
 export const PROVIDER_CLI_REFRESH_MS = 60_000;
 import { PROVIDER_CLI_STATE_PATH, providerCliProjection } from "./provider-cli-projection.js";
@@ -52,7 +53,8 @@ export async function resolveAdmittedProviderCli(
 
 /**
  * A probe result holds only while the executable it probed is still the one identified. A re-check
- * that failed or timed out observed no change, so it is unfinished, never `identity_changed`.
+ * whose version command failed or timed out, or that threw, observed nothing, so it is unfinished;
+ * one that finished and saw another identity or no identifiable executable is `identity_changed`.
  */
 async function recheckedProbeResult(
   identity: ProviderCliIdentity,
@@ -60,17 +62,18 @@ async function recheckedProbeResult(
   ports: ProviderCliDetectionPorts,
   environment: NodeJS.ProcessEnv,
 ): Promise<ProviderCliProbeResult> {
-  const after = await identifyProviderCli(
+  const after = await observeProviderCli(
     identity.provider,
     identity.executable,
     ports,
     environment,
     identity,
-  ).catch(() => null);
-  if (after?.identityHash === identity.identityHash) return result;
+  ).catch((): ProviderCliIdentification => ({ outcome: "unfinished" }));
+  if (after.outcome === "identified" && after.identity.identityHash === identity.identityHash)
+    return result;
   return {
     admitted: false,
-    reason: after === null ? "identity_check_unfinished" : "identity_changed",
+    reason: after.outcome === "unfinished" ? "identity_check_unfinished" : "identity_changed",
     exposedTools: [],
   };
 }
