@@ -150,10 +150,32 @@ async function rebasedCopies(
 }
 
 /**
- * Of each merge commit among `commits`, the commits it lands unchanged, and the merges that stopped
- * it. Of `approved`, a commit the merge lands as a rebased copy of the same change counts too. A
- * commit Git cannot read lands nothing, so the rules stay as strict as without it; a merge Git
- * cannot merge again is never counted, and its miss says why (rule_71ba2fb3).
+ * Of the approved commits, those that carry `commit` in their history and that the default branch
+ * holds: the result landed as part of them, so an approval of one covers it (pli_7b9dc1e7). On
+ * 2026-12-08 #1514 landed 13126c77b, the approved child of the result f4b5c5bb0, and a look gave
+ * the reviewer a review of 13126c77b..f4b5c5bb0. A later commit the default branch does not hold
+ * covers nothing, since the result landed without it; a pair Git cannot read counts nothing.
+ */
+async function landedCarriers(
+  root: string,
+  commit: string,
+  approved: readonly string[],
+): Promise<string[]> {
+  const carriers: string[] = [];
+  for (const later of approved) {
+    if ((await within(root, commit, later)) !== true) continue;
+    if ((await onDefaultBranch(root, [later])).has(later)) carriers.push(later);
+  }
+  return carriers;
+}
+
+/**
+ * Of each commit among `commits`, the commits whose approval covers it, and the merges that stopped
+ * them. A merge commit lands what it merged in unchanged. Of `approved`, a commit the merge lands
+ * as a rebased copy of the same change counts too, and so does a later commit the default branch
+ * holds that carries the commit. A commit Git cannot read lands nothing, so the rules stay as
+ * strict as without it; a merge Git cannot merge again is never counted, and its miss says why
+ * (rule_71ba2fb3).
  */
 export async function landedBy(
   root: string,
@@ -168,12 +190,14 @@ export async function landedBy(
   for (const commit of new Set(commits)) {
     if (commit === null || !COMMIT.test(commit)) continue;
     const read = await landedOne(root, commit);
-    const own = await rebasedCopies(
+    const others = candidates.filter((one) => one !== commit && !read.merged.includes(one));
+    const own = await rebasedCopies(root, commit, others);
+    const later = await landedCarriers(
       root,
       commit,
-      candidates.filter((one) => one !== commit && !read.merged.includes(one)),
+      others.filter((one) => !own.includes(one)),
     );
-    const merged = [...read.merged, ...own];
+    const merged = [...read.merged, ...own, ...later];
     if (merged.length > 0) landed.set(commit, merged);
     if (read.misses.length > 0) misses.set(commit, read.misses);
   }
