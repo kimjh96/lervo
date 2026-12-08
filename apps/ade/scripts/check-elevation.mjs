@@ -65,8 +65,7 @@ const DRAWN_OUTLINE = /(?:^|;)\s*outline(?:-(?:style|width|color))?\s*:\s*(?!0\b
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
-  ["packages/ui/src/Sheet/Sheet.module.css", "dialog"],
-  ["packages/ui/src/ImageViewer/ImageViewer.module.css", "dialog"],
+  ["packages/ui/src/Overlay/Overlay.module.css", "dialog"],
   ["apps/ade/src/app/launch.css", "launch"],
 ]);
 

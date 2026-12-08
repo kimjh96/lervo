@@ -13,12 +13,12 @@ import { argumentsOf, outranks, simplesOf, specificity, splitOutside } from "./s
 import { readSheet } from "./stylesheet-read.mjs";
 
 /**
- * Pressable places that show a press another way, each with why: the image viewer's backdrop
- * closes the viewer on a press, so the press is shown by the viewer leaving; a text field takes
- * the focus as it is pressed, so the press is shown by its focus ring.
+ * Pressable places that show a press another way, each with why: an overlay's veil closes the
+ * overlay on a press, so the press is shown by the overlay leaving; a text field takes the focus
+ * as it is pressed, so the press is shown by its focus ring.
  */
 const SHOWN_OTHERWISE = new Set([
-  "packages/ui/src/ImageViewer/ImageViewer.module.css .veil",
+  "packages/ui/src/Overlay/Overlay.module.css .veil",
   "packages/ui/src/TextField/TextField.module.css .field",
 ]);
 
