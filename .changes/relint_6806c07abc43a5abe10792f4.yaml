@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6806c07abc43a5abe10792f4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo now audits each settled agent turn for effects a forge or path denial should have refused, read only from the turn's own tool output and written paths, never from the forge; attention names each missed breach with its session and rule, and the turns it could not read whole."
