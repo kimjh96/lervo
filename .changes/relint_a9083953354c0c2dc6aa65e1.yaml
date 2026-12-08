@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a9083953354c0c2dc6aa65e1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show the owner's delegate what the owner holds in every terminal turn, with the commands that act on it."

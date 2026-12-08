@@ -114,6 +114,12 @@
       "reason": "Age of the last check of agent memory anchors, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0693)."
     },
     {
+      "path": "packages/repository-knowledge-runtime/src/owner-rule-denial-effects.ts",
+      "kind": "period",
+      "name": "DENIAL_EFFECTS_WALK_INTERVAL_MS",
+      "reason": "Age of the last walk of the denied directories, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0761)."
+    },
+    {
       "path": "packages/repository-knowledge-runtime/src/cas-retention-budget.ts",
       "kind": "period",
       "name": "PROBE_INTERVAL_MS",

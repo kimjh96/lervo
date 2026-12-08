@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8a5dca32d1e9c55aeae1cc43"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tell a conversation who gave, who holds, and the title of each record a turn named as its next steps, so the ADE draws the line whole when the turn ends"

@@ -78,6 +78,13 @@ vi.mock("../src/owner-rule-repeat-cycle.js", async (importOriginal) => {
     runOwnerRuleRepeatCycle: marked("rule_repeats", actual.runOwnerRuleRepeatCycle),
   };
 });
+vi.mock("../src/owner-rule-denial-effects.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/owner-rule-denial-effects.js")>();
+  return {
+    ...actual,
+    runOwnerRuleDenialEffectCycle: marked("denial_effects", actual.runOwnerRuleDenialEffectCycle),
+  };
+});
 
 const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-work-"));
 afterAll(() => rm(root, { recursive: true, force: true }));
@@ -109,6 +116,7 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       "turn_judgment",
       "rule_report",
       "rule_repeats",
+      "denial_effects",
       "agent_memory",
     ];
     const observer = observeProcessCost();

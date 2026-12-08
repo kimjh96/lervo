@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a559793b06ea732a810fa461"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A newer owner rule now takes an older rule it reverses out of force when the conflict check verifies the contradiction from both texts, even though the owner's words name no rule ID; the older rule stays in force with a named reason otherwise."

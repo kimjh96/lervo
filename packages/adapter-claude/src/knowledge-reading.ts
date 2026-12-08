@@ -10,12 +10,14 @@ import {
   namedPath,
   shellConsequentialActions,
   shellExecution,
+  shellGitHubReadsOnly,
   shellGitHubUnread,
   shellNamedPaths,
 } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
+import { claudeTurnToolResults } from "./transcript-tool-results.js";
 import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
 
 /**
@@ -187,8 +189,13 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
     const command = toolName === "Bash" ? stringField(input, "command") : null;
     return command === null ? null : shellGitHubUnread(command);
   },
+  githubReadsOnly: (toolName, input) => {
+    const command = toolName === "Bash" ? stringField(input, "command") : null;
+    return command !== null && shellGitHubReadsOnly(command);
+  },
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
+  turnToolResults: claudeTurnToolResults,
   turnPrompt: claudeTurnPrompt,
   contextAnswer: (context) =>
     `${JSON.stringify({

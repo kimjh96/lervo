@@ -123,4 +123,12 @@ describe("where a Codex tool call reaches (ADR-0743)", () => {
     expect(codexKnowledge.githubUnread("Bash", { command: ["gh", "pr", "view"] })).toBeNull();
     expect(codexKnowledge.githubUnread("web_search", { query: "gh" })).toBeNull();
   });
+
+  it("reads a Bash call that only reads GitHub as one, from a string or a vector (ADR-0761)", () => {
+    const vector = ["gh", "api", "repos/o/r/issues/7/comments", "--jq", ".[].html_url"];
+    expect(codexKnowledge.githubReadsOnly("Bash", { command: vector })).toBe(true);
+    expect(codexKnowledge.githubReadsOnly("Bash", { command: "gh pr view 7" })).toBe(true);
+    expect(codexKnowledge.githubReadsOnly("Bash", { command: ["bash", "./post.sh"] })).toBe(false);
+    expect(codexKnowledge.githubReadsOnly("apply_patch", { input: "gh pr view" })).toBe(false);
+  });
 });

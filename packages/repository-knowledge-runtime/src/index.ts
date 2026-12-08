@@ -615,6 +615,19 @@ export {
   type ReportedRule,
   type ReportedRules,
 } from "./owner-rule-day-report.js";
+export { followedPath } from "./followed-path.js";
+export { readCallForDenials, type DenialCallReading } from "./denial-call-reading.js";
+export {
+  readDenialEffects,
+  runOwnerRuleDenialEffectCycle,
+  DENIAL_EFFECTS_PATH,
+  DENIAL_EFFECTS_RETENTION_MS,
+  type DenialEffectCoverage,
+  type DenialEffectMiss,
+  type DenialEffectRecord,
+  type DenialEffectTurn,
+  type OwnerRuleDenialEffectCycleResult,
+} from "./owner-rule-denial-effects.js";
 export {
   readOwnerRulePointResults,
   recordOwnerRulePointResult,
