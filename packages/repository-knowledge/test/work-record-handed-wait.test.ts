@@ -70,6 +70,30 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     );
   });
 
+  it("wakes the worker while work under the record is still open", () => {
+    // pli_d9c61bb4: on 2026-12-07 Sena's release record had its own open step under it, and four
+    // ends of waits Sena handed Lervo (17:06 to 21:31) each made the record ready and called nobody.
+    for (const on of ["run", "time"] as const) {
+      const { room, work, since, until } = handed(on);
+      room.given(haru, haru, work, "a step of the release");
+      room.calls();
+      if (on === "run")
+        room.apply(
+          handedWaitEnded(room.ledger, {
+            itemId: work,
+            since,
+            ended: "met",
+            exit: { exitCode: 0, signal: null },
+          }),
+        );
+      else room.apply(waitsRunOut(room.ledger, until));
+      expect(room.calls()).toEqual([`haru:${work}`]);
+      // Called once: the open step under it holds the record again after that.
+      room.end(haru, work);
+      expect(room.calls()).toEqual([]);
+    }
+  });
+
   it("wakes the worker once at the time it handed", () => {
     const { room, work, until } = handed("time");
     expect(nextWaitEnd(room.ledger)).toBe(until);
