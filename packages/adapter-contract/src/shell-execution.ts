@@ -42,7 +42,7 @@ import { shellEvaluatesValue, shellSubstitutions } from "./shell-substitutions.j
 import { shellExpansions } from "./shell-word-expansions.js";
 import { shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
 
-/** How deep Lervo follows a script inside a script; text deeper than this is unread. */
+/** How deep Lervo follows a script or a command inside another; anything deeper is hidden. */
 const MAXIMUM_DEPTH = 4;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "fish"]);
 /** Programs that run code in a language other than the shell's. */
@@ -291,6 +291,12 @@ function readWords(
   depth: number,
   reading: Reading,
 ): void {
+  // A program runs another's words, as `find -exec` or `lervo … --` does, with no end of its own:
+  // past the same depth as a text, they are code Lervo did not see.
+  if (depth > MAXIMUM_DEPTH) {
+    reading.hidden.push(written.join(" "));
+    return;
+  }
   const words = shellRunWords(command);
   // A statement of assignments alone runs nothing but is kept: `D=~/orca` names a path.
   reading.statements.push({ words, written });

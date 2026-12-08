@@ -326,6 +326,20 @@ describe("what a shell command runs (ADR-0743)", () => {
       "lervo work wait --run -- pnpm run x -- --flag",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+    // The run is cut there too, so a script the call writes is still seen when it takes its own `--`.
+    for (const command of [
+      "printf 'gh pr create --title bad' > x.sh && lervo work wait --run -- ./x.sh -- --flag",
+      "printf 'gh pr create --title bad' > x.sh; lervo work wait --run -- sh x.sh -- y",
+    ])
+      expect({ command, refused: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        refused: true,
+      });
+    // A lervo call with no `--` runs nothing of its own.
+    expect(shellExecution("lervo work list --json").hidden).toEqual([]);
+    // Words that run words have no end of their own: past the depth Lervo reads, they are hidden.
+    const nested = "lervo a -- lervo b -- lervo c -- lervo d -- lervo e -- lervo f -- true";
+    expect(shellExecution(nested).hidden).toEqual(["lervo f -- true"]);
     // Only lervo's words are cut: another program's operand after `--` is still a file it writes.
     expect(shellExecution('cp "$(which gh)" -- ./hh && ./hh pr review 1').hidden).not.toEqual([]);
   });
