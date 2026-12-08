@@ -4,8 +4,9 @@
 // light and in dark: its everyday changes, the rapid changes it holds the line to, and three
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
-// that blinks, two contents of one place at once, a separator alone, or words that jump more than
-// 12 px in 16 ms (`status-line-judge.mjs`). It plays every scene once more in light with the end of
+// that blinks, two contents of one place at once, a separator alone, words that jump more than
+// 12 px in 16 ms, or a state dot that pops: gone, moved, or cut to another opacity or color in one
+// frame (`status-line-judge.mjs`). It plays every scene once more in light with the end of
 // every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
 // the next record never rests on the host's speed. It fails too while working words show with a
 // sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
@@ -50,7 +51,10 @@ if (options.shots?.startsWith("-") === true)
   throw new Error(`--shots needs a directory, not ${options.shots}`);
 const shots = options.shots === undefined ? null : resolve(options.shots);
 
-/** Plays one scene on a page and returns its frames, each at its time from the first change. */
+/**
+ * Plays one scene on a page and returns its frames, each at its time from the first change, from
+ * the frame before it.
+ */
 async function play(page, name, scene, pass) {
   let now = 0;
   const step = async () => {
@@ -67,7 +71,8 @@ async function play(page, name, scene, pass) {
   await settle(SETTLE_MS);
   const frames = [];
   let next = 0;
-  for (let t = 0; t <= scene.watchMs; t += FRAME_MS) {
+  // The frame before the first change is read too, so a change at 0 ms has a frame to differ from.
+  for (let t = -FRAME_MS; t <= scene.watchMs; t += FRAME_MS) {
     while (next < scene.steps.length && scene.steps[next] <= t) {
       await page.evaluate(([shown, index]) => globalThis.__line.show(shown, index), [name, next]);
       next += 1;
