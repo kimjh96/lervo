@@ -99,6 +99,12 @@ export interface TerminalContextAnswer {
   pending?: boolean;
   laterLaunches?: () => DetachedLaunch[];
   /**
+   * The answer itself, when the hook ended before it was in (ADR-0798): a `Stop` whose turn
+   * judgment still calls its provider. It replaces `stdout`, and the server writes it when it
+   * settles, after the slot already drained and freed.
+   */
+  later?: Promise<string>;
+  /**
    * Waits, after the answer went out, for work the hook left running; false when some did not
    * settle in time. The server serves no other request meanwhile.
    */

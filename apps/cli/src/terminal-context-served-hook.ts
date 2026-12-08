@@ -113,6 +113,8 @@ export async function runServedTerminalHook(
   };
   let early!: (stdout: string) => void;
   const answeredEarly = new Promise<string>((resolve) => (early = resolve));
+  // ADR-0798: the answer a `Stop` handed while it waits for its turn judgment; the first wins.
+  let handed: Promise<string> | undefined;
   const run = runTerminalHookCommand(
     request.args,
     {
@@ -125,9 +127,16 @@ export async function runServedTerminalHook(
       },
       stdin: async () => request.input,
       answer: (message) => {
-        answerMilliseconds = Math.min(600_000, Math.round(performance.now() - startedAt));
-        phase = "recording";
-        early(message);
+        if (handed !== undefined) return;
+        handed = Promise.resolve(message);
+        void handed.then(
+          (text) => {
+            answerMilliseconds = Math.min(600_000, Math.round(performance.now() - startedAt));
+            if (phase === "running") phase = "recording";
+            early(text);
+          },
+          () => undefined,
+        );
       },
     },
     { createTerminalStageObservation: observation.create, openTurnJudgmentAsk },
@@ -174,6 +183,9 @@ export async function runServedTerminalHook(
       stderr,
       exitCode: first.exitCode,
       launches: [...launches],
+      // The hook ended with its answer still waiting for its turn judgment: the slot drains and
+      // frees, and the answer follows once the judgment is in (ADR-0798).
+      ...(handed === undefined ? {} : { later: handed }),
       drain: drainStages,
       running,
     };

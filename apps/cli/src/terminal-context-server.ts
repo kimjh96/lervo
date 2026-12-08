@@ -17,6 +17,8 @@ import {
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
+import { answerLater, failedRunAnswer } from "./terminal-context-answers.js";
+import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
@@ -39,17 +41,6 @@ export interface TerminalContextServer {
   /** Whether a request holds the server itself now, from its acceptance until it drained. */
   busy(): boolean;
 }
-
-/**
- * The answer to a run that failed. The in-process hook answers an internal failure with an empty
- * context; a claim's failure is no answer, so the launcher decides it in process (ADR-0652).
- */
-function failedRunAnswer(kind: TerminalContextKind): string {
-  const answer =
-    kind === "tool" ? { ok: false } : { ok: true, stdout: "{}\n", stderr: "", exitCode: 0 };
-  return `${JSON.stringify(answer)}\n`;
-}
-
 /**
  * Why a process exits after a served hook instead of serving the next: work the hook left running,
  * its stages' own or work a deadline abandoned, did not settle within the drain wait
@@ -171,19 +162,30 @@ export function serveAcceptedTerminalContext(
         async (answer) => {
           running = answer.running ?? (() => []);
           const relayed = answer.pending === true && current.relay === true;
-          const line = `${JSON.stringify({
-            ok: true,
-            stdout: answer.stdout,
-            stderr: answer.stderr,
-            exitCode: answer.exitCode,
-            launches: answer.launches ?? [],
-            ...(relayed ? { pending: true } : {}),
-          })}\n`;
-          if (!socket.destroyed) {
-            if (relayed) socket.write(line);
-            else socket.end(line);
-          }
-          input.onAnswered?.(current.kind, current.elapsed + performance.now() - committedAt);
+          const respond = (stdout: string) => {
+            const line = `${JSON.stringify({
+              ok: true,
+              stdout,
+              stderr: answer.stderr,
+              exitCode: answer.exitCode,
+              launches: answer.launches ?? [],
+              ...(relayed ? { pending: true } : {}),
+            })}\n`;
+            if (!socket.destroyed) {
+              if (relayed) socket.write(line);
+              else socket.end(line);
+            }
+            input.onAnswered?.(current.kind, current.elapsed + performance.now() - committedAt);
+          };
+          if (answer.later === undefined) respond(answer.stdout);
+          else
+            answerLater(
+              socket,
+              current,
+              answer.later,
+              respond,
+              committedAt + (input.runLimitMs?.(current.kind) ?? 30_000),
+            );
           const drained = (await answer.drain?.()) ?? true;
           // The relay that holds the connection now starts what the records asked for.
           if (relayed && !socket.destroyed)
@@ -342,7 +344,10 @@ export function startTerminalContextServer(
       const drained = busy
         ? new Promise<void>((resolveIdle) => (idle = resolveIdle))
         : Promise.resolve();
-      return Promise.all([drained, input.lanes?.finish()]).then(() => undefined);
+      // Parked work holds no slot but ends with the process: answers waiting for a judgment too.
+      return Promise.all([drained, input.lanes?.finish()])
+        .then(parkedTerminalWorkSettled)
+        .then(() => undefined);
     },
     // Closing never waits on a request in flight: its client prints an empty context.
     close: () =>

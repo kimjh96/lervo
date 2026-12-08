@@ -25,7 +25,7 @@ import {
   pauseTerminalWorkspace,
 } from "./terminal-workspace-lifecycle.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
-import { stopAnswer } from "./terminal-stop-answer.js";
+import { answerStop } from "./terminal-stop-answer.js";
 import { joinStopBlocks } from "./terminal-stop-decision.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 
@@ -236,8 +236,11 @@ export async function completeTerminalHookTurn({
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
   // The judgment's reason joins every block, a worker's included, so a turn it records as held
-  // was told why.
-  io.stdout(stopAnswer(joinStopBlocks(blockReason, (await turnJudgment) ?? null)));
+  // was told why. A served `Stop` hands the answer on and ends without waiting for it (ADR-0798).
+  await answerStop(
+    io,
+    (turnJudgment ?? Promise.resolve(null)).then((held) => joinStopBlocks(blockReason, held)),
+  );
   return 0;
 }
 
