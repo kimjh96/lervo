@@ -25,6 +25,8 @@ export interface WorkElsewhere {
   readonly record: WorkRecord;
   readonly change: WorkElsewhereChange;
   readonly by: WorkParty;
+  /** `by` made the change for the owner (ADR-0765, the ledger's `forOwner`). */
+  readonly forOwner: boolean;
 }
 
 /**
@@ -85,9 +87,10 @@ export function workChangedElsewhere(
     const by = ledger.causedBy.get(itemId);
     if (by === undefined || sameParty(by, agent)) continue;
     const change = changeOf(record, by, agent);
-    if (change !== null) changed.push({ record, change, by, order });
+    const forOwner = ledger.forOwner.has(itemId);
+    if (change !== null) changed.push({ record, change, by, forOwner, order });
   }
   return changed
     .toSorted((left, right) => left.order - right.order)
-    .map(({ record, change, by }) => ({ record, change, by }));
+    .map(({ order: _order, ...item }) => item);
 }

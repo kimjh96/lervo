@@ -5,6 +5,8 @@
 // call that is deferred leaves it unchecked for a later cycle or the session's next `Stop`, and an
 // entry a `Stop` wrote meanwhile, judged or given `heldBy` or `afterHold`, is never overwritten. A
 // turn judged for promises is judged against its agent's records open when it ended (ADR-0747).
+// A held turn's correction its second `Stop` left unchecked is judged the same way, in its turn's
+// place in the order, and written onto every entry it speaks for at once (ADR-0764).
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
@@ -24,6 +26,12 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
+import {
+  correctionToJudge,
+  heldRuleIds,
+  namedCorrections,
+  writeJudgedCorrection,
+} from "./owner-rule-turn-correction.js";
 import { readTurnTranscript, turnJudgmentEvidence } from "./owner-rule-turn-evidence.js";
 import {
   judgedTurnEntry,
@@ -31,7 +39,7 @@ import {
   type OwnerRuleTurnAsk,
 } from "./owner-rule-turn-judge.js";
 import {
-  readTurnJudgments,
+  readTurnJudgmentRecord,
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "./owner-rule-turn-judgments.js";
@@ -52,8 +60,10 @@ const readings: ReadonlyMap<string, KnowledgeDeliveryReading> = new Map([
   ["codex", codexKnowledge],
 ]);
 
+/** `judgments_unreadable`: the record exists and cannot be read, so no turn is judged or written. */
 export type OwnerRuleTurnRejudgeResult =
-  { status: "idle" | "unavailable" } | { status: "judged" | "deferred"; turnKey: string };
+  | { status: "idle" | "unavailable" | "judgments_unreadable" }
+  | { status: "judged" | "deferred"; turnKey: string };
 
 /** One resident call's answer: `deferred` when the host held it back, `attempted` when it ran. */
 export type OwnerRuleTurnResidentAnswer =
@@ -87,21 +97,39 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
   };
 }
 
-/** The rules a turn is judged against again: those it recorded, or every rule for every action. */
-async function recordedRules(repositoryRoot: string, entry: TurnJudgmentEntry) {
+type DeliverableRule = Parameters<typeof knowledgeRuleRepositoryWide>[0];
+
+/**
+ * The rules a turn is judged against again: those it recorded, or every rule for every action,
+ * and `also`, the rules a correction is judged against beside them.
+ */
+export function rulesJudgedAgain<Rule extends DeliverableRule>(
+  rules: readonly Rule[],
+  entry: Pick<TurnJudgmentEntry, "rules">,
+  also: readonly string[],
+): Rule[] {
+  const recorded = new Set(entry.rules.map((rule) => rule.ruleId));
+  const named = new Set(also);
+  return rules.filter(
+    (rule) =>
+      named.has(rule.ruleId) ||
+      (recorded.size === 0 ? knowledgeRuleRepositoryWide(rule) : recorded.has(rule.ruleId)),
+  );
+}
+
+async function recordedRules(
+  repositoryRoot: string,
+  entry: TurnJudgmentEntry,
+  also: readonly string[] = [],
+) {
   const storage = await openReadOnlyKnowledgeStoreStorage(repositoryRoot);
   try {
     const { rules } = await readDeliverableKnowledgeRules(storage, repositoryRoot);
-    const recorded = new Set(entry.rules.map((rule) => rule.ruleId));
-    return rules
-      .filter((rule) =>
-        recorded.size === 0 ? knowledgeRuleRepositoryWide(rule) : recorded.has(rule.ruleId),
-      )
-      .map((rule) => ({
-        ruleId: rule.ruleId,
-        contentHash: rule.contentHash,
-        text: knowledgeRuleBlock(rule),
-      }));
+    return rulesJudgedAgain(rules, entry, also).map((rule) => ({
+      ruleId: rule.ruleId,
+      contentHash: rule.contentHash,
+      text: knowledgeRuleBlock(rule),
+    }));
   } finally {
     await storage.close();
   }
@@ -116,13 +144,67 @@ async function recordedRules(repositoryRoot: string, entry: TurnJudgmentEntry) {
 function promiseWork(
   entry: TurnJudgmentEntry,
   records: (agentId: string, endedAt: string) => OwnerRuleTurnEvidence["openWork"] | null,
+  target: ResidentTarget,
 ): OwnerRuleTurnEvidence["openWork"] | "skip" {
   const recorded =
     entry.rules.length === 0
       ? entry.agentId !== null
-      : entry.rules.some((rule) => rule.ruleId === TURN_PROMISE_REQUIREMENT_ID);
+      : [...entry.rules.map((rule) => rule.ruleId), ...target.also].includes(
+          TURN_PROMISE_REQUIREMENT_ID,
+        );
   if (!recorded || entry.agentId === null) return "skip";
-  return records(entry.agentId, entry.at) ?? "skip";
+  return records(entry.agentId, target.endedAt) ?? "skip";
+}
+
+/**
+ * What one cycle judges: an unchecked turn over the stretch its entry records, or a held turn's
+ * unchecked correction over the stretch its second `Stop` read, against the rules of the turn and
+ * those its hold named (`also`), as that `Stop` judged it. `named` are the earlier entries whose
+ * `afterHold` that `Stop` wrote.
+ */
+type ResidentTarget = {
+  entry: TurnJudgmentEntry;
+  range: { path: string; start: number; end: number };
+  also: string[];
+  endedAt: string;
+  attempts: number;
+  judgeCalls: number;
+} & ({ kind: "turn" } | { kind: "correction"; named: TurnJudgmentEntry[] });
+
+/** The oldest turn or correction a cycle can judge, a turn's own judgment before its correction. */
+function residentTarget(entries: readonly TurnJudgmentEntry[]): ResidentTarget | null {
+  const within = (attempts = 0, calls = 0) =>
+    attempts < RESIDENT_ATTEMPTS && calls < RESIDENT_JUDGE_CALLS;
+  for (const entry of entries) {
+    if (readings.get(entry.provider)?.turnMessages === undefined) continue;
+    if (
+      entry.status === "unchecked" &&
+      entry.transcript !== null &&
+      within(entry.residentAttempts, entry.residentJudgeCalls)
+    )
+      return {
+        kind: "turn",
+        entry,
+        range: entry.transcript,
+        also: [],
+        endedAt: entry.at,
+        attempts: entry.residentAttempts ?? 0,
+        judgeCalls: entry.residentJudgeCalls ?? 0,
+      };
+    const correction = correctionToJudge(entry);
+    if (correction !== null && within(correction.residentAttempts, correction.residentJudgeCalls))
+      return {
+        kind: "correction",
+        entry,
+        named: namedCorrections(entries, entry.turnKey),
+        range: correction.transcript,
+        also: heldRuleIds(entries, entry.turnKey),
+        endedAt: correction.at,
+        attempts: correction.residentAttempts ?? 0,
+        judgeCalls: correction.residentJudgeCalls ?? 0,
+      };
+  }
+  return null;
 }
 
 export async function runOwnerRuleTurnRejudgeCycle(
@@ -139,28 +221,23 @@ export async function runOwnerRuleTurnRejudgeCycle(
 ): Promise<OwnerRuleTurnRejudgeResult> {
   const root = context.storage.paths.repositoryRoot;
   const now = context.now();
-  const entry = (await readTurnJudgments(root, now)).find(
-    (item) =>
-      item.status === "unchecked" &&
-      item.transcript !== null &&
-      (item.residentAttempts ?? 0) < RESIDENT_ATTEMPTS &&
-      (item.residentJudgeCalls ?? 0) < RESIDENT_JUDGE_CALLS &&
-      readings.get(item.provider)?.turnMessages !== undefined,
-  );
-  if (entry === undefined) return { status: "idle" };
+  const record = await readTurnJudgmentRecord(root, now);
+  if (record.status === "unreadable") return { status: "judgments_unreadable" };
+  const target = residentTarget(record.entries);
+  if (target === null) return { status: "idle" };
+  const { entry, range } = target;
   const reading = readings.get(entry.provider)!;
-  const transcript = await readTurnTranscript(
-    entry.transcript!.path,
-    entry.transcript!.start,
-    entry.transcript!.end,
+  const transcript = await readTurnTranscript(range.path, range.start, range.end);
+  const repositoryRules = await (options.rules ?? recordedRules)(root, entry, target.also).catch(
+    () => null,
   );
-  const repositoryRules = await (options.rules ?? recordedRules)(root, entry).catch(() => null);
   let openWork: OwnerRuleTurnEvidence["openWork"] | "skip" | null;
   try {
     openWork = promiseWork(
       entry,
       options.openWork ??
         ((agentId, endedAt) => agentOpenWorkRecords(context.storage, agentId, endedAt)),
+      target,
     );
   } catch {
     openWork = null;
@@ -204,7 +281,19 @@ export async function runOwnerRuleTurnRejudgeCycle(
     writeTurnJudgments(root, [written], { now: finished, waitMs: 2_000, readAs: [entry] });
   // A call the host held back, because the host was full or the provider paused, is no attempt:
   // the turn waits as it was for a later cycle. A judgment that ran and did not finish spends one.
-  const judgeCalls = (entry.residentJudgeCalls ?? 0) + (judged ? 1 : 0);
+  const judgeCalls = target.judgeCalls + (judged ? 1 : 0);
+  if (target.kind === "correction") {
+    const result = { judgment, end: transcript.end, basis: "turn" as const };
+    return writeJudgedCorrection(root, {
+      holder: entry,
+      named: target.named,
+      result,
+      deferred,
+      attempts: target.attempts,
+      judgeCalls,
+      finished,
+    });
+  }
   if (deferred) {
     // The judgment ran and its checks were held back: count the call, so it is not repeated
     // without bound.
@@ -228,7 +317,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
       ? settled
       : {
           ...settled,
-          residentAttempts: (entry.residentAttempts ?? 0) + 1,
+          residentAttempts: target.attempts + 1,
           residentJudgeCalls: judgeCalls,
         };
   const written = await write(attempted);

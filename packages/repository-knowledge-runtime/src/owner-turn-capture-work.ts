@@ -4,7 +4,12 @@ import {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
-import type { AgentMemoryCycleResult } from "./agent-memory-cycle.js";
+import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
+import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
+import {
+  runKnowledgeRuleEnforcementCycle,
+  type KnowledgeRuleEnforcementCycleResult,
+} from "./knowledge-rule-enforcement-cycle.js";
 import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
@@ -27,6 +32,11 @@ export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
   agentMemory: AgentMemoryCycleResult;
   ruleScope: KnowledgeRuleScopeCycleResult;
+  /**
+   * ADR-0743: the profile of a rule in force with none for its text. Only the host that applies
+   * owner rules writes it; another host's cycle says so.
+   */
+  ruleEnforcement: KnowledgeRuleEnforcementCycleResult | { status: "not_rule_writer" };
   /** ADR-0738, ADR-0745: a turn its `Stop` left unchecked, judged while turns run too. */
   turnJudgment: OwnerRuleTurnRejudgeResult;
   /** ADR-0743: the previous UTC day's rule report, written once. */
@@ -82,6 +92,14 @@ export async function runOwnerTurnCaptureWork(input: {
   const ruleScope = await runKnowledgeRuleScopeCycle(context).catch(
     (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
   );
+  // ADR-0743: after scope, so a rule this cycle applied is placed through the same path as every
+  // rule intake could not place. It writes rule profiles, so only the host that applies the rules.
+  const ruleEnforcement: OwnerTurnCaptureWorkResult["ruleEnforcement"] =
+    input.applyOwnerStatedInstructions === undefined
+      ? { status: "not_rule_writer" }
+      : await runKnowledgeRuleEnforcementCycle(context).catch(
+          (): KnowledgeRuleEnforcementCycleResult => ({ status: "unavailable" }),
+        );
   // ADR-0745: admitted while a turn runs, one call at a time, never spending the share.
   const turnJudgment = await runOwnerRuleTurnRejudgeCycle(context).catch(
     (): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }),
@@ -104,10 +122,36 @@ export async function runOwnerTurnCaptureWork(input: {
             root: input.storage.paths.repositoryRoot,
             now: context.now(),
           }))().catch((): OwnerTurnCaptureWorkResult["ruleRepeats"] => ({ status: "unavailable" }));
-  // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701). ADR-0542: transcript reading is the
-  // resident's, so the hook bundle never loads this module.
-  const agentMemory = await import("./agent-memory-cycle.js")
-    .then(({ runAgentMemoryCycle }) => runAgentMemoryCycle(context))
-    .catch((): AgentMemoryCycleResult => ({ status: "unavailable" }));
-  return { instructionCapture, agentMemory, ruleScope, turnJudgment, ruleReport, ruleRepeats };
+  // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
+  const agentMemory = await runAgentMemoryUpkeep(context).catch((): AgentMemoryCycleResult => ({
+    status: "unavailable",
+  }));
+  return {
+    instructionCapture,
+    agentMemory,
+    ruleScope,
+    ruleEnforcement,
+    turnJudgment,
+    ruleReport,
+    ruleRepeats,
+  };
+}
+
+/**
+ * One agent memory cycle. ADR-0542: transcript reading is the resident's, so the hook bundle never
+ * loads the cycle's module. A cycle that throws, from its import or from a part outside its own
+ * steps (opening the store, reading or settling a queued turn, or checking entries against the
+ * owner rules), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
+ * Only a storage with no repository root, which has nowhere to keep it, throws to the caller.
+ */
+async function runAgentMemoryUpkeep(
+  context: Parameters<typeof runAgentMemoryCycle>[0],
+): Promise<AgentMemoryCycleResult> {
+  const result = await runAgentMemoryStep({
+    root: context.storage.paths.repositoryRoot,
+    step: "cycle",
+    now: context.now(),
+    run: async () => (await import("./agent-memory-cycle.js")).runAgentMemoryCycle(context),
+  });
+  return result ?? { status: "unavailable" };
 }

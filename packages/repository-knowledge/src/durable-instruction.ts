@@ -212,6 +212,12 @@ export async function createDurableInstructionPlan(input: {
    * dormant rule can still be replaced, but restating it is a new statement that reactivates it.
    */
   readTarget?: (path: string) => Promise<string | null>;
+  /**
+   * The state the planned rule is out of force in, with the store version that set it, or null
+   * for a rule in force or absent. It names the plan, so a statement made on a rule that has
+   * changed state since an earlier one in the same words is a new statement, never its retry.
+   */
+  readTargetState?: (path: string) => Promise<string | null>;
 }): Promise<DurableInstructionPlan> {
   const readRule = input.readRule ?? generatedRuleReader(input.repositoryRoot);
   if (!HASH.test(input.requestDigest) || !HASH.test(input.resolverResultDigest))
@@ -280,7 +286,10 @@ export async function createDurableInstructionPlan(input: {
   });
   const status = rule.action === "unchanged" && replacedPaths.length === 0 ? "current" : "ready";
   const operations = [rule, ...replacements.operations];
+  const targetState = (await input.readTargetState?.(targetPath)) ?? null;
   const planId = stableId("kinstructionplan", {
+    // Only a restated rule out of force adds it, so every other plan keeps its ID.
+    ...(targetState === null ? {} : { targetState }),
     projectId: input.projectId,
     requestDigest: input.requestDigest,
     resolverResultDigest: input.resolverResultDigest,

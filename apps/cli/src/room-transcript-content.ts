@@ -2,6 +2,7 @@
 // reads as its sender's message, not as the owner's words.
 import type { HostedDecodedContent } from "@lervo/adapter-contract";
 
+import type { RelationOf } from "./room-crossed-relation.js";
 import { readEnvelope } from "./room-envelope.js";
 
 /**
@@ -24,6 +25,8 @@ export const peerReads = (request: Readonly<Record<string, unknown>>): PeerReads
 export interface PeerShown extends PeerReads {
   /** The agent Lervo's own record names as its sender; null or absent when none does. */
   readonly fromAgentId?: string | null | undefined;
+  /** How the conversation it crossed from relates to the receiving one (ADR-0763). */
+  readonly relationOf?: RelationOf | undefined;
 }
 
 /**
@@ -40,13 +43,16 @@ const named = new WeakSet<RoomPeerMessage>();
 /** A delivered turn as its sender's peer message. */
 export function peerMessageOf(
   read: NonNullable<ReturnType<typeof readEnvelope>>,
-  { origin, sender, fromAgentId }: PeerShown,
+  { origin, sender, fromAgentId, relationOf }: PeerShown,
 ): RoomPeerMessage {
+  const relation = read.origin === undefined ? undefined : relationOf?.(read.origin.workspaceId);
   const message: RoomPeerMessage = {
     kind: "peer_message",
     from: read.from,
     text: read.message,
-    ...(origin === true && read.origin !== undefined ? { origin: read.origin } : {}),
+    ...(origin === true && read.origin !== undefined
+      ? { origin: relation === undefined ? read.origin : { ...read.origin, relation } }
+      : {}),
     ...(sender === true && fromAgentId != null ? { fromAgentId } : {}),
   };
   if (message.fromAgentId !== undefined) named.add(message);

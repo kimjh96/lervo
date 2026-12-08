@@ -2,13 +2,18 @@
 // cached base, or degraded when its context preparation ran past the hook's deadline, records no
 // context, so its `Stop` finds no marker. On the host's record of 2026-12-07, 33 entries were named
 // by `unmarked:<time>` with no transcript range, Yuna's at 13:50:56 among them.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { sha256 } from "@lervo/repository-knowledge";
-import { readTurnJudgments } from "@lervo/repository-knowledge-runtime";
+import {
+  readTurnJudgments,
+  readUnrecordedTurnJudgments,
+  TURN_JUDGMENT_RECORD_PATH,
+} from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
@@ -141,6 +146,20 @@ describe("a turn whose prompt opened no open-turn marker", () => {
     ports.now = () => new Date(now.getTime() + 20_000);
     expect(await turnJudgmentAtStop(input, ports)).toBeNull();
     expect(await record(root)).toEqual(recorded);
+  });
+
+  it("is noted, not judged, when the record it would be found in cannot be read (ADR-0757)", async () => {
+    const { ports, input, root, opened } = await unmarkedTurn([
+      prompt("p-1"),
+      assistant("m1", "Now the English."),
+    ]);
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, "{torn");
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    expect(opened()).toBe(0);
+    expect(await readFile(file, "utf8")).toBe("{torn");
+    expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
   });
 
   it("is judged whole by no second Stop that finds no entry of it", async () => {

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a660c8a3e009485c6054a846"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An agent can give or hand a step of its own record to its own sub-conversation without work_upward, and work moved up under a closed record, by a hand-back, a repeated question, or a removed conversation, goes to the owner instead of that record's requester."

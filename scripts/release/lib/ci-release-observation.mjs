@@ -20,6 +20,28 @@ export function mainContains(revision, { git = gitCommand } = {}) {
   }
 }
 
+/**
+ * Whether `revision` is the head that the review of open pull request `number` into main, from
+ * this repository, approved: the pinned release candidate of ADR-0767, tagged before it merges.
+ * The dispatch names that head the way `gh pr merge --match-head-commit` does, so only the exact
+ * commit the review saw is published: not an earlier commit under it, and not one pushed after the
+ * approval. One API request reads the pull request. A closed or forked pull request, another base,
+ * or a head that moved carries nothing.
+ */
+export function pullRequestPinned(revision, { repository, number, head, request } = {}) {
+  if (!/^[1-9]\d{0,8}$/u.test(String(number))) throw new Error("release_pull_request_invalid");
+  if (!revisionPattern.test(String(head))) throw new Error("release_pinned_head_invalid");
+  if (revision !== head) return false;
+  const pull = (request ?? createGitHubApi())(`repos/${repository}/pulls/${number}`);
+  return (
+    pull?.state === "open" &&
+    pull.base?.ref === "main" &&
+    pull.base?.repo?.full_name === repository &&
+    pull.head?.repo?.full_name === repository &&
+    pull.head?.sha === head
+  );
+}
+
 function gitCommand(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }

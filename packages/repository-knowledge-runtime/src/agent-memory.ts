@@ -18,7 +18,14 @@ export {
 } from "./agent-memory-supersede.js";
 export { scanGonePaths, type AgentMemoryPathsScan } from "./agent-memory-paths-gone.js";
 export { AGENT_MEMORY_UNUSED_SESSIONS, scanUnusedMemory } from "./agent-memory-unused.js";
-export { checkMemoryGrowth, GROWING_WEEKS } from "./agent-memory-growth.js";
+export { checkMemoryGrowth } from "./agent-memory-growth.js";
+export { GROWING_WEEKS } from "./agent-memory-growth-weeks.js";
+export {
+  AGENT_MEMORY_STEPS,
+  readAgentMemoryStepFailures,
+  type AgentMemoryStep,
+  type AgentMemoryStepFailure,
+} from "./agent-memory-step-failures.js";
 export {
   createAgentMemoryEvidenceCheck,
   type AgentMemoryEvidenceOptions,

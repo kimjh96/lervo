@@ -197,7 +197,7 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   const workflow = await readWorkflow();
   assert.equal(
     workflow.env.TAG_ONLY,
-    "${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' }}",
+    "${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || inputs.pull_request != '' }}",
   );
   for (const job of ["route", "reconcile"])
     assert.doesNotMatch(workflow.jobs[job].if, /conclusion == 'success'/u, job);
@@ -227,7 +227,7 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   const rerun = step("Rerun the failed main check now that its release is tagged");
   assert.equal(
     rerun.if,
-    "${{ !cancelled() && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
+    "${{ !cancelled() && github.event_name == 'workflow_run' && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
   );
   assert.equal(rerun["continue-on-error"], true);
   assert.match(
@@ -242,6 +242,24 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   assert.ok(
     steps.indexOf(rerun) > steps.indexOf(step("Tag a merged release at its preparation commit")),
   );
+});
+
+it("tags a pinned release pull request's preparation before it merges (ADR-0767)", async () => {
+  const workflow = await readWorkflow();
+  const input = workflow.on.workflow_dispatch.inputs.pull_request;
+  assert.equal(input.required, false);
+  assert.equal(input.default, "");
+  // A pinned dispatch runs only the tag step, from the pull request the input names.
+  assert.match(workflow.env.TAG_ONLY, /\|\| inputs\.pull_request != ''/u);
+  assert.equal(workflow.env.RELEASE_PINNED_PULL_REQUEST, "${{ inputs.pull_request }}");
+  // Its route and reconcile run on main's ref, as any dispatch from `--ref main` does.
+  for (const job of ["route", "reconcile"])
+    assert.match(workflow.jobs[job].if, /github\.event_name == 'workflow_dispatch'/u, job);
+  // No main check failed before it, so it never reruns one.
+  const rerun = workflow.jobs.reconcile.steps.find(
+    ({ name }) => name === "Rerun the failed main check now that its release is tagged",
+  );
+  assert.match(rerun.if, /github\.event_name == 'workflow_run'/u);
 });
 
 // Fakes for the candidate script: git answers the candidate's parent and ancestry, gh the open pull
