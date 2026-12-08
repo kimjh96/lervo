@@ -92,6 +92,43 @@ pub fn measure_opaque(
         .map_err(|_| "measure_opaque_failed".to_owned())
 }
 
+/// The window's number in the window server, which `screencapture -l` takes, so the capture
+/// harness captures this window alone (ADE craft rules, 17). Tauri runs a command without `async`
+/// on the main thread, where AppKit must be read. The window is found among the application's
+/// windows by its pointer, so no raw pointer is dereferenced.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn measure_window(
+    state: tauri::State<'_, Option<Measurement>>,
+    window: WebviewWindow,
+) -> Result<isize, String> {
+    state.inner().as_ref().ok_or("measurement_off")?;
+    let main_thread = objc2::MainThreadMarker::new().ok_or("measure_window_off_main")?;
+    let pointer = window
+        .ns_window()
+        .map_err(|_| "measure_window_unknown".to_owned())?;
+    objc2_app_kit::NSApplication::sharedApplication(main_thread)
+        .windows()
+        .iter()
+        .find(|ns_window| {
+            objc2::rc::Retained::as_ptr(ns_window).cast::<std::ffi::c_void>()
+                == pointer.cast_const()
+        })
+        .map(|ns_window| ns_window.windowNumber())
+        .ok_or_else(|| "measure_window_unknown".to_owned())
+}
+
+/// Elsewhere no capture harness runs.
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn measure_window(
+    state: tauri::State<'_, Option<Measurement>>,
+    _window: WebviewWindow,
+) -> Result<isize, String> {
+    state.inner().as_ref().ok_or("measurement_off")?;
+    Err("measure_window_unsupported".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::scenario_name;

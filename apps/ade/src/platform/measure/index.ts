@@ -3,6 +3,7 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
+import { capture, captureScenes } from "./capture";
 import { longConversation } from "./layout";
 import {
   LOG,
@@ -290,7 +291,8 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
 /** Runs `scenario` and hands its report to the shell, which writes it where the harness reads. */
 export async function runMeasurement(scenario: string, host: HostMessages): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
-  const run = scenarios[scenario];
+  const scene = captureScenes[scenario];
+  const run = scene === undefined ? scenarios[scenario] : () => capture(scene);
   let report: Report;
   try {
     report = run === undefined ? { error: "scenario_unknown" } : await run(host);

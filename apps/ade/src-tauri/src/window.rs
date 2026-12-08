@@ -81,12 +81,11 @@ fn set_opacity<R: Runtime>(window: &Window<R>, alpha: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_opacity<R: Runtime>(_window: &Window<R>, _alpha: f64) {}
 
-/// The appearance a development build was asked to open in, `LERVO_ADE_APPEARANCE=light` or
-/// `dark`, so the window can be checked in both without changing the system's appearance (ADE
-/// craft rules, 17). Only this window changes, with its native material, as the system's own
-/// setting would change it. Release builds ignore it.
-#[cfg(debug_assertions)]
-pub fn apply_development_appearance<R: Runtime>(app: &tauri::App<R>) {
+/// The appearance the window was asked to open in, `LERVO_ADE_APPEARANCE=light` or `dark`, so the
+/// window can be checked in both without changing the system's appearance (ADE craft rules, 17).
+/// Only this window changes, with its native material, as the system's own setting would change
+/// it. `main` applies it in a development build and in a release build the harness started.
+pub fn apply_requested_appearance<R: Runtime>(app: &tauri::App<R>) {
     use tauri::Manager;
     let theme = match std::env::var("LERVO_ADE_APPEARANCE").as_deref() {
         Ok("light") => tauri::Theme::Light,

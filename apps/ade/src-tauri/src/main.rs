@@ -25,6 +25,9 @@ fn main() -> ExitCode {
     let path = login_path::LoginPath::resolve();
     let relay = Relay::new(host_program::HostProgram::locate(path), Layout::for_user());
     let measurement = measure::Measurement::from_environment(started);
+    // A development build, and a release build the harness started, open in the appearance
+    // `LERVO_ADE_APPEARANCE` asks for; a user's app follows the system.
+    let appearance_requested = cfg!(debug_assertions) || measurement.is_some();
     let result = tauri::Builder::default()
         // The plugin shows notifications where the shell has no native path (`notifications`).
         .plugin(tauri_plugin_notification::init())
@@ -35,9 +38,10 @@ fn main() -> ExitCode {
         .manage(relay)
         .manage(measurement)
         .manage(app_update::LaunchPlan::from_arguments(std::env::args_os()))
-        .setup(|_app| {
-            #[cfg(debug_assertions)]
-            window::apply_development_appearance(_app);
+        .setup(move |app| {
+            if appearance_requested {
+                window::apply_requested_appearance(app);
+            }
             Ok(())
         })
         .on_page_load(window::on_page_load)
@@ -55,6 +59,7 @@ fn main() -> ExitCode {
             measure::measure_report,
             measure::measure_hide,
             measure::measure_opaque,
+            measure::measure_window,
             notifications::notify,
             files::pasted_files,
             files::describe_files,

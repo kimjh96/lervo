@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9e03d8d9553606027e374c50"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Capture the installed ADE window in light and dark over the scripted core with capture-window.mjs, without the owner window or system appearance"

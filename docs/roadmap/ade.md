@@ -231,6 +231,7 @@ On 2026-12-03 the start screen had grown back to 120,141 of its 122,880 gzip byt
 - **The page's part.** It loads the measurement module, `src/platform/measure/`, lazily. The module drives the app through the DOM, as a person would.
 - **CPU and memory.** The driver samples them for the shell and the WebKit processes that started with it.
 - **Keystrokes.** They come from the page, so the keystroke figure is the interface's share of the echo, without the system's input path.
+- **Capture scenes.** `apps/ade/scripts/capture-window.mjs` opens a copy of the installed shell, or `--shell <path>`, in each scene of `src/platform/measure/capture.ts`, in light and in dark. The page stages the scene and reports the window's number; the script captures that window with `screencapture -l`. With the harness's variables set, a release shell applies `LERVO_ADE_APPEARANCE` as a development build does. The scenes are the start screen and the 100,000-item conversation, which the #1175 fix keeps inside the window. The profile menu's Auto choice and a crossed peer message line need agents, profiles, and peer messages the scripted core does not serve yet (pli_91ae1000).
 
 **First measurements.** On 2026-11-23, on the owner's Apple Silicon Mac, with the app built from `981b6179b`:
 
