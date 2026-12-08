@@ -2,7 +2,8 @@
 // A turn held by a `Stop` hook keeps talking, and the turn end judges the names of every message
 // it published (names spec); the hand-off check at `Stop` reads them the same way. The range starts
 // where this prompt's marker says its turn starts, the same prompt whose context sets the check's
-// `since`, and the provider's adapter reads the words (ADR-0738's `turnMessages`).
+// `since`, or, for a turn without a marker, at the line of its prompt (pli_95cff379), and the
+// provider's adapter reads the words (ADR-0738's `turnMessages`).
 import { resolve } from "node:path";
 
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
@@ -11,6 +12,7 @@ import { readTurnTranscript } from "@lervo/repository-knowledge-runtime";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import { turnPromptStart } from "./turn-prompt-start.js";
 
 export interface TurnTextsInput {
   readonly root: string;
@@ -35,8 +37,21 @@ function turnStart(
 }
 
 /**
+ * Where a turn without a marker starts: the line of the prompt that started it, in the transcript
+ * the provider gave `Stop` ({@link turnPromptStart}).
+ */
+async function promptStart(
+  input: TurnTextsInput,
+): Promise<{ path: string; offset: number } | null> {
+  if (input.transcriptPath === undefined) return null;
+  const offset = await turnPromptStart(input.provider, input.transcriptPath);
+  return offset === null ? null : { path: input.transcriptPath, offset };
+}
+
+/**
  * Each text message of the turn, oldest first; null when the provider's adapter reads no turn
- * messages, the turn has no marker with a start in its transcript, or the range cannot be read.
+ * messages, the turn has neither a marker with a start in its transcript nor a prompt found in
+ * it, or the range cannot be read.
  */
 export async function turnTextsAtStop(input: TurnTextsInput): Promise<readonly string[] | null> {
   const turnMessages = knowledgeReading(input.provider)?.turnMessages;
@@ -45,7 +60,8 @@ export async function turnTextsAtStop(input: TurnTextsInput): Promise<readonly s
     input.root,
     terminalProviderSessionDigest(input.provider, input.providerSessionId),
   );
-  const start = marker === null ? null : turnStart(marker, input.transcriptPath);
+  const start =
+    marker === null ? await promptStart(input) : turnStart(marker, input.transcriptPath);
   if (start === null) return null;
   const read = await readTurnTranscript(input.transcriptPath ?? start.path, start.offset);
   if (read === null) return null;
