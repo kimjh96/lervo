@@ -141,6 +141,14 @@ interface GovernedCallIdentity {
    * behind which every later owner turn queues (ADR-0755). Each assessment gets at most one.
    */
   crossCheck?: boolean;
+  /**
+   * The ADR-0467 assessment of one queued owner turn. The host's one share every 15 minutes,
+   * split between every repository and every class, gave owner turns fewer calls than they
+   * arrive, so the queue only grew. It is admitted while a turn runs on a placement call's terms
+   * and does not spend the cycle's provider quantum; capture's own budgets (four a cycle, twelve
+   * an hour, sixty a day) bound it instead (ADR-0787).
+   */
+  ownerTurnAssessment?: boolean;
 }
 
 /** The admission purpose of a call made outside the share, or none for a share call. */
@@ -148,6 +156,7 @@ function outsideSharePurpose(call: GovernedCallIdentity): OutsideSharePurpose | 
   if (call.placement === true) return "owner_rule_placement";
   if (call.turnRejudge === true) return "owner_rule_turn_rejudge";
   if (call.crossCheck === true) return "owner_rule_cross_check";
+  if (call.ownerTurnAssessment === true) return "owner_turn_assessment";
   return undefined;
 }
 
@@ -307,6 +316,7 @@ export async function assessInstructionCapture(input: {
       runPrefix: "capture",
       turnEventPrefix: "kcap",
       stage: INSTRUCTION_CAPTURE_STAGE,
+      ownerTurnAssessment: true,
     },
     systemPrompt: instructionCaptureAssessmentInstruction,
     async prepare() {

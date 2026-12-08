@@ -8,8 +8,10 @@ import {
   effectiveTerminalContextEnvironment,
   terminalContextEnvironment,
   type TerminalContextAnswer,
+  type TerminalContextKind,
   type TerminalContextRequest,
 } from "../src/terminal-context-request.js";
+import { terminalContextRunLimitMs } from "../src/terminal-hook-budget.js";
 import {
   startTerminalContextServer,
   TerminalContextRunBlocked,
@@ -29,7 +31,7 @@ afterEach(async () => {
 async function serverWith(
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>,
   onOverrun?: () => void,
-  runLimitMs?: number,
+  runLimitMs?: number | ((kind: TerminalContextKind) => number),
   lanes?: TerminalContextLanes,
 ) {
   // Short: a Unix socket path holds about a hundred bytes.
@@ -41,7 +43,9 @@ async function serverWith(
     environment,
     run,
     ...(onOverrun === undefined ? {} : { onOverrun }),
-    ...(runLimitMs === undefined ? {} : { runLimitMs }),
+    ...(runLimitMs === undefined
+      ? {}
+      : { runLimitMs: typeof runLimitMs === "number" ? () => runLimitMs : runLimitMs }),
     ...(lanes === undefined ? {} : { lanes }),
   });
   await server.ready;
@@ -342,6 +346,27 @@ it("reports each outcome", async () => {
 });
 
 const stopInput = '{"hook_event_name":"Stop","session_id":"s"}';
+
+it("times each request kind on its own run limit, so a Stop outlasts a prompt's", async () => {
+  const onOverrun = vi.fn();
+  const settle: (() => void)[] = [];
+  const socketPath = await serverWith(
+    () => new Promise((done) => settle.push(() => done(answer))),
+    onOverrun,
+    (kind) => (kind === "stop" ? 10_000 : 50),
+  );
+  void exchange(socketPath, JSON.stringify(request({ kind: "stop", input: stopInput })));
+  await vi.waitFor(() => expect(settle).toHaveLength(1));
+  await new Promise((done) => setTimeout(done, 200));
+  expect(onOverrun).not.toHaveBeenCalled();
+  settle[0]?.();
+});
+
+it("gives a served Stop the launcher's 25-second answer wait and every other hook 20 seconds", () => {
+  expect(terminalContextRunLimitMs("stop")).toBe(25_000);
+  for (const kind of ["prompt", "tool", "tool_end", "tool_failure"] as const)
+    expect(terminalContextRunLimitMs(kind)).toBe(20_000);
+});
 
 it("serves a Stop as it serves a prompt, and runs only the hook a request's kind names", async () => {
   const run = vi.fn(async () => ({

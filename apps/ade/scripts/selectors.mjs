@@ -1,6 +1,7 @@
-// Reading CSS selector text for the ADE's stylesheet checks (check-pressed, check-settings): seeing
-// only its top level, splitting a selector list or a selector only outside brackets, parentheses,
-// and quotes, naming its simple selectors, and weighing it as the cascade does.
+// Reading CSS selector text for the ADE's stylesheet checks (check-pressed, check-settings,
+// check-motion): seeing only its top level, splitting a selector list or a selector only outside
+// brackets, parentheses, and quotes, naming its simple selectors and the classes of its subject, and
+// weighing it as the cascade does.
 
 /** `text` with what brackets, parentheses, and quotes hold blanked, so a pattern sees only the top level. */
 export function topLevel(text) {
@@ -57,6 +58,22 @@ export const simplesOf = (selector) =>
 /** The selectors inside a functional pseudo-class, as the two inside `:not(:disabled, .a)`. */
 export const argumentsOf = (simple) =>
   splitOutside(simple.slice(simple.indexOf("(") + 1, -1), /,/u);
+
+/** The last compound of a selector, the element it styles: `.a[data-x="y z"]` in `.menu > .a[data-x="y z"]`. */
+export const subjectOf = (selector) => splitOutside(selector, /[\s>+~]/u).at(-1) ?? "";
+
+/** A pseudo-class that matches what any of its selectors matches, so their subjects are its own. */
+const MATCHES_ANY = /^:(?:-(?:webkit|moz)-)?(?:is|where|matches|any)\(/iu;
+
+/** The classes a compound names, with the subjects' classes of an `:is()` or `:where()` in it. */
+export function classesOf(compound) {
+  return (compound.match(SIMPLE) ?? []).flatMap((simple) => {
+    if (simple.startsWith(".")) return [simple.slice(1)];
+    if (MATCHES_ANY.test(simple))
+      return argumentsOf(simple).flatMap((argument) => classesOf(subjectOf(argument)));
+    return [];
+  });
+}
 
 const ZERO = [0, 0, 0];
 /** How far `a` outranks `b` in the cascade: positive, zero, or negative. */
