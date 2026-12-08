@@ -244,3 +244,17 @@ export async function listAgents(
     return [];
   return structuredClone((await readVerifiedAgents(root, options)).agents);
 }
+
+/**
+ * One agent's stored role, or null when the registry has no such agent. Neither verifying the role
+ * nor normalizing the agent changes it, so a reader that needs only the role, such as the hook
+ * that picks a session's memory, does not verify the whole team on every call (pli_95283bb6).
+ */
+export async function readAgentRoleId(
+  root: string,
+  agentId: string,
+  options: { readOnly?: boolean } = {},
+): Promise<string | null> {
+  const { value } = await readAgentRegistryState(root, options);
+  return value.agents.find((agent) => agent.agentId === agentId)?.roleId ?? null;
+}

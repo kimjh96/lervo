@@ -4,6 +4,7 @@
 import {
   childrenOf,
   heldResult,
+  partyName,
   type WorkAgent,
   type WorkLanded,
   type WorkLedger,
@@ -13,6 +14,7 @@ import {
 
 import { CommandFailure } from "./command-error-output.js";
 import { refusalText } from "./work-command-text.js";
+import { holdingText } from "./work-holding-text.js";
 import { approvedCommitsOf, landedBy, type LandedMiss, landedMissText } from "./work-landed.js";
 
 /** The merges Git would not count as carrying an approved commit, by the refusal they explain. */
@@ -65,16 +67,25 @@ export async function readDoneLanded(
   };
 }
 
-/** A refused move, with a line and an entry in `merges` for each miss its code explains. */
+/**
+ * A refused move, with a line for each reviewer's word that holds it (pli_b62c4560), and a line and
+ * an entry in `merges` for each miss its code explains.
+ */
 export function refusalFailure(
   move: Extract<WorkMove, { ok: false }>,
   misses: ReadonlyMap<WorkRefusalCode, readonly LandedMiss[]>,
 ): CommandFailure {
   const shown = misses.get(move.code) ?? [];
-  const text = [refusalText(move.code, move.involves), ...landedMissText(shown)].join("\n");
+  const holding = move.holding ?? [];
+  const text = [
+    refusalText(move.code, move.involves),
+    ...holdingText(holding, partyName).map((clause) => `${clause}.`),
+    ...landedMissText(shown),
+  ].join("\n");
   return new CommandFailure(move.code, text, {
     itemId: move.itemId,
     involves: move.involves,
+    ...(holding.length === 0 ? {} : { holding }),
     ...(shown.length === 0 ? {} : { merges: shown }),
   });
 }

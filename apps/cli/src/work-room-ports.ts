@@ -28,6 +28,7 @@ import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
 import type { WorkArrival } from "./work-arrivals.js";
+import { readProblemReasons } from "./work-problem-reason.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
@@ -218,6 +219,7 @@ export function workRoomPorts(
         ? null
         : lastAgentMessage(transcript, sinceMs, addressed).catch(() => null);
     },
+    reasons: readProblemReasons,
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
       const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);

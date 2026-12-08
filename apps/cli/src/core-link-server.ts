@@ -177,7 +177,13 @@ export class CoreLinkServer {
         request.limit as number,
       )
       .then((page) =>
-        transcriptPage(request, page, this.work.senders.readBack, this.handlers.annotate),
+        transcriptPage(
+          request,
+          page,
+          this.work.senders.readBack,
+          this.handlers.annotate,
+          this.handlers.crossedRelations,
+        ),
       )
       .then(
         (page) => this.write(JSON.stringify(page)),

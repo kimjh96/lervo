@@ -87,7 +87,11 @@ async function pinnedLockfile() {
 it("drops a pinned package-manager lockfile from the asset manifest in the same-scope rebind", async () => {
   const { f, manifest } = await pinnedLockfile();
   const current = (await loadConvergenceDelegation(f.root))!.delegation;
-  const rebound = await reboundConvergenceDelegation({ root: f.root, current, now: new Date() });
+  const rebound = await reboundConvergenceDelegation({
+    storage: f.storage,
+    current,
+    now: new Date(),
+  });
   expect(rebound).not.toBeNull();
   const kept = JSON.parse(new TextDecoder().decode(rebound!.reviewedManifestBytes)) as {
     dispositions: { path: string }[];
@@ -133,7 +137,7 @@ it("drops a pinned package-manager lockfile from the asset manifest in the same-
   // A second rebind finds nothing more to drop.
   const after = (await loadConvergenceDelegation(f.root))!.delegation;
   expect(
-    await reboundConvergenceDelegation({ root: f.root, current: after, now: new Date() }),
+    await reboundConvergenceDelegation({ storage: f.storage, current: after, now: new Date() }),
   ).toBe(null);
 });
 

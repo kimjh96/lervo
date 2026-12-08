@@ -11,24 +11,16 @@ const lock = {
 };
 
 describe("a stale Git index lock", () => {
-  it("names its path, modification time, and removal step, without its changing age", () => {
-    const message = staleGitIndexLockInstruction(lock, { withAge: false });
-    expect(message).toContain("last modified 2026-10-29T08:00:00.000Z");
+  it("names its path, age, and removal step, quoting a path outside the repository for the shell", () => {
+    const message = staleGitIndexLockInstruction(lock);
+    expect(message).toContain("60480 minutes old (since 2026-10-29T08:00:00.000Z)");
     expect(message).toContain("rm .git/index.lock.");
     expect(message).toContain("First close any IDE, container, or other host");
-    // A lock that only grew older reads the same, so a plan built from it keeps its ID.
     expect(
-      staleGitIndexLockInstruction(
-        { ...lock, ageSeconds: lock.ageSeconds + 61 },
-        { withAge: false },
-      ),
-    ).toBe(message);
-    // A worktree lock outside the repository root is quoted for the shell.
-    expect(
-      staleGitIndexLockInstruction(
-        { ...lock, path: "/home/o'wner/my repo/.git/worktrees/a/index.lock" },
-        { withAge: false },
-      ),
+      staleGitIndexLockInstruction({
+        ...lock,
+        path: "/home/o'wner/my repo/.git/worktrees/a/index.lock",
+      }),
     ).toContain(`rm '/home/o'\\''wner/my repo/.git/worktrees/a/index.lock'.`);
   });
 

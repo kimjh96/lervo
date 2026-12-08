@@ -1,11 +1,13 @@
 import { parseInstructionCaptureAssessment, stableId } from "@lervo/repository-knowledge";
 import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
+import { cycleInstructionCatalog } from "./instruction-capture-inputs.js";
 import {
-  cycleInstructionCatalog,
-  readCaptureAssessmentInputs,
-  type CaptureAssessmentInputs,
-} from "./instruction-capture-inputs.js";
+  assessOrTakeKeptCapture,
+  dropCaptureAssessment,
+  keepCaptureAssessment,
+  pruneKeptCaptureAssessments,
+} from "./instruction-capture-kept-assessment.js";
 import { exchangeMembers, groupOwnerRecordExchanges } from "./instruction-capture-exchange.js";
 import { writeCaptureExchangeWait } from "./instruction-capture-exchange-wait.js";
 import { readWorkLedger } from "./work-record-store.js";
@@ -14,10 +16,7 @@ import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 import { completePracticeCapture } from "./practice-capture.js";
 import { releaseUnattemptedPracticeBudget } from "./practice-budget.js";
 
-import {
-  assessInstructionCapture,
-  type InstructionCaptureContext,
-} from "./instruction-capture-assessment.js";
+import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
   appendInstructionCaptureEvent,
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
@@ -152,6 +151,11 @@ function ruleCaptureTokens(
   return (call.usage?.totalTokens ?? 0) - addedPracticeTokens - addedPlanTokens;
 }
 
+function countAssessment(budget: { assessmentsThisHour: number; assessmentsToday: number }): void {
+  budget.assessmentsThisHour += 1;
+  budget.assessmentsToday += 1;
+}
+
 /** Counts one settled turn by its outcome. */
 function countSettled(counts: CycleCounts, outcome: string): void {
   counts.assessedCount += 1;
@@ -232,6 +236,7 @@ export async function runInstructionCaptureCycle(
     usageObserved: 0,
   };
   const queue = await assessableCaptures(storage, now);
+  await pruneKeptCaptureAssessments(root);
   const { state, base } = await readCycleState(root);
   const idle = queue.length === 0 && counts.expiredCount === 0;
   if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
@@ -256,17 +261,10 @@ export async function runInstructionCaptureCycle(
     }
     if (deferred !== null) break;
     attempted += 1;
-    // Filled only once the call is admitted; a deferred turn reads nothing (pli_97862789).
-    const admitted: { inputs?: CaptureAssessmentInputs } = {};
-    const call = await assessInstructionCapture({
-      context,
-      captureId: capture.captureId,
-      async prepare() {
-        admitted.inputs = await readCaptureAssessmentInputs(context, capture, catalog);
-        return admitted.inputs.assessment;
-      },
-    });
-    const practice = admitted.inputs?.practice ?? null;
+    // Inputs are read only once the call may run; a deferred turn reads nothing (pli_97862789).
+    const turn = await assessOrTakeKeptCapture(context, capture, catalog);
+    const { call } = turn;
+    const practice = turn.inputs?.practice ?? null;
     if (call.status === "deferred") {
       if (practice !== null && call.attempted !== true)
         await releaseUnattemptedPracticeBudget(practice.reservation).catch(() => {});
@@ -274,11 +272,11 @@ export async function runInstructionCaptureCycle(
       stoppedAt = index;
       break;
     }
-    state.budget.assessmentsThisHour += 1;
-    state.budget.assessmentsToday += 1;
+    // ADR-0755: a kept assessment was counted when it was made.
+    if (!turn.kept) countAssessment(state.budget);
     let outcome: Awaited<ReturnType<typeof settleInstructionCapture>> | null = null;
     // An assessed call was admitted, so it read its inputs.
-    const { openPlanItems = [], catalog: read } = admitted.inputs ?? {};
+    const { openPlanItems = [], catalog: read } = turn.inputs ?? {};
     if (call.status === "assessed" && read !== undefined) {
       if (practice !== null)
         await completePracticeCapture(context, practice, call.value, call.usage).catch(() => {});
@@ -303,11 +301,15 @@ export async function runInstructionCaptureCycle(
       }
     }
     if (typeof outcome === "object" && outcome !== null) {
-      // The cross-check could not run now; the turn stays queued for a later cycle.
+      // The cross-check could not run now; the turn stays queued for a later cycle with its
+      // assessment kept, so that cycle spends its call on the cross-check (ADR-0755).
+      if (call.status === "assessed" && !turn.kept)
+        await keepCaptureAssessment(root, capture, call, openPlanItems, now);
       deferred = outcome.deferred;
       stoppedAt = index;
       break;
     }
+    if (turn.kept) await dropCaptureAssessment(root, capture.captureId);
     if (call.status === "assessed" && outcome !== "regenerate" && outcome !== "retry" && outcome)
       await writeSettledPlanItems(context, capture, call, openPlanItems, now);
     // ADR-0561: the first cross-check disagreement regenerates the turn in a later cycle.

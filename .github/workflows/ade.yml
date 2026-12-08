@@ -95,6 +95,27 @@ jobs:
         uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # `--with-deps` downloads about 170 MB of Ubuntu packages on every run, and a slow mirror
+      # once stretched that to 7 minutes of this job's 15 (2026-12-07). apt keeps what it
+      # downloads in a directory the cache restores, so a cache hit installs from disk; WebKit
+      # itself stays in Playwright's own cache directory.
+      - name: Name the WebKit cache
+        id: webkit
+        working-directory: apps/ade
+        run: |
+          version=$(node -p "require('playwright-core/package.json').version")
+          echo "key=ade-webkit-${ImageOS}-${RUNNER_ARCH}-playwright-core-${version}" >> "$GITHUB_OUTPUT"
+          archives="$HOME/.cache/ade-webkit-apt"
+          mkdir -p "$archives/partial"
+          printf 'Dir::Cache::Archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' "$archives" |
+            sudo tee /etc/apt/apt.conf.d/99ade-webkit-cache
+      - name: Restore WebKit
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/ade-webkit-apt/*.deb
+          key: ${{ steps.webkit.outputs.key }}
       - name: Install WebKit
         run: pnpm --filter @lervo/ade exec playwright-core install --with-deps webkit
       - name: Check the layout
