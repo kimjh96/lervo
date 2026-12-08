@@ -281,6 +281,8 @@ async function runPreparedGovernedCall<Unneeded extends null = never>(
     throw error;
   }
   if (admission === null) return { status: "deferred", reason: "knowledge_capacity_unavailable" };
+  // Admitted work that ends before its call gives a foreground share grant back (pli_d7c085ae).
+  let called = false;
   try {
     const inputs = await input.prepare();
     if (inputs === null) return inputs;
@@ -293,6 +295,7 @@ async function runPreparedGovernedCall<Unneeded extends null = never>(
     };
     let result: { value: unknown; usage: ProviderJsonUsage | null };
     try {
+      called = true;
       if (!outsideQuantum && context.providerQuantum !== undefined)
         context.providerQuantum.remaining -= 1;
       const runner = await createNoCapabilityProviderJsonRunner({
@@ -321,7 +324,7 @@ async function runPreparedGovernedCall<Unneeded extends null = never>(
       usage: result.usage,
     };
   } finally {
-    await admission.release();
+    await admission.release(called ? undefined : { unused: true });
   }
 }
 

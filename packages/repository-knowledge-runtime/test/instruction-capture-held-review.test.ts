@@ -285,6 +285,27 @@ describe("held-capture review (ADR-0710)", () => {
     expect(reads).toBe(0);
   });
 
+  it("spends no foreground share on a review that needs no call", { timeout: 60_000 }, async () => {
+    const f = await reviewFixture({ [PILL]: { verdict: "work_decision" } });
+    await holdLervosItems(f.root);
+    await f.cycle(at("01:00"));
+    expect(await f.calls()).toHaveLength(1);
+    await f.admitProvider();
+    // A day later the open items are due by date, but the rules did not change: no call is needed.
+    await f.cycle(new Date("2026-12-05T02:00:00.000Z"), true);
+    expect(await f.calls()).toHaveLength(1);
+    // Another repository's turn-time call right after still finds the share unspent. Admission
+    // reads the host clock, as the review's own admission did.
+    const other = await acquireKnowledgeProviderAdmission({
+      repositoryRoot: "/repo/other",
+      provider: "claude",
+      liveWorkPending: async () => true,
+      directory: f.admissionDirectory,
+    });
+    expect(other).not.toBeNull();
+    await other?.release();
+  });
+
   it("keeps the record of a closed rule for 30 days, then removes it", async () => {
     const f = await reviewFixture({
       [REPHRASINGS[0]!]: { verdict: "covered", coveredBy: "AGENTS.md" },
