@@ -11,6 +11,7 @@ import {
   claimAssignment,
   createAssignment,
   listAgents,
+  readAgentRoleId,
   registerAgent,
 } from "../src/index.js";
 
@@ -104,4 +105,23 @@ describe("an agent whose role does not resolve (ADR-0674)", () => {
       (await listAgents(root)).find((agent) => agent.agentId === unresolved.agentId),
     ).not.toHaveProperty("roleResolution");
   });
+});
+
+// A hook needs only the agent's role ID to deliver its role's lessons (ADR-0693 decision 8). It
+// used to verify the whole team's role contracts for it on every session start (pli_95283bb6).
+it("reads an agent's stored role ID as the verified list gives it, without verifying the team", async () => {
+  const root = await repository();
+  const rolePath = resolve(root, ".lervo/roles/learning-engineer.json");
+  await mkdir(resolve(root, ".lervo/roles"), { recursive: true });
+  await writeFile(rolePath, roleSource);
+  const resolved = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+  const unresolved = await registerAgent({ repositoryRoot: root, roleId: "learning-engineer" });
+  await rm(rolePath);
+  const listed = await listAgents(root, { readOnly: true });
+  for (const agent of [resolved, unresolved])
+    await expect(readAgentRoleId(root, agent.agentId, { readOnly: true })).resolves.toBe(
+      listed.find((item) => item.agentId === agent.agentId)!.roleId,
+    );
+  await expect(readAgentRoleId(root, unresolved.agentId)).resolves.toBe("learning-engineer");
+  await expect(readAgentRoleId(root, `agt_${"0".repeat(24)}`)).resolves.toBeNull();
 });

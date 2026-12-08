@@ -67,9 +67,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:4a6816a324379e425c500a4150b11c5d1e8cccdb9e2d42419e4c0b8313ffc123",
+      "contentHash": "sha256:5ee8e69881a62fa2839271385e25791ac6ebe5c7bbb4dbb644876877a9209476",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), and owner_rule_unenforced (ADR-0743), live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), and owner_rule_unenforced (ADR-0743), and the agent memory items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -105,13 +105,6 @@
       "contentHash": "sha256:3bb4954265db781ad4c21303ef373d8573079ae2d7289b100b619b8de73258e4",
       "responsibility": "Document-layout contract validation",
       "rationale": "Declarative validation of one tracked layout contract: capacity, roles, routes with their prose descriptions, and legacy title terms read only for compatibility all report through the same JSON-pointer issue collector; loading, upgrade, and serialization live in the taxonomy module.",
-      "disposition": "cohesive"
-    },
-    {
-      "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:c4659eaa1cf4669c4aebb9d4ef2121ee06a8448787f0b19e4c23f5b175a73959",
-      "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer, such as the store migration and its local cleanup, base alignment (ADR-0708), the transcript boundary (ADR-0726), intake's scope placement (ADR-0729) and enforcement profile (ADR-0743), the resident's enforcement placement and the pre-tool hook's rule point results (ADR-0743), and the turn judgment Stop and reports call (ADR-0738, ADR-0757).",
       "disposition": "cohesive"
     },
     {
@@ -161,13 +154,6 @@
       "contentHash": "sha256:9205e529c0bb8c1d2f74c9c211acc1c7c5252f1885aa15d0a79b4d7695413064",
       "responsibility": "Durable knowledge filesystem transaction",
       "rationale": "One durable filesystem transaction owns staging, exact before/after bindings, publication, rollback and crash settlement. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Terminal asset policy and validation remain in the runtime owner. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
-      "disposition": "cohesive"
-    },
-    {
-      "path": "packages/repository-knowledge/src/index.ts",
-      "contentHash": "sha256:29b31ae22572fdcb039392d2860e29e6fff55365c829b2fc068d32d79cebbfcf",
-      "responsibility": "Repository knowledge public surface",
-      "rationale": "A facade of re-exports only, with no logic, so consumers import repository knowledge through one contract. Each line exposes one module of the package; a new module adds one line and nothing else, as ADR-0730, ADR-0738, ADR-0747, ADR-0748, ADR-0726, and #1381 did. ADR-0752 adds one name in a line and one line for its refused-call mark, ADR-0743 a line each for its intake enforcement contract and tool call denials, and the ledger fold and the work Lervo requests (pli_3a8cf156) a line each.",
       "disposition": "cohesive"
     },
     {

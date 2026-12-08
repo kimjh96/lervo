@@ -29,6 +29,11 @@ export interface WorkExchange {
   readonly by: { readonly agentId: string; readonly workspaceId: string };
   readonly at: string;
   readonly text: string;
+  /**
+   * The reason a `done --problem` gave for this record (pli_58e7f215): the verdict's own words,
+   * which the call to the record's worker carries apart from the turn's words.
+   */
+  readonly reason?: true;
 }
 
 export function workWordsDirectory(environment: NodeJS.ProcessEnv = process.env): string {
@@ -53,6 +58,12 @@ function exchangesOf(value: unknown): WorkExchange[] {
   );
 }
 
+/** The same exchange kept again: one agent, one revision, and a reason or a turn's words. */
+const sameExchange = (one: WorkExchange, other: WorkExchange): boolean =>
+  one.revision === other.revision &&
+  one.by.agentId === other.by.agentId &&
+  one.reason === other.reason;
+
 /** A record's file as it is written, the one form whose size a write measures. */
 export function wordsFile(itemId: string, exchanges: readonly WorkExchange[]): string {
   return `${JSON.stringify({ schemaVersion: 1, itemId, exchanges }, null, 2)}\n`;
@@ -71,7 +82,7 @@ export async function readWorkWords(
 
 /**
  * Keeps one exchange's words with each of these records. The same agent's words at the same
- * revision are kept once; only the newest `KEPT_EXCHANGES` stay, and records no exchange touched
+ * revision are kept once, and a verdict's reason beside them; only the newest `KEPT_EXCHANGES` stay, and records no exchange touched
  * for 30 days are removed.
  */
 export async function keepWorkWords(
@@ -84,7 +95,7 @@ export async function keepWorkWords(
     const next = exchange(itemId);
     if (path === null || next === null) continue;
     const kept = (await readWorkWords(itemId, directory)).filter(
-      (earlier) => !(earlier.revision === next.revision && earlier.by.agentId === next.by.agentId),
+      (earlier) => !sameExchange(earlier, next),
     );
     const text = [...next.text].slice(0, EXCHANGE_CHARACTERS).join("");
     const exchanges = [...kept, { ...next, text }].slice(-KEPT_EXCHANGES);
