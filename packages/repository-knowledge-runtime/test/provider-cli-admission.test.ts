@@ -395,6 +395,7 @@ it.each([
   ["the executable is removed", "removed"],
   ["the executable is no longer executable", "not_executable"],
   ["the version command answers without a version", "unreadable_version"],
+  ["the file is rewritten while the version command times out", "rewritten_during_timeout"],
 ] as const)(
   "records a finished re-check that observed a difference as changed, not unfinished, when %s",
   async (_name, change) => {
@@ -404,11 +405,15 @@ it.each([
     let probed = false;
     const ports: ProviderCliDetectionPorts = {
       ...f.ports,
-      command: vi.fn<ProviderCliDetectionPorts["command"]>(async (executable, args, ...rest) =>
-        probed && change === "unreadable_version" && args[0] === "--version"
-          ? { status: "completed", stdout: "Claude Code" }
-          : command(executable, args, ...rest),
-      ),
+      command: vi.fn<ProviderCliDetectionPorts["command"]>(async (executable, args, ...rest) => {
+        if (!probed || args[0] !== "--version") return command(executable, args, ...rest);
+        if (change === "unreadable_version") return { status: "completed", stdout: "Claude Code" };
+        if (change === "rewritten_during_timeout") {
+          await writeFile(f.claude, "rewritten", { mode: 0o700 });
+          return { status: "timed_out", stdout: "" };
+        }
+        return command(executable, args, ...rest);
+      }),
     };
     const probe = vi.fn(async () => {
       probed = true;
