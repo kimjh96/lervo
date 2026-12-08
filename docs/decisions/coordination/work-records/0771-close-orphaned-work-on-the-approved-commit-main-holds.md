@@ -1,8 +1,8 @@
-# ADR-0771: Close orphaned work on the approved commit main holds, and let the delegate hand it on
+# ADR-0771: Close orphaned work on the approved commit main holds, let the delegate hand it on, and let a reviewer lift its own problem there
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amends: [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) (decision 2, what the delegate may do), [work records](../../../specifications/knowledge/work-records.md) (taking a result)
+Amends: [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) (decision 2, what the delegate may do), [ADR-0700](0700-call-agents-only-when-work-changes.md) (a closed record takes no change), [work records](../../../specifications/knowledge/work-records.md) (taking a result)
 Related: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md), [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md), [approvals](../../../specifications/knowledge/work-records/approvals.md), [commands](../../../specifications/knowledge/work-records/commands.md)
 
 ## Context
@@ -23,6 +23,13 @@ Cause: an approval matches a commit, the result named none, and a take could not
 - `lervo work return` was refused with `work_worker_gone`. That refusal is right: no worker is left to send the work back to.
 
 Cause: ADR-0765 let the delegate take, send back, and drop, but not hand on.
+
+**A problem on a review that closed.** pli_800a1a52: Orin's review pli_5dd80896 ended with a problem, and its requester took that result, so the review closed. The fix then landed as `9ec2370b8`, and Orin approved it (pli_7385e04c):
+
+- `lervo work done pli_5dd80896 --approve --commit 9ec2370b8` was refused with `work_ended`: "This work has already ended."
+- `unapprovedWords` in `work-record-approval.ts` keeps a reviewer's problem until that reviewer approves, whatever became of the review record. So Orin's problem held pli_800a1a52 for good.
+
+Cause: the problem outlives its review, but the approval that lifts it had nowhere to go. `finishWork` refuses a closed record, and `foldWorkLedger` skips every change to one.
 
 ## Decision
 
@@ -52,11 +59,28 @@ The delegate still cannot hand on a record the owner stopped or a record the own
 
 `lervo work assign <item-id>` reads the project's agents when the owner holds the record, as `done`, `return`, and `drop` do. When they do not read, the command refuses with `agent_registry_unreadable`.
 
+### 3. A reviewer lifts its own problem on its closed review, on a commit main holds
+
+A reviewer whose last word on a review is a problem may approve on that review after it closed, with `lervo work done <review-id> --approve --commit <sha>`, if all of these hold:
+
+- the review closed as done, not dropped or set aside;
+- the reviewed work is still open;
+- the project's main branch holds the commit, as Git says through `readTakeOnMain`. A commit main does not hold, or no commit, is refused with `work_lift_off_main` and changes nothing.
+
+Anyone else, any other verdict, and a review whose reviewed work ended are refused with `work_ended`, as before. A reviewer that already lifted its problem there has nothing more to lift.
+
+The review stays closed and keeps its result. Its record gains the approval as one more verdict and one more revision, with cause `done`. The approval counts under the approvals rule as it stands, so the reviewed result closes once every other word approves it too. Whoever waits for the reviewed work is called, as when an open review approves.
+
+**What the ledger takes.** `foldWorkLedger` still skips every change to a closed record, except one: `liftsOwnProblem` in `work-record-closed-review.ts` admits a change to a review that closed as done which adds exactly one approval of a named commit, by a reviewer whose last word on it was a problem, and changes nothing else. No event or schema changes. A reader without this rule skips the change, so its reviewed work stays held, as before. The store writes no second `plan.item.closed` for the review: a plan item closes once.
+
+Main must hold the commit for the same reason as in decision 1: the review is over, so only main can show that the approved fix was delivered. A reviewer that wants to judge a commit not yet on main asks its requester for a new review instead.
+
 ## Consequences
 
 - After this ships, the delegate closes pli_86a2d925 with `lervo work done pli_86a2d925 --commit 5854eaeb9` and hands pli_3274dbe5 to Eren's live conversation.
 - A worker that gives its result without naming a commit no longer leaves the record stuck. The commit its review approved closes the record once main holds it.
 - An approval of a commit that never reached main does not close the record.
+- A reviewer's problem no longer outlives every fix. Once the fix lands, the reviewer lifts it on its own closed review. pli_800a1a52 was dropped for the owner before this shipped, so it is not closed this way.
 
 ## Verification
 
@@ -71,3 +95,6 @@ The delegate still cannot hand on a record the owner stopped or a record the own
   - The take is refused before the fix branch merges, and succeeds after a fast-forward or a merge commit that lands the fix.
   - An octopus merge is refused with the merge named.
   - The hand-over succeeds, a non-delegate is refused, and `return` is refused.
+  - A reviewer's approval on its closed review is refused before the fix merges, and after the merge it lets the requester take the result.
+- `packages/repository-knowledge/test/work-record-lift.test.ts` replays pli_800a1a52: the approval lifts the problem and calls whoever waits; it is refused off main, without a commit, to another agent, a second time, as a problem, and once the reviewed work ended; and the fold skips every other change to a closed review.
+- `packages/repository-knowledge-runtime/test/work-record-store.test.ts`: the review's plan item is closed once, by the change that closed it.

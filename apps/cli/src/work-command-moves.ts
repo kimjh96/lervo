@@ -123,7 +123,8 @@ const done: Action = async (context, ledger) => {
     throw new WorkUsageError("Name the commit you approve with --commit.");
   // A merge that lands an approved commit is approved with it, here and in the results under it.
   const reading = await readDoneLanded(context.repositoryRoot, ledger, itemId, commit);
-  // ADR-0771: a result that names no commit is taken on one main holds.
+  // ADR-0771: a result that names no commit is taken on one main holds, and a reviewer approves on
+  // its closed review only such a commit.
   const main = await readTakeOnMain(context.repositoryRoot, context.caller, record, commit);
   const owner = await delegateOf(context, ledger, itemId);
   return (latest) => {

@@ -236,3 +236,62 @@ describe("lervo work assign on orphaned work (ADR-0771)", () => {
     expect(record).toMatchObject({ with: party(at.orin), worker: party(at.orin) });
   }, 30_000);
 });
+
+describe("lervo work done on a review that closed with the reviewer's problem (ADR-0771)", () => {
+  it("lets the reviewer approve a commit main holds, so the held result closes", async () => {
+    const at = await room();
+    const itemId = `pli_${"a".repeat(24)}`;
+    const review = `pli_${"b".repeat(24)}`;
+    const before = at.git("rev-parse", "main");
+    at.git("checkout", "-q", "-b", "fix");
+    at.git("commit", "-q", "--allow-empty", "-m", "fix");
+    const fix = at.git("rev-parse", "HEAD");
+    at.git("checkout", "-q", "main");
+    const assign = (id: string, by: string, to: string, reviews: string | null) =>
+      at.move(
+        (current) =>
+          assignWork(current, {
+            itemId: id,
+            by: party(by),
+            to: party(to),
+            parentId: reviews,
+            title: reviews === null ? "Parser" : "Review",
+            doneWhen: "it is finished",
+            after: [],
+            reviews,
+            now: now(),
+          }),
+        by,
+      );
+    const finish = (id: string, by: string, commit: string | null, verdict: "problem" | null) =>
+      at.move(
+        (current) =>
+          finishWork(current, {
+            itemId: id,
+            by: party(by),
+            turnItemId: id,
+            result: { commit, branch: null, verdict, messageDigest: null },
+            now: now(),
+          }),
+        by,
+      );
+    // pli_800a1a52 as it stood: Orin's problem closed with its review, then the fix was given.
+    expect((await assign(itemId, at.juno, at.haru, null)).ok).toBe(true);
+    expect((await assign(review, at.haru, at.orin, itemId)).ok).toBe(true);
+    expect((await finish(review, at.orin, before, "problem")).ok).toBe(true);
+    expect((await finish(review, at.haru, null, null)).ok).toBe(true);
+    expect((await finish(itemId, at.haru, fix, null)).ok).toBe(true);
+    expect((await at.ledger()).records.get(review)?.state).toBe("done");
+    expect(code(await at.run(at.juno, "done", itemId, "--json"))).toBe("work_not_approved");
+
+    const approve = ["done", review, "--approve", "--commit", fix, "--learned", "none", "--json"];
+    expect(code(await at.run(at.orin, ...approve))).toBe("work_lift_off_main");
+    at.git("merge", "-q", "--ff-only", "fix");
+    const lifted = await at.run(at.orin, ...approve);
+    expect(lifted.code, lifted.stdout).toBe(0);
+    expect((await at.ledger()).records.get(review)).toMatchObject({ state: "done" });
+    const taken = await at.run(at.juno, "done", itemId, "--learned", "none");
+    expect(taken).toMatchObject({ code: 0, stderr: "" });
+    expect((await at.ledger()).records.get(itemId)?.state).toBe("done");
+  }, 30_000);
+});

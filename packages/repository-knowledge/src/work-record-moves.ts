@@ -2,6 +2,7 @@ import { askingSession, finishingSession, waitsForOwnerAnswer } from "./work-rec
 import { workCircle } from "./work-record-circle.js";
 import { notApproved, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { delegateHolds } from "./work-record-for-owner.js";
+import { liftOwnProblem } from "./work-record-lift.js";
 import { parentOfNewWork } from "./work-record-parent.js";
 import {
   callWaiting,
@@ -263,10 +264,12 @@ export function finishWork(
     readonly landed?: WorkLanded;
     /** The caller is the owner's delegate (ADR-0765). */
     readonly ownerDelegate?: boolean;
-    /** Git says the project's main branch holds `result.commit` (ADR-0771). */
+    /** Git says the project's main branch holds `result.commit` (ADR-0771 decisions 1 and 3). */
     readonly onMain?: boolean;
   },
 ): WorkMove {
+  const lifted = liftOwnProblem(ledger, input);
+  if (lifted !== null) return lifted;
   const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);

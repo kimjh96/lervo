@@ -41,6 +41,8 @@ export type WorkRefusalCode =
   | "work_take_has_no_verdict"
   /** A take named a commit for a result that names none, and main does not hold it (ADR-0771). */
   | "work_take_off_main"
+  /** An approval on a closed review named no commit, or one main does not hold (ADR-0771). */
+  | "work_lift_off_main"
   /** A next step named a record that does not bring the agent back (pli_a0cabb24). */
   | "work_next_not_yours"
   /** More next steps than one naming holds. */
