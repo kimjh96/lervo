@@ -1,0 +1,30 @@
+/* The caret turns with what it opens: over `leave` toward closed, and over `enter` toward open,
+   both on the fade easing that moves the space and the content (ADE motion, "Disclosure"). A
+   caret on the 120 ms control clock finished its turn while the space was still opening. */
+.caret {
+  display: block;
+  transition: transform var(--motion-duration-leave) var(--motion-easing-fade);
+}
+
+.caret[data-open] {
+  transition-duration: var(--motion-duration-enter);
+}
+
+.caret[data-closed="end"]:not([data-open]) {
+  transform: rotate(-90deg);
+}
+
+.caret[data-closed="down"][data-open] {
+  transform: rotate(180deg);
+}
+
+/* The icon is a block, so the caret turns about its own middle, not about a text baseline. */
+.caret > svg {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}
