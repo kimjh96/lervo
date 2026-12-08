@@ -5,6 +5,7 @@ import type { ExecutionStageId } from "@lervo/execution-contract";
 import { terminalStopStageIds, type TerminalHookFailureReason } from "@lervo/schemas";
 
 import { abandonTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
+import type { TerminalContextKind } from "./terminal-context-request.js";
 import { TerminalWorkspaceIsolationError } from "./terminal-workspace-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 
@@ -16,6 +17,18 @@ export const TERMINAL_HOOK_BUDGET_MS = 15_000;
  * it exits instead (resident-context-socket.md).
  */
 export const TERMINAL_CONTEXT_RUN_LIMIT_MS = TERMINAL_HOOK_BUDGET_MS + 5_000;
+
+/**
+ * A served `Stop`'s run limit: the 25 seconds the launcher waits for a committed answer, inside
+ * both providers' 30-second `Stop` timeout. The `Stop` judges its turn with fast-tier calls of
+ * 7.5 to 19 seconds each, which the other hooks' limit cut short (ADR-0784).
+ */
+export const TERMINAL_STOP_RUN_LIMIT_MS = 25_000;
+
+/** How long a context server process lets a served hook of `kind` and its leftover work take. */
+export function terminalContextRunLimitMs(kind: TerminalContextKind): number {
+  return kind === "stop" ? TERMINAL_STOP_RUN_LIMIT_MS : TERMINAL_CONTEXT_RUN_LIMIT_MS;
+}
 
 export class TerminalHookFailure extends Error {
   constructor(readonly code: TerminalHookFailureReason) {

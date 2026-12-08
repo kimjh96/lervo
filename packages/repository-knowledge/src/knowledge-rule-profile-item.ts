@@ -1,6 +1,11 @@
 import { canonicalJson } from "./integrity.js";
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import {
+  validKnowledgeRuleHeldKept,
+  validKnowledgeRuleMergedFrom,
+  type KnowledgeRuleHeldKept,
+} from "./knowledge-rule-held-kept.js";
+import {
   knowledgeRuleEnforcementProblem,
   type KnowledgeRuleEnforcement,
 } from "./knowledge-rule-enforcement.js";
@@ -28,6 +33,16 @@ export interface StoredKnowledgeRuleProfile extends KnowledgeRuleLifecycle {
   scopeDerivation?: KnowledgeRuleScopeDerivation;
   /** Where the rule is enforced (ADR-0743); absent until a profile is decided for its text. */
   enforcement?: KnowledgeRuleEnforcement;
+  /**
+   * The rules the owner's latest statement of this rule held and left in force, each with why
+   * (ADR-0782); absent when it held none, or was stored by a writer before this field.
+   */
+  heldKept?: KnowledgeRuleHeldKept[];
+  /**
+   * The rules merged into this one, oldest first (rule lifecycle, "Merging"): each is superseded
+   * with reason `merged` and `supersededBy` this rule. Absent when none was.
+   */
+  mergedFrom?: string[];
 }
 
 /**
@@ -145,7 +160,11 @@ export function parseKnowledgeRuleProfile(bytes: Uint8Array): StoredKnowledgeRul
     !(["paths", "roles", "phases", "actions"] as const).every((key) => Array.isArray(scope[key])) ||
     (value.documents !== undefined && !strings(value.documents)) ||
     (value.scopeDerivation !== undefined && !derivationReads(value.scopeDerivation)) ||
-    (value.enforcement !== undefined && knowledgeRuleEnforcementProblem(value.enforcement) !== null)
+    (value.enforcement !== undefined &&
+      knowledgeRuleEnforcementProblem(value.enforcement) !== null) ||
+    (value.heldKept !== undefined && !validKnowledgeRuleHeldKept(value.heldKept, value.ruleId)) ||
+    (value.mergedFrom !== undefined &&
+      !validKnowledgeRuleMergedFrom(value.mergedFrom, value.ruleId))
   )
     return null;
   return value as StoredKnowledgeRuleProfile;
@@ -337,6 +356,8 @@ export function ownerStatedKnowledgeRuleProfile(
     previous.enforcement !== undefined
       ? { enforcement: previous.enforcement }
       : {}),
+    // A rule's sources stay with it whatever its text; the writer sets what this statement held.
+    ...(previous?.mergedFrom === undefined ? {} : { mergedFrom: previous.mergedFrom }),
   };
   return {
     profile,

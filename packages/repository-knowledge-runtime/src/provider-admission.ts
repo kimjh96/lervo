@@ -145,9 +145,9 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * Turns run nearly all day, so it is admitted while one runs on the placement's terms: outside
    * the share's spacing, one call at a time, pauses applied, and no share grant (ADR-0745).
    *
-   * `owner_rule_cross_check`: the ADR-0561 cross-check of the owner rule an owner-turn
-   * assessment planned, on the same terms. Each assessment gets at most one, so it follows the
-   * assessment's own admission instead of waiting a second share interval (ADR-0755).
+   * `owner_turn_assessment` and `owner_rule_cross_check`: an owner turn's assessment and the
+   * ADR-0561 cross-check of the rule it planned, on the same terms; capture's own budgets bound
+   * them instead of the share's spacing (ADR-0755, ADR-0787).
    */
   purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose;
   /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */

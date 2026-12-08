@@ -164,13 +164,20 @@ export async function listKnowledgeRules(
 
 /**
  * One owner rule's full text from the current authority, and, while an owner choice is open,
- * every pending text beside it. `null` when no such rule exists.
+ * every pending text beside it. `null` when no such rule exists. `merged`: the sources in the
+ * profile's `mergedFrom` that this rule still supersedes; a source restored since its merge is
+ * history the profile keeps, not a rule merged into this one now.
  */
 export async function readKnowledgeRule(
   storage: KnowledgeStoreStorage,
   executionRoot: string,
   ruleId: string,
-): Promise<{ text: string; pending: string[]; profile?: StoredKnowledgeRuleProfile } | null> {
+): Promise<{
+  text: string;
+  pending: string[];
+  profile?: StoredKnowledgeRuleProfile;
+  merged?: string[];
+} | null> {
   if (!/^rule_[a-f0-9]{24}$/u.test(ruleId)) return null;
   const ledger = readKnowledgeStore(storage);
   if (knowledgeAuthority(ledger, storage.manifest.projectId) === "repository") {
@@ -192,10 +199,16 @@ export async function readKnowledgeRule(
     );
   // Where the rule applies and why, as delivery reads it (rule lifecycle, "Deriving scope").
   const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => undefined);
+  const merged: string[] = [];
+  for (const sourceId of profile?.mergedFrom ?? []) {
+    const source = await readKnowledgeRuleProfile(storage, ledger, sourceId).catch(() => null);
+    if (source?.state === "superseded" && source.supersededBy === ruleId) merged.push(sourceId);
+  }
   return {
     text: await decode(item.contentHash),
     pending,
     ...(profile === undefined ? {} : { profile }),
+    ...(merged.length === 0 ? {} : { merged }),
   };
 }
 

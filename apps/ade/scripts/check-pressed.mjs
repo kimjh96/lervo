@@ -10,6 +10,7 @@ import { interfaceFiles, UI_SOURCE } from "./interface-sources.mjs";
 import { rulesOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
 import { argumentsOf, outranks, simplesOf, specificity, splitOutside } from "./selectors.mjs";
+import { readSheet } from "./stylesheet-read.mjs";
 
 /**
  * Pressable places that show a press another way, each with why: the image viewer's backdrop
@@ -60,9 +61,9 @@ export function elementOf(selector) {
  * under the pointer, or a highlight that follows the pointer (`[data-active]`). An element whose
  * hover only reveals or styles something inside it, as `.tile:hover .remove`, is not one.
  */
-export function pressableElements(css) {
+function pressableElements(rules) {
   const elements = new Set();
-  for (const { selector, body } of rulesOf(css))
+  for (const { selector, body } of rules)
     for (const [one, subject] of selectorsOf(selector)) {
       const name = elementOf(one);
       if (name === undefined) continue;
@@ -171,11 +172,16 @@ function pressFor(press, image) {
  * `images` names the image controls, as `"<stylesheet> <element>"`.
  */
 export function pressedViolations(css, stylesheet, images = IMAGE_CONTROLS) {
-  const rules = rulesOf(css);
+  // The rules as CSS resolves them, so a nested `&:active` presses and a nested `&:hover` answers
+  // the pointer; a stylesheet the check cannot read is named rather than passed.
+  const { source, unread } = readSheet(css);
+  if (unread.length > 0)
+    return unread.map((reason) => `${stylesheet}: cannot read the stylesheet: ${reason}`);
+  const rules = rulesOf(source);
   const presses = paintingSelectors(rules, /:active/u);
   const states = paintingSelectors(rules, /:hover|\[data-active\]/u);
   const violations = [];
-  for (const name of pressableElements(css)) {
+  for (const name of pressableElements(rules)) {
     if (SHOWN_OTHERWISE.has(`${stylesheet} ${name}`)) continue;
     const image = images.has(`${stylesheet} ${name}`);
     const own = presses

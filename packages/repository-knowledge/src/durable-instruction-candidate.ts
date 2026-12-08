@@ -1,5 +1,9 @@
 import type { GroundedDurableInstruction, DurableInstructionPlan } from "./durable-instruction.js";
 import { sha256, stableId } from "./integrity.js";
+import {
+  validKnowledgeRuleHeldKept,
+  type KnowledgeRuleHeldKept,
+} from "./knowledge-rule-held-kept.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /** Where an owner rule entered intake: the explicit command, a terminal prompt, or a conversation. */
@@ -42,6 +46,11 @@ export interface DurableInstructionCandidate {
   /** The ADR-0467 capture record that produced this candidate, when it was captured. */
   captureId?: string;
   checkedSupersedes?: DurableInstructionCheckedSupersede[];
+  /**
+   * The held rules the conflict check kept in force, with why (ADR-0782). The apply records them
+   * in the rule's profile, in the statement's version.
+   */
+  checkedKept?: KnowledgeRuleHeldKept[];
 }
 
 export interface DurableInstructionCandidateInspection extends DurableInstructionCandidate {
@@ -64,6 +73,7 @@ const optionalCandidateKeys = [
   "captureSource",
   "captureId",
   "checkedSupersedes",
+  "checkedKept",
 ] as const;
 
 function exactKeys(
@@ -103,9 +113,22 @@ function validCheckedSupersedes(candidate: DurableInstructionCandidate): boolean
   );
 }
 
+/** A kept list is never empty, and names no rule the check also found superseded. */
+function validCheckedKept(candidate: DurableInstructionCandidate): boolean {
+  const kept = candidate.checkedKept;
+  if (kept === undefined) return true;
+  const superseded = new Set((candidate.checkedSupersedes ?? []).map((entry) => entry.ruleId));
+  return (
+    validKnowledgeRuleHeldKept(kept, candidate.ruleId) &&
+    kept.length > 0 &&
+    kept.every((entry) => !superseded.has(entry.ruleId))
+  );
+}
+
 function validOptionalCandidateFields(candidate: DurableInstructionCandidate): boolean {
   return (
     validCheckedSupersedes(candidate) &&
+    validCheckedKept(candidate) &&
     (candidate.instructionCatalogDigest === undefined ||
       HASH.test(candidate.instructionCatalogDigest)) &&
     (candidate.captureSource === undefined ||
@@ -269,6 +292,7 @@ export function createDurableInstructionCandidate(input: {
   instructionCatalogDigest?: string;
   capture?: { source: "terminal_prompt" | "conversation"; captureId: string };
   checkedSupersedes?: readonly DurableInstructionCheckedSupersede[];
+  checkedKept?: readonly KnowledgeRuleHeldKept[];
 }): DurableInstructionCandidate {
   const operation = input.plan.operations[0];
   if (
@@ -316,5 +340,9 @@ export function createDurableInstructionCandidate(input: {
     ...(input.checkedSupersedes === undefined || input.checkedSupersedes.length === 0
       ? {}
       : { checkedSupersedes: input.checkedSupersedes.map((entry) => ({ ...entry })) }),
+    // Empty lists are left out, so a candidate without them keeps its shape and ID.
+    ...(input.checkedKept === undefined || input.checkedKept.length === 0
+      ? {}
+      : { checkedKept: input.checkedKept.map((entry) => ({ ...entry })) }),
   };
 }
