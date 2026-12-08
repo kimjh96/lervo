@@ -46,5 +46,7 @@ Cause: the `Stop` judgment's time is bounded by the 20-second run limit of hooks
 
 - `apps/cli/test/turn-judgment-stop.test.ts`: 13 seconds into a `Stop`, the judgment still asks and holds the turn for its violation. Under the 20-second limit it made no call (`budget`).
 - `apps/cli/test/terminal-context-server.test.ts`: the server times each request on its kind's run limit, so a `Stop` that runs past a prompt's limit is not ended; the run limit is 25 seconds for a `Stop` and 20 for every other kind. Reading the prompt's limit for every request fails it.
+- `apps/cli/test/terminal-context-served-abandoned.test.ts`: a `Stop` that answered at once drains its abandoned work until its own 25-second limit. The watchdog counts from the commit and the drain from the answer, so draining to the prompt's limit would end that `Stop` before its watchdog. Reading the prompt's limit in the drain fails it.
+- `apps/cli/test/terminal-context-serve-run-limit.test.ts`: the serve process and each lane hand their runner 25 seconds for a `Stop` and 20 for every other kind. A fixed 20-second limit in either one fails its test.
 - The rest of both files and the served-hook, lane, and serve tests pass unchanged.
 - **On the host.** After the release, the share of first-`Stop` judgments of the current turn that end `judged` before their deadline rises from 5 of 52, and the context server's `run_limit` exits for `stop` do not rise.
