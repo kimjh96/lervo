@@ -25,8 +25,8 @@ it("runs each convergence suite under one host check slot and gives it back", as
   const input = { suite: {}, repositoryRoot: "/repository" } as unknown as Parameters<
     typeof runConvergenceVerificationSuite
   >[0];
-  await runConvergenceVerificationSuite(input, {});
-  await runConvergenceVerificationSuite(input, {});
+  await runConvergenceVerificationSuite(input, {}, {});
+  await runConvergenceVerificationSuite(input, {}, {});
   expect(holding).toEqual([1, 1]);
   const store = openHostCheckSlots();
   try {

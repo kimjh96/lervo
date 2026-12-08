@@ -7,6 +7,10 @@ import { type InProcessCheckSlotPorts, underHostCheckSlot } from "@lervo/node-wo
 import { runVerificationSuite } from "@lervo/verification";
 
 import { toolEnvironment, type ToolEnvironmentDetection } from "./tool-environment.js";
+import {
+  abandonProviderCallOnUpgrade,
+  type UpgradePreemptionSource,
+} from "./upgrade-preemption.js";
 
 /**
  * The environment verification commands run in: the owner's login-shell PATH (ADR-0536). Under the
@@ -69,15 +73,38 @@ function runningCliDirectory(cliEntry: string | undefined): Promise<string | nul
  * integration on `spawnSync pnpm ENOENT` (2026-11-23). A suite such as `turbo run typecheck lint
  * test build` starts many workers; run beside the sessions' slotted checks it timed out under a
  * load of 20 to 40 and failed the repository's gate (pli_fb488c50).
+ *
+ * The wait for a slot yields to a waiting upgrade, as a background provider call does (ADR-0587):
+ * the resident waits while it holds the host's full-cycle admission, and the cycle signal never
+ * aborts for an upgrade. A yielded wait rejects with `knowledge_capacity_unavailable`, so the stage
+ * waits for admission and runs again in a later cycle. Once admitted, the suite runs to its end.
  */
-export function runConvergenceVerificationSuite(
+export async function runConvergenceVerificationSuite(
   input: Parameters<typeof runVerificationSuite>[0],
   environment: NodeJS.ProcessEnv,
+  upgrade: UpgradePreemptionSource,
   slots?: InProcessCheckSlotPorts,
 ): ReturnType<typeof runVerificationSuite> {
-  return underHostCheckSlot(
-    () => runVerificationSuite(input, { environment }),
-    input.signal,
-    slots,
-  );
+  const yielded = new AbortController();
+  const watch = abandonProviderCallOnUpgrade(upgrade, (reason) => yielded.abort(reason));
+  let watching = true;
+  const stopWatching = async () => {
+    if (!watching) return;
+    watching = false;
+    await watch();
+  };
+  const signal =
+    input.signal === undefined ? yielded.signal : AbortSignal.any([input.signal, yielded.signal]);
+  try {
+    return await underHostCheckSlot(
+      async () => {
+        await stopWatching();
+        return runVerificationSuite(input, { environment });
+      },
+      signal,
+      slots,
+    );
+  } finally {
+    await stopWatching();
+  }
 }
