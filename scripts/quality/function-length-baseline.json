@@ -131,7 +131,7 @@
     "packages/work-controller/src/outcome-supervision.ts:projectOutcomeSupervision": 303,
     "scripts/distribution/build-node-runtime-distribution.mjs:buildDistribution": 154,
     "scripts/distribution/lib/installed-cross-provider-continuation.mjs:verifyInstalledCrossProviderContinuation": 225,
-    "scripts/distribution/lib/packed-operating-consumer.mjs:verifyPackedOperatingConsumer": 255,
+    "scripts/distribution/lib/packed-operating-consumer.mjs:verifyPackedOperatingConsumer": 235,
     "scripts/evaluation/check-natural-language-evaluation.mjs:checkNaturalLanguageEvaluation": 163,
     "scripts/evaluation/lib/context-quality-active-worker.mjs:measure": 201,
     "scripts/evaluation/lib/context-quality-provenance.mjs:auditHistoricalProvenance": 166,
