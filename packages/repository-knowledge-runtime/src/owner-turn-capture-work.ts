@@ -23,6 +23,10 @@ import {
   type OwnerRuleDayReportCycleResult,
 } from "./owner-rule-day-report.js";
 import {
+  runOwnerRuleDenialEffectCycle,
+  type OwnerRuleDenialEffectCycleResult,
+} from "./owner-rule-denial-effects.js";
+import {
   runOwnerRuleRepeatCycle,
   type OwnerRuleRepeatCycleResult,
 } from "./owner-rule-repeat-cycle.js";
@@ -52,6 +56,8 @@ export interface OwnerTurnCaptureWorkResult {
    * Only the host that applies owner rules writes them; another host's cycle says so.
    */
   ruleRepeats: OwnerRuleRepeatCycleResult | { status: "unavailable" | "not_rule_writer" };
+  /** ADR-0761: what settled agent turns did that a denial in force should have refused. */
+  denialEffects: OwnerRuleDenialEffectCycleResult | { status: "unavailable" };
 }
 
 /**
@@ -148,6 +154,10 @@ export async function runOwnerTurnCaptureWork(input: {
             now: context.now(),
           }),
         ).catch((): OwnerTurnCaptureWorkResult["ruleRepeats"] => ({ status: "unavailable" }));
+  // ADR-0761: no provider call and no forge read; it writes only this checkout's audit record.
+  const denialEffects = await step("denial_effects", () =>
+    runOwnerRuleDenialEffectCycle({ root: input.storage.paths.repositoryRoot, now: context.now() }),
+  ).catch((): OwnerTurnCaptureWorkResult["denialEffects"] => ({ status: "unavailable" }));
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
   const agentMemory = await step("agent_memory", () => runAgentMemoryUpkeep(context)).catch(
     (): AgentMemoryCycleResult => ({
@@ -162,6 +172,7 @@ export async function runOwnerTurnCaptureWork(input: {
     turnJudgment,
     ruleReport,
     ruleRepeats,
+    denialEffects,
   };
 }
 

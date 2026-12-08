@@ -1,0 +1,85 @@
+name: Code quality after main moves
+
+# `main` is not strict (ADR-0725), so a pull request merges with a pass from an older `main`. On
+# 2026-12-08 #1391 passed with ADR-0742 at 16,372 bytes, e6831f286 then added 126 bytes to the same
+# file on `main`, and the merge left `main` red. A push to `main` holds the required check,
+# `CI verification (lervo-ci-v1)`, on every open pull request head the push can turn red, and that
+# head's Code quality run verifies it again on the new `main`. Its verification job completes the
+# hold (ADR-0786). Nothing here pushes to a head, so no approval goes stale.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Code quality pull request run to rerun once it ends, when a hold on its head is still open
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  hold:
+    name: Hold pull requests the new main can turn red
+    # Every push runs on its own: each holds the heads its own change touches.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+      checks: write
+      pull-requests: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Hold and verify the affected pull requests again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: node scripts/quality/ci-main-moved.mjs hold
+
+  wait:
+    name: Rerun the pull request run once it ends
+    if: github.event_name == 'workflow_dispatch'
+    # One wait per run; a second request for the same run queues behind it and finds it settled.
+    concurrency:
+      group: main-moved-wait-${{ inputs.run_id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Wait for the run, then rerun it if a hold is still open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: node scripts/quality/ci-main-moved.mjs wait

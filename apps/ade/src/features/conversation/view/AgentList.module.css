@@ -54,15 +54,10 @@
   display: flow-root;
 }
 
-/* An entry of the opened list that joins fades in as its space opens; one that leaves fades out as
-   it closes (ADE motion, "Coming and going"). */
-.entryRow[data-arrived]:not([data-leaving]) {
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
+/* `useItemSpace` fades an entry that joins or leaves with its space (ADE motion, "Coming and
+   going"). */
 .entryRow[data-leaving] {
   pointer-events: none;
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
 .divider {

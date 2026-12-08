@@ -1,0 +1,65 @@
+// The check runs `ci-main-moved.mjs` reads and writes as holds on a pull request head (ADR-0786):
+// which holds a head has, opening one, and failing the ones nothing can settle.
+import { MAIN_MOVED_HOLD_TITLE, REQUIRED_CHECK, mainMovedHolds } from "./ci-main-moved.mjs";
+
+/** The holds on `headSha`, every attempt included. */
+export async function holdsOf(api, repository, headSha) {
+  const { check_runs: checkRuns } = await api(
+    `repos/${repository}/commits/${headSha}/check-runs?check_name=${encodeURIComponent(REQUIRED_CHECK)}&filter=all&per_page=100`,
+  );
+  return mainMovedHolds(checkRuns);
+}
+
+/** Opens a hold on `headSha` for the `main` commit `mainSha`, newer than every check run before it. */
+export async function openHold(api, repository, { headSha, mainSha, runUrl, summary }) {
+  await api(`repos/${repository}/check-runs`, {
+    method: "POST",
+    body: {
+      name: REQUIRED_CHECK,
+      head_sha: headSha,
+      status: "in_progress",
+      external_id: mainSha,
+      details_url: runUrl,
+      output: { title: MAIN_MOVED_HOLD_TITLE, summary },
+    },
+  });
+}
+
+/** Completes `hold` with `conclusion`; `runUrl`, when given, becomes its details link. */
+export async function completeHold(api, repository, hold, { conclusion, runUrl, summary }) {
+  await api(`repos/${repository}/check-runs/${hold.id}`, {
+    method: "PATCH",
+    body: {
+      status: "completed",
+      conclusion,
+      ...(runUrl ? { details_url: runUrl } : {}),
+      output: { title: MAIN_MOVED_HOLD_TITLE, summary },
+    },
+  });
+}
+
+/** Completes every open hold of a head GitHub will not run again, so it waits for a push. */
+export async function refuseHolds(api, repository, holds, reason) {
+  for (const hold of holds.filter(({ status }) => status !== "completed")) {
+    await completeHold(api, repository, hold, {
+      conclusion: "failure",
+      summary: `GitHub refused to run Code quality again on this head (${reason}), so it was not verified on \`main\` at ${hold.external_id}. Push to this pull request to verify it on current \`main\`.`,
+    });
+  }
+}
+
+/** Why a push to `main` at `after` held `pullRequest`, for the hold's summary. */
+export function holdSummary(pullRequest, after) {
+  // Only a `same_path` pull request carries `overlap`, so each reason builds its own text.
+  const why = {
+    same_path: () =>
+      `This pull request and \`main\` at ${after} both changed:\n\n${pullRequest.overlap
+        .slice(0, 20)
+        .map((path) => `- \`${path}\``)
+        .join("\n")}`,
+    shared_input: () => `\`main\` at ${after} changed a file every verification reads.`,
+    changes_unknown: () => `What \`main\` at ${after} changed could not be read.`,
+    files_unknown: () => "What this pull request changes could not be read.",
+  }[pullRequest.reason]();
+  return `${why}\n\nCode quality verifies this head again on the new \`main\` (ADR-0786).`;
+}

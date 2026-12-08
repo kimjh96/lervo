@@ -75,6 +75,17 @@ export function providerCliIdentityHash(
     ]),
   );
 }
+/**
+ * What one identification observed. `unidentified` is a finished observation: no executable file
+ * at the path, a file or link that changed while it was read, or a version command that completed
+ * without a version. `unfinished` means the version command failed or timed out, so nothing about
+ * the executable was learned.
+ */
+export type ProviderCliIdentification =
+  | { outcome: "identified"; identity: ProviderCliIdentity }
+  | { outcome: "unidentified" }
+  | { outcome: "unfinished" };
+
 export async function identifyProviderCli(
   provider: BackgroundProvider,
   executable: string,
@@ -83,8 +94,27 @@ export async function identifyProviderCli(
   prior?: ProviderCliIdentity,
   versionObservation: "refresh_dispatch" | "reuse_detection" = "refresh_dispatch",
 ): Promise<ProviderCliIdentity | null> {
+  const observed = await observeProviderCli(
+    provider,
+    executable,
+    ports,
+    environment,
+    prior,
+    versionObservation,
+  );
+  return observed.outcome === "identified" ? observed.identity : null;
+}
+
+export async function observeProviderCli(
+  provider: BackgroundProvider,
+  executable: string,
+  ports: ProviderCliDetectionPorts,
+  environment: NodeJS.ProcessEnv,
+  prior?: ProviderCliIdentity,
+  versionObservation: "refresh_dispatch" | "reuse_detection" = "refresh_dispatch",
+): Promise<ProviderCliIdentification> {
   const target = await executableRealPath(executable);
-  if (target === null) return null;
+  if (target === null) return { outcome: "unidentified" };
   const before = await fingerprint(target);
   const invocationEnvironment = {
     ...environment,
@@ -100,7 +130,7 @@ export async function identifyProviderCli(
     prior.executable === executable &&
     canonicalJson(prior.environment) === canonicalJson(invocationEnvironment)
   )
-    return prior;
+    return { outcome: "identified", identity: prior };
   let executableHash = prior?.executableHash ?? "";
   if (!unchangedFile) {
     const hash = createHash("sha256");
@@ -111,14 +141,11 @@ export async function identifyProviderCli(
   const version = result.stdout.match(
     /(?:^|\s)(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]{1,40})?)(?=\s|$)/u,
   )?.[1];
-  if (
-    result.status !== "completed" ||
-    version === undefined ||
-    version.length > 80 ||
-    (await fingerprint(target)) !== before ||
-    (await executableRealPath(executable)) !== target
-  )
-    return null;
+  // A change seen during the command is an observation even when the command did not finish.
+  if ((await executableRealPath(executable)) !== target || (await fingerprint(target)) !== before)
+    return { outcome: "unidentified" };
+  if (result.status !== "completed") return { outcome: "unfinished" };
+  if (version === undefined || version.length > 80) return { outcome: "unidentified" };
   const identity = {
     provider,
     executable,
@@ -129,5 +156,8 @@ export async function identifyProviderCli(
     versionOutputHash: needsVersionCheck ? sha256(result.stdout) : null,
     executableHash,
   };
-  return { ...identity, identityHash: providerCliIdentityHash(identity) };
+  return {
+    outcome: "identified",
+    identity: { ...identity, identityHash: providerCliIdentityHash(identity) },
+  };
 }

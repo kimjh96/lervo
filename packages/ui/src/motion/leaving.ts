@@ -1,5 +1,6 @@
 import { motion } from "@lervo/design-tokens";
 
+import { fadeItem } from "./item-fade";
 import { reducedMotion } from "./reduced-motion";
 
 /** What marks a Presence layer, so a place tells its own layers from those of a nested place. */
@@ -133,11 +134,7 @@ export function restartLeaving(
 export function turnAround(element: HTMLElement): Animation | null {
   const opacity = Number(getComputedStyle(element).opacity);
   unmarkLeaving(element);
-  if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return null;
-  return element.animate([{ opacity }, { opacity: 1 }], {
-    duration: motion.enterMs,
-    easing: motion.fadeEasing,
-  });
+  return fadeItem(element, "return", opacity);
 }
 
 /** Ends an element's leaving mark, and gives back the inline values its leaving held. */
@@ -148,21 +145,6 @@ export function unmarkLeaving(element: HTMLElement): void {
       if (own === "") target.style.removeProperty(name);
       else target.style.setProperty(name, own);
   frozen.delete(element);
-}
-
-/**
- * Turns an element that comes back while it leaves around where it is (ADE motion, principle 6):
- * it ends its leaving and fades in from the opacity on screen, over the part of `enter` that is
- * left, instead of showing whole in one frame.
- */
-export function turnBack(element: HTMLElement): void {
-  const opacity = Number(getComputedStyle(element).opacity);
-  unmarkLeaving(element);
-  if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return;
-  element.animate([{ opacity }, { opacity: 1 }], {
-    duration: motion.enterMs * (1 - opacity),
-    easing: motion.fadeEasing,
-  });
 }
 
 /**

@@ -74,9 +74,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:f99dbbddb098f75c7e8be862a015c5ba46678dd6d9318ffc4d3c1856e324d65d",
+      "contentHash": "sha256:28c01e2f993cec6bcf1ff7999fed7cd81d914ae0def9ce539e975645c8a322f8",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), and owner_rule_unenforced (ADR-0743), and the agent memory items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), and the agent memory items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:dee4bbd1c34971792cf33605ff5e23b3013d8d02e43c5d914c52b1ae54573a94",
+      "contentHash": "sha256:0fcfe0c3d3b0cbffd6f4e973a3f6b7934ffa95ba74b7e9e040eefcd28f6711ac",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"

@@ -32,32 +32,12 @@
   list-style: none;
 }
 
-/* A workspace that starts while the user watches enters like a live message, and its repository's
-   name with it (ADE motion, "Starting work from the start screen"). */
-li[data-arrived="true"],
-.repository[data-arrived="true"] {
-  animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-/* A removed workspace fades out where it was, and its repository's name with its last row (ADE
-   motion, "Coming and going"). */
+/* A workspace that starts while the user watches, or that an unfold shows, fades in as its space
+   opens, and a removed one fades out where it was, with its repository's name beside its first or
+   last row; `useItemSpace` fades them (ADE motion, "Coming and going" and "Moving a row"). */
 li[data-leaving],
 .repository[data-leaving] {
   pointer-events: none;
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-/* A sub-conversation an unfold shows fades in as its space opens, folding in reverse (ADE motion,
-   "Moving a row"). */
-li[data-revealed]:not([data-leaving]) {
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  li[data-leaving],
-  .repository[data-leaving] {
-    visibility: hidden;
-  }
 }
 
 /* A project's workspaces sit a step below "New work". */

@@ -2,9 +2,6 @@
 // by its exact check text, names the rule in the reason, and records the refusal as the rule's
 // `tool_call` result for the day's report. Only an agent's session is refused: a session no launch
 // record names is the owner's or unmanaged, and Lervo never holds it.
-import { realpathSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-
 import {
   knowledgeRuleCallRefusal,
   knowledgeRuleCallRefusalText,
@@ -12,7 +9,7 @@ import {
   type KnowledgeRuleCallDenialRule,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
-import { recordOwnerRulePointResult } from "@lervo/repository-knowledge-runtime";
+import { followedPath, recordOwnerRulePointResult } from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgentLookup } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
@@ -30,24 +27,6 @@ export interface TerminalRuleCallInput {
   /** Code the call runs that the reading cannot see, or cannot read and names GitHub (ADR-0743). */
   githubUnread: string | null;
   home: string;
-}
-
-/**
- * Where `path` really is: its longest part that exists, before any glob segment, with its symbolic
- * links followed, and the rest as written. A part Lervo cannot look at stays as written.
- */
-export function followedPath(path: string): string {
-  const glob = path.search(/[*?[]/u);
-  let existing = glob === -1 ? path : dirname(path.slice(0, glob + 1));
-  for (;;) {
-    try {
-      return join(realpathSync.native(existing), relative(existing, path));
-    } catch {
-      const parent = dirname(existing);
-      if (parent === existing) return path;
-      existing = parent;
-    }
-  }
 }
 
 /**

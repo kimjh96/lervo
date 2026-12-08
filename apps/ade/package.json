@@ -17,6 +17,7 @@
     "test:layout": "node scripts/check-layout.mjs && node scripts/check-views.mjs && node scripts/check-image-viewer.mjs && node scripts/check-main-area.mjs && node scripts/check-questions.mjs && node scripts/check-popovers.mjs",
     "test:motion": "node scripts/check-status-line.mjs && node scripts/check-motion-rules.mjs",
     "check:real-app": "node scripts/check-real-app.mjs",
+    "install:app": "node scripts/install-app.mjs",
     "prune:shared-target": "node scripts/prune-shared-target.mjs"
   },
   "dependencies": {

@@ -29,7 +29,7 @@ ADR-0725 turned the `strict` branch protection setting off because `main` moved 
 ## Consequences
 
 - A feature pull request is no longer sent back to update when `main` moves during its wait. Its checks run once for its head.
-- A feature pull request can merge on a base that differs from current `main`. A conflict between the two shows up on `main`'s full check, and the main guard handles it (ADR-0725, decision 2).
+- A feature pull request can merge on a base that differs from current `main`. A conflict between the two shows up on `main`'s full check, and the main guard handles it (ADR-0725, decision 2). Since [ADR-0786](0786-verify-open-pull-requests-again-when-main-changes-what-they-touch.md), a push to `main` that changes a path the pull request changed, or a file every verification reads, holds its required check until its run passes on the new `main`, so the main guard sees only the conflicts that selection misses.
 - ADR-0572 named this wait's freshness check as what keeps a pull request verified in `generated` mode on an older base from merging after a release merge whose tag does not exist yet, which fails `main` with `release_artifact_mismatch`. That guard is now the tag hold of ADR-0588: the wait holds a passed unprepared head until `main`'s CLI version has its `v<version>` tag, whatever base the head has.
 - The merge gate of ADR-0725 decision 3 and this wait now agree on which pull requests must be up to date. The gate also requires that the CLI preparation was made by the bot; the wait does not, which only makes the wait stricter.
 
