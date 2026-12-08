@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { settle, watchTimers } from "./page-settle.mjs";
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
@@ -88,8 +89,6 @@ const cross = (page, view) =>
     },
     [view, TIMES],
   );
-
-const settle = (page) => page.waitForTimeout(600);
 
 /** Shows `from`, lets it settle, then changes to `to`. */
 async function change(page, from, to) {
@@ -250,6 +249,7 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
+        await watchTimers(page);
         await openServed(page, site);
         await page.waitForFunction(() => globalThis.__views !== undefined);
         await check(page);
