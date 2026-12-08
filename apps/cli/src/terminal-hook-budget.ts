@@ -1,7 +1,7 @@
 import { RepositorySnapshotError } from "@lervo/orchestrator";
 import { EventStoreError } from "@lervo/project-storage";
 import type { ExecutionStageId } from "@lervo/execution-contract";
-import type { TerminalHookFailureReason } from "@lervo/schemas";
+import { terminalStopStageIds, type TerminalHookFailureReason } from "@lervo/schemas";
 
 import { abandonTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 import { TerminalWorkspaceIsolationError } from "./terminal-workspace-contract.js";
@@ -64,12 +64,18 @@ export async function withinTerminalDeadline<T>(
   }
 }
 
+const lifecycleStopStages = new Set<ExecutionStageId>(
+  terminalStopStageIds.filter((stage) => stage !== "session_checkpoint"),
+);
+
 function stageFailure(stage: ExecutionStageId): TerminalHookFailureReason {
   if (stage === "repository_snapshot") return "repository_snapshot_failed";
   if (["corpus_preparation", "query_projection", "context_assembly", "search"].includes(stage))
     return "knowledge_inspection_failed";
   if (stage === "event_commit") return "event_persistence_failed";
-  if (stage === "lifecycle_inspection") return "lifecycle_inspection_failed";
+  // A `Stop`'s catalog 3 stages split what `lifecycle_inspection` held.
+  if (stage === "lifecycle_inspection" || lifecycleStopStages.has(stage))
+    return "lifecycle_inspection_failed";
   if (stage === "repository_discovery") return "repository_discovery_failed";
   if (stage === "ingress_integrity") return "hook_input_invalid";
   return "unexpected_error";

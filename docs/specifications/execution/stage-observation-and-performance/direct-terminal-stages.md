@@ -2,6 +2,8 @@
 
 Direct hooks measure only Lervo-owned ingress, repository discovery, lifecycle inspection, corpus preparation, query projection, repository snapshot, search, exact loading, context assembly, event commit, and total. Catalog version 2 names the current provider projection stage `query_projection`; `projection_admission` exists only to keep catalog version 1 evidence readable.
 
+Catalog version 3 ([ADR-0772](../../../decisions/execution/providers/hooks/0772-time-each-stop-operation-under-its-own-stage.md)) times each operation of a `Stop` under its own stage: `session_checkpoint`, `stop_reconciliation`, `turn_expectation`, `stop_decision`, `turn_governance`, and `context_outcomes`. `lifecycle_inspection` then covers only the lifecycle inspection, and the workspace attach of `UserPromptSubmit`. An observation uses the lowest catalog that names its stages. Catalog 3 needs event schema 25. A writer below 25 records catalog 2: the reconciliation, expectation, governance, and outcomes stages become one `lifecycle_inspection` with their summed duration and worst outcome, and the checkpoint and decision stages are dropped. A failed `Stop` stage other than the checkpoint reports `lifecycle_inspection_failed`.
+
 Current direct projection includes capability-free runner startup and one query-producing provider turn, with no separate synthetic readiness turn. Direct hooks do not observe the provider turn outside the hook.
 
 ## Scan and cache reuse

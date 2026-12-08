@@ -79,13 +79,15 @@ export async function answerFirstStop({
   // A served process waits for it before the next hook, even when this hook fails before it.
   abandonTerminalWork(judgment, "turn_judgment");
   // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
-  const claims = await timing.measure("lifecycle_inspection", () =>
+  const claims = await timing.measure("stop_reconciliation", () =>
     reconcileStop(input, provider, io.cwd, startedAt, false),
   );
-  const expectation = await timing.measure("lifecycle_inspection", () =>
+  const expectation = await timing.measure("turn_expectation", () =>
     preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
   );
-  const blockReason = await stopBlockReason(claims, root, provider, input, expectation, io);
+  const blockReason = await timing.measure("stop_decision", () =>
+    stopBlockReason(claims, root, provider, input, expectation, io),
+  );
   served.finalBlock = judgment.then((held) => joinStopBlocks(blockReason, held));
   if (expectation === null)
     return answerStopWithoutContext(timing, io, served.finalBlock, {

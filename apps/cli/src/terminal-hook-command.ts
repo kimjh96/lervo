@@ -146,7 +146,10 @@ async function executeTerminalHookCommand(
     if (isTurnlessInput(input))
       return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt);
     // ADR-0726 decision 0: every Stop leaves where the session stands, held turn or not.
-    if (input.event === "Stop") await takeSessionCheckpoint(io, provider, input, "stop", startedAt);
+    if (input.event === "Stop")
+      await timing.measure("session_checkpoint", () =>
+        takeSessionCheckpoint(io, provider, input, "stop", startedAt),
+      );
     if (input.event === "Stop" && input.stopHookActive)
       return answerReenteredStop(input, provider, io, startedAt, services.openTurnJudgmentAsk);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
