@@ -636,6 +636,26 @@
       "value": "An agent"
     }
   ],
+  "conversation.next.given": [
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": " · "
+    },
+    {
+      "type": 1,
+      "value": "title"
+    }
+  ],
+  "conversation.next.word": [
+    {
+      "type": 0,
+      "value": "Next"
+    }
+  ],
   "conversation.opening": [
     {
       "type": 0,

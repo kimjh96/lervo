@@ -47,9 +47,16 @@ const STATUSES: Readonly<Record<BackedWork["status"], { id: string }>> = {
  * pli_9c40afe0): today's mention pill, pressable. Pressing it, or resting on it a moment, reads
  * the work through the core and then opens a popover with what the message gave and how the work
  * stands now, so nothing in it arrives after it opened. Escape, a press outside, leaving it, or
- * scrolling closes it, and focus goes back to the name.
+ * scrolling closes it, and focus goes back to the name. A next step's pill (`NextStepsLine`) shows
+ * other words in it: `label` is then its accessible name, and `className` adds its own shape.
  */
-export function BackedMention(props: { name: string; backed: BackedName; read: BackedWorkReader }) {
+export function BackedMention(props: {
+  name: string;
+  backed: BackedName;
+  read: BackedWorkReader;
+  label?: string | undefined;
+  className?: string | undefined;
+}) {
   const intl = useIntl();
   const pill = useRef<HTMLSpanElement>(null);
   const described = useId();
@@ -102,10 +109,13 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
         ref={pill}
         role="button"
         tabIndex={0}
-        className={styles.backed}
+        className={
+          props.className === undefined ? styles.backed : `${styles.backed} ${props.className}`
+        }
         aria-expanded={open}
         aria-label={
-          work === null
+          props.label ??
+          (work === null
             ? undefined
             : intl.formatMessage(
                 { id: "conversation.mention.backedLabel" },
@@ -114,7 +124,7 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
                   kind: work.kind,
                   title: work.title,
                 },
-              )
+              ))
         }
         aria-describedby={open ? described : undefined}
         onClick={() => (open ? hide() : show("press"))}
@@ -171,7 +181,10 @@ function WithCommit(props: { commit: string | null; children: ReactNode }) {
   );
 }
 
-/** The work as the popover shows it: who gave it to whom, what it was, and how it stands now. */
+/**
+ * The work as the popover shows it: who gave it to whom, what it was, and how it stands now. Work an
+ * agent gave itself names it once.
+ */
 function WorkCard(props: { work: BackedWork }) {
   const { work } = props;
   const intl = useIntl();
@@ -196,10 +209,15 @@ function WorkCard(props: { work: BackedWork }) {
     <>
       <p className={styles.route}>
         {party(work.fromAgentId)}
-        <span className={styles.arrow}>
-          <ArrowRightIcon size="sm" />
-        </span>
-        {party(work.toAgentId)}
+        {/* motion: Fixed parts */}
+        {work.fromAgentId === work.toAgentId ? null : (
+          <>
+            <span className={styles.arrow}>
+              <ArrowRightIcon size="sm" />
+            </span>
+            {party(work.toAgentId)}
+          </>
+        )}
       </p>
       <p className={styles.kind}>
         <WithCommit commit={commit}>

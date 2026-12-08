@@ -659,6 +659,14 @@
     "defaultMessage": "{name} withdrew the {count, plural, one {question} other {questions}}",
     "description": "Where an agent asked questions with choices that it went on from without an answer; {name} is the agent's name."
   },
+  "conversation.next.word": {
+    "defaultMessage": "Next",
+    "description": "The word that starts the line under an agent's last message of a turn, before the work records the turn named as its next steps."
+  },
+  "conversation.next.given": {
+    "defaultMessage": "{agent} · {title}",
+    "description": "A next step the agent gave to another agent, in the line under its message: {agent} is the agent that holds the work and {title} its title."
+  },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."
