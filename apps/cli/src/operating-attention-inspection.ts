@@ -77,7 +77,7 @@ function readLifecycleAttention(
           if (cached === null) throw new Error("Lifecycle cache unavailable.");
           return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
         })
-      : // ADR-0771: the lifecycle recorded for this revision, without the event log traversal.
+      : // ADR-0773: the lifecycle recorded for this revision, without the event log traversal.
         inspectTerminalLifecycle(
           input.repositoryRoot,
           undefined,

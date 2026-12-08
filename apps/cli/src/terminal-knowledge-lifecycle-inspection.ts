@@ -275,7 +275,7 @@ interface TerminalRepositoryKnowledgeInput {
 
 /**
  * The entry the last complete inspection recorded for this revision and knowledge projection,
- * whatever execution events it read, or null when there is none (ADR-0771). Matching the recorded
+ * whatever execution events it read, or null when there is none (ADR-0773). Matching the recorded
  * execution events exactly costs a verified traversal of the whole event log, and every hook
  * appends to it, so operating attention reads this before it inspects anything.
  */

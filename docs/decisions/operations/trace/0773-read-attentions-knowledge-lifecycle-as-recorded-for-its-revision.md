@@ -1,4 +1,4 @@
-# ADR-0771: Read attention's knowledge lifecycle as recorded for its revision
+# ADR-0773: Read attention's knowledge lifecycle as recorded for its revision
 
 Status: `accepted`
 Decision date: 2026-12-08

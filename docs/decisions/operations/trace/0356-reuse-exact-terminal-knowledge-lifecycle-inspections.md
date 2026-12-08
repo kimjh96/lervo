@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-09-03
-- Amended by: [ADR-0771](0771-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (operating attention reads the entry recorded for its revision without an exact source match)
+- Amended by: [ADR-0773](0773-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (operating attention reads the entry recorded for its revision without an exact source match)
 
 ## Context
 
