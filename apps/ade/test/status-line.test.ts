@@ -421,14 +421,17 @@ describe("the status line's surfaces", () => {
     // the change duration from the strength on screen; WebKit cuts it where an animation is taken off.
     expect(sheet).toMatch(/@property --dot-base \{\s*syntax: "<number>";/u);
     expect(sheet).toMatch(/@property --dot-depth \{\s*syntax: "<number>";/u);
-    expect(sheet).toMatch(/@property --dot-wave \{\s*syntax: "<number>";/u);
-    expect(dot).toContain("opacity: calc(var(--dot-base) - var(--dot-depth) * var(--dot-wave));");
+    // The breath is the shared `--lervo-breath`, which `motion.css` registers and breathes once.
+    expect(sheet).not.toContain("@keyframes");
+    expect(dot).toContain(
+      "opacity: calc(var(--dot-base) - var(--dot-depth) * var(--lervo-breath));",
+    );
     expect(dot).toMatch(/transition:\s*background-color var\(--motion-duration-change\)/u);
     expect(dot).toContain("--dot-base var(--motion-duration-change)");
     expect(dot).toContain("--dot-depth var(--motion-duration-change)");
     // The breath is never taken off the dot: it rests while the dot is still.
     expect(dot).toMatch(
-      /animation:\s*breathe\s+var\(--motion-duration-breathe\)\s+var\(--motion-easing-breathe\)\s+infinite\s+alternate\s+paused;/u,
+      /animation:\s*global\(lervo-breathe\)\s+var\(--motion-duration-breathe\)\s+var\(--motion-easing-breathe\)\s+infinite\s+alternate\s+paused;/u,
     );
     const working = rule(sheet, '\\.dot\\[data-tone="working"\\]');
     expect(working).toContain("--dot-depth: calc(1 - var(--motion-breathe-min-opacity));");
