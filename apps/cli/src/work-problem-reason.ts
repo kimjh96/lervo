@@ -5,6 +5,7 @@
 import {
   answeredKey,
   partyName,
+  sameParty,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -63,21 +64,22 @@ export const readProblemReasons = (itemId: string): Promise<WorkExchange[]> =>
 /**
  * The problem that made a record the agent's move, as its list shows it (pli_dddb9e67): the
  * reasons others kept with the change that called it, so a session that lost the call's words,
- * such as after a compaction, still reads why. `by` names who gave it when no reason was kept.
+ * such as after a compaction, still reads why. `lost` names who gave each problem whose reason
+ * this host no longer keeps, beside the reasons it kept (Orin, #1588).
  */
 export interface ProblemStanding {
   readonly itemId: string;
-  readonly by: WorkParty | null;
   readonly reasons: readonly KeptWords[];
+  readonly lost: readonly WorkParty[];
 }
 
 /**
- * The problems standing on these records of `to`'s move, in their order: the reasons kept after
- * `to`'s last answer to the record (a result given or sent back), and a record given a problem since
- * then with no reason kept, so a reason that could not be read is never shown as none. A wait, a
- * question, or a step under the record answers nothing, so it hides no problem (Orin, #1588). Not
- * the call's floor, the last revision that reached the session: once a call reaches it, a session
- * that lost the call's words would read none of the reasons that call carried.
+ * The problems standing on these records of `to`'s move, in their order: each given by another
+ * after `to`'s last answer to the record (a result given or sent back), with the reasons kept since
+ * then and who gave any whose reason is gone, so a reason that could not be read is never shown as
+ * none, even beside another's. A wait, a question, or a step under the record answers nothing, so
+ * it hides no problem. Not the call's floor, the last revision that reached the session: once a
+ * call reaches it, a session that lost the call's words would read none of the reasons it carried.
  */
 export async function problemsOf(
   ledger: WorkLedger,
@@ -90,23 +92,29 @@ export async function problemsOf(
       const exchanges = await readWorkWords(record.itemId, directory);
       const answered = ledger.answered.get(answeredKey(record.itemId, to)) ?? 0;
       const reasons = keptWordsFor(exchanges, answered, to, "reason");
-      if (reasons.length > 0) return { itemId: record.itemId, by: null, reasons };
-      const problem = ledger.lastProblem.get(record.itemId);
-      return problem !== undefined && problem.revision > answered
-        ? { itemId: record.itemId, by: problem.by, reasons: [] }
+      const kept = new Set(exchanges.flatMap((words) => (words.reason ? [words.revision] : [])));
+      const given = (ledger.problemsGiven.get(record.itemId) ?? []).filter(
+        ({ revision, by }) => revision > answered && !sameParty(by, to),
+      );
+      const lost = given
+        .filter(({ revision }) => !kept.has(revision))
+        .map(({ by }) => by)
+        .filter((by, index, all) => all.findIndex((other) => sameParty(other, by)) === index);
+      return reasons.length > 0 || lost.length > 0
+        ? { itemId: record.itemId, reasons, lost }
         : null;
     }),
   );
   return standing.filter((problem) => problem !== null);
 }
 
-/** A standing problem as a list line says it: each reason's giver and words. */
+/** A standing problem as a list line says it: each reason's giver and words, then each lost one. */
 export function problemStandingText(problem: ProblemStanding): string {
-  if (problem.reasons.length === 0) {
-    const by = problem.by === null ? "A reviewer" : partyName(problem.by);
-    return `${by} found a problem; its reason was not kept on this host`;
-  }
-  return problem.reasons
-    .map(({ by, text }) => answerText(`${partyName(by)} found a problem`, text))
-    .join("\n");
+  const reasons = problem.reasons.map(({ by, text }) =>
+    answerText(`${partyName(by)} found a problem`, text),
+  );
+  const lost = problem.lost.map(
+    (by) => `${partyName(by)} found a problem; its reason was not kept on this host`,
+  );
+  return [...reasons, ...lost].join("\n");
 }
