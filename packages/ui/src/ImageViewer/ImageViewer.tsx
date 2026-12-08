@@ -5,7 +5,7 @@ import { useDeparting } from "../motion";
 import { useFocusReturn } from "../focus";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "../icons";
 import styles from "./ImageViewer.module.css";
-import { markLeaving } from "../motion";
+import { markLeaving, restartLeaving, turnAround } from "../motion";
 import { OverlayBackdrop, overlayStyles } from "../Overlay";
 import { Presence } from "../Presence";
 
@@ -41,7 +41,17 @@ export function ImageViewer(props: {
     else setClosing(true);
   };
   const viewer = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   useFocusReturn(viewer);
+  // Each move starts every image that still leaves again, from the opacity on screen, so all of
+  // them leave on the arriving image's clock and the stage shows one whole image in every frame
+  // (ADE motion, rule 3). Moved twice within `enter`, the earlier image kept its own clock and the
+  // stage showed 0.84 of an image (Bora, pli_1099e63c). It runs after each image's own effect,
+  // which marks the image just moved away from.
+  useLayoutEffect(() => {
+    for (const leaving of stage.current?.querySelectorAll<HTMLElement>("[data-leaving]") ?? [])
+      restartLeaving(leaving);
+  }, [image?.src]);
   useEffect(() => {
     close.current?.focus();
   }, []);
@@ -73,8 +83,8 @@ export function ImageViewer(props: {
       <OverlayBackdrop veil="image" closing={closing} onOutside={requestClose} onClosed={onClose} />
       {/* Moving between images crosses them in place, on one clock over `enter` (ADE motion,
           rule 3). */}
-      <div className={styles.stage}>
-        {[...departed, image].map((shown) => (
+      <div ref={stage} className={styles.stage}>
+        {onStage(images, [...departed, image]).map((shown) => (
           <ShownImage
             key={shown.src}
             image={shown}
@@ -125,6 +135,13 @@ export function ImageViewer(props: {
 const srcOf = (image: ViewedImage): string => image.src;
 
 /**
+ * The images on the stage in the viewer's own order, so an image moved back to keeps its place in
+ * the document: moved, it would start its animations over.
+ */
+const onStage = (images: readonly ViewedImage[], shown: readonly ViewedImage[]) =>
+  images.filter((image) => shown.some((one) => one.src === image.src));
+
+/**
  * An arrow to the previous or next image. At the first or last image it fades out in its held
  * place, and back in when there is one to go to (ADE motion, "Coming and going").
  */
@@ -163,12 +180,18 @@ function Arrow(props: {
  * render, so its fade keeps its start when the old image is gone.
  */
 function ShownImage(props: { image: ViewedImage; leaving: boolean; crossing: boolean }) {
-  const [crossing] = useState(props.crossing);
+  const [crossing, setCrossing] = useState(props.crossing);
+  // An image that left crosses when it comes back: only the overlay's opening rises.
+  if (props.leaving && !crossing) setCrossing(true);
   const image = useRef<HTMLImageElement>(null);
   // The leaving mark starts from the opacity on screen, so an image cut off as it arrived never
-  // flashes whole (ADE motion, rule 3).
+  // flashes whole; an image moved back to while it leaves turns around from where it is, on the
+  // clock the images that now leave restart on (ADE motion, rule 3).
   useLayoutEffect(() => {
-    if (props.leaving && image.current !== null) markLeaving(image.current);
+    const element = image.current;
+    if (element === null) return;
+    if (props.leaving) markLeaving(element);
+    else if (element.hasAttribute("data-leaving")) turnAround(element);
   }, [props.leaving]);
   return (
     <img
