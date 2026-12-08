@@ -57,6 +57,19 @@ async function currentRevision(repositoryRoot) {
   return result.stdout.trim();
 }
 
+/**
+ * Whether the remote already has the release tag `v<version>`. A pinned candidate can be tagged
+ * before it merges (ADR-0767); when its review then sends it back, main still names the version
+ * before it, so the next preparation would compute the same version again. Git exits 0 with no
+ * output when the tag is absent; any failure throws, so an unread remote never passes.
+ */
+export async function remoteVersionTagged(repositoryRoot, version) {
+  const result = await execFile("git", ["ls-remote", "--tags", "origin", `refs/tags/v${version}`], {
+    cwd: repositoryRoot,
+  });
+  return result.stdout.trim() !== "";
+}
+
 export async function createReleasePreparationPlan(input) {
   const repositoryRoot = resolve(input.repositoryRoot);
   const intents = await loadReleaseIntents(repositoryRoot);
@@ -81,6 +94,13 @@ export async function createReleasePreparationPlan(input) {
     );
   const impact = highestImpact(intents);
   const nextVersion = nextCliVersion(packageManifest.version, impact);
+  // A published tag is never moved or reused (ADR-0767): a candidate tagged before it merges merges
+  // as it is, and what its review found goes into the next release.
+  if (await (input.versionTagged ?? remoteVersionTagged)(repositoryRoot, nextVersion))
+    throw new ReleasePreparationError(
+      "release_version_already_tagged",
+      `Release tag v${nextVersion} already exists; merge the release pull request that carries it before preparing again.`,
+    );
   const desiredPackage = `${JSON.stringify({ ...packageManifest, version: nextVersion }, null, 2)}\n`;
   const releaseNotesPath = resolve(repositoryRoot, currentReleaseNotesPath);
   const releaseNotesSource = await optionalText(releaseNotesPath);
@@ -224,6 +244,7 @@ export async function applyReleasePreparation(input) {
   const current = await createReleasePreparationPlan({
     repositoryRoot: input.plan.repositoryRoot,
     sourceRevision: input.plan.sourceRevision,
+    versionTagged: input.versionTagged,
   });
   if (current.planId !== input.plan.planId)
     throw new ReleasePreparationError(

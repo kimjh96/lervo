@@ -12,6 +12,8 @@ import {
 import { releaseDigest } from "../lib/release-intent.mjs";
 
 const roots = [];
+// No test fixture has a remote; each says whether the next version is tagged there.
+const untagged = async () => false;
 afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
 );
@@ -67,6 +69,7 @@ describe("CLI release preparation", () => {
     const input = {
       repositoryRoot: root,
       sourceRevision: "a".repeat(40),
+      versionTagged: untagged,
     };
     const first = await createReleasePreparationPlan(input);
     const second = await createReleasePreparationPlan(input);
@@ -94,6 +97,36 @@ describe("CLI release preparation", () => {
     expect(updated.nextVersion).toBe("0.2.0");
   });
 
+  it("refuses a version whose tag a pinned candidate already took (ADR-0767)", async () => {
+    const root = await fixture([
+      { impact: "patch", summary: "Correct a release that a pinned candidate already tagged." },
+    ]);
+    const asked = [];
+    const versionTagged = async (repositoryRoot, version) => {
+      asked.push([repositoryRoot, version]);
+      return true;
+    };
+    await expect(
+      createReleasePreparationPlan({
+        repositoryRoot: root,
+        sourceRevision: "f".repeat(40),
+        versionTagged,
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: "release_version_already_tagged" }));
+    expect(asked).toEqual([[root, "0.1.1"]]);
+    // An unread remote never passes as untagged.
+    const unreadable = async () => {
+      throw new Error("ls-remote failed");
+    };
+    await expect(
+      createReleasePreparationPlan({
+        repositoryRoot: root,
+        sourceRevision: "f".repeat(40),
+        versionTagged: unreadable,
+      }),
+    ).rejects.toThrow("ls-remote failed");
+  });
+
   it("replaces one bounded current release note without creating release history files", async () => {
     const root = await fixture([
       { impact: "patch", summary: "Correct deterministic current release notes." },
@@ -102,7 +135,7 @@ describe("CLI release preparation", () => {
       resolve(root, ".changes/current-release.md"),
       '<!-- lervo-release package="@lervo/cli" version="0.1.0" schema="1" -->\n\n## What\'s changed\n\n- Previous release.\n',
     );
-    const input = { repositoryRoot: root, sourceRevision: "e".repeat(40) };
+    const input = { repositoryRoot: root, sourceRevision: "e".repeat(40), versionTagged: untagged };
     const first = await createReleasePreparationPlan(input);
     const second = await createReleasePreparationPlan(input);
     expect(second.planId).toBe(first.planId);
@@ -123,11 +156,13 @@ describe("CLI release preparation", () => {
     const plan = await createReleasePreparationPlan({
       repositoryRoot: root,
       sourceRevision: "b".repeat(40),
+      versionTagged: untagged,
     });
     const commands = [];
     const receipt = await applyReleasePreparation({
       plan,
       approval: plan.planId,
+      versionTagged: untagged,
       runOwned: async (command, args) => {
         commands.push([command, ...args].join(" "));
         if (args[0] === "release:manifest:update")
@@ -158,11 +193,13 @@ describe("CLI release preparation", () => {
     const rollbackPlan = await createReleasePreparationPlan({
       repositoryRoot: rollbackRoot,
       sourceRevision: "c".repeat(40),
+      versionTagged: untagged,
     });
     await expect(
       applyReleasePreparation({
         plan: rollbackPlan,
         approval: rollbackPlan.planId,
+        versionTagged: untagged,
         runOwned: () => {
           throw Object.assign(new Error("Command failed"), {
             stderr:
@@ -186,6 +223,7 @@ describe("CLI release preparation", () => {
       applyReleasePreparation({
         plan: rollbackPlan,
         approval: rollbackPlan.planId,
+        versionTagged: untagged,
         runOwned: () => {
           throw Object.assign(new Error("Command failed"), {
             stderr: "$ tsc --build\n",
@@ -204,6 +242,7 @@ describe("CLI release preparation", () => {
       applyReleasePreparation({
         plan: rollbackPlan,
         approval: rollbackPlan.planId,
+        versionTagged: untagged,
         runOwned: () => {
           throw Object.assign(new Error("Command failed"), { stderr: `${"z".repeat(900)}\n` });
         },
@@ -223,10 +262,16 @@ describe("CLI release preparation", () => {
     const plan = await createReleasePreparationPlan({
       repositoryRoot: root,
       sourceRevision: "d".repeat(40),
+      versionTagged: untagged,
     });
     await writeFile(resolve(root, plan.operations.at(-1).path), "changed\n");
     await expect(
-      applyReleasePreparation({ plan, approval: plan.planId, runOwned: () => undefined }),
+      applyReleasePreparation({
+        plan,
+        approval: plan.planId,
+        versionTagged: untagged,
+        runOwned: () => undefined,
+      }),
     ).rejects.toThrowError(expect.objectContaining({ code: "release_intent_invalid" }));
   });
 });

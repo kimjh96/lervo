@@ -268,8 +268,9 @@ function refusalText(refusal: MergeRefusal): string[] {
           "does not contain the base, so the merge would not be the tree its checks verified " +
           "(ADR-0725).",
         "A CLI release merges behind the base once its tag names its head: after the head's " +
-          "dispatched checks pass, run `gh workflow run release-preparation.yml --ref main -f " +
-          "pull_request=<number>`, wait for the tag, and merge again (ADR-0767). Otherwise, bring " +
+          "dispatched checks pass and its review approves that head, run `gh workflow run " +
+          "release-preparation.yml --ref main -f pull_request=<number> -f head=<sha>`, wait for " +
+          "the tag, and merge again (ADR-0767). Otherwise, bring " +
           "it up to date, then merge again once the new head's checks pass. For " +
           "`lervo/release-cli`, run `gh workflow run release-preparation.yml` once the base " +
           "head's Code quality check passed. For a feature pull request whose tip is the CLI " +

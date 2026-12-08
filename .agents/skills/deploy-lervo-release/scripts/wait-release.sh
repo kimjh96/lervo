@@ -185,7 +185,7 @@ pr_prepared() {
 pin_instruction() {
   # A passed CLI preparation is tagged before it merges, so main never waits for it and a head
   # behind main still merges as the bytes its runs verified (ADR-0767).
-  echo "tag it before it merges: gh workflow run release-preparation.yml --ref main -f pull_request=$1, then wait-release.sh tag <the version in its apps/cli/package.json>, then gh pr merge $1 --merge --match-head-commit $2"
+  echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its apps/cli/package.json>, then gh pr merge $1 --merge --match-head-commit $2"
 }
 
 stale_instruction() {

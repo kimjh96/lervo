@@ -21,31 +21,25 @@ export function mainContains(revision, { git = gitCommand } = {}) {
 }
 
 /**
- * Whether open pull request `number` into main, from this repository, carries `revision`: the
- * pinned release candidate of ADR-0767, tagged before it merges. One API request reads the pull
- * request; Git reads its head. A closed or forked pull request, or another base, carries nothing.
+ * Whether `revision` is the head that the review of open pull request `number` into main, from
+ * this repository, approved: the pinned release candidate of ADR-0767, tagged before it merges.
+ * The dispatch names that head the way `gh pr merge --match-head-commit` does, so only the exact
+ * commit the review saw is published: not an earlier commit under it, and not one pushed after the
+ * approval. One API request reads the pull request. A closed or forked pull request, another base,
+ * or a head that moved carries nothing.
  */
-export function pullRequestContains(
-  revision,
-  { repository, number, request, git = gitCommand } = {},
-) {
+export function pullRequestPinned(revision, { repository, number, head, request } = {}) {
   if (!/^[1-9]\d{0,8}$/u.test(String(number))) throw new Error("release_pull_request_invalid");
+  if (!revisionPattern.test(String(head))) throw new Error("release_pinned_head_invalid");
+  if (revision !== head) return false;
   const pull = (request ?? createGitHubApi())(`repos/${repository}/pulls/${number}`);
-  if (
-    pull?.state !== "open" ||
-    pull.base?.ref !== "main" ||
-    pull.base?.repo?.full_name !== repository ||
-    pull.head?.repo?.full_name !== repository
-  )
-    return false;
-  git(["fetch", "--quiet", "--no-tags", "origin", `refs/pull/${number}/head`]);
-  try {
-    git(["merge-base", "--is-ancestor", revision, "FETCH_HEAD"]);
-    return true;
-  } catch (error) {
-    if (error?.status === 1) return false;
-    throw error;
-  }
+  return (
+    pull?.state === "open" &&
+    pull.base?.ref === "main" &&
+    pull.base?.repo?.full_name === repository &&
+    pull.head?.repo?.full_name === repository &&
+    pull.head?.sha === head
+  );
 }
 
 function gitCommand(args) {

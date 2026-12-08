@@ -23,13 +23,18 @@ The freeze served one purpose: keeping `main`'s exact metadata check green betwe
 
 ### 1. A passed candidate is tagged before it merges
 
-`release-preparation.yml` takes an optional `pull_request` input. Dispatched with it, the run is tag-only and pinned:
+`release-preparation.yml` takes optional `pull_request` and `head` inputs. Dispatched with them, the run is tag-only and pinned:
 
-- **Source.** `reconcile-release-tag.sh` fetches `refs/pull/<number>/head` and reads the version and the bot's preparation from that head instead of from `main`. A value that is not a pull request number (`^[1-9][0-9]{0,8}$`) fails the step before any fetch. When no `lervo-release[bot]` preparation in that head sets the version, the step fails and names the pull request.
-- **Admission.** The tag still needs the preparation's own dispatched Code quality run, passed with full coverage and exact metadata. `check-release-ci.mjs --full --prepared` now also admits a revision that the pinned pull request contains: the pull request is open, targets `main`, comes from the same repository, and Git finds the revision in its fetched head. A pin without `--full --prepared` throws `release_pin_needs_prepared_tag`. A pull request number that is not a number throws `release_pull_request_invalid`, and a Git failure other than "not contained" throws.
+- **Approval.** `head` is the full SHA of the head that the release review approved, as `gh pr merge --match-head-commit` names it. Dispatching with it is the approval, and only that commit is tagged. The step fails before any fetch when `head` is not 40 lowercase hex digits, and it fails without tagging when the pull request's head has moved from it.
+- **Source.** `reconcile-release-tag.sh` fetches `refs/pull/<number>/head` and reads the version and the bot's preparation from that head instead of from `main`. A value that is not a pull request number (`^[1-9][0-9]{0,8}$`) fails the step before any fetch. When no `lervo-release[bot]` preparation in that head sets the version, the step fails and names the pull request. The approved head must be that preparation itself, so no commit on top of it is published.
+- **Admission.** The tag still needs the preparation's own dispatched Code quality run, passed with full coverage and exact metadata. That run must be the one release preparation dispatched with the Actions token, whose actor is `github-actions[bot]`. A commit's author name is not an identity, and a run that a person dispatched never admits a tag. `check-release-ci.mjs --full --prepared` also admits the approved head of the pinned pull request when the pull request is open, targets `main`, comes from the same repository, and its head is still that commit. A pin without `--full --prepared` throws `release_pin_needs_prepared_tag`. A pull request number that is not a number throws `release_pull_request_invalid`, and a `head` that is not a full SHA throws `release_pinned_head_invalid`.
 - **Effect.** The tag names the preparation commit, as ADR-0712 decision 4 already does, and the CLI release matrix runs for it. The candidate step never runs on a pinned dispatch, so it neither refreshes nor replaces the candidate.
 
-The command is `gh workflow run release-preparation.yml --ref main -f pull_request=<number>`, then `wait-release.sh tag <version>`.
+After the review approves head `<sha>`, the command is `gh workflow run release-preparation.yml --ref main -f pull_request=<number> -f head=<sha>`, then `wait-release.sh tag <version>`.
+
+### 1a. A tagged version is never prepared again
+
+A review can send a candidate back after its tag. `main` still names the version before it, so the next preparation would compute the tagged version again. `createReleasePreparationPlan` reads `git ls-remote --tags origin refs/tags/v<next>` and throws `release_version_already_tagged` when that tag exists. A failed read throws. The candidate that carries the tag merges as it is: a conflict is resolved by merging `main` into its branch, which keeps the tagged commit as an ancestor. What the review found goes into the next release. On a pinned dispatch, a tag that names another commit fails the step instead of passing.
 
 ### 2. A tagged CLI release merges behind the base
 
@@ -60,15 +65,18 @@ No event, state, or record is added. The workflow input, the admission error cod
 ## Limits
 
 - **ADE releases.** The ADE keeps the up-to-date merge and the window. Its tag is created on `main` by the ADE release workflow, and pinning it is not designed here.
-- **Same version prepared twice.** Intent that reaches `main` unprepared while a feature pull request's CLI release waits makes the fallback prepare the same next version. The first of the two to be tagged takes `v<version>`. The other one's tag step then reports `Release tag v<version> already names <commit>; nothing is tagged`, and its merge stays refused as behind. Close that candidate. The next preparation, from `main` after the tagged merge, takes the next version.
+- **A tagged candidate blocks the next preparation.** Until the candidate that carries `v<version>` merges, every preparation from `main` fails with `release_version_already_tagged`. A preparation made before the tag, such as one kept open from an earlier run, fails its pinned tag step with `Release tag v<version> already names <commit>`. Merge the tagged candidate first.
+- **Approval lives outside CI.** The repository has one GitHub account, so a GitHub review cannot approve a release, and the reviewer's approval is a Lervo record that CI cannot read. The `head` input binds the dispatch to the one commit that approval names. Its authority is the same as `gh pr merge --match-head-commit`, which the release merge already needs.
 - **Hooks outside Lervo.** As in ADR-0712, a merge from GitHub's web interface or an auto-merge armed earlier is not read by the hook. Merge only through `gh pr merge --merge --match-head-commit`.
 
 ## Verification
 
-- `scripts/release/test/reconcile-release-tag.test.mjs`: a pinned pull request's preparation is tagged from its head and main returns to the run's source; `0`, `abc`, `1;true`, and an 11-digit number are refused before any fetch; a pinned head without a preparation fails and names the pull request.
+- `scripts/release/test/reconcile-release-tag.test.mjs`: a pinned pull request's approved head is tagged and main returns to the run's source; `0`, `abc`, `1;true`, and an 11-digit number are refused before any fetch; an empty, short, uppercase, or suffixed `head` is refused before any fetch; a head that moved, an approved head that is not the preparation itself, and a version already tagged elsewhere fail without admission or tag; a pinned head without a preparation fails and names the pull request.
+- `scripts/release/test/release-preparation.test.mjs`: a version whose tag exists is refused with `release_version_already_tagged`, and an unread remote throws.
 - `scripts/release/test/release-preparation-workflow.test.mjs`: the `pull_request` input makes the run tag-only and passes the pin to the tag step, and the main check rerun stays limited to `workflow_run` events.
-- `scripts/release/test/ci-release-admission.test.mjs`: a pinned pull request contains a revision only when it is open, targets `main`, comes from the same repository, and Git finds the revision in its head; a number that is not one throws.
-- `apps/cli/test/release-merge-window.test.ts`: the refusal names the pinned path; once a tag names the head, the release and a held merge both run; a fresh behind release with a tagged head opens no window; a commit added on top of the tagged head is refused again.
+- `scripts/release/test/ci-release-admission.test.mjs`: a pinned pull request admits only its approved head, only while it is open, targets `main`, comes from the same repository, and still has that head; a number or a `head` that is malformed throws before any read; a dispatched run admits only when its actor is `github-actions[bot]`; `check-release-ci.mjs` with a pin and without `--full --prepared` exits with `release_pin_needs_prepared_tag`.
+- `apps/cli/test/release-merge-window.test.ts`: the refusal names the pinned path; once a tag names the head, the release and a held merge both run; a fresh behind release with a tagged head opens no window; a commit added on top of the tagged head is refused again; an `ade-v*` tag on the CLI preparation frees nothing, and a `v*` tag on an ADE preparation frees neither its merge nor its window.
+- Mutation check: removing each guard above (the CLI-only tag reads in the hook, the `v*` filter, the pin flag check, the head match, the head format, the actor, the tag step's three pinned refusals, and the version-tagged refusal) fails at least one of these tests.
 - `scripts/release/test/deploy-release-wait.test.mjs`: a stale bot CLI preparation is judged as it is and its success names the pin command; preparation results are reported before any verification; the release candidate is judged without reading or refreshing `main`.
 
 ## Rollout

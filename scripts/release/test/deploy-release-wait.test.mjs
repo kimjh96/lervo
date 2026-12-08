@@ -347,8 +347,9 @@ describe("deploy-lervo-release pull-request wait", () => {
       assert.match(
         result.stdout,
         new RegExp(
-          "tag it before it merges: gh workflow run release-preparation\\.yml --ref main " +
-            `-f pull_request=7, then wait-release\\.sh tag .*, then gh pr merge 7 --merge --match-head-commit ${head}`,
+          `tag it before it merges, once its review approves head ${head}: ` +
+            "gh workflow run release-preparation\\.yml --ref main " +
+            `-f pull_request=7 -f head=${head}, then wait-release\\.sh tag .*, then gh pr merge 7 --merge --match-head-commit ${head}`,
           "u",
         ),
       );
@@ -594,7 +595,9 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
     assert.match(
       passed.stdout,
       new RegExp(
-        "gh workflow run release-preparation\\.yml --ref main -f pull_request=41, then " +
+        `once its review approves head ${head}: ` +
+          "gh workflow run release-preparation\\.yml --ref main " +
+          `-f pull_request=41 -f head=${head}, then ` +
           `wait-release\\.sh tag .*, then gh pr merge 41 --merge --match-head-commit ${head}`,
         "u",
       ),

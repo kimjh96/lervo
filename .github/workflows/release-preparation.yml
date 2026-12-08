@@ -13,6 +13,12 @@ on:
         description: Open release pull request whose prepared head is tagged before it merges
         required: false
         default: ""
+      head:
+        # The exact head the release review approved. The pinned tag names only that commit, so the
+        # dispatch carries the approval the way `gh pr merge --match-head-commit` does.
+        description: Exact head commit of that pull request that its review approved
+        required: false
+        default: ""
 
 permissions:
   actions: write
@@ -30,6 +36,7 @@ env:
   # back a release that was verified before it merged. A pinned dispatch (ADR-0767) only tags too.
   TAG_ONLY: ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || inputs.pull_request != '' }}
   RELEASE_PINNED_PULL_REQUEST: ${{ inputs.pull_request }}
+  RELEASE_PINNED_HEAD: ${{ inputs.head }}
   RELEASE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
   GH_TOKEN: ${{ github.token }}
 

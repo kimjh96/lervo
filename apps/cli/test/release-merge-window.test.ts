@@ -178,7 +178,7 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
   it("lets a CLI release tagged at its head merge behind the base and opens no window", async () => {
     const { root, git, preparation } = await releaseBehind();
     expect(await answer(root, "gh pr merge 7 --merge")).toContain(
-      "gh workflow run release-preparation.yml --ref main -f pull_request=<number>",
+      "gh workflow run release-preparation.yml --ref main -f pull_request=<number> -f head=<sha>",
     );
     // The pinned candidate is tagged before it merges; the hook's first fetch brings the tag, and
     // the window the refusal opened holds nothing once its preparation is tagged.
@@ -201,6 +201,35 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     await git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/head");
     expect(await answer(root, "gh pr merge 7 --merge")).toContain(
       "release pull request #7 carries a release",
+    );
+  });
+
+  it("lets only a CLI release tag on a CLI preparation stand in for current main", async () => {
+    // An ADE tag on the CLI preparation is not its release tag: still refused, window opened.
+    const { root, git, preparation } = await releaseBehind();
+    await git("tag", "-a", "ade-v0.3.0", "-m", "ADE release", preparation);
+    await git("push", "-q", "origin", "ade-v0.3.0");
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain(
+      "release pull request #7 carries a release",
+    );
+    expect(await answer(root, "gh pr merge 8 --merge")).toContain(
+      "release pull request #7 is being brought up to date",
+    );
+    // A `v*` tag on an ADE preparation behind the base frees neither its merge nor its window: only
+    // the CLI's tag is cut before its merge (ADR-0767), the ADE's after it.
+    const ade = await releaseBehind();
+    await ade.git("switch", "-q", "-c", "ade-release", "v0.1.0");
+    await writeFile(resolve(ade.root, "apps/ade.txt"), "0.3.0\n");
+    await ade.git("add", "apps/ade.txt");
+    await ade.git("commit", "-q", "-m", "chore(ade): prepare release");
+    await ade.git("push", "-q", "origin", "HEAD:refs/pull/11/head");
+    await ade.git("tag", "-a", "v0.3.0", "-m", "Release", "HEAD");
+    await ade.git("push", "-q", "origin", "v0.3.0");
+    expect(await answer(ade.root, "gh pr merge 11 --merge")).toContain(
+      "release pull request #11 carries a release",
+    );
+    expect(await answer(ade.root, "gh pr merge 8 --merge")).toContain(
+      "release pull request #11 is being brought up to date",
     );
   });
 
