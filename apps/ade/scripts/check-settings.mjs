@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
-import { interfaceFiles } from "./interface-sources.mjs";
+import { CATALOG, INTERFACE_SOURCES, interfaceFiles } from "./interface-sources.mjs";
 import { outranks, specificity, splitOutside, topLevel } from "./selectors.mjs";
 import { readTokens } from "./token-file.mjs";
 
@@ -321,12 +321,16 @@ export function scriptViolations(source, file, instant) {
   return violations;
 }
 
-/** Every violation in the interface's stylesheets and scripts. */
+/**
+ * Every violation in the interface's stylesheets and scripts, and in the catalog's, which shows
+ * the components under the same settings.
+ */
 export async function checkSettings(root) {
   const tokens = await readTokens(root, "settings");
   const instant = instantDurations(tokens);
+  const directories = [...INTERFACE_SOURCES, CATALOG];
   const violations = [];
-  for await (const path of interfaceFiles(root, /\.css$/u)) {
+  for await (const path of interfaceFiles(root, /\.css$/u, directories)) {
     const css = await readFile(path, "utf8");
     const file = relative(root, path);
     violations.push(
@@ -334,7 +338,7 @@ export async function checkSettings(root) {
       ...motionSettingViolations(css, file, instant),
     );
   }
-  for await (const path of interfaceFiles(root, /\.tsx?$/u))
+  for await (const path of interfaceFiles(root, /\.tsx?$/u, directories))
     violations.push(
       ...scriptViolations(await readFile(path, "utf8"), relative(root, path), instant),
     );
