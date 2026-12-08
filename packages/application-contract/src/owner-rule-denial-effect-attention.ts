@@ -45,6 +45,12 @@ export interface DenialEffectsUnauditedAttentionItemV1 extends OperatingAttentio
   tail: number;
   /** Turns read whole or in part whose denied directory the walk could not read whole. */
   paths: number;
+  /**
+   * Turns in which an entry under a denied directory changed while a call ran, and nothing of the
+   * call ties the change to it, so whether the call made it is not known; 0 when the record could
+   * not be read.
+   */
+  unattributed: number;
   /** The oldest such turn's end, or null when the record could not be read. */
   since: string | null;
   /** The record's path when it could not be read; null when it was read. */

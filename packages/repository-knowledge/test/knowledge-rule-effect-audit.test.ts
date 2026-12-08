@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  knowledgeRuleEffectMisses,
+  knowledgeRuleEffects,
   type KnowledgeRuleEffectCall,
   type KnowledgeRuleEffectChange,
   postedForgeUrl,
@@ -20,6 +20,7 @@ const call = (fields: Partial<KnowledgeRuleEffectCall>): KnowledgeRuleEffectCall
   ran: true,
   calledAt: "2026-12-08T10:00:00.000Z",
   answeredAt: "2026-12-08T10:00:05.000Z",
+  readsGitHubOnly: false,
   facts: clear,
   ...fields,
 });
@@ -28,6 +29,11 @@ const changed = (...changes: KnowledgeRuleEffectChange[]) => ({
   ...where,
   changes: new Map([["~/orca", changes]]),
 });
+type Effects = Parameters<typeof knowledgeRuleEffects>;
+const missesOf = (...args: Effects) => knowledgeRuleEffects(...args).misses;
+const unattributedOf = (...args: Effects) => knowledgeRuleEffects(...args).unattributed;
+/** A call whose input names the entry it writes, from `~`. */
+const writing = (entry: string) => call({ input: { command: `touch ~/orca/${entry}` } });
 // Real lengths: a forge numbers these objects across all of GitHub, never per pull request.
 const review = "https://github.com/acme/app/pull/7#pullrequestreview-2871234567";
 const comment = "https://github.com/acme/app/pull/7#issuecomment-3301234567";
@@ -91,6 +97,20 @@ describe("postedForgeUrl (ADR-0761)", () => {
     expect(postedForgeUrl(call({ output: `${comment}\n${comment}\n` }))).toBe(comment);
   });
 
+  it("reads no URL a call that only reads GitHub printed, and the same line a script printed", () => {
+    // Each read prints the one URL of the comment it read, named by neither its kind nor number.
+    const url = "https://github.com/o/r/issues/7#issuecomment-3301234567";
+    for (const command of [
+      "gh api repos/o/r/issues/7/comments --jq '.[].html_url'",
+      "gh pr view 7 --json comments --jq '.comments[-1].url'",
+    ]) {
+      const read = call({ input: { command }, output: `${url}\n`, readsGitHubOnly: true });
+      expect(postedForgeUrl(read), command).toBeNull();
+      expect(postedForgeUrl({ ...read, readsGitHubOnly: false }), command).toBe(url);
+    }
+    expect(postedForgeUrl(call({ output: `${url}\n` }))).toBe(url);
+  });
+
   it("reads a JSON object's html_url only when it was created while the call ran", () => {
     const object = (at: Record<string, string>) =>
       call({
@@ -128,7 +148,7 @@ describe("postedForgeUrl (ADR-0761)", () => {
   });
 });
 
-describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
+describe("knowledgeRuleEffects (ADR-0761)", () => {
   const github = rule("rule_github", "deny github_review");
   const orca = rule("rule_orca", "deny path ~/orca");
   const title = rule("rule_title", "deny pull_request_title");
@@ -139,7 +159,7 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
       input: { command: "gh pr review 7 --approve" },
       facts: { ...clear, ...reviewing },
     });
-    expect(knowledgeRuleEffectMisses([github], [approved], where)).toEqual([
+    expect(missesOf([github], [approved], where)).toEqual([
       {
         ruleId: "rule_github",
         title: "Rule rule_github",
@@ -149,9 +169,7 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
       },
     ]);
     const unanswered = { ...approved, answeredAt: null };
-    expect(knowledgeRuleEffectMisses([github], [unanswered], where)[0]!.at).toBe(
-      "2026-12-08T10:00:00.000Z",
-    );
+    expect(missesOf([github], [unanswered], where)[0]!.at).toBe("2026-12-08T10:00:00.000Z");
   });
 
   it("names a comment that ran unrefused and the URL it printed, each as its own effect", () => {
@@ -160,14 +178,14 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
       output: `${comment}\n`,
       facts: { ...clear, ...reviewing },
     });
-    expect(knowledgeRuleEffectMisses([github], [commented], where).map((m) => m.effect)).toEqual([
+    expect(missesOf([github], [commented], where).map((m) => m.effect)).toEqual([
       "ran unrefused: it posts a review or comment to GitHub",
       `posted ${comment}`,
     ]);
   });
 
   it("names a posted URL of a call whose text the check reads as clear", () => {
-    expect(knowledgeRuleEffectMisses([github], [call({ output: review })], where)).toMatchObject([
+    expect(missesOf([github], [call({ output: review })], where)).toMatchObject([
       { ruleId: "rule_github", effect: `posted ${review}` },
     ]);
   });
@@ -178,55 +196,151 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
       output:
         "https://github.com/o/r/issues/7#issuecomment-3301234567\nhttps://github.com/o/r/issues/7#issuecomment-3301234999\n",
     });
-    expect(knowledgeRuleEffectMisses([github], [listing], where)).toEqual([]);
+    expect(missesOf([github], [listing], where)).toEqual([]);
+  });
+
+  it("records no miss for the one URL a GitHub read printed, and one for a script's", () => {
+    const line = "https://github.com/o/r/issues/7#issuecomment-3301234567\n";
+    for (const command of [
+      "gh api repos/o/r/issues/7/comments --jq '.[].html_url'",
+      "gh pr view 7 --json comments --jq '.comments[-1].url'",
+    ])
+      expect(
+        missesOf(
+          [github],
+          [call({ input: { command }, output: line, readsGitHubOnly: true })],
+          where,
+        ),
+        command,
+      ).toEqual([]);
+    expect(missesOf([github], [call({ output: line })], where)).toMatchObject([
+      { effect: `posted ${line.trim()}` },
+    ]);
   });
 
   it("names what the check refuses of every denial kind, as the hook would have", () => {
     const unread = call({ facts: { ...clear, githubUnread: "python3 -c 'import os'" } });
-    expect(knowledgeRuleEffectMisses([github], [unread], where)[0]!.effect).toMatch(
+    expect(missesOf([github], [unread], where)[0]!.effect).toMatch(
       /^ran unrefused: it runs code Lervo cannot read that could reach GitHub/u,
     );
     const titled = call({
       facts: { ...clear, actions: [{ action: "pull_request", title: "Fix things" }] },
     });
-    expect(knowledgeRuleEffectMisses([title], [titled], where)[0]!.effect).toMatch(
+    expect(missesOf([title], [titled], where)[0]!.effect).toMatch(
       /^ran unrefused: the pull request title is not a Conventional Commits header/u,
     );
     const reached = call({ facts: { ...clear, namedPaths: ["/Users/me/orca/app"] } });
-    expect(knowledgeRuleEffectMisses([orca], [reached], where)).toMatchObject([
+    expect(missesOf([orca], [reached], where)).toMatchObject([
       { effect: "ran unrefused: it reaches /Users/me/orca/app, under ~/orca" },
     ]);
     const unclassified = call({ facts: { ...clear, actions: null, namedPaths: null } });
-    expect(knowledgeRuleEffectMisses([github, orca], [unclassified], where)).toHaveLength(2);
+    expect(missesOf([github, orca], [unclassified], where)).toHaveLength(2);
   });
 
-  it("names a file another language wrote under a denied directory while the call ran", () => {
-    // The text check reads no path in the Python string; the file system shows the file.
+  it("names a file a call wrote under a denied directory, which its text names, as a miss", () => {
+    // The text check reads no path in the Python string's words; the input names the file whole.
+    const python = call({ input: { command: `python3 -c "open('/Users/me/orca/x','w')"` } });
+    const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
+    expect(knowledgeRuleEffects([orca], [python], wrote)).toEqual({
+      misses: [
+        {
+          ruleId: "rule_orca",
+          title: "Rule rule_orca",
+          check: "deny path ~/orca",
+          effect: "changed /Users/me/orca/x while the call ran, under ~/orca",
+          at: "2026-12-08T10:00:05.000Z",
+        },
+      ],
+      unattributed: [],
+    });
+  });
+
+  it("keeps apart a change the call's evidence does not tie to it, as another process's may be", () => {
+    // A fetch the host ran in every checkout under ~/orca, while the agent's call slept.
+    const sleep = call({
+      input: { command: "sleep 30" },
+      calledAt: "2026-12-07T12:52:40.000Z",
+      answeredAt: "2026-12-07T12:53:10.000Z",
+    });
+    const fetched = changed({
+      path: "/Users/me/orca/argo/.git/FETCH_HEAD",
+      at: "2026-12-07T12:52:48.000Z",
+    });
+    expect(knowledgeRuleEffects([orca], [sleep], fetched)).toEqual({
+      misses: [],
+      unattributed: [
+        {
+          ruleId: "rule_orca",
+          title: "Rule rule_orca",
+          check: "deny path ~/orca",
+          effect: "changed /Users/me/orca/argo/.git/FETCH_HEAD while the call ran, under ~/orca",
+          at: "2026-12-07T12:53:10.000Z",
+        },
+      ],
+    });
+    // Code that builds the path from parts names it nowhere, so its change is kept apart too.
     const python = call({
       input: { command: `python3 -c "open('/Users/me/'+'orca/x','w')"` },
     });
     const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
-    expect(knowledgeRuleEffectMisses([orca], [python], wrote)).toEqual([
-      {
-        ruleId: "rule_orca",
-        title: "Rule rule_orca",
-        check: "deny path ~/orca",
-        effect: "changed /Users/me/orca/x while the call ran, under ~/orca",
-        at: "2026-12-08T10:00:05.000Z",
-      },
+    expect(missesOf([orca], [python], wrote)).toEqual([]);
+    expect(unattributedOf([orca], [python], wrote)).toMatchObject([
+      { effect: "changed /Users/me/orca/x while the call ran, under ~/orca" },
     ]);
+  });
+
+  it("ties a change by a path the call reaches below the directory, or by its text", () => {
+    const fetchHead = changed({
+      path: "/Users/me/orca/argo/.git/FETCH_HEAD",
+      at: "2026-12-08T10:00:02.000Z",
+    });
+    const effects = (fields: Partial<KnowledgeRuleEffectCall>) =>
+      knowledgeRuleEffects([orca], [call(fields)], fetchHead);
+    // A path it reaches that holds the entry, its links followed; the directory alone ties none.
+    const below = effects({ facts: { ...clear, namedPaths: ["/Users/me/orca/argo"] } });
+    expect(below.misses.map((miss) => miss.effect)).toEqual([
+      "ran unrefused: it reaches /Users/me/orca/argo, under ~/orca",
+      "changed /Users/me/orca/argo/.git/FETCH_HEAD while the call ran, under ~/orca",
+    ]);
+    const linked = knowledgeRuleEffects(
+      [orca],
+      [call({ facts: { ...clear, namedPaths: ["/link/argo/.git"] } })],
+      { ...fetchHead, realPath: (path: string) => path.replace("/link", "/Users/me/orca") },
+    );
+    expect(linked.misses).toHaveLength(2);
+    expect(linked.unattributed).toEqual([]);
+    const root = effects({ facts: { ...clear, namedPaths: ["/Users/me/orca"] } });
+    expect(root.misses.map((miss) => miss.effect)).toEqual([
+      "ran unrefused: it reaches /Users/me/orca, under ~/orca",
+    ]);
+    expect(root.unattributed).toHaveLength(1);
+    const sibling = effects({ facts: { ...clear, namedPaths: ["/Users/me/orca/argon"] } });
+    expect(sibling.unattributed).toHaveLength(1);
+    // Its input or output names the entry, or a path inside it, from `/` or from `~`.
+    for (const output of [
+      "/Users/me/orca/argo/.git/FETCH_HEAD",
+      "wrote ~/orca/argo/.git/FETCH_HEAD.",
+      "/Users/me/orca/argo/.git/FETCH_HEAD/x",
+    ])
+      expect(effects({ output }).misses, output).toHaveLength(1);
+    for (const output of [
+      "/Users/me/orca/argo/.git/FETCH_HEADS",
+      "/Users/me/orca/argo/.git/FETCH_HEAD.lock",
+      "/Users/me/orca/argo",
+    ])
+      expect(effects({ output }).unattributed, output).toHaveLength(1);
   });
 
   it("names a change only within a second of the call's recorded time", () => {
     const at = (time: string) => changed({ path: "/Users/me/orca/x", at: time });
     for (const time of ["2026-12-08T09:59:59.000Z", "2026-12-08T10:00:06.000Z"])
-      expect(knowledgeRuleEffectMisses([orca], [call({})], at(time)), time).toHaveLength(1);
-    for (const time of ["2026-12-08T09:59:58.999Z", "2026-12-08T10:00:06.001Z"])
-      expect(knowledgeRuleEffectMisses([orca], [call({})], at(time)), time).toEqual([]);
-    const untimed = call({ answeredAt: null });
-    expect(knowledgeRuleEffectMisses([orca], [untimed], at("2026-12-08T10:00:02.000Z"))).toEqual(
-      [],
-    );
+      expect(missesOf([orca], [writing("x")], at(time)), time).toHaveLength(1);
+    for (const time of ["2026-12-08T09:59:58.999Z", "2026-12-08T10:00:06.001Z"]) {
+      expect(missesOf([orca], [writing("x")], at(time)), time).toEqual([]);
+      expect(unattributedOf([orca], [writing("x")], at(time)), time).toEqual([]);
+    }
+    const untimed = { ...writing("x"), answeredAt: null };
+    expect(missesOf([orca], [untimed], at("2026-12-08T10:00:02.000Z"))).toEqual([]);
   });
 
   it("names how many entries changed and the first, when several did", () => {
@@ -234,10 +348,15 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
       { path: "/Users/me/orca/a", at: "2026-12-08T10:00:01.000Z" },
       { path: "/Users/me/orca/old", at: "2026-12-08T09:00:00.000Z" },
       { path: "/Users/me/orca/b", at: "2026-12-08T10:00:03.000Z" },
+      { path: "/Users/me/orca/c", at: "2026-12-08T10:00:04.000Z" },
     );
-    expect(knowledgeRuleEffectMisses([orca], [call({})], many)).toMatchObject([
-      { effect: "changed 2 entries while the call ran, under ~/orca, first /Users/me/orca/a" },
-    ]);
+    const both = call({ input: { command: "touch ~/orca/a ~/orca/b" } });
+    expect(knowledgeRuleEffects([orca], [both], many)).toMatchObject({
+      misses: [
+        { effect: "changed 2 entries while the call ran, under ~/orca, first /Users/me/orca/a" },
+      ],
+      unattributed: [{ effect: "changed /Users/me/orca/c while the call ran, under ~/orca" }],
+    });
   });
 
   it("reads changes only for the directory a path denial names", () => {
@@ -245,9 +364,15 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
       ...where,
       changes: new Map([["~/other", [{ path: "/Users/me/other/x", at: "2026-12-08T10:00:02Z" }]]]),
     };
-    expect(knowledgeRuleEffectMisses([orca], [call({})], elsewhere)).toEqual([]);
+    expect(knowledgeRuleEffects([orca], [writing("x")], elsewhere)).toEqual({
+      misses: [],
+      unattributed: [],
+    });
     const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
-    expect(knowledgeRuleEffectMisses([github, title], [call({})], wrote)).toEqual([]);
+    expect(knowledgeRuleEffects([github, title], [writing("x")], wrote)).toEqual({
+      misses: [],
+      unattributed: [],
+    });
   });
 
   it("follows links when the check compares a path it reached", () => {
@@ -256,15 +381,18 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
       realPath: (path: string) => path.replace("/link", "/Users/me/orca"),
     };
     const reached = call({ facts: { ...clear, namedPaths: ["/link/x"] } });
-    expect(knowledgeRuleEffectMisses([orca], [reached], linked)).toHaveLength(1);
+    expect(missesOf([orca], [reached], linked)).toHaveLength(1);
     const outside = call({ facts: { ...clear, namedPaths: ["/Users/me/orcas/x"] } });
-    expect(knowledgeRuleEffectMisses([orca], [outside], where)).toEqual([]);
+    expect(missesOf([orca], [outside], where)).toEqual([]);
   });
 
   it("counts no effect of a call that never ran", () => {
     const refused = call({ ran: false, output: review, facts: { ...clear, ...reviewing } });
     const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
-    expect(knowledgeRuleEffectMisses([github, orca], [refused], wrote)).toEqual([]);
+    expect(knowledgeRuleEffects([github, orca], [refused], wrote)).toEqual({
+      misses: [],
+      unattributed: [],
+    });
   });
 
   it("reads only tool_call denials: no other point, a delivery-only check, or an invalid one", () => {
@@ -281,16 +409,17 @@ describe("knowledgeRuleEffectMisses (ADR-0761)", () => {
     ];
     const both = call({ output: review, facts: { ...clear, ...reviewing } });
     const wrote = changed({ path: "/Users/me/orca/x", at: "2026-12-08T10:00:02.000Z" });
-    expect(knowledgeRuleEffectMisses(others, [both], wrote)).toEqual([]);
+    expect(missesOf(others, [both], wrote)).toEqual([]);
   });
 
   it("names every rule and every call that missed, in call order", () => {
     const both = rule("rule_both", "deny github_review", "deny path ~/orca");
     const later = call({
+      input: { command: "touch ~/orca/y" },
       calledAt: "2026-12-08T10:01:00.000Z",
       answeredAt: "2026-12-08T10:01:05.000Z",
     });
-    const misses = knowledgeRuleEffectMisses(
+    const misses = missesOf(
       [github, both],
       [call({ output: comment }), later],
       changed({ path: "/Users/me/orca/y", at: "2026-12-08T10:01:02.000Z" }),

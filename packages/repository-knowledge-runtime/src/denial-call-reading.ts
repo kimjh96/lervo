@@ -14,6 +14,11 @@ export interface DenialCallReading {
    * could not be read, so a GitHub denial refuses it rather than let it pass unchecked.
    */
   facts: Pick<KnowledgeRuleCallFacts, "actions" | "githubUnread" | "namedPaths">;
+  /**
+   * Whether the call only reads GitHub and Lervo reads all of it; false when the reading failed,
+   * so the audit of denied effects keeps a URL such a call printed (ADR-0761).
+   */
+  readsGitHubOnly: boolean;
 }
 
 /** One tool call as the denials read it; a reading that throws is a reading that failed. */
@@ -43,5 +48,6 @@ export function readCallForDenials(
       githubUnread: unread?.value ?? null,
       namedPaths: named?.value ?? null,
     },
+    readsGitHubOnly: attempt(() => reading.githubReadsOnly(toolName, input))?.value === true,
   };
 }

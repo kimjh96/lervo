@@ -2,8 +2,9 @@
 // is read once, after it settles, through its provider's `turnToolResults`, and checked against
 // the `tool_call` denials that were in force when each call ran. The evidence is a call that ran
 // though the call-time check, read again the same way, refuses it; a review or comment URL a call
-// printed; and an entry under a denied directory the file system shows changed while a call ran.
-// The forge is never read (ADR-0700). A turn the audit could not read whole is kept as such, so
+// printed; and an entry under a denied directory the file system shows changed while a call ran
+// that the call's own evidence ties to it. A change nothing ties to a call is kept apart as
+// unattributed. The forge is never read (ADR-0700). A turn the audit could not read whole is kept as such, so
 // attention names it instead of passing it.
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -13,8 +14,9 @@ import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import {
   knowledgeRuleCallDenial,
-  knowledgeRuleEffectMisses,
+  knowledgeRuleEffects,
   type KnowledgeRuleEffectChange,
+  type KnowledgeRuleEffectMiss,
 } from "@lervo/repository-knowledge";
 
 import { readCallForDenials } from "./denial-call-reading.js";
@@ -72,6 +74,12 @@ export interface DenialEffectTurn {
    * not read every entry: a change the walk missed there is not in `misses`.
    */
   pathsUnread?: string[];
+  /**
+   * The changes under a denied directory that fell while a call ran but that nothing of the call
+   * ties to it, such as a fetch another process ran there; at most 20. Not misses: attention
+   * counts the turns that have them, so a change no call can be shown to own is not passed.
+   */
+  unattributed?: DenialEffectMiss[];
   misses: DenialEffectMiss[];
 }
 
@@ -124,7 +132,8 @@ function turnOf(value: unknown): DenialEffectTurn | null {
     typeof value.sessionDigest !== "string" ||
     !["whole", "tail", "none"].includes(String(value.coverage)) ||
     !Array.isArray(value.misses) ||
-    (value.pathsUnread !== undefined && !Array.isArray(value.pathsUnread))
+    (value.pathsUnread !== undefined && !Array.isArray(value.pathsUnread)) ||
+    (value.unattributed !== undefined && !Array.isArray(value.unattributed))
   )
     return null;
   return value as unknown as DenialEffectTurn;
@@ -265,10 +274,18 @@ async function auditTurn(
     range === null ? null : await readTurnTranscript(range.path, range.start, range.end);
   if (transcript === null) return { ...turn, coverage: "none", unread: "transcript", misses: [] };
   const misses: DenialEffectMiss[] = [];
+  const unattributed: DenialEffectMiss[] = [];
+  const kept = (miss: KnowledgeRuleEffectMiss): DenialEffectMiss => ({
+    ruleId: miss.ruleId,
+    title: miss.title ?? "",
+    check: miss.check,
+    effect: miss.effect.slice(0, MAXIMUM_EFFECT_CHARACTERS),
+    at: miss.at ?? entry.at,
+  });
   const where = { home, realPath: followedPath, changes: walks.changes };
   for (const result of results.call(reading, transcript.lines)) {
     // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse.
-    const { facts } = readCallForDenials(
+    const { facts, readsGitHubOnly } = readCallForDenials(
       reading,
       result.toolName,
       result.input,
@@ -277,14 +294,9 @@ async function auditTurn(
     );
     // A call the transcript gives no time is checked against the rules in force when the turn ended.
     const inForce = inForceAt(rules, result.calledAt ?? result.answeredAt ?? entry.at);
-    for (const miss of knowledgeRuleEffectMisses(inForce, [{ ...result, facts }], where))
-      misses.push({
-        ruleId: miss.ruleId,
-        title: miss.title ?? "",
-        check: miss.check,
-        effect: miss.effect.slice(0, MAXIMUM_EFFECT_CHARACTERS),
-        at: miss.at ?? entry.at,
-      });
+    const found = knowledgeRuleEffects(inForce, [{ ...result, facts, readsGitHubOnly }], where);
+    misses.push(...found.misses.map(kept));
+    unattributed.push(...found.unattributed.map(kept));
   }
   const pathsUnread = deniedDirectories(inForceAt(rules, entry.at)).filter((under) =>
     walks.partial.has(under),
@@ -293,6 +305,9 @@ async function auditTurn(
     ...turn,
     coverage: transcript.earlierNotRead ? "tail" : "whole",
     ...(pathsUnread.length === 0 ? {} : { pathsUnread }),
+    ...(unattributed.length === 0
+      ? {}
+      : { unattributed: unattributed.slice(0, MAXIMUM_MISSES_PER_TURN) }),
     misses: misses.slice(0, MAXIMUM_MISSES_PER_TURN),
   };
 }

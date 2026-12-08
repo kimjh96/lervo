@@ -2,9 +2,10 @@
 // `tool_call` denial in force should have refused, read from local evidence only. Each kind of
 // evidence answers a different miss. A call that ran though the call-time check, read again from
 // its input, refuses it ran without the hook's refusal. A review or comment URL the call printed,
-// and an entry under a denied directory the file system shows changed while the call ran, are
-// effects the call's text could not show. The forge itself is never read (ADR-0700). Nothing here
-// reads files, the store, or the clock.
+// and an entry under a denied directory the file system shows changed while the call ran, which
+// the call's own evidence ties to it, are effects the call's text could not show. A change nothing
+// ties to the call is kept apart: another process may have made it, so it is not the call's miss.
+// The forge itself is never read (ADR-0700). Nothing here reads files, the store, or the clock.
 import {
   knowledgeRuleCallBreach,
   knowledgeRuleCallDenial,
@@ -21,6 +22,11 @@ export interface KnowledgeRuleEffectCall {
   readonly ran: boolean;
   readonly calledAt: string | null;
   readonly answeredAt: string | null;
+  /**
+   * Whether the provider's reading finds the call only reads GitHub, as `gh pr view` does, and
+   * reads all of it: such a call posted nothing, so a URL it printed is one it read.
+   */
+  readonly readsGitHubOnly: boolean;
   /** What the call-time check reads of the call, read again from its input by the same reading. */
   readonly facts: Pick<KnowledgeRuleCallFacts, "actions" | "githubUnread" | "namedPaths">;
 }
@@ -67,13 +73,15 @@ function within(at: unknown, call: KnowledgeRuleEffectCall, marginMs: number): b
 }
 
 /**
- * The URL of what the call posted, or null. A posted URL on a line of its own counts when it is
- * the only one the output holds and the call's input names neither it, its kind, nor its number,
- * as a search or a read of it does; a listing prints several. A JSON object that is the whole
- * output counts when its `html_url` is such a URL and it was created while the call ran, so a read
- * of an older comment does not; a JSON list is a listing and never counts.
+ * The URL of what the call posted, or null. A call that only reads GitHub posted nothing. A
+ * posted URL on a line of its own counts when it is the only one the output holds and the call's
+ * input names neither it, its kind, nor its number, as a search or a read of it does; a listing
+ * prints several. A JSON object that is the whole output counts when its `html_url` is such a URL
+ * and it was created while the call ran, so a read of an older comment does not; a JSON list is a
+ * listing and never counts.
  */
 export function postedForgeUrl(call: KnowledgeRuleEffectCall): string | null {
+  if (call.readsGitHubOnly) return null;
   const asked = JSON.stringify(call.input ?? null);
   const lines = new Set(
     call.output
@@ -104,18 +112,71 @@ export function postedForgeUrl(call: KnowledgeRuleEffectCall): string | null {
   return within(object.created_at ?? object.submitted_at, call, CLOCK_MARGIN_MS) ? url : null;
 }
 
-/** The changes under a denied directory that fall while the call ran, as one effect, or null. */
+/**
+ * Whether `text` names `path` whole: not as the start of a longer name, such as `a` of `ab` or
+ * `HEAD` of `HEAD.lock`; a period that ends a sentence ends the name.
+ */
+function names(text: string, path: string): boolean {
+  for (let at = text.indexOf(path); at !== -1; at = text.indexOf(path, at + 1))
+    if (!/^(?:[\w-]|\.[\w-])/u.test(text.slice(at + path.length, at + path.length + 2)))
+      return true;
+  return false;
+}
+
+/**
+ * Whether the call's own evidence ties a change under the denied directory `root` to it: a path
+ * the call reaches below the directory is the changed entry or holds it, or the call's input or
+ * output names the entry, from `/` or from `~`. Nothing else does: a change that only falls while
+ * the call ran may be another process's, such as a fetch the host ran in every checkout there.
+ */
+function tied(
+  change: KnowledgeRuleEffectChange,
+  call: KnowledgeRuleEffectCall,
+  root: string,
+  where: KnowledgeRuleEffectPlace,
+): boolean {
+  const real = where.realPath ?? ((path: string) => path);
+  const entry = change.path;
+  const holds = (path: string) => {
+    const at = real(path);
+    return at.startsWith(`${root}/`) && (entry === at || entry.startsWith(`${at}/`));
+  };
+  if ((call.facts.namedPaths ?? []).some(holds)) return true;
+  const text = `${JSON.stringify(call.input ?? null)}\n${call.output}`;
+  const home = `${where.home}/`;
+  return (
+    names(text, entry) || (entry.startsWith(home) && names(text, `~/${entry.slice(home.length)}`))
+  );
+}
+
+/** Some changes under a denied directory, as one effect. */
+function changedEffect(changes: readonly KnowledgeRuleEffectChange[], under: string): string {
+  const first = changes[0]!.path;
+  return changes.length === 1
+    ? `changed ${first} while the call ran, under ${under}`
+    : `changed ${changes.length} entries while the call ran, under ${under}, first ${first}`;
+}
+
+/**
+ * The changes under a denied directory that fall while the call ran, as effects: those the call's
+ * evidence ties to it, and those it does not, each null when there are none.
+ */
 function changedWhileRan(
   call: KnowledgeRuleEffectCall,
-  changes: readonly KnowledgeRuleEffectChange[],
   under: string,
-): string | null {
-  const ran = changes.filter((change) => within(change.at, call, CHANGE_MARGIN_MS));
-  if (ran.length === 0) return null;
-  const first = ran[0]!.path;
-  return ran.length === 1
-    ? `changed ${first} while the call ran, under ${under}`
-    : `changed ${ran.length} entries while the call ran, under ${under}, first ${first}`;
+  where: KnowledgeRuleEffectPlace,
+): { tied: string | null; untied: string | null } {
+  const ran = (where.changes?.get(under) ?? []).filter((change) =>
+    within(change.at, call, CHANGE_MARGIN_MS),
+  );
+  const written = under === "~" ? where.home : under.replace(/^~(?=\/)/u, where.home);
+  const root = (where.realPath ?? ((path: string) => path))(written);
+  const own = ran.filter((change) => tied(change, call, root, where));
+  const other = ran.filter((change) => !own.includes(change));
+  return {
+    tied: own.length === 0 ? null : changedEffect(own, under),
+    untied: other.length === 0 ? null : changedEffect(other, under),
+  };
 }
 
 /** What the call-time check refuses in a call that ran, as an effect, or null. */
@@ -133,16 +194,28 @@ function ranUnrefused(
   return breach === null ? null : `ran unrefused: ${breach.split("; ")[0]}`;
 }
 
+/** What the audit finds in a turn's calls, each list in call order. */
+export interface KnowledgeRuleEffects {
+  /** The denied effects the calls had. */
+  readonly misses: KnowledgeRuleEffectMiss[];
+  /**
+   * The changes under a denied directory that fell while a call ran but that nothing of the call
+   * ties to it, with that call: not its miss, and not proof it stayed clear either.
+   */
+  readonly unattributed: KnowledgeRuleEffectMiss[];
+}
+
 /**
- * Every denied effect the calls had, in call order, for the rules given: the rules whose denial
- * was in force when the turn ran. A call that never ran had no effect.
+ * Every denied effect the calls had, for the rules given: the rules whose denial was in force when
+ * the turn ran. A call that never ran had no effect.
  */
-export function knowledgeRuleEffectMisses(
+export function knowledgeRuleEffects(
   rules: readonly KnowledgeRuleCallDenialRule[],
   calls: readonly KnowledgeRuleEffectCall[],
   where: KnowledgeRuleEffectPlace,
-): KnowledgeRuleEffectMiss[] {
+): KnowledgeRuleEffects {
   const misses: KnowledgeRuleEffectMiss[] = [];
+  const unattributed: KnowledgeRuleEffectMiss[] = [];
   for (const call of calls) {
     if (!call.ran) continue;
     const at = call.answeredAt ?? call.calledAt;
@@ -151,18 +224,23 @@ export function knowledgeRuleEffectMisses(
         if (point.point !== "tool_call") continue;
         const denial = knowledgeRuleCallDenial(point.check);
         if (denial === null || denial === "invalid") continue;
+        const of = (effect: string) => ({
+          ruleId: rule.ruleId,
+          title: rule.title,
+          check: point.check,
+          effect,
+          at,
+        });
         const url = denial.name === "github_review" ? postedForgeUrl(call) : null;
+        const changed = denial.name === "path" ? changedWhileRan(call, denial.under, where) : null;
         const effects = [
           ranUnrefused(denial, call, where),
           url === null ? null : `posted ${url}`,
-          denial.name === "path"
-            ? changedWhileRan(call, where.changes?.get(denial.under) ?? [], denial.under)
-            : null,
+          changed?.tied ?? null,
         ];
-        for (const effect of effects)
-          if (effect !== null)
-            misses.push({ ruleId: rule.ruleId, title: rule.title, check: point.check, effect, at });
+        for (const effect of effects) if (effect !== null) misses.push(of(effect));
+        if (changed?.untied) unattributed.push(of(changed.untied));
       }
   }
-  return misses;
+  return { misses, unattributed };
 }

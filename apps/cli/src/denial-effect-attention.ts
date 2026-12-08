@@ -1,6 +1,7 @@
 // ADR-0761, the after-the-fact audit of denied effects: one `owner_rule_denial_missed` item per
 // agent session and rule whose denial the hook missed, and one `denial_effects_unaudited` item
-// while agent turns of the last two days were not read whole, or the audit record was not read.
+// while agent turns of the last two days were not read whole, or had a change under a denied
+// directory that nothing ties to a call, or the audit record was not read.
 import type {
   DenialEffectsUnauditedAttentionItemV1,
   OwnerRuleDenialMissedAttentionItemV1,
@@ -59,18 +60,27 @@ function unauditedItem(
 ): DenialEffectsUnauditedAttentionItemV1[] {
   const walkedPart = (turn: (typeof record.turns)[number]) =>
     turn.coverage !== "none" && (turn.pathsUnread?.length ?? 0) > 0;
-  const unread = record.turns.filter((turn) => turn.coverage !== "whole" || walkedPart(turn));
+  const untied = (turn: (typeof record.turns)[number]) => (turn.unattributed?.length ?? 0) > 0;
+  const unread = record.turns.filter(
+    (turn) => turn.coverage !== "whole" || walkedPart(turn) || untied(turn),
+  );
   if (unread.length === 0) return [];
   const count = (test: (turn: (typeof unread)[number]) => boolean) => unread.filter(test).length;
   const provider = count((turn) => turn.unread === "provider");
   const transcript = count((turn) => turn.unread === "transcript");
   const tail = count((turn) => turn.coverage === "tail");
   const paths = count(walkedPart);
+  const unattributed = count(untied);
   const parts = [
     ...(provider === 0 ? [] : [`${provider} whose provider records no tool output Lervo reads`]),
     ...(transcript === 0 ? [] : [`${transcript} whose transcript could not be read`]),
     ...(tail === 0 ? [] : [`${tail} read only in their last part`]),
     ...(paths === 0 ? [] : [`${paths} whose denied directory could not be walked whole`]),
+    ...(unattributed === 0
+      ? []
+      : [
+          `${unattributed} in which a denied directory changed while a call ran with nothing tying the change to the call`,
+        ]),
   ];
   return [
     {
@@ -82,6 +92,7 @@ function unauditedItem(
       transcript,
       tail,
       paths,
+      unattributed,
       since: unread.map((turn) => turn.at).sort()[0]!,
       unreadableRecord: null,
       instruction: `${unread.length} agent turn${unread.length === 1 ? "" : "s"} of the last two days ${unread.length === 1 ? "was" : "were"} not checked whole for effects a denial refuses: ${parts.join("; ")}. A breach in them is not known.`,
@@ -104,6 +115,7 @@ export function denialEffectAttentionItems(
         transcript: 0,
         tail: 0,
         paths: 0,
+        unattributed: 0,
         since: null,
         unreadableRecord: DENIAL_EFFECTS_PATH,
         instruction: `Lervo could not read ${DENIAL_EFFECTS_PATH}, so which agent turns did what a denial refuses is not known, and the audit writes nothing until it reads.`,
@@ -157,5 +169,6 @@ export function denialEffectSummary(item: DenialEffectAttentionItem): string {
     return `${item.agentId} · ${item.ruleId} · ${item.count} missed · first ${item.firstAt} · ${item.firstEffect}`;
   if (item.unreadableRecord !== null) return `${item.unreadableRecord} not read`;
   const paths = item.paths === 0 ? "" : ` · paths ${item.paths}`;
-  return `provider ${item.provider} · transcript ${item.transcript} · tail ${item.tail}${paths} · since ${item.since}`;
+  const untied = item.unattributed === 0 ? "" : ` · unattributed ${item.unattributed}`;
+  return `provider ${item.provider} · transcript ${item.transcript} · tail ${item.tail}${paths}${untied} · since ${item.since}`;
 }

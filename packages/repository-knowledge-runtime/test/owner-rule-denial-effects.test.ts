@@ -310,6 +310,9 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       JSON.stringify({ schemaVersion: 1, turns: [{ ...kept, coverage: "some" }] }),
     );
     expect(await readDenialEffects(root, now)).toEqual({ status: "unreadable" });
+    const untied = { ...kept, at: "2026-12-08T11:00:00.000Z", unattributed: "x" };
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, turns: [untied] }));
+    expect(await readDenialEffects(root, now)).toEqual({ status: "unreadable" });
   });
 
   it("reads no judgment record it cannot read as no turns", async () => {
@@ -320,19 +323,30 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     expect(await cycle(root)).toEqual({ status: "judgments_unreadable" });
   });
 
-  it("records a file another language's path wrote under a denied directory, from the directory", async () => {
+  it("records a file a call's text names under a denied directory, from the directory", async () => {
     const root = await repository();
     const home = await repository();
     await mkdir(resolve(home, "orca"));
-    // The path is computed, so the call's text never names it: only the directory shows it.
+    // The walk shows orca, x, and y changed. The first call's input names x, so x's change and its
+    // directory's are that call's, besides the reach the hook let run. The second call computes y's
+    // path, so nothing ties y's change to it: y is unattributed in both turns, and every change in
+    // the turn that named nothing.
     await writeFile(resolve(home, "orca/x"), "");
+    await writeFile(resolve(home, "orca/y"), "");
     const written = Date.now();
     const at = (offset: number) => new Date(written + offset).toISOString();
     const range = await transcript(root, "turn", [
-      call("t1", at(-500), "Bash", { command: `python3 -c "open('${home}/'+'orca/x','w')"` }),
+      call("t1", at(-500), "Bash", { command: `python3 -c "open('${home}/orca/x','w')"` }),
       result("t1", at(500), ""),
     ]);
-    await judgments(root, [entry("k1", range, { at: at(1000), updatedAt: at(1000) })]);
+    const computed = await transcript(root, "computed", [
+      call("t2", at(-500), "Bash", { command: `python3 -c "open('${home}/'+'orca/y','w')"` }),
+      result("t2", at(500), ""),
+    ]);
+    await judgments(root, [
+      entry("named", range, { at: at(1000), updatedAt: at(1000) }),
+      entry("computed", computed, { at: at(1000), updatedAt: at(1000) }),
+    ]);
     const decided = { ...orca, enforcement: profile("deny path ~/orca", at(-3_600_000)) };
     const audited = await runOwnerRuleDenialEffectCycle({
       root,
@@ -340,13 +354,44 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       rules: rules(decided),
       home,
     });
-    expect(audited).toMatchObject({ status: "audited", turns: 1 });
+    expect(audited).toMatchObject({ status: "audited", turns: 2, misses: 2 });
     const record = await readDenialEffects(root, new Date(written));
-    const effects = record.status === "read" ? record.turns[0]!.misses.map((m) => m.effect) : [];
-    expect(
-      effects.some((effect) => /^changed .+ while the call ran, under ~\/orca/u.test(effect)),
-    ).toBe(true);
-    expect(record.status === "read" && record.turns[0]!.pathsUnread).toBeUndefined();
+    const turn = (key: string) =>
+      record.status === "read" ? record.turns.find((t) => t.turnKey === key)! : null;
+    expect(turn("named")!.misses.map((m) => m.effect)).toEqual([
+      `ran unrefused: it reaches ${home}/orca/x, under ~/orca`,
+      expect.stringMatching(/^changed 2 entries while the call ran, under ~\/orca, first /u),
+    ]);
+    expect(turn("named")!.unattributed!.map((m) => m.effect)).toEqual([
+      `changed ${home}/orca/y while the call ran, under ~/orca`,
+    ]);
+    expect(turn("named")!.pathsUnread).toBeUndefined();
+    expect(turn("computed")!.misses).toEqual([]);
+    expect(turn("computed")!.unattributed!.map((m) => m.effect)).toEqual([
+      expect.stringMatching(/^changed 3 entries while the call ran, under ~\/orca, first /u),
+    ]);
+  });
+
+  it("records no URL a GitHub read printed as posted, and the one a script printed", async () => {
+    const root = await repository();
+    const range = await transcript(root, "turn", [
+      call("t1", "2026-12-08T10:30:00.000Z", "Bash", {
+        command: "gh pr view 7 --json comments --jq '.comments[-1].url'",
+      }),
+      result("t1", "2026-12-08T10:30:02.000Z", `${commentUrl}\n`),
+      call("t2", "2026-12-08T10:31:00.000Z", "Bash", {
+        command: "gh api repos/o/r/issues/7/comments --jq '.[].html_url'",
+      }),
+      result("t2", "2026-12-08T10:31:02.000Z", `${commentUrl}\n`),
+      call("t3", "2026-12-08T10:32:00.000Z", "Bash", { command: "bash ./post.sh" }),
+      result("t3", "2026-12-08T10:32:02.000Z", `${commentUrl}\n`),
+    ]);
+    await judgments(root, [entry("k1", range)]);
+    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 1 });
+    const record = await readDenialEffects(root, now);
+    expect(record.status === "read" && record.turns[0]!.misses).toMatchObject([
+      { effect: `posted ${commentUrl}`, at: "2026-12-08T10:32:02.000Z" },
+    ]);
   });
 
   it("walks a denied directory once its links are followed, and the home as the check reads ~", async () => {

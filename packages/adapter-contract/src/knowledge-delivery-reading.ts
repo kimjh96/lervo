@@ -124,6 +124,12 @@ export interface KnowledgeDeliveryReading {
    */
   githubUnread(toolName: string, input: unknown): string | null;
   /**
+   * Whether one tool call only reads GitHub: every statement it runs is a `gh` read, such as
+   * `gh pr view` or a `GET` with `gh api`, or a text filter of one's output, and Lervo reads all of
+   * it (ADR-0761). The audit of denied effects counts no URL such a call printed as posted.
+   */
+  githubReadsOnly(toolName: string, input: unknown): boolean;
+  /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
    * rule found here reached the model whole (`provider_transcript_match`). Absent for a provider

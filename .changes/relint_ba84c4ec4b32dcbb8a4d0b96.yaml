@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ba84c4ec4b32dcbb8a4d0b96"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo audits each agent turn for effects a denial should have refused, never reading the forge: it reruns the call-time check, reads a URL a post printed, and walks denied directories for changes a call names; attention names each miss and each turn not read whole."

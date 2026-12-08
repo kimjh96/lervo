@@ -10,6 +10,7 @@ import {
   namedPath,
   shellConsequentialActions,
   shellExecution,
+  shellGitHubReadsOnly,
   shellGitHubUnread,
   shellNamedPaths,
 } from "@lervo/adapter-contract/shell";
@@ -187,6 +188,10 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   githubUnread: (toolName, input) => {
     const command = toolName === "Bash" ? stringField(input, "command") : null;
     return command === null ? null : shellGitHubUnread(command);
+  },
+  githubReadsOnly: (toolName, input) => {
+    const command = toolName === "Bash" ? stringField(input, "command") : null;
+    return command !== null && shellGitHubReadsOnly(command);
   },
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,

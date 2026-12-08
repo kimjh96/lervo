@@ -157,6 +157,37 @@ describe("denial effect attention (ADR-0761)", () => {
     );
   });
 
+  it("counts a turn with a change nothing ties to a call, never as a miss", () => {
+    const fetched = miss(
+      "rule_b",
+      "changed /Users/me/orca/argo/.git/FETCH_HEAD while the call ran, under ~/orca",
+      "2026-12-08T10:00:00.000Z",
+    );
+    const items = denialEffectAttentionItems({
+      status: "read",
+      pathsWalkedAt: "2026-12-08T11:30:00.000Z",
+      turns: [
+        turn({ at: "2026-12-08T10:00:05.000Z", unattributed: [fetched, fetched] }),
+        turn({ coverage: "tail", unattributed: [fetched] }),
+        turn({ unattributed: [] }),
+      ],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: "denial_effects_unaudited",
+      tail: 1,
+      paths: 0,
+      unattributed: 2,
+      since: "2026-12-08T10:00:05.000Z",
+    });
+    expect(items[0]!.instruction).toBe(
+      "2 agent turns of the last two days were not checked whole for effects a denial refuses: 1 read only in their last part; 2 in which a denied directory changed while a call ran with nothing tying the change to the call. A breach in them is not known.",
+    );
+    expect(denialEffectSummary(items[0]!)).toBe(
+      "provider 0 · transcript 0 · tail 1 · unattributed 2 · since 2026-12-08T10:00:05.000Z",
+    );
+  });
+
   it("asks the owner to repair a record Lervo could not read", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-denial-attention-"));
     roots.push(root);
