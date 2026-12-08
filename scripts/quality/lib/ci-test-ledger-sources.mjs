@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 
+import { CI_TEST_SHARD_JOB as SHARD_JOB } from "./ci-test-shard-jobs.mjs";
+
 /**
  * Finds and downloads the shard ledgers of recent full Code quality runs for the timing profile
  * (ADR-0565). A run that reused an earlier run's results skips `Run tests` and uploads no ledger,
@@ -10,7 +12,6 @@ import { resolve } from "node:path";
  * The job, step and artifact names are the ones `code-quality-workflow.test.mjs` pins.
  */
 const WORKFLOW = "code-quality.yml";
-const SHARD_JOB = /^Tests \(shard (\d+)\/(\d+)\)$/u;
 const SHARD_STEP = "Run tests";
 const LEDGER_ARTIFACT = /^lervo-ci-test-ledger-(\d+)$/u;
 

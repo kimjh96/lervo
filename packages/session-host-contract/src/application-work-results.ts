@@ -1,6 +1,6 @@
 /**
  * The result of `work.read` (work records, "A name that shows a hand-over"): the work record a
- * backed `@Name` in an agent's message went with, for the ADE's popover. It holds IDs, the record's
+ * backed `@Name` in an agent's message, or a next step, went with, for the ADE's popover. It holds IDs, the record's
  * title and finishing condition, and how the sender's change and the record stand; never message
  * text.
  */
@@ -36,8 +36,10 @@ export const workReadResultSchema = {
           ],
           properties: {
             itemId: identifierSchema,
-            fromAgentId: identifierSchema,
-            toAgentId: identifierSchema,
+            /** The agent that gave the work; null when a person or Lervo did. */
+            fromAgentId: { anyOf: [identifierSchema, { type: "null" }] },
+            /** The agent the work went to; null when a person or Lervo holds it. */
+            toAgentId: { anyOf: [identifierSchema, { type: "null" }] },
             title: { type: "string", maxLength: 2_000 },
             /** Only for new work and a review. */
             doneWhen: { anyOf: [{ type: "string", maxLength: 2_000 }, { type: "null" }] },

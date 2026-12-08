@@ -7,6 +7,7 @@ import { dirname, relative, resolve } from "node:path";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 
+import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { CI_VERIFICATION_CONTRACT } from "../lib/ci-verification-plan.mjs";
 import { workflowConditionHolds } from "./fixtures/workflow-expression.mjs";
 
@@ -26,14 +27,15 @@ describe("code-quality workflow", () => {
     );
   });
 
-  it("runs the ADE accessibility pass in the layout job after WebKit installs", async () => {
-    // Twelve accessibility findings reached main while the pass ran only locally (ADR-0742).
+  it("runs the catalog's accessibility pass in the ADE layout job after WebKit installs", async () => {
+    // Twelve accessibility findings reached main while the pass ran only locally (ADR-0742); the
+    // pass runs from the catalog's package (ADR-0760).
     const workflow = parse(
       await readFile(resolve(repositoryRoot, ".github/workflows/ade.yml"), "utf8"),
     );
     const commands = workflow.jobs.layout.steps.map((step) => step.run ?? "");
     const webkit = commands.findIndex((command) => command.includes("install --with-deps webkit"));
-    const accessibility = commands.indexOf("pnpm --filter @lervo/ade run test:accessibility");
+    const accessibility = commands.indexOf("pnpm --filter @lervo/catalog run test:accessibility");
     assert.ok(webkit >= 0, "the layout job installs WebKit");
     assert.ok(accessibility > webkit, "the accessibility pass runs after WebKit installs");
   });
@@ -143,7 +145,12 @@ describe("code-quality workflow", () => {
   it("runs the whole test suite in bounded shards after a build", async () => {
     const workflow = parse(await readFile(workflowPath, "utf8"));
     const job = workflow.jobs.test;
-    assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
+    // The readers of shard jobs take their count from `ci-test-shard-jobs.mjs` (ADR-0774).
+    assert.deepEqual(
+      job.strategy.matrix.shard,
+      Array.from({ length: CI_TEST_SHARD_COUNT }, (_, index) => index + 1),
+    );
+    assert.equal(job.name.replace("${{ matrix.shard }}", "1"), ciTestShardJobName(1));
     assert.equal(job.strategy["fail-fast"], false);
     assert.ok(job["timeout-minutes"] <= 60);
     const runs = job.steps.map(({ run }) => run).filter(Boolean);
@@ -153,7 +160,8 @@ describe("code-quality workflow", () => {
     );
     assert.equal(
       runs.find((run) => run.startsWith("pnpm test")),
-      "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/4",
+      "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+        CI_TEST_SHARD_COUNT,
     );
     // A pull request's plan hands the shards the units it affects (ADR-0725).
     assert.equal(
@@ -657,7 +665,8 @@ it("records test input ledgers without changing which tests run or the verdict",
   assert.equal(run.env.LERVO_CI_TEST_LEDGER_DIRECTORY, "${{ runner.temp }}/lervo-ci-test-ledger");
   assert.equal(
     run.run,
-    "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/4",
+    "pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/" +
+      CI_TEST_SHARD_COUNT,
   );
   const upload = job.steps.at(-1);
   assert.equal(upload.name, "Publish the test input ledger");

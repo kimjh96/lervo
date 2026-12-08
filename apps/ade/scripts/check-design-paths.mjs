@@ -16,8 +16,8 @@ const PACKAGES = new Map([
   ["@lervo/ui", "packages/ui/"],
 ]);
 
-/** The directories whose stylesheets and HTML this check reads. */
-export const DESIGN_PATH_SOURCES = ["apps/ade/", ...PACKAGES.values()];
+/** The directories whose stylesheets and HTML this check reads, the catalog's among them. */
+export const DESIGN_PATH_SOURCES = ["apps/ade/", ...PACKAGES.values(), "packages/catalog/"];
 
 /** Folders that hold no one's stylesheet: dependencies, builds, and the native shell. */
 const SKIPPED = new Set(["node_modules", "dist", "target", "src-tauri", "generated"]);

@@ -15,7 +15,7 @@ const moduleSummary =
 
 /**
  * Reads per-file durations from Vitest default-reporter output, such as `gh run view --log` for
- * all four shards. Prefixes like job names and timestamps are ignored. A file reported more than
+ * every test shard. Prefixes like job names and timestamps are ignored. A file reported more than
  * once keeps its longest duration.
  */
 export function parseVitestModuleDurations(text) {

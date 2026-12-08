@@ -156,7 +156,7 @@ describe("Lervo's pre-commit hook under a real commit", () => {
         ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", "commit", "-qm", "x"],
         { env: { PATH, HOME: root } },
       ).then(
-        () => ({ committed: true, stderr: "" }),
+        ({ stderr }) => ({ committed: true, stderr }),
         (error: { stderr: string }) => ({ committed: false, stderr: error.stderr }),
       );
       return { ...result, seconds: (performance.now() - started) / 1000 };
@@ -170,6 +170,17 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     const { commit, marker } = await committing("exit 0");
     expect((await commit()).committed).toBe(true);
     expect(await marker()).toBeNull();
+  });
+
+  it("says nothing about the watchdog it stops after a gate that finished in time", async () => {
+    const { commit } = await committing("exit 0");
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const result = await commit();
+      expect(result.committed).toBe(true);
+      // A shell that reaps the killed watchdog itself reports it as `Terminated: 15`, which reads
+      // as a gate the watchdog stopped.
+      expect(result.stderr).not.toMatch(/Terminated/u);
+    }
   });
 
   it("refuses the commit when the gate holds it, with the gate's reason", async () => {

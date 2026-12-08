@@ -1,7 +1,8 @@
 // The work every turn is shown (ADR-0700): the agent's own in this conversation, so it survives
 // compaction and new sessions, and in a turn the owner's message started also what waits for the
-// owner. Nobody else's work is shown, and no count of it. After a turn whose last words named an
-// agent no work links to, the next turn says that name called nobody.
+// owner. Nobody else's work is shown, and no count of it, except to the owner's delegate, which is
+// shown what the owner holds (ADR-0765, ADR-0768). After a turn whose last words named an agent no
+// work links to, the next turn says that name called nobody.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   partyKey,
@@ -35,6 +36,8 @@ export interface TerminalWork {
 }
 
 const NONE: TerminalWork = { headline: null, lines: [] };
+const DELEGATE_UNREADABLE =
+  "Lervo could not read the project's agents, so what the owner holds is not shown (owner_delegate_unreadable). `lervo work list` tries again.";
 const count = (number: number, one: string, more: string) =>
   `${number} ${number === 1 ? one : more}`;
 
@@ -63,7 +66,12 @@ export interface TerminalWorkSession {
   readonly digest: string;
   /** The team's display names by agent ID, read only when a name is to be said. */
   readonly names?: () => Promise<ReadonlyMap<string, string>>;
+  /** Whether the agent is the owner's delegate, read only while the owner holds open work. */
+  readonly ownerDelegate?: (agentId: string) => Promise<boolean>;
 }
+
+/** Whether the turn's agent acts for the owner, or that the project's agents did not read. */
+export type TerminalOwnerDelegate = boolean | "unreadable";
 
 const agentOf = (session: SessionAgent | null): WorkAgent | null =>
   session === null || session.conversationId === null
@@ -85,6 +93,30 @@ async function namesFor(
   }
 }
 
+/**
+ * Whether the agent acts for the owner. The agents are read only while the owner holds an open
+ * record it did not stop, so no other turn reads them; agents that do not read are said, never
+ * taken for an agent that is not the delegate (rule_71ba2fb3).
+ */
+async function delegateFor(
+  storage: ProjectStorage,
+  agent: WorkAgent | null,
+  ownerDelegate: TerminalWorkSession["ownerDelegate"],
+): Promise<TerminalOwnerDelegate> {
+  if (agent === null || ownerDelegate === undefined) return false;
+  try {
+    const held = [...readWorkLedger(storage).records.values()].some(
+      (record) =>
+        record.state === "open" && record.with.kind === "owner" && record.stopped === null,
+    );
+    if (!held) return false;
+  } catch {
+    // An unreadable ledger is said by the work itself.
+    return false;
+  }
+  return ownerDelegate(agent.agentId).catch(() => "unreadable" as const);
+}
+
 /** What the turn of a session is shown of its work; a turn without one is shown none. */
 export async function terminalWorkOf(
   storage: ProjectStorage,
@@ -92,8 +124,11 @@ export async function terminalWorkOf(
 ): Promise<TerminalWork> {
   if (session === undefined) return NONE;
   const agent = await session.agent;
-  const names = await namesFor(storage, agentOf(agent), session.names);
-  return terminalWorkContext(storage, agent, session.digest, names);
+  const [names, delegate] = await Promise.all([
+    namesFor(storage, agentOf(agent), session.names),
+    delegateFor(storage, agentOf(agent), session.ownerDelegate),
+  ]);
+  return terminalWorkContext(storage, agent, session.digest, names, delegate);
 }
 
 /** That the names of the last turn called nobody (ADR-0700, decided 2026-12-02). */
@@ -113,6 +148,7 @@ export function terminalWorkContext(
   session: SessionAgent | null,
   sessionDigest?: string,
   names: ReadonlyMap<string, string> = new Map(),
+  delegate: TerminalOwnerDelegate = false,
 ): TerminalWork {
   const agent = agentOf(session);
   if (agent === null) return NONE;
@@ -121,7 +157,7 @@ export function terminalWorkContext(
   let named: string | null;
   try {
     const ledger = readWorkLedger(storage);
-    own = ownWork(ledger, agent);
+    own = ownWork(ledger, agent, delegate === true);
     fromOwner = startedByOwner(ledger, agent, sessionDigest);
     named = namedNobodyLine(ledger.unbacked.get(partyKey(agent)) ?? [], names);
   } catch {
@@ -133,19 +169,22 @@ export function terminalWorkContext(
   }
   const mine = [...own.move, ...own.waits];
   const forOwner = fromOwner ? own.forOwner : [];
-  if (mine.length === 0 && forOwner.length === 0)
-    return named === null ? NONE : { headline: named, lines: [] };
+  const ownerHeld = own.ownerHeld;
+  const notes = [
+    ...(delegate === "unreadable" ? [DELEGATE_UNREADABLE] : []),
+    ...(named === null ? [] : [named]),
+  ];
+  if (mine.length === 0 && forOwner.length === 0 && ownerHeld.length === 0)
+    return notes.length === 0 ? NONE : { headline: notes.join("\n"), lines: [] };
   const counts = [
     ...(mine.length === 0 ? [] : [count(mine.length, "is yours", "are yours")]),
     ...(forOwner.length === 0
       ? []
       : [count(forOwner.length, "waits for the owner", "wait for the owner")]),
+    ...(ownerHeld.length === 0 ? [] : [`${ownerHeld.length} held by the owner`]),
   ];
   return {
-    headline: [
-      `Lervo work: ${counts.join(", ")} (\`lervo work list\`).`,
-      ...(named === null ? [] : [named]),
-    ].join("\n"),
+    headline: [`Lervo work: ${counts.join(", ")} (\`lervo work list\`).`, ...notes].join("\n"),
     lines: [
       ...lines(mine, (record) =>
         own.move.includes(record) ? moveHint(record) : waitHint(record, agent, own),
@@ -155,6 +194,12 @@ export function terminalWorkContext(
         : [
             "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
             ...lines(forOwner, ownerHint),
+          ]),
+      ...(ownerHeld.length === 0
+        ? []
+        : [
+            "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return`, or `lervo work drop`:",
+            ...lines(ownerHeld, ownerHint),
           ]),
     ],
   };

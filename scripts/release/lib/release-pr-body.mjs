@@ -40,7 +40,7 @@ Base-bound release completion and the changed-path check passed in [generation r
 
 ## ADE review
 
-N/A: release preparation changes versions and generated release notes, no file under \`apps/ade/src\` or \`apps/ade/catalog\`.
+N/A: release preparation changes versions and generated release notes, no file under \`apps/ade/src\` or the design system packages.
 
 ## Knowledge and documentation
 

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cb8cb2680667abedc79d53f8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The owner's delegate can close a result that names no commit on the commit its review approved, once main holds that commit, and can hand work whose worker is gone to a live agent."

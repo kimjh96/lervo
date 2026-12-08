@@ -5,7 +5,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-import { evaluateReleaseCi, supersededStep } from "../lib/ci-release-admission.mjs";
+import {
+  coversEveryTestShard,
+  evaluateReleaseCi,
+  supersededStep,
+} from "../lib/ci-release-admission.mjs";
 import {
   mainContains,
   observeReleaseCi,
@@ -13,6 +17,18 @@ import {
 } from "../lib/ci-release-observation.mjs";
 import { renderReleasePrBody } from "../lib/release-pr-body.mjs";
 
+// The workflow's own test matrix, so the admission's shard rule follows the jobs Code quality runs.
+const codeQuality = parse(
+  await readFile(
+    resolve(import.meta.dirname, "../../../.github/workflows/code-quality.yml"),
+    "utf8",
+  ),
+);
+const shardNames = (count) =>
+  Array.from({ length: count }, (_, index) => `Tests (shard ${index + 1}/${count})`);
+const workflowShards = codeQuality.jobs.test.strategy.matrix.shard.map((shard) =>
+  codeQuality.jobs.test.name.replace("${{ matrix.shard }}", String(shard)),
+);
 const revision = "a".repeat(40);
 const repository = "owner/repository";
 const run = {
@@ -30,7 +46,7 @@ const jobs = [
   "CI verification (lervo-ci-v1)",
   "Release manifest and SBOM",
   "Distribution smoke checks",
-  ...[1, 2, 3, 4].map((shard) => `Tests (shard ${shard}/4)`),
+  ...workflowShards,
 ].map((name) => ({
   name,
   conclusion: "success",
@@ -65,6 +81,25 @@ describe("release effect CI admission", () => {
         evaluateReleaseCi({ ...input, jobs: jobs.filter((job) => job !== missing) }).status,
       ).toBe("blocked");
   });
+  it("needs every test shard of the run's own matrix, whatever its count (ADR-0774)", () => {
+    expect(workflowShards).toEqual(shardNames(workflowShards.length));
+    expect(coversEveryTestShard(new Set(workflowShards))).toBe(true);
+    // A run from before a shard count change is judged by the matrix it ran.
+    expect(coversEveryTestShard(new Set(shardNames(4)))).toBe(true);
+    for (const names of [
+      [],
+      workflowShards.slice(0, -1),
+      [...shardNames(4), ...shardNames(6).slice(4)],
+      [...shardNames(4), ...shardNames(6)],
+      ["Tests (shard 1/1)", "Tests (shard 0/1)", "Tests (shard 1/2)"],
+    ])
+      expect(coversEveryTestShard(new Set(names))).toBe(false);
+    const fourShardRun = jobs
+      .filter((job) => !job.name.startsWith("Tests (shard "))
+      .concat(shardNames(4).map((name) => ({ name, conclusion: "success" })));
+    expect(evaluateReleaseCi({ ...input, jobs: fourShardRun }).status).toBe("ready");
+  });
+
   it("tags only from a run that checked the committed release metadata exactly", () => {
     const withBuildSteps = (steps) =>
       jobs.map((job) => (job.name === "Release manifest and SBOM" ? { ...job, steps } : job));
@@ -105,7 +140,7 @@ describe("release effect CI admission", () => {
     const recorded = [
       { name: "ESLint and Prettier", conclusion: "success" },
       { name: "Release manifest and SBOM", conclusion: "success" },
-      ...[1, 2, 3, 4].map((shard) => ({ name: `Tests (shard ${shard}/4)`, conclusion: "skipped" })),
+      ...workflowShards.map((name) => ({ name, conclusion: "skipped" })),
       {
         name: "CI verification (lervo-ci-v1)",
         conclusion: "success",
