@@ -8,7 +8,8 @@
 // keeps a line the person opens or closes where it stands (`layout-following.mjs`), plays a
 // sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`), and
 // keeps a renamed title's fill off its parent's chevron and its open field's fill under a press
-// (`layout-title.mjs`).
+// (`layout-title.mjs`), gives a held mention its own tint with its words at 4.5:1
+// (`layout-mentions.mjs`), and keeps a held fold's fill under its caret (`layout-fold.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -24,6 +25,8 @@ import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
+import { foldChecks } from "./layout-fold.mjs";
+import { mentionChecks } from "./layout-mentions.mjs";
 import { titleChecks } from "./layout-title.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
@@ -354,6 +357,8 @@ Object.assign(
   followingChecks,
   arrivalChecks,
   titleChecks,
+  mentionChecks,
+  foldChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
