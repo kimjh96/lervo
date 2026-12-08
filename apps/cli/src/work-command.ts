@@ -37,7 +37,8 @@ import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command
 import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
-import { checkLearnedFirst, learnedLine } from "./work-learned-command.js";
+import { learnedLine } from "./work-learned-command.js";
+import { checkLessonOfMove } from "./work-lesson-first.js";
 import { receiverOf, resultCommit } from "./work-named-inputs.js";
 import {
   decideWithSteps,
@@ -48,6 +49,7 @@ import {
 import { ownWork } from "./work-own-records.js";
 import { delegateToList, ownerDelegateFor } from "./work-owner-delegate.js";
 import { keepProblemReason } from "./work-problem-reason.js";
+import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
@@ -96,7 +98,11 @@ const assign: Action = async (context, ledger) => {
     if (extra !== undefined)
       throw new WorkUsageError(`Handing work over changes only its worker; drop --${extra}.`);
     const itemId = context.item;
-    const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
+    const handed = ledger.records.get(itemId);
+    // A record that is not there is refused by the move itself, which says why.
+    if (handed !== undefined)
+      await refuseRuleDeniedMove(context, to.agentId, "hand", handed.reviews !== null);
+    const changedFiles = await broughtChanges(context, handed);
     return (latest) => handWork(latest, { itemId, by: caller.agent, to, changedFiles });
   }
   const title = lineOf(values.title, "--title");
@@ -106,6 +112,7 @@ const assign: Action = async (context, ledger) => {
   );
   if (!named.every((value) => ITEM_ID.test(value)))
     throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
+  await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined);
   const itemId = `pli_${randomBytes(12).toString("hex")}`;
   return (latest) =>
     assignWork(latest, {
@@ -254,21 +261,6 @@ async function change(context: Context, action: MoveAction): Promise<WorkMove> {
   }
 }
 
-/** Checks the lesson of a `done`, `return`, or `ask` against the record it goes with, first. */
-async function checkLessonOf(
-  context: Context,
-  roots: { readonly evidenceRoot: string; readonly executionRoot: string },
-  action: MoveAction,
-): Promise<void> {
-  if (context.values.learned === undefined) return;
-  if (action !== "done" && action !== "return" && action !== "ask") return;
-  const ledger = readWorkLedger(context.storage);
-  const itemId = action === "return" ? context.item : (context.item ?? turnItemOf(context, ledger));
-  const record = itemId === undefined || itemId === null ? undefined : ledger.records.get(itemId);
-  // Without its record the move itself refuses, and says why.
-  if (record !== undefined) await checkLearnedFirst(context, roots, record, context.values);
-}
-
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
   args: string[],
@@ -338,7 +330,7 @@ export async function runWorkCommand(
       }
       // A lesson that cannot be kept refuses the whole command before anything changes, so the
       // agent can run it again with what was missing (pli_dcb45a59).
-      await checkLessonOf(context, roots, action as MoveAction);
+      await checkLessonOfMove(context, roots, action!, (ledger) => turnItemOf(context, ledger));
       const move = await change(context, action as MoveAction);
       if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {

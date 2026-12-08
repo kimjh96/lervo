@@ -6,19 +6,27 @@ import {
   pendingWorkCalls,
   sha256,
 } from "@lervo/repository-knowledge";
-import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import {
+  moveWork,
+  readOwnerRulePointResults,
+  readWorkLedger,
+} from "@lervo/repository-knowledge-runtime";
 import { loadProjectManifest } from "@lervo/project";
 import { defaultRepositoryRegistryPath, registerRepository } from "@lervo/repository-registry";
 import { describe, expect, it } from "vitest";
 
+import { runAgentCommand } from "../src/agent-command.js";
+import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
 import { givesWorkThere } from "../src/workspace-start-work.js";
 import {
   caller,
   CONVERSATION,
+  io,
   repository,
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
+import { migrateRulesToStore, STORE_COMMAND_RULE_ID } from "./knowledge-store-command-fixture.js";
 
 useSessionFixture();
 
@@ -65,7 +73,7 @@ async function setup(schema: 21 | 22 = 22) {
         },
       ),
     );
-  return { juno, orin, store, give, owner, now };
+  return { root, juno, orin, store, give, owner, now };
 }
 
 describe("the work of a conversation an agent starts (ADR-0700)", () => {
@@ -212,6 +220,51 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
     expect(ledger.records.get(ROOT_ITEM)?.state).toBe("done");
     expect(ledger.records.get(step.itemId)?.state).toBe("done");
     expect(ledger.records.get(other.itemId)).toMatchObject({ state: "open", with: starter });
+  });
+
+  it("is refused before a conversation is made when an owner rule denies giving it", async () => {
+    const { root, orin, store, give, owner } = await setup();
+    await owner();
+    const hired = io(root);
+    expect(
+      await runAgentCommand(
+        ["hire", "--role", "developer", "--provider", "codex", "--write", "--json"],
+        hired.value,
+      ),
+      hired.stderr.join(""),
+    ).toBe(0);
+    const codex = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    await migrateRulesToStore(
+      root,
+      new Map([
+        [STORE_COMMAND_RULE_ID, "# Codex only reviews\n\nCodex is used only for review.\n"],
+      ]),
+      process.env.LERVO_USER_STATE_DIRECTORY!,
+    );
+    const set = io(root);
+    const point = ["--point", "work_record=deny codex_implementation"];
+    expect(
+      await runKnowledgeRuleEnforcement(
+        ["set", STORE_COMMAND_RULE_ID, ...point, "--evidence", sha256("owner turn")],
+        set.value,
+        async () => null,
+      ),
+      set.stderr.join(""),
+    ).toBe(0);
+    // The lead is given work of its own there, never a review, so Codex may not lead it.
+    await expect(give(codex)).rejects.toMatchObject({
+      code: "work_rule_refused",
+      details: { ruleId: STORE_COMMAND_RULE_ID },
+      message: expect.stringContaining(
+        "it gives work other than a review to an agent whose provider is codex",
+      ),
+    });
+    expect(await store((storage) => readWorkLedger(storage).records.size)).toBe(1);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(await readOwnerRulePointResults(root, day)).toMatchObject({
+      results: [{ ruleId: STORE_COMMAND_RULE_ID, point: "work_record" }],
+    });
+    await expect(give(orin)).resolves.toBeInstanceOf(Function);
   });
 
   it("is refused where work records are not active", async () => {

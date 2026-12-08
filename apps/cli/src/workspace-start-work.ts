@@ -12,6 +12,7 @@ import {
 import { CommandFailure } from "./command-error-output.js";
 import { callerOfWork } from "./work-caller.js";
 import { refusalText } from "./work-command-text.js";
+import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
 import { newWorkItemId } from "./work-room-ports.js";
 import { registeredRepository } from "./workspace-launch-service.js";
 
@@ -51,6 +52,13 @@ export async function givesWorkThere(
 ): Promise<GiveWork> {
   const { repositoryRoot } = await registeredRepository(work.repository);
   const caller = await callerOfWork(environment, { evidenceRoot: repositoryRoot });
+  // ADR-0743, the `work_record` point: the lead is given work of its own, never a review.
+  await refuseRuleDeniedMove(
+    { repositoryRoot, caller, now: work.now },
+    work.agentId,
+    "assign",
+    false,
+  );
   const itemId = newWorkItemId();
   const decide = (workspaceId: string) => (ledger: WorkLedger) =>
     assignWork(ledger, {

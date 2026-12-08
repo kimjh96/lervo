@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_da143d1a523b4492ffeafc81"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "lervo work refuses giving work other than a review to a Codex agent when an owner rule's work_record point is deny codex_implementation, and records the refusal for the rule's daily report"
