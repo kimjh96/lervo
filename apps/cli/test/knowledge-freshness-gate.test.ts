@@ -176,6 +176,34 @@ describe("ADR-0716 commit gate in the CLI", () => {
     ).toEqual(["staged_paths_unavailable"]);
   });
 
+  it("records a gate past its own bound as unchecked, inside the hook's watchdog", async () => {
+    const root = await stagedCodeChange();
+    const run = io(root);
+    // An instant already passed: the gate has no time left for the freshness check.
+    const until = performance.now();
+    expect(
+      await runKnowledgeGate(["--action", "commit"], run.io, environment, new Date(), until),
+    ).toBe(0);
+    expect(run.err()).toContain(
+      "Lervo could not check documents for this commit (deadline_exceeded)",
+    );
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["deadline_exceeded"]);
+    let listed = false;
+    const notice = await freshnessNoticeAtCommit({
+      workingDirectory: root,
+      now: new Date(),
+      until: performance.now(),
+      listPaths: async () => {
+        listed = true;
+        return [];
+      },
+    });
+    expect(notice).toContain("(deadline_exceeded)");
+    expect(listed).toBe(false);
+  });
+
   it.each([["git add -A && git commit -m x"], ["git commit -am x"]])(
     "sees the changes `%s` will stage at the provider hook",
     async (command) => {
