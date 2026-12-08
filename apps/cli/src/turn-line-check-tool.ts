@@ -42,6 +42,12 @@ export interface TurnLineCheckToolInput {
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   transcriptPath?: string;
+  /**
+   * Whether the hook still waits for this answer. A denial is marked only while it does, and a
+   * mark written after it stopped is taken back, so a finding never reads as denied for a call
+   * that ran (absent: always).
+   */
+  waiting?: () => boolean;
 }
 
 export interface TurnLineCheckToolPorts {
@@ -81,9 +87,11 @@ function undenied(checks: readonly TurnLineCheck[], sessionDigest: string, now: 
 
 /**
  * The tool hook's part: the reason that denies this call, or null. A finding is marked denied
- * before the call is denied for it, so a finding the record could not mark denies nothing now and
- * the next call is denied for it instead. Otherwise, for an agent with an armed rule and words
- * written since the last check, a check starts and the call runs. Never throws.
+ * while the hook still waits, and the denial is answered only when the hook still waits after the
+ * mark is written; a mark the hook stopped waiting for is taken back. A finding the record could
+ * not mark, or whose mark was taken back, denies the next call instead. Otherwise, for an agent
+ * with an armed rule and words written since the last check, a check starts and the call runs.
+ * Never throws.
  */
 export async function turnLineCheckBeforeTool(
   input: TurnLineCheckToolInput,
@@ -98,7 +106,9 @@ export async function turnLineCheckBeforeTool(
 
 /**
  * The tool hook's line check within its own second, beside the knowledge delivery: past it, the
- * call runs and the work is reported abandoned as `line_check`. Never throws.
+ * call runs and the work is reported abandoned as `line_check`. The deadline's rejection and the
+ * handler that stops the wait run in one microtask drain, before the abandoned work's next I/O
+ * callback, so the work sees `waiting()` false from its next step on. Never throws.
  */
 export function turnLineCheckWithinHook(input: {
   workingDirectory: string;
@@ -106,6 +116,7 @@ export function turnLineCheckWithinHook(input: {
   providerSessionId: string;
   transcriptPath: string | undefined;
 }): Promise<string | null> {
+  let waiting = true;
   return withinTerminalDeadline(
     performance.now() + TURN_LINE_CHECK_HOOK_BUDGET_MS,
     "line_check",
@@ -117,9 +128,13 @@ export function turnLineCheckWithinHook(input: {
         provider: input.provider,
         providerSessionId: input.providerSessionId,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        waiting: () => waiting,
       });
     },
-  ).catch(() => null);
+  ).catch(() => {
+    waiting = false;
+    return null;
+  });
 }
 
 async function checkBeforeTool(
@@ -132,12 +147,14 @@ async function checkBeforeTool(
   const sessionDigest = sha256(input.providerSessionId);
   const record = await ports.read(input.evidenceRoot, now);
   if (record.status === "unreadable") return null;
+  const waiting = input.waiting ?? (() => true);
   if (undenied(record.checks, sessionDigest, now).length > 0) {
+    const at = now.toISOString();
     const denied = await ports.update(
       input.evidenceRoot,
       (checks) => {
+        if (!waiting()) return { checks, result: [] };
         const found = new Set(undenied(checks, sessionDigest, now).map((check) => check.checkId));
-        const at = now.toISOString();
         return {
           checks: checks.map((check) =>
             found.has(check.checkId) ? { ...check, deniedAt: at } : check,
@@ -147,10 +164,39 @@ async function checkBeforeTool(
       },
       { now, waitMs: LOCK_WAIT_MS },
     );
-    if (denied.length > 0) return turnLineCheckDenial(denied.flatMap((check) => check.violations));
+    if (denied.length > 0) {
+      if (waiting()) return turnLineCheckDenial(denied.flatMap((check) => check.violations));
+      // The hook stopped waiting while the mark was written, so the call runs undenied and the
+      // next one owes the denial (pli_7730261268d655cce8d80761).
+      await unmarkDenied(input.evidenceRoot, ports, denied, at, now);
+      return null;
+    }
   }
   await startLineCheck(input, ports, agentId, sessionDigest, record.checks, now);
   return null;
+}
+
+/** Takes back the marks `at` wrote on `denied`, leaving any later mark of another hook. */
+async function unmarkDenied(
+  evidenceRoot: string,
+  ports: TurnLineCheckToolPorts,
+  denied: readonly TurnLineCheck[],
+  at: string,
+  now: Date,
+): Promise<void> {
+  const ids = new Set(denied.map((check) => check.checkId));
+  await ports.update(
+    evidenceRoot,
+    (checks) => ({
+      checks: checks.map((check) => {
+        if (!ids.has(check.checkId) || check.deniedAt !== at) return check;
+        const { deniedAt: _taken, ...unmarked } = check;
+        return unmarked;
+      }),
+      result: undefined,
+    }),
+    { now, waitMs: LOCK_WAIT_MS },
+  );
 }
 
 async function startLineCheck(
@@ -213,6 +259,24 @@ async function startLineCheck(
     );
 }
 
+/**
+ * The rules a line check runs for: `agentId`'s rules at step 2 or higher of the day's repeats that
+ * fix the conversation language, sorted. The language rules are read only when a rule is at step
+ * 2, and none is armed when they cannot be read (null).
+ */
+export async function armedLineCheckRules(
+  repeats: readonly OwnerRuleRepeat[],
+  agentId: string,
+  languageRuleIds: () => Promise<readonly string[] | null>,
+): Promise<string[]> {
+  const stepped = repeats
+    .filter((repeat) => repeat.agentId === agentId && repeat.step >= 2)
+    .map((repeat) => repeat.ruleId);
+  if (stepped.length === 0) return [];
+  const language = new Set((await languageRuleIds()) ?? []);
+  return stepped.filter((ruleId) => language.has(ruleId)).sort();
+}
+
 let repeatsSeen: { key: string; at: number; repeats: OwnerRuleRepeat[] } | null = null;
 
 /**
@@ -241,14 +305,10 @@ export const defaultTurnLineCheckToolPorts: TurnLineCheckToolPorts = {
     const found = await lookUpSessionAgent(provider, providerSessionId).catch(() => null);
     return found?.status === "agent" ? found.agent.agentId : null;
   },
-  armedRules: async (input, agentId, now) => {
-    const stepped = (await dayRepeats(input.evidenceRoot, now))
-      .filter((repeat) => repeat.agentId === agentId && repeat.step >= 2)
-      .map((repeat) => repeat.ruleId);
-    if (stepped.length === 0) return [];
-    const language = new Set((await countedOnlyRuleIds({ ...input, now })) ?? []);
-    return stepped.filter((ruleId) => language.has(ruleId)).sort();
-  },
+  armedRules: async (input, agentId, now) =>
+    armedLineCheckRules(await dayRepeats(input.evidenceRoot, now), agentId, () =>
+      countedOnlyRuleIds({ ...input, now }),
+    ),
   read: readTurnLineChecks,
   update: updateTurnLineChecks,
   transcriptEnd: async (path) => {

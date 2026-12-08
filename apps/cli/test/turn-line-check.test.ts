@@ -5,9 +5,12 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { sha256 } from "@lervo/repository-knowledge";
+
 import {
   readTurnLineChecks,
   updateTurnLineChecks,
+  type OwnerRuleRepeat,
   type TurnJudgmentEntry,
   type TurnLineCheck,
 } from "@lervo/repository-knowledge-runtime";
@@ -17,10 +20,13 @@ import {
   ruleViolationsReport,
 } from "../src/knowledge-rule-violations-command.js";
 import {
+  armedLineCheckRules,
   turnLineCheckBeforeTool,
   TURN_LINE_CHECK_COMMAND,
+  TURN_LINE_CHECK_DENY_WITHIN_MS,
   type TurnLineCheckToolPorts,
 } from "../src/turn-line-check-tool.js";
+import { lineCheckCounts, violationLineCheck } from "../src/rule-violations-line-checks.js";
 import { runTurnLineCheck, type TurnLineCheckWorkerPorts } from "../src/turn-line-check-worker.js";
 
 import {
@@ -39,9 +45,13 @@ async function lineCheck(options: { lines: string[]; armed?: string[] }) {
   const stop = await setUp({ lines: options.lines });
   const path = resolve(stop.root, "session.jsonl");
   const launches: (readonly string[])[] = [];
+  let armedReads = 0;
   const tool: TurnLineCheckToolPorts = {
     agent: async () => "agt_noel",
-    armedRules: async () => options.armed ?? [LANGUAGE.ruleId],
+    armedRules: async () => {
+      armedReads += 1;
+      return options.armed ?? [LANGUAGE.ruleId];
+    },
     read: readTurnLineChecks,
     update: updateTurnLineChecks,
     transcriptEnd: async (at) => transcripts.get(at)?.length ?? null,
@@ -64,10 +74,13 @@ async function lineCheck(options: { lines: string[]; armed?: string[] }) {
     providerSessionId: "session-1",
     transcriptPath: path,
   };
-  /** One tool call's hook, timed. */
-  const call = async () => {
+  /** One tool call's hook, timed; `waiting` stands for the hook's second. */
+  const call = async (waiting?: () => boolean) => {
     const started = performance.now();
-    const denial = await turnLineCheckBeforeTool(input, tool);
+    const denial = await turnLineCheckBeforeTool(
+      waiting === undefined ? input : { ...input, waiting },
+      tool,
+    );
     return { denial, ms: performance.now() - started };
   };
   /** Runs the worker the last launch named, as the detached process would. */
@@ -91,8 +104,46 @@ async function lineCheck(options: { lines: string[]; armed?: string[] }) {
     if (record.status !== "read") throw new Error("unreadable");
     return record.checks;
   };
-  return { ...stop, tool, worker, launches, call, work, checks };
+  /** Writes `check` into the record as another process would. */
+  const add = (check: TurnLineCheck) =>
+    updateTurnLineChecks(
+      stop.root,
+      (current) => ({ checks: [...current, check], result: undefined }),
+      { now, waitMs: 1_000 },
+    );
+  return {
+    ...stop,
+    tool,
+    worker,
+    launches,
+    call,
+    work,
+    checks,
+    add,
+    armedReads: () => armedReads,
+  };
 }
+
+/** A judged check that found "Now the diffs." in session-1's turn, finished at `updatedAt`. */
+function found(
+  checkId: string,
+  options: { sessionDigest?: string; startedAt?: Date; updatedAt?: Date } = {},
+): TurnLineCheck {
+  return {
+    checkId,
+    sessionDigest: options.sessionDigest ?? sha256("session-1"),
+    agentId: "agt_noel",
+    ruleIds: [LANGUAGE.ruleId],
+    startedAt: (options.startedAt ?? now).toISOString(),
+    updatedAt: (options.updatedAt ?? now).toISOString(),
+    status: "judged",
+    turnKey: "turn-1",
+    transcript: { start: 0, end: 1 },
+    violations: [{ ruleId: LANGUAGE.ruleId, kind: "message", index: 0, quote: "Now the diffs." }],
+  };
+}
+
+const minutes = (count: number) => new Date(now.getTime() - count * 60_000);
 
 describe("the line check at the next tool call (ADR-0744)", () => {
   it("denies the next tool call after a confirmed non-Korean line, quoting it, once", async () => {
@@ -270,5 +321,220 @@ describe("the line check at the next tool call (ADR-0744)", () => {
     expect(unread.lineChecks).toBe("unreadable");
     expect(unread.violations[0]!.lineCheck).toBeNull();
     expect(formatRuleViolations(unread)).toContain("The line check record could not be read");
+  });
+
+  it("marks no finding once the hook stopped waiting, so the next call is denied for it", async () => {
+    const test = await lineCheck({ lines: [] });
+    await test.add(found("lck_found"));
+    const update = test.tool.update;
+    let writes = 0;
+    test.tool.update = (async (...args: Parameters<typeof update>) => {
+      writes += 1;
+      return update(...args);
+    }) as typeof update;
+    // The hook's second ran out before the record's lock was free: no mark is written at all, so a
+    // process that exits next leaves none behind.
+    expect((await test.call(() => false)).denial).toBeNull();
+    expect(writes).toBe(1);
+    expect((await test.checks())[0]!.deniedAt).toBeUndefined();
+    test.tool.update = update;
+    expect((await test.call()).denial).toContain('"Now the diffs."');
+    expect((await test.call()).denial).toBeNull();
+  });
+
+  it("takes back a mark written after the hook stopped waiting, so the next call is denied", async () => {
+    const test = await lineCheck({ lines: [] });
+    await test.add(found("lck_found"));
+    let waiting = true;
+    const update = test.tool.update;
+    let writes = 0;
+    // The second runs out while the mark is written: the first write lands, then the wait ends.
+    test.tool.update = (async (...args: Parameters<typeof update>) => {
+      const result = await update(...args);
+      writes += 1;
+      if (writes === 1) waiting = false;
+      return result;
+    }) as typeof update;
+    expect((await test.call(() => waiting)).denial).toBeNull();
+    expect(writes).toBe(2);
+    expect((await test.checks())[0]!.deniedAt).toBeUndefined();
+    test.tool.update = update;
+    expect((await test.call()).denial).toContain('"Now the diffs."');
+    expect((await test.checks())[0]!.deniedAt).toBe(now.toISOString());
+  });
+
+  it("denies nothing for a finding another hook marked between its read and its write", async () => {
+    const test = await lineCheck({ lines: [] });
+    await test.add(found("lck_found"));
+    const update = test.tool.update;
+    test.tool.update = (async (root, change, options) => {
+      // Another tool hook of the session wins the lock first and denies its call for the finding.
+      await update(
+        root,
+        (checks) => ({
+          checks: checks.map((check) => ({ ...check, deniedAt: minutes(1).toISOString() })),
+          result: undefined,
+        }),
+        options,
+      );
+      return update(root, change, options);
+    }) as typeof update;
+    expect((await test.call()).denial).toBeNull();
+    expect((await test.checks())[0]!.deniedAt).toBe(minutes(1).toISOString());
+  });
+
+  it("denies a call only for its own session's finding of the last 30 minutes after it finished", async () => {
+    const test = await lineCheck({ lines: [] });
+    const window = TURN_LINE_CHECK_DENY_WITHIN_MS / 60_000;
+    await test.add(found("lck_other_session", { sessionDigest: sha256("session-2") }));
+    await test.add(
+      found("lck_stale", { startedAt: minutes(window + 2), updatedAt: minutes(window + 1) }),
+    );
+    expect((await test.call()).denial).toBeNull();
+    // Started before the window, finished inside it: the finish counts.
+    await test.add(
+      found("lck_late", { startedAt: minutes(window + 10), updatedAt: minutes(window - 1) }),
+    );
+    expect((await test.call()).denial).toContain('"Now the diffs."');
+    const byId = new Map((await test.checks()).map((check) => [check.checkId, check]));
+    expect(byId.get("lck_late")!.deniedAt).toBe(now.toISOString());
+    expect(byId.get("lck_stale")!.deniedAt).toBeUndefined();
+    expect(byId.get("lck_other_session")!.deniedAt).toBeUndefined();
+  });
+
+  it("reads no rules while the session's check still runs", async () => {
+    const test = await lineCheck({ lines: [assistant("m1", "Now the diffs.")] });
+    await test.call();
+    expect(test.armedReads()).toBe(1);
+    test.transcript.lines.push(assistant("m2", "More words."));
+    await test.call();
+    expect(test.armedReads()).toBe(1);
+    expect(test.launches).toHaveLength(1);
+  });
+
+  it("arms only the agent's language rules at step 2 or higher, and reads them only then", async () => {
+    const repeat = (agentId: string, ruleId: string, step: 1 | 2 | 3): OwnerRuleRepeat => ({
+      agentId,
+      ruleId,
+      step,
+      count: step + 1,
+      turns: [],
+    });
+    const repeats = [
+      repeat("agt_noel", LANGUAGE.ruleId, 2),
+      repeat("agt_noel", OTHER.ruleId, 3),
+      repeat("agt_noel", "rule_language_b", 1),
+      repeat("agt_mira", "rule_language_c", 2),
+    ];
+    let reads = 0;
+    const language = async () => {
+      reads += 1;
+      return [LANGUAGE.ruleId, "rule_language_b", "rule_language_c"];
+    };
+    expect(await armedLineCheckRules(repeats, "agt_noel", language)).toEqual([LANGUAGE.ruleId]);
+    expect(await armedLineCheckRules(repeats, "agt_noel", async () => null)).toEqual([]);
+    expect(await armedLineCheckRules(repeats.slice(2, 3), "agt_noel", language)).toEqual([]);
+    expect(reads).toBe(1);
+  });
+
+  it("never writes over a check that read as ended while its worker judged", async () => {
+    const test = await lineCheck({ lines: [assistant("m1", "Now the diffs.")] });
+    await test.call();
+    const update = test.worker.updateChecks;
+    test.worker.updateChecks = (async (root, change, options) => {
+      await update(
+        root,
+        (checks) => ({
+          checks: checks.map((check) => ({
+            ...check,
+            status: "unchecked" as const,
+            reason: "worker_ended" as const,
+          })),
+          result: undefined,
+        }),
+        options,
+      );
+      return update(root, change, options);
+    }) as typeof update;
+    expect(await test.work()).toBe(false);
+    expect(await test.checks()).toMatchObject([
+      { status: "unchecked", reason: "worker_ended", violations: [] },
+    ]);
+    expect((await test.call()).denial).toBeNull();
+  });
+
+  it("judges only the rules the check was started for", async () => {
+    const test = await lineCheck({
+      lines: [assistant("m1", "Now the diffs.")],
+      armed: ["rule_language_not_in_force"],
+    });
+    await test.call();
+    expect(await test.work()).toBe(true);
+    expect(await test.checks()).toMatchObject([{ status: "judged", violations: [] }]);
+    expect(test.calls).toEqual([]);
+  });
+
+  it("records a check whose calls failed, whose judgment is unchecked, or whose rules did not read as unchecked", async () => {
+    const failing = await lineCheck({ lines: [assistant("m1", "Now the diffs.")] });
+    failing.worker.openAsk = async () => {
+      throw new Error("no judge");
+    };
+    await failing.call();
+    await failing.work();
+    expect(await failing.checks()).toMatchObject([
+      { status: "unchecked", reason: "call_failed", violations: [] },
+    ]);
+
+    const unanswered = await lineCheck({ lines: [assistant("m1", "Now the diffs.")] });
+    unanswered.worker.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: async () => ({ status: "failed", reason: "timeout" }),
+    });
+    await unanswered.call();
+    await unanswered.work();
+    const [unchecked] = await unanswered.checks();
+    expect(unchecked).toMatchObject({ status: "unchecked", violations: [] });
+    expect(unchecked!.reason).toEqual(expect.any(String));
+    expect(unchecked!.turnKey).toEqual(expect.any(String));
+
+    const unread = await lineCheck({ lines: [assistant("m1", "Now the diffs.")] });
+    unread.worker.repositoryWide = async () => {
+      throw new Error("store unreadable");
+    };
+    await unread.call();
+    await unread.work();
+    expect(await unread.checks()).toMatchObject([
+      { status: "unchecked", reason: "rules_unreadable", violations: [] },
+    ]);
+    expect(unread.calls).toEqual([]);
+    for (const test of [failing, unanswered, unread]) expect((await test.call()).denial).toBeNull();
+  });
+
+  it("leaves words no open turn or prompt names to Stop", async () => {
+    const test = await lineCheck({ lines: [assistant("m1", "Now the diffs.")] });
+    await test.call();
+    test.closeMarker();
+    expect(await test.work()).toBe(true);
+    expect(await test.checks()).toMatchObject([
+      { status: "unchecked", reason: "turn_unnamed", violations: [] },
+    ]);
+    expect(test.calls).toEqual([]);
+  });
+
+  it("shows only a judged check as a violation's line check", () => {
+    const judged = found("lck_judged");
+    const odd: TurnLineCheck = { ...found("lck_odd"), status: "unchecked", reason: "call_failed" };
+    expect(violationLineCheck([odd], "turn-1", LANGUAGE.ruleId)).toBeNull();
+    expect(violationLineCheck([odd, judged], "turn-1", LANGUAGE.ruleId)).toEqual({
+      foundAt: now.toISOString(),
+      deniedAt: null,
+    });
+    expect(lineCheckCounts([odd, judged], minutes(1), null)).toEqual({
+      judged: 1,
+      found: 1,
+      denied: 0,
+      running: 0,
+      unchecked: { call_failed: 1 },
+    });
   });
 });

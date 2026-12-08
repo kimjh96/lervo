@@ -102,8 +102,9 @@ async function judgeLines(
     ports,
     now,
   );
-  // Words no open turn or prompt names are left to `Stop`, which names them by its own time.
-  if (turn.namedBy === "stop" || turn.transcript === null) return unchecked("turn_unnamed");
+  // Words no open turn or prompt names have no start, so `identify` gives them no transcript
+  // range; they are left to `Stop`, which names them by its own time.
+  if (turn.transcript === null) return unchecked("turn_unnamed");
   const start = Math.max(
     turn.transcript.start,
     ...checks

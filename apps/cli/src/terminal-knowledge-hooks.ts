@@ -240,7 +240,8 @@ async function knowledgeHookAnswer(
       now,
     });
   }
-  // A finding is marked denied before this answer, so its denial is always the one shown.
+  // A denial reaches this answer only when its mark was written while the line check still
+  // waited; a mark written after its second ran out is taken back, so the next call is denied.
   const lineDenial = await lineCheck;
   if (lineDenial !== null)
     return deny(answer?.decision === "deny" ? `${lineDenial}\n\n${answer.text}` : lineDenial);

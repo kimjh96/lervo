@@ -1,4 +1,4 @@
-# ADR-0795: Check language lines at the next tool call in a detached worker
+# ADR-0797: Check language lines at the next tool call in a detached worker
 
 Status: `accepted`
 Decision date: 2026-12-09
@@ -41,7 +41,9 @@ A judged check of the session that found a violation, finished in the last 30 mi
 
 The step-2 line in each prompt makes the same request: a line already shown stays as written, and the rule is kept from the next line on.
 
-The hook records the denial before it answers. If the hook's second runs out between the two, the record shows a denied call that the agent never saw. The turn judge still counts the break at `Stop`.
+A finding is marked denied only for a call that is denied. The hook writes the mark under the record's lock only while its second still runs, and it answers with the denial only if the second still runs after the write. If the second ran out during the write, the hook takes the mark back, so the next call is denied instead. Before this, a mark that landed after the second left a finding marked denied for a call that ran, and no later call was denied for it (pli_7730261268d655cce8d80761).
+
+A hook process that exits between a late write and its take-back still leaves the mark. A served hook does not exit there, because the context server waits for the work a deadline abandoned before its next hook. In either case the turn judge still counts the break at `Stop`.
 
 ### `Stop` is unchanged
 
@@ -65,7 +67,8 @@ The turn judge still judges the whole turn and counts each break once, so the co
 
 ## Verification
 
-- `apps/cli/test/turn-line-check.test.ts`: a call after a confirmed English line is denied once, quoting it, and the call after it runs. A Korean line passes, and a new check judges only the words since the last one. A judgment that never answers delays no call. Each hook answers within 3 seconds. A check that could not start, or whose worker ended, reads as unchecked. The violations report shows the line check of a counted violation and says when the record could not be read.
-- `packages/repository-knowledge-runtime/test/turn-line-checks.test.ts`: the record never writes over a file it cannot read and keeps 7 days and 2,000 checks.
+- `apps/cli/test/turn-line-check-deadline.test.ts`: with a slow agent lookup and another hook holding the record's lock past the hook's second, the first call runs, the finding stays unmarked, and the next call is denied for it once.
+- `apps/cli/test/turn-line-check.test.ts`: a call after a confirmed English line is denied once, quoting it, and the call after it runs. A hook that stopped waiting writes no mark, and a mark written as its second ran out is taken back. A finding another hook marked first denies nothing, and only the session's own findings that finished in the last 30 minutes deny a call. No rules are read while the session's check runs, and only an agent's language rules at step 2 or higher are armed. The worker never writes over a check that read as ended, judges only the check's rules, and records failed calls, an unchecked judgment, unreadable rules, and words no turn names as unchecked. A Korean line passes, and a new check judges only the words since the last one. A judgment that never answers delays no call. Each hook answers within 3 seconds. A check that could not start, or whose worker ended, reads as unchecked. The violations report shows the line check of a counted violation and says when the record could not be read.
+- `packages/repository-knowledge-runtime/test/turn-line-checks.test.ts`: the record never writes over a file it cannot read, keeps at most 2,000 checks, and drops a check older than 7 days even when far fewer are kept.
 - `apps/cli/test/stop-hold-contract.test.ts` reads the denial, the repeat line, and every literal of the line check's tool module against the pattern that refuses a request to write a shown message again.
 - In use: in the 3 hours after the release that carries this is installed, `lervo knowledge rules violations` shows each language break that was found at a line check, compared with the 14 of the 15:32Z window, and no agent line restates a shown one.

@@ -117,4 +117,18 @@ describe("the line check record (ADR-0744)", () => {
     expect(record.checks.at(-1)!.checkId).toBe(`lck_${MAXIMUM_TURN_LINE_CHECKS}`);
     expect(record.checks.some((item) => item.checkId === "lck_old")).toBe(false);
   });
+
+  it("drops a check that started more than 7 days ago even when far fewer than 2,000 are kept", async () => {
+    const root = await temporaryRoot();
+    await append(root, [
+      check("lck_old", at(-TURN_LINE_CHECK_RETENTION_MS - 1), "judged"),
+      check("lck_week", at(-TURN_LINE_CHECK_RETENTION_MS), "judged"),
+      check("lck_new", at(0), "judged"),
+    ]);
+    const record = await readTurnLineChecks(root, now);
+    expect(record.status === "read" && record.checks.map((item) => item.checkId)).toEqual([
+      "lck_week",
+      "lck_new",
+    ]);
+  });
 });

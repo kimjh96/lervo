@@ -67,7 +67,7 @@ The check works in two steps:
 
 The check never waits inside the hook, so the hook stays within its 3-second budget. At `Stop`, the turn judge reads only the words after the last finished part. A part that did not finish is judged there, as before, and is never counted as kept (owner rule `rule_71ba2fb394f82b0827829cd2`). A line already put right at a line check does not hold the turn a second time.
 
-For rules that fix the conversation language, [ADR-0795](turn-judgment/0795-check-language-lines-at-the-next-tool-call-in-a-detached-worker.md) builds this check and amends it: the hook starts a detached worker instead of handing the words to the context server, and `Stop` still judges and counts the whole turn.
+For rules that fix the conversation language, [ADR-0797](turn-judgment/0797-check-language-lines-at-the-next-tool-call-in-a-detached-worker.md) builds this check and amends it: the hook starts a detached worker instead of handing the words to the context server, and `Stop` still judges and counts the whole turn.
 
 ### In the ADE, a line is checked before it is drawn
 
@@ -91,7 +91,7 @@ The first `Stop` that holds marks its own turn's entry as `held` whenever it hol
 
 1. The ladder over turn holds. `ownerRuleRepeats` counts the turn judge's confirmed violations, including what a turn wrote after its hold, on the turn that wrote it. The second step adds one line per repeated rule to each of the agent's prompts, with the newest three quotes. The third step is the resident cycle `runOwnerRuleRepeatCycle`, run only by the host that applies owner rules: it records `knowledge.rule.violation_observed` with source `check_failed` and a per-turn evidence digest, raises a `normal` owner rule to `required`, returns a rule Lervo raised after 30 days without a violation, and names in its result each rule it did not raise or return. `owner_rule_repeated` and the day report's escalation steps read the same count. When the judgment record exists but cannot be read, the prompt says so and the cycle writes nothing.
 2. The other points of ADR-0743 join the count once each records its result: denied calls and refused moves, and `problem` verdicts. Until then, the count holds turn holds only.
-3. The line check at the next tool call, first for rules that fix the conversation language ([ADR-0795](turn-judgment/0795-check-language-lines-at-the-next-tool-call-in-a-detached-worker.md)).
+3. The line check at the next tool call, first for rules that fix the conversation language ([ADR-0797](turn-judgment/0797-check-language-lines-at-the-next-tool-call-in-a-detached-worker.md)).
 4. The ADE hold, after the ADE design review.
 
 ## Rejected alternatives
@@ -113,7 +113,7 @@ The first `Stop` that holds marks its own turn's entry as `held` whenever it hol
 ## Verification
 
 - Escalation: replay the copied judgment record of 13:43 to 14:31. Counting turns, Juno reaches step 2 at 13:52 and step 3 at 14:16, Eren at 14:14 and 14:22, and Mira at 14:16 and 14:21. The record holds a third language turn of Mira's at 14:21:08, which an earlier draft of this sentence left out. A test that a denied `gh pr review` (ADR-0743) counts toward the same ladder as a hold.
-- The line check: a test that a confirmed line denies the next call once and the call after it runs, and that a check still running at `Stop` leaves its words to the turn judge ([ADR-0795](turn-judgment/0795-check-language-lines-at-the-next-tool-call-in-a-detached-worker.md) lists the tests).
+- The line check: a test that a confirmed line denies the next call once and the call after it runs, and that a check still running at `Stop` leaves its words to the turn judge ([ADR-0797](turn-judgment/0797-check-language-lines-at-the-next-tool-call-in-a-detached-worker.md) lists the tests).
 - The ADE hold: a core-link test that, for an agent at step 2, a confirmed message is not drawn as written, a kept one is drawn, and one whose check passes 8 seconds is drawn marked unchecked; the core's turn record shows each line's check.
 - A long turn: replay Haru's turn of 14:36 to 14:54. A check starts at the first tool call after 14:46:20 and finds its `c57d` violations before `Stop`. A test that a prompt arriving inside a turn keeps the marker's start, so the `Stop` judges from 14:36:25.
 - The second `Stop`: a test replaying Mira's 14:12 and Eren's 14:22 holds, in which every quoted entry and the held turn's own entry get `afterHold`.
