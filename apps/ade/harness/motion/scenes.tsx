@@ -1,17 +1,26 @@
 // The motion harness's scenes (ADE motion, "The six motion rules"): the shared `Presence` and
 // `ViewPresence`, the working line, a status ring, a sidebar row's signs with the real working
-// marks, the reply card with its first attachment and its first letter, a tool line, an agent's
+// marks, a group of marks in its ring, the reply card with its first attachment and its first letter, a tool line, an agent's
 // profile, an unsure message, a wait that replaces a control, and the working line's opened list of
 // agents, each as the states its one place shows. `main.tsx` mounts them.
 
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
+import {
+  InputCard,
+  InputField,
+  PinIcon,
+  Presence,
+  StatusRing,
+  ViewPresence,
+  Waiting,
+} from "@lervo/ui";
 import { FrameBox } from "../../src/app/FrameBox";
 import { useLaunchViewLeaves } from "../../src/app/launch";
 import "../../src/app/launch.css";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
+import { MarkStack } from "../../src/features/agents/view/MarkStack";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
@@ -31,6 +40,7 @@ const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
 const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
+const WORKING = "Working";
 const PROJECTS = "Projects";
 const LAUNCH_MARK = "Lervo";
 
@@ -128,6 +138,22 @@ function signs(): ReactNode {
   );
 }
 
+/** Three agents a group of marks can show, each with no picture. */
+const GROUP = ["Ada", "Ben", "Cleo"].map((name) => ({
+  agentId: `agt_${name}`,
+  displayName: name,
+  mark: null,
+}));
+
+/** A group of the first `count` agents' marks in the working ring, as a sidebar row draws it. */
+const group = (count: number) => () => (
+  <span data-probe="group" style={{ display: "inline-flex" }}>
+    <StatusRing tone="working" label={WORKING}>
+      <MarkStack agents={GROUP.slice(0, count)} />
+    </StatusRing>
+  </span>
+);
+
 const TOOLS = {};
 const UNSURE = {};
 
@@ -191,6 +217,11 @@ export const SCENES: Record<string, Scene> = {
     states: [signs, signs],
     set: (state) =>
       useWorkspaceStore.setState({ statuses: state === 1 ? { ses_row: "working" } : {} }),
+  },
+  // Two marks, then a third: the second mark's cut opens as the third arrives.
+  "mark-group": {
+    width: 240,
+    states: [group(2), group(3)],
   },
   "first-attachment": {
     width: 480,

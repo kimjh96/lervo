@@ -7,6 +7,9 @@
 import { HELD_SCENES } from "./motion-rules-held-scenes.mjs";
 import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
 
+/** Each mark's place in a group of marks: the ring holds the group, which holds the places. */
+const GROUP_MARKS = "[data-tone] > span > span";
+
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
  * what the page reads, and the rules it holds to.
@@ -183,6 +186,43 @@ export const SCENES = [
     ],
     until: 600,
     probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
+    // A third agent joins a group of two marks: the cut in the second mark, where the third
+    // overlaps it, opened in one frame (pli_5b07fe70). It opens as the third mark fades in.
+    name: "mark-group",
+    label: "mark-group-join",
+    events: [[0, 1]],
+    until: 400,
+    reading: { cuts: { cut: GROUP_MARKS } },
+    probes: ["cut1.w", "group.w"],
+    rules: [4],
+  },
+  {
+    // The third agent leaves: the cut closes as its mark fades out.
+    name: "mark-group",
+    label: "mark-group-leave",
+    start: 1,
+    events: [[0, 0]],
+    until: 400,
+    reading: { cuts: { cut: GROUP_MARKS } },
+    probes: ["cut1.w", "group.w"],
+    rules: [4],
+  },
+  {
+    // The third agent leaves and joins again while its mark fades out: the cut opens again from
+    // where it is.
+    name: "mark-group",
+    label: "mark-group-return",
+    start: 1,
+    events: [
+      [0, 0],
+      [96, 1],
+    ],
+    until: 600,
+    reading: { cuts: { cut: GROUP_MARKS } },
+    probes: ["cut1.w", "group.w"],
     rules: [4],
   },
   {

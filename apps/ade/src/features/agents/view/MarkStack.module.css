@@ -16,18 +16,33 @@
   margin-inline: calc(var(--space-4) / -2);
 }
 
+/* The radius of the cut around the mark after this one, registered so it can move. */
+@property --mark-cut {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* A mark is cut away around the mark after it, a transparent gap rather than a painted ring, so
    the marks part cleanly on any surface, the glass included. It is cut while any mark after it
    stays, not only the next one: when the marks in between leave, the cut holds where the staying
    mark comes to stand, so the leaving ones fade inside it and no gap fills or appears in one
-   frame. Only a mark with nothing staying after it is whole: the last mark fades out over it. */
-.mark:has(~ .mark:not([data-leaving])) {
+   frame. Only a mark with nothing staying after it is whole. The cut opens as the mark after it
+   fades in and closes as that mark fades out, on the same clock, so neither the gap nor the
+   mark's edge changes in one frame (pli_5b07fe70). */
+.mark {
   mask-image: radial-gradient(
-    circle calc(var(--size-mark-sm) / 2 + var(--border-width-strong)) at
-      calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
+    circle var(--mark-cut) at calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
     transparent 99%,
     currentcolor 100%
   );
+  transition: --mark-cut var(--motion-duration-leave) var(--motion-easing-fade);
+}
+
+.mark:has(~ .mark:not([data-leaving])) {
+  --mark-cut: calc(var(--size-mark-sm) / 2 + var(--border-width-strong));
+
+  transition-duration: var(--motion-duration-enter);
 }
 
 /* A mark that joins the group fades in as its place opens; one that leaves fades out as its place
