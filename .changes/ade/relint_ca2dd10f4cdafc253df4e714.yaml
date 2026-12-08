@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ca2dd10f4cdafc253df4e714"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The ADE motion check reads nested rules, attribute values, string keyframe names, and escapes as CSS resolves them, and fails on a stylesheet it cannot parse"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e0130a4442945662975e6e03"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An image moved back to while it still fades out in the image viewer fades in whole again, so the two images add up to one image in every frame instead of dimming the stage"
