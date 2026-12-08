@@ -72,8 +72,7 @@ const CLOSING = /\[(?:(?:[\w-]+|\*)?\|)?data-(?:closing|leaving)(?:[~|^$*]?=[^\]
  * and every leaving over `leave`, all on the fade easing, which starts and ends slowly, so no fade
  * pops in during its first frames or drops out in its last. Old content that new content replaces
  * in one place leaves over `enter`, on the new content's clock (rule 3), as the launch mark does
- * under the frame. `ViewPresence` still fades a view that another replaces over `change` until it
- * crosses on one clock (pli_ea6b0b25), so a leaving may run over `change` too.
+ * under the frame.
  */
 const ARRIVALS = /\blervo-(?:appear|arrive|glass-open)\b/u;
 const LEAVINGS = /\blervo-(?:leave|glass-close)\b/u;
@@ -83,11 +82,9 @@ function fadeViolations(property, value, file) {
   const easing = value.includes("--motion-easing-fade");
   if (ARRIVALS.test(value) && (!value.includes("--motion-duration-enter") || !easing))
     return [`${file}: an arrival runs over something other than enter on the fade easing`];
-  const over = ["--motion-duration-leave", "--motion-duration-enter", "--motion-duration-change"];
+  const over = ["--motion-duration-leave", "--motion-duration-enter"];
   if (LEAVINGS.test(value) && (!over.some((token) => value.includes(token)) || !easing))
-    return [
-      `${file}: a leaving runs over something other than leave, enter, or change on the fade easing`,
-    ];
+    return [`${file}: a leaving runs over something other than leave or enter on the fade easing`];
   return [];
 }
 
