@@ -16,7 +16,8 @@
 //
 // `--promise` judges each turn against the promise requirement of ADR-0747 alone, with the open
 // work records its agent had when the turn's last message was written: the work events of the
-// project store at `--store`, opened read-only, up to that time.
+// project store at `--store`, opened read-only, up to that time. `--records-at <ISO>` reads the
+// events up to that later time instead, as a judgment made after the turn ended reads them.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -36,6 +37,7 @@ const { values } = parseArgs({
     "call-timeout": { type: "string" },
     promise: { type: "boolean" },
     store: { type: "string" },
+    "records-at": { type: "string" },
   },
 });
 if (!values.since || !values.until || !values.output)
@@ -88,7 +90,10 @@ const openWorkAt = await (async () => {
     const events = {
       latest: () => storage.events.latest(),
       get: (eventId) => storage.events.get(eventId),
-      list: (query) => storage.events.list(query).filter((event) => event.occurredAt <= time),
+      list: (query) =>
+        storage.events
+          .list(query)
+          .filter((event) => event.occurredAt <= (values["records-at"] ?? time)),
     };
     return (
       agentOpenWorkRecords(

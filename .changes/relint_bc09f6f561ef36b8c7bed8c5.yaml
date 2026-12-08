@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bc09f6f561ef36b8c7bed8c5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn judged after it ended reads a record closed since as open when the turn ended, so a kept promise is no longer held"

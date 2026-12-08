@@ -32,10 +32,11 @@ const PROMPT =
 /**
  * ADR-0754: told only on a page of a split request, whose evidence and coverage are the page's own,
  * so the reviewer never reads the paths other pages carry as missing evidence. ADR-0780: a page may
- * carry some sections of the document instead, so other sections are never read as missing.
+ * carry some sections of the document instead, so other sections are never read as missing, and
+ * ADR-0790 one part of a path's diff, so the other parts are never read as missing.
  */
 const PAGE_PROMPT =
-  "This request is one page, named by untrustedSourceData.page, of a split request: it carries some of the changed and deleted paths, each with its whole evidence, or some sections of the document; other pages carry the rest and are reviewed on their own. The complete relevant evidence is what this page carries, and its coverage counts this page's evidence. Agree when nothing on this page invalidates the document text this page carries.";
+  "This request is one page, named by untrustedSourceData.page, of a split request: it carries some of the changed and deleted paths, each with its whole evidence, or one part of one changed path's diff, named by its diffPart, or some sections of the document; other pages carry the rest and are reviewed on their own. The complete relevant evidence is what this page carries, and its coverage counts this page's evidence. Agree when nothing on this page invalidates the document text this page carries.";
 
 /** The review's system prompt for `page`: the page sentence only on a page of a split request. */
 export function freshnessAssessmentReviewPrompt(page: FreshnessEvidenceBundleV1): string {

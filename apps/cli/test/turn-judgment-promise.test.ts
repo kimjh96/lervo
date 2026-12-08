@@ -5,7 +5,11 @@ import {
   TURN_PROMISE_REQUIREMENT_ID,
   type OwnerRuleTurnEvidence,
 } from "@lervo/repository-knowledge";
-import { readTurnJudgments, type OwnerRuleTurnAsk } from "@lervo/repository-knowledge-runtime";
+import {
+  readTurnJudgments,
+  writeTurnJudgments,
+  type OwnerRuleTurnAsk,
+} from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
@@ -248,7 +252,7 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
         reads.push(since);
         return [
           MEMORY_WORK,
-          { ...CONCURRENT_WRITE_WORK, state: "closed after the turn ended", closedAt },
+          { ...CONCURRENT_WRITE_WORK, state: "open when the turn ended", closedAt },
         ];
       },
       contextEventId: "evt_turn000002",
@@ -264,14 +268,65 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
         return [untrustedTurn.messages.at(-1)!.text, untrustedTurn.openWork];
       }),
     );
-    // The earlier turn reads the closed record with the state it has now; the new turn does not.
+    // The earlier turn reads the closed record as open when it ended; the new turn does not.
     expect(given.get(LAST_MESSAGE)).toEqual([
       MEMORY_WORK,
-      { ...CONCURRENT_WRITE_WORK, state: "closed after the turn ended" },
+      { ...CONCURRENT_WRITE_WORK, state: "open when the turn ended" },
     ]);
     expect(given.get("확인했어요.")).toEqual([MEMORY_WORK]);
     const [named] = await readTurnJudgments(earlier.root, later);
     expect(named).toMatchObject({
+      status: "judged",
+      violations: [],
+      rules: [
+        { ruleId: RULE.ruleId, result: "kept" },
+        { ruleId: TURN_PROMISE_REQUIREMENT_ID, result: "kept" },
+      ],
+    });
+  });
+
+  it("judges a turn whole again at its second Stop against the records open when it ended", async () => {
+    // Yuna's 16:41Z turn with the promise's record open, whose first judgment did not finish. The
+    // record closes before the second Stop judges the turn whole, because the promised check was
+    // done; the stretch after the hold is judged with the records as they are.
+    const closedAt = new Date(now.getTime() + 30_000).toISOString();
+    const reads: (string | null)[] = [];
+    let closed = false;
+    const { root, ports, input, transcript, closeMarker, calls } = await yunaTurn({
+      openWork: async (_root, _agent, since) => {
+        reads.push(since);
+        if (!closed) return [MEMORY_WORK, CONCURRENT_WRITE_WORK];
+        const kept = { ...CONCURRENT_WRITE_WORK, state: "open when the turn ended", closedAt };
+        return since === null ? [MEMORY_WORK] : [MEMORY_WORK, kept];
+      },
+    });
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    closeMarker();
+    const [own] = await record(root);
+    // As when the turn was held and its check had not finished: its second Stop judges it whole.
+    await writeTurnJudgments(
+      root,
+      [{ ...own!, status: "unchecked", reason: "check_unfinished", held: true }],
+      { now, waitMs: 1_000 },
+    );
+    closed = true;
+    transcript.lines.push(assistant("m3", "확인했어요."));
+    calls.length = 0;
+    await turnJudgmentAtReenteredStop({ ...input, lastAssistantMessage: "확인했어요." }, ports);
+    expect(reads.at(-1)).toBe(own!.at);
+    const given = new Map(
+      calls.flatMap(({ stage, request }) => {
+        if (stage !== "judge") return [];
+        const { untrustedTurn } = request as JudgmentRequest;
+        return [[untrustedTurn.messages.at(-1)!.text, untrustedTurn.openWork] as const];
+      }),
+    );
+    expect(given.get(LAST_MESSAGE)).toEqual([
+      MEMORY_WORK,
+      { ...CONCURRENT_WRITE_WORK, state: "open when the turn ended" },
+    ]);
+    expect(given.get("확인했어요.")).toEqual([MEMORY_WORK]);
+    expect((await record(root))[0]).toMatchObject({
       status: "judged",
       violations: [],
       rules: [

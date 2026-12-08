@@ -200,7 +200,16 @@ export function workPlanItemEvents(
   return events;
 }
 
-/** Decides a move from the latest copy and writes every event of it, or none. */
+/**
+ * Decides a move from the latest copy and writes every event of it, or none.
+ *
+ * The ledger is folded before the write lock is taken, and under the lock only the events written
+ * since are folded. A process that has not read the ledger yet, such as a `lervo work` command or
+ * a wait's runner, folds every work event. On 2026-12-08 that took 2.2 s of CPU and 4 to 7.5 s on a
+ * loaded host. Done under the lock, it held the store's write lock past the 5 s that every other
+ * writer waits, and the resident's save of a turn's end failed with `database is locked`
+ * (pli_873e1cb3).
+ */
 export function moveWork(
   storage: ProjectStorage,
   decide: (ledger: WorkLedger) => WorkMove,
@@ -214,8 +223,10 @@ export function moveWork(
 ): WorkMove {
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
+  const read = input.read ?? readOf(storage);
+  readWorkLedger(storage, read);
   return storage.events.transact((transaction) => {
-    const ledger = readWorkLedger(storage, input.read ?? readOf(storage));
+    const ledger = readWorkLedger(storage, read);
     const decided = decide(ledger);
     if (!decided.ok) return decided;
     const move =
