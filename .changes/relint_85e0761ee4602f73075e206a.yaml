@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_85e0761ee4602f73075e206a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The denied-call reading no longer takes a file named by a statement a program runs itself, such as the command a Lervo wait runs, for one written before that program ran, so a wait naming a repository called lervo is admitted."

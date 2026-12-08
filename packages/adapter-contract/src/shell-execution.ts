@@ -94,6 +94,8 @@ type Reading = {
   writes: CommandWrite[];
   /** The files it runs, judged once every write is known. */
   runs: CommandRun[];
+  /** By statement, the index past the last statement its program runs, which start after it. */
+  ends: number[];
   /** Whether it has run code written in the call in another language so far. */
   inline: boolean;
   /** Whether the shell may make a text the statement read now runs other than it is written. */
@@ -321,6 +323,7 @@ function readWords(
   for (const options of interpreters) readInterpreterOptions(options, reading);
   // A command a variable names runs as the program it is set for runs a value.
   for (const value of commands) readValue(value, words.join(" "), depth, reading);
+  reading.ends[statement] = reading.statements.length;
 }
 
 /** What a statement's program runs, read through each way it runs another. */
@@ -389,6 +392,7 @@ export function shellExecution(
     command,
     writes: [],
     runs: [],
+    ends: [],
     inline: false,
     made: shellExpansions({ words: [], expanded: [] }),
   };
@@ -397,7 +401,7 @@ export function shellExecution(
   return {
     statements,
     unread,
-    hidden: [...hidden, ...callWrittenRuns(reading.runs, reading.writes)],
+    hidden: [...hidden, ...callWrittenRuns(reading.runs, reading.writes, reading.ends)],
     written,
   };
 }

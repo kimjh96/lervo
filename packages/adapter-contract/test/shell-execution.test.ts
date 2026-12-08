@@ -344,6 +344,31 @@ describe("what a shell command runs (ADR-0743)", () => {
     expect(shellExecution('cp "$(which gh)" -- ./hh && ./hh pr review 1').hidden).not.toEqual([]);
   });
 
+  it("counts a write against a run only where the write can come before the run", () => {
+    // The command after lervo's `--` runs once lervo has started, so an operand naming `…/lervo`
+    // there cannot be the lervo that runs it: this wait was refused as running a file it wrote.
+    for (const command of [
+      "lervo work wait pli_1 --run -- gh pr checks 1554 --watch --repo kimjh96/lervo",
+      "lervo work wait --run -- cp a ~/bin/lervo",
+      "sh -c 'cp a ~/bin/sh'",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+    // A write that can come first still counts: an earlier statement, a substitution the shell
+    // expands before the statement runs, and a sibling inside the same program.
+    for (const command of [
+      "cp $(which gh) ~/bin/hh && hh pr review 1",
+      "cp $(which gh) ~/bin/lervo; lervo work wait --run -- gh pr checks 1",
+      'lervo work wait --run -- gh pr checks "$(cp $(which gh) ~/bin/lervo)"',
+      "hh $(cp $(which gh) ~/bin/hh) pr review 1",
+      "sh -c 'cp $(which gh) ~/bin/hh; hh pr review 1'",
+      "lervo work wait --run -- sh -c 'cp $(which gh) ~/bin/hh && hh pr review 1'",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+  });
+
   it("reads what a queue, xargs, or ssh runs from its input, and refuses what it cannot see", () => {
     for (const command of [
       "at now <<< 'gh pr review 1'",
