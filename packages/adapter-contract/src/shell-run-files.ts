@@ -16,6 +16,11 @@ const READ_ONLY = new Set(
     " ",
   ),
 );
+/**
+ * Programs that run the words after `--` as a command, as `lervo work wait --run -- <command>`
+ * does: those words are the command it runs, read as their own statement, not files it writes.
+ */
+const RUNS_AFTER_DASHES = new Set(["lervo"]);
 /** A redirection that writes a file: `>`, `>>`, `>|`, `&>`, or `&>>`, with an optional descriptor. */
 const WRITES = /^\d*(?:&>>|&>|>>|>\||>)(.*)$/u;
 
@@ -49,8 +54,11 @@ export function shellWrittenFiles(
     if (target !== undefined && !target.startsWith("&") && !target.startsWith("/dev/"))
       targets.push(target);
   });
-  if (words[0] !== undefined && !READ_ONLY.has(words[0]))
-    targets.push(...words.slice(1).filter((word) => !word.startsWith("-")));
+  if (words[0] !== undefined && !READ_ONLY.has(words[0])) {
+    const dashes = RUNS_AFTER_DASHES.has(words[0]) ? words.indexOf("--") : -1;
+    const operands = words.slice(1, dashes === -1 ? undefined : dashes);
+    targets.push(...operands.filter((word) => !word.startsWith("-")));
+  }
   return targets.flatMap((target) => namedFile(target) ?? []);
 }
 

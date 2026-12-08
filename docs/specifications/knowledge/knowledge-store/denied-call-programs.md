@@ -51,5 +51,5 @@ On the command line or in a variable, an interpreter's options are code when the
 
 - `xargs` places its input where `-I`, `-J`, `-i`, or `--replace` says, or at the end, as the word `${xargs}`. A program or a `gh` command at that place is hidden.
 - `at` and `batch` run their input, or the file `-f` names. `parallel` with no `:::` and no command, and `ssh` with no command, run their input. A here-document or here-string is read as shell code, `< file` is a file the statement runs, and a pipe is hidden.
-- `lervo … -- <command>` runs the words after `--`.
+- `lervo … -- <command>` runs the words after `--` as written, a statement of their own: they are the command it runs, not files `lervo` writes, so a repository script it runs, such as the release wait, stays repository code, while a script the same call wrote is still the call's own.
 - A `gh` command whose command word, or subcommand outside `api`, is an expansion is hidden. A `gh api` request other than `GET` to an endpoint with an expansion is hidden, and so is a GraphQL request whose query is not written out: no `{`, a substitution, or `--input`. A query from `@file` is repository code.

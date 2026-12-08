@@ -47,7 +47,7 @@ import { shellEvaluatesValue, shellSubstitutions } from "./shell-substitutions.j
 import { shellExpansions } from "./shell-word-expansions.js";
 import { shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
 
-/** How deep Lervo follows a script inside a script; text deeper than this is unread. */
+/** How deep Lervo follows a script or a command inside another; anything deeper is hidden. */
 const MAXIMUM_DEPTH = 4;
 
 /** A statement a command runs: the words it runs, program first, and its words as written. */
@@ -304,6 +304,12 @@ function readWords(
   depth: number,
   reading: Reading,
 ): void {
+  // A program runs another's words, as `find -exec` or `lervo … --` does, with no end of its own:
+  // past the same depth as a text, they are code Lervo did not see.
+  if (depth > MAXIMUM_DEPTH) {
+    reading.hidden.push(written.join(" "));
+    return;
+  }
   const words = shellRunWords(command);
   // A statement of assignments alone runs nothing but is kept: `D=~/orca` names a path.
   reading.statements.push({ words, written });
@@ -344,10 +350,12 @@ function readProgram(
   else if (program === "eval") readText(words.slice(1).join(" "), depth + 1, reading);
   else if (program === "find")
     for (const run of findCommands(words)) readWords(run, run, [], depth + 1, reading);
-  else if (program === "lervo" && words.includes("--"))
-    // `lervo work wait --run -- <command>` and the like run the words after `--`.
-    readWords(words.slice(words.indexOf("--") + 1), [], [], depth + 1, reading);
-  else if (textRun(words) !== null) {
+  else if (program === "lervo" && words.includes("--")) {
+    // `lervo work wait --run -- <command>` and the like run the words after `--`, as written: a
+    // script named by its path is the file it runs, judged against what the call wrote.
+    const command = words.slice(words.indexOf("--") + 1);
+    readWords(command, command, [], depth + 1, reading);
+  } else if (textRun(words) !== null) {
     const text = textRun(words)!;
     if (text === "input") readInput(input, written, depth, reading);
     else readText(text, depth + 1, reading);

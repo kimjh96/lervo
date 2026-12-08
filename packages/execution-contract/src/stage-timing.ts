@@ -55,10 +55,21 @@ function durationMilliseconds(start: bigint, end: bigint): number {
   return Number(nanoseconds / 1_000n) / 1_000;
 }
 
+/** A cold start in any part of a stage makes the stage cold; `unknown` never hides a known state. */
+function joinedColdState(
+  previous: ExecutionColdState | undefined,
+  next: ExecutionColdState,
+): ExecutionColdState {
+  if (previous === undefined || previous === "unknown") return next;
+  if (next === "unknown") return previous;
+  return previous === "cold" || next === "cold" ? "cold" : "warm";
+}
+
 export class ExecutionStageRecorder {
   private readonly active = new Map<number, ActiveStage>();
   private readonly activeStageIds = new Set<ExecutionStageId>();
   private readonly observations = new Map<ExecutionStageId, StageObservation>();
+  private readonly observedColdStates = new Map<ExecutionStageId, ExecutionColdState>();
   private lastClockValue: bigint | null = null;
   private nextTokenId = 1;
 
@@ -115,8 +126,20 @@ export class ExecutionStageRecorder {
         previous === undefined || outcomeSeverity[outcome] > outcomeSeverity[previous.outcome]
           ? outcome
           : previous.outcome,
-      coldState: this.options.coldState,
+      coldState: this.observedColdStates.get(active.stageId) ?? this.options.coldState,
     });
+  }
+
+  /**
+   * Records whether `stageId`'s own work started on a cold or a warm cache, as the work itself
+   * observed it, in place of the profile's state. The work may report after its stage finished,
+   * such as a capture a deadline gave up on, so a finished stage takes the state too.
+   */
+  observeColdState(stageId: ExecutionStageId, coldState: ExecutionColdState): void {
+    const joined = joinedColdState(this.observedColdStates.get(stageId), coldState);
+    this.observedColdStates.set(stageId, joined);
+    const observation = this.observations.get(stageId);
+    if (observation !== undefined) observation.coldState = joined;
   }
 
   async measure<T>(
