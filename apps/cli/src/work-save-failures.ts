@@ -1,22 +1,44 @@
-// Why the work link could not save something (pli_6e2c6336): one line for the core's error log, which
-// the session host keeps. Before this, a line such as `work_turn_unrecorded` said that a turn's end
-// was not saved, and nothing said why: on 2026-12-06 six ends went unrecorded with no trace, and the
-// `valueOf` refusal of 2026-12-05 was found only after seven.
+// Why the work link could not save or read something (pli_6e2c6336, pli_bb8bbf91): one line for the
+// core's error log, which the session host keeps. Before this, a line such as `work_turn_unrecorded`
+// said that a turn's end was not saved, and nothing said why: on 2026-12-06 six ends went unrecorded
+// with no trace, and the `valueOf` refusal of 2026-12-05 was found only after seven. A read failure
+// such as `work_records_unreadable` said as little.
 
 /** The most characters of one error's message the line keeps: its first line, cut. */
 const MESSAGE_CHARACTERS = 200;
 /** How many causes deep the line follows. */
 const CAUSES = 3;
 
-function oneError(error: unknown): string {
-  if (!(error instanceof Error)) return `thrown=${typeof error}`;
+/** A name or code the line keeps as it is; anything else could carry a path or words, and is cut. */
+const IDENTIFIER = /^[A-Za-z0-9_.-]{1,64}$/u;
+
+/** `<name>[:<code>]`, each kept only as an identifier. */
+function errorKind(error: Error): string {
+  const name = IDENTIFIER.test(error.name) ? error.name : "Error";
   const code =
     "code" in error && (typeof error.code === "string" || typeof error.code === "number")
-      ? `:${error.code}`
+      ? String(error.code)
       : "";
+  return IDENTIFIER.test(code) ? `${name}:${code}` : name;
+}
+
+function oneError(error: unknown, withMessage: boolean): string {
+  if (!(error instanceof Error)) return `thrown=${typeof error}`;
+  if (!withMessage) return errorKind(error);
   const [first = ""] = error.message.split("\n");
   const message = [...first].slice(0, MESSAGE_CHARACTERS).join("");
-  return `${error.name}${code} ${JSON.stringify(message)}`;
+  return `${errorKind(error)} ${JSON.stringify(message)}`;
+}
+
+/** `error=` the error, then `cause=` each cause it was thrown with, as deep as {@link CAUSES}. */
+function errorParts(error: unknown, withMessage: boolean): string[] {
+  const parts = [`error=${oneError(error, withMessage)}`];
+  let cause = error instanceof Error ? error.cause : undefined;
+  for (let depth = 0; cause !== undefined && depth < CAUSES; depth += 1) {
+    parts.push(`cause=${oneError(cause, withMessage)}`);
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return parts;
 }
 
 /**
@@ -24,11 +46,14 @@ function oneError(error: unknown): string {
  * for each cause it was thrown with. Session IDs and words stay out; the time is the log's.
  */
 export function saveFailureLine(notice: string, tries: number, error: unknown): string {
-  const parts = [`work_save_failed notice=${notice} try=${tries} error=${oneError(error)}`];
-  let cause = error instanceof Error ? error.cause : undefined;
-  for (let depth = 0; cause !== undefined && depth < CAUSES; depth += 1) {
-    parts.push(`cause=${oneError(cause)}`);
-    cause = cause instanceof Error ? cause.cause : undefined;
-  }
-  return parts.join(" ");
+  return [`work_save_failed notice=${notice} try=${tries}`, ...errorParts(error, true)].join(" ");
+}
+
+/**
+ * `<code> error=<name>[:<code>]`, and `cause=` the same for each cause: why records or a registry
+ * did not read. Messages stay out, as do the repository and its path (ADR-0768): a read error's
+ * message names the file it read.
+ */
+export function readFailureLine(code: string, error: unknown): string {
+  return [code, ...errorParts(error, false)].join(" ");
 }
