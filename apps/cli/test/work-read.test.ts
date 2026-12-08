@@ -1,16 +1,20 @@
 import {
+  askWork,
   assignWork,
   EMPTY_WORK_LEDGER,
   finishWork,
   foldWorkLedger,
+  OWNER,
+  ownerWrote,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
 import type { EventEnvelope } from "@lervo/schemas";
+import { advertisedCoreRequestNames } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { workOf } from "../src/work-read.js";
+import { workOf, workRequestOf } from "../src/work-read.js";
 
 const agent = (name: string): WorkAgent => ({
   kind: "agent",
@@ -159,5 +163,101 @@ describe("the work a backed name went with (work.read)", () => {
       kind: "other",
       doneWhen: null,
     });
+  });
+
+  it("reads work the owner gave by the change that created it, not by the owner's later message", () => {
+    // `- agt_eren` on a Next line: the owner's message made the record, and a later one joined it.
+    const store = new Store();
+    // Each message has its own ID; the second joins the record the first made, as an `added` change.
+    const message = (n: number, at: string) =>
+      store.apply(
+        ownerWrote(store.ledger, {
+          agent: agent("eren"),
+          itemId: id(n),
+          title: "Owner message",
+          startsTurn: true,
+          now: at,
+        }),
+        at,
+      );
+    message(1, "2026-12-08T10:00:00.000Z");
+    message(2, "2026-12-08T10:05:00.000Z");
+    expect(store.ledger.records.get(id(1))?.revision).toBe(2);
+    expect(store.ledger.records.has(id(2))).toBe(false);
+    const work = workOf(store as never, {
+      itemId: id(1),
+      from: null,
+      to: "agt_eren",
+      at: "2026-12-08T10:06:00.000Z",
+    });
+    expect(work).toEqual({
+      itemId: id(1),
+      fromAgentId: null,
+      toAgentId: "agt_eren",
+      title: "Owner message",
+      doneWhen: "The owner's message is answered and what it asks for is done.",
+      kind: "new_work",
+      commit: null,
+      status: "open",
+      statusAgentId: "agt_eren",
+      statusCommit: null,
+    });
+  });
+
+  it("names a person who holds the work as null, and the work as waiting for them", () => {
+    // `agt_mira -` on a Next line: Mira gave the work, and Eren's question took it to the owner.
+    const store = new Store();
+    assigned(store, "mira", "eren", 1, "2026-12-08T10:00:00.000Z");
+    store.apply(
+      askWork(store.ledger, { itemId: id(1), by: agent("eren"), to: OWNER }),
+      "2026-12-08T10:10:00.000Z",
+    );
+    expect(store.ledger.records.get(id(1))?.with).toEqual(OWNER);
+    expect(
+      workOf(store as never, {
+        itemId: id(1),
+        from: "agt_mira",
+        to: null,
+        at: "2026-12-08T10:11:00.000Z",
+      }),
+    ).toMatchObject({
+      fromAgentId: "agt_mira",
+      toAgentId: null,
+      kind: "new_work",
+      doneWhen: "it is finished",
+      status: "open",
+      statusAgentId: null,
+    });
+    // Eren's question, read for the owner it went to, waits for that person.
+    expect(
+      workOf(store as never, {
+        itemId: id(1),
+        from: "agt_eren",
+        to: null,
+        at: "2026-12-08T10:11:00.000Z",
+      }),
+    ).toMatchObject({ kind: "question", status: "waits", statusAgentId: null });
+  });
+
+  it("takes null as a person in the arguments, and never a missing or unknown party", () => {
+    const base = {
+      workspaceId: `wsp_${"a".repeat(24)}`,
+      itemId: id(1),
+      at: "2026-12-08T10:00:00.000Z",
+    };
+    expect(workRequestOf({ ...base, fromAgentId: null, toAgentId: "agt_eren" })).toEqual({
+      ...base,
+      from: null,
+      to: "agt_eren",
+    });
+    expect(workRequestOf({ ...base, fromAgentId: "agt_mira", toAgentId: null })).toMatchObject({
+      from: "agt_mira",
+      to: null,
+    });
+    expect(workRequestOf({ ...base, toAgentId: "agt_eren" })).toBeNull();
+    expect(workRequestOf({ ...base, fromAgentId: "person", toAgentId: "agt_eren" })).toBeNull();
+    expect(workRequestOf({ ...base, fromAgentId: "agt_mira", toAgentId: undefined })).toBeNull();
+    // An interface asks for a person only of a core that says it reads one.
+    expect(advertisedCoreRequestNames).toContain("work.read_people");
   });
 });
