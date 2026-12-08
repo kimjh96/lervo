@@ -10,6 +10,8 @@ import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import { judgeOwnerRuleTurn, type OwnerRuleTurnAsk } from "../src/owner-rule-turn-judge.js";
 import {
   readTurnTranscript,
+  TURN_GIVEN_CONTEXT_CHARACTERS,
+  TURN_GIVEN_CONTEXTS_CHARACTERS,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
 } from "../src/owner-rule-turn-evidence.js";
@@ -419,6 +421,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
     actionsNotShown: 0,
     earlierTurnNotRead: false,
     openWork: [],
+    givenContext: [],
   };
 
   it("checks each named violation on its own and confirms only what the check agrees with", async () => {
@@ -531,7 +534,41 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
         executionRoot: "/repo",
         openWork: [],
       }),
-    ).toMatchObject({ basis: "last_message", messages: ["마쳤어요."], actions: [] });
+    ).toMatchObject({
+      basis: "last_message",
+      messages: ["마쳤어요."],
+      actions: [],
+      givenContext: [],
+    });
+  });
+
+  it("gives the judge the newest contexts the turn's prompt brought, each and all bounded (ADR-0798)", () => {
+    const given = (hookEvent: string, content: string) =>
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent, content },
+      });
+    const evidence = (lines: string[]) =>
+      turnJudgmentEvidence({
+        reading: claudeKnowledge,
+        transcript: { lines, end: 0, earlierNotRead: false },
+        lastMessage: null,
+        executionRoot: "/repo",
+        openWork: [],
+      }).givenContext;
+    const [a, b, c] = ["a", "b", "c"].map((letter) => letter.repeat(3_000));
+    // Together past the bound: the oldest goes, and the order stays.
+    expect(
+      evidence([
+        given("SessionStart", a!),
+        given("UserPromptSubmit", b!),
+        given("PreToolUse", "for one call"),
+        given("UserPromptSubmit", c!),
+      ]),
+    ).toEqual([b, c]);
+    const long = evidence([given("UserPromptSubmit", "x".repeat(5_000))]);
+    expect(long).toEqual([`${"x".repeat(TURN_GIVEN_CONTEXT_CHARACTERS - 1)}…`]);
+    expect(TURN_GIVEN_CONTEXTS_CHARACTERS).toBe(8_000);
   });
 
   it("reads at most the last 1 MiB of a turn, whole lines only, and says so", async () => {

@@ -195,14 +195,21 @@ export function claudeNamedPaths(
 
 /**
  * Claude Code records each hook's added context as an `attachment` of type
- * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
- * or any other record, contributes nothing.
+ * `hook_additional_context`, whose `content` is what the model received, and names the hook in
+ * `hookEvent`. A line that is not JSON, or any other record, contributes nothing; with `events`,
+ * neither does a context another hook added.
  */
-export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
+function hookContexts(
+  transcriptLines: readonly string[],
+  events: ReadonlySet<string> | null,
+): string[] {
   const contexts: string[] = [];
   for (const line of transcriptLines) {
     if (!line.includes('"hook_additional_context"')) continue;
-    let record: { type?: unknown; attachment?: { type?: unknown; content?: unknown } };
+    let record: {
+      type?: unknown;
+      attachment?: { type?: unknown; hookEvent?: unknown; content?: unknown };
+    };
     try {
       record = JSON.parse(line) as typeof record;
     } catch {
@@ -210,12 +217,26 @@ export function claudeModelContexts(transcriptLines: readonly string[]): string[
     }
     if (record.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
       continue;
+    if (events !== null && !events.has(String(record.attachment.hookEvent))) continue;
     const content = record.attachment.content;
     if (typeof content === "string") contexts.push(content);
     else if (Array.isArray(content))
       for (const part of content) if (typeof part === "string") contexts.push(part);
   }
   return contexts;
+}
+
+/** Every hook context Claude Code recorded as given to the model. */
+export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
+  return hookContexts(transcriptLines, null);
+}
+
+/** The hooks that add context when a prompt arrives or a session starts (ADR-0798). */
+const PROMPT_HOOK_EVENTS: ReadonlySet<string> = new Set(["UserPromptSubmit", "SessionStart"]);
+
+/** The hook context Claude Code recorded as given with a prompt or at a session's start. */
+export function claudeTurnPromptContexts(transcriptLines: readonly string[]): string[] {
+  return hookContexts(transcriptLines, PROMPT_HOOK_EVENTS);
 }
 
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
@@ -236,6 +257,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
     return command !== null && shellGitHubReadsOnly(command);
   },
   modelContexts: claudeModelContexts,
+  turnPromptContexts: claudeTurnPromptContexts,
   turnMessages: claudeTurnMessages,
   turnToolResults: claudeTurnToolResults,
   turnPrompt: claudeTurnPrompt,

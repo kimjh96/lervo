@@ -175,6 +175,43 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
     );
   });
 
+  it("never sends the judge a rule only GitHub denials check, which refuse what they cannot read (ADR-0798)", () => {
+    const denied = (...checks: string[]) =>
+      enforcement({ points: checks.map((check) => ({ point: "tool_call" as const, check })) });
+    expect(knowledgeRuleJudgedAtStop(denied("deny github_review"), true)).toBe(false);
+    expect(knowledgeRuleJudgedAtStop(denied("deny pull_request_title"), true)).toBe(false);
+    // A ci point beside the denial changes nothing: the judge still has nothing to see.
+    expect(
+      knowledgeRuleJudgedAtStop(
+        enforcement({
+          points: [
+            { point: "ci", check: "commitlint" },
+            { point: "tool_call", check: "deny pull_request_title" },
+          ],
+        }),
+        true,
+      ),
+    ).toBe(false);
+    // A path denial lets through what it cannot read, so the judge still reads the turn.
+    expect(knowledgeRuleJudgedAtStop(denied("deny path ~/orca"), true)).toBe(true);
+    // A check that only delivers the rule beside the denial still brings the judge the turn.
+    expect(knowledgeRuleJudgedAtStop(denied("deny github_review", "gh pr review"), true)).toBe(
+      true,
+    );
+    // The judge reads the turn's words for a rule with a turn_words point too.
+    expect(
+      knowledgeRuleJudgedAtStop(
+        enforcement({
+          points: [
+            { point: "tool_call", check: "deny github_review" },
+            { point: "turn_words", check: "" },
+          ],
+        }),
+        true,
+      ),
+    ).toBe(true);
+  });
+
   it("names each point, its gaps, and the reason a rule has none", () => {
     expect(
       knowledgeRuleEnforcementLines(

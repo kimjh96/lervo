@@ -25,6 +25,7 @@ const evidence: OwnerRuleTurnEvidence = {
   actionsNotShown: 0,
   earlierTurnNotRead: false,
   openWork: [{ itemId: "pli_1", title: "Ship it", doneWhen: "Merged", state: "yours" }],
+  givenContext: [],
 };
 const named = (rule: number, kind: "message" | "action", index: number, quote: string) => ({
   rule,

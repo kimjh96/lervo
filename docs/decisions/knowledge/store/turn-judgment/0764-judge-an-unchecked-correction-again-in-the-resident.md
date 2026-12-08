@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amended by: [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) (one cycle judges every due turn and correction)
+Amended by: [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) (one cycle judges every due turn and correction), [ADR-0798](0798-judge-a-rule-only-where-the-turn-can-show-it.md) (the rules of a turn that recorded none)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("The second `Stop`"), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (what the resident judges), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (the entries a hold named), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Sent back once, Unfinished), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md) (`correctionsUnchecked`)
 
 ## Context
@@ -23,7 +23,7 @@ The cause: the second `Stop` was the only judge of a correction, and it kept not
 ### The resident judges it again
 
 - **Which.** A held turn's own `afterHold` that is `unchecked` and records `transcript` and `at`. The resident takes it in its entry's place in the record's order, oldest first, as it takes an unchecked turn. Within one entry it judges the turn's own `unchecked` judgment first and its correction after.
-- **Against which rules.** The turn's recorded rules, or every rule for every action when it recorded none, and every rule the hold named: the violations of each entry it marked `heldBy`, and those of each `afterHold` it marked. The turn is judged for promises as ADR-0747 says, also when only the hold named the promise requirement, against the records open at the second `Stop`'s `at`.
+- **Against which rules.** The turn's recorded rules, or, when it recorded none, every rule for every action that its enforcement profile lets the judge see in that turn, as at `Stop` ([ADR-0798](0798-judge-a-rule-only-where-the-turn-can-show-it.md)), and every rule the hold named: the violations of each entry it marked `heldBy`, and those of each `afterHold` it marked. The turn is judged for promises as ADR-0747 says, also when only the hold named the promise requirement, against the records open at the second `Stop`'s `at`.
 - **What it writes.** The held turn's `afterHold` takes the judgment. Each `afterHold` that names it with `by` and is still `unchecked` takes the violations of only the rules its entry broke. As when a turn is judged again, a violation an earlier judgment confirmed stays, a new one is added once for each rule and message or action, and the stretch, `heldBy`, and `by` stay. All of these entries are written in one write, and only while the record holds each exactly as the resident read it; otherwise none is written and a later cycle reads them again. So no entry reads as put right while another the same words speak for stays unchecked.
 - **Bounds.** As for a turn: a call the host held back costs nothing; a judgment that ran and did not finish spends one of two resident attempts, counted as `afterHold.residentAttempts`; at most three judgment calls, counted as `afterHold.residentJudgeCalls`. A correction past either bound stays `unchecked` and visible. It never holds a turn: ADR-0753 holds a violation its `afterHold` carries at the session's next first `Stop`, as for any other.
 

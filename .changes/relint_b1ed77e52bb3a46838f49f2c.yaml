@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b1ed77e52bb3a46838f49f2c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge an owner rule only where the turn can show it: the judge reads the turn's given context, treats a rule the turn gave no occasion to break as kept, and is no longer asked about rules whose calls are refused whole"

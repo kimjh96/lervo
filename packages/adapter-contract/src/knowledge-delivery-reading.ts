@@ -175,6 +175,14 @@ export interface KnowledgeDeliveryReading {
    */
   modelContexts?(transcriptLines: readonly string[]): string[];
   /**
+   * The hook context the provider recorded as given to the model when a prompt arrived or a
+   * session started, in `transcriptLines`, in order: what Lervo told the agent its turn starts
+   * from, such as its open work, plan, and health and attention lines (ADR-0798). Context given
+   * with a tool call is not returned. Absent for a provider whose transcript shows no hook context
+   * Lervo can read: its turns are judged without it.
+   */
+  turnPromptContexts?(transcriptLines: readonly string[]): string[];
+  /**
    * The agent's own text messages and tool calls in `transcriptLines`, in order (ADR-0738). The
    * lines are one turn's stretch of the transcript, from where its prompt was recorded; a line
    * that does not read contributes nothing. Absent for a provider whose transcript Lervo cannot

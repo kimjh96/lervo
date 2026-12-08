@@ -16,6 +16,9 @@ export const TURN_TRANSCRIPT_BYTES = 1024 * 1024;
 /** Each action's text, and all of them together (ADR-0738, "Bounds"). */
 export const TURN_ACTION_CHARACTERS = 300;
 export const TURN_ACTIONS_CHARACTERS = 8000;
+/** Each context Lervo gave the agent, and all of them together (ADR-0798). */
+export const TURN_GIVEN_CONTEXT_CHARACTERS = 4000;
+export const TURN_GIVEN_CONTEXTS_CHARACTERS = 8000;
 
 export interface TurnTranscript {
   lines: string[];
@@ -164,6 +167,7 @@ export function turnJudgmentEvidence(input: {
       actionsNotShown: 0,
       earlierTurnNotRead: false,
       openWork: input.openWork,
+      givenContext: [],
     };
   const messages: string[] = [];
   const actions: string[] = [];
@@ -193,7 +197,29 @@ export function turnJudgmentEvidence(input: {
     actionsNotShown,
     earlierTurnNotRead: input.transcript.earlierNotRead,
     openWork: input.openWork,
+    givenContext: givenContext(input.reading!.turnPromptContexts?.(input.transcript.lines) ?? []),
   };
+}
+
+/**
+ * The contexts Lervo gave the agent in the turn, in order, each cut to
+ * `TURN_GIVEN_CONTEXT_CHARACTERS`; the newest are kept when together they would pass
+ * `TURN_GIVEN_CONTEXTS_CHARACTERS`, since the context given with the turn's own prompt is the
+ * one its rules are about (ADR-0798).
+ */
+function givenContext(contexts: readonly string[]): string[] {
+  const kept: string[] = [];
+  let characters = 0;
+  for (const context of [...contexts].reverse()) {
+    const text =
+      context.length <= TURN_GIVEN_CONTEXT_CHARACTERS
+        ? context
+        : `${context.slice(0, TURN_GIVEN_CONTEXT_CHARACTERS - 1)}…`;
+    if (characters + text.length > TURN_GIVEN_CONTEXTS_CHARACTERS) break;
+    characters += text.length;
+    kept.unshift(text);
+  }
+  return kept;
 }
 
 /**

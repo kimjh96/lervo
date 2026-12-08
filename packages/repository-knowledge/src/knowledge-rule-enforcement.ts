@@ -121,7 +121,9 @@ export function knowledgeRuleUnenforced(
  * delivered it, even when the judge reads that turn's words for it (`4506`); a rule with a
  * `turn_words` point and no `tool_call` point every turn; never otherwise. A rule with no profile
  * for its text is sent as before, so no rule leaves the judge until a profile says where else it
- * is checked.
+ * is checked. ADR-0798: a rule whose only `tool_call` checks are GitHub denials and that has no
+ * `turn_words` point is never sent, since the denial refuses each call it cannot read and so
+ * leaves the judge nothing to see.
  */
 export function knowledgeRuleJudgedAtStop(
   enforcement: KnowledgeRuleEnforcement | null | undefined,
@@ -129,8 +131,19 @@ export function knowledgeRuleJudgedAtStop(
 ): boolean {
   if (enforcement === null || enforcement === undefined) return true;
   const points = new Set(enforcement.points.map((point) => point.point));
-  if (points.has("tool_call")) return deliveredByToolCall;
+  if (points.has("tool_call"))
+    return deliveredByToolCall && (points.has("turn_words") || !refusedWhole(enforcement));
   return points.has("turn_words");
+}
+
+/** Whether every `tool_call` check of the rule is a denial that refuses what it cannot read. */
+function refusedWhole(enforcement: KnowledgeRuleEnforcement): boolean {
+  return enforcement.points
+    .filter((point) => point.point === "tool_call")
+    .every((point) => {
+      const denial = knowledgeRuleCallDenial(point.check);
+      return denial !== null && denial !== "invalid" && denial.name !== "path";
+    });
 }
 
 /** One line per point, and the reason for a rule no point checks. */

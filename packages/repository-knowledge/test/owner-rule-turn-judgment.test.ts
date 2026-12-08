@@ -33,6 +33,7 @@ const evidence: OwnerRuleTurnEvidence = {
   actionsNotShown: 0,
   earlierTurnNotRead: false,
   openWork: [{ itemId: "pli_1", title: "Ship it", state: "yours to do" }],
+  givenContext: ['Lervo work: 1 is yours.\n- pli_1 "Ship it": yours to do'],
 };
 
 describe("owner rule turn judgment contract (ADR-0738)", () => {
@@ -55,7 +56,10 @@ describe("owner rule turn judgment contract (ADR-0738)", () => {
     // Rules and turn travel as untrusted data, by position; nothing asks for a rule ID back.
     expect(judgment).toMatchObject({
       untrustedRules: [{ position: 0 }, { position: 1 }],
-      untrustedTurn: { messages: [{ position: 0, text: "Now the diffs." }, { position: 1 }] },
+      untrustedTurn: {
+        messages: [{ position: 0, text: "Now the diffs." }, { position: 1 }],
+        givenContext: evidence.givenContext,
+      },
     });
   });
 
