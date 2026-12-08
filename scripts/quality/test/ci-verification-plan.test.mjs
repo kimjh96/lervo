@@ -452,6 +452,9 @@ describe("aggregate verification", () => {
       // The "ADE checks" job runs the ADE release checker, which imports the release modules.
       "scripts/release/commands/check-ade-release.mjs",
       "scripts/release/lib/release-intent.mjs",
+      // The ADE tests check the code against the motion table, and the build runs the marker.
+      "docs/specifications/execution/product-surfaces/ade-motion.md",
+      "scripts/distribution/mark-build-output.mjs",
       ".github/workflows/code-quality.yml",
       "pnpm-lock.yaml",
       "package.json",
@@ -459,7 +462,8 @@ describe("aggregate verification", () => {
       expect(required("pull_request", ["docs/x.md", path]), path).toBe(true);
     for (const path of [
       "packages/core/src/x.ts",
-      "docs/specifications/execution/product-surfaces/ade-motion.md",
+      "docs/specifications/execution/terminal-hooks.md",
+      "scripts/distribution/check-built-cli.mjs",
       "README.md",
       ".changes/relint_x.yaml",
       ".github/workflows/release.yml",

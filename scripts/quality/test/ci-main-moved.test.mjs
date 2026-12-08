@@ -730,6 +730,40 @@ describe("#1421 replayed on the mains that took #1464 and #1541 (ADR-0800)", () 
       [],
     );
   });
+
+  it("holds an ADE pull request when main changes only what the ADE reads outside apps/ade", () => {
+    // Orin's counterexample on b737fca6d: a pull request adds `/* motion: Sidebar footer notices */`
+    // to NoticeLine.tsx, and main renames that row of the motion table, which
+    // apps/ade/test/motion.test.ts checks the code against. Each passes alone; merged, they fail.
+    const notices = {
+      number: 1,
+      head: otherHead,
+      files: ["apps/ade/src/features/connection/view/NoticeLine.tsx"],
+    };
+    for (const changed of [
+      "docs/specifications/execution/product-surfaces/ade-motion.md",
+      "docs/specifications/execution/product-surfaces/ade-design-system.md",
+      "scripts/distribution/mark-build-output.mjs",
+    ]) {
+      assert.deepEqual(
+        affectedPullRequests({ changed: [changed], pullRequests: [notices] }).map(
+          ({ number, reason }) => [number, reason],
+        ),
+        [[1, "ade_input"]],
+        changed,
+      );
+      assert.equal(adeVerificationRequired({ eventName: "push", paths: [changed] }), true, changed);
+    }
+    for (const changed of [
+      "docs/specifications/execution/terminal-hooks.md",
+      "scripts/distribution/check-built-cli.mjs",
+    ])
+      assert.deepEqual(
+        affectedPullRequests({ changed: [changed], pullRequests: [notices] }),
+        [],
+        changed,
+      );
+  });
 });
 
 describe("holding on a push", () => {
