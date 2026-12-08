@@ -38,8 +38,11 @@ const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezi
  * read whole, so `backdrop-filter: none` is no glass (Orin, pli_cb33fefb).
  */
 const BLURS = /backdrop-filter\s*:(?!\s*none\b)/iu;
-/** A selector that styles a closing or leaving surface, with or without a value. */
-const CLOSING = /\[data-(?:closing|leaving)(?:[~|^$*]?=[^\]]*)?\]/iu;
+/**
+ * A selector that styles a closing or leaving surface, with or without a value, in any namespace:
+ * `[*|data-closing]` and `[|data-closing]` match the same element (Orin, pli_cb33fefb).
+ */
+const CLOSING = /\[(?:(?:[\w-]+|\*)?\|)?data-(?:closing|leaving)(?:[~|^$*]?=[^\]]*)?\]/iu;
 
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`

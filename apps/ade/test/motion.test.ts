@@ -256,7 +256,7 @@ describe("the motion check", () => {
     ]);
   });
 
-  it("reads a stylesheet's rules as CSS resolves them, nested, escaped, or named by a string", () => {
+  it("reads a stylesheet's rules as CSS resolves them, nested, escaped, namespaced, or named by a string", () => {
     // Each of these closed a glass by its opacity unseen while the check matched text (Orin, pli_cb33fefb).
     const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";
     const close = (name: string) =>
@@ -278,6 +278,10 @@ describe("the motion check", () => {
       .\\65 scaped { ${glass} }
       .escaped[data-closing] { animation: \\6e 5 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes n5 { to { o\\70 acity: 0; } }
+      .any[*|data-closing] { ${close("n3")} }
+      .any { ${glass} }
+      .none[|data-leaving] { ${close("n3")} }
+      .none { ${glass} }
     `;
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: .nested[data-closing] closes a glass surface by its opacity",
@@ -286,6 +290,8 @@ describe("the motion check", () => {
       "x.css: .spaced[data-leaving] closes a glass surface by its opacity",
       "x.css: .named[data-closing] closes a glass surface by its opacity",
       "x.css: .escaped[data-closing] closes a glass surface by its opacity",
+      "x.css: .any[*|data-closing] closes a glass surface by its opacity",
+      "x.css: .none[|data-leaving] closes a glass surface by its opacity",
     ]);
   });
 
