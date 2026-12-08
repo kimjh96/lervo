@@ -166,6 +166,13 @@ describe("the files a Codex call surely writes (ADR-0761)", () => {
     expect(codexKnowledgeToolCalls("Bash", { command: ["sh", "r.sh"] }, cwd, earlier)).toEqual([
       { kind: "action", action: "review", githubPost: true },
     ]);
+    const writer = codexKnowledge.writtenFiles("apply_patch", {
+      input: "*** Add File: w.sh\n+printf 'gh pr review 7 -a' > s.sh",
+    });
+    expect(codexKnowledge.writtenFiles("Bash", { command: ["sh", "w.sh"] }, writer)).toEqual([
+      { name: "s.sh", path: false, content: "gh pr review 7 -a" },
+    ]);
+    expect(codexKnowledge.writtenFiles("Bash", { command: ["sh", "w.sh"] })).toEqual([]);
     expect(
       codexKnowledge.githubUnread("Bash", { command: ["./r.sh"] }, [
         { name: "r.sh", path: false, content: null },

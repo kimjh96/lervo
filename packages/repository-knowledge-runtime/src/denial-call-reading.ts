@@ -80,7 +80,7 @@ export function addWrittenFiles(
 ): void {
   let files: KnowledgeWrittenFile[];
   try {
-    files = reading.writtenFiles(toolName, input);
+    files = reading.writtenFiles(toolName, input, written);
   } catch {
     return;
   }

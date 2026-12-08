@@ -326,6 +326,14 @@ describe("the files a Claude Code call surely writes (ADR-0761)", () => {
       { kind: "action", action: "review", githubPost: true },
     ]);
     expect(claudeKnowledgeToolCalls("Bash", { command: "sh /repo/r.sh" }, cwd)).toEqual([]);
+    const writer = claudeKnowledge.writtenFiles("Write", {
+      file_path: "/repo/w.sh",
+      content: "printf 'gh pr review 7 -a' > s.sh",
+    });
+    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" }, writer)).toEqual([
+      { name: "s.sh", path: false, content: "gh pr review 7 -a" },
+    ]);
+    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" })).toEqual([]);
     const copied = claudeKnowledge.writtenFiles("Bash", { command: "cp a ./hh" });
     expect(claudeKnowledge.githubUnread("Bash", { command: "./hh pr review" }, copied)).toBe(
       "hh pr review",

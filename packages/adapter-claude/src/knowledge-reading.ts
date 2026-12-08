@@ -137,12 +137,17 @@ function writtenText(toolName: string, input: unknown): string {
 
 /**
  * The files a Claude Code tool call surely writes (ADR-0761): a file tool's file, with the text it
- * writes, and the files a shell command writes, with the text where the command shows it.
+ * writes, and the files a shell command writes, with the text where the command shows it, read
+ * with the files earlier calls wrote so a script one of them wrote writes its files too.
  */
-export function claudeWrittenFiles(toolName: string, input: unknown): KnowledgeWrittenFile[] {
+export function claudeWrittenFiles(
+  toolName: string,
+  input: unknown,
+  earlier: readonly KnowledgeWrittenFile[] = [],
+): KnowledgeWrittenFile[] {
   if (toolName === "Bash") {
     const command = stringField(input, "command");
-    return command === null ? [] : [...shellExecution(command).written];
+    return command === null ? [] : [...shellExecution(command, earlier).written];
   }
   if (!(WRITE_TOOLS as readonly string[]).includes(toolName)) return [];
   const target = stringField(input, "file_path") ?? stringField(input, "notebook_path");

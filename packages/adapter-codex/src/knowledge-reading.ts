@@ -94,12 +94,17 @@ const PATCH_HEADER = /^\*\*\* (Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (
 
 /**
  * The files a Codex tool call surely writes (ADR-0761): each file a patch adds or updates, with
- * the lines it adds, and the files a shell command writes, with the text where it shows it.
+ * the lines it adds, and the files a shell command writes, with the text where it shows it, read
+ * with the files earlier calls wrote so a script one of them wrote writes its files too.
  */
-export function codexWrittenFiles(toolName: string, input: unknown): KnowledgeWrittenFile[] {
+export function codexWrittenFiles(
+  toolName: string,
+  input: unknown,
+  earlier: readonly KnowledgeWrittenFile[] = [],
+): KnowledgeWrittenFile[] {
   if (toolName === "Bash") {
     const command = shellCommand(input);
-    return command === null ? [] : [...shellExecution(command).written];
+    return command === null ? [] : [...shellExecution(command, earlier).written];
   }
   if (toolName !== "apply_patch") return [];
   const files: { target: string; lines: string[] }[] = [];

@@ -134,9 +134,15 @@ export interface KnowledgeDeliveryReading {
    * shows it whole, as a file tool's content or a shell `printf … > file`, else null (ADR-0761).
    * A file a later call of the same turn runs is read as that call's code. An edit that shows only
    * part of the file, such as a replaced string, gives that part: what runs is not wholly read,
-   * but a `gh` the edit adds is.
+   * but a `gh` the edit adds is. `earlier`, the files the turn's earlier calls wrote, are read
+   * where the call runs one, so a file a script an earlier call wrote writes when it runs is one
+   * this call writes too.
    */
-  writtenFiles(toolName: string, input: unknown): KnowledgeWrittenFile[];
+  writtenFiles(
+    toolName: string,
+    input: unknown,
+    earlier?: readonly KnowledgeWrittenFile[],
+  ): KnowledgeWrittenFile[];
   /**
    * Every absolute path one tool call reaches, inside the checkout or not: the directory it runs
    * in, the paths its tool fields name, and the absolute or home paths of its shell words, with

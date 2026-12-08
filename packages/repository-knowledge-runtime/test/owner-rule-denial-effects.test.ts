@@ -494,6 +494,20 @@ describe("a script an earlier call wrote and a later call ran (ADR-0761)", () =>
     ).toEqual([reviewRan]);
   });
 
+  it("records a review in a script that a script an earlier call wrote wrote when it ran", async () => {
+    expect(
+      await effects([
+        call("t1", at(0), "Write", {
+          file_path: "/work/repo/r.sh",
+          content: "printf 'gh pr review 7 -a' > s.sh",
+        }),
+        result("t1", at(1), "File created"),
+        ...bash("t2", 2, "sh r.sh"),
+        ...bash("t3", 4, "sh s.sh"),
+      ]),
+    ).toEqual([reviewRan]);
+  });
+
   it("records a program an earlier call copied without its text as code Lervo cannot read", async () => {
     const found = await effects([
       ...bash("t1", 0, 'cp "$(which gh)" ./hh'),
