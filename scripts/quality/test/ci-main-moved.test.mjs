@@ -920,6 +920,64 @@ describe("GitHub calls", () => {
       await new Promise((done) => server.close(done));
     }
   });
+
+  // Orin F1 (pli_8fa8c151): only the process exit code fails the job's own check run, so the
+  // settle step is run as the workflow runs it, not only through settle().
+  it("fails the settle step's process only when the holds cannot be settled", async () => {
+    async function settleProcess(holdsStatus) {
+      const seen = [];
+      const server = createServer((request, response) => {
+        seen.push(`${request.method} ${request.url.split("?")[0]}`);
+        if (request.url.includes("/check-runs?")) {
+          response.writeHead(holdsStatus, { "content-type": "application/json" });
+          response.end(JSON.stringify({ check_runs: [] }));
+        } else response.writeHead(404).end("{}");
+      });
+      await new Promise((done) => server.listen(0, "127.0.0.1", done));
+      let child;
+      try {
+        child = spawn(
+          process.execPath,
+          [resolve(import.meta.dirname, "../ci-main-moved.mjs"), "settle"],
+          {
+            env: {
+              ...process.env,
+              GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+              GITHUB_REPOSITORY: repository,
+              GITHUB_RUN_ID: "77",
+              GH_TOKEN: "t",
+              HEAD_SHA: head1391,
+              TESTED_BASE: "d".repeat(40),
+              VERIFICATION: "success",
+              SUPERSEDED: "",
+              RUN_URL: runUrl,
+            },
+            stdio: ["ignore", "pipe", "ignore"],
+          },
+        );
+        let stdout = "";
+        child.stdout.on("data", (chunk) => (stdout += chunk));
+        const code = await new Promise((done) => {
+          child.on("close", done);
+          setTimeout(() => done("running"), 10_000).unref();
+        });
+        return { code, seen, stdout };
+      } finally {
+        child?.kill();
+        await new Promise((done) => server.close(done));
+      }
+    }
+    const holdsPath = `GET /repos/${repository}/commits/${head1391}/check-runs`;
+    // A refusal is not tried again, so the step fails at once and names why.
+    const refused = await settleProcess(403);
+    assert.equal(refused.code, 1);
+    assert.deepEqual(refused.seen, [holdsPath]);
+    assert.match(refused.stdout, /^::error::Holds on [0-9a-f]{40} were not settled/mu);
+    // A head with no hold passes, and settle spends no call on the budget.
+    const unheld = await settleProcess(200);
+    assert.equal(unheld.code, 0, unheld.stdout);
+    assert.deepEqual(unheld.seen, [holdsPath]);
+  });
 });
 
 describe("workflow wiring", () => {
