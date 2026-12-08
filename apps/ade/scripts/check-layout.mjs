@@ -5,7 +5,8 @@
 // tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened
 // list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
-// keeps a line the person opens or closes where it stands (`layout-following.mjs`).
+// keeps a line the person opens or closes where it stands (`layout-following.mjs`), and lets the
+// launch view and the sidebar's moved and unfolded rows end on their own fades (`layout-marks.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -23,6 +24,7 @@ import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { marksChecks } from "./layout-marks.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
 import { unsureChecks } from "./layout-unsure.mjs";
@@ -347,6 +349,7 @@ Object.assign(
   speakerChecks,
   footerNoticeChecks,
   followingChecks,
+  marksChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));

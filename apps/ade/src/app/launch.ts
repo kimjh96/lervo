@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { enteringMs } from "@lervo/ui";
+import { fadesOf } from "@lervo/ui";
 
 import { useConnectionStore } from "../features/connection";
 import { useWorkspaceStore } from "../features/workspaces";
@@ -63,11 +63,14 @@ export function useLaunchViewLeaves(launched: boolean): void {
   }, [launched]);
 }
 
-/** Fades the launch view out and removes it; a document without one is left as it is. */
+/**
+ * Fades the launch view out and removes it once its own fade ends, however late the first frame
+ * comes; a document without one is left as it is.
+ */
 function leaveLaunchView(): void {
   const view = document.getElementById("launch");
   if (view === null || view.dataset.leaving !== undefined) return;
   performance.mark("lervo:launched");
   view.dataset.leaving = "";
-  setTimeout(() => view.remove(), enteringMs());
+  void Promise.allSettled(fadesOf(view).map((fade) => fade.finished)).then(() => view.remove());
 }

@@ -2,7 +2,8 @@
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
 // sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
-// conversation to open lines in (`following.tsx`).
+// conversation to open lines in (`following.tsx`), and the launch view over the sidebar's list,
+// whose marks end on their own fades (`marks.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -25,6 +26,7 @@ import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { following, followingAppend } from "./following";
+import { marks, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -243,6 +245,10 @@ function notice(): void {
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
+      marks: () => void;
+      marksLaunch: () => void;
+      marksPin: typeof marksPin;
+      marksUnfold: typeof marksUnfold;
     };
   }
 ).__layout = {
@@ -253,4 +259,8 @@ function notice(): void {
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
+  marks: () => marks(root, intl),
+  marksLaunch: () => marksLaunch(root, intl),
+  marksPin,
+  marksUnfold,
 };

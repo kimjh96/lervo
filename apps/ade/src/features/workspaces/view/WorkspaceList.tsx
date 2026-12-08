@@ -2,7 +2,7 @@ import { conversationOrder, MAXIMUM_OWNER_TITLE_CHARACTERS } from "@lervo/sessio
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
-  enteringMs,
+  dropAfterShown,
   InlineAlert,
   Kbd,
   ListRow,
@@ -58,15 +58,16 @@ function Row(props: {
   depth: 0 | 1;
   children: ReactNode;
 }) {
-  const space = useItemSpace<HTMLLIElement>(props.arrived || props.revealed, props.leaving);
-  // Only the row's first render says whether an unfold showed it, so its fade runs to the end.
-  const [revealed] = useState(props.revealed && !props.arrived);
+  // Only the row's first render says how it came, as the lists drop their marks once it is shown,
+  // so its fade runs to its own end.
+  const [came] = useState({ arrived: props.arrived, revealed: props.revealed && !props.arrived });
+  const space = useItemSpace<HTMLLIElement>(came.arrived || came.revealed, props.leaving);
   return (
     <li
       ref={space}
       data-depth={props.depth === 1 ? "1" : undefined}
-      data-arrived={props.arrived ? "true" : undefined}
-      data-revealed={revealed ? "" : undefined}
+      data-arrived={came.arrived ? "true" : undefined}
+      data-revealed={came.revealed ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >
@@ -215,8 +216,8 @@ function WorkspaceRows(props: {
 
 /**
  * The rows the latest unfold showed, found in the render that unfolds, so they mount as arrivals,
- * and forgotten once they have entered, so a row that mounts later for another reason, such as a
- * project switch, does not open its space again.
+ * and forgotten once that render is shown, so a row that mounts later for another reason, such as
+ * a project switch, does not open its space again. Each row keeps what its first render read.
  */
 function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): ReadonlySet<string> {
   const [seen, setSeen] = useState(folded);
@@ -227,11 +228,7 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
     setSeen(folded);
     setRevealed(current);
   }
-  useEffect(() => {
-    if (revealed.size === 0) return;
-    const timer = setTimeout(() => setRevealed(new Set()), enteringMs());
-    return () => clearTimeout(timer);
-  }, [revealed]);
+  useEffect(() => dropAfterShown(revealed, setRevealed), [revealed]);
   return current;
 }
 
