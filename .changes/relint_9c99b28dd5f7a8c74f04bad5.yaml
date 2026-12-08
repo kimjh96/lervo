@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9c99b28dd5f7a8c74f04bad5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo work list shows the kept reason of every problem given since the caller last changed the record, in text and --json, and says when the host lost it."

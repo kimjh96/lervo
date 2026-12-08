@@ -311,10 +311,16 @@ export interface WorkLedger {
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
   /**
-   * By `ownChangeKey`: the revision of each party's last change to a record, so a list shows every
-   * problem given since its holder last acted on it (pli_dddb9e67).
+   * By `answeredKey`: the revision of each party's last answer to a record, a change of an
+   * {@link ANSWER_CAUSES} cause, so a list shows every problem given since its holder last answered
+   * it. A wait, a question, or a step given under it answers nothing (pli_dddb9e67, Orin #1588).
    */
-  readonly ownChanged: ReadonlyMap<string, number>;
+  readonly answered: ReadonlyMap<string, number>;
+  /**
+   * By record: its last change of cause `problem`, so a problem whose reason a host lost still
+   * stands after later changes that answer nothing.
+   */
+  readonly lastProblem: ReadonlyMap<string, { readonly revision: number; readonly by: WorkParty }>;
   /**
    * The records whose last change an agent made for the owner (ADR-0765, `changedForOwner`). Item
    * IDs only; read from the record before and after each change, so no event carries it.
@@ -425,7 +431,8 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
-  ownChanged: new Map(),
+  answered: new Map(),
+  lastProblem: new Map(),
   forOwner: new Set<string>(),
   deliveredFrom: new Map(),
   causes: new Map(),
@@ -449,8 +456,11 @@ export function partyKey(party: WorkParty): string {
   return party.kind === "agent" ? `${party.agentId}\0${party.workspaceId}` : party.kind;
 }
 
-/** The key of `party`'s last change to `itemId` in `WorkLedger.ownChanged`. */
-export function ownChangeKey(itemId: string, party: WorkParty): string {
+/** The changes that answer a record: a result given, or one sent back. */
+export const ANSWER_CAUSES: ReadonlySet<WorkCause> = new Set(["done", "returned"]);
+
+/** The key of `party`'s last answer to `itemId` in `WorkLedger.answered`. */
+export function answeredKey(itemId: string, party: WorkParty): string {
   return `${itemId}\0${partyKey(party)}`;
 }
 
@@ -516,7 +526,8 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
-  const ownChanged = new Map(base.ownChanged);
+  const answered = new Map(base.answered);
+  const lastProblem = new Map(base.lastProblem);
   const forOwner = new Set(base.forOwner);
   const deliveredFrom = new Map(base.deliveredFrom);
   const causes = new Map(base.causes);
@@ -594,7 +605,10 @@ export function foldWorkLedger(
     if (wait?.ended === null && !withWorker(record, wait.agent))
       waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
-    ownChanged.set(ownChangeKey(record.itemId, event.payload.by), record.revision);
+    if (ANSWER_CAUSES.has(event.payload.cause))
+      answered.set(answeredKey(record.itemId, event.payload.by), record.revision);
+    if (event.payload.cause === "problem")
+      lastProblem.set(record.itemId, { revision: record.revision, by: event.payload.by });
     if (changedForOwner(current, record, event.payload.by)) forOwner.add(record.itemId);
     else forOwner.delete(record.itemId);
     causes.set(record.itemId, event.payload.cause);
@@ -628,7 +642,8 @@ export function foldWorkLedger(
     sessions,
     undelivered,
     causedBy,
-    ownChanged,
+    answered,
+    lastProblem,
     forOwner,
     deliveredFrom,
     causes,

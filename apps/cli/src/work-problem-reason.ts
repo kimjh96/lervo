@@ -3,7 +3,7 @@
 // and each verdict's own reason reached no worker. `done --problem <reason>` keeps the reason with
 // each record its move calls for the problem, and the call to that record's worker carries it.
 import {
-  ownChangeKey,
+  answeredKey,
   partyName,
   type WorkAgent,
   type WorkLedger,
@@ -73,10 +73,11 @@ export interface ProblemStanding {
 
 /**
  * The problems standing on these records of `to`'s move, in their order: the reasons kept after
- * `to`'s own last change to the record, and a record whose last change was a problem with no reason
- * kept, so a reason that could not be read is never shown as none. Not the call's floor, the last
- * revision that reached the session: once a call reaches it, a session that lost the call's words
- * would read none of the reasons that call carried (Orin, #1588).
+ * `to`'s last answer to the record (a result given or sent back), and a record given a problem since
+ * then with no reason kept, so a reason that could not be read is never shown as none. A wait, a
+ * question, or a step under the record answers nothing, so it hides no problem (Orin, #1588). Not
+ * the call's floor, the last revision that reached the session: once a call reaches it, a session
+ * that lost the call's words would read none of the reasons that call carried.
  */
 export async function problemsOf(
   ledger: WorkLedger,
@@ -87,11 +88,12 @@ export async function problemsOf(
   const standing = await Promise.all(
     records.map(async (record): Promise<ProblemStanding | null> => {
       const exchanges = await readWorkWords(record.itemId, directory);
-      const acted = ledger.ownChanged.get(ownChangeKey(record.itemId, to)) ?? 0;
-      const reasons = keptWordsFor(exchanges, acted, to, "reason");
+      const answered = ledger.answered.get(answeredKey(record.itemId, to)) ?? 0;
+      const reasons = keptWordsFor(exchanges, answered, to, "reason");
       if (reasons.length > 0) return { itemId: record.itemId, by: null, reasons };
-      return ledger.causes.get(record.itemId) === "problem"
-        ? { itemId: record.itemId, by: ledger.causedBy.get(record.itemId) ?? null, reasons: [] }
+      const problem = ledger.lastProblem.get(record.itemId);
+      return problem !== undefined && problem.revision > answered
+        ? { itemId: record.itemId, by: problem.by, reasons: [] }
         : null;
     }),
   );
