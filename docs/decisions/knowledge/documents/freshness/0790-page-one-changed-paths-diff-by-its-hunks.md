@@ -13,7 +13,7 @@ ADR-0780 also gave each part that cannot carry every path its own pages. A long 
 
 ## Decision
 
-1. **Pieces of a diff.** When a path's evidence fits no page alone, and the path has one changed entry with a diff, the diff is cut into pieces. Hunks are joined in diff order while the piece fits a page beside the page's other content. A hunk that does not fit alone is cut between rows. A row is one context line, or the k-th removed and the k-th added line of one change, so a removal stays beside its addition. A `\ No newline at end of file` marker stays with the line before it. Each piece repeats the file header and recomputes each hunk header for the rows it carries; a side that covers no line is written at the line before it, as git writes it. Applied in order, the pieces make the same new text as the whole diff.
+1. **Pieces of a diff.** When a path's evidence fits no page alone, and the path has one changed entry with a diff, the diff is cut into pieces. Hunks are joined in diff order while the piece fits a page beside the page's other content. A hunk that does not fit alone is cut between rows. A row is one context line, or the k-th removed and the k-th added line of one change, so a removal stays beside its addition. A `\ No newline at end of file` marker stays with the line before it. Each piece repeats the file header and recomputes each hunk header for the rows it carries, keeping what follows the header's second `@@`. A hunk header keeps the whole diff's line numbers: its old side counts lines of the old file and its new side lines of the new file, so a page names the lines a reader finds in either file. A side that covers no line is written at the line before it, as git writes it. Together the pieces carry every line of the whole diff once, in order. The pieces are evidence for one request each, not patches to apply one after another: a later piece's old side does not count the lines an earlier piece added or removed, so `git apply` refuses a second piece of a pure addition, and `patch` puts its lines first.
 2. **Pages of pieces.** Each piece is on its own page, with the path's deleted entries and evidence. The page's changed entry carries the piece as `diff` and `diffPart: { number, count }`. Pages of pieces are numbered, measured, asked, and reviewed as ADR-0754 items 3 to 6 state. The stored bundle, the candidate, and its `bundleHash` keep the whole diff without `diffPart`.
 3. **When no piece fits.** A path is not paged, and the request is deferred as before, when its diff is null (binary, or replaced by excerpts), when it has more than one changed entry, when the diff has no hunk, or when one row does not fit a page alone.
 4. **Joining parts.** In a split by sections, consecutive parts that cannot carry every path are joined while their window stays within the document's share of a request (ADR-0751) and no path that fit beside the joined parts whole would have to be cut. The joined parts then go with their paths over pages, as ADR-0780 item 3 states.
@@ -46,8 +46,15 @@ ADR-0780 also gave each part that cannot carry every path its own pages. A long 
 - One hunk of 180 changed lines cut at 1,200 bytes gives four or more pieces within the bound, each removal beside its addition.
 - A change of four removed lines and one added line, and a last line with a no-newline marker, is cut so the marker never starts a piece.
 - A pure addition `@@ -0,0 +1,4 @@` cut in two gives `@@ -0,0 +1,2 @@` and `@@ -0,0 +3,2 @@`.
-- In every case the pieces, applied in order with each hunk checked against its old lines, make the new text.
+- A hunk header with a function after its second `@@`, cut into three pieces or more, keeps that function on every piece.
+- In every case each hunk of each piece is checked against the old file at its old start and the new file at its new start, and the pieces together carry the whole diff's removed, added, context, and marker lines once, in order.
+- The same check runs on 400 diffs that `git diff --no-index` writes with 0, 1, or 3 context lines, between random files with removed, changed, and inserted lines, with and without a last newline, each cut at a random bound. More than 200 of them are cut into two pieces or more.
 - A binary diff, text that is not a diff, and a row that does not fit alone give null.
+
+`freshness-diff-piece-pages.test.ts` covers the page numbers and the recovery key:
+
+- A 600-line addition is paged at every bound, byte by byte, that cuts it into ten pieces or more, and every page is within its bound.
+- The recovery key differs from the key before ADR-0754, ADR-0780, and this decision.
 
 `freshness-request-bound.test.ts` covers the stage:
 
@@ -57,4 +64,4 @@ ADR-0780 also gave each part that cannot carry every path its own pages. A long 
 
 `freshness-document-pages.test.ts` checks that sections which cannot carry both of two paths share pages, each page with more than one section, while each path stays whole.
 
-Each of these mutations fails a test: never cutting a path into pieces fails two cases; never joining parts fails two; dropping the earlier rows from a cut hunk's old start fails two; writing a side that covers no line at its first line fails one; and never cutting a hunk between rows fails two.
+Each of these mutations fails a test: never cutting a path into pieces fails two cases; never joining parts fails two; dropping the earlier rows from a cut hunk's old start fails four; writing a side that covers no line at its first line fails one; never cutting a hunk between rows fails two; measuring a piece with part number 1 instead of the widest fails the page bound case; dropping what follows a hunk header fails one; and leaving `diff-pieces.v1` out of the recovery key fails one.
