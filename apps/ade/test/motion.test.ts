@@ -360,14 +360,22 @@ describe("the motion check", () => {
       .reset { ${surface} }
       .reset[data-closing] { animation-name: out; ${close} }
       .blur { ${glass} animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade); animation-name: in; }
+      .custom { ${surface} }
+      .custom[data-closing] { animation: ${out}; --menu-animation: none; }
+      .property { ${surface} }
+      .property[data-closing] { ${close} --panel-animation: ${out}; }
+      .tinted { --panel-backdrop-filter: blur(var(--glass-overlay-blur)); animation: in var(--motion-duration-enter) var(--motion-easing-fade); }
       @keyframes in { from { opacity: 0; } }
       @keyframes out { to { opacity: 0; } }
     `;
+    // A custom property whose name ends in "animation" or "backdrop-filter" sets nothing (Bora,
+    // pli_cb5beead).
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: .blur fades in an element with a backdrop blur",
       "x.css: .named[data-closing] closes a glass surface by its opacity",
       "x.css: .after[data-closing] closes a glass surface by its opacity",
       "x.css: .pinned[data-closing] closes a glass surface by its opacity",
+      "x.css: .custom[data-closing] closes a glass surface by its opacity",
     ]);
   });
 

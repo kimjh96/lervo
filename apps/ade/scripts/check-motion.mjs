@@ -44,9 +44,11 @@ const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezi
 
 /**
  * A rule that sets a backdrop blur: any `backdrop-filter` but `none`. The space before `none` is
- * read whole, so `backdrop-filter: none` is no glass (Orin, pli_cb33fefb).
+ * read whole, so `backdrop-filter: none` is no glass (Orin, pli_cb33fefb). Every property is read
+ * only where a declaration starts with its name: a custom property whose name ends in it, such as
+ * `--panel-backdrop-filter`, sets nothing (Bora, pli_cb5beead).
  */
-const BLURS = /backdrop-filter\s*:(?!\s*none\b)/iu;
+const BLURS = /(?<![\w-])backdrop-filter\s*:(?!\s*none\b)/iu;
 /**
  * A selector that styles a closing or leaving surface, with or without a value, in any namespace:
  * `[*|data-closing]` and `[|data-closing]` match the same element (Orin, pli_cb33fefb).
@@ -141,11 +143,12 @@ function fadeInKeyframes(source, movers) {
  * The animation a rule's body runs: the value of its last `animation` or `animation-name`, since
  * the later declaration wins and the shorthand sets the name too, unless an earlier one is
  * `!important`. Reading the first let a later `animation-name: out` close glass by its opacity,
- * and a flattened body joins the declarations on both sides of a nested rule (Bora, pli_cb5beead).
+ * and a flattened body joins the declarations on both sides of a nested rule; a later
+ * `--menu-animation: none` hid the closing that ran (Bora, pli_cb5beead).
  */
 function animationOf(body) {
-  const values = [...body.matchAll(/animation(?:-name)?\s*:\s*([^;]+)/gu)].map(([, value]) =>
-    value.trim(),
+  const values = [...body.matchAll(/(?<![\w-])animation(?:-name)?\s*:\s*([^;]+)/gu)].map(
+    ([, value]) => value.trim(),
   );
   const important = values.filter((value) => /!\s*important$/iu.test(value));
   return (important.length > 0 ? important : values).at(-1)?.replace(/\s*!\s*important$/iu, "");
@@ -212,7 +215,10 @@ function glassClosingViolations(source, file, movers) {
 function glassSurfaces(source) {
   const surfaces = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
-    if (/backdrop-filter\s*:\s*(?!none)/u.test(body) && /background(?:-color)?\s*:/u.test(body))
+    if (
+      /(?<![\w-])backdrop-filter\s*:\s*(?!none)/u.test(body) &&
+      /(?<![\w-])background(?:-color)?\s*:/u.test(body)
+    )
       for (const part of selector.split(","))
         for (const [, name] of (part.trim().split(/\s+/u).at(-1) ?? "").matchAll(/\.([\w-]+)/gu))
           surfaces.add(name);
@@ -278,7 +284,7 @@ export function motionViolations(css, file, parts = new Set()) {
     }
   }
   for (const [, name, body] of source.matchAll(KEYFRAMES)) {
-    const glass = /backdrop-filter\s*:/u.test(body);
+    const glass = /(?<![\w-])backdrop-filter\s*:/u.test(body);
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
       const animated = declaration[1];
       if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
@@ -297,7 +303,7 @@ export function motionViolations(css, file, parts = new Set()) {
 export function glassClasses(css) {
   const classes = new Set();
   for (const { selector, body } of rulesOf(readSheet(css).source)) {
-    if (!/backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
+    if (!/(?<![\w-])backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
     for (const part of selector.split(",")) {
       const subject = /\.([\w-]+)[^\s>+~.]*$/u.exec(
         part
