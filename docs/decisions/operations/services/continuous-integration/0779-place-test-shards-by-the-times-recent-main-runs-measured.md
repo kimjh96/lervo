@@ -18,7 +18,7 @@ The CI sequencer places test files in shards by the weights in `scripts/quality/
 1. **Main runs keep their times.** A new `test-profile` job, `Record test placement times`, runs after the test shards of a full push or scheduled run on `main` whose tests ran, passed or failed. It downloads that run's ledgers as artifacts of the same run, restores the stored times from the Actions cache, adds this run's times, and keeps the newest five runs. It rebuilds the profile with `createCiTestWeightProfile`, the same median of test plus collection time that the committed profile uses, and saves the store under the key `lervo-ci-test-profile-v1-<run id>-<attempt>`. A cache entry cannot be overwritten, so each run saves its own and the prefix `lervo-ci-test-profile-v1-` restores the newest.
 2. **One profile for every shard.** The `plan` job restores the newest store once and hands its profile to every shard as the `testProfile` output. The `Run tests` step passes it as `LERVO_CI_TEST_PROFILE`, and the sequencer places by it. With no store, or a store that fails validation, the output is empty and the sequencer places by the committed profile, as before. Every shard of one run therefore sees the same profile, so each file is still assigned exactly once.
 3. **Slow files are named.** The job's summary lists every file of this run that took at least 30 seconds and that the committed profile lacks. The stored profile places such a file by its measured time from the next run on. The committed profile stays the fallback, and `refresh-test-durations.mjs --from-ci` still rewrites it.
-4. **It never decides a run.** The job is `continue-on-error`, and no job needs it, the `verification` aggregate included. Both commands of `scripts/quality/ci-test-profile.mjs` end with a warning instead of a failure. A failed `select` hands an empty profile, and a failed `record` saves nothing.
+4. **It never decides a run.** The job is `continue-on-error`, and no job needs it, the `verification` aggregate included. Both commands of `scripts/quality/ci-test-profile.mjs` end with a warning instead of a failure. A failed `select` hands an empty profile, and a failed `record` saves nothing. Because a failed `record` saves nothing, every later main run would restore the same store, so `record` starts the store again from this run when the stored times do not parse or validate.
 
 ## Consequences
 
@@ -35,7 +35,9 @@ The CI sequencer places test files in shards by the weights in `scripts/quality/
   - The 294-second file shares a shard under the committed profile and gets a shard of its own under the profile built from a run that measured it.
   - The store keeps the newest five runs and one entry per run, and rejects a store or a handed profile that a main run did not write.
   - The sequencer places by `LERVO_CI_TEST_PROFILE` when it is set and by the committed profile when it is not.
-  - `record` then `select` hands the next plan the measured time and names the slow file in the summary. An unreadable store hands no profile, and a failed record exits 0 and saves nothing.
+  - `record` then `select` hands the next plan the measured time and names the slow file in the summary. A profile that does not parse, or parses but fails validation, hands no profile, and a failed record exits 0 and saves nothing.
+  - A stored store that does not parse, or names another contract, starts again from the run being recorded.
+- `scripts/quality/test/test-agent-identity-isolation.test.mjs`: a test process never sees the profile its shard was handed.
 - `scripts/quality/test/code-quality-workflow.test.mjs`: the plan's restore and output, the shard's environment variable, the job's conditions, ledger download, cache keys and save condition, and that no job, the aggregate included, needs `test-profile`.
 
 ## Rollout

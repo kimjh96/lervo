@@ -100,6 +100,7 @@ it("rejects a store or a handed profile that is not what a main run wrote", () =
     { contract: CI_TEST_PROFILE_STORE_CONTRACT, runs: Array(CI_TEST_PROFILE_WINDOW + 1).fill(run) },
     { contract: CI_TEST_PROFILE_STORE_CONTRACT, runs: [{ ...run, runId: "1; rm" }] },
     { contract: CI_TEST_PROFILE_STORE_CONTRACT, runs: [{ ...run, weights: { "a.test.ts": -1 } }] },
+    { contract: CI_TEST_PROFILE_STORE_CONTRACT, runs: [{ ...run, complete: "yes" }] },
   ])
     expect(() => readCiTestProfileStore(value)).toThrow("ci_test_profile_store_invalid");
   const { profile } = recordCiTestProfileRun({
@@ -110,8 +111,10 @@ it("rejects a store or a handed profile that is not what a main run wrote", () =
   });
   expect(readCiTestStoredProfile(profile)).toBe(profile);
   for (const value of [
-    { schemaVersion: 1, durations: {} },
+    // A committed version 1 profile the sequencer would read, but no main run wrote.
+    { schemaVersion: 1, durations: {}, sources: [{ runId: "1", revision: "r" }] },
     { ...profile, sources: [] },
+    { ...profile, sources: [{ runId: "1; rm", revision: "r" }] },
     { ...profile, weights: { "a.test.ts": Number.NaN } },
   ])
     expect(() => readCiTestStoredProfile(value)).toThrow("ci_duration_profile_invalid");
@@ -212,9 +215,46 @@ it("never fails a run: an unreadable store hands no profile and a failed record 
   expect(await readFile(selected.output, "utf8")).toMatch(/testProfile=\n$/u);
   expect(selected.result.stdout).toContain("::warning::Test placement profile not read");
 
+  // A profile that parses but fails validation would break every shard's sequencer if handed on.
+  await rm(resolve(directory, "output"));
+  await writeFile(
+    resolve(store, "profile.json"),
+    JSON.stringify({
+      schemaVersion: 2,
+      defaultWeight: 700,
+      sources: [{ runId: "1", revision: "r" }],
+      weights: { "a.test.ts": -5 },
+    }),
+  );
+  const invalid = runScript(["select", store], directory);
+  expect(invalid.result.status).toBe(0);
+  expect(await readFile(invalid.output, "utf8")).toMatch(/^testProfile=\n$/u);
+  expect(invalid.result.stdout).toContain("::warning::Test placement profile not read");
+
   await rm(resolve(directory, "output"));
   const failed = runScript(["record", resolve(directory, "no-ledgers"), store], directory);
   expect(failed.result.status).toBe(0);
   expect(failed.result.stdout).toContain("::warning::Test placement profile not recorded");
   await expect(readFile(failed.output, "utf8")).rejects.toThrow();
+});
+
+it("starts the store again when the stored times do not parse or validate", async () => {
+  // A failed record saves nothing, so a store it cannot read would be restored by every later
+  // main run and freeze the profile.
+  for (const stored of ["{", JSON.stringify({ contract: "other", runs: [] })]) {
+    const directory = await temporary();
+    const ledgers = resolve(directory, "ledgers");
+    const store = resolve(directory, "store");
+    await writeLedgers(ledgers, "4802", [[["scripts/quality/test/a.test.mjs", 1_000]]]);
+    await mkdir(store);
+    await writeFile(resolve(store, "runs.json"), stored);
+    const recorded = runScript(["record", ledgers, store], directory);
+    expect(recorded.result.status).toBe(0);
+    expect(recorded.result.stdout).toContain("The stored test times were not read and start again");
+    expect(await readFile(recorded.output, "utf8")).toContain("recorded=true\n");
+    const runs = readCiTestProfileStore(
+      JSON.parse(await readFile(resolve(store, "runs.json"), "utf8")),
+    );
+    expect(runs.map(({ runId }) => runId)).toEqual(["4802"]);
+  }
 });

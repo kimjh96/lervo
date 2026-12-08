@@ -53,9 +53,11 @@ async function select(storeDirectory) {
 
 async function record(ledgerDirectory, storeDirectory) {
   const committed = readCiTestDurationProfile(JSON.parse(await readFile(committedPath, "utf8")));
-  const stored = await readJson(resolve(storeDirectory, "runs.json"));
+  // A failed record saves nothing, so every later main run would restore the same store: a store
+  // that does not parse or validate starts again instead of freezing the profile.
   let runs = [];
   try {
+    const stored = await readJson(resolve(storeDirectory, "runs.json"));
     if (stored !== undefined) runs = readCiTestProfileStore(stored);
   } catch (error) {
     process.stdout.write(`The stored test times were not read and start again: ${error.message}\n`);
