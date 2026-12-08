@@ -18,6 +18,24 @@ export class InstallRefused extends Error {
   }
 }
 
+/** What `/Applications/Lervo.app` is after a stopped install, by the refusal's `app`. */
+const OUTCOMES = {
+  unchanged: () => "/Applications/Lervo.app is unchanged.",
+  new: (tag) => `/Applications/Lervo.app is the ${tag} build.`,
+  missing: () => "/Applications/Lervo.app is missing: move the old app named above back to it.",
+  unknown: () => "The install stopped on an unexpected error: check /Applications/Lervo.app.",
+};
+
+/**
+ * What a stopped install of `tag` prints: why it stopped, then what `/Applications/Lervo.app` is
+ * now. Only a refusal knows the app; any other error says to check it, never that it is unchanged.
+ */
+export function stopMessage(error, tag) {
+  const refused = error instanceof InstallRefused;
+  const why = refused ? error.message : (error?.stack ?? String(error));
+  return `${why}\n${OUTCOMES[refused ? error.app : "unknown"](tag)}\n`;
+}
+
 /** The ADE version an `ade-v<version>` tag names, or a refusal for any other ref. */
 export function versionOf(tag) {
   const version = /^ade-v(\d+\.\d+\.\d+)$/u.exec(tag)?.[1];

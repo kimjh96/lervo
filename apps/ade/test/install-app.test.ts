@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The install steps are a plain build script without type declarations.
-import { installApp, stampOf } from "../scripts/install-steps.mjs";
+import { installApp, stampOf, stopMessage } from "../scripts/install-steps.mjs";
 
 type Run = { status: number; stdout: string };
 type Answer = (key: string, count: number) => Run | undefined;
@@ -293,5 +293,39 @@ describe("the ADE install command (pli_770246de)", () => {
     expect(fake.effects.filter((line) => /^(rename|remove) /u.test(line))).toEqual([
       `rename ${STAGED} ${INSTALLED}`,
     ]);
+  });
+
+  it("removes the copy and says nothing changed when a first install cannot take its place", () => {
+    const fake = mac({ installed: false, failRename: [STAGED] });
+    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+    expect(error).toMatchObject({ code: "ade_install_swap_failed", app: "unchanged" });
+    expect(error.message).toContain(`${STAGED} could not move to ${INSTALLED}`);
+    expect(fake.effects.filter((line) => /^(rename|remove|write) /u.test(line))).toEqual([
+      `rename ${STAGED} ${INSTALLED}`,
+      `remove ${STAGED}`,
+    ]);
+  });
+
+  it("prints why the install stopped and what /Applications/Lervo.app is then (pli_86067955)", () => {
+    const stopped = (options: Parameters<typeof mac>[0]) =>
+      stopMessage(
+        refusal(() => installApp("ade-v0.26.2", PATHS, mac(options))),
+        "ade-v0.26.2",
+      );
+    expect(stopped({ failRename: [INSTALLED] })).toBe(
+      `ade_install_keep_failed: ${INSTALLED} could not move to ${KEPT}: EXDEV: cannot move ${INSTALLED}\n` +
+        "/Applications/Lervo.app is unchanged.\n",
+    );
+    expect(stopped({ failWrite: true })).toBe(
+      "ade_install_record_failed: ade-v0.26.2 is installed, but its record was not written: ENOSPC: no space left\n" +
+        "/Applications/Lervo.app is the ade-v0.26.2 build.\n",
+    );
+    expect(stopped({ failRename: [STAGED, KEPT] })).toMatch(
+      /\n\/Applications\/Lervo\.app is missing: move the old app named above back to it\.\n$/u,
+    );
+    const unexpected = new TypeError("hashes is not a function");
+    expect(stopMessage(unexpected, "ade-v0.26.2")).toBe(
+      `${unexpected.stack}\nThe install stopped on an unexpected error: check /Applications/Lervo.app.\n`,
+    );
   });
 });
