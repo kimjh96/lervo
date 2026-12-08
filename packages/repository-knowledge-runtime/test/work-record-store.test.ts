@@ -28,7 +28,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { readPlanLedger } from "../src/plan-ledger-store.js";
 import { agentOpenWorkRecords } from "../src/turn-promise-open-work.js";
-import { moveWork, readWorkLedger, recordWorkCalled } from "../src/work-record-store.js";
+import {
+  moveWork,
+  readWorkLedger,
+  recordWorkCalled,
+  WorkLedgerRead,
+} from "../src/work-record-store.js";
 
 const roots: string[] = [];
 const opened: ProjectStorage[] = [];
@@ -157,6 +162,44 @@ describe("the work record store (ADR-0700)", () => {
     );
     expect(late).toMatchObject({ ok: false, code: "work_not_yours" });
     expect(readWorkLedger(second).records.get(work)!.worker).toEqual(orin);
+  });
+
+  it("folds under the write lock only what was written after its read (pli_873e1cb3)", async () => {
+    const root = await project();
+    const [other, storage] = [await open(root), await open(root)];
+    const work = begin(other);
+    const { events } = storage;
+    const [list, transact] = [events.list.bind(events), events.transact.bind(events)];
+    let locked = false;
+    let before = 0;
+    const underLock: number[] = [];
+    events.list = (query) => {
+      const page = list(query);
+      if (locked) underLock.push(...page.map(({ seq }) => seq));
+      return page;
+    };
+    events.transact = (write) => {
+      // Another process hands the work on after this one read the ledger, before it locks.
+      before = events.latest()!.seq;
+      moveWork(other, (ledger) => handWork(ledger, { itemId: work, by: juno, to: haru }), { now });
+      return transact((transaction) => {
+        locked = true;
+        try {
+          return write(transaction);
+        } finally {
+          locked = false;
+        }
+      });
+    };
+    // A new process, which has read nothing yet.
+    const move = moveWork(
+      storage,
+      (ledger) => handWork(ledger, { itemId: work, by: juno, to: orin }),
+      { now, read: new WorkLedgerRead() },
+    );
+    expect(move).toMatchObject({ ok: false, code: "work_not_yours" });
+    expect(underLock.length).toBeGreaterThan(0);
+    expect(underLock.every((seq) => seq > before)).toBe(true);
   });
 
   it("writes every event of a move or none", async () => {
