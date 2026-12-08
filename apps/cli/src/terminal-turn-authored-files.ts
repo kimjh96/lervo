@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { stopPastDeadline, WorkDeadlineExceededError } from "@lervo/repository-knowledge";
+
 const run = promisify(execFile);
 const MAXIMUM_TIPS = 16;
 
@@ -51,6 +53,7 @@ async function preTurnTips(
   root: string,
   preparedHead: string,
   turnStartedAt: Date,
+  deadlineAt: number | undefined,
 ): Promise<string[]> {
   const started = Math.floor(turnStartedAt.getTime() / 1000);
   const listing = await git(root, [
@@ -61,7 +64,9 @@ async function preTurnTips(
     "--not",
     preparedHead,
   ]);
+  stopPastDeadline(deadlineAt);
   const created = await reflogCreated(root, started);
+  stopPastDeadline(deadlineAt);
   // Commits no remote holds yet. Another agent's work merged to main during the turn is on
   // `origin/main`; a branch made elsewhere during the turn, such as a subagent's, is not.
   const unpublished = new Set(
@@ -84,6 +89,7 @@ async function preTurnTips(
       return { hash: hash!, made, parents };
     });
   const tips = new Set([preparedHead]);
+  stopPastDeadline(deadlineAt);
   const head = (await git(root, ["rev-parse", "HEAD"])).trim();
   const madeHere = new Set(commits.filter((commit) => commit.made).map((commit) => commit.hash));
   if (!madeHere.has(head)) tips.add(head);
@@ -101,6 +107,9 @@ async function preTurnTips(
  *
  * Known limit: a file the turn restores on purpose to the bytes of such a commit, as with
  * `git checkout main -- <path>`, reads as unchanged and is not bound.
+ *
+ * Past `deadlineAt` (`performance.now()`), it runs no further Git command and throws
+ * `WorkDeadlineExceededError`; a deadline is never read as unreadable history.
  */
 export async function turnAuthoredFiles(input: {
   root: string;
@@ -109,6 +118,7 @@ export async function turnAuthoredFiles(input: {
   turnStartedAt: Date;
   beforeFiles: Readonly<Record<string, string>>;
   afterFiles: Readonly<Record<string, string>>;
+  deadlineAt?: number;
 }): Promise<Record<string, string>> {
   const changed = [
     ...new Set([...Object.keys(input.beforeFiles), ...Object.keys(input.afterFiles)]),
@@ -121,14 +131,17 @@ export async function turnAuthoredFiles(input: {
       await git(input.root, ["ls-files", "-z", "--others", "--exclude-standard"]),
     );
     authored = new Set(changed);
-    for (const tip of await preTurnTips(input.root, preparedHead, input.turnStartedAt)) {
+    const tips = await preTurnTips(input.root, preparedHead, input.turnStartedAt, input.deadlineAt);
+    for (const tip of tips) {
+      stopPastDeadline(input.deadlineAt);
       const differs = new Set([
         ...nulList(await git(input.root, ["diff", "-z", "--name-only", "--no-renames", tip, "--"])),
         ...untracked,
       ]);
       for (const path of authored) if (!differs.has(path)) authored.delete(path);
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof WorkDeadlineExceededError) throw error;
     return { ...input.afterFiles };
   }
   const files = { ...input.afterFiles };
