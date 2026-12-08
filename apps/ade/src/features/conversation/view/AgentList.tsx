@@ -1,6 +1,12 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { Presence, StatusRing, useDepartingInPlace, useItemSpace } from "@lervo/ui";
+import {
+  Presence,
+  StatusRing,
+  useArrivesOnMount,
+  useDepartingInPlace,
+  useItemSpace,
+} from "@lervo/ui";
 
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
@@ -89,14 +95,16 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
 
 /** An entry's place in the list, which opens as it arrives and closes as it leaves. */
 function ListEntry(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
-  // Whether it arrived is read once, when it mounts: the entries already shown stay still.
-  const [arrived] = useState(props.arrived);
-  const space = useItemSpace<HTMLDivElement>(arrived, props.leaving);
+  // Whether it arrived is read once, when it mounts: the entries already shown stay still. The mark
+  // leaves with its own fade, so an agent the list reorders later is moved without fading again.
+  const { arriving, ended } = useArrivesOnMount(props.arrived);
+  const space = useItemSpace<HTMLDivElement>(arriving, props.leaving);
   return (
     <div
       ref={space}
       className={styles.entryRow}
-      data-arrived={arrived ? "" : undefined}
+      data-arrived={arriving ? "" : undefined}
+      onAnimationEnd={ended}
       aria-hidden={props.leaving ? true : undefined}
     >
       {props.children}

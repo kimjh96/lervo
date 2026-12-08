@@ -1,7 +1,9 @@
 // The layout harness's marks that end on their own fades (ADE motion, "Coming and going" and
 // "Moving a row"). It shows the launch view as `index.html` draws it over the real sidebar list,
 // so `scripts/layout-marks.mjs` can leave the launch view, pin a row, and unfold a conversation
-// while the first frame comes late, and read whether each fade ran to its end.
+// while the first frame comes late, and read whether each fade ran to its end. It also brings a
+// conversation and moves another to the top by its activity, so the scene can read whether a row
+// the list reorders after its fade fades again.
 import { Fragment, type ReactNode, useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
@@ -17,7 +19,13 @@ const NOTHING: unknown = new Proxy(() => undefined, { get: () => NOTHING });
 
 const PROJECT = "prj_marks";
 
-const conversation = (workspaceId: string, parentWorkspaceId?: string): Workspace =>
+/** A time of activity, later with `minute`, so the list orders conversations by it. */
+const activeAt = (minute: number) => new Date(Date.UTC(2026, 11, 8, 0, minute)).toISOString();
+
+/** The latest minute of activity given so far, so each later one goes to the top. */
+let latest = 10;
+
+const conversation = (workspaceId: string, minute: number, parentWorkspaceId?: string): Workspace =>
   ({
     workspaceId,
     title: workspaceId.slice(4),
@@ -25,16 +33,17 @@ const conversation = (workspaceId: string, parentWorkspaceId?: string): Workspac
     projectId: PROJECT,
     repositoryName: "lervo",
     sessions: [],
+    activeAt: activeAt(minute),
     ...(parentWorkspaceId === undefined ? {} : { parentWorkspaceId }),
   }) as unknown as Workspace;
 
-/** Three conversations, the first with two sub-conversations folded under it. */
+/** Three conversations, the first with two sub-conversations folded under it, latest first. */
 const CONVERSATIONS = [
-  conversation("wsp_parent"),
-  conversation("wsp_sub_one", "wsp_parent"),
-  conversation("wsp_sub_two", "wsp_parent"),
-  conversation("wsp_second"),
-  conversation("wsp_third"),
+  conversation("wsp_parent", 5),
+  conversation("wsp_sub_one", 4, "wsp_parent"),
+  conversation("wsp_sub_two", 3, "wsp_parent"),
+  conversation("wsp_second", 2),
+  conversation("wsp_third", 1),
 ];
 
 /** The launch view, drawn outside React as `index.html` draws it before any script runs. */
@@ -96,6 +105,31 @@ export function marksPin(workspaceId: string): void {
       workspaces: store.workspaces.map((workspace) =>
         workspace.workspaceId === workspaceId
           ? ({ ...workspace, pinnedAt: new Date(0).toISOString() } as Workspace)
+          : workspace,
+      ),
+    }));
+  });
+}
+
+/** Brings `workspaceId` as the latest conversation, so its row arrives at the top. */
+export function marksArrive(workspaceId: string): void {
+  latest += 1;
+  flushSync(() => {
+    useWorkspaceStore.setState((store) => ({
+      workspaces: [...store.workspaces, conversation(workspaceId, latest)],
+      arrived: new Set([...store.arrived, workspaceId]),
+    }));
+  });
+}
+
+/** Gives `workspaceId` the latest activity, so its row goes above the others it was below. */
+export function marksActive(workspaceId: string): void {
+  latest += 1;
+  flushSync(() => {
+    useWorkspaceStore.setState((store) => ({
+      workspaces: store.workspaces.map((workspace) =>
+        workspace.workspaceId === workspaceId
+          ? ({ ...workspace, activeAt: activeAt(latest) } as Workspace)
           : workspace,
       ),
     }));

@@ -10,18 +10,21 @@ import { createContext, type SyntheticEvent, useCallback, useState } from "react
 export const Arriving = createContext(false);
 
 /**
- * Whether a holder that fades in once as it mounts still arrives: from its mount until its own fade
- * ends, which `ended` hears. A holder gives it through `Arriving`, so what it shows then, such as the
- * window's first conversation placed while the window fades in, fades with it alone. The fade's own
- * end decides, not a timer: a timer started as the holder mounted ran out while a slow first frame
- * still held the fade back, and a conversation placed then faded again inside the window
- * (pli_31daa156). Under reduced motion the fade lasts no time, so it ends at once.
+ * Whether an element that fades in once as it mounts still arrives: from its mount, when `arrives`
+ * says it came as an arrival, until its own fade ends, which `ended` hears. A holder gives it
+ * through `Arriving`, so what it shows then, such as the window's first conversation placed while
+ * the window fades in, fades with it alone. A list row takes its fade's mark off with it: a row
+ * that kept the mark played its fade again whenever the list reordered, since moving an element
+ * restarts its CSS animations (pli_6e034340). The fade's own end decides, not a timer: a timer
+ * started as the holder mounted ran out while a slow first frame still held the fade back, and a
+ * conversation placed then faded again inside the window (pli_31daa156). Under reduced motion the
+ * fade lasts no time, so it ends at once.
  */
-export function useArrivesOnMount(): {
+export function useArrivesOnMount(arrives = true): {
   arriving: boolean;
   ended: (event: SyntheticEvent<HTMLElement>) => void;
 } {
-  const [arriving, setArriving] = useState(true);
+  const [arriving, setArriving] = useState(arrives);
   // A fade within the holder, such as a row's, ends there too and bubbles up; only its own counts.
   const ended = useCallback((event: SyntheticEvent<HTMLElement>) => {
     if (event.target === event.currentTarget) setArriving(false);

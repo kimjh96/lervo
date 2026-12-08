@@ -7,7 +7,9 @@
 // all: keyed by its id alone, the row left behind took the new key too, so no fade started and the
 // pin scene fails with "no fade started". Each check makes the first frame
 // late by blocking the page right after the change, alone and under a steady load, and fails when
-// any of those fades ends cancelled instead of played out.
+// any of those fades ends cancelled instead of played out. A row also takes its mark off once its
+// fade ends: one that kept it faded again whenever the list reordered by activity, since moving an
+// element restarts its CSS animations, and the reorder scene fails with "the reorder replayed".
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -72,6 +74,31 @@ const everyLateness = async (page, scene) => {
     }
 };
 
+/** How long the list takes to settle after a change: every fade it starts has ended. */
+const SETTLED_MS = 600;
+
+/** Counts the arrivals and unfolds that start in the page from now on, under `__marksStarted`. */
+const countStarts = (page) =>
+  page.evaluate(() => {
+    globalThis.__marksStarted = 0;
+    if (globalThis.__marksCounting === true) return;
+    globalThis.__marksCounting = true;
+    document.addEventListener(
+      "animationstart",
+      (event) => {
+        if (["lervo-arrive", "lervo-appear"].includes(event.animationName))
+          globalThis.__marksStarted += 1;
+      },
+      true,
+    );
+  });
+
+const startedSince = (page) => page.evaluate(() => globalThis.__marksStarted);
+
+/** The titles of the list's rows, top to bottom. */
+const rowTitles = (page) =>
+  page.evaluate(() => [...document.querySelectorAll("li")].map((row) => row.textContent.trim()));
+
 /** The checks; each opens the layout page itself. */
 export const marksChecks = {
   "the launch view leaves on its own fade, then goes": (page) =>
@@ -82,4 +109,28 @@ export const marksChecks = {
 
   "the rows an unfold shows fade in to the end": (page) =>
     everyLateness(page, { change: ["marksUnfold", "wsp_parent"], names: ["lervo-appear"] }),
+
+  "a row that arrived or unfolded stays still when the list reorders after its fade": async (
+    page,
+  ) => {
+    await page.evaluate(() => globalThis.__layout.marks());
+    await page.waitForTimeout(SETTLED_MS);
+    await countStarts(page);
+    await page.evaluate(() => {
+      globalThis.__layout.marksUnfold("wsp_parent");
+      globalThis.__layout.marksArrive("wsp_new");
+    });
+    await page.waitForTimeout(SETTLED_MS);
+    const entered = await startedSince(page);
+    assert.ok(entered >= 3, `the unfold and the arrival started ${entered} fades, not 3`);
+    const before = await rowTitles(page);
+    await countStarts(page);
+    await page.evaluate(() => globalThis.__layout.marksActive("wsp_third"));
+    await page.waitForTimeout(SETTLED_MS);
+    const after = await rowTitles(page);
+    assert.notDeepEqual(after, before, "the list did not reorder");
+    assert.match(after[0] ?? "", /third/, `the active row is not on top: ${after.join(" | ")}`);
+    const replayed = await startedSince(page);
+    assert.equal(replayed, 0, `the reorder replayed ${replayed} arrival or unfold fades`);
+  },
 };

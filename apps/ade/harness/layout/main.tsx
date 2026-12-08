@@ -26,7 +26,7 @@ import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { following, followingAppend } from "./following";
-import { marks, marksLaunch, marksPin, marksUnfold } from "./marks";
+import { marks, marksActive, marksArrive, marksLaunch, marksPin, marksUnfold } from "./marks";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -249,6 +249,8 @@ function notice(): void {
       marksLaunch: () => void;
       marksPin: typeof marksPin;
       marksUnfold: typeof marksUnfold;
+      marksArrive: typeof marksArrive;
+      marksActive: typeof marksActive;
     };
   }
 ).__layout = {
@@ -263,4 +265,6 @@ function notice(): void {
   marksLaunch: () => marksLaunch(root, intl),
   marksPin,
   marksUnfold,
+  marksArrive,
+  marksActive,
 };
