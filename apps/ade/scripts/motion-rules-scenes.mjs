@@ -274,6 +274,8 @@ export const SCENES = [
     // platform's fonts do. The caret is the `DisclosureCaret` inside the notice's button, which
     // marks where it points while closed; the severity icon beside its sentence is another `svg`,
     // which a bare `svg` would read instead.
+    // The caret sits at any depth inside the button, so a line button that wraps its words keeps
+    // the reading.
     name: "unsure-first-paint",
     events: [[0, 1]],
     mount: 0,

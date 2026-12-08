@@ -173,6 +173,45 @@ describe("the work record store (ADR-0700)", () => {
     }
   });
 
+  it("closes a review's plan item once, though its reviewer approves after it closed", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const work = begin(storage);
+    const review = id(3);
+    const fix = "a".repeat(40);
+    const step = (decide: Parameters<typeof moveWork>[1]) =>
+      expect(moveWork(storage, decide, { now }).ok).toBe(true);
+    step((ledger) =>
+      assignWork(ledger, {
+        itemId: review,
+        by: juno,
+        to: orin,
+        parentId: work,
+        title: "Review the store",
+        doneWhen: "It is judged",
+        after: [],
+        reviews: work,
+        now,
+      }),
+    );
+    const said = (verdict: "problem" | "approve" | null, at: string) => ({
+      ...done(review, verdict === null ? juno : orin),
+      result: { commit: fix, branch: null, verdict, messageDigest: null },
+      now: at,
+      onMain: true,
+    });
+    step((ledger) => finishWork(ledger, said("problem", now)));
+    step((ledger) => finishWork(ledger, { ...said(null, now), result: done(review, juno).result }));
+    const closedBy = readPlanLedger(storage).items.get(review)!.closed!.evidence[0]!.ref;
+    step((ledger) => finishWork(ledger, said("approve", "2026-12-02T10:05:00.000Z")));
+    expect(readWorkLedger(storage).records.get(review)!.verdicts).toHaveLength(2);
+    const closes = storage.events
+      .list({ types: ["plan.item.closed"] })
+      .filter(({ payload }) => (payload as { itemId: string }).itemId === review);
+    expect(closes).toHaveLength(1);
+    expect(readPlanLedger(storage).items.get(review)!.closed!.evidence[0]!.ref).toBe(closedBy);
+  });
+
   it("delivers a call once, across a restart", async () => {
     const root = await project();
     const storage = await open(root);

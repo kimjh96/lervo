@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
@@ -344,6 +345,7 @@ Object.assign(
   toolLineChecks,
   unsureChecks,
   speakerChecks,
+  footerNoticeChecks,
   followingChecks,
 );
 

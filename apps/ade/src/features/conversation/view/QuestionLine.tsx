@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { Presence } from "@lervo/ui";
+import { Presence, TextButton } from "@lervo/ui";
 
 import { useAgentStore } from "../../agents";
 import type { ChoiceQuestion, QuestionFate } from "../model/question-fates";
@@ -25,14 +25,10 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
   switch (fate.kind) {
     case "waiting":
       return (
-        <button
-          type="button"
-          className={styles.waiting}
-          onClick={() => show(question.itemId, "options")}
-        >
+        <TextButton tone="quiet" onClick={() => show(question.itemId, "options")}>
           <span className={styles.dot} aria-hidden="true" />
           <FormattedMessage id="conversation.question.waiting" values={{ count }} />
-        </button>
+        </TextButton>
       );
     case "answered":
       return fate.late ? (
@@ -42,9 +38,9 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
             values={{
               after: <SpanText ms={fate.afterMs} />,
               link: (chunks: ReactNode) => (
-                <button type="button" className={styles.link} onClick={() => reveal(fate.answerId)}>
+                <TextButton tone="link" onClick={() => reveal(fate.answerId)}>
                   {chunks}
-                </button>
+                </TextButton>
               ),
             }}
           />

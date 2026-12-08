@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dc4b72afbafad143ddf77289"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Derive the enforcement profile of a newly stated owner rule while team turns run, and stop one rule whose calls keep waiting from holding back the others."

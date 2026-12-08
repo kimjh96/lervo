@@ -15,6 +15,7 @@ import { createCiTestInputIndex } from "./ci-test-shadow-index.mjs";
 import { createCiTestInputSnapshot } from "./ci-test-shadow-inputs.mjs";
 import { CI_TEST_SHADOW_TTL_MS, predictCiTestReuse } from "./ci-test-shadow-prediction.mjs";
 import { createCiTestShadowReport, renderCiTestShadowReport } from "./ci-test-shadow-report.mjs";
+import { CI_TEST_SHARD_JOB } from "./ci-test-shard-jobs.mjs";
 import { CI_TEST_RUN_UNIQUE_ENVIRONMENT } from "./ci-test-toolchain-digest.mjs";
 import { readGitHubApiBudget } from "./github-api-budget.mjs";
 
@@ -25,7 +26,6 @@ import { readGitHubApiBudget } from "./github-api-budget.mjs";
  * then predicts reuse from earlier runs and compares it with this run's ledgers.
  */
 const historyMarginMs = 6 * 60 * 60 * 1000;
-const shardJob = /^Tests \(shard (\d+)\/4\)$/u;
 
 const escapeCommand = (value) =>
   String(value).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
@@ -33,7 +33,7 @@ const escapeCommand = (value) =>
 function shardJobSeconds(jobs) {
   const seconds = new Map();
   for (const job of jobs) {
-    const shard = shardJob.exec(job.name ?? "")?.[1];
+    const shard = CI_TEST_SHARD_JOB.exec(job.name ?? "")?.[1];
     const elapsed = Date.parse(job.completed_at) - Date.parse(job.started_at);
     if (shard && Number.isFinite(elapsed) && elapsed >= 0)
       seconds.set(Number(shard), Math.round(elapsed / 1000));

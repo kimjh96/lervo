@@ -5,31 +5,6 @@
   line-height: var(--type-meta-line-height);
 }
 
-/* The waiting line opens its asker's tab, so it is a control that reads as the line. */
-.waiting {
-  display: inline-flex;
-  gap: var(--space-8);
-  align-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
-  font: inherit;
-  background: transparent;
-  cursor: pointer;
-  transition: color var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.waiting:hover {
-  color: var(--color-text-primary);
-}
-
-.waiting:focus-visible,
-.link:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-}
-
 .dot {
   flex: none;
   width: var(--size-dot-attention);
@@ -40,18 +15,4 @@
 
 .settled {
   color: var(--color-text-tertiary);
-}
-
-.link {
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-link);
-  font: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-
-.link:hover {
-  text-decoration: underline;
 }

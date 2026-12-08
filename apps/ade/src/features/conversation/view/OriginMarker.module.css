@@ -71,20 +71,3 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-
-/* The conversation's title opens it. */
-.link {
-  padding: 0;
-  border: 0;
-  color: var(--color-text-link);
-  font: inherit;
-  text-align: start;
-  background: none;
-  cursor: pointer;
-}
-
-.link:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-}

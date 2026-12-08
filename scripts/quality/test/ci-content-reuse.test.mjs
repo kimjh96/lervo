@@ -12,6 +12,7 @@ import {
   findReusableRun,
   planCiReuse,
 } from "../lib/ci-reuse-receipts.mjs";
+import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 
 const roots = [];
 afterEach(async () =>
@@ -84,10 +85,12 @@ const successfulRun = {
   repository: { full_name: repositoryName },
   head_repository: { full_name: repositoryName },
 };
-const testJobs = [1, 2, 3, 4].map((shard) => ({
-  name: `Tests (shard ${shard}/4)`,
-  conclusion: "success",
-}));
+const shardJobsOf = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    name: ciTestShardJobName(index + 1, count),
+    conclusion: "success",
+  }));
+const testJobs = shardJobsOf(CI_TEST_SHARD_COUNT);
 
 function api({ artifacts, run = successfulRun, jobs = testJobs }) {
   return (path) => {
@@ -109,6 +112,8 @@ const find = (request) =>
 describe("CI reuse receipts", () => {
   it("reuses only a completed successful same-repository run whose own jobs passed", () => {
     expect(find(api({ artifacts: [artifact()] }))).toBe(7);
+    // A run is judged by its own matrix, so one from before a shard count change still counts.
+    expect(find(api({ artifacts: [artifact()], jobs: shardJobsOf(4) }))).toBe(7);
     for (const rejected of [
       api({ artifacts: [artifact({ expired: true })] }),
       api({ artifacts: [artifact({ name: `lervo-ci-tests-${"b".repeat(40)}` })] }),
@@ -125,8 +130,10 @@ describe("CI reuse receipts", () => {
       api({ artifacts: [artifact()], jobs: testJobs.slice(1) }),
       api({
         artifacts: [artifact()],
-        jobs: [...testJobs.slice(1), { name: "Tests (shard 1/4)", conclusion: "skipped" }],
+        jobs: [...testJobs.slice(1), { name: ciTestShardJobName(1), conclusion: "skipped" }],
       }),
+      api({ artifacts: [artifact()], jobs: testJobs.slice(0, -1) }),
+      api({ artifacts: [artifact()], jobs: [...shardJobsOf(4), ...testJobs.slice(4)] }),
       () => {
         throw new Error("api unavailable");
       },

@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
+Amended by: [ADR-0760](0760-move-the-design-system-catalog-into-its-own-package.md) (the catalog moves into `@lervo/catalog`)
 Supersedes: [ADR-0616](0616-keep-the-design-system-in-the-ade-until-the-site-reads-it.md) (the design system stays in the ADE until the site reads it)
 Related: [ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md)
 
