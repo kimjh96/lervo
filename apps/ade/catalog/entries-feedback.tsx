@@ -1,5 +1,5 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
-import { Mark, StatusDot, StatusRing, Waiting, WorkingLine } from "@lervo/ui";
+import { DisclosureCaret, Mark, StatusDot, StatusRing, Waiting, WorkingLine } from "@lervo/ui";
 
 import type { Entry } from "./entries";
 import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos-presence";
@@ -50,6 +50,33 @@ export const feedbackEntries: readonly Entry[] = [
       "A wait for the person's own action: use Waiting",
     ],
     variants: [{ name: "Default", render: () => <WorkingLine label="Writing a reply" /> }],
+  },
+  {
+    module: "DisclosureCaret",
+    name: "Disclosure caret",
+    purpose:
+      "Marks a line that opens. It turns with what it opens, over motion.duration.enter as it opens and motion.duration.leave as it closes, on the fade easing.",
+    use: [
+      "A tool line, a turn summary, a notice, or a failure that opens its details: closed toward the end",
+      "A footer notice or the project switcher, which open downward: closed pointing down",
+      "A conversation's fold in the sidebar",
+    ],
+    avoid: [
+      "A menu or a select, whose arrow stays still",
+      "A caret a view turns with its own transition: the motion check fails it",
+    ],
+    variants: [
+      {
+        name: "Closed, toward the end",
+        render: () => <DisclosureCaret open={false} closed="end" />,
+      },
+      { name: "Open", render: () => <DisclosureCaret open closed="end" /> },
+      {
+        name: "Closed, pointing down",
+        render: () => <DisclosureCaret open={false} closed="down" />,
+      },
+      { name: "Open, pointing up", render: () => <DisclosureCaret open closed="down" /> },
+    ],
   },
   {
     module: "Presence",

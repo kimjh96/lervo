@@ -122,6 +122,11 @@ appendFileSync(
 const plan = existsSync(planPath) ? JSON.parse(readFileSync(planPath, "utf8")) : {};
 const entry = plan[digest];
 if (entry?.fail === true || (crossCheck && entry?.crossCheck === "fail")) process.exit(3);
+// A cross-check that reached the provider and then reported its usage limit, which pauses it.
+if (crossCheck && entry?.crossCheck === "quota") {
+  console.error("You've hit your usage limit for this period.");
+  process.exit(1);
+}
 const none = {
   disposition: "none",
   speechAct: "other",

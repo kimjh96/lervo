@@ -10,6 +10,7 @@ import { revertFreshnessCandidate } from "../src/freshness-revert.js";
 import { applyReverseHeaderEdits } from "../src/freshness-reverse-headers.js";
 import { listFreshnessCandidates } from "../src/freshness-state-store.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
+import { testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
@@ -35,7 +36,7 @@ async function setup() {
   await f.write(OUTSIDE, `# ADR-0003: Outside\n\nStatus: \`accepted\`\n${BODY}`);
   await f.commit("docs: decisions");
   const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(f.root));
-  const run = async (now = new Date()) => {
+  const run = async (now = new Date(testNow())) => {
     expect(await refreshRelationWeb(f.root, { commands: [], now })).toMatchObject({
       status: "current",
     });
@@ -91,7 +92,7 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
         candidate: applied!,
         revertedBy: "owner",
         holdDays: 7,
-        now: new Date(),
+        now: new Date(testNow()),
       });
       expect(await f.read(BASE)).toBe(BASE_CONTENT);
       expect(await run()).toEqual({ appliedCount: 0, remaining: false });
@@ -106,7 +107,7 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
       expect(await f.read(BASE)).toContain("Amended by: [ADR-0006](0006-later.md)\n");
       expect(await f.read(BASE)).not.toContain("[ADR-0002]");
       // After the revert hold, the reverted line may be written again, as any reverted edit may.
-      const later = new Date(Date.now() + 8 * 24 * 3_600_000);
+      const later = new Date(testNow() + 8 * 24 * 3_600_000);
       expect(await run(later)).toEqual({ appliedCount: 1, remaining: false });
       expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)\n");
     },
@@ -151,7 +152,7 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
         ),
       );
       await f.commit("docs: more decisions");
-      const now = new Date();
+      const now = new Date(testNow());
       await refreshRelationWeb(f.root, { commands: [], now });
       expect(
         await applyReverseHeaderEdits({
@@ -165,7 +166,7 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
 
   it("runs inside the freshness cycle with no provider call", { timeout: 120_000 }, async () => {
     const { f } = await setup();
-    const result = await f.cycle(new Date());
+    const result = await f.cycle(new Date(testNow()));
     expect(result).toMatchObject({ status: "completed" });
     expect((result as { appliedCount: number }).appliedCount).toBeGreaterThanOrEqual(1);
     expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)");

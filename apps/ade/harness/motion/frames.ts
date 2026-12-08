@@ -26,6 +26,8 @@ export interface Frame {
   readonly boxes: Readonly<Record<string, readonly [number, number, number, number]>>;
   /** The item `Reading.leaving` names, while it leaves: its painted opacity and its width. */
   readonly leaving?: { readonly opacity: number; readonly width: number } | null;
+  /** The marks with a match that plays an endless animation, such as a breath that runs. */
+  readonly loops: readonly string[];
 }
 
 /** What a driver asks a frame for: the texts to follow and the separator between names. */
@@ -42,7 +44,8 @@ export interface Reading {
   readonly leaving?: string;
   /**
    * Elements with no words to follow, such as an icon, read by how visible their most visible
-   * match is: a name for each selector, read into `values`.
+   * match is: a name for each selector, read into `values`. A selector that ends in `::after`
+   * reads that pseudo-element.
    */
   readonly marks?: Readonly<Record<string, string>>;
 }
@@ -116,6 +119,44 @@ const boxOf = (rect: DOMRect) =>
     number,
   ];
 
+const AFTER = "::after";
+
+/**
+ * How visible each match of a mark's selector is. A selector that ends in `::after` reads what a
+ * component paints on that pseudo-element, such as a status ring, times its element's opacity.
+ */
+function marked(place: Element, selector: string): number[] {
+  const pseudo = selector.endsWith(AFTER);
+  const elements = place.querySelectorAll(pseudo ? selector.slice(0, -AFTER.length) : selector);
+  return [...elements].map(
+    (each) => seen(each) * (pseudo ? Number(getComputedStyle(each, AFTER).opacity) : 1),
+  );
+}
+
+/**
+ * Whether a match of a mark's selector plays an endless animation. The harness clock runs every
+ * animation slowly but keeps its play state, so a paused breath reads as paused.
+ */
+function loops(place: Element, selector: string): boolean {
+  const pseudo = selector.endsWith(AFTER) ? AFTER : null;
+  const elements = place.querySelectorAll(
+    pseudo === null ? selector : selector.slice(0, -AFTER.length),
+  );
+  return [...elements].some((each) =>
+    each
+      .getAnimations({ subtree: pseudo !== null })
+      .some(
+        (animation) =>
+          animation instanceof CSSAnimation &&
+          animation.effect instanceof KeyframeEffect &&
+          animation.effect.target === each &&
+          animation.effect.pseudoElement === pseudo &&
+          animation.playState === "running" &&
+          animation.effect.getComputedTiming().endTime === Number.POSITIVE_INFINITY,
+      ),
+  );
+}
+
 /** Reads the frame the scene's place shows now. */
 export function read(place: Element, reading: Reading): Frame {
   const texts = textsOf(place).map((node) => ({
@@ -135,7 +176,7 @@ export function read(place: Element, reading: Reading): Frame {
     );
   // An element with no words, such as an icon, reads as its most visible match.
   for (const [name, selector] of Object.entries(reading.marks ?? {}))
-    values[name] = Math.max(0, ...[...place.querySelectorAll(selector)].map((each) => seen(each)));
+    values[name] = Math.max(0, ...marked(place, selector));
   const names = reading.names ?? [];
   const isName = (text: string) => names.some((name) => text.includes(name));
   const separators: Frame["separators"][number][] = [];
@@ -186,7 +227,10 @@ export function read(place: Element, reading: Reading): Frame {
   const gone = reading.leaving === undefined ? null : place.querySelector(reading.leaving);
   const leaving =
     gone === null ? null : { opacity: seen(gone), width: gone.getBoundingClientRect().width };
-  return { values, separators, boxes, whole, leaving };
+  const looping = Object.entries(reading.marks ?? {})
+    .filter(([, selector]) => loops(place, selector))
+    .map(([name]) => name);
+  return { values, separators, boxes, whole, leaving, loops: looping };
 }
 
 /** Counts the elements that join or leave the place, so a driver knows the frames they did. */

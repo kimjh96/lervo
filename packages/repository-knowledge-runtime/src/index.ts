@@ -154,6 +154,7 @@ export {
 export {
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
+  storePlanReaders,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
