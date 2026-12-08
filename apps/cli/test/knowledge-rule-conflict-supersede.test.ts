@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  changeKnowledgeRule,
   checkHeldReplacements,
   readKnowledgeRule,
   readKnowledgeRuleProfile,
@@ -396,6 +397,32 @@ describe("the statement's version records the held rules it kept and the ones it
       expect(written.heldKept).toEqual([]);
       expect(await profileOf(storage, NEWER)).not.toHaveProperty("heldKept");
       expect(await profileOf(storage, OLDER)).toMatchObject({ supersededBy: other });
+    });
+  });
+
+  it("does not record as kept a held rule the owner retired before this one is written", async () => {
+    const root = await storeWithOlderRule();
+    await withStore(root, async (storage) => {
+      await changeKnowledgeRule(storage, {
+        ruleId: OLDER,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      });
+      const written = await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_orca_after_retire",
+        ruleId: NEWER,
+        text: newerText,
+        supersedes: [],
+        held: { ruleIds: [OLDER], checkedKept: [] },
+      });
+      expect(written.heldKept).toEqual([]);
+      expect(await profileOf(storage, NEWER)).not.toHaveProperty("heldKept");
+      expect(await profileOf(storage, OLDER)).toMatchObject({ state: "retired" });
     });
   });
 

@@ -112,9 +112,9 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
 /**
  * The rules this one took in or left beside it (ADR-0782): the held rules it merged, its sources
  * (rule lifecycle, "Merging"), and the held rules its last statement left in force, with why.
- * Empty when it records neither, as a rule written before the record does.
+ * Empty when it records neither, as a rule written before the record does. `merged` is the
+ * profile's sources this rule still supersedes, so a restored source is not listed.
  */
-/** `merged`: the profile's sources this rule still supersedes; a restored source is not listed. */
 export function formatRuleRelations(
   profile: StoredKnowledgeRuleProfile,
   merged: readonly string[],
