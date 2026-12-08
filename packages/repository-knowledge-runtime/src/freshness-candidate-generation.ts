@@ -248,10 +248,15 @@ export async function generateFreshnessCandidate(input: {
     occurredAt: now,
   });
   if (freshnessCrossCheckPending(candidate)) {
+    // Admission reserved one candidate budget; a second round's budget (ADR-0766) is paid from
+    // what today has left for this finding after generation, or the round waits for a later turn.
     const checked = await runFreshnessCrossCheck({
       context,
       candidate,
       maximumTokens: input.policy.maximumTokensPerCandidate,
+      ...(input.tokensAvailable === undefined
+        ? {}
+        : { dailyRemaining: Math.max(0, input.tokensAvailable - tokensObserved) }),
     });
     candidate = checked.candidate;
     tokensObserved += checked.tokensObserved;
