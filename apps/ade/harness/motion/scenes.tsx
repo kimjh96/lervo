@@ -1,13 +1,16 @@
 // The motion harness's scenes (ADE motion, "The six motion rules"): the shared `Presence` and
-// `ViewPresence`, the working line, a sidebar row's signs with the real working marks, the reply
-// card with its first attachment and its first letter, a tool line, an agent's profile, an unsure
-// message, a conversation's row, a wait that replaces a control, and the working line's opened list
-// of agents, each as the states its one place shows. `main.tsx` mounts them.
+// `ViewPresence`, the working line, a status ring, a sidebar row's signs with the real working
+// marks, the reply card with its first attachment and its first letter, a tool line, an agent's
+// profile, an unsure message, a conversation's row, a wait that replaces a control, and the working
+// line's opened list of agents, each as the states its one place shows. `main.tsx` mounts them.
 
 import type { AgentSummary } from "@lervo/session-host-contract";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
+import { FrameBox } from "../../src/app/FrameBox";
+import { useLaunchViewLeaves } from "../../src/app/launch";
+import "../../src/app/launch.css";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import type { LineAgent } from "../../src/features/conversation/model/working-line";
@@ -21,6 +24,7 @@ import { WholeMessages } from "../../src/features/conversation/view/whole-messag
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
 import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
+import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
 const PINNED = "Pinned";
@@ -30,6 +34,7 @@ const REMOVING = "Removing";
 const PROJECTS = "Projects";
 const PROJECT = "lervo";
 const EARLIER = "Earlier message";
+const LAUNCH_MARK = "Lervo";
 
 /** A scene: what its place shows in each state, how wide the place is, and what a state sets. */
 export interface Scene {
@@ -181,6 +186,7 @@ export const SCENES: Record<string, Scene> = {
       </div>
     )),
   },
+  ...RING_SCENES,
   "sidebar-marks": {
     width: 240,
     states: [signs, signs],
@@ -309,6 +315,28 @@ export const SCENES: Record<string, Scene> = {
       </Presence>
     )),
   },
+  // Content comes to an empty place while the place's holder still arrives, as a message's image
+  // that finished reading while its conversation faded in (pli_31daa156).
+  "late-arrival-in-holder": {
+    width: 320,
+    states: [null, false, true].map((read) => () => (
+      <Presence dwell={false}>
+        {read === null ? null : (
+          <div>
+            <span>{PROJECTS}</span>
+            <Presence as="span" held fill>
+              {read ? <span>{PROJECT}</span> : null}
+            </Presence>
+          </div>
+        )}
+      </Presence>
+    )),
+  },
+  // The launch view leaves as the window's frame arrives in its place.
+  launch: {
+    width: 320,
+    states: [false, true].map((launched) => () => <Launch launched={launched} />),
+  },
   // A view arrives with a place of its own inside it, as a conversation arrives with its parts.
   "nested-view-arrival": {
     width: 600,
@@ -326,6 +354,32 @@ export const SCENES: Record<string, Scene> = {
     )),
   },
 };
+
+/**
+ * The launch view as `index.html` draws it, outside React, which leaves as the frame that replaces
+ * it arrives (ADE motion, "Launch"). The harness writes the mark's name where the app draws the mark.
+ */
+function Launch(props: { launched: boolean }) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const view = document.createElement("div");
+    view.id = "launch";
+    view.className = "launch";
+    view.textContent = LAUNCH_MARK;
+    place.current?.append(view);
+    return () => view.remove();
+  }, []);
+  useLaunchViewLeaves(props.launched);
+  return (
+    <div ref={place}>
+      {props.launched ? (
+        <FrameBox folded={false}>
+          <span>{PROJECTS}</span>
+        </FrameBox>
+      ) : null}
+    </div>
+  );
+}
 
 function profile(): ReactNode {
   return (

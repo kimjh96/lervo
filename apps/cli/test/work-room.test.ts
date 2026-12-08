@@ -12,11 +12,16 @@ import {
   OWNER,
   MAXIMUM_WAITS,
   ownersWork,
+  type ShownNextStep,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { readEnvelope } from "../src/room-envelope.js";
@@ -25,6 +30,8 @@ import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js"
 import { CommandFailure } from "../src/command-error-output.js";
 import { RoomJoinFailures } from "../src/room-join-failures.js";
 import type { HandedRunFiles, HandedRunReading } from "../src/work-wait-files.js";
+import { keepProblemReason, readProblemReasons } from "../src/work-problem-reason.js";
+import { keepAnswerWords } from "../src/work-answer-words.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -81,13 +88,17 @@ class Host {
   failing = 0;
   /** What each turn's end said of its names, by session. */
   readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
-  readonly nexts: [string, readonly string[]][] = [];
+  readonly nexts: [string, readonly ShownNextStep[]][] = [];
   readonly unrecorded: string[] = [];
   readonly openings = new Map<string, string>();
   /** The type of every event the room wrote, in order. */
   readonly written: string[] = [];
   /** Every `plan.work.undelivered` payload the room wrote, in order. */
   readonly undelivered: unknown[] = [];
+  /** Every `plan.work.called` payload the room wrote, in order. */
+  readonly called: unknown[] = [];
+  /** The conversation each sub-conversation was started from (ADR-0666). */
+  readonly parents = new Map<string, string>();
   /** Why the core refused to start a session, as the resident core keeps it. */
   readonly joinFailures = new RoomJoinFailures();
   /** What each run wait's runner left, by record; alive and unended when absent. */
@@ -129,13 +140,20 @@ class Host {
         this.written.push(...events.map(({ type }) => type));
         for (const event of events)
           if (event.type === "plan.work.undelivered") this.undelivered.push(event.payload);
+          else if (event.type === "plan.work.called") this.called.push(event.payload);
         return move;
       },
-      contextOf: async (workspaceId) => ({
-        ...context("yuna"),
-        workspaceId,
-        agentSessions: this.agentSessions,
-      }),
+      contextOf: async (workspaceId) => {
+        const parent = this.parents.get(workspaceId);
+        return {
+          ...context("yuna"),
+          workspaceId,
+          agentSessions: this.agentSessions,
+          ...(parent === undefined
+            ? {}
+            : { parent: { workspaceId: parent, startedBy: "agt_yuna" } }),
+        };
+      },
       opening: async (workspaceId, agentId) =>
         this.openings.get(`${workspaceId}/${agentId}`) ?? null,
       runs: (sessionId) => this.running.has(sessionId),
@@ -144,6 +162,8 @@ class Host {
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId, since) =>
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
+      // The CLI's own port: the reasons and the room's turn words share this host's words.
+      reasons: readProblemReasons,
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       nextNamed: (sessionId, next) => this.nexts.push([sessionId, next]),
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
@@ -337,10 +357,129 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     it("stays open, and says so, when the approval was of a commit before a fix", async () => {
       const { state, text } = await shownAfterOwner(APPROVED, FIX);
       expect(text).toContain(
-        `Orin approved ${APPROVED}; it does not close until review ${id(900)} approves this commit`,
+        `Orin approved ${APPROVED}; it does not close: Orin last approved ${APPROVED}, not this commit (review ${id(900)})`,
       );
       expect(state).toBe("open");
     });
+  });
+
+  // pli_58e7f215: Orin's two problems in one turn both went out with words about other work, and
+  // neither worker read why its own work came back.
+  it("gives each worker the reason of its own problem when one turn finds two", async () => {
+    // As the CLI keeps them: the reasons and the room's turn words in the one words directory, so
+    // a call that took the turn's words for a reason would show them (Orin, #1412, R3).
+    const state = await mkdtemp(join(tmpdir(), "lervo-problem-reasons-"));
+    onTestFinished(() => rm(state, { recursive: true, force: true }));
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const works = {
+      juno: host.assign("yuna", "juno", root, "parser"),
+      noel: host.assign("yuna", "noel", root, "store"),
+    };
+    await host.deliver(await host.end("yuna"));
+    const reviews = { juno: id(900), noel: id(901) };
+    for (const name of ["juno", "noel"] as const) {
+      host.apply(
+        assignWork(host.ledger, {
+          ...{ itemId: reviews[name], by: agent(name), to: agent("orin"), parentId: works[name] },
+          ...{ title: "review", doneWhen: "a verdict", after: [], reviews: works[name], now: at },
+        }),
+      );
+      await host.deliver(await host.end(name, `${name} asks Orin`));
+    }
+    const reasons = {
+      juno: "J3: the parser drops the last line; keep it and add a test.",
+      noel: "R7: the store loses a write on rename; write it before the rename.",
+    };
+    // One turn of Orin's: both verdicts, then words about neither.
+    for (const name of ["juno", "noel"] as const) {
+      const move = host.apply(
+        finishWork(host.ledger, {
+          ...{ itemId: reviews[name], by: agent("orin"), turnItemId: reviews[name], now: at },
+          result: { commit: null, branch: null, verdict: "problem", messageDigest: null },
+        }),
+      );
+      if (!move.ok) throw new Error(move.code);
+      const kept = await keepProblemReason(reasons[name], {
+        ...{ move, by: agent("orin"), at },
+      });
+      expect(kept).toBe("");
+    }
+    const words = "#1383 has a new head; I review it when it comes back.";
+    const turns = await host.end("orin", words);
+    expect(of(turns).sort()).toEqual(["juno", "noel"]);
+    for (const turn of turns) {
+      const name = turn.agentId.slice(4) as "juno" | "noel";
+      const other = name === "juno" ? "noel" : "juno";
+      // The turn's words reach the call as its words, and its one problem is the verdict's reason.
+      expect(turn.text).toContain(words);
+      expect(turn.text.split("Problem found by").length - 1).toBe(1);
+      expect(turn.text).toContain(`[Lervo room] Problem found by Orin:\n${reasons[name]}`);
+      expect(turn.text).not.toContain(reasons[other]);
+    }
+    await host.deliver(turns);
+    // Delivered once: Juno fixes and sends the review back, and Orin's approval reaches Juno on
+    // the same record; that call carries no reason, for its last call carried it (Orin, #1412, D1).
+    host.apply(
+      returnWork(host.ledger, {
+        itemId: reviews.juno,
+        by: agent("juno"),
+        turnItemId: reviews.juno,
+      }),
+    );
+    // A reviewer is never shown its own reason: the fix goes back to Orin without J3.
+    const back = await host.end("juno", "Fixed J3.");
+    expect(of(back)).toEqual(["orin"]);
+    expect(back[0]!.text).not.toContain("Problem found by");
+    await host.deliver(back);
+    host.apply(
+      finishWork(host.ledger, {
+        ...{ itemId: reviews.juno, by: agent("orin"), turnItemId: reviews.juno, now: at },
+        result: { commit: null, branch: null, verdict: "approve", messageDigest: null },
+      }),
+    );
+    const approved = await host.end("orin", "Approved the parser fix.");
+    expect(of(approved)).toEqual(["juno"]);
+    expect(callOf(approved[0]!.deliveryId)!.itemId).toBe(works.juno);
+    expect(approved[0]!.text).not.toContain("Problem found by");
+    expect(approved[0]!.text).not.toContain(reasons.juno);
+  });
+
+  // pli_d1c21572: an answer's words go with the record it answered, apart from the turn's words.
+  it("gives the asker the answer kept with the record, once", async () => {
+    const state = await mkdtemp(join(tmpdir(), "lervo-answers-"));
+    onTestFinished(() => rm(state, { recursive: true, force: true }));
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root, "parser");
+    await host.deliver(await host.end("yuna"));
+    host.apply(askWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("yuna") }));
+    await host.deliver(await host.end("juno", "Keep the old parser or not?"));
+    const move = host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
+    if (!move.ok) throw new Error(move.code);
+    const answer = "Keep it until #1494 lands.";
+    expect(await keepAnswerWords(answer, { move, by: agent("yuna"), at })).toBe("");
+    const turns = await host.end("yuna", "Answered Juno; on to the release.");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]!.text).toContain(`[Lervo room] Answer from Yuna:\n${answer}`);
+    await host.deliver(turns);
+    // Its next call carries it no more.
+    host.apply(askWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("yuna") }));
+    await host.deliver(await host.end("juno", "And the tag?"));
+    host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
+    const again = await host.end("yuna", "Tag it after.");
+    expect(of(again)).toEqual(["juno"]);
+    expect(again[0]!.text).not.toContain("Answer from");
   });
 
   it("calls nobody for text, whoever it names", async () => {
@@ -1186,6 +1325,29 @@ describe("work in another conversation (ADR-0700)", () => {
     });
   });
 
+  it("names how the conversation it came from relates, from their links alone (ADR-0763)", async () => {
+    const relationOf = async (parents: Record<string, string>) => {
+      const host = new Host();
+      for (const [sub, parent] of Object.entries(parents)) host.parents.set(sub, parent);
+      await host.owner("yuna");
+      assignThere(host, [...host.ledger.records.keys()][0]!);
+      const turns = await host.end("yuna", "Please port it.");
+      const sent = host.room.senderOf(turns[0]!.deliveryId);
+      await host.deliver(turns);
+      // The relation stays with this core's turn, never with the record of the call.
+      expect(host.called.at(-1)).not.toHaveProperty("relation");
+      expect(host.called.at(-1)).toMatchObject({ fromAgentId: "agt_yuna" });
+      return sent?.relation;
+    };
+    // Juno's conversation was started from Yuna's: the words come from its parent.
+    expect(await relationOf({ wsp_new: "wsp_room" })).toBe("parent");
+    // Yuna's conversation was started from Juno's: the words come from its sub-conversation.
+    expect(await relationOf({ wsp_room: "wsp_new" })).toBe("sub");
+    // Two conversations of the same level, and one started from a third: no relation.
+    expect(await relationOf({})).toBeUndefined();
+    expect(await relationOf({ wsp_new: "wsp_other", wsp_room: "wsp_other" })).toBeUndefined();
+  });
+
   it("opens a conversation that was started for it with what its starter wrote", async () => {
     const host = new Host();
     await host.owner("yuna");
@@ -1370,7 +1532,21 @@ describe("the next steps a turn named (ADR-0731)", () => {
     };
     await name([root]);
     await host.end("juno", "I will finish the store next.");
-    expect(host.nexts).toEqual([[session("juno"), [root]]]);
+    // Each step goes with who gave it, who holds it, and its title, so the line is drawn whole.
+    const record = host.ledger.records.get(root)!;
+    expect(host.nexts).toEqual([
+      [
+        session("juno"),
+        [
+          {
+            itemId: root,
+            requester: record.requester,
+            holder: record.with,
+            title: record.title,
+          },
+        ],
+      ],
+    ]);
   });
 
   it("tells nothing of a turn that named no step", async () => {

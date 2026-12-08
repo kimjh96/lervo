@@ -1229,6 +1229,7 @@ export const eventPayloadAllowlists = {
     "repositoryProfile",
     "stages",
     "delivery",
+    "failureReason",
   ],
 } as const satisfies Record<EventType, readonly string[]>;
 
@@ -1532,3 +1533,8 @@ const eventPayloadSchemas: Partial<Record<EventType, SchemaName>> = {
   "resource.usage.recorded": "resourceUsageRecordedEventPayload",
   "execution.stages.observed": "executionStagesObservedEventPayload",
 };
+
+/** The schema an event type's sanitized payload must satisfy, when it has one. */
+export function eventPayloadSchemaName(type: EventType): SchemaName | undefined {
+  return eventPayloadSchemas[type];
+}

@@ -46,7 +46,7 @@ const agent = (name: string): WorkAgent => ({
 });
 const [yuna, juno, orin, haru] = [agent("yuna"), agent("juno"), agent("orin"), agent("haru")];
 
-async function open(root: string, writableEventSchemaVersion: 21 | 22 = 22) {
+async function open(root: string, writableEventSchemaVersion: 21 | 22 | 24 = 22) {
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
   const events = await SQLiteEventStore.open({
@@ -115,6 +115,34 @@ const done = (itemId: string, by: WorkAgent) => ({
   now,
 });
 
+describe("a change of Lervo's own (pli_28645ebe)", () => {
+  it("is by Lervo where every reader knows Lervo, and by the owner below schema 24", async () => {
+    for (const [schema, kind] of [
+      [24, "lervo"],
+      [22, "owner"],
+    ] as const) {
+      const storage = await open(await project(), schema);
+      const work = begin(storage);
+      const move = moveWork(
+        storage,
+        (ledger) => {
+          const draft = new WorkDraft(ledger, LERVO);
+          draft.change(work, "ready", {}, true);
+          return draft.move(work);
+        },
+        { now },
+      );
+      const authors = move.ok
+        ? move.events.flatMap((event) =>
+            event.type === "plan.work.changed" ? [event.payload.by] : [],
+          )
+        : [];
+      expect(authors).toEqual([{ kind }]);
+      expect(readWorkLedger(storage).causedBy.get(work)).toEqual({ kind });
+    }
+  });
+});
+
 describe("the work record store (ADR-0700)", () => {
   it("decides each move from what another handle already wrote", async () => {
     const root = await project();
@@ -171,6 +199,45 @@ describe("the work record store (ADR-0700)", () => {
       expect(evidence).toMatchObject({ type: "plan.work.changed" });
       expect(evidence.payload).toMatchObject({ record: { itemId, state: "done" } });
     }
+  });
+
+  it("closes a review's plan item once, though its reviewer approves after it closed", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const work = begin(storage);
+    const review = id(3);
+    const fix = "a".repeat(40);
+    const step = (decide: Parameters<typeof moveWork>[1]) =>
+      expect(moveWork(storage, decide, { now }).ok).toBe(true);
+    step((ledger) =>
+      assignWork(ledger, {
+        itemId: review,
+        by: juno,
+        to: orin,
+        parentId: work,
+        title: "Review the store",
+        doneWhen: "It is judged",
+        after: [],
+        reviews: work,
+        now,
+      }),
+    );
+    const said = (verdict: "problem" | "approve" | null, at: string) => ({
+      ...done(review, verdict === null ? juno : orin),
+      result: { commit: fix, branch: null, verdict, messageDigest: null },
+      now: at,
+      onMain: true,
+    });
+    step((ledger) => finishWork(ledger, said("problem", now)));
+    step((ledger) => finishWork(ledger, { ...said(null, now), result: done(review, juno).result }));
+    const closedBy = readPlanLedger(storage).items.get(review)!.closed!.evidence[0]!.ref;
+    step((ledger) => finishWork(ledger, said("approve", "2026-12-02T10:05:00.000Z")));
+    expect(readWorkLedger(storage).records.get(review)!.verdicts).toHaveLength(2);
+    const closes = storage.events
+      .list({ types: ["plan.item.closed"] })
+      .filter(({ payload }) => (payload as { itemId: string }).itemId === review);
+    expect(closes).toHaveLength(1);
+    expect(readPlanLedger(storage).items.get(review)!.closed!.evidence[0]!.ref).toBe(closedBy);
   });
 
   it("delivers a call once, across a restart", async () => {

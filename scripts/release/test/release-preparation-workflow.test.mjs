@@ -164,11 +164,13 @@ it("admits only same-repository successful push evidence and serializes effects"
   assert.equal(workflow.concurrency["cancel-in-progress"], false);
   assert.match(workflow.jobs.reconcile.if, /head_repository.full_name == github.repository/u);
   assert.match(workflow.jobs.reconcile.if, /workflow_run.event == 'push'/u);
-  assert.ok(
-    workflow.jobs.reconcile.steps.some(
-      ({ run }) => run === "node scripts/release/commands/check-release-ci.mjs --plan",
-    ),
+  const admission = workflow.jobs.reconcile.steps.find(
+    ({ run }) => run === "node scripts/release/commands/check-release-ci.mjs --plan",
   );
+  assert.ok(admission);
+  // A blocked dispatched preparation fails its run with the reason (ADR-0781); nothing may hide it.
+  assert.equal(admission.id, "admission");
+  assert.equal(admission["continue-on-error"], undefined);
 });
 
 it("starts nothing after a superseded main push run, not even the tag step (ADR-0741)", async () => {
@@ -197,7 +199,7 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   const workflow = await readWorkflow();
   assert.equal(
     workflow.env.TAG_ONLY,
-    "${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' }}",
+    "${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || inputs.pull_request != '' }}",
   );
   for (const job of ["route", "reconcile"])
     assert.doesNotMatch(workflow.jobs[job].if, /conclusion == 'success'/u, job);
@@ -227,7 +229,7 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   const rerun = step("Rerun the failed main check now that its release is tagged");
   assert.equal(
     rerun.if,
-    "${{ !cancelled() && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
+    "${{ !cancelled() && github.event_name == 'workflow_run' && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
   );
   assert.equal(rerun["continue-on-error"], true);
   assert.match(
@@ -242,6 +244,24 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   assert.ok(
     steps.indexOf(rerun) > steps.indexOf(step("Tag a merged release at its preparation commit")),
   );
+});
+
+it("tags a pinned release pull request's preparation before it merges (ADR-0767)", async () => {
+  const workflow = await readWorkflow();
+  const input = workflow.on.workflow_dispatch.inputs.pull_request;
+  assert.equal(input.required, false);
+  assert.equal(input.default, "");
+  // A pinned dispatch runs only the tag step, from the pull request the input names.
+  assert.match(workflow.env.TAG_ONLY, /\|\| inputs\.pull_request != ''/u);
+  assert.equal(workflow.env.RELEASE_PINNED_PULL_REQUEST, "${{ inputs.pull_request }}");
+  // Its route and reconcile run on main's ref, as any dispatch from `--ref main` does.
+  for (const job of ["route", "reconcile"])
+    assert.match(workflow.jobs[job].if, /github\.event_name == 'workflow_dispatch'/u, job);
+  // No main check failed before it, so it never reruns one.
+  const rerun = workflow.jobs.reconcile.steps.find(
+    ({ name }) => name === "Rerun the failed main check now that its release is tagged",
+  );
+  assert.match(rerun.if, /github\.event_name == 'workflow_run'/u);
 });
 
 // Fakes for the candidate script: git answers the candidate's parent and ancestry, gh the open pull

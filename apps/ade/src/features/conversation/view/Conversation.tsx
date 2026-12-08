@@ -2,7 +2,9 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type CSSProperties,
   type ReactNode,
+  type RefObject,
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,12 +12,13 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
-import { FloatingButton, Presence } from "@lervo/ui";
+import { Arriving, FloatingButton, Presence } from "@lervo/ui";
 
 import { noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";
 import { mentionJudgments } from "../model/mention-judgments";
+import { namedSteps } from "../model/next-steps";
 import { type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
@@ -23,13 +26,18 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { useToolLineToggles } from "./ToolLinesProvider";
+import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
-import { useShowsTurnSummaries } from "./TurnSummariesProvider";
+import {
+  useShowsTurnSummaries,
+  useTurnSummaryOpens,
+  useTurnSummaryToggles,
+} from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
+import { NextStepsPlace } from "./NextStepsLine";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 import { rowMarks } from "./row-marks";
@@ -62,11 +70,11 @@ function useTimeline() {
     const view = roomView(lead, leadAgentId, Object.values(members));
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
-    const judgments = mentionJudgments(
-      view.window.items,
-      (itemId) => view.speakers.get(itemId) ?? leadAgentId,
-    );
-    return { ...view, judgments };
+    const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
+    const judgments = mentionJudgments(view.window.items, senderOf);
+    // The records each turn named as its next steps, under its last agent message (ADR-0731).
+    const steps = namedSteps(view.window.items, senderOf);
+    return { ...view, judgments, steps };
   }, [lead, leadAgentId, members]);
 }
 
@@ -157,6 +165,27 @@ export function SpeakerPlace(props: {
 }
 
 /**
+ * The dock's height, which the list keeps as room below its last item and which follows the
+ * reply's text. It is measured before the first paint, and each later height renders in the
+ * rendering update that observed it, before that frame paints: as an ordinary update it came a
+ * frame late, and the space under the log followed the card behind it (ADE motion, rule 5; audit
+ * 15).
+ */
+function useDockHeight(dock: RefObject<HTMLDivElement | null>): number {
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const element = dock.current;
+    if (element === null) return;
+    const measure = () => setHeight(element.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(() => flushSync(measure));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [dock]);
+  return height;
+}
+
+/**
  * The native conversation, virtualized: only items near the viewport mount, and their heights
  * are measured once per item. It follows the live end until the user scrolls up, by however
  * little, and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages load at
@@ -197,8 +226,10 @@ export function Conversation(props: {
   const roomArrived = useRoomStore((store) => store.arrived);
   const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
-  const [dockHeight, setDockHeight] = useState(0);
-  const toggles = useToolLineToggles();
+  const dockHeight = useDockHeight(dock);
+  // A tool line or a turn's summary card the user opens or closes keeps its line in place.
+  const toggles = useToolLineToggles() + useTurnSummaryToggles();
+  const opens = useToolLineOpens() + useTurnSummaryOpens();
   const showsSummaries = useShowsTurnSummaries();
   const turnOpen = props.turnOpen === true;
   // Each finished turn's last item carries the turn's summary.
@@ -213,27 +244,16 @@ export function Conversation(props: {
     [window.items, queuedSince],
   );
 
-  // The list keeps room below its last item for the dock, whose height follows the reply's text.
-  // It is measured before the first paint, and each later height renders in the rendering update
-  // that observed it, before that frame paints: as an ordinary update it came a frame late, and
-  // the space under the log followed the card behind it (ADE motion, rule 5; audit 15).
-  useLayoutEffect(() => {
-    const element = dock.current;
-    if (element === null) return;
-    setDockHeight(element.offsetHeight);
-    const observer = new ResizeObserver(() => flushSync(() => setDockHeight(element.offsetHeight)));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
   const { virtualizer, live, placed, follow } = useFollowLatest({
     scroller,
     items: shown,
     hasEarlier: window.hasEarlier,
     hasLater: window.hasLater,
     continues: props.continues === true,
+    arriving: useContext(Arriving),
     dockHeight,
     toggles,
+    opens,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
   });
@@ -286,6 +306,7 @@ export function Conversation(props: {
                   <Presence className={styles.queued} enterOnMount={false}>
                     {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
                   </Presence>
+                  <NextStepsPlace named={room.steps.get(item.itemId)} />
                   <TurnEndLine end={ends.get(row.index + behind)} />
                   {/* motion: Lervo notices in the conversation */}
                   {row.index === 0 && !window.hasEarlier ? (

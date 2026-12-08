@@ -10,6 +10,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
+import type { HoldingWord } from "./work-record-approval.js";
 import { oneStepUp, waitingFor } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
@@ -38,6 +39,10 @@ export type WorkRefusalCode =
   | "work_verdict_needed"
   /** The requester takes a result with `done` alone; a verdict or commit would be ignored. */
   | "work_take_has_no_verdict"
+  /** A take named a commit for a result that names none, and main does not hold it (ADR-0771). */
+  | "work_take_off_main"
+  /** An approval on a closed review named no commit, or one main does not hold (ADR-0771). */
+  | "work_lift_off_main"
   /** A next step named a record that does not bring the agent back (pli_a0cabb24). */
   | "work_next_not_yours"
   /** More next steps than one naming holds. */
@@ -51,14 +56,19 @@ export type WorkMove =
       readonly itemId: string | null;
       /** The circle, or what the record waits for, for those codes. */
       readonly involves: readonly string[];
+      /** The reviewers' words that hold an unapproved result, for the approval codes. */
+      readonly holding?: readonly HoldingWord[];
     };
 
 export function refuseWork(
   code: WorkRefusalCode,
   itemId: string | null,
   involves: readonly string[] = [],
+  holding: readonly HoldingWord[] = [],
 ): WorkMove {
-  return { ok: false, code, itemId, involves };
+  return holding.length === 0
+    ? { ok: false, code, itemId, involves }
+    : { ok: false, code, itemId, involves, holding };
 }
 
 /** The changes of one move, each decided on the ledger as the changes before it left it. */

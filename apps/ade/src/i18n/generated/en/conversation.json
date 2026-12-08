@@ -636,6 +636,46 @@
       "value": "An agent"
     }
   ],
+  "conversation.next.given": [
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": " · "
+    },
+    {
+      "type": 1,
+      "value": "title"
+    }
+  ],
+  "conversation.next.lervo": [
+    {
+      "type": 0,
+      "value": "Lervo · "
+    },
+    {
+      "type": 1,
+      "value": "title"
+    }
+  ],
+  "conversation.next.word": [
+    {
+      "type": 0,
+      "value": "Next"
+    }
+  ],
+  "conversation.next.yours": [
+    {
+      "type": 0,
+      "value": "You · "
+    },
+    {
+      "type": 1,
+      "value": "title"
+    }
+  ],
   "conversation.opening": [
     {
       "type": 0,
@@ -2542,6 +2582,12 @@
       "value": "agent"
     }
   ],
+  "conversation.work.status.openYou": [
+    {
+      "type": 0,
+      "value": "Open · with you"
+    }
+  ],
   "conversation.work.status.sent_back": [
     {
       "type": 0,
@@ -2562,6 +2608,12 @@
     {
       "type": 1,
       "value": "agent"
+    }
+  ],
+  "conversation.work.status.waitsYou": [
+    {
+      "type": 0,
+      "value": "Waits for you"
     }
   ],
   "conversation.work.unreadable": [
@@ -2590,6 +2642,12 @@
     {
       "type": 1,
       "value": "commit"
+    }
+  ],
+  "conversation.work.you": [
+    {
+      "type": 0,
+      "value": "You"
     }
   ],
   "conversation.working.agent": [
@@ -2676,62 +2734,10 @@
       }
     }
   ],
-  "conversation.working.listHeading": [
+  "conversation.working.listLabel": [
     {
-      "type": 6,
-      "value": "working",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " working"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " working"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    },
-    {
-      "type": 6,
-      "value": "needs",
-      "options": {
-        "=0": {
-          "value": []
-        },
-        "other": {
-          "value": [
-            {
-              "type": 0,
-              "value": " · "
-            },
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " needs you"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
+      "type": 0,
+      "value": "Agents at work"
     }
   ],
   "conversation.working.needsYou": [

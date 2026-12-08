@@ -4,13 +4,6 @@
   min-width: 0;
 }
 
-.heading {
-  margin: 0;
-  padding: var(--space-4) var(--space-8) var(--space-6);
-  color: var(--color-text-tertiary);
-  font-size: var(--type-caption-size);
-}
-
 /* The mark at the row's inset, then the name, so every row of the opened list, the background
    work's included, starts its names in one column. */
 .item {

@@ -1,4 +1,5 @@
 import { PLAN_ITEM_ID } from "./plan-ledger.js";
+import { liftsOwnProblem } from "./work-record-closed-review.js";
 
 /**
  * ADR-0700: one record for one piece of work. A change to a record calls an agent; text never does.
@@ -298,6 +299,11 @@ export interface WorkLedger {
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
   /**
+   * The records whose last change an agent made for the owner (ADR-0765, `changedForOwner`). Item
+   * IDs only; read from the record before and after each change, so no event carries it.
+   */
+  readonly forOwner: ReadonlySet<string>;
+  /**
    * By the digest of a delivered turn's text: the agent whose words it carried, as the core named
    * it when it made the turn (pli_79b5ffe8). Never read from the text itself.
    */
@@ -381,6 +387,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  forOwner: new Set<string>(),
   deliveredFrom: new Map(),
   causes: new Map(),
   changedAt: new Map(),
@@ -464,6 +471,7 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const forOwner = new Set(base.forOwner);
   const deliveredFrom = new Map(base.deliveredFrom);
   const causes = new Map(base.causes);
   const changedAt = new Map(base.changedAt);
@@ -534,7 +542,13 @@ export function foldWorkLedger(
     const current = records.get(record.itemId);
     if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
       continue;
-    if (current !== undefined && current.state !== "open") continue;
+    // A closed record stays as it ended, but for a reviewer's approval after its own problem.
+    if (
+      current !== undefined &&
+      current.state !== "open" &&
+      !liftsOwnProblem(current, record, event.payload.by)
+    )
+      continue;
     records.set(record.itemId, record);
     if (current === undefined && event.payload.cause === "asked") questions.add(record.itemId);
     changes += 1;
@@ -543,6 +557,8 @@ export function foldWorkLedger(
     if (wait?.ended === null && !withWorker(record, wait.agent))
       waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
+    if (changedForOwner(current, record, event.payload.by)) forOwner.add(record.itemId);
+    else forOwner.delete(record.itemId);
     causes.set(record.itemId, event.payload.cause);
     const at = event.payload.occurredAt ?? record.createdAt;
     changedAt.set(record.itemId, at);
@@ -574,6 +590,7 @@ export function foldWorkLedger(
     sessions,
     undelivered,
     causedBy,
+    forOwner,
     deliveredFrom,
     causes,
     changedAt,
@@ -590,6 +607,23 @@ export function foldWorkLedger(
     changes,
     changedOrder,
   };
+}
+
+/**
+ * ADR-0765: whether a change was made for the owner. An agent that is neither the record's worker
+ * nor its requester changed it while the owner held it, and did not keep it: such an agent can have
+ * done so only for the owner, as an agent above the record or as the owner's delegate. The agent is
+ * compared, not its session: a worker that gives its result from another conversation, as
+ * pli_77e9d35f allows, still acts on its own work.
+ */
+export function changedForOwner(
+  before: WorkRecord | undefined,
+  after: WorkRecord,
+  by: WorkParty,
+): boolean {
+  if (before?.with.kind !== "owner" || by.kind !== "agent") return false;
+  if (sameAgent(before.worker, by) || sameAgent(before.requester, by)) return false;
+  return !(after.state === "open" && sameAgent(after.with, by));
 }
 
 /** The open record is its worker's move, with no result: a wait of that worker can hold on it. */

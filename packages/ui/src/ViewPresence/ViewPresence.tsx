@@ -1,6 +1,6 @@
 import { Component, createRef, type ReactNode } from "react";
 
-import { Arriving, changingMs, enteringMs } from "../motion";
+import { Arriving } from "../motion";
 import styles from "./ViewPresence.module.css";
 
 /** Where a glass surface sits in the window, by the edges it hangs from: its sides and its bottom. */
@@ -135,6 +135,20 @@ function waitingMs(layer: HTMLElement): number | null {
   return Number.isFinite(waits) ? waits : null;
 }
 
+/**
+ * Runs `then` once each motion `animations` hold has ended, played out or cancelled; a motion that
+ * repeats without end, such as a breath, is not waited for. A view's arrival and its copy's leaving
+ * end on their own fades, not on a clock: a clock started at the change ran out while a late first
+ * frame still held the fade back, so a view's marks came off as it still faded in, and a
+ * conversation placed then faded again inside it (pli_ab3a5e38, as pli_31daa156 for the window).
+ */
+function afterMotion(animations: readonly Animation[], then: () => void): void {
+  const ending = animations.filter(
+    (animation) => animation.effect?.getComputedTiming().iterations !== Infinity,
+  );
+  void Promise.allSettled(ending.map((animation) => animation.finished)).then(then);
+}
+
 /** Copies how a view looks now, with its scroll offsets and controls, which a copy does not keep. */
 function copyOf(layer: HTMLElement): Ghost {
   const scrolls: (readonly [number, number, number])[] = [];
@@ -186,9 +200,15 @@ function shareGlass(copy: readonly Element[], ghost: Ghost, arriving: HTMLElemen
 /**
  * Puts a copy in its layer as it looked: the scroll offsets return, and the copy's own motion, such
  * as an arrival that would replay or a highlight that would sweep, stands at its end. Glass the
- * arriving view shows in the same place is marked as shared.
+ * arriving view shows in the same place is marked as shared. `left` runs once the copy's leaving
+ * has ended.
  */
-function place(layer: HTMLElement | null, ghost: Ghost, arriving: HTMLElement | null): void {
+function place(
+  layer: HTMLElement | null,
+  ghost: Ghost,
+  arriving: HTMLElement | null,
+  left: () => void,
+): void {
   if (layer === null || layer.childNodes.length > 0) return;
   layer.replaceChildren(...ghost.nodes);
   const elements = elementsOf(layer);
@@ -218,6 +238,7 @@ function place(layer: HTMLElement | null, ghost: Ghost, arriving: HTMLElement | 
   // The copy starts leaving only now, so its own motion ends first and its leaving is never
   // finished with it.
   layer.setAttribute("data-leaving", "");
+  afterMotion(layer.getAnimations({ subtree: true }), left);
 }
 
 interface Props {
@@ -256,7 +277,7 @@ export class ViewPresence extends Component<Props, State> {
   declare context: boolean;
   override state: State = { view: this.props.view, arriving: false, ghosts: [] };
   private readonly current = createRef<HTMLDivElement>();
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private mounted = false;
 
   static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
     return props.view === state.view ? null : { view: props.view, arriving: true };
@@ -269,40 +290,38 @@ export class ViewPresence extends Component<Props, State> {
     return waitingMs(layer) ?? copyOf(layer);
   }
 
+  override componentDidMount(): void {
+    this.mounted = true;
+  }
+
   override componentDidUpdate(_previous: Props, _state: State, left: Ghost | number | null): void {
     if (left === null) return;
     // A view that never showed leaves no copy, and the next view waits only what it still waited;
-    // a copy leaves over `change`, and the next view waits for it.
-    const waits = typeof left === "number" ? left : changingMs();
-    if (typeof left === "number")
-      this.current.current?.style.setProperty("--view-delay", `${left}ms`);
+    // a copy leaves over `change`, and the next view's fade waits for it.
+    const layer = this.current.current;
+    if (typeof left === "number") layer?.style.setProperty("--view-delay", `${left}ms`);
     else {
       const ghost = left;
       this.setState((state) => ({ ghosts: [...state.ghosts, ghost] }));
-      this.later(() => {
-        this.setState((state) => ({ ghosts: state.ghosts.filter((item) => item !== ghost) }));
-      }, changingMs());
     }
-    // Either way the view's arrival ends, so its marks come off: a view left marked as arriving
-    // replayed its arrival on every part that joined it later, and read as never shown when the
-    // next view came (Orin, pli_c222a814).
+    // Either way the view's arrival ends with its own fade, so its marks come off: a view left
+    // marked as arriving replayed its arrival on every part that joined it later, and read as never
+    // shown when the next view came (Orin, pli_c222a814).
     const { view } = this.state;
-    this.later(() => {
-      this.setState((state) => (state.view === view ? { arriving: false } : null));
-    }, waits + enteringMs());
+    afterMotion(layer?.getAnimations({ subtree: true }) ?? [], () => {
+      if (this.mounted)
+        this.setState((state) => (state.view === view ? { arriving: false } : null));
+    });
   }
 
-  /** Runs `then` after `ms`, unless the views unmount first. */
-  private later(then: () => void, ms: number): void {
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      then();
-    }, ms);
-    this.timers.add(timer);
+  /** Drops a copy whose leaving has ended, unless the views unmounted first. */
+  private gone(ghost: Ghost): void {
+    if (this.mounted)
+      this.setState((state) => ({ ghosts: state.ghosts.filter((item) => item !== ghost) }));
   }
 
   override componentWillUnmount(): void {
-    for (const timer of this.timers) clearTimeout(timer);
+    this.mounted = false;
   }
 
   override render(): ReactNode {
@@ -324,7 +343,7 @@ export class ViewPresence extends Component<Props, State> {
         {ghosts.map((ghost) => (
           <div
             key={ghost.id}
-            ref={(layer) => place(layer, ghost, this.current.current)}
+            ref={(layer) => place(layer, ghost, this.current.current, () => this.gone(ghost))}
             className={styles.view}
             aria-hidden
             inert

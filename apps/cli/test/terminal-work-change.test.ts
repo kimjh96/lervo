@@ -16,6 +16,7 @@ import {
   handWork,
   ownerStopped,
   ownerWrote,
+  returnWork,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
@@ -111,12 +112,26 @@ describe("a running worker told its work changed (ADR-0700)", () => {
     );
   });
 
+  // pli_d1c21572: the turn that asked reads the answer with its words, not as plain work.
+  it("says the answer to the agent's question with its words", () => {
+    const ledger = haruWorks();
+    const asked = apply(ledger, askWork(ledger, { itemId: work, by: haru, to: yuna }));
+    const answered = apply(asked, returnWork(asked, { itemId: work, by: yuna }));
+    const words = new Map([[work, "Merge after #1494.\nThen tag it."]]);
+    expect(workChangeOf(answered, session, haru, words)?.text).toBe(
+      `Lervo work changed while you work on it:\n- ${work} "Merge the branch": ${yuna.agentId} answered your question:\n  Merge after #1494.\n  Then tag it.`,
+    );
+    expect(workChangeOf(answered, session, haru)?.text).toContain(
+      `${yuna.agentId} answered your question; its words were not kept on this host`,
+    );
+  });
+
   it("says nothing of the agent's own change, nor of one that leaves the work with it", () => {
     const ledger = haruWorks();
     // Haru hands it on itself: the turn knows.
     const handed = apply(ledger, handWork(ledger, { itemId: work, by: haru, to: juno }));
     expect(workChangeOf(handed, session, haru)).toBeNull();
-    // Haru asks Yuna, who answers: the answer comes back as a call, not as this line.
+    // Haru asks Yuna: the turn knows; only Yuna's answer is said (pli_d1c21572).
     const asked = apply(ledger, askWork(ledger, { itemId: work, by: haru, to: yuna }));
     expect(workChangeOf(asked, session, haru)).toBeNull();
     // Another session's call says nothing to this one.

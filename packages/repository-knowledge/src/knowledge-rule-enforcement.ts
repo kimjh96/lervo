@@ -2,6 +2,8 @@
 // rule's `rule_profile` item beside its scope. Each point names what checks the rule and the
 // breach it acts on; a rule no point checks is `none` with its reason, so a kept rule is told
 // apart from an unchecked one.
+import { knowledgeRuleCallDenial } from "./knowledge-rule-call-denials.js";
+import { knowledgeRuleMoveDenial } from "./knowledge-rule-move-denials.js";
 
 /** Where a rule is checked (ADR-0743, the points table). */
 export const KNOWLEDGE_RULE_ENFORCEMENT_POINTS = [
@@ -72,6 +74,10 @@ export function knowledgeRuleEnforcementProblem(value: unknown): string | null {
       return `point ${point.point} has no readable check`;
     if (point.point === "ci" && point.check.trim() === "")
       return "a ci point names no workflow job or test file";
+    if (point.point === "tool_call" && knowledgeRuleCallDenial(point.check) === "invalid")
+      return `point tool_call names a denial Lervo does not implement: ${point.check}`;
+    if (point.point === "work_record" && knowledgeRuleMoveDenial(point.check) === "invalid")
+      return `point work_record names a denial Lervo does not implement: ${point.check}`;
   }
   if (enforcement.none !== null && !REASONS.has(enforcement.none as string))
     return "none is not a reason";

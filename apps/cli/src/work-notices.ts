@@ -2,7 +2,7 @@
 // stopped agent says nothing a line could ride on; until an app asks for turns they wait for the
 // session's next answer. No value is longer than the link takes: one that is ends the link.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
-import type { BackedName } from "@lervo/repository-knowledge";
+import type { BackedName, ShownNextStep, WorkParty } from "@lervo/repository-knowledge";
 
 import type { NoticeShown, WorkNotice } from "./work-link.js";
 
@@ -50,12 +50,28 @@ export function mentionsShown(backed: readonly BackedName[]): NoticeShown {
 }
 
 /**
- * What `work_next` carries (ADR-0731): `next0` to `next15`, each the item ID of one record the turn
- * named as a next step, in the order named. None at all says the turn named `none`.
+ * A party in a `work_next` value: an agent by its ID, a person as `-`, and Lervo as `lervo`, which
+ * no agent ID can be. Until pli_ea026e37 Lervo read as `-`, and a conversation took work one of
+ * Lervo's checks gave or holds for the person's.
  */
-export function nextShown(next: readonly string[]): NoticeShown {
+const shownParty = (party: WorkParty): string =>
+  party.kind === "agent" ? party.agentId : party.kind === "lervo" ? "lervo" : "-";
+
+/**
+ * What `work_next` carries (ADR-0731): `next0` to `next15`, one per record the turn named as a next
+ * step, in the order named. Each reads `<item> <requester> <holder> <title>`: the party that gave
+ * the record and the party that holds it, then the record's title, which the value cuts with an
+ * ellipsis past 256 units. The line holds what the conversation draws, so it is drawn whole when it
+ * arrives. None at all says the turn named `none`.
+ */
+export function nextShown(next: readonly ShownNextStep[]): NoticeShown {
   return Object.fromEntries(
-    next.slice(0, VALUES_OF_A_LINE).map((itemId, at) => [`next${at}`, itemId]),
+    next
+      .slice(0, VALUES_OF_A_LINE)
+      .map(({ itemId, requester, holder, title }, at) => [
+        `next${at}`,
+        `${itemId} ${shownParty(requester)} ${shownParty(holder)} ${title}`,
+      ]),
   );
 }
 

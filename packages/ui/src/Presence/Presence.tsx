@@ -63,10 +63,10 @@ export function Presence(props: {
   /**
    * How content arrives: it fades in, in the flow, opening its space. A floating surface takes no
    * space and scales from 0.98 at `--overlay-origin`, the edge it hangs from, so nothing clips it
-   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s without
-   * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
-   * element whose opacity animates (ADE craft rules, 14), while what the glass holds fades in.
-   * Content leaves by fading either way.
+   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s by its
+   * tint, its blur's radius, and its shadow, never by its opacity, since WebKit draws no backdrop
+   * blur on an element whose opacity animates (ADE craft rules, 14), while what the glass holds
+   * fades in on the same clock; it leaves the same way played forward.
    */
   arrival?: "fade" | "rise";
   /**
@@ -85,14 +85,15 @@ export function Presence(props: {
   const wanted: Wanted | null = shownOf(props.children)
     ? { key: props.contentKey ?? "content", node: props.children }
     : null;
-  // Content that mounts with an arriving holder fades in with it, not again inside it.
+  // Content that mounts or comes with an arriving holder fades in with it, not again inside it.
   const holderArrives = useContext(Arriving);
   const [state, setState] = useState(() =>
     initialPresence(wanted, props.enterOnMount !== false && !holderArrives),
   );
   // The layers follow the children during render, so the leaving content is still at hand.
   const urgent = !(props.dwell ?? (props.arrival ?? "fade") === "fade");
-  if (differs(state, wanted)) setState(want(state, wanted, urgent));
+  if (differs(state, wanted))
+    setState(want(state, wanted, urgent, holderArrives ? "arrives" : "shows"));
   const dwelling = state.dwelling;
   useEffect(() => {
     if (dwelling === null) return;

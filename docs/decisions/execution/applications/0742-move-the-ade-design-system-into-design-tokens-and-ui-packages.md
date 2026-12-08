@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
+Amended by: [ADR-0760](0760-move-the-design-system-catalog-into-its-own-package.md) (the catalog moves into `@lervo/catalog`)
 Supersedes: [ADR-0616](0616-keep-the-design-system-in-the-ade-until-the-site-reads-it.md) (the design system stays in the ADE until the site reads it)
 Related: [ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md)
 
@@ -130,4 +131,4 @@ ADR-0616's quality gates stand, with their paths moved:
   - the move's pull request carries an ADE release intent.
 - ESLint rejects each case in "Checks enforce the shape", and `check-design-paths` rejects each stylesheet and HTML case. Each rule has a test that shows it fail on such a file.
 - The ADE's layout and motion checks pass, and the catalog comparison with `main` shows no change.
-- Real-app shots in light and dark, taken before and after the move, match.
+- Real-app shots in light and dark, taken before and after the move, match. [The record of the shots](design-system-move-real-app-shots.md) gives the method, what told the two interfaces apart, and the result of each pair (pli_0084001f).

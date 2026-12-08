@@ -42,14 +42,27 @@ const STATUSES: Readonly<Record<BackedWork["status"], { id: string }>> = {
   answered: { id: "conversation.work.status.answered" },
 };
 
+/** How a status that names who has the move reads when that is the person in the conversation. */
+const STATUSES_FOR_YOU: Readonly<Partial<Record<BackedWork["status"], { id: string }>>> = {
+  open: { id: "conversation.work.status.openYou" },
+  waits: { id: "conversation.work.status.waitsYou" },
+};
+
 /**
  * A team agent's @Name in an agent's message that a work record backs (Mira's mockup,
  * pli_9c40afe0): today's mention pill, pressable. Pressing it, or resting on it a moment, reads
  * the work through the core and then opens a popover with what the message gave and how the work
  * stands now, so nothing in it arrives after it opened. Escape, a press outside, leaving it, or
- * scrolling closes it, and focus goes back to the name.
+ * scrolling closes it, and focus goes back to the name. A next step's pill (`NextStepsLine`) shows
+ * other words in it: `label` is then its accessible name, and `className` adds its own shape.
  */
-export function BackedMention(props: { name: string; backed: BackedName; read: BackedWorkReader }) {
+export function BackedMention(props: {
+  name: string;
+  backed: BackedName;
+  read: BackedWorkReader;
+  label?: string | undefined;
+  className?: string | undefined;
+}) {
   const intl = useIntl();
   const pill = useRef<HTMLSpanElement>(null);
   const described = useId();
@@ -102,10 +115,13 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
         ref={pill}
         role="button"
         tabIndex={0}
-        className={styles.backed}
+        className={
+          props.className === undefined ? styles.backed : `${styles.backed} ${props.className}`
+        }
         aria-expanded={open}
         aria-label={
-          work === null
+          props.label ??
+          (work === null
             ? undefined
             : intl.formatMessage(
                 { id: "conversation.mention.backedLabel" },
@@ -114,7 +130,7 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
                   kind: work.kind,
                   title: work.title,
                 },
-              )
+              ))
         }
         aria-describedby={open ? described : undefined}
         onClick={() => (open ? hide() : show("press"))}
@@ -171,16 +187,23 @@ function WithCommit(props: { commit: string | null; children: ReactNode }) {
   );
 }
 
-/** The work as the popover shows it: who gave it to whom, what it was, and how it stands now. */
-function WorkCard(props: { work: BackedWork }) {
+/**
+ * The work as the popover shows it: who gave it to whom, what it was, and how it stands now. Work an
+ * agent gave itself names it once. A null party is the person in the conversation, which only a
+ * next step a person gave or holds reads (`work.read_people`): it reads as "You", with no mark.
+ */
+export function WorkCard(props: { work: BackedWork }) {
   const { work } = props;
   const intl = useIntl();
   const agents = useAgentStore((store) => store.agents);
   const agentOf = (agentId: string | null) =>
     agents.find((agent) => agent.agentId === agentId) ?? null;
   const nameOf = (agentId: string | null) =>
-    agentOf(agentId)?.displayName ?? intl.formatMessage({ id: "conversation.mention.someAgent" });
-  const party = (agentId: string) => {
+    agentId === null
+      ? intl.formatMessage({ id: "conversation.work.you" })
+      : (agentOf(agentId)?.displayName ??
+        intl.formatMessage({ id: "conversation.mention.someAgent" }));
+  const party = (agentId: string | null) => {
     const agent = agentOf(agentId);
     return (
       <span className={styles.party}>
@@ -196,10 +219,15 @@ function WorkCard(props: { work: BackedWork }) {
     <>
       <p className={styles.route}>
         {party(work.fromAgentId)}
-        <span className={styles.arrow}>
-          <ArrowRightIcon size="sm" />
-        </span>
-        {party(work.toAgentId)}
+        {/* motion: Fixed parts */}
+        {work.fromAgentId === work.toAgentId ? null : (
+          <>
+            <span className={styles.arrow}>
+              <ArrowRightIcon size="sm" />
+            </span>
+            {party(work.toAgentId)}
+          </>
+        )}
       </p>
       <p className={styles.kind}>
         <WithCommit commit={commit}>
@@ -220,7 +248,8 @@ function WorkCard(props: { work: BackedWork }) {
         <span>
           <WithCommit commit={statusCommit}>
             <FormattedMessage
-              {...STATUSES[work.status]}
+              {...((work.statusAgentId === null ? STATUSES_FOR_YOU[work.status] : undefined) ??
+                STATUSES[work.status])}
               values={{ agent: nameOf(work.statusAgentId) }}
             />
           </WithCommit>

@@ -15,27 +15,16 @@ import styles from "./Sheet.module.css";
 /** The sheet's field, input, and button classes, for the forms it holds. */
 export { styles as sheetStyles };
 
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /**
  * How a sheet closes: Cancel, Escape wherever the focus is in it, a click outside, and a dismissal
- * from outside, such as a change that succeeded, all play its closing before it unmounts; under
- * reduced motion it leaves at once.
+ * from outside, such as a change that succeeded, all play its closing, and it unmounts when that
+ * ends. Under reduced motion the closing lasts no time (ADE motion, principle 9), so it still ends,
+ * at once, through the same path.
  */
 function useClosing(dismissed: boolean, onClose: () => void, onGone: () => void) {
   const [closing, setClosing] = useState(false);
   const leaving = closing || dismissed;
-  useEffect(() => {
-    if (dismissed && reducedMotion()) onGone();
-  }, [dismissed, onGone]);
-  const close = useCallback(() => {
-    if (!reducedMotion()) {
-      setClosing(true);
-      return;
-    }
-    onClose();
-    onGone();
-  }, [onClose, onGone]);
+  const close = useCallback(() => setClosing(true), []);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -131,5 +120,35 @@ export function SheetField(props: { label: ReactNode; children: ReactNode }) {
       {props.label}
       {props.children}
     </label>
+  );
+}
+
+/** The sheet's row of actions, at its end: Cancel, then the one primary action last. */
+export function SheetActions(props: { children: ReactNode }) {
+  return <div className={styles.actions}>{props.children}</div>;
+}
+
+/**
+ * One of the sheet's actions: the primary, which does what the sheet is for, or a secondary, such
+ * as Cancel. Both share the fields' height and corner and differ only in fill (ADE craft rules, 6).
+ * An action `apart` from saving, such as removing, sits at the row's start.
+ */
+export function SheetButton(props: {
+  variant: "primary" | "secondary";
+  onClick: () => void;
+  children: ReactNode;
+  disabled?: boolean | undefined;
+  apart?: boolean | undefined;
+}) {
+  return (
+    <button
+      type="button"
+      className={props.variant === "primary" ? styles.primary : styles.secondary}
+      data-apart={props.apart === true ? "" : undefined}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </button>
   );
 }

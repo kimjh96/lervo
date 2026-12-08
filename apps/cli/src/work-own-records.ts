@@ -1,6 +1,7 @@
 // The work records of one agent in one conversation, as that agent sees them (ADR-0700). Nobody
 // else's work is shown to it.
 import {
+  delegateHolds,
   heldWait,
   openReviews,
   type HandedWaitKind,
@@ -12,6 +13,7 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
+import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
 import { handedWaitHint } from "./work-wait-text.js";
 
 export interface OwnWork {
@@ -23,6 +25,11 @@ export interface OwnWork {
   readonly forOwner: readonly WorkRecord[];
   /** Work it gave to others, who have the move. */
   readonly given: readonly WorkRecord[];
+  /**
+   * What else the owner holds, for the owner's delegate to take, send back, or drop for the owner
+   * (ADR-0765); empty for any other agent.
+   */
+  readonly ownerHeld: readonly WorkRecord[];
   /** The records whose last turn waits for what it left running (pli_cd30d7e1). IDs only. */
   readonly background: readonly string[];
   /** The records that hold a wait the agent handed Lervo (ADR-0730): what for, and until when. */
@@ -43,8 +50,8 @@ function waits(ledger: WorkLedger, record: WorkRecord): boolean {
     : openReviews(ledger, record.itemId).length > 0;
 }
 
-/** The agent's open records, oldest first. */
-export function ownWork(ledger: WorkLedger, agent: WorkAgent): OwnWork {
+/** The agent's open records, oldest first; `ownerDelegate` says it acts for the owner. */
+export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = false): OwnWork {
   const { mine, waitingForOwner } = workOf(ledger, agent);
   const move = mine.filter((record) => !waits(ledger, record));
   const open = [...ledger.records.values()].filter(({ state }) => state === "open");
@@ -82,12 +89,22 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent): OwnWork {
           !waitingForOwner.includes(record),
       ),
     ),
+    ownerHeld: oldest(
+      open.filter(
+        (record) => delegateHolds(record, ownerDelegate) && !waitingForOwner.includes(record),
+      ),
+    ),
   };
 }
 
-/** What the agent does with a record that is its move. */
-export function moveHint(record: WorkRecord): string {
+/**
+ * What the agent does with a record that is its move. A record whose question another agent just
+ * ended says that answer, with its words (pli_d1c21572).
+ */
+export function moveHint(record: WorkRecord, answers: readonly QuestionEnded[] = []): string {
   if (record.result !== null) return "a result to take or send back";
+  const answer = answers.find(({ itemId }) => itemId === record.itemId);
+  if (answer !== undefined) return questionEndedText(answer);
   if (record.question) return "a question to answer";
   return sameParty(record.with, record.worker) ? "yours to do" : "stopped, yours to decide";
 }

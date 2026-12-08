@@ -14,6 +14,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { IntakeEnforcementReport } from "./durable-instruction-enforcement.js";
+import type { HeldReplacementKept } from "./durable-instruction-held-check.js";
 import { ownerSaidAt } from "./durable-instruction-fidelity.js";
 import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
 
@@ -37,6 +38,11 @@ export interface DurableInstructionIntakeResult {
   replacedPaths: string[];
   /** Rules the classifier called replaced that this rule neither declares nor names; they stay. */
   heldReplacementPaths: string[];
+  /**
+   * Why each held rule stays beside this one after the conflict check (ADR-0782). A held rule the
+   * check found contradicted or repeated moves to `replacedPaths` once the store applies the rule.
+   */
+  heldReplacementKept: HeldReplacementKept[];
   /** How the stored text was shown to match the owner's words. */
   fidelity: "cross_checked" | null;
   commitHash: string | null;
@@ -61,6 +67,7 @@ export const EMPTY_INTAKE_RESULT = {
   targetPath: null,
   replacedPaths: [],
   heldReplacementPaths: [],
+  heldReplacementKept: [],
   fidelity: null,
   commitHash: null,
   captureId: null,

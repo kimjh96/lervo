@@ -1,5 +1,5 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
@@ -24,7 +24,7 @@ import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
-import { BackedWorkProvider } from "./mention-judgment";
+import { BackedWorkProvider, ReadsPeopleProvider } from "./mention-judgment";
 import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
@@ -141,13 +141,6 @@ export function WorkspaceConversation(props: {
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
   const answers = useBothKnow("answers", "decoder.questions");
-  // Only a core that advertises `work.read`, through a session host whose contract knows its
-  // result, opens a backed name's work.
-  const readsWork = useBothKnow("workRead", "work.read");
-  const backedRead = useMemo(
-    () => (workspaceId === null || !readsWork ? null : backedWorkReader(commands, workspaceId)),
-    [commands, workspaceId, readsWork],
-  );
   const answer = useMemo(
     () =>
       sessionId === null || !answers
@@ -163,7 +156,7 @@ export function WorkspaceConversation(props: {
     [host, sessionId, answers],
   );
   return (
-    <BackedWorkProvider value={backedRead}>
+    <WorkReading workspaceId={workspaceId}>
       <ConversationPane
         source={source}
         line={line}
@@ -186,7 +179,7 @@ export function WorkspaceConversation(props: {
           startNotices({ baseNotice, hireFailure, coordinationFailure })
         }
       />
-    </BackedWorkProvider>
+    </WorkReading>
   );
 }
 
@@ -266,6 +259,28 @@ function useStop(source: ConversationSource, working: boolean) {
     }
   };
   return { stopping: stopped === source, stop };
+}
+
+/**
+ * Gives the conversation its reader of backed work. Only a core that advertises `work.read`,
+ * through a session host whose contract knows its result, opens a backed name's work; a next step a
+ * person gave or holds reads with the person as a null party, only from a core that advertises
+ * `work.read_people` through a session host whose contract takes one.
+ */
+function WorkReading(props: { workspaceId: string | null; children: ReactNode }) {
+  const { workspaceId } = props;
+  const commands = useApplicationCommands();
+  const readsWork = useBothKnow("workRead", "work.read");
+  const readsPeople = useBothKnow("workReadPeople", "work.read_people");
+  const read = useMemo(
+    () => (workspaceId === null || !readsWork ? null : backedWorkReader(commands, workspaceId)),
+    [commands, workspaceId, readsWork],
+  );
+  return (
+    <BackedWorkProvider value={read}>
+      <ReadsPeopleProvider value={readsPeople}>{props.children}</ReadsPeopleProvider>
+    </BackedWorkProvider>
+  );
 }
 
 /** Whether the session host knows `feature` and the core advertises `command`. */

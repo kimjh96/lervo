@@ -56,16 +56,10 @@ li[data-leaving],
   background: var(--color-surface-selected);
 }
 
-/* The field draws no ring of its own; the row it edits in shows the accent edge, inside the row,
-   only while the keyboard moved the focus there (`data-keyboard-focus`). Choosing Rename moves the
-   focus by the app, which counts as a press however Rename was chosen, so the selected fill, the
-   selected title, and the caret show the edit (ADE patterns, "Focus is always visible"). A text
-   field matches `:focus-visible` on every press, which ringed the row each time (Orin,
-   2026-12-06). */
-.renaming:has(.input[data-keyboard-focus]:focus) {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
-}
+/* The row draws no ring while its name is edited. Choosing Rename moves the focus by the app,
+   which counts as a press however Rename was chosen, so the selected fill, the selected title, and
+   the caret show the edit (ADE patterns, "Focus is always visible"). A text field matches
+   `:focus-visible` on every press, which ringed the row each time (Orin, 2026-12-06). */
 
 .input {
   flex: 1;
@@ -117,14 +111,13 @@ li[data-depth="1"] button {
 }
 
 /* The fold of a conversation with sub-conversations: the tool line's caret, quiet, which turns to
-   point at the row when folded (ADE motion, "Disclosure: tool activity, details"). */
+   point at the row when folded, on the clock of the rows it shows (ADE motion, "Disclosure: tool activity, details"). */
 .fold {
   position: relative;
   display: inline-flex;
   align-items: center;
   color: var(--color-text-tertiary);
   cursor: pointer;
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
 }
 
 /* The fold's pointer target reaches the smallest target size around its icon without making the
@@ -133,14 +126,4 @@ li[data-depth="1"] button {
   position: absolute;
   inset: calc((100% - var(--size-target-min)) / 2);
   content: "";
-}
-
-.fold[data-folded] {
-  transform: rotate(-90deg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fold {
-    transition: none;
-  }
 }

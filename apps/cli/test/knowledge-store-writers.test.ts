@@ -33,11 +33,15 @@ import {
   readStoreInstructionPlanning,
   recordKnowledgeRuleEnforcement,
   recordOwnerTurn,
+  runKnowledgeRuleEnforcementCycle,
   writeKnowledge,
+  writeOwnerKnowledgeRule,
+  type KnowledgeRuleEnforcementCycleResult,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { readKnowledgeRuleEnforcementState } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-enforcement-attempts.js";
 import { readKnowledgeRuleScopeState } from "../../../packages/repository-knowledge-runtime/src/knowledge-rule-scope-attempts.js";
 
 import {
@@ -56,6 +60,7 @@ import { readPracticeState } from "../../../packages/repository-knowledge-runtim
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
+import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import {
   instructionCaptureAttentionItems,
   instructionCaptureCompactLines,
@@ -588,6 +593,174 @@ describe("capture sees the rules only the store holds (pli_4956033d)", () => {
   });
 });
 
+describe("intake judges a rule the owner's words reverse without naming it (ADR-0782)", () => {
+  const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
+  const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
+
+  /**
+   * Intake of `request`, which names no rule ID, with the classifier listing the stored rule;
+   * `afterCheck` runs once the conflict check has answered.
+   */
+  async function intakeReplacing(
+    root: string,
+    relation: "contradict" | "unrelated",
+    afterCheck: () => Promise<void> = async () => {},
+  ) {
+    await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
+    const conflictRequests: string[] = [];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const scope = everyReplyScope([]);
+    const exitCode = await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: (message) => stderr.push(message),
+        stdin: async () => JSON.stringify({ schemaVersion: 1, request, ownerWords: [request] }),
+      },
+      {
+        groundProductionRequest: async (input: { provider: "codex" | "claude" }) => ({
+          proposal: {
+            schemaVersion: 1,
+            requestDigest: `sha256:${"a".repeat(64)}`,
+            resolver: {
+              kind: "provider_adapter",
+              providerId: input.provider,
+              resultDigest: `sha256:${"b".repeat(64)}`,
+            },
+            ambiguityReasons: [],
+            durableInstruction: {
+              ...statement,
+              operation: "replace",
+              conflict: "possible",
+              replaces: [oldPath],
+            },
+          } as never,
+          decision: {
+            schemaVersion: 1,
+            status: "ready",
+            workflowId: "knowledge.instruction.intake",
+            effectIds: ["repository.change"],
+            capabilityIds: [],
+            providerIds: [input.provider],
+            authority: "repository_write",
+            sourceClasses: ["repository_state"],
+            subjectIds: [],
+            retrievalQueries: [],
+            reasons: [],
+          } as never,
+        }),
+        crossCheckDurableInstruction: async () => ({ verdict: "agree", reasonIds: [] }),
+        askKnowledgeRuleScope: () => async (call) => {
+          if (call.request.task !== "owner_rule_conflict_check") return scope(call);
+          conflictRequests.push(JSON.stringify(call.request));
+          await afterCheck();
+          return {
+            status: "answered",
+            value:
+              relation === "unrelated"
+                ? { schemaVersion: 1, sharedScope: true, relation, citations: [] }
+                : {
+                    schemaVersion: 1,
+                    sharedScope: true,
+                    relation,
+                    citations: [
+                      { rule: "older", sentence: "Run Lervo on the Mac only." },
+                      { rule: "newer", sentence: request },
+                    ],
+                  },
+          };
+        },
+      },
+    );
+    expect(exitCode, stderr.join("")).toBe(0);
+    return {
+      result: JSON.parse(stdout.join("")) as {
+        status: string;
+        ruleId: string;
+        replacedPaths: string[];
+        heldReplacementPaths: string[];
+        heldReplacementKept: unknown[];
+      },
+      conflictRequests,
+    };
+  }
+
+  it("supersedes the stored rule the check finds reversed, in the version that stores the new one", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { result, conflictRequests } = await intakeReplacing(root, "contradict");
+    expect(result.status).toBe("applied");
+    expect(conflictRequests).toHaveLength(1);
+    expect(conflictRequests[0]).not.toContain(oldRuleId);
+    expect(result.replacedPaths).toEqual([oldPath]);
+    expect(result.heldReplacementPaths).toEqual([]);
+    expect(result.heldReplacementKept).toEqual([]);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).toMatchObject({
+        state: "superseded",
+        supersededBy: result.ruleId,
+      });
+      const changes = storage.events
+        .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+        .map((event) => event.payload as Record<string, unknown>);
+      const superseded = changes.find((payload) => payload.ruleId === oldRuleId);
+      const stated = changes.find((payload) => payload.ruleId === result.ruleId);
+      expect(superseded).toMatchObject({ by: "lervo", reason: "newer_statement" });
+      expect(stated).toMatchObject({ by: "owner", reason: "stated" });
+      expect(superseded?.version).toBe(stated?.version);
+    });
+  });
+
+  it("keeps the stored rule in force, and says why, when the check finds the two unrelated", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { result } = await intakeReplacing(root, "unrelated");
+    expect(result.status).toBe("applied");
+    expect(result.replacedPaths).toEqual([]);
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "unrelated" }]);
+    expect(formatIntake(result as never, null)).toContain(
+      `kept, not named as replaced: ${oldPath} (conflict check: ${oldRuleId} unrelated)`,
+    );
+    await withStore(root, async (storage) => {
+      expect(
+        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), oldRuleId),
+      ).toMatchObject({ state: "active" });
+    });
+  });
+
+  it("reports a rule the check found reversed but the store kept, because its text changed, as kept with why", async () => {
+    const root = await clone();
+    await migrate(root);
+    // The owner rewrites the older rule between the check and the apply: the hash guard keeps it.
+    const { result } = await intakeReplacing(root, "contradict", () =>
+      withStore(root, async (storage) => {
+        await writeOwnerKnowledgeRule(storage, {
+          statementId: "kinstruction_old_rewritten",
+          ruleId: oldRuleId,
+          text: oldRule.replace("Mac only", "Mac first"),
+          supersedes: [],
+        });
+      }),
+    );
+    expect(result.status).toBe("applied");
+    expect(result.replacedPaths).toEqual([]);
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "rule_changed" }]);
+    expect(formatIntake(result as never, null)).toContain(
+      `kept, not named as replaced: ${oldPath} (conflict check: ${oldRuleId} rule_changed)`,
+    );
+    await withStore(root, async (storage) => {
+      expect(
+        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), oldRuleId),
+      ).toMatchObject({ state: "active" });
+    });
+  });
+});
+
 describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)", () => {
   const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
   const scopeCalls: string[] = [];
@@ -794,6 +967,433 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     expect(unenforced).toContain(`${result.ruleId}:no_profile`);
   });
 
+  /** One resident cycle of enforcement placement on this clone, with a stubbed provider. */
+  async function enforcementCycle(
+    root: string,
+    ask: KnowledgeRuleScopeAsk,
+    now: Date = new Date(),
+  ): Promise<KnowledgeRuleEnforcementCycleResult> {
+    const storage = await openProjectStorage(root);
+    try {
+      return await runKnowledgeRuleEnforcementCycle(
+        {
+          storage,
+          provider: "codex",
+          signal: new AbortController().signal,
+          liveWorkPending: async () => false,
+          now: () => now,
+        },
+        {
+          openStore: (each) => openKnowledgeStoreStorage(each, { home: stateDirectory }),
+          ask: () => ask,
+        },
+      );
+    } finally {
+      await storage.close();
+    }
+  }
+
+  const failedCheck: () => KnowledgeRuleScopeAsk = () => async (call) =>
+    call.request.task === "owner_rule_enforcement_check"
+      ? { status: "failed" }
+      : everyReplyScope([])(call);
+
+  it("places, in the next resident cycle, the profile intake could not derive (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const result = await intake(root, failedCheck);
+    expect(result).toMatchObject({
+      enforcement: { status: "not_placed", reasonIds: ["no_answer"] },
+    });
+    const unenforced = async () =>
+      (await readOwnerRuleUnenforcedAttention(root)).flatMap((item) =>
+        item.rules.map((rule) => `${rule.ruleId}:${rule.reason}`),
+      );
+    expect(await unenforced()).toContain(`${result.ruleId}:no_profile`);
+    // One rule per cycle: the rule intake left and the rule stored before profiles existed.
+    const calls: string[] = [];
+    const placed = [
+      await enforcementCycle(root, everyReplyScope(calls)),
+      await enforcementCycle(root, everyReplyScope(calls)),
+    ];
+    expect(placed.map((each) => each.status)).toEqual(["placed", "placed"]);
+    expect(placed.map((each) => ("ruleId" in each ? each.ruleId : null)).sort()).toEqual(
+      [oldRuleId, result.ruleId].sort(),
+    );
+    expect(calls).toEqual([
+      "enforcement:derive",
+      "enforcement:check",
+      "enforcement:derive",
+      "enforcement:check",
+    ]);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      const profile = await readKnowledgeRuleProfile(storage, ledger, result.ruleId);
+      expect(profile.enforcement).toMatchObject({
+        basedOn: ledger.items.get(result.ruleId)!.contentHash,
+        points: [{ point: "turn_words", check: "Each reply names the host it restricts work to." }],
+        by: "lervo",
+      });
+      expect(profile.enforcement!.evidenceRefs).toHaveLength(2);
+    });
+    expect(await unenforced()).not.toContain(`${result.ruleId}:no_profile`);
+    expect(await unenforced()).not.toContain(`${oldRuleId}:no_profile`);
+    // Every rule in force has a profile for its text, so no call is made.
+    calls.length = 0;
+    expect(await enforcementCycle(root, everyReplyScope(calls))).toEqual({ status: "idle" });
+    expect(calls).toEqual([]);
+  });
+
+  it("derives a text that placed no profile again only a day later, and the others meanwhile (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    const calls: string[] = [];
+    const failing: KnowledgeRuleScopeAsk = async (call) => {
+      calls.push(`${call.stage}`);
+      return { status: "failed" };
+    };
+    expect(await enforcementCycle(root, failing, now)).toEqual({
+      status: "not_placed",
+      ruleId: oldRuleId,
+      reason: "no_answer",
+    });
+    expect(calls).toEqual(["derive"]);
+    // Within the day the text is not asked again.
+    calls.length = 0;
+    expect(await enforcementCycle(root, failing, new Date(now.getTime() + 60_000))).toEqual({
+      status: "idle",
+    });
+    expect(calls).toEqual([]);
+    const later = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    expect(await enforcementCycle(root, everyReplyScope(calls), later)).toMatchObject({
+      status: "placed",
+      ruleId: oldRuleId,
+    });
+    // A placed profile ends the text's wait: its attempt is not kept.
+    expect(await readKnowledgeRuleEnforcementState(root)).toEqual({
+      attempts: {},
+      held: {},
+      waited: {},
+    });
+  });
+
+  it("keeps a proposal whose check was held back, and asks only the check next cycle (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const calls: string[] = [];
+    const heldCheck: KnowledgeRuleScopeAsk = async (call) =>
+      call.stage === "check" ? { status: "deferred" } : everyReplyScope(calls)(call);
+    expect(await enforcementCycle(root, heldCheck)).toEqual({
+      status: "waiting",
+      ruleId: oldRuleId,
+    });
+    expect(calls).toEqual(["enforcement:derive"]);
+    // A held-back check puts the rule behind the others, as a held-back proposal does.
+    expect(Object.keys((await readKnowledgeRuleEnforcementState(root)).waited)).toEqual([
+      oldRuleId,
+    ]);
+    calls.length = 0;
+    expect(await enforcementCycle(root, everyReplyScope(calls))).toMatchObject({
+      status: "placed",
+      ruleId: oldRuleId,
+    });
+    expect(calls).toEqual(["enforcement:check"]);
+    expect(await readKnowledgeRuleEnforcementState(root)).toEqual({
+      attempts: {},
+      held: {},
+      waited: {},
+    });
+  });
+
+  it("spends no attempt on a proposal call held back before it ran (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    expect(await enforcementCycle(root, async () => ({ status: "deferred" }), now)).toEqual({
+      status: "waiting",
+      ruleId: oldRuleId,
+    });
+    // No attempt is spent; only when the call was held back, so the rule goes behind the others.
+    expect(await readKnowledgeRuleEnforcementState(root)).toEqual({
+      attempts: {},
+      held: {},
+      waited: { [oldRuleId]: { contentHash: expect.any(String), at: now.toISOString() } },
+    });
+    // The next cycle, a minute later, proposes again instead of waiting a day.
+    const calls: string[] = [];
+    expect(
+      await enforcementCycle(root, everyReplyScope(calls), new Date(now.getTime() + 60_000)),
+    ).toMatchObject({ status: "placed", ruleId: oldRuleId });
+    expect(calls).toEqual(["enforcement:derive", "enforcement:check"]);
+  });
+
+  it("gives the next rule its turn while one rule's calls keep being held back (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { ruleId: intakeRuleId } = await intake(root, failedCheck);
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const heldBack: KnowledgeRuleScopeAsk = async () => ({ status: "deferred" });
+    const first = await enforcementCycle(root, heldBack, at(0));
+    expect(first.status).toBe("waiting");
+    const firstId = "ruleId" in first ? first.ruleId : null;
+    const otherId = firstId === oldRuleId ? intakeRuleId : oldRuleId;
+    // The rule held back goes behind the other, which would otherwise never run.
+    expect(await enforcementCycle(root, heldBack, at(1))).toEqual({
+      status: "waiting",
+      ruleId: otherId,
+    });
+    // Both held back: the one held back longest ago runs next.
+    expect(await enforcementCycle(root, heldBack, at(2))).toEqual({
+      status: "waiting",
+      ruleId: firstId,
+    });
+    // A wait holds only for its text: the clone's rule, restated after it was held back last, is
+    // a text that never waited, so it goes before the rule that waited longer.
+    if (firstId !== oldRuleId)
+      expect(await enforcementCycle(root, heldBack, at(3))).toEqual({
+        status: "waiting",
+        ruleId: oldRuleId,
+      });
+    await restate(root, "Run Lervo on the Mac and nowhere else.");
+    const calls: string[] = [];
+    expect(await enforcementCycle(root, everyReplyScope(calls), at(4))).toMatchObject({
+      status: "placed",
+      ruleId: oldRuleId,
+    });
+    expect(await enforcementCycle(root, everyReplyScope(calls), at(5))).toMatchObject({
+      status: "placed",
+      ruleId: intakeRuleId,
+    });
+    expect(await readKnowledgeRuleEnforcementState(root)).toEqual({
+      attempts: {},
+      held: {},
+      waited: {},
+    });
+  });
+
+  it("runs a text never derived before a kept proposal whose check keeps being held back (ADR-0769)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { ruleId: intakeRuleId } = await intake(root, failedCheck);
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+    const calls: string[] = [];
+    const heldCheck: KnowledgeRuleScopeAsk = async (call) =>
+      call.stage === "check" ? { status: "deferred" } : everyReplyScope(calls)(call);
+    const first = await enforcementCycle(root, heldCheck, at(0));
+    expect(first.status).toBe("waiting");
+    const firstId = "ruleId" in first ? first.ruleId : null;
+    const otherId = firstId === oldRuleId ? intakeRuleId : oldRuleId;
+    // The kept proposal would go first among rules that never waited, but its check waited, so
+    // the text never derived runs first.
+    expect(await enforcementCycle(root, heldCheck, at(1))).toEqual({
+      status: "waiting",
+      ruleId: otherId,
+    });
+    expect(calls).toEqual(["enforcement:derive", "enforcement:derive"]);
+    const state = await readKnowledgeRuleEnforcementState(root);
+    expect(Object.keys(state.held).sort()).toEqual([oldRuleId, intakeRuleId].sort());
+    expect(state.attempts).toEqual({});
+    // Both kept: the check held back longest ago runs next, without proposing again.
+    calls.length = 0;
+    expect(await enforcementCycle(root, everyReplyScope(calls), at(2))).toMatchObject({
+      status: "placed",
+      ruleId: firstId,
+    });
+    expect(calls).toEqual(["enforcement:check"]);
+  });
+
+  it("admits a text's first derivation on intake's terms and a retry through the share (ADR-0733, ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    const terms: string[] = [];
+    const observed =
+      (answer: KnowledgeRuleScopeAsk): KnowledgeRuleScopeAsk =>
+      async (call) => {
+        terms.push(`${call.stage}:${call.placement === true ? "placement" : "share"}`);
+        return answer(call);
+      };
+    const heldBack: KnowledgeRuleScopeAsk = async () => ({ status: "deferred" });
+    expect(await enforcementCycle(root, observed(heldBack), now)).toMatchObject({
+      status: "waiting",
+    });
+    expect(await enforcementCycle(root, observed(failedCheck()), now)).toMatchObject({
+      status: "not_placed",
+      ruleId: oldRuleId,
+    });
+    expect(terms).toEqual(["derive:placement", "derive:placement", "check:placement"]);
+    // A derivation that ran ends the wait: the attempt is what holds the text back now.
+    const state = await readKnowledgeRuleEnforcementState(root);
+    expect(state.attempts[oldRuleId]?.at).toBe(now.toISOString());
+    expect(state.waited).toEqual({});
+    terms.length = 0;
+    const later = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    expect(await enforcementCycle(root, observed(everyReplyScope([])), later)).toMatchObject({
+      status: "placed",
+      ruleId: oldRuleId,
+    });
+    expect(terms).toEqual(["derive:share", "check:share"]);
+  });
+
+  it("spends the attempt of a derivation whose call threw, since it may have run (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const now = new Date("2026-12-07T12:00:00.000Z");
+    const throwing: KnowledgeRuleScopeAsk = async () => {
+      throw new Error("usage record unwritable");
+    };
+    await expect(enforcementCycle(root, throwing, now)).rejects.toThrow("usage record unwritable");
+    expect((await readKnowledgeRuleEnforcementState(root)).attempts[oldRuleId]?.at).toBe(
+      now.toISOString(),
+    );
+    // Within the day the text is not asked again, on placement terms or any other.
+    const calls: string[] = [];
+    expect(
+      await enforcementCycle(root, everyReplyScope(calls), new Date(now.getTime() + 60_000)),
+    ).toEqual({ status: "idle" });
+    expect(calls).toEqual([]);
+  });
+
+  /** The owner restates the clone's rule with `body` in place of its sentence. */
+  async function restate(root: string, body: string): Promise<void> {
+    await withStore(root, async (storage) => {
+      const bytes = new TextEncoder().encode(oldRule.replace("Run Lervo on the Mac only.", body));
+      await writeKnowledge(storage, {
+        request: {
+          requestId: `kwr_${sha256(new TextEncoder().encode(body)).slice(7, 31)}`,
+          origin: "owner",
+          baseVersion: readKnowledgeStore(storage).version,
+          afterRequestIds: [],
+          changes: [{ itemId: oldRuleId, kind: "owner_rule", contentHash: sha256(bytes) }],
+        },
+        contents: new Map([[sha256(bytes), bytes]]),
+        writer: "local",
+      });
+    });
+  }
+
+  it("proposes again on a new text, never checking a proposal kept for the earlier one (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const heldCheck: KnowledgeRuleScopeAsk = async (call) =>
+      call.stage === "check" ? { status: "deferred" } : everyReplyScope([])(call);
+    expect(await enforcementCycle(root, heldCheck)).toEqual({
+      status: "waiting",
+      ruleId: oldRuleId,
+    });
+    await restate(root, "Run Lervo on the Mac and nowhere else.");
+    const calls: string[] = [];
+    expect(await enforcementCycle(root, everyReplyScope(calls))).toMatchObject({
+      status: "placed",
+      ruleId: oldRuleId,
+    });
+    expect(calls).toEqual(["enforcement:derive", "enforcement:check"]);
+  });
+
+  it("stores no profile derived on a text the owner restated while it was checked (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const ask: KnowledgeRuleScopeAsk = async (call) => {
+      if (call.stage === "check") await restate(root, "Run Lervo on the Mac and nowhere else.");
+      return everyReplyScope([])(call);
+    };
+    expect(await enforcementCycle(root, ask)).toEqual({ status: "dropped", ruleId: oldRuleId });
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(
+        (await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).enforcement,
+      ).toBeUndefined();
+    });
+  });
+
+  /** Changes the state of the rule the clone's store was migrated with. */
+  async function changeState(
+    root: string,
+    request: Parameters<typeof changeKnowledgeRule>[1]["request"],
+  ): Promise<void> {
+    await withStore(root, async (storage) => {
+      await changeKnowledgeRule(storage, { ruleId: oldRuleId, request });
+    });
+  }
+
+  it("places a dormant rule's profile, since the rule still applies when its scope matches (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    await changeState(root, {
+      kind: "state",
+      toState: "dormant",
+      reason: "scope_unmatched",
+      by: "lervo",
+      evidenceRefs: ["evt_lastmatch01"],
+    });
+    expect(await enforcementCycle(root, everyReplyScope([]))).toMatchObject({
+      status: "placed",
+      ruleId: oldRuleId,
+    });
+  });
+
+  it.each([
+    {
+      kind: "state",
+      toState: "retired",
+      reason: "owner_said",
+      by: "owner",
+      evidenceRefs: [],
+    },
+    {
+      kind: "state",
+      toState: "superseded",
+      reason: "newer_statement",
+      by: "owner",
+      supersededBy: `rule_${"b".repeat(24)}`,
+      evidenceRefs: [],
+    },
+  ] as const)("never derives a $toState rule's profile (ADR-0743)", async (change) => {
+    const root = await clone();
+    await migrate(root);
+    await changeState(root, change);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect((await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).state).toBe(
+        change.toState,
+      );
+    });
+    const calls: string[] = [];
+    expect(await enforcementCycle(root, everyReplyScope(calls))).toEqual({ status: "idle" });
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves the owner's profile set while the resident derived one (ADR-0743)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const ask: KnowledgeRuleScopeAsk = async (call) => {
+      if (call.stage === "check")
+        await withStore(root, async (storage) => {
+          await recordKnowledgeRuleEnforcement(storage, {
+            ruleId: oldRuleId,
+            points: [{ point: "turn_words", check: "The owner's own check." }],
+            none: null,
+            noMechanism: [],
+            decider: { by: "owner" },
+          });
+        });
+      return everyReplyScope([])(call);
+    };
+    expect(await enforcementCycle(root, ask)).toEqual({ status: "dropped", ruleId: oldRuleId });
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(
+        (await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).enforcement,
+      ).toMatchObject({
+        by: "owner",
+        points: [{ point: "turn_words", check: "The owner's own check." }],
+      });
+    });
+  });
+
   it("keeps the owner's profile, and reports intake's as not placed, when the owner sets one while a dormant rule is restated (ADR-0743)", async () => {
     const root = await clone();
     await migrate(root);
@@ -934,6 +1534,55 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
       ).toMatchObject({ state: "active" });
     });
     // An active rule said again is current: nothing is published.
+    expect(await intake(root)).toMatchObject({ status: "current", ruleId });
+  });
+
+  it("reactivates a dormant rule the owner restates in the same words from the same sources, each time it went dormant (pli_6b411deb)", async () => {
+    const root = await clone();
+    await migrate(root);
+    const first = await intake(root);
+    expect(first.status).toBe("applied");
+    const { ruleId } = first;
+    const sleep = () =>
+      withStore(root, (storage) =>
+        changeKnowledgeRule(storage, {
+          ruleId,
+          request: {
+            kind: "state",
+            toState: "dormant",
+            reason: "scope_unmatched",
+            by: "lervo",
+            evidenceRefs: ["evt_lastmatch01"],
+          },
+        }),
+      );
+    const reactivations = () =>
+      withStore(root, async (storage) =>
+        storage.events
+          .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+          .map((event) => event.payload as { ruleId: string; toState: string; by: string })
+          .filter((payload) => payload.ruleId === ruleId && payload.toState === "active")
+          .map(({ by }) => by),
+      );
+    const state = () =>
+      withStore(
+        root,
+        async (storage) =>
+          (await readDeliverableKnowledgeRules(storage, root)).rules.find(
+            (rule) => rule.ruleId === ruleId,
+          )?.state,
+      );
+    // Nothing in the checkout changes between the statements, so each plans from the same
+    // sources; only the rule's state in the store differs, and the statement is a new one.
+    await sleep();
+    expect(await intake(root)).toMatchObject({ status: "applied", ruleId });
+    expect(await state()).toBe("active");
+    expect(await reactivations()).toEqual(["owner", "owner"]);
+    // Dormant again with the same profile as before: the next statement is new too.
+    await sleep();
+    expect(await intake(root)).toMatchObject({ status: "applied", ruleId });
+    expect(await state()).toBe("active");
+    expect(await reactivations()).toEqual(["owner", "owner", "owner"]);
     expect(await intake(root)).toMatchObject({ status: "current", ruleId });
   });
 });

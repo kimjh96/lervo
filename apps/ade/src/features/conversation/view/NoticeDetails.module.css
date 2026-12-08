@@ -49,28 +49,12 @@
   mask-repeat: no-repeat;
 }
 
-/* Reading the whole message failed; pressing it tries again. */
+/* Reading the whole message failed; pressing it tries again. Its words start where the
+   message's beginning does. */
 .retry {
   justify-self: start;
-  /* Its text starts where the message's beginning does; the padding is only its hover's room. */
   margin-block-end: var(--space-4);
-  margin-inline-start: calc(var(--space-4) * -1);
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
-  font: inherit;
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
-  background: transparent;
-  cursor: pointer;
-}
-
-.retry:hover {
-  background: var(--color-surface-hover);
-}
-
-.retry:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
 }

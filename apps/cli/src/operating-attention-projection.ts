@@ -22,7 +22,10 @@ import {
   type StructuralConceptNearBound,
   type WorkstreamFreshness,
 } from "@lervo/repository-knowledge";
-import type { StaleGitIndexLock } from "@lervo/repository-knowledge-runtime";
+import type {
+  AgentMemoryStepFailure,
+  StaleGitIndexLock,
+} from "@lervo/repository-knowledge-runtime";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import type { RepositoryReplicaOpenDivergence } from "@lervo/sync";
 
@@ -33,6 +36,7 @@ import {
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
+import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import { ghPrMergeReleaseHeldAttentionItems } from "./gh-pr-merge-release-held-attention.js";
 import type { GhPrMergeReleaseHeldAttempt } from "./gh-pr-merge-release-held.js";
@@ -239,6 +243,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   ownerRuleUnenforced?: readonly OwnerRuleUnenforcedAttentionItemV1[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
+  /** Memory upkeep steps whose latest run failed; null when the record did not read. */
+  agentMemoryStepFailures?: readonly AgentMemoryStepFailure[] | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
@@ -296,6 +302,7 @@ export function createOperatingAttentionReport(
         ...(input.ownerRuleTurns ?? []),
         ...(input.ownerRuleUnenforced ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
+        ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,

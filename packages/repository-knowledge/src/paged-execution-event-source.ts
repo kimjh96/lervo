@@ -1,8 +1,9 @@
-import { visitEventSnapshot, type EventStore } from "@lervo/storage-contract";
-
 import { executionEvidenceFailure } from "./execution-event-evidence.js";
-import { ExecutionEventWindow } from "./execution-event-window.js";
 import type { RepositoryKnowledgePolicy, RepositorySupplementalSource } from "./types.js";
+import {
+  collectVerifiedExecutionWindow,
+  type ExecutionEvidenceEvents,
+} from "./verified-execution-window.js";
 
 const maximumPages = 4;
 const maximumPageSources = 32_768;
@@ -33,8 +34,9 @@ function newestPages(window: readonly RepositorySupplementalSource[]) {
 }
 
 /**
- * Pages become available only after the entire pinned canonical prefix is verified: the store
- * hash-checks each returned event and the snapshot traversal checks every link to the head.
+ * Pages become available only after the pinned canonical prefix is verified: the store hash-checks
+ * each returned event and the snapshot traversal checks every link to the head, from the first
+ * event or from a recorded anchor (ADR-0778).
  *
  * ADR-0554: the pages hold the most recent execution events through that head that fit the four
  * pages and the tracked policy's source-count and aggregate-byte ceilings. A longer history selects
@@ -42,32 +44,26 @@ function newestPages(window: readonly RepositorySupplementalSource[]) {
  * not returned, so the pages are partial evidence whenever history outgrows them.
  */
 export function collectExecutionEventSourcePages(input: {
-  events: Pick<EventStore, "latest" | "list">;
+  events: ExecutionEvidenceEvents;
   limits: Pick<RepositoryKnowledgePolicy["limits"], "maxFiles" | "maxTotalBytes">;
+  /** The checkout whose private state holds the verified anchor (ADR-0778). */
+  anchorRoot?: string;
+  now?: Date;
 }): RepositorySupplementalSource[][] {
   for (const value of [input.limits.maxFiles, input.limits.maxTotalBytes])
     if (!Number.isSafeInteger(value) || value < 1)
       throw new TypeError("The execution evidence aggregate limit is invalid.");
 
-  const window = new ExecutionEventWindow(
-    Math.min(maximumPages * maximumPageSources, input.limits.maxFiles),
-    Math.min(maximumPages * maximumPageBytes, input.limits.maxTotalBytes),
-  );
   try {
-    const head = input.events.latest();
-    if (head === null) return [];
-    const latest = { seq: head.seq, projectId: head.projectId, eventHash: head.eventHash };
-    if (!Number.isSafeInteger(latest.seq) || latest.seq < 1) return executionEvidenceFailure();
-    visitEventSnapshot({
-      events: input.events,
-      throughSeq: latest.seq,
-      throughHash: latest.eventHash,
-      visit: (event) => {
-        if (event.projectId !== latest.projectId) return executionEvidenceFailure();
-        window.observe(event);
-      },
-    });
-    return newestPages(window.sources());
+    return newestPages(
+      collectVerifiedExecutionWindow({
+        events: input.events,
+        maximumEvents: Math.min(maximumPages * maximumPageSources, input.limits.maxFiles),
+        maximumBytes: Math.min(maximumPages * maximumPageBytes, input.limits.maxTotalBytes),
+        ...(input.anchorRoot === undefined ? {} : { anchorRoot: input.anchorRoot }),
+        ...(input.now === undefined ? {} : { now: input.now }),
+      }),
+    );
   } catch {
     return executionEvidenceFailure();
   }

@@ -159,9 +159,9 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       expect(f.eventsOf("document.freshness.cycle.completed").at(-1)?.payload.usageObserved).toBe(
         3_000,
       );
-      expect((await inspectDocumentFreshnessStatus(f.root, new Date())).budget.tokensUsed).toBe(
-        3_000,
-      );
+      expect(
+        (await inspectDocumentFreshnessStatus(f.root, new Date(testNow()))).budget.tokensUsed,
+      ).toBe(3_000);
 
       const diff = await renderDocumentFreshnessDiff(f.storage, candidate!);
       expect(diff).toContain(`@@ ${prose!.hunkId}`);
@@ -195,7 +195,9 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(0);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
       expect(await listDocumentFreshnessReview(f.root)).toEqual([]);
-      expect((await documentFreshnessAttentionSources(f.root, new Date())).held).toEqual([]);
+      expect((await documentFreshnessAttentionSources(f.root, new Date(testNow()))).held).toEqual(
+        [],
+      );
 
       await plan(f, {});
       const regenerated = await f.cycle(minutes(2));
@@ -214,7 +216,9 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
           .filter((call) => call.task === "document_freshness_candidate")
           .map((call) => call.regeneration),
       ).toEqual([null, "cross_check_disagreement"]);
-      expect((await documentFreshnessAttentionSources(f.root, new Date())).debt).toEqual([]);
+      expect((await documentFreshnessAttentionSources(f.root, new Date(testNow()))).debt).toEqual(
+        [],
+      );
     },
   );
 
@@ -232,7 +236,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       ]);
       const calls = (await f.providerCalls()).length;
       expect(calls).toBe(4);
-      const attention = await documentFreshnessAttentionSources(f.root, new Date());
+      const attention = await documentFreshnessAttentionSources(f.root, new Date(testNow()));
       expect(attention.debt).toEqual([
         expect.objectContaining({
           documentPath: "AGENTS.md",
@@ -256,7 +260,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       const retried = minutes(4);
       await f.cycle(retried);
       expect(await f.providerCalls()).toHaveLength(calls + 2);
-      const [debt] = (await documentFreshnessAttentionSources(f.root, new Date())).debt;
+      const [debt] = (await documentFreshnessAttentionSources(f.root, new Date(testNow()))).debt;
       expect(debt).toMatchObject({ reason: "cross_check_disagreement_repeated", attempts: 2 });
       expect(Date.parse(debt!.retryAt) - retried.getTime()).toBe(2 * 86_400_000);
     },
@@ -335,10 +339,10 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         crossCheckReview: { unavailableReason: "freshness_budget_exhausted" },
         tokensObserved: 1_500 + 29_300,
       });
-      expect((await inspectDocumentFreshnessStatus(f.root, new Date())).budget.tokensUsed).toBe(
-        30_800,
-      );
-      expect((await inspectDocumentFreshnessStatus(f.root, new Date())).debt).toEqual([
+      expect(
+        (await inspectDocumentFreshnessStatus(f.root, new Date(testNow()))).budget.tokensUsed,
+      ).toBe(30_800);
+      expect((await inspectDocumentFreshnessStatus(f.root, new Date(testNow()))).debt).toEqual([
         expect.objectContaining({ documentPath: "AGENTS.md", reason: "budget_exceeded" }),
       ]);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);

@@ -1,4 +1,5 @@
 import {
+  LERVO,
   OWNER,
   partyKey,
   sameParty,
@@ -76,6 +77,7 @@ export function ownerWrote(
     readonly retired?: boolean;
   },
 ): WorkMove {
+  // The owner's own message: its change is the owner's, which `startedByOwner` reads.
   const draft = new WorkDraft(ledger, OWNER);
   const { agentId, workspaceId } = input.agent;
   const key = partyKey(input.agent);
@@ -163,7 +165,8 @@ export function ownerWrote(
  * back; a record it joined stays, is called by nothing, and is in the owner's list.
  */
 export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
-  const draft = new WorkDraft(ledger, OWNER);
+  // Lervo takes it back because no agent got it; the owner did nothing (pli_28645ebe).
+  const draft = new WorkDraft(ledger, LERVO);
   const made = ledger.messages.get(messageId);
   const record = made === undefined ? undefined : ledger.records.get(made.itemId);
   if (made === undefined || record?.state !== "open") return draft.move(messageId);
@@ -186,7 +189,9 @@ export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
  * core before this one did when it found the message unsure, gets no second mark (pli_9f7f2dc2).
  */
 export function ownerMessageUnsure(ledger: WorkLedger, messageId: string): WorkMove {
-  const draft = new WorkDraft(ledger, OWNER);
+  // Lervo found it unsure. Its only event, `plan.work.undelivered`, carries no party; the draft's
+  // party would reach only a change this move does not make (pli_28645ebe).
+  const draft = new WorkDraft(ledger, LERVO);
   const made = ledger.messages.get(messageId);
   const record = made === undefined ? undefined : ledger.records.get(made.itemId);
   if (record?.state !== "open" || record.revision !== made!.revision) return draft.move(messageId);
@@ -206,6 +211,7 @@ function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
 
 /** The owner pressed stop, with or without a turn running. */
 export function ownerStopped(ledger: WorkLedger, agent: WorkAgent, ordered = true): WorkMove {
+  // The owner pressed stop: what it moves is the owner's change.
   const draft = new WorkDraft(ledger, OWNER);
   // An agent that is gone stays gone, and has nothing to stop.
   if (partyGone(ledger, agent)) return draft.move(agent.workspaceId);
@@ -346,12 +352,16 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
   return draft.move(end.itemId);
 }
 
-/** A conversation was removed or an agent retired: its records move in the same write. */
+/**
+ * A conversation was removed or an agent retired: its records move in the same write. Lervo picks
+ * where each goes by the rules, so the moves are by Lervo: an heir called here is not called by an
+ * owner's message (pli_28645ebe).
+ */
 export function retireParty(
   ledger: WorkLedger,
   input: { readonly party: WorkAgent; readonly lead: WorkAgent },
 ): WorkMove {
-  const draft = new WorkDraft(ledger, OWNER);
+  const draft = new WorkDraft(ledger, LERVO);
   const { agentId, workspaceId } = input.party;
   draft.add({
     type: "plan.work.held",

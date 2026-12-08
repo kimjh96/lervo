@@ -12,13 +12,15 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
+  findTurnPrompt,
   noteUnrecordedTurnJudgment,
-  readTurnJudgments,
+  readTurnJudgmentRecord,
   readTurnTranscript,
   readUnrecordedTurnJudgments,
   readWorkLedger,
   writeTurnJudgments,
   type TurnJudgmentEntry,
+  type TurnJudgmentRecord,
   type TurnPromiseWorkItem,
   workClosedSince,
   type TurnTranscript,
@@ -29,6 +31,7 @@ import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { turnJudgmentRules } from "./turn-judgment-rules.js";
+import { answersOf } from "./work-answer-words.js";
 import { moveHint, ownerHint, ownWork, waitHint } from "./work-own-records.js";
 
 export interface TurnJudgmentStopPorts {
@@ -52,8 +55,18 @@ export interface TurnJudgmentStopPorts {
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
   transcriptEnd(path: string): Promise<number | null>;
+  /**
+   * The last line before `end` that the adapter's `turnPrompt` names a turn's prompt, with the
+   * prompt's ID and where its line starts; null when none is found (`findTurnPrompt`).
+   */
+  turnPrompt(
+    path: string,
+    end: number,
+    turnPrompt: (line: string) => string | null,
+  ): Promise<{ id: string; offset: number } | null>;
   reading(provider: string): KnowledgeDeliveryReading | null;
-  readRecord(root: string, now: Date): Promise<TurnJudgmentEntry[]>;
+  /** The record, or `unreadable` when it exists and cannot be read; never an empty stand-in. */
+  readRecord(root: string, now: Date): Promise<TurnJudgmentRecord>;
   writeRecord(
     root: string,
     entries: readonly TurnJudgmentEntry[],
@@ -91,8 +104,9 @@ async function agentOpenWork(
       workspaceId: agent.conversationId,
     };
     const own = ownWork(ledger, party);
+    const answers = await answersOf(ledger, own.move);
     return [
-      ...own.move.map((record) => ({ record, state: moveHint(record) })),
+      ...own.move.map((record) => ({ record, state: moveHint(record, answers) })),
       ...own.waits.map((record) => ({ record, state: waitHint(record, party, own) })),
       ...own.forOwner.map((record) => ({
         record,
@@ -139,8 +153,9 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
     const stats = await lstat(path).catch(() => null);
     return stats?.isFile() ? stats.size : null;
   },
+  turnPrompt: findTurnPrompt,
   reading: knowledgeReading,
-  readRecord: readTurnJudgments,
+  readRecord: readTurnJudgmentRecord,
   writeRecord: writeTurnJudgments,
   noteUnrecorded: noteUnrecordedTurnJudgment,
   readUnrecorded: readUnrecordedTurnJudgments,

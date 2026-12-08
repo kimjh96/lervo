@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { CheckIcon, FloatingCard, InlineAlert, Presence } from "@lervo/ui";
+import { Button, CheckIcon, Chip, FloatingCard, InlineAlert, Presence } from "@lervo/ui";
 
 import { failureCode } from "../../../ports";
 import { AgentMark, useAgentStore } from "../../agents";
@@ -25,12 +25,12 @@ function useAsker(itemId: string) {
 function AskerTab(props: { question: ChoiceQuestion; current: boolean; onShow: () => void }) {
   const agent = useAsker(props.question.itemId);
   return (
-    <button
-      type="button"
+    <Chip
+      size="md"
       role="tab"
-      aria-selected={props.current}
+      selected={props.current}
+      leadingMark={agent !== undefined}
       tabIndex={props.current ? 0 : -1}
-      className={styles.asker}
       onClick={props.onShow}
       onKeyDown={moveTab}
     >
@@ -38,7 +38,7 @@ function AskerTab(props: { question: ChoiceQuestion; current: boolean; onShow: (
       {agent === undefined ? null : <AgentMark agent={agent} size="sm" />}
       <span>{agent?.displayName ?? <FormattedMessage id="conversation.question.agent" />}</span>
       <span className={styles.count}>{props.question.choices.questions.length}</span>
-    </button>
+    </Chip>
   );
 }
 
@@ -74,20 +74,19 @@ function Steps(props: {
         const done =
           index !== step && answerOf(each, props.draft.picks.get(index) ?? EMPTY_PICK) !== null;
         return (
-          <button
+          <Chip
             // A question has no identity beyond its place in one immutable item.
             key={index}
-            type="button"
-            className={styles.stepName}
-            aria-current={index === step ? "step" : undefined}
-            data-done={done ? "" : undefined}
+            size="sm"
+            current={index === step}
+            done={done}
             disabled={props.busy}
             onClick={() => props.onDraft({ ...props.draft, step: index })}
           >
             {/* motion: Fixed parts */}
             {done ? <CheckIcon size="sm" /> : null}
             {each.header === "" ? String(index + 1) : line(each.header, HEADER_MARKS)}
-          </button>
+          </Chip>
         );
       })}
     </div>
@@ -229,9 +228,9 @@ function CardBody(props: CardProps) {
             nothing else moves when it comes (Mira, pli_8d4a1b6b; craft rules, 13). */}
         <Presence dwell={false} as="span" justify="end">
           {draft.step === 0 ? null : (
-            <button
-              type="button"
-              className={styles.quiet}
+            <Button
+              variant="quiet"
+              row
               disabled={busy}
               onClick={(event) => {
                 // Back leaves at the first question; the focus it held goes to that question's
@@ -245,16 +244,15 @@ function CardBody(props: CardProps) {
               }}
             >
               <FormattedMessage id="conversation.question.back" />
-            </button>
+            </Button>
           )}
         </Presence>
         {/* The accent is for the one action that sends now, as the reply card's send is; until
             then, and while the reply card holds text whose send takes the accent, the action sits
             on the quiet fill and still acts (Mira, composer mockup v5). */}
-        <button
-          type="button"
-          className={styles.action}
-          data-sends={last && complete && !props.replyWriting ? "" : undefined}
+        <Button
+          variant={last && complete && !props.replyWriting ? "primary" : "secondary"}
+          row
           disabled={busy || !armed || (last ? !complete : !answered)}
           onClick={forward}
         >
@@ -273,7 +271,7 @@ function CardBody(props: CardProps) {
               <FormattedMessage id="conversation.question.send" />
             )}
           </Presence>
-        </button>
+        </Button>
       </div>
       <Presence dwell={false}>
         {shownFailure === null ? null : (
@@ -325,8 +323,8 @@ function Card(props: CardProps) {
 
 /**
  * The place above the reply card that holds the waiting questions' card. The card floats on glass
- * over the conversation, as the reply card does: it rises from its bottom edge with its glass from
- * the first frame and leaves by its glass (ADE motion, principle 13). What the owner chose for each
+ * over the conversation, as the reply card does: it rises from its bottom edge as its glass rises
+ * from nothing, and leaves by its glass, the same motion played forward (ADE motion, principle 13). What the owner chose for each
  * question stays while they move between askers, until its question no longer waits.
  */
 export function QuestionDock(props: {

@@ -10,10 +10,10 @@ import {
   applyEventWriterBackupRetention,
   type EventWriterBackupRetentionOutcome,
 } from "./event-writer-backup-retention.js";
-import { applyKnowledgeStages } from "./upgrade-knowledge-apply.js";
+import { applyUpgradeKnowledge } from "./upgrade-knowledge-apply.js";
 import { applyKnowledgeStoreStep } from "./upgrade-knowledge-store-stage.js";
 import { pendingStages } from "./upgrade-pending-stages.js";
-import { NEEDS_FOREGROUND_UPGRADE } from "./upgrade-actor.js";
+import type { UpgradeActor } from "./upgrade-actor.js";
 import { noticeEffect } from "./effect-notice.js";
 import { applyHostResidentService } from "./knowledge-host-service.js";
 import {
@@ -151,6 +151,7 @@ export async function applyRepositoryUpgrade(
   exclusion: UpgradeResidentExclusion,
   clock: UpgradeStageClock,
   services: Partial<Pick<CliServices, "crossCheckPlan">> = {},
+  actor: UpgradeActor = "foreground",
 ): Promise<UpgradeReceipt> {
   const root = approved.repositoryRoot;
   const appliedStages: string[] = [];
@@ -211,28 +212,17 @@ export async function applyRepositoryUpgrade(
     receipt: { appliedStages, skippedStages, notices },
   });
 
-  // ADR-0708: a follower's plan holds the knowledge stage for a foreground upgrade; it writes none.
-  const knowledgeWait =
-    !held && approved.stages.knowledge.reason === NEEDS_FOREGROUND_UPGRADE
-      ? NEEDS_FOREGROUND_UPGRADE
-      : null;
-  const knowledgeOutcome = held
-    ? { appliedStages: [], skippedStages: [], notices: [], lastStage: null }
-    : knowledgeWait !== null
-      ? {
-          appliedStages: [],
-          skippedStages: [{ stage: "knowledge", reason: knowledgeWait }],
-          notices: [],
-          lastStage: approved.stages.knowledge,
-        }
-      : await applyKnowledgeStages({
-          repositoryRoot: root,
-          maximumStages: approved.policy.maximumKnowledgeStages,
-          materialization,
-          services,
-          confirmExclusion: () => confirmExclusion("knowledge"),
-          lap: () => clock.lap("knowledge"),
-        });
+  const knowledgeOutcome = await applyUpgradeKnowledge({
+    held,
+    planned: approved.stages.knowledge,
+    repositoryRoot: root,
+    maximumStages: approved.policy.maximumKnowledgeStages,
+    materialization,
+    services,
+    actor,
+    confirmExclusion: () => confirmExclusion("knowledge"),
+    lap: () => clock.lap("knowledge"),
+  });
   const knowledge = knowledgeOutcome.lastStage;
   appliedStages.push(...knowledgeOutcome.appliedStages);
   skippedStages.push(...knowledgeOutcome.skippedStages);

@@ -1,13 +1,36 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-import { evaluateReleaseCi, supersededStep } from "../lib/ci-release-admission.mjs";
-import { mainContains, observeReleaseCi } from "../lib/ci-release-observation.mjs";
+import {
+  blockedPreparationNotice,
+  coversEveryTestShard,
+  evaluateReleaseCi,
+  supersededStep,
+} from "../lib/ci-release-admission.mjs";
+import {
+  mainContains,
+  observeReleaseCi,
+  pullRequestPinned,
+} from "../lib/ci-release-observation.mjs";
 import { renderReleasePrBody } from "../lib/release-pr-body.mjs";
 
+// The workflow's own test matrix, so the admission's shard rule follows the jobs Code quality runs.
+const codeQuality = parse(
+  await readFile(
+    resolve(import.meta.dirname, "../../../.github/workflows/code-quality.yml"),
+    "utf8",
+  ),
+);
+const shardNames = (count) =>
+  Array.from({ length: count }, (_, index) => `Tests (shard ${index + 1}/${count})`);
+const workflowShards = codeQuality.jobs.test.strategy.matrix.shard.map((shard) =>
+  codeQuality.jobs.test.name.replace("${{ matrix.shard }}", String(shard)),
+);
 const revision = "a".repeat(40);
 const repository = "owner/repository";
 const run = {
@@ -25,7 +48,7 @@ const jobs = [
   "CI verification (lervo-ci-v1)",
   "Release manifest and SBOM",
   "Distribution smoke checks",
-  ...[1, 2, 3, 4].map((shard) => `Tests (shard ${shard}/4)`),
+  ...workflowShards,
 ].map((name) => ({
   name,
   conclusion: "success",
@@ -60,6 +83,25 @@ describe("release effect CI admission", () => {
         evaluateReleaseCi({ ...input, jobs: jobs.filter((job) => job !== missing) }).status,
       ).toBe("blocked");
   });
+  it("needs every test shard of the run's own matrix, whatever its count (ADR-0774)", () => {
+    expect(workflowShards).toEqual(shardNames(workflowShards.length));
+    expect(coversEveryTestShard(new Set(workflowShards))).toBe(true);
+    // A run from before a shard count change is judged by the matrix it ran.
+    expect(coversEveryTestShard(new Set(shardNames(4)))).toBe(true);
+    for (const names of [
+      [],
+      workflowShards.slice(0, -1),
+      [...shardNames(4), ...shardNames(6).slice(4)],
+      [...shardNames(4), ...shardNames(6)],
+      ["Tests (shard 1/1)", "Tests (shard 0/1)", "Tests (shard 1/2)"],
+    ])
+      expect(coversEveryTestShard(new Set(names))).toBe(false);
+    const fourShardRun = jobs
+      .filter((job) => !job.name.startsWith("Tests (shard "))
+      .concat(shardNames(4).map((name) => ({ name, conclusion: "success" })));
+    expect(evaluateReleaseCi({ ...input, jobs: fourShardRun }).status).toBe("ready");
+  });
+
   it("tags only from a run that checked the committed release metadata exactly", () => {
     const withBuildSteps = (steps) =>
       jobs.map((job) => (job.name === "Release manifest and SBOM" ? { ...job, steps } : job));
@@ -100,7 +142,7 @@ describe("release effect CI admission", () => {
     const recorded = [
       { name: "ESLint and Prettier", conclusion: "success" },
       { name: "Release manifest and SBOM", conclusion: "success" },
-      ...[1, 2, 3, 4].map((shard) => ({ name: `Tests (shard ${shard}/4)`, conclusion: "skipped" })),
+      ...workflowShards.map((name) => ({ name, conclusion: "skipped" })),
       {
         name: "CI verification (lervo-ci-v1)",
         conclusion: "success",
@@ -163,11 +205,17 @@ describe("release effect CI admission", () => {
     );
     const step = workflow.jobs.verification.steps.find(({ name }) => name === supersededStep);
     // `always()` keeps the step when the cancel lands while the job runs (ADR-0741, decision 1).
-    expect(step?.if).toBe("always() && steps.disposition.outputs.status == 'superseded'");
+    // Only a newer main commit names it; a base change has its own step (ADR-0783).
+    expect(step?.if).toBe("always() && steps.disposition.outputs.superseded-by == 'main_head'");
   });
 
   it("admits a dispatched preparation run only for the tag of a contained preparation", () => {
-    const dispatched = { ...run, head_branch: "lervo/release-cli", event: "workflow_dispatch" };
+    const dispatched = {
+      ...run,
+      head_branch: "lervo/release-cli",
+      event: "workflow_dispatch",
+      actor: { login: "github-actions[bot]" },
+    };
     expect(evaluateReleaseCi({ ...input, run: dispatched, prepared: true })).toMatchObject({
       status: "ready",
       reason: "exact_preparation_ci_passed",
@@ -177,6 +225,12 @@ describe("release effect CI admission", () => {
     expect(
       evaluateReleaseCi({ ...input, run: dispatched, prepared: true, requireFull: false }).status,
     ).toBe("blocked");
+    // ADR-0767: only the run release preparation dispatched with the Actions token admits. A run a
+    // person dispatched, on a branch whose commit names the bot as its author, never does.
+    for (const actor of [{ login: "kimjh96" }, { login: "lervo-release[bot]" }, undefined])
+      expect(
+        evaluateReleaseCi({ ...input, run: { ...dispatched, actor }, prepared: true }).status,
+      ).toBe("blocked");
     // A push run on another branch never admits, prepared or not.
     expect(
       evaluateReleaseCi({ ...input, run: { ...run, head_branch: "feature" }, prepared: true })
@@ -241,6 +295,155 @@ describe("release effect CI admission", () => {
     ]);
     expect(mainContains(revision, { git: git(1) })).toBe(false);
     expect(() => mainContains(revision, { git: git(128) })).toThrow("git failed");
+  });
+
+  it("fails a blocked dispatched preparation with its reason and only warns after a main check", () => {
+    // ADR-0781: run 48028960209 was dispatched, blocked on release_exact_ci_not_found, and ended
+    // green with nothing prepared.
+    const blocked = { status: "blocked", reason: "release_exact_ci_not_found" };
+    const dispatched = blockedPreparationNotice({
+      result: blocked,
+      revision,
+      eventName: "workflow_dispatch",
+    });
+    expect(dispatched.failed).toBe(true);
+    expect(dispatched.annotation).toMatch(
+      new RegExp(
+        `^::error title=Release preparation blocked::release_exact_ci_not_found for ${revision};`,
+        "u",
+      ),
+    );
+    expect(dispatched.annotation).toContain("Close a stale lervo/release-cli candidate");
+    const superseded = blockedPreparationNotice({
+      result: { status: "blocked", reason: "release_tests_superseded" },
+      revision,
+      eventName: "workflow_dispatch",
+    });
+    expect(superseded.annotation).toContain("Close a stale lervo/release-cli candidate");
+    // Another reason has no busy-main way back to name.
+    const offMain = blockedPreparationNotice({
+      result: { status: "blocked", reason: "release_revision_not_on_main" },
+      revision,
+      eventName: "workflow_dispatch",
+    });
+    expect(offMain.failed).toBe(true);
+    expect(offMain.annotation).not.toContain("candidate");
+    const afterMain = blockedPreparationNotice({
+      result: blocked,
+      revision,
+      eventName: "workflow_run",
+    });
+    expect(afterMain.failed).toBe(false);
+    expect(afterMain.annotation).toMatch(/^::warning title=Release preparation blocked::/u);
+    expect(afterMain.annotation).not.toContain("candidate");
+    expect(
+      blockedPreparationNotice({
+        result: { status: "ready", reason: "exact_main_ci_passed" },
+        revision,
+        eventName: "workflow_dispatch",
+      }),
+    ).toEqual({ annotation: "", failed: false });
+  });
+
+  it("ends a blocked dispatched --plan run red and a blocked main-check run green", async () => {
+    // A Git that finds the revision off main blocks before any API read, so the command runs offline.
+    const scratch = await mkdtemp(join(tmpdir(), "lervo-release-plan-"));
+    try {
+      const git = join(scratch, "git");
+      await writeFile(git, '#!/bin/sh\n[ "$1" = merge-base ] && exit 1\nexit 0\n');
+      await chmod(git, 0o755);
+      const command = resolve(import.meta.dirname, "../commands/check-release-ci.mjs");
+      for (const [eventName, status, level] of [
+        ["workflow_dispatch", 1, "error"],
+        ["workflow_run", 0, "warning"],
+      ]) {
+        const output = join(scratch, `${eventName}.out`);
+        await writeFile(output, "");
+        const result = spawnSync(process.execPath, [command, "--plan"], {
+          encoding: "utf8",
+          env: {
+            PATH: scratch,
+            GITHUB_REPOSITORY: repository,
+            GITHUB_EVENT_NAME: eventName,
+            GITHUB_OUTPUT: output,
+            RELEASE_SOURCE_SHA: revision,
+            GH_TOKEN: "",
+          },
+        });
+        expect(result.status, `${eventName}: ${result.stderr}`).toBe(status);
+        expect(result.stdout).toContain(
+          `::${level} title=Release preparation blocked::release_revision_not_on_main for ${revision};`,
+        );
+        expect(await readFile(output, "utf8")).toBe(
+          "status=blocked\nreason=release_revision_not_on_main\n",
+        );
+      }
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a pin for anything but a full prepared tag admission before any read", () => {
+    // The source admission and a tag without full coverage never accept a pull request's head.
+    const command = resolve(import.meta.dirname, "../commands/check-release-ci.mjs");
+    for (const flags of [[], ["--plan"], ["--prepared"], ["--full"]]) {
+      const result = spawnSync(process.execPath, [command, ...flags], {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_REPOSITORY: repository,
+          RELEASE_SOURCE_SHA: revision,
+          RELEASE_PINNED_PULL_REQUEST: "1416",
+          RELEASE_PINNED_HEAD: revision,
+          // Any read would fail here, so only the refusal can be what ended the run.
+          GH_TOKEN: "",
+          GITHUB_OUTPUT: "/dev/null",
+        },
+      });
+      expect(result.status, flags.join(" ")).not.toBe(0);
+      expect(result.stderr, flags.join(" ")).toContain("release_pin_needs_prepared_tag");
+      expect(result.stdout).toBe("");
+    }
+  });
+
+  it("admits a pinned pull request only at the exact head its review approved", () => {
+    // ADR-0767: a preparation is tagged from its open release pull request before it merges, and
+    // only when it is the head the dispatch names, as `gh pr merge --match-head-commit` does.
+    const open = {
+      state: "open",
+      base: { ref: "main", repo: { full_name: repository } },
+      head: { sha: revision, repo: { full_name: repository } },
+    };
+    const calls = [];
+    const read = (pull) => (path) => {
+      calls.push(path);
+      return pull;
+    };
+    const ask = (pull, { number = 1416, head = revision, at = revision } = {}) =>
+      pullRequestPinned(at, { repository, number, head, request: read(pull) });
+    expect(ask(open)).toBe(true);
+    expect(calls).toEqual([`repos/${repository}/pulls/1416`]);
+    // A commit under the approved head, or a head pushed after the approval, is never tagged.
+    calls.length = 0;
+    expect(ask(open, { at: "b".repeat(40) })).toBe(false);
+    expect(calls).toEqual([]);
+    expect(ask({ ...open, head: { ...open.head, sha: "c".repeat(40) } })).toBe(false);
+    // A closed or merged pull, another base, or a fork's head never admits.
+    for (const pull of [
+      { ...open, state: "closed" },
+      { ...open, base: { ...open.base, ref: "release" } },
+      { ...open, base: { ref: "main", repo: { full_name: "fork/repo" } } },
+      { ...open, head: { ...open.head, repo: { full_name: "fork/repo" } } },
+      null,
+    ])
+      expect(ask(pull)).toBe(false);
+    // A value that is not a pull request number or a full commit SHA is refused before any read.
+    calls.length = 0;
+    for (const number of ["0", "1;true", "../1", "1234567890"])
+      expect(() => ask(open, { number })).toThrow("release_pull_request_invalid");
+    for (const head of ["", "a".repeat(39), "A".repeat(40), `${revision}\n`])
+      expect(() => ask(open, { head })).toThrow("release_pinned_head_invalid");
+    expect(calls).toEqual([]);
   });
 });
 

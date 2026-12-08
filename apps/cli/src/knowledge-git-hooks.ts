@@ -34,7 +34,8 @@ export const REPOSITORY_GIT_HOOKS_CONFIG = "lervo.repositoryHooks";
 /**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
- * failed-open marker, which the next Lervo call in the checkout records. Whenever the gate lets the
+ * failed-open marker, which the next Lervo call in the checkout records. A gate that finished in time
+ * stops and reaps the watchdog, so the hook prints nothing about it. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
  * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
  * is there but cannot run refuses the action with the reason.
@@ -73,7 +74,10 @@ gate=$!
 watchdog=$!
 wait "$gate"
 status=$?
+# Reaping the stopped watchdog here keeps the shell from reporting it as \`Terminated: 15\`, which
+# reads as a gate the watchdog stopped. A gate it did stop is still reported, with the marker below.
 kill "$watchdog" 2>/dev/null
+wait "$watchdog" 2>/dev/null
 if [ "$status" -eq ${HELD_STATUS} ]; then
   cat "$output" >&2
   rm -f "$output"

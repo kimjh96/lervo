@@ -32,6 +32,7 @@ import {
 } from "../features/workspaces";
 import { useApplicationCommands, useListCache, useSessionHost } from "../ports";
 import styles from "./Frame.module.css";
+import { FrameBox } from "./FrameBox";
 import { MainView } from "./MainView";
 
 /** A view taller than the window, which scrolls on its own and by keyboard while it overflows. */
@@ -163,7 +164,7 @@ export function Frame() {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <div className={styles.frame} data-sidebar={folded ? "folded" : undefined}>
+    <FrameBox folded={folded}>
       <nav ref={sidebar} className={styles.sidebar}>
         {/* The macOS window controls sit over this strip, which also moves the window. */}
         <div className={styles.titlebar} data-tauri-drag-region />
@@ -188,6 +189,6 @@ export function Frame() {
       </main>
       <AddProjectSheet />
       <AgentSheets />
-    </div>
+    </FrameBox>
   );
 }

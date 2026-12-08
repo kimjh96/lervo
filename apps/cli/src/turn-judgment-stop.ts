@@ -13,7 +13,12 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
-import { recordAndHold, unheldTurns } from "./turn-judgment-hold.js";
+import {
+  languageRules,
+  recordAndHold,
+  unheldCandidates,
+  unheldTurns,
+} from "./turn-judgment-hold.js";
 import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
@@ -48,6 +53,11 @@ export interface TurnJudgmentStopInput {
 }
 
 export interface TurnIdentity {
+  /**
+   * What names the turn: its open-turn marker, the prompt the transcript shows started it when no
+   * marker is open, or the `Stop`'s own time when neither does.
+   */
+  namedBy: "marker" | "prompt" | "stop";
   turnKey: string;
   turnDigest: string;
   sessionDigest: string;
@@ -66,15 +76,27 @@ export async function identify(
       .catch(() => null),
     ports.agent(input.provider, input.providerSessionId).catch(() => null),
   ]);
-  const opened = marker?.contextEventId ?? `unmarked:${now.toISOString()}`;
   const path = input.transcriptPath ?? marker?.transcript?.path;
-  // From the turn's start: a replaced marker's, or a first prompt's absent transcript's offset 0.
-  const start = openTurnJudgmentOffset(marker, path);
-  const end =
-    path === undefined || start === undefined
+  const end = path === undefined ? null : await ports.transcriptEnd(path).catch(() => null);
+  // A prompt answered without its context recorded, from the cached base or degraded, opens no
+  // marker. The transcript still shows the prompt that started the turn, so every `Stop` of the
+  // turn names it alike and judges it from there.
+  const reading = marker === null ? ports.reading(input.provider) : null;
+  const turnPrompt = reading?.turnPrompt;
+  const prompt =
+    path === undefined || end === null || turnPrompt === undefined
       ? null
-      : await ports.transcriptEnd(path).catch(() => null);
+      : await ports
+          .turnPrompt(path, end, (line) => turnPrompt.call(reading, line))
+          .catch(() => null);
+  const namedBy = marker !== null ? "marker" : prompt !== null ? "prompt" : "stop";
+  const opened =
+    marker?.contextEventId ??
+    (prompt === null ? `unmarked:${now.toISOString()}` : `prompt:${prompt.id}`);
+  // From the turn's start: a replaced marker's, or a first prompt's absent transcript's offset 0.
+  const start = prompt?.offset ?? openTurnJudgmentOffset(marker, path);
   return {
+    namedBy,
     turnKey: sha256(`${input.provider}\0${input.providerSessionId}\0${opened}`),
     turnDigest: marker?.providerTurnDigest ?? sha256(opened),
     // The digest the turn's rule checks name the session by (terminal-turn-rules.ts).
@@ -143,7 +165,7 @@ export async function record(
 }
 
 /** A turn the record could not hold: noted where the attention report reads it (rule_71ba2fb3). */
-async function noteUnrecorded(
+export async function noteUnrecorded(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   turn: TurnIdentity,
@@ -219,6 +241,14 @@ export async function judgeWholeTurn(
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   const now = ports.now();
   const turn = await identify(input, ports, now);
+  // No first `Stop` closes a prompt as it closes a marker, so another `Stop` of the same prompt
+  // that is no second `Stop` finds the turn recorded: it was judged, and is never judged twice. A
+  // record that cannot be read names no turn; the `pending` write below refuses it (ADR-0757).
+  if (turn.namedBy === "prompt") {
+    const judged = await ports.readRecord(input.evidenceRoot, now).catch(() => null);
+    if (judged?.status === "read" && judged.entries.some((item) => item.turnKey === turn.turnKey))
+      return null;
+  }
   const entry = pendingEntry(input, turn, now);
   const left = deadline - ports.clock();
   if (left < TURN_JUDGMENT_MINIMUM_MS) {
@@ -232,7 +262,13 @@ export async function judgeWholeTurn(
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }
-  const recorded = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
+  const held = await ports.readRecord(input.evidenceRoot, now);
+  // Unreadable since the write: no judgment of it could be recorded, so no call is made (ADR-0757).
+  if (held.status === "unreadable") {
+    await noteUnrecorded(input, ports, turn, now);
+    return null;
+  }
+  const recorded = held.entries;
   const earlier = recorded
     .filter(
       (item) =>
@@ -243,8 +279,9 @@ export async function judgeWholeTurn(
     )
     .slice(0, EARLIER_TURNS);
   // What no hold reached is held now, with the turn's own and earlier violations (ADR-0753); a
-  // second `Stop` that judges its turn again holds nothing, so it takes none.
-  const unheld = hold ? unheldTurns(recorded, turn, earlier, now) : [];
+  // second `Stop` that judges its turn again holds nothing, so it takes none. Which candidates a
+  // hold may name is known once their rules are read (ADR-0770).
+  const candidates = hold ? unheldCandidates(recorded, turn, earlier, now) : [];
   // Read once: its actions and writes select narrower rules, and the judgment reads its words.
   const reading = ports.reading(input.provider);
   const read =
@@ -269,7 +306,7 @@ export async function judgeWholeTurn(
       }),
       include: [
         ...earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
-        ...unheld.flatMap((item) => [
+        ...candidates.flatMap((item) => [
           ...item.violations.map((violation) => violation.ruleId),
           ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
         ]),
@@ -296,6 +333,8 @@ export async function judgeWholeTurn(
     for (const [ruleId, rule] of chosen?.byId ?? [])
       if (!rules.byId.has(ruleId)) rules.byId.set(ruleId, rule);
   addPromiseRequirement(rules.byId, work);
+  const countedOnly = languageRules(rules.byId);
+  const unheld = unheldTurns(candidates, countedOnly);
   const jobs: TurnJudgmentJob[] = [
     // An earlier turn whose rules cannot be read now stays unchecked for a later judgment.
     ...earlier.flatMap((item, at): TurnJudgmentJob[] => {
@@ -339,6 +378,7 @@ export async function judgeWholeTurn(
     earlier,
     unheld,
     ruleText: rules.byId,
+    countedOnly,
     hold,
   });
 }

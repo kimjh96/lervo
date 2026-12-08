@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // Fixture Claude provider for ADR-0467 owner-turn capture, the ADR-0561 cross-check, and the
-// ADR-0710 held-capture review. It answers
+// ADR-0710 held-capture review, and the ADR-0782 rule conflict check. It answers
 // the no-capability JSON contract from `instruction-capture-plan.json` beside this script, keyed by
 // the sha256 digest of the owner turn, so a test decides the semantic classification instead of a model and never
 // relies on words in the turn. It logs only digests and whether context arrived.
@@ -93,6 +93,25 @@ if (request.task === "held_capture_review") {
   });
   process.exit(0);
 }
+// ADR-0782: `rule-conflict-plan.json` is the answer to every conflict check, `unrelated` without
+// it, and `{ "quota": true }` makes the check fail at the usage limit; the log keeps only that a
+// check ran and whether either rule ID reached the request.
+if (request.task === "owner_rule_conflict_check") {
+  const conflictPlanPath = resolve(directory, "rule-conflict-plan.json");
+  appendFileSync(
+    logPath,
+    `${JSON.stringify({ task: request.task, ruleIdSent: /rule_[0-9a-f]{24}/u.test(text) })}\n`,
+  );
+  const plan = existsSync(conflictPlanPath)
+    ? JSON.parse(readFileSync(conflictPlanPath, "utf8"))
+    : null;
+  if (plan?.quota === true) {
+    console.error("You've hit your usage limit for this period.");
+    process.exit(1);
+  }
+  answer(plan ?? { schemaVersion: 1, sharedScope: false, relation: "unrelated", citations: [] });
+  process.exit(0);
+}
 if (
   request.task !== "instruction_capture_assessment" &&
   request.task !== "durable_instruction_cross_check"
@@ -122,6 +141,11 @@ appendFileSync(
 const plan = existsSync(planPath) ? JSON.parse(readFileSync(planPath, "utf8")) : {};
 const entry = plan[digest];
 if (entry?.fail === true || (crossCheck && entry?.crossCheck === "fail")) process.exit(3);
+// A cross-check that reached the provider and then reported its usage limit, which pauses it.
+if (crossCheck && entry?.crossCheck === "quota") {
+  console.error("You've hit your usage limit for this period.");
+  process.exit(1);
+}
 const none = {
   disposition: "none",
   speechAct: "other",

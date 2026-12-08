@@ -38,7 +38,7 @@ PR, main push, explicit dispatch, or scheduled audit
   -> for code or uncertain changes: build once
        -> manifest and SBOM: exact check for an unreleased version or an edit,
           otherwise generated from the build and reported (ADR-0572)
-       -> four test shards consuming that exact build
+       -> six test shards consuming that exact build (ADR-0774)
   -> one aggregate success/failure result
 
 successful current main
@@ -109,7 +109,7 @@ The profile stays in the test digest. A refresh therefore changes the digest onc
 Shard balance from one run's test time alone does not hold: each shard also spends 390 to 606 seconds collecting files, and per-file test time varies between runs. In the latest run, shards took 7.9 to 14.4 minutes. [ADR-0565](../../decisions/operations/services/0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) proposes per-file result reuse keyed by what each file was observed to read, plus a toolchain digest. It is delivered in stages:
 
 1. Stage 1, delivered: a preloaded recorder and one ledger per shard. Each ledger lists every file's result, test and collection time, recorded inputs and closed uncacheable reasons. Ledgers upload with `if: always()` for seven days. The `LERVO_CI_TEST_LEDGER` repository variable set to `off` disables recording without a commit. The refresh script can build the timing profile from the median test plus collection time over recent ledgers. Nothing reads the ledgers to select, skip or judge tests.
-2. Stage 2, delivered locally: the `Test reuse shadow` job runs after the shards and never fails the run. It reconstructs the shards' tree, publishes the run's input index for seven days, and predicts reuse from trusted runs of the last 24 hours. Trusted runs are pushes and daily audits of `main`, and pull requests whose four shards passed. A result is reusable only under the same G, with a passed result, a complete closure, equal digests for every recorded input and copied tree, equal listings, still-absent probes, and no failure of the file under that G within 24 hours. The job compares every prediction with this run's results and publishes a ranked report for 30 days; a false reuse is listed first and annotated. It must record zero false reuses for at least 14 days.
+2. Stage 2, delivered locally: the `Test reuse shadow` job runs after the shards and never fails the run. It reconstructs the shards' tree, publishes the run's input index for seven days, and predicts reuse from trusted runs of the last 24 hours. Trusted runs are pushes and daily audits of `main`, and pull requests whose shards all passed. A result is reusable only under the same G, with a passed result, a complete closure, equal digests for every recorded input and copied tree, equal listings, still-absent probes, and no failure of the file under that G within 24 hours. The job compares every prediction with this run's results and publishes a ranked report for 30 days; a false reuse is listed first and annotated. It must record zero false reuses for at least 14 days.
 3. Stage 3: per-file reuse, only through a separate decision after Stage 2.
 
 Test isolation now also sets `LERVO_USER_CAPABILITY_ROOT`. In the first hosted ledgers, 77 of 1,267 files had `host_state` only from probing `~/.lervo/capabilities/packages`. With the fix, complete closures rise from 1,021 to an expected 1,098.
@@ -180,6 +180,12 @@ An offline replay checked the change on 12 full runs from 43680880865 to 4380525
 | Version 2, median of five consecutive runs | 56         | 60.9 | 59.2   | 96.2            | 151.9 |
 
 A three-run or seven-run window, more than 128 entries, and normalizing each run's total did not do clearly better. The committed profile comes from runs 43743056907 to 43805251574. On run 43805251574, which it includes, it gives 930, 871, 873 and 930 seconds. On the seven older runs it excludes, its slowest shard exceeds a perfect split by 57 seconds on average, against 71 for the committed version 1. The next hosted full run measures the change.
+
+### Six-shard refresh (2026-12-08)
+
+The first main run with six shards, [48006642369](https://github.com/kimjh96/lervo/actions/runs/48006642369), took 12.5 minutes for its test span against a target of 9. Shard 5's `Run tests` took 721 seconds, and the other shards took 304 to 480 seconds. The profile was still the 2026-11-16 one, and files written after it weighed its 674 ms default. `apps/cli/test/memory-six-month-simulation.test.ts` alone took 294 seconds, and four more unprofiled files of 23 to 99 seconds fell in the same shard. Shard 5 summed 1,360 seconds of test plus collection time, against 552 to 895 for the others.
+
+`refresh-test-durations.mjs --from-ci` rebuilt the profile from runs 48003596218 to 48006642369: 128 files of at least 6.5 seconds, and a 792 ms default. Replaying run 48006642369's own ledger times, with two workers taking at least half a shard's sum and at least its longest file, the old profile gives a slowest shard of 680 seconds, close to the 721 measured. The new profile gives 432 seconds, against a perfect six-way split of 400. That run is in the new profile's window, so the replay favors it. The next main runs measure the change.
 
 ## Responsibility and evidence contracts
 
@@ -265,6 +271,20 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] The guard reads a cancelled push run on `main` as superseded, not as a verdict, and searches the superseded commits below a red head with probe runs on `lervo/main-guard/probe-<sha12>`, each step claimed by a leased marker write (Sena). Done when PR #1315 merges and two hand probe runs, one woken by its probe and one on a commit before the change, are recorded on `pli_0acad109`.
 - [ ] Shards wait for a gate job that a newer `main` push supersedes, the receipt records `superseded`, and release preparation and admission refuse a superseded head with `release_tests_superseded` (Sena). Done when its pull request merges after the search runs on `main`.
 - [ ] The measurement day is reported on `pli_0acad109` (Sena). Done when the report compares queue and wall time with the 2026-12-06 baseline.
+
+### Six test shards (2026-12-08)
+
+[ADR-0774](../../decisions/operations/services/continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) splits the tests into six shards to shorten the test span of a full run, which a release waits for, and has every reader of shard jobs judge a run by its own matrix:
+
+- [ ] The workflow runs six shards, and the reuse receipt, the shadow, the ledger readers, the main guard, and release admission read shard jobs of any count (Sena). Done when its pull request merges.
+- [ ] A day of `main` push runs after the merge is reported on `pli_0acad109` with median and p90 wall time, test span, and shard queue time (Sena). Done when the test span is under 9 minutes against the 12.7-minute median.
+
+### Measured shard placement (2026-12-08)
+
+[ADR-0779](../../decisions/operations/services/continuous-integration/0779-place-test-shards-by-the-times-recent-main-runs-measured.md) places test shards by the times recent `main` runs measured, so a new slow file no longer waits for a manual profile refresh:
+
+- [ ] Main runs store their test times in the Actions cache, the plan hands the rebuilt profile to every shard, and the record job names files of at least 30 seconds that the committed profile lacks (Sena, `pli_a4147b5c`). Done when its pull request merges.
+- [ ] The second `main` run after the merge reports the profile it placed by in its plan summary, and `pli_bb2b33fa` reports its test span (Sena). Done when that span is under 9 minutes.
 
 ## Related contracts
 

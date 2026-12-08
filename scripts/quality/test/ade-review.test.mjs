@@ -34,12 +34,13 @@ describe("ADE review checklist", () => {
     );
   });
 
-  // `main` requires neither ADE job, so the checklist names both as the evidence (Bora, #1336).
-  it("asks A13 for both ADE jobs' results in CI", () => {
+  // `main` requires no ADE job, so the checklist names each as the evidence (Bora, #1336).
+  it("asks A13 for every ADE job's result in CI", () => {
     const row = checklist.split("\n").find((line) => /^\|\s*A13\s*\|/u.test(line));
     assert.ok(row, "the checklist has an A13 row");
     assert.match(row, /"ADE checks"/u);
     assert.match(row, /"ADE layout"/u);
+    assert.match(row, /"ADE motion"/u);
   });
 
   it("keeps the template's items in the document's order, each with its title", () => {
@@ -131,7 +132,8 @@ describe("ADE review checklist", () => {
 
   it("covers interface files and leaves tests out", () => {
     assert.equal(isInterfacePath("apps/ade/src/features/a/view/A.module.css"), true);
-    assert.equal(isInterfacePath("apps/ade/catalog/entries.tsx"), true);
+    assert.equal(isInterfacePath("packages/catalog/src/entries.tsx"), true);
+    assert.equal(isInterfacePath("packages/catalog/test/catalog-components.test.ts"), false);
     assert.equal(isInterfacePath("apps/ade/src/features/a/model/a.test.ts"), false);
     // The design system packages (ADR-0742): a source file and a stylesheet in each, and a test.
     assert.equal(isInterfacePath("packages/ui/src/Sheet/Sheet.tsx"), true);

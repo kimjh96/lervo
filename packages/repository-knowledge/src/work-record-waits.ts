@@ -1,4 +1,5 @@
 import {
+  LERVO,
   sameParty,
   withWorker,
   type HandedWaitExit,
@@ -256,7 +257,8 @@ export interface HandedWaitEnd {
  */
 export function handedWaitEnded(ledger: WorkLedger, end: HandedWaitEnd): WorkMove {
   const wait = heldWait(ledger, end.itemId);
-  const draft = new WorkDraft(ledger, wait?.agent ?? { kind: "owner" });
+  // Without the wait, nothing is written; the draft's party is never recorded.
+  const draft = new WorkDraft(ledger, wait?.agent ?? LERVO);
   if (wait === null || !handed(wait) || wait.since !== end.since) return draft.move(end.itemId);
   draft.change(end.itemId, "ready", {}, true);
   endWait(draft, end.itemId, wait, end.ended, true, end.exit);

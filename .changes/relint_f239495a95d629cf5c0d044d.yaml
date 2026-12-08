@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f239495a95d629cf5c0d044d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The knowledge resident judges every due unchecked turn in one cycle and asks again after 20 seconds when another call holds the slot, so unchecked turns no longer pile up while the team works."

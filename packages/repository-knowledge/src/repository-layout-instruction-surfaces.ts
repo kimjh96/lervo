@@ -5,7 +5,7 @@ import { stringify } from "yaml";
 import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
 import { repositoryInstructionPaths } from "./document-layout.js";
 import { createKnowledgeInstructionBridgePlan } from "./instruction-bridge.js";
-import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
+import { repositoryInstructionRouteBlock, routeBlockSpacedLike } from "./instruction-routes.js";
 import { sha256 } from "./integrity.js";
 import type { RepositoryLayoutCandidate } from "./repository-layout-candidates.js";
 import { repositoryPathExists } from "./repository-layout-destinations.js";
@@ -108,10 +108,10 @@ export function planRepositoryInstructionRouteRefresh(input: {
   let replacedBlock = false;
   const combined =
     existingBlocks.length > 0
-      ? baseContent.replace(blockPattern, () => {
+      ? baseContent.replace(blockPattern, (committed) => {
           if (replacedBlock) return "";
           replacedBlock = true;
-          return block;
+          return routeBlockSpacedLike(block, committed);
         })
       : `${baseContent}${baseContent.endsWith("\n\n") ? "" : baseContent.endsWith("\n") ? "\n" : "\n\n"}${block}`;
   if (combined !== agents.content) {

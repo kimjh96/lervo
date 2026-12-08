@@ -26,6 +26,18 @@ const Judgment = createContext<{
  */
 const WorkReader = createContext<BackedWorkReader | null>(null);
 export const BackedWorkProvider = WorkReader.Provider;
+/** The conversation's reader of backed work, or null when the core cannot read it. */
+export const useBackedWorkReader = (): BackedWorkReader | null => useContext(WorkReader);
+
+/**
+ * Whether the reader also reads work a person gave or holds, with the person as a null party: only
+ * a core that advertises `work.read_people`, through a session host whose contract takes a null
+ * party, answers it; an older one answers `work: null`, so a next step a person gave or holds then
+ * stays words.
+ */
+const ReadsPeople = createContext(false);
+export const ReadsPeopleProvider = ReadsPeople.Provider;
+export const useReadsPeople = (): boolean => useContext(ReadsPeople);
 
 /**
  * Gives the text of one agent message the core's judgment of its mentions, and the pills a name

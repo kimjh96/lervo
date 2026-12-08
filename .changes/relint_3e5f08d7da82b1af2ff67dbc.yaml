@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3e5f08d7da82b1af2ff67dbc"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background verification and provider discovery now use the PATH of the owner's interactive login shell, so tools added only in ~/.zshrc, such as bunx, resolve"

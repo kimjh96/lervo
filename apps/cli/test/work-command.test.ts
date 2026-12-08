@@ -40,6 +40,7 @@ import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-f
 import { runHandedProgram, writeHandedRunEnd } from "../src/work-wait-runner.js";
 import { withLearned } from "./work-learned-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
+import { persistWorkWords, readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
 import { ownWork } from "../src/work-own-records.js";
 import {
   caller,
@@ -477,16 +478,27 @@ describe("lervo work (ADR-0700)", () => {
       code: 1,
       error: { code: "work_not_approved", involves: [review.record!.itemId] },
     });
+    // pli_b62c4560: the refusal names the reviewer that holds it, and what it said.
+    expect(early.error!.message).toContain(
+      `${at.orin} has not given a verdict on review ${review.record!.itemId} yet.`,
+    );
     await at.turn(at.orin, review.record!);
     const silent = await at.run(at.orin, "done", "--commit", made);
     expect(silent).toMatchObject({ code: 1, error: { code: "work_verdict_needed" } });
-    const both = await at.run(at.orin, "done", "--approve", "--problem");
+    const both = await at.run(at.orin, "done", "--approve", "--problem", "Not yet");
     expect(both.code).toBe(1);
     expect((await at.run(at.orin, "done", "--approve", "--commit", made)).code).toBe(0);
     const other = await at.committed("not reviewed");
-    expect(await at.run(at.juno, "done", "--commit", other)).toMatchObject({
-      error: { code: "work_not_approved" },
+    const unreviewed = await at.run(at.juno, "done", "--commit", other);
+    expect(unreviewed).toMatchObject({
+      error: {
+        code: "work_not_approved",
+        holding: [{ itemId: review.record!.itemId, holds: "other", commit: made, with: null }],
+      },
     });
+    expect(unreviewed.error!.message).toContain(
+      `${at.orin} last approved ${made}, not this commit (review ${review.record!.itemId}).`,
+    );
     expect(await at.run(at.juno, "done", "--commit", made)).toMatchObject({
       code: 0,
       record: { state: "done" },
@@ -500,6 +512,79 @@ describe("lervo work (ADR-0700)", () => {
     } finally {
       await memory.close();
     }
+  });
+
+  // pli_58e7f215: two problems in one turn sent both workers the same unrelated words.
+  it("keeps a problem's reason with each record its move sends back, and refuses one without", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const own = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.juno,
+      "--title",
+      "Write it",
+      "--done-when",
+      "It is written",
+    );
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Review it",
+      "--done-when",
+      "A verdict",
+      "--reviews",
+      own.record!.itemId,
+      "--parent",
+      ROOT,
+    );
+    expect(review.code, review.text).toBe(0);
+    await at.turn(at.orin, review.record!);
+    for (const bare of [["--problem"], ["--problem", "  "], ["--problem", "x".repeat(8_001)]])
+      expect(await at.run(at.orin, "done", ...bare)).toMatchObject({
+        code: 1,
+        error: { code: "work_usage" },
+      });
+    // `--problem --learned` would take the option as the reason: parseArgs refuses it.
+    expect(await at.run(at.orin, "done", "--problem", "--learned", "none")).toMatchObject({
+      error: { code: "work_usage" },
+    });
+    const reason = "R4: the parser drops the last line; keep it and add a test.";
+    const problem = await at.run(at.orin, "done", "--problem", `  ${reason}\n`);
+    expect(problem.code, problem.text).toBe(0);
+    const ledger = await at.store((storage) => readWorkLedger(storage));
+    const sentBack = [...ledger.causes]
+      .filter(([, cause]) => cause === "problem")
+      .map(([itemId]) => itemId);
+    expect(sentBack).toContain(ROOT);
+    const directory = workWordsDirectory(caller(at.orin));
+    for (const itemId of new Set([review.record!.itemId, ...sentBack]))
+      expect(await readWorkWords(itemId, directory)).toEqual([
+        {
+          revision: ledger.records.get(itemId)!.revision,
+          cause: "problem",
+          by: { agentId: at.orin, workspaceId: party(at.orin).workspaceId },
+          at: ledger.changedAt.get(itemId),
+          text: reason,
+          reason: true,
+        },
+      ]);
+    // The turn's own words, kept at the same revision when it ends, sit beside the reason.
+    await persistWorkWords(directory)({
+      ledger,
+      agent: party(at.orin),
+      itemIds: [review.record!.itemId],
+      text: "#1383 has a new head; I review it when it comes back.",
+    });
+    const kept = await readWorkWords(review.record!.itemId, directory);
+    expect(kept.map(({ text, reason: given }) => [text, given])).toEqual([
+      [reason, true],
+      ["#1383 has a new head; I review it when it comes back.", undefined],
+    ]);
   });
 
   // pli_9d2c82ed: #1112 was approved at its head, took main twice, and landed by a merge commit.
@@ -755,7 +840,7 @@ describe("lervo work (ADR-0700)", () => {
     });
     const again = await at.run(at.orin, "ask");
     expect(again).toMatchObject({ code: 1, error: { code: "work_not_yours" } });
-    const answered = await at.run(at.juno, "return", record.itemId);
+    const answered = await at.run(at.juno, "return", record.itemId, "--answer", "Use the queue.");
     expect(answered).toMatchObject({ code: 0, record: { with: party(at.orin), question: false } });
     // Nothing new since: the second question goes one step up, to the owner.
     const second = await at.run(at.orin, "ask");
@@ -779,14 +864,14 @@ describe("lervo work (ADR-0700)", () => {
     await inWorktree(async (at, { commit, others }) => {
       const record = await given(at);
       await at.run(at.orin, "ask");
-      await at.run(at.juno, "return", record.itemId);
+      await at.run(at.juno, "return", record.itemId, "--answer", "Yes.");
       // A commit made elsewhere is not the agent's own.
       await others("elsewhere");
       // The reflog keeps whole seconds.
       await new Promise((done) => setTimeout(done, 1100));
       await commit("own");
       expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: party(at.juno) } });
-      await at.run(at.juno, "return", record.itemId);
+      await at.run(at.juno, "return", record.itemId, "--answer", "Still yes.");
       expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: { kind: "owner" } } });
     });
   });
@@ -892,7 +977,7 @@ describe("lervo work (ADR-0700)", () => {
       const reviewId = review.record!.itemId;
       const fixes: string[] = [];
       for (const round of ["first fix", "second fix"]) {
-        const problem = await at.run(reviewer, "done", reviewId, "--problem");
+        const problem = await at.run(reviewer, "done", reviewId, "--problem", `${round} needed`);
         expect(problem.code, problem.text).toBe(0);
         fixes.push(await commit(round));
         const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
@@ -900,7 +985,7 @@ describe("lervo work (ADR-0700)", () => {
       }
       // The same fix named again is nothing new: it is refused, and a send-back without it goes
       // one step up.
-      expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
+      expect((await at.run(reviewer, "done", reviewId, "--problem", "Still wrong")).code).toBe(0);
       const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
       expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
       const up = await at.run(at.juno, "return", reviewId);
@@ -933,7 +1018,7 @@ describe("lervo work (ADR-0700)", () => {
       const reviewId = review.record!.itemId;
       const fixes: string[] = [];
       for (const round of ["first fix", "second fix"]) {
-        const problem = await at.run(reviewer, "done", reviewId, "--problem");
+        const problem = await at.run(reviewer, "done", reviewId, "--problem", `${round} needed`);
         expect(problem.code, problem.text).toBe(0);
         fixes.push(await commit(round));
         const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
@@ -942,7 +1027,7 @@ describe("lervo work (ADR-0700)", () => {
         expect(records.get(reviewId)?.sentBack?.commit).toBe(fixes.at(-1));
       }
       // The same fix named again is refused with the reason, and the record stays where it was.
-      expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
+      expect((await at.run(reviewer, "done", reviewId, "--problem", "Still wrong")).code).toBe(0);
       const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
       expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
       expect(again.text).toContain("not a new fix");

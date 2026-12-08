@@ -4,14 +4,15 @@ import { parseArgs } from "node:util";
 import { MAXIMUM_NEXT_STEPS, type WorkVerdict } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
+import { EXCHANGE_CHARACTERS } from "./work-words-store.js";
 
 export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
-  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
-  "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work return <item-id> [--answer <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
   "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
@@ -26,6 +27,8 @@ export const workUsage = [
   "    turn starts when it ends, within 24 hours; end your turn after it. --for makes your record wait for another",
   "    record it is not linked to, such as your merge for the release record: no step of rule 2 runs while it is open,",
   "    and your next turn starts when it ends (ADR-0737).",
+  "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
+  "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson, replacing one you were shown; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
@@ -86,7 +89,8 @@ function parseOptions(args: string[]) {
       commit: { type: "string" },
       branch: { type: "string" },
       approve: { type: "boolean" },
-      problem: { type: "boolean" },
+      problem: { type: "string" },
+      answer: { type: "string" },
       aside: { type: "boolean" },
       run: { type: "boolean" },
       within: { type: "string" },
@@ -124,7 +128,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   assign: ["to", "in", "title", "done-when", "parent", "after", "reviews", "next"],
   done: ["commit", "branch", "approve", "problem", "next", ...LEARNED],
   ask: ["to", "title", "done-when", "next", ...LEARNED],
-  return: ["commit", "branch", "next", ...LEARNED],
+  return: ["answer", "commit", "branch", "next", ...LEARNED],
   drop: ["aside", "next"],
   next: [],
   wait: ["run", "within", "until", "for"],
@@ -171,6 +175,31 @@ export function checkWorkArguments(
   const other = Object.keys(values).find((name) => !allowed.includes(name));
   if (other !== undefined) throw new WorkUsageError(`${action} takes no --${other}.`);
   checkLearned(action, values);
+  if (values.problem !== undefined) problemReasonOf(values.problem);
+  if (values.answer !== undefined) answerTextOf(values.answer);
+}
+
+/**
+ * The reason of `--problem` (pli_58e7f215): what the worker reads as why the review sent the work
+ * back, so a verdict without one is refused before anything changes.
+ */
+export function problemReasonOf(value: string): string {
+  const reason = value.trim();
+  if (reason === "" || [...reason].length > EXCHANGE_CHARACTERS)
+    throw new WorkUsageError(
+      `--problem takes the reason, 1 to ${EXCHANGE_CHARACTERS} characters: what is wrong and what would fix it.`,
+    );
+  return reason;
+}
+
+/** The words of `--answer` (pli_d1c21572): what the asker reads as the answer. */
+export function answerTextOf(value: string): string {
+  const answer = value.trim();
+  if (answer === "" || [...answer].length > EXCHANGE_CHARACTERS)
+    throw new WorkUsageError(
+      `--answer takes the answer, 1 to ${EXCHANGE_CHARACTERS} characters: what the asker reads.`,
+    );
+  return answer;
 }
 
 /**
@@ -178,7 +207,7 @@ export function checkWorkArguments(
  * or `--learned none`; the other --learned options go only with --learned.
  */
 function checkLearned(action: string, values: WorkValues): void {
-  const verdict = values.approve === true || values.problem === true;
+  const verdict = values.approve === true || values.problem !== undefined;
   const due =
     values.commit !== undefined && ((action === "done" && !verdict) || action === "return");
   if (due && values.learned === undefined)
@@ -200,9 +229,9 @@ export function lineOf(value: string | undefined, option: string): string {
 }
 
 export function verdictOf(values: WorkValues): WorkVerdict | null {
-  if (values.approve === true && values.problem === true)
+  if (values.approve === true && values.problem !== undefined)
     throw new WorkUsageError("Give one of --approve and --problem.");
-  return values.approve === true ? "approve" : values.problem === true ? "problem" : null;
+  return values.approve === true ? "approve" : values.problem !== undefined ? "problem" : null;
 }
 
 /**

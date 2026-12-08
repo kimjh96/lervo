@@ -1,4 +1,4 @@
-import { conversationOrder } from "@lervo/session-host-contract";
+import { conversationOrder, MAXIMUM_OWNER_TITLE_CHARACTERS } from "@lervo/session-host-contract";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -6,6 +6,7 @@ import {
   InlineAlert,
   Kbd,
   ListRow,
+  NameField,
   PinIcon,
   PlusIcon,
   Presence,
@@ -30,7 +31,6 @@ import type { Workspace } from "../model/types";
 import { showConversationMenu } from "./conversation-menu";
 import { statusMessages } from "./messages";
 import { Fold, useFoldKeys } from "./Fold";
-import { TitleField } from "./TitleField";
 import styles from "./WorkspaceList.module.css";
 
 /**
@@ -114,10 +114,11 @@ function WorkspaceRow(props: {
   if (renaming)
     return (
       <div className={styles.renaming}>
-        <TitleField
-          title={title}
+        <NameField
+          name={title}
           label={intl.formatMessage({ id: "workspaces.rename.label" })}
           className={styles.input}
+          maxLength={MAXIMUM_OWNER_TITLE_CHARACTERS}
           onDone={(renamed) => {
             useWorkspaceStore.setState({ renaming: null });
             if (renamed !== null)

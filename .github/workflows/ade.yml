@@ -10,6 +10,7 @@ on:
       - "packages/session-host-contract/**"
       - "packages/design-tokens/**"
       - "packages/ui/**"
+      - "packages/catalog/**"
       - ".github/workflows/ade.yml"
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - "packages/session-host-contract/**"
       - "packages/design-tokens/**"
       - "packages/ui/**"
+      - "packages/catalog/**"
       - ".github/workflows/ade.yml"
   workflow_dispatch:
 
@@ -71,14 +73,22 @@ jobs:
           tool: cargo-deny@0.22.0
       - name: Check the ADE
         run: pnpm ade:check
+      - name: Check the design system catalog
+        run: pnpm --filter @lervo/catalog run check
 
   # A real layout in WebKit, in its own job, so the browser's install never slows the other checks.
-  # The accessibility pass shares that install; it joined CI after 12 of its findings reached main
-  # (ADR-0742).
+  # The catalog's accessibility pass shares that install; it joined CI after 12 of its findings
+  # reached main (ADR-0742), and runs from the catalog's package (ADR-0760). The motion checks run
+  # beside it on a second runner: together they took about 383 s of this job's 15 minutes
+  # (PR #1460), and each half now takes about 200 s (pli_48f21e6b).
   layout:
-    name: ADE layout
+    name: ADE ${{ matrix.suite }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [layout, motion]
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -118,7 +128,8 @@ jobs:
           key: ${{ steps.webkit.outputs.key }}
       - name: Install WebKit
         run: pnpm --filter @lervo/ade exec playwright-core install --with-deps webkit
-      - name: Check the layout
-        run: pnpm --filter @lervo/ade run test:layout
+      - name: Check the ${{ matrix.suite }}
+        run: pnpm --filter @lervo/ade run test:${{ matrix.suite }}
       - name: Check accessibility
-        run: pnpm --filter @lervo/ade run test:accessibility
+        if: matrix.suite == 'layout'
+        run: pnpm --filter @lervo/catalog run test:accessibility

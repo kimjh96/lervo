@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { InlineAlert, Presence, Sheet, SheetHeading, sheetStyles, Waiting } from "@lervo/ui";
+import {
+  InlineAlert,
+  Presence,
+  Sheet,
+  SheetActions,
+  SheetButton,
+  SheetHeading,
+  sheetStyles,
+  Waiting,
+} from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
 import { changeFailureCode, closeAgentSheet, editRole, removeRole } from "../model/roles";
@@ -66,16 +75,10 @@ export function RoleSheet(props: { roleId: string; dismissed: boolean; onGone: (
               </InlineAlert>
             )}
           </Presence>
-          <div className={sheetStyles.actions}>
-            <button
-              type="button"
-              className={sheetStyles.secondary}
-              data-apart=""
-              disabled={busy !== null}
-              onClick={remove}
-            >
+          <SheetActions>
+            <SheetButton variant="secondary" apart disabled={busy !== null} onClick={remove}>
               <FormattedMessage id="agents.sheet.role.remove" />
-            </button>
+            </SheetButton>
             <Presence as="span">
               {busy === null ? null : (
                 <Waiting
@@ -87,13 +90,13 @@ export function RoleSheet(props: { roleId: string; dismissed: boolean; onGone: (
                 />
               )}
             </Presence>
-            <button type="button" className={sheetStyles.secondary} onClick={close}>
+            <SheetButton variant="secondary" onClick={close}>
               <FormattedMessage id="agents.sheet.cancel" />
-            </button>
-            <button type="button" className={sheetStyles.primary} disabled={!ready} onClick={save}>
+            </SheetButton>
+            <SheetButton variant="primary" disabled={!ready} onClick={save}>
               <FormattedMessage id="agents.sheet.role.save" />
-            </button>
-          </div>
+            </SheetButton>
+          </SheetActions>
         </>
       )}
     </Sheet>

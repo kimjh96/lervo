@@ -3,6 +3,7 @@ export {
   validateDurableInstructionCandidate,
   type DurableInstructionCandidate,
   type DurableInstructionCaptureSource,
+  type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
 export {
@@ -36,8 +37,11 @@ export * from "./git-ignored-paths.js";
 export {
   measureProcessCost,
   observeProcessCost,
+  openProcessCostScopes,
   recordSynchronousGitProcess,
+  watchOpenProcessCostScopes,
   withProcessCostScope,
+  type OpenProcessCostScope,
   type ProcessCostMeasurement,
   type ProcessCostScope,
   type ProcessCostSnapshot,
@@ -320,9 +324,12 @@ export * from "./knowledge-delivery-selection.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
+export * from "./knowledge-rule-conflict-contract.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
 export * from "./knowledge-rule-enforcement.js";
+export * from "./knowledge-rule-call-denials.js";
+export * from "./knowledge-rule-move-denials.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
@@ -356,9 +363,13 @@ export * from "./work-record-calls.js";
 export * from "./work-record-circle.js";
 export * from "./work-record-draft.js";
 export * from "./work-record-elsewhere.js";
+export * from "./work-record-for-owner.js";
 export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
+export * from "./work-record-lervo.js";
+export * from "./work-record-lift.js";
 export * from "./work-record-moves.js";
+export * from "./work-record-drop.js";
 export * from "./work-record-names.js";
 export * from "./work-record-next.js";
 export * from "./work-record-merged.js";
@@ -384,6 +395,7 @@ export * from "./relation-web-suspects.js";
 export * from "./relation-web-stats.js";
 export * from "./relation-web-store.js";
 export { relationWebSuccessors } from "./relation-web-supersession.js";
+export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export {
   refreshRelationWeb,
   repositoryTrackedFiles,

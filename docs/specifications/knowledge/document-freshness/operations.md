@@ -48,7 +48,7 @@ What Lervo cannot resolve itself is its own debt, held with backoff and shown in
 | `freshness_evidence_undetermined`   | The same, and the latest answer was `needs_owner_input` after evidence recovery.                                                                      |
 | `budget_exceeded`                   | The latest candidate exhausted its token budget.                                                                                                      |
 
-The first hold lasts one day and each failed retry doubles it, up to sixteen days. When it elapses, admission allows one more attempt even though the finding's attempts were exhausted; that attempt carries the latest failure as regeneration evidence. A retry rejected for another reason keeps the debt. An applied, verified, reverted, or superseded latest candidate clears it.
+The first hold lasts one day and each failed retry doubles it, up to sixteen days. When it elapses, admission allows one more attempt even though the finding's attempts were exhausted; that attempt carries the latest failure as regeneration evidence. A retry rejected for another reason keeps the debt. An applied, verified, reverted, or superseded latest candidate clears it. A cycle that observes findings also drops the debt of every finding it no longer reports, because the document changed or detection stopped reporting it: admission never retries such a finding, so its debt would only age in health. A pass that observes nothing, such as a pending review, keeps the debt as it was. So does an observation a bound cut short: past 256 documents, or when the reference lint collapsed more than 64 findings of one code into a truncation issue. A finding missing from such an observation may still stand, so its debt stays until a complete observation no longer reports it.
 
 Five attempts with zero verified candidates in one day put generation on a zero-success hold (`zeroSuccessHold: { since, until, level }` in the cycle record): one hour, doubled for each consecutive hold, at most one day. Held cross-checks still run. The hold clears once a candidate verifies or the daily budget resets.
 
@@ -59,7 +59,7 @@ Five attempts with zero verified candidates in one day put generation on a zero-
 - `lervo knowledge freshness revert|acknowledge <candidateId>`: operations above; `acknowledge` resolves an applied notice.
 - `lervo knowledge freshness suspects|confirm`: the open suspicions and the agent's confirmation, under the [change-time checks contract](change-time-checks.md#agent-commands).
 
-`status` also lists Lervo debt with reason, age, attempts, and retry time, the active zero-success hold, the resident check's outcome, unchecked changes, dropped suspicion sets, and the summary set with each document's margin.
+`status` also lists Lervo debt with reason, age, attempts, and retry time, the active zero-success hold, the resident check's outcome, unchecked changes, dropped suspicion sets, and the summary set with each document's margin. Before any cycle wrote the state it reads (`lastCycleAt` null), its text form says `Lervo debt not observed: no cycle ran here` instead of a count, because no debt was observed, which is not the same as none.
 
 Attention items appear in `lervo application attention` and the cached retrieval prompt path under the [operating attention report contract](../../execution/operating-attention/report-contract.md#document-freshness). None requires user action or blocks (ADR-0561):
 
@@ -93,7 +93,7 @@ Failure behavior:
 - `claim_unbound`, `reference_unresolved`, `outside_bytes_changed`, `candidate_invalid`, and `cross_check_disagreement`: reject the candidate; leave the document unchanged.
 - `source_changed`: supersede the candidate; a new candidate follows after the edit is committed.
 - `freshness_budget_exhausted`: reject a call whose observed usage was over the budget, or defer the finding to a cycle with budget; a rejected candidate becomes Lervo debt.
-- `freshness_request_over_budget`, `freshness_evidence_truncated`: a generation request was not sent, because it is still estimated over `maximumTokensPerCandidate` or its evidence was cut for a finding that can only settle as `no_change_needed` and could not be split into pages of whole evidence (ADR-0751, ADR-0754). The finding is deferred as an evidence recovery and comes back when its document, its changes, or the policy changes.
+- `freshness_request_over_budget`, `freshness_evidence_truncated`: a generation request was not sent, because it is still estimated over `maximumTokensPerCandidate` or its evidence was cut for a finding that can only settle as `no_change_needed` and could not be split into pages of whole evidence or of the document's sections (ADR-0751, ADR-0754, ADR-0780). The finding is deferred as an evidence recovery and comes back when its document, its changes, or the policy changes.
 - `write_failed`: restore the pre-image.
 - `owner_rejected`: readable on older records; no command produces it since ADR-0561.
 - `revert_conflict`: leave the document as found.

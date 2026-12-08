@@ -3,6 +3,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   EMPTY_WORK_LEDGER,
   foldWorkLedger,
+  OWNER,
   sha256,
   type WorkLedger,
   type WorkLedgerEvent,
@@ -29,6 +30,23 @@ export const WORK_LEDGER_EVENT_TYPES = [
   "plan.work.shown",
 ] as const;
 const PAGE = 500;
+
+/**
+ * The oldest event schema whose every reader knows the Lervo party. Lervo party readers shipped in
+ * 0.91.0 and schema 24 readers in 0.93.0, so a repository writing 24 or later can roll back only to
+ * a release that reads a change or a record of Lervo's (ADR-0759).
+ */
+export const LERVO_PARTY_EVENT_SCHEMA_VERSION = 24;
+
+/**
+ * A change by Lervo as a repository whose readers may not know the Lervo party records it: by the
+ * owner, as every change of Lervo's own looks was before pli_28645ebe. Only the change's author is
+ * so written; a record Lervo requests or holds waits for those readers (ADR-0726 decision 4).
+ */
+function asReadersKnow(event: WorkLedgerEvent): WorkLedgerEvent {
+  if (event.type !== "plan.work.changed" || event.payload.by.kind !== "lervo") return event;
+  return { ...event, payload: { ...event.payload, by: OWNER } };
+}
 
 export class WorkRecordsInactiveError extends Error {
   readonly code = "work_inactive";
@@ -196,8 +214,13 @@ export function moveWork(
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
   return storage.events.transact((transaction) => {
-    const move = decide(readWorkLedger(storage, input.read ?? readOf(storage)));
-    if (!move.ok) return move;
+    const ledger = readWorkLedger(storage, input.read ?? readOf(storage));
+    const decided = decide(ledger);
+    if (!decided.ok) return decided;
+    const move =
+      (storage.writableEventSchemaVersion ?? 1) >= LERVO_PARTY_EVENT_SCHEMA_VERSION
+        ? decided
+        : { ...decided, events: decided.events.map(asReadersKnow) };
     for (const { type, payload } of move.events) {
       const called =
         type === "plan.work.called"
@@ -211,6 +234,9 @@ export function moveWork(
       );
       transaction.append(draft);
       if (type !== "plan.work.changed") continue;
+      // A record's plan item closes once: a reviewer's later approval on its closed review closes
+      // nothing again (ADR-0771 decision 3).
+      if ((ledger.records.get(payload.record.itemId)?.state ?? "open") !== "open") continue;
       for (const event of workPlanItemEvents(storage, payload.record, draft.eventId, input.now))
         transaction.append(event);
     }

@@ -195,22 +195,3 @@
   font-size: var(--type-meta-size);
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .blur,
-  .viewer[data-closing] .blur,
-  .veil,
-  .image,
-  .image[data-after],
-  .image[data-leaving],
-  .close,
-  .arrow,
-  .count,
-  .viewer[data-closing] .veil,
-  .viewer[data-closing] .image,
-  .viewer[data-closing] .close,
-  .viewer[data-closing] .arrow,
-  .viewer[data-closing] .count {
-    animation: none;
-  }
-}

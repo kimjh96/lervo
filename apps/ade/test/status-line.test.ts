@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
-import { motion } from "@lervo/design-tokens";
 
 import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import {
@@ -15,13 +14,13 @@ import {
 } from "../src/features/conversation/model/line-content";
 import type { LineAgent } from "../src/features/conversation/model/working-line";
 import {
-  bringsBack,
-  going,
-  moveMsOf,
-  outOf,
+  crossingOf,
+  opensEnd,
+  orderOf,
+  type Phase,
+  retarget,
+  returning,
   same,
-  separatorsOf,
-  unseenAfterOf,
 } from "../src/features/conversation/view/clause-change";
 import { linePause, lineWords } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
@@ -72,19 +71,17 @@ const read = (content: LineContent | null): string[] =>
   content?.forms.map((form) => form.map((part) => part.text).join(", ")) ?? [];
 
 describe("what the status line says", () => {
-  it("reads one agent at work alone as its activity, its mark saying who", () => {
+  it("names one agent at work alone beside its activity, since no mark says who (owner, 2026-12-07)", () => {
     const content = contentOf([yuna]);
-    expect(read(content)).toEqual(["Thinking"]);
-    expect(content?.marks).toEqual(["agt_Yuna"]);
+    expect(read(content)[0]).toBe("Yuna · Thinking");
     expect(content?.opens).toBe(false);
     expect(content?.tone).toBe("working");
   });
 
-  it("shows the working dot while no agent has a mark, as while the workspace is created", () => {
+  it("reads the lead with no name yet as its activity alone, as while the workspace is created", () => {
     const content = contentOf([agent(null, "Creating the workspace", { lead: true })]);
-    expect(content?.dot).toBe(true);
-    expect(content?.marks).toEqual([]);
     expect(read(content)).toEqual(["Creating the workspace"]);
+    expect(content?.tone).toBe("working");
   });
 
   it("names two or more at work and says they work, never each one's activity", () => {
@@ -133,7 +130,7 @@ describe("what the status line says", () => {
     expect(read(contentOf([yuna], background("Haru")))[0]).toBe(
       "Yuna · Thinking, Haru · In background",
     );
-    // Work in the background alone opens the list too, in the quiet ring.
+    // Work in the background alone opens the list too, with the faint, still dot.
     const left = contentOf([], background("Haru"));
     expect(read(left)).toEqual(["Haru · In background"]);
     expect(left?.tone).toBe("background");
@@ -146,20 +143,15 @@ describe("what the status line says", () => {
     expect(read(content)[0]).toBe("Yuna and Orin · Need you");
   });
 
-  it("names who needs the owner beside the one at work, never the worker's activity alone", () => {
-    // One agent at work reads as its activity only while nobody else is on the line (Orin, Q3).
+  it("names who needs the owner beside the one at work, and works while anyone works", () => {
     const content = contentOf([haru, orin]);
     expect(read(content)[0]).toBe("Orin · Needs you, Haru · Read is running");
-    expect(content?.marks).toEqual(["agt_Haru", "agt_Orin"]);
+    expect(content?.tone).toBe("working");
+    expect(content?.opens).toBe(true);
   });
 
-  it("shows each agent's mark once, even while it works in the background too", () => {
-    // An agent on the line and in the background keeps one mark (Orin, Q9).
-    expect(contentOf([yuna], background("Yuna", "Haru"))?.marks).toEqual(["agt_Yuna", "agt_Haru"]);
-  });
-
-  it("reads a lead without a mark that needs the owner as needing, in amber", () => {
-    // While the workspace is created, the lead has no mark; its need still reads as one (Orin, Q11).
+  it("reads a lead with no name yet that needs the owner as needing, in amber", () => {
+    // While the workspace is created, the lead has no name; its need still reads as one (Orin, Q11).
     const content = contentOf([agent(null, "", { lead: true, needsYou: true })]);
     expect(content?.tone).toBe("attention");
     expect(content?.forms[0]?.[0]?.kind).toBe("needs");
@@ -180,13 +172,15 @@ describe("what the status line says", () => {
   });
 
   it("leaves off the agents the shown team does not name", () => {
-    expect(read(contentOf([yuna, agent(null, "Thinking")]))).toEqual(["Thinking"]);
+    expect(read(contentOf([yuna, agent(null, "Thinking")]))[0]).toBe("Yuna · Thinking");
   });
 
   it("says a stopped loop while nothing else is on it, and its short words where those do not fit", () => {
     const loop = linePause(intl, { decider: "Yuna" });
     expect(loop.short).toBe("Stopped in a loop · reply to resume");
     expect(read(contentOf([], null, loop))).toEqual([loop.full, loop.short]);
+    // A stopped loop waits on the owner's reply: the dot stands still in amber.
+    expect(contentOf([], null, loop)?.tone).toBe("attention");
     expect(read(contentOf([], null, linePause(intl, { decider: null })))).toEqual([
       "Agents stopped · Reply to start again",
       "Stopped · reply to start again",
@@ -204,13 +198,45 @@ describe("how the sentence changes", () => {
     text,
     comma,
   });
+  type Shown = ReturnType<typeof item>;
+  const placesOf = (phase: Phase) => (phase.kind === "crossing" ? phase.places : []);
+  /** Each place as `[key, words it holds with the opacity they mount at, words it goes to]`. */
+  const layersOf = (phase: Phase) =>
+    placesOf(phase).map((place) => [
+      place.key,
+      place.layers.map((layer) => `${layer.item.text}@${layer.mounts}`),
+      place.target?.text ?? null,
+    ]);
+  const afterOf = (phase: Phase) =>
+    Object.fromEntries(
+      placesOf(phase).flatMap((place) =>
+        place.after === null ? [] : [[place.key, `${place.after.mounts}->${place.after.to}`]],
+      ),
+    );
 
-  it("keeps a clause that stays as it was, so it never fades", () => {
+  it("keeps a clause that stays as it was whole, so it never fades", () => {
     const old = [item("needs", "Orin · Needs you", false), item("work", "Yuna · Thinking", true)];
     const next = [item("needs", "Orin · Needs you", false), item("work", "Yuna · Read", true)];
-    expect(going(old, next).map((clause) => [clause.key, clause.fate])).toEqual([
-      ["needs", "stays"],
-      ["work", "changes"],
+    expect(layersOf(crossingOf(old, next))).toEqual([
+      ["needs", ["Orin · Needs you@1"], "Orin · Needs you"],
+      ["work", ["Yuna · Thinking@1", "Yuna · Read@0"], "Yuna · Read"],
+    ]);
+  });
+
+  it("holds the old words whole and the new unseen in one place, to cross there", () => {
+    // Both stand in the place from the first frame, so it is never empty (pli_e4f8928f).
+    const phase = crossingOf(
+      [item("work", "Yuna · Thinking", false)],
+      [item("work", "Yuna · Read", false)],
+    );
+    expect(layersOf(phase)).toEqual([
+      ["work", ["Yuna · Thinking@1", "Yuna · Read@0"], "Yuna · Read"],
+    ]);
+    expect(placesOf(phase).map((place) => [place.opens, place.arrived])).toEqual([[false, false]]);
+    // Words of another kind are other words, even where they read the same.
+    const retry = { ...item("work", "Yuna · Thinking", false), kind: "retry" as const };
+    expect(layersOf(crossingOf([item("work", "Yuna · Thinking", false)], [retry]))).toEqual([
+      ["work", ["Yuna · Thinking@1", "Yuna · Thinking@0"], "Yuna · Thinking"],
     ]);
   });
 
@@ -224,58 +250,21 @@ describe("how the sentence changes", () => {
       item("retry", "Juno · Retrying", false),
       item("background", "Mira · In background", true),
     ];
-    expect(going(old, next).map((clause) => [clause.key, clause.fate, clause.shown?.text])).toEqual(
-      [
-        ["needs", "leaves", "Orin · Needs you"],
-        ["work", "leaves", "Yuna · Thinking"],
-        ["retry", "arrives", undefined],
-        ["background", "stays", "Mira · In background"],
-      ],
-    );
-  });
-
-  it("keeps a clause that becomes the first as it was, so its words never fade", () => {
-    const old = [item("needs", "Orin · Needs you", false), item("work", "Yuna · Thinking", true)];
-    const next = [item("work", "Yuna · Thinking", false)];
-    expect(going(old, next).map((clause) => [clause.key, clause.fate])).toEqual([
-      ["needs", "leaves"],
-      ["work", "stays"],
+    const phase = crossingOf(old, next);
+    expect(layersOf(phase)).toEqual([
+      ["needs", ["Orin · Needs you@1"], null],
+      ["work", ["Yuna · Thinking@1"], null],
+      ["retry", ["Juno · Retrying@0"], "Juno · Retrying"],
+      ["background", ["Mira · In background@1"], "Mira · In background"],
     ]);
-  });
-
-  it("holds the old words, separator included, in every place that was on screen", () => {
-    // The first half shows what was; the new words and separators come in the second (Orin, C4).
-    const old = [item("needs", "Orin · Needs you", false), item("work", "Yuna · Thinking", true)];
-    const next = [item("work", "Yuna · Read", false)];
-    const work = going(old, next).find((clause) => clause.key === "work");
-    expect(work?.fate).toBe("changes");
-    expect(work?.held).toEqual(old[1]);
-    expect(work?.shown).toEqual(old[1]);
-  });
-
-  it("finishes a change it started when the latest words bring back the ones it faded out", () => {
-    // A slow host hears that the old words faded only after newer records came; when those bring
-    // back the words that just went, turning back to them would blink them, so the line finishes
-    // its change and shows the latest after it, as a fast host does (replay-solo, Waiting@7120).
-    const waiting = item("work", "Yuna · Waiting", false);
-    const bash = item("work", "Yuna · Bash is running", false);
-    const phase = outOf([waiting], [bash], new Set(), new Set());
-    if (phase.kind !== "out") throw new Error("a change runs in two halves");
-    expect(bringsBack(phase, [waiting])).toBe(true);
-    expect(bringsBack(phase, [item("work", "Yuna · Read", false)])).toBe(false);
-    expect(bringsBack(phase, [bash])).toBe(false);
-    // The same words in another place arrive there; nothing turns back.
-    expect(bringsBack(phase, [{ ...waiting, key: "retry" }])).toBe(false);
-    // Words that never showed did not fade, so bringing them back blinks nothing.
-    const unseen = outOf([waiting], [bash], new Set(["work"]), new Set());
-    if (unseen.kind !== "out") throw new Error("a change runs in two halves");
-    expect(bringsBack(unseen, [waiting])).toBe(false);
-    // A clause that stays never faded, and one that leaves and comes back did.
-    const needs = item("needs", "Orin · Needs you", false);
-    const both = outOf([needs, { ...waiting, comma: true }], [needs], new Set(), new Set());
-    if (both.kind !== "out") throw new Error("a change runs in two halves");
-    expect(bringsBack(both, [needs])).toBe(false);
-    expect(bringsBack(both, [needs, { ...waiting, comma: true }])).toBe(true);
+    expect(placesOf(phase).map((place) => [place.key, place.opens, place.arrived])).toEqual([
+      ["needs", false, false],
+      ["work", false, false],
+      ["retry", true, true],
+      ["background", false, false],
+    ]);
+    expect(orderOf(["a", "b", "c"], ["c", "d"])).toEqual(["a", "b", "c", "d"]);
+    expect(orderOf(["a", "b", "c"], ["d", "a"])).toEqual(["d", "a", "b", "c"]);
   });
 
   it("sees a sentence as the same only with the same keys, words, and separators", () => {
@@ -294,67 +283,117 @@ describe("how the sentence changes", () => {
       item("cleo", "Cleo", true),
       item("ada", "Ada", true),
     ];
-    const old = [ben, cleo, ada];
-    const afterOf = (next: ReturnType<typeof item>[], unseen = new Set<string>()) =>
-      Object.fromEntries(separatorsOf(going(old, next), next, unseen, new Set()));
+    const from = (next: Shown[]) => afterOf(crossingOf([ben, cleo, ada], next));
 
     it("fades the one before the last clause as it leaves, with nothing after it", () => {
-      expect(afterOf([ben, cleo])).toEqual({ ben: "whole", cleo: "fades" });
+      expect(from([ben, cleo])).toEqual({ ben: "1->1", cleo: "1->0" });
     });
 
-    it("lets the first clause take the one after it", () => {
-      expect(afterOf([{ ...cleo, comma: false }, ada])).toEqual({ ben: "fades", cleo: "whole" });
+    it("lets the first clause take the one after it, and fades the one of a first that leaves", () => {
+      expect(from([{ ...cleo, comma: false }, ada])).toEqual({ ben: "1->0", cleo: "1->1" });
     });
 
-    it("keeps the one between two clauses that stay against the earlier, as one in the middle leaves", () => {
-      expect(afterOf([ben, ada])).toEqual({ ben: "whole", cleo: "fades" });
+    it("keeps whole the one between clauses on both sides before and after", () => {
+      // A clause whose words change keeps its place, and the separator rides at the end of it, so
+      // it never blinks (Mira, pli_da3097db).
+      expect(from([ben, ada])).toEqual({ ben: "1->1", cleo: "1->0" });
+      expect(from([{ ...ben, text: "Dan" }, cleo, ada])).toEqual({ ben: "1->1", cleo: "1->1" });
     });
 
-    it("fades one whose words on a side change, so no separator stands alone", () => {
-      expect(afterOf([ben, { ...cleo, text: "Dan" }])).toEqual({ ben: "fades", cleo: "fades" });
-      // The words before it changing fade it too, while the one between two that stay is whole
-      // (Orin, C6).
-      expect(afterOf([{ ...ben, text: "Dan" }, cleo, ada])).toEqual({
-        ben: "fades",
-        cleo: "whole",
-      });
+    it("brings one in from unseen where a clause comes after a place that had none", () => {
+      expect(afterOf(crossingOf([ben], [ben, cleo]))).toEqual({ ben: "0->1" });
+      const next = [ben, cleo, item("dan", "Dan", true), ada];
+      expect(from(next)).toEqual({ ben: "1->1", cleo: "1->1", dan: "0->1" });
+      // A clause that arrives last has nothing after it, and one alone has none at all.
+      expect(afterOf(crossingOf([ben], [{ ...cleo, comma: false }]))).toEqual({});
+    });
+  });
+
+  describe("turning toward newer words mid-change (rule 1)", () => {
+    const thinking = item("work", "Yuna · Thinking", false);
+    const read = item("work", "Yuna · Read", false);
+    const bash = item("work", "Yuna · Bash is running", false);
+    const first = placesOf(crossingOf([thinking], [read]));
+
+    it("keeps every words a place holds and adds the newer ones unseen", () => {
+      // Each turns toward its new opacity from where it shows, so nothing blinks or cuts.
+      const phase = retarget(first, [bash]);
+      expect(layersOf(phase)).toEqual([
+        [
+          "work",
+          ["Yuna · Thinking@1", "Yuna · Read@0", "Yuna · Bash is running@0"],
+          "Yuna · Bash is running",
+        ],
+      ]);
+      expect(placesOf(phase).map((place) => [place.opens, place.arrived])).toEqual([
+        [false, false],
+      ]);
     });
 
-    it("keeps one whole while a clause arrives after it, before words that stay", () => {
-      const next = [ben, cleo, { ...item("dan", "Dan", true) }, ada];
-      expect(afterOf(next)).toEqual({ ben: "whole", cleo: "whole" });
+    it("turns words that come back around where they are, never as new words", () => {
+      expect(layersOf(retarget(first, [thinking]))).toEqual([
+        ["work", ["Yuna · Thinking@1", "Yuna · Read@0"], "Yuna · Thinking"],
+      ]);
     });
 
-    it("keeps unseen the one that did not show as a newer change came", () => {
-      const next = [ben, cleo, ada];
+    it("closes a place the newer words leave, and opens one they bring, empty", () => {
+      const juno = item("retry", "Juno · Retrying", false);
+      const phase = retarget(first, [juno]);
+      expect(layersOf(phase)).toEqual([
+        ["work", ["Yuna · Thinking@1", "Yuna · Read@0"], null],
+        ["retry", ["Juno · Retrying@0"], "Juno · Retrying"],
+      ]);
+      expect(placesOf(phase).map((place) => [place.key, place.opens, place.arrived])).toEqual([
+        ["work", false, false],
+        ["retry", true, true],
+      ]);
+      // A place that arrived in this change stays one that arrived, and no longer opens.
       expect(
-        Object.fromEntries(separatorsOf(going(old, next), next, new Set(), new Set(["cleo"]))),
-      ).toEqual({ ben: "whole", cleo: "hidden" });
+        placesOf(retarget(placesOf(phase), [{ ...juno, text: "Juno · Waiting" }])).map((place) => [
+          place.key,
+          place.opens,
+          place.arrived,
+        ]),
+      ).toEqual([
+        ["work", false, false],
+        ["retry", false, true],
+      ]);
     });
 
-    it("fades one beside words that stay but have not shown, as a newer change comes mid-change", () => {
-      // `Clauses.tsx` calls `outOf` again before the first change's new words showed; a clause whose
-      // words are the same in the newer sentence stays yet is still unseen, so no separator may stand
-      // whole beside it alone (Orin, C4).
-      const [a, b] = [item("a", "A", false), item("b", "B", true)];
-      const phase = outOf([a, b], [a, b], new Set(["a"]), new Set());
-      expect(phase.kind === "out" && Object.fromEntries(phase.after)).toEqual({ a: "fades" });
-      expect(afterOf([ben, cleo, ada], new Set(["ben"]))).toEqual({ ben: "fades", cleo: "whole" });
+    it("keeps each separator where it mounted and turns it toward the newer sentence", () => {
+      const [ben, cleo] = [item("ben", "Ben", false), item("cleo", "Cleo", true)];
+      const both = placesOf(crossingOf([ben], [ben, cleo]));
+      expect(afterOf(retarget(both, [ben]))).toEqual({ ben: "0->0" });
+      expect(afterOf(retarget(placesOf(crossingOf([ben, cleo], [ben])), [ben, cleo]))).toEqual({
+        ben: "1->1",
+      });
+      // One that never stood comes unseen, and none stands where nothing follows.
+      expect(afterOf(retarget(placesOf(crossingOf([ben], [ben])), [ben, cleo]))).toEqual({
+        ben: "0->1",
+      });
+      expect(afterOf(retarget(placesOf(crossingOf([ben], [ben])), [ben]))).toEqual({});
+    });
+
+    it("names the words the newer sentence brings back while they fade, by place", () => {
+      // The line reads how far they faded before it turns back to them (rule 3).
+      expect(returning(first, [thinking])).toEqual([{ key: "work", item: thinking }]);
+      expect(returning(first, [read])).toEqual([]);
+      expect(returning(first, [bash])).toEqual([]);
+      // The same words in another place arrive there; nothing comes back.
+      expect(returning(first, [{ ...thinking, key: "retry" }])).toEqual([]);
+      // Words of a place that closes come back as it opens again.
+      const closing = placesOf(retarget(first, [item("retry", "Juno · Retrying", false)]));
+      expect(returning(closing, [read])).toEqual([{ key: "work", item: read }]);
     });
   });
 
-  it("counts as unseen after the first half each new separator that was not whole, never the last clause's", () => {
-    // The last clause has no separator after it to be unseen (Orin, C10).
-    const next = [item("ben", "Ben", false), item("cleo", "Cleo", true)];
-    expect(unseenAfterOf(next, new Map([["ben", "whole"]]))).toEqual(new Set());
-    expect(unseenAfterOf(next, new Map([["ben", "fades"]]))).toEqual(new Set(["ben"]));
-  });
-
-  it("moves its places as long as the old words take to go, and longer only for a long way", () => {
-    expect(moveMsOf(0)).toBe(motion.changeMs);
-    expect(moveMsOf(36)).toBe(motion.changeMs);
-    expect(moveMsOf(90)).toBeCloseTo(200);
-    expect(moveMsOf(10_000)).toBe(motion.changeMs + motion.enterMs);
+  it("closes without clipping only a place with nothing shown after it", () => {
+    const [ben, cleo] = [item("ben", "Ben", false), item("cleo", "Cleo", true)];
+    const dan = item("dan", "Dan", false);
+    const ends = (phase: Phase) => placesOf(phase).map((_, at) => opensEnd(placesOf(phase), at));
+    expect(ends(crossingOf([ben, cleo], [ben]))).toEqual([false, true]);
+    expect(ends(crossingOf([ben, cleo], [{ ...cleo, comma: false }]))).toEqual([false, false]);
+    expect(ends(crossingOf([ben], [dan]))).toEqual([true, false]);
   });
 });
 
@@ -371,6 +410,39 @@ describe("the status line's surfaces", () => {
     const line = rule(css("StatusLine.module.css"), "\\.line");
     expect(line).toContain("height: var(--size-mark-sm);");
     expect(line).toContain("white-space: nowrap;");
+  });
+
+  it("says the line's state with one dot that breathes, stands amber, or stands faint (owner, 2026-12-07)", () => {
+    const sheet = css("StatusLine.module.css");
+    const dot = rule(sheet, "\\.dot");
+    expect(dot).toContain("width: var(--size-dot-default);");
+    expect(dot).toContain("background: var(--color-status-working);");
+    // The strength is the base less the breath, each registered, so a change of state crosses over
+    // the change duration from the strength on screen; WebKit cuts it where an animation is taken off.
+    expect(sheet).toMatch(/@property --dot-base \{\s*syntax: "<number>";/u);
+    expect(sheet).toMatch(/@property --dot-depth \{\s*syntax: "<number>";/u);
+    // The breath is the shared `--lervo-breath`, which `motion.css` registers and breathes once.
+    expect(sheet).not.toContain("@keyframes");
+    expect(dot).toContain(
+      "opacity: calc(var(--dot-base) - var(--dot-depth) * var(--lervo-breath));",
+    );
+    expect(dot).toMatch(/transition:\s*background-color var\(--motion-duration-change\)/u);
+    expect(dot).toContain("--dot-base var(--motion-duration-change)");
+    expect(dot).toContain("--dot-depth var(--motion-duration-change)");
+    // The breath is never taken off the dot: it rests while the dot is still.
+    expect(dot).toMatch(
+      /animation:\s*global\(lervo-breathe\)\s+var\(--motion-duration-breathe\)\s+var\(--motion-easing-breathe\)\s+infinite\s+alternate\s+paused;/u,
+    );
+    const working = rule(sheet, '\\.dot\\[data-tone="working"\\]');
+    expect(working).toContain("--dot-depth: calc(1 - var(--motion-breathe-min-opacity));");
+    expect(working).toContain("animation-play-state: running;");
+    expect(working).not.toMatch(/(?:^|[\s;])animation:/u);
+    expect(rule(sheet, '\\.dot\\[data-tone="attention"\\]')).toContain(
+      "background: var(--color-status-needs-you);",
+    );
+    expect(rule(sheet, '\\.dot\\[data-tone="background"\\]')).toContain(
+      "--dot-base: var(--motion-breathe-min-opacity);",
+    );
   });
 
   it("opens one list above the line on the shared popover's glass (ADE craft rules, 1 and 14)", () => {

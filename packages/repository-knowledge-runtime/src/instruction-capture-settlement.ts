@@ -12,8 +12,9 @@ import {
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
-import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
+import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
+import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
@@ -129,7 +130,7 @@ async function materializeInstruction(input: {
     requestDigest: capture.promptDigest,
     resolverResultDigest: sha256(canonicalJson(assessment)),
     instruction: assessment.durableInstruction,
-    ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
+    ...storePlanReaders(store),
   });
   // Restating a dormant, superseded, or retired rule reactivates it, so it is never covered.
   const restated = plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true;
@@ -195,6 +196,16 @@ async function materializeInstruction(input: {
     );
     return "rejected";
   }
+  // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
+  const checked = await checkCapturedHeldReplacements({
+    context: input.context,
+    captureId: capture.captureId,
+    plan,
+    readRule: store?.readRule ?? null,
+    sourceRevision: catalog.sourceSnapshotId,
+  });
+  if (checked?.status === "deferred") return { deferred: checked.reason };
+  if (checked !== null) input.state.budget.tokensToday += checked.tokens;
   const candidate = await storeDurableInstructionCandidate({
     repositoryRoot: root,
     candidate: createDurableInstructionCandidate({
@@ -207,6 +218,7 @@ async function materializeInstruction(input: {
         catalog.semanticCatalog.canonicalInstructions.entries,
       ),
       capture: { source: capture.source, captureId: capture.captureId },
+      checkedSupersedes: checked?.supersedes ?? [],
     }),
   });
   await recordRuleSource(root, {

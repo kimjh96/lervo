@@ -76,6 +76,8 @@ describe("where new work goes (ADR-0700)", () => {
     expect(room.done(haru, work)).toMatchObject({
       code: "work_result_unapproved",
       involves: [step],
+      // pli_b62c4560: and the word under it that holds it.
+      holding: [{ itemId: review, by: orin, holds: "problem", commit: A, with: null }],
     });
   });
 

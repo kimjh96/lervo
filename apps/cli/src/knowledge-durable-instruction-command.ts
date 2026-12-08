@@ -92,11 +92,13 @@ export function formatIntake(
   if (result.status === "applied" || result.status === "current" || result.status === "stored") {
     const replaced =
       result.replacedPaths.length === 0 ? "" : `replaced: ${result.replacedPaths.join(", ")}\n`;
-    // Issue #830: a rule the classifier called replaced, without this rule naming it, stays.
+    // Issue #830: a rule the classifier called replaced stays unless the conflict check found
+    // this rule reverses or repeats it (ADR-0782); each kept rule says why.
+    const why = result.heldReplacementKept.map((kept) => `${kept.ruleId} ${kept.reason}`);
     const held =
       result.heldReplacementPaths.length === 0
         ? ""
-        : `kept, not named as replaced: ${result.heldReplacementPaths.join(", ")} (retire one with lervo knowledge instruction retire <rule-id>)\n`;
+        : `kept, not named as replaced: ${result.heldReplacementPaths.join(", ")}${why.length === 0 ? "" : ` (conflict check: ${why.join(", ")})`}; retire one with lervo knowledge instruction retire <rule-id>\n`;
     const commit = result.commitHash === null ? "" : `commit: ${result.commitHash}\n`;
     const state =
       fullFolder !== null && result.candidate !== null
