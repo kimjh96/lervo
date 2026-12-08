@@ -91,21 +91,12 @@
   background: var(--color-accent);
 }
 
-/* A wait's dot breathes, as the working ring does, from full strength. */
+/* A wait's dot breathes as the working ring does, from full strength, by its own opacity on the
+   compositor: it never changes state while it breathes, so it needs no registered wave. */
 .dot[data-tone="waiting"] {
   background: var(--color-status-working);
-  animation: breathe var(--motion-duration-breathe) var(--motion-easing-breathe) infinite
-    alternate-reverse;
-}
-
-@keyframes breathe {
-  from {
-    opacity: var(--motion-breathe-min-opacity);
-  }
-
-  to {
-    opacity: 1;
-  }
+  animation: global(lervo-breathe-opacity) var(--motion-duration-breathe)
+    var(--motion-easing-breathe) infinite alternate;
 }
 
 /* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps at spaces. A word

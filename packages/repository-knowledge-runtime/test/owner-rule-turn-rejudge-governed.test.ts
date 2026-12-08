@@ -184,7 +184,8 @@ it("stops judging a turn again after three judgment calls whose checks were held
       },
     ],
   };
-  // The host admits the judgment and is full by the first check, every cycle.
+  // The host admits the judgment and is full by the first check, every cycle; the result names
+  // the hold, so a draining cycle asks again (ADR-0773) while the judge calls stay counted.
   calls.capacity = 1;
   calls.prompts.length = 0;
   for (let cycle = 0; cycle < 3; cycle += 1) {
@@ -192,6 +193,7 @@ it("stops judging a turn again after three judgment calls whose checks were held
     expect(await runOwnerRuleTurnRejudgeCycle(context, options)).toEqual({
       status: "deferred",
       turnKey: "t1",
+      hold: "knowledge_capacity_unavailable",
     });
   }
   expect((await readTurnJudgments(root, now))[0]).toMatchObject({

@@ -90,6 +90,8 @@ function Line(props: {
     content.forms.length,
   );
   const form = content.forms[Math.min(index, content.forms.length - 1)] ?? [];
+  // The dot takes the tone of the words that show, which the sentence tells as they come in.
+  const [tone, setTone] = useState(content.tone);
   const [open, setOpen] = useState(false);
   const listId = useId();
   const line = useRef<HTMLDivElement>(null);
@@ -112,13 +114,13 @@ function Line(props: {
     <div ref={line} className={styles.line}>
       {/* The dot comes and goes with the line alone; the announcement says who is on it. */}
       <span className={styles.who}>
-        <span className={styles.dot} data-tone={content.tone} aria-hidden="true" />
+        <span className={styles.dot} data-tone={tone} aria-hidden="true" />
       </span>
       <div ref={room} className={styles.room}>
         {/* The sentence renders once its forms are measured, in the same commit, before the first
             frame paints, so its first paint is the form that fits (ADE motion, rule 5). */}
         {/* motion: Fixed parts */}
-        {ready ? <Clauses form={form} /> : null}
+        {ready ? <Clauses form={form} tone={content.tone} onTone={setTone} /> : null}
         <span ref={measured} className={styles.measure} aria-hidden="true">
           {content.forms.map((each) => (
             <span key={formKey(each)} className={styles.candidate}>
