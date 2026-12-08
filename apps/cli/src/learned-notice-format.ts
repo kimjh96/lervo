@@ -22,6 +22,16 @@ function noticeClause(notice: LearnedEffectNotice): string {
   return `reason ${notice.reason}; cross-check ${notice.crossCheck.verdict}${reviewers}; undo: ${notice.undo}`;
 }
 
+/** Each kept rule with why it stayed, when the store recorded why (ADR-0782). */
+function keptRules(entry: LearnedNoticeEntry): string {
+  return (entry.kept ?? [])
+    .map((id) => {
+      const reason = entry.keptReasons?.[id];
+      return reason === undefined ? id : `${id} (${reason})`;
+    })
+    .join(", ");
+}
+
 function describe(entry: LearnedNoticeEntry): string {
   const name = entry.title === null ? entry.path : `"${entry.title}" (${entry.path})`;
   if (entry.kind === "owner_rule" && entry.retired === true)
@@ -39,7 +49,7 @@ function describe(entry: LearnedNoticeEntry): string {
       : `scoped owner rule ${id} to ${where.slice(0, 2).join(", ")}${where.length > 2 ? ` and ${where.length - 2} more` : ""} (undo: lervo knowledge rules restore ${id} --scope)`;
   }
   if (entry.kind === "owner_rule")
-    return `stored owner rule ${name}${entry.replaced?.length ? ` (replaced ${entry.replaced.map(ruleId).join(", ")})` : ""}${entry.kept?.length ? ` (kept ${entry.kept.join(", ")}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)` : ""}`;
+    return `stored owner rule ${name}${entry.replaced?.length ? ` (replaced ${entry.replaced.map(ruleId).join(", ")})` : ""}${entry.kept?.length ? ` (kept ${keptRules(entry)}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)` : ""}`;
   if (entry.kind === "skill") return `skill ${entry.title ?? entry.path}`;
   if (entry.kind === "freshness" && entry.freshness !== undefined)
     return `${entry.freshness.effect === "archive" ? "archived" : "refreshed"} ${entry.path} (${noticeClause(entry.freshness)})`;

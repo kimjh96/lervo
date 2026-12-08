@@ -16,6 +16,7 @@ import {
   importKnowledgeStore,
   planKnowledgeStoreMigration,
   readKnowledgeStore,
+  restoreKnowledgeRule,
   writeKnowledge,
   writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
@@ -158,6 +159,73 @@ it("reports a rule the store retired, once, as retired", async () => {
     },
   ]);
   expect(formatLearnedNotice(notice!)).toContain(`retired owner rule ${ruleId}`);
+});
+
+it("shows each held rule the statement kept, with the reason its version recorded (ADR-0782)", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  await withStore(root, (storage) =>
+    writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [],
+      held: { ruleIds: [ruleId], checkedKept: [{ ruleId, reason: "scope_not_shared" }] },
+    }),
+  );
+  const since = first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough };
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...since,
+    now: new Date(),
+  });
+  expect(notice!.entries).toEqual([
+    {
+      kind: "owner_rule",
+      path: `docs/instructions/generated/${newRuleId}.md`,
+      title: "Answer in Korean",
+      links: [],
+      kept: [ruleId],
+      keptReasons: { [ruleId]: "scope_not_shared" },
+    },
+  ]);
+  expect(formatLearnedNotice(notice!)).toContain(
+    `(kept ${ruleId} (scope_not_shared), not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)`,
+  );
+
+  // A restore states nothing: the earlier statement's list is not shown again as kept now.
+  await withStore(root, async (storage) => {
+    await changeKnowledgeRule(storage, {
+      ruleId: newRuleId,
+      request: {
+        kind: "state",
+        toState: "retired",
+        reason: "owner_said",
+        by: "owner",
+        evidenceRefs: [],
+      },
+    });
+  });
+  const retired = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...since,
+    now: new Date(),
+  });
+  await withStore(root, (storage) =>
+    restoreKnowledgeRule(storage, { ruleId: newRuleId, restorer: { by: "owner" } }),
+  );
+  const restored = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(retired!.storeThrough === undefined ? {} : { storeShownThrough: retired!.storeThrough }),
+    now: new Date(),
+  });
+  expect(restored!.entries).toEqual([
+    expect.objectContaining({ path: `docs/instructions/generated/${newRuleId}.md` }),
+  ]);
+  expect(restored!.entries[0]).not.toHaveProperty("kept");
 });
 
 it("says the store could not be read instead of reporting nothing learned", async () => {

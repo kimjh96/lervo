@@ -219,6 +219,8 @@ async function materializeInstruction(input: {
       ),
       capture: { source: capture.source, captureId: capture.captureId },
       checkedSupersedes: checked?.supersedes ?? [],
+      // Why each other held rule stays; the apply records it in the rule's version (ADR-0782).
+      checkedKept: checked?.kept ?? [],
     }),
   });
   await recordRuleSource(root, {

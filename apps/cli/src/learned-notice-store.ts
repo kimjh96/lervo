@@ -187,6 +187,28 @@ function statedRules(rules: VersionRules): Map<string, unknown> {
 }
 
 /**
+ * The held rules the owner's statement left in force, with why, as the profile its version
+ * published records them (ADR-0782). A profile from a writer before that records none, which
+ * reads as nothing kept, never as a kept rule without a reason.
+ */
+async function keptByStatement(
+  storage: KnowledgeStoreStorage,
+  profileHash: string | undefined,
+): Promise<Pick<LearnedNoticeEntry, "kept" | "keptReasons">> {
+  if (profileHash === undefined) return {};
+  const profile = await readKnowledgeContent(storage, profileHash).then(
+    parseKnowledgeRuleProfile,
+    () => null,
+  );
+  const kept = profile?.heldKept ?? [];
+  if (kept.length === 0) return {};
+  return {
+    kept: kept.map((entry) => entry.ruleId),
+    keptReasons: Object.fromEntries(kept.map((entry) => [entry.ruleId, entry.reason])),
+  };
+}
+
+/**
  * A scope decision Lervo published for a rule (rule lifecycle, "Deriving scope"): a profile version
  * with neither new text nor a state or weight event of the rule. A taken-back scope is not one.
  */
@@ -260,6 +282,10 @@ async function ruleEntries(
         title: await ruleTitle(storage, contentHash),
         links: [],
         ...(replaced.length > 0 ? { replaced: replaced.sort() } : {}),
+        // Only a statement records what it kept; a restore carries an earlier statement's list.
+        ...(contentHash === undefined
+          ? {}
+          : await keptByStatement(storage, rules.profiles.get(knowledgeRuleProfileItemId(ruleId)))),
       });
     }
     for (const [profileId, contentHash] of rules.profiles) {
