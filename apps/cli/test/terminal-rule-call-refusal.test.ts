@@ -347,6 +347,11 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
       "gh repo set-default kimjh96/lervo && lervo work list",
       "gh repo edit kimjh96/lervo --enable-auto-merge && lervo work list",
       "gh api -X PATCH repos/kimjh96/lervo -f delete_branch_on_merge=true && lervo work list",
+      // Nor does a fork or a repository not cloned, nor a checkout, by its command or alias.
+      "gh repo fork kimjh96/lervo --clone=false && lervo work list",
+      "gh repo create kimjh96/lervo --private && lervo work list",
+      "gh pr checkout 1568 -b orin/lervo && lervo work list",
+      "gh co 1568 -b orin/lervo && lervo work list",
     ])
       expect({ command, refused: await reason(command) }).toEqual({ command, refused: undefined });
     for (const command of [

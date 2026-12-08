@@ -176,9 +176,12 @@ export function ghReads(words: readonly string[]): boolean {
 
 /**
  * The `gh` commands with subcommands that write local files, each with its other subcommands,
- * which only send to or read from GitHub. The ones left out write files: `repo` `clone`, `fork`,
- * and `create`; `gist clone`; `release`, `run`, and `attestation` `download`; `codespace cp`;
- * `extension` `create`, `install`, and `upgrade`; `pr checkout`; and `issue develop`.
+ * whose operands are names: they send to or read from GitHub, or, as `pr checkout`, `issue
+ * develop`, and gh's shipped alias `co` for `pr checkout` do, write only the repository's own
+ * files, as `git checkout` does, under a branch they name. The ones left out write files their
+ * operands may name: `repo clone`; `repo fork` and `repo create` when they clone
+ * (`repoClones`); `gist clone`; `release`, `run`, and `attestation` `download`; `codespace cp`;
+ * and `extension` `create`, `install`, and `upgrade`.
  */
 const EXTENSION_NAMES = "browse exec list remove search";
 const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
@@ -196,24 +199,46 @@ const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
   ["extensions", EXTENSION_NAMES],
   [
     "pr",
-    "checks close comment create diff edit list lock merge ready reopen review revert status unlock update-branch view",
+    "checkout checks close comment create diff edit list lock merge ready reopen review revert status unlock update-branch view",
   ],
   [
     "issue",
-    "close comment create delete edit list lock pin reopen status transfer unlock unpin view",
+    "close comment create delete develop edit list lock pin reopen status transfer unlock unpin view",
   ],
 ]);
 
+/** A `--clone` or `-c` that tells `gh` not to clone: a value `strconv.ParseBool` reads as false. */
+const NO_CLONE = /^(?:--clone|-c)=(?:0|f|F|false|FALSE|False)$/u;
+
+/**
+ * Whether a `gh repo fork` or `gh repo create` clones the repository into a directory its operands
+ * may name, as the last `--clone`, or `-c` for `create`, before `--` says; neither clones without
+ * one when no terminal asks. A `-c` joined to another option, `-cd x`, is `-c`.
+ */
+function repoClones(words: readonly string[]): boolean {
+  const end = words.indexOf("--");
+  const said = words
+    .slice(3, end === -1 ? undefined : end)
+    .filter(
+      (word) => /^--clone(?:=|$)/u.test(word) || (words[2] === "create" && /^-c/u.test(word)),
+    );
+  const last = said.at(-1);
+  return last !== undefined && !NO_CLONE.test(last);
+}
+
 /**
  * Whether a `gh` statement's operands, program first and options after the command, may name
- * files it writes (ADR-0761): an alias or an extension, which Lervo cannot read; a subcommand that
- * writes local files, such as `gh repo clone o/r x` or `gh release download -O ./x`; and a
- * subcommand Lervo does not know of a command that has one. Every other `gh` command only sends
- * to or reads from GitHub, so its operands are names: `gh repo edit o/r`, `gh api repos/o/r`.
+ * files it writes (ADR-0761): an alias or an extension, which Lervo cannot read; `copilot`, which
+ * runs an agent that may write any file; a subcommand that writes local files its operands may
+ * name, such as `gh repo clone o/r x` or `gh release download -O ./x`; and a subcommand Lervo
+ * does not know of a command that has one. Every other `gh` command's operands are names:
+ * `gh repo edit o/r`, `gh api repos/o/r`, `gh pr checkout 1 -b x`.
  */
 export function ghWritesOperands(words: readonly string[]): boolean {
   const command = words[1] ?? "";
-  if (!GH_COMMANDS.has(command)) return true;
+  if (!GH_COMMANDS.has(command) || command === "copilot") return true;
+  if (command === "repo" && (words[2] === "fork" || words[2] === "create"))
+    return repoClones(words);
   const names = GH_NAME_ONLY.get(command);
   return names !== undefined && !names.split(" ").includes(words[2] ?? "");
 }
