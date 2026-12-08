@@ -181,6 +181,12 @@ An offline replay checked the change on 12 full runs from 43680880865 to 4380525
 
 A three-run or seven-run window, more than 128 entries, and normalizing each run's total did not do clearly better. The committed profile comes from runs 43743056907 to 43805251574. On run 43805251574, which it includes, it gives 930, 871, 873 and 930 seconds. On the seven older runs it excludes, its slowest shard exceeds a perfect split by 57 seconds on average, against 71 for the committed version 1. The next hosted full run measures the change.
 
+### Six-shard refresh (2026-12-08)
+
+The first main run with six shards, [48006642369](https://github.com/kimjh96/lervo/actions/runs/48006642369), took 12.5 minutes for its test span against a target of 9. Shard 5's `Run tests` took 721 seconds, and the other shards took 304 to 480 seconds. The profile was still the 2026-11-16 one, and files written after it weighed its 674 ms default. `apps/cli/test/memory-six-month-simulation.test.ts` alone took 294 seconds, and four more unprofiled files of 23 to 99 seconds fell in the same shard. Shard 5 summed 1,360 seconds of test plus collection time, against 552 to 895 for the others.
+
+`refresh-test-durations.mjs --from-ci` rebuilt the profile from runs 48003596218 to 48006642369: 128 files of at least 6.5 seconds, and a 792 ms default. Replaying run 48006642369's own ledger times, with two workers taking at least half a shard's sum and at least its longest file, the old profile gives a slowest shard of 680 seconds, close to the 721 measured. The new profile gives 432 seconds, against a perfect six-way split of 400. That run is in the new profile's window, so the replay favors it. The next main runs measure the change.
+
 ## Responsibility and evidence contracts
 
 | Owner              | Responsibility                                                                                                                                            |
