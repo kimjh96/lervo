@@ -57,17 +57,40 @@ async function currentRevision(repositoryRoot) {
   return result.stdout.trim();
 }
 
-/**
- * Whether the remote already has the release tag `v<version>`. A pinned candidate can be tagged
- * before it merges (ADR-0767); when its review then sends it back, main still names the version
- * before it, so the next preparation would compute the same version again. Git exits 0 with no
- * output when the tag is absent; any failure throws, so an unread remote never passes.
- */
-export async function remoteVersionTagged(repositoryRoot, version) {
-  const result = await execFile("git", ["ls-remote", "--tags", "origin", `refs/tags/v${version}`], {
-    cwd: repositoryRoot,
+function compareVersions(left, right) {
+  const [a, b] = [parseVersion(left), parseVersion(right)];
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+const cliTagReference = /^[a-f0-9]+\trefs\/tags\/v(\d+\.\d+\.\d+)$/u;
+
+/** The CLI versions in `git ls-remote --tags --refs` output; ADE tags (`ade-v<version>`) are not. */
+export function cliTaggedVersions(lsRemoteOutput) {
+  return lsRemoteOutput.split("\n").flatMap((line) => {
+    const match = cliTagReference.exec(line);
+    return match === null ? [] : [match[1]];
   });
-  return result.stdout.trim() !== "";
+}
+
+/**
+ * The CLI versions the remote has tagged. A pinned candidate can be tagged before it merges
+ * (ADR-0767), so main can name a version below a published tag. Any failure throws, so an unread
+ * remote never passes.
+ */
+export async function remoteTaggedVersions(repositoryRoot) {
+  const result = await execFile("git", ["ls-remote", "--tags", "--refs", "origin"], {
+    cwd: repositoryRoot,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return cliTaggedVersions(result.stdout);
+}
+
+function highestVersion(versions) {
+  return versions.reduce(
+    (highest, version) =>
+      highest === null || compareVersions(version, highest) > 0 ? version : highest,
+    null,
+  );
 }
 
 export async function createReleasePreparationPlan(input) {
@@ -95,11 +118,16 @@ export async function createReleasePreparationPlan(input) {
   const impact = highestImpact(intents);
   const nextVersion = nextCliVersion(packageManifest.version, impact);
   // A published tag is never moved or reused (ADR-0767): a candidate tagged before it merges merges
-  // as it is, and what its review found goes into the next release.
-  if (await (input.versionTagged ?? remoteVersionTagged)(repositoryRoot, nextVersion))
+  // as it is, and what its review found goes into the next release. The next version must also be
+  // above every published one: a host follows only a release above its active version, so a
+  // version published below a newer tag would never reach a host that installed the newer one.
+  const highestTagged = highestVersion(
+    await (input.taggedVersions ?? remoteTaggedVersions)(repositoryRoot),
+  );
+  if (highestTagged !== null && compareVersions(nextVersion, highestTagged) <= 0)
     throw new ReleasePreparationError(
       "release_version_already_tagged",
-      `Release tag v${nextVersion} already exists; merge the release pull request that carries it before preparing again.`,
+      `Release tag v${highestTagged} already exists and v${nextVersion} is not above it; merge the release pull request that carries v${highestTagged} before preparing again.`,
     );
   const desiredPackage = `${JSON.stringify({ ...packageManifest, version: nextVersion }, null, 2)}\n`;
   const releaseNotesPath = resolve(repositoryRoot, currentReleaseNotesPath);
@@ -244,7 +272,7 @@ export async function applyReleasePreparation(input) {
   const current = await createReleasePreparationPlan({
     repositoryRoot: input.plan.repositoryRoot,
     sourceRevision: input.plan.sourceRevision,
-    versionTagged: input.versionTagged,
+    taggedVersions: input.taggedVersions,
   });
   if (current.planId !== input.plan.planId)
     throw new ReleasePreparationError(

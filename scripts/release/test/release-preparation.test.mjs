@@ -6,14 +6,15 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   applyReleasePreparation,
+  cliTaggedVersions,
   createReleasePreparationPlan,
   nextCliVersion,
 } from "../lib/release-preparation.mjs";
 import { releaseDigest } from "../lib/release-intent.mjs";
 
 const roots = [];
-// No test fixture has a remote; each says whether the next version is tagged there.
-const untagged = async () => false;
+// No test fixture has a remote; each names the CLI versions tagged there.
+const untagged = async () => [];
 afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
 );
@@ -69,7 +70,7 @@ describe("CLI release preparation", () => {
     const input = {
       repositoryRoot: root,
       sourceRevision: "a".repeat(40),
-      versionTagged: untagged,
+      taggedVersions: untagged,
     };
     const first = await createReleasePreparationPlan(input);
     const second = await createReleasePreparationPlan(input);
@@ -102,18 +103,18 @@ describe("CLI release preparation", () => {
       { impact: "patch", summary: "Correct a release that a pinned candidate already tagged." },
     ]);
     const asked = [];
-    const versionTagged = async (repositoryRoot, version) => {
-      asked.push([repositoryRoot, version]);
-      return true;
+    const taggedVersions = async (repositoryRoot) => {
+      asked.push(repositoryRoot);
+      return ["0.0.9", "0.1.1", "0.1.0"];
     };
     await expect(
       createReleasePreparationPlan({
         repositoryRoot: root,
         sourceRevision: "f".repeat(40),
-        versionTagged,
+        taggedVersions,
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: "release_version_already_tagged" }));
-    expect(asked).toEqual([[root, "0.1.1"]]);
+    expect(asked).toEqual([root]);
     // An unread remote never passes as untagged.
     const unreadable = async () => {
       throw new Error("ls-remote failed");
@@ -122,9 +123,51 @@ describe("CLI release preparation", () => {
       createReleasePreparationPlan({
         repositoryRoot: root,
         sourceRevision: "f".repeat(40),
-        versionTagged: unreadable,
+        taggedVersions: unreadable,
       }),
     ).rejects.toThrow("ls-remote failed");
+  });
+
+  it("reads only CLI release tags from the remote", () => {
+    const output = [
+      `${"a".repeat(40)}\trefs/tags/v0.94.0`,
+      `${"b".repeat(40)}\trefs/tags/ade-v0.99.0`,
+      `${"c".repeat(40)}\trefs/tags/v0.95.0-rc.1`,
+      `${"d".repeat(40)}\trefs/tags/v0.10.2`,
+      "",
+    ].join("\n");
+    expect(cliTaggedVersions(output)).toEqual(["0.94.0", "0.10.2"]);
+  });
+
+  it("refuses a version below one a pinned candidate already published (ADR-0767)", async () => {
+    // pli_f6490271: main names 0.1.0 while a minor candidate published v0.2.0 before it merged; a
+    // patch prepared on main would publish 0.1.1 after it, which no host on 0.2.0 ever follows.
+    const root = await fixture([
+      { impact: "patch", summary: "Correct a release prepared while a newer tag is unmerged." },
+    ]);
+    const input = { repositoryRoot: root, sourceRevision: "f".repeat(40) };
+    await expect(
+      createReleasePreparationPlan({ ...input, taggedVersions: async () => ["0.1.0", "0.2.0"] }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        code: "release_version_already_tagged",
+        message: expect.stringContaining("v0.2.0 already exists and v0.1.1 is not above it"),
+      }),
+    );
+    await expect(
+      createReleasePreparationPlan({ ...input, taggedVersions: async () => ["0.0.9", "0.1.0"] }),
+    ).resolves.toMatchObject({ nextVersion: "0.1.1" });
+    // Versions compare as numbers, not text: as text, "0.2.0" sorts above "0.10.0".
+    const minor = await fixture([
+      { impact: "minor", summary: "Add a capability while a much newer tag is unmerged." },
+    ]);
+    await expect(
+      createReleasePreparationPlan({
+        repositoryRoot: minor,
+        sourceRevision: "f".repeat(40),
+        taggedVersions: async () => ["0.10.0"],
+      }),
+    ).rejects.toThrowError(expect.objectContaining({ code: "release_version_already_tagged" }));
   });
 
   it("replaces one bounded current release note without creating release history files", async () => {
@@ -135,7 +178,11 @@ describe("CLI release preparation", () => {
       resolve(root, ".changes/current-release.md"),
       '<!-- lervo-release package="@lervo/cli" version="0.1.0" schema="1" -->\n\n## What\'s changed\n\n- Previous release.\n',
     );
-    const input = { repositoryRoot: root, sourceRevision: "e".repeat(40), versionTagged: untagged };
+    const input = {
+      repositoryRoot: root,
+      sourceRevision: "e".repeat(40),
+      taggedVersions: untagged,
+    };
     const first = await createReleasePreparationPlan(input);
     const second = await createReleasePreparationPlan(input);
     expect(second.planId).toBe(first.planId);
@@ -156,13 +203,13 @@ describe("CLI release preparation", () => {
     const plan = await createReleasePreparationPlan({
       repositoryRoot: root,
       sourceRevision: "b".repeat(40),
-      versionTagged: untagged,
+      taggedVersions: untagged,
     });
     const commands = [];
     const receipt = await applyReleasePreparation({
       plan,
       approval: plan.planId,
-      versionTagged: untagged,
+      taggedVersions: untagged,
       runOwned: async (command, args) => {
         commands.push([command, ...args].join(" "));
         if (args[0] === "release:manifest:update")
@@ -193,13 +240,13 @@ describe("CLI release preparation", () => {
     const rollbackPlan = await createReleasePreparationPlan({
       repositoryRoot: rollbackRoot,
       sourceRevision: "c".repeat(40),
-      versionTagged: untagged,
+      taggedVersions: untagged,
     });
     await expect(
       applyReleasePreparation({
         plan: rollbackPlan,
         approval: rollbackPlan.planId,
-        versionTagged: untagged,
+        taggedVersions: untagged,
         runOwned: () => {
           throw Object.assign(new Error("Command failed"), {
             stderr:
@@ -223,7 +270,7 @@ describe("CLI release preparation", () => {
       applyReleasePreparation({
         plan: rollbackPlan,
         approval: rollbackPlan.planId,
-        versionTagged: untagged,
+        taggedVersions: untagged,
         runOwned: () => {
           throw Object.assign(new Error("Command failed"), {
             stderr: "$ tsc --build\n",
@@ -242,7 +289,7 @@ describe("CLI release preparation", () => {
       applyReleasePreparation({
         plan: rollbackPlan,
         approval: rollbackPlan.planId,
-        versionTagged: untagged,
+        taggedVersions: untagged,
         runOwned: () => {
           throw Object.assign(new Error("Command failed"), { stderr: `${"z".repeat(900)}\n` });
         },
@@ -262,14 +309,14 @@ describe("CLI release preparation", () => {
     const plan = await createReleasePreparationPlan({
       repositoryRoot: root,
       sourceRevision: "d".repeat(40),
-      versionTagged: untagged,
+      taggedVersions: untagged,
     });
     await writeFile(resolve(root, plan.operations.at(-1).path), "changed\n");
     await expect(
       applyReleasePreparation({
         plan,
         approval: plan.planId,
-        versionTagged: untagged,
+        taggedVersions: untagged,
         runOwned: () => undefined,
       }),
     ).rejects.toThrowError(expect.objectContaining({ code: "release_intent_invalid" }));
