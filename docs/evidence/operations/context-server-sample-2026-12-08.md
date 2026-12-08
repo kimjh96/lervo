@@ -15,13 +15,13 @@ This counts, for two hours of ordinary work on the owner's Mac, how often the co
 ## Limits
 
 - **Failure reasons are missing from the event store.** `failureReason` is in the `execution.stages.observed` schema but was missing from that event's redaction allowlist, so every failed hook's reason was dropped before it was stored. All 25 failed observations in the window have none. `37955c8ba` fixes this on `main` and adds a test that checks every allowlist against its schema, but no release carries it yet.
-- **Stop hooks print no reason.** A failed `Stop` answers `{}`, so its reason exists only in the dropped field. The window has no source for the reasons of the 12 failed `Stop` hooks.
+- **Stop hooks print no reason.** A `Stop` that does not block answers `{}` (`apps/cli/src/terminal-stop-answer.ts:1-4`), so its reason exists only in the dropped field. The window has no source for the reasons of the 12 failed `Stop` hooks.
 - **Cold or warm is not recorded.** A terminal hook builds its stage observation without a declared profile, so every stage records `coldState: "unknown"` (`apps/cli/src/terminal-stage-observation.ts:76`). Whether a slow snapshot ran on an empty cache cannot be read.
 - Transcripts show 27 cached-base answers in `lervo` sessions, and the event store records 23 deliveries. A delivery is recorded on the next served prompt in the same checkout, so answers near the end of the window or in a checkout that saw no later served prompt are not yet recorded.
 
 ## Prompts the context server could not take
 
-90 prompts reached a hook in the window: the server served 67, and the launcher answered 23 from the cached base, about one in four. Each cached-base answer told the agent that no documents, repository state, or knowledge health were inspected.
+By the event store, 90 prompts reached a hook in the window: the server served 67, and 23 recorded deliveries came from the cached base. By the transcripts, which do not wait for a later served prompt, the launcher answered 27 from the cached base, 27 of 94. Either way, about one prompt in four got no documents. Each cached-base answer told the agent that no documents, repository state, or knowledge health were inspected.
 
 | Reason recorded on the delivery | Count | Meaning                                    |
 | ------------------------------- | ----- | ------------------------------------------ |
@@ -61,7 +61,7 @@ The 13 failed prompts printed their reasons in the transcripts. They match the s
 
 **`hook_deadline_exceeded`: 4 prompts, known, and 0 to 6 `Stop` hooks, unknown.** The 4 prompts reached the shared stage deadline, two-thirds of the 15 s budget, in `context_assembly`. In two, the knowledge `query_projection` alone took 10.3 s and 11.6 s. In the other two, a 6.3 s snapshot left too little for the projection. For `Stop`, 6 of the 12 failures ended with a total under 10 s. The deadline counts from inside the hook, so those 6 did not reach it and failed for another reason, most likely `lifecycle_inspection_failed`. The other 6 ran 10.0 to 13.3 s and may be deadline failures. Their reasons cannot be read until `37955c8ba` ships.
 
-**`repository_snapshot_deadline_exceeded`: 8.** The snapshot deadline is half the hook budget, 7.5 s. Completed snapshots took a median 0.7 s (p90 3.2 s, maximum 6.3 s), and failed ones a median 6.2 s (maximum 9.4 s). Eight of the nine snapshot failures came from 06:09Z to 06:31Z, while server processes kept exiting. The snapshot reuses a cache that lives inside one process (`packages/orchestrator/src/repository-snapshot-cache.ts`), so a fresh server starts without one. Because `coldState` is always `unknown`, this link is likely but not proven.
+**`repository_snapshot_deadline_exceeded`: 8.** The snapshot deadline is half the hook budget, 7.5 s. Completed snapshots took a median 0.7 s (p90 3.2 s, maximum 6.3 s), and failed ones a median 6.2 s (maximum 9.4 s). Eight of the nine snapshot failures came from 06:09Z to 06:31Z, while server processes kept exiting. A server restart does not empty the snapshot cache. The terminal snapshot keeps its file hashes per checkout in `.lervo/state/cache/terminal-repository-snapshot.json` (`apps/cli/src/terminal-repository-snapshot.ts:53`), and `capturePersistentRepositorySnapshot` reads that file when the process holds no copy (`packages/orchestrator/src/repository-snapshot-file-cache.ts:69-77`). The in-memory copy (`:101`) only saves that read. A fresh server therefore pays one read and parse of a file of about 2.4 MB, and rehashes only files whose stat identity changed. The cache is cold only when that file is missing or invalid. The window does not show why the failed snapshots were slow, and with `coldState` always `unknown` it cannot show whether any of them started from a missing file.
 
 **`Stop` lifecycle inspection.** Completed inspections on the server took a median 0.9 s (p90 2.8 s), and failed ones a median 6.2 s (maximum 9.9 s).
 
@@ -74,4 +74,4 @@ The 13 failed prompts printed their reasons in the transcripts. They match the s
 | Ship `37955c8ba`, then read the `Stop` failure reasons from the event store | Sena  | `pli_1e89fe46`, then `pli_eda72547` |
 | Record whether each terminal snapshot ran on a cold or warm cache           | Noel  | `pli_7f3290ea`                      |
 
-Repeat this sample after the first two items are installed (`pli_ea25e787`). Success is no `run_limit` exit from those two work names and fewer than one cached-base answer in twenty prompts.
+Repeat this sample after the first two items are installed (`pli_ea25e787`). Success is no `run_limit` exit from those two work names and fewer than one cached-base answer in twenty prompts, counted from the transcript notices, which do not lag behind the window's end.
