@@ -1,4 +1,4 @@
-# ADR-0798: Free a served Stop's slot while its turn judgment calls
+# ADR-0799: Free a served Stop's slot while its turn judgment calls
 
 Status: `accepted`
 Decision date: 2026-12-09

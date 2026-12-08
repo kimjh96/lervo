@@ -1,4 +1,4 @@
-// ADR-0798 at the server: a `Stop` whose answer waits for its turn judgment frees its slot once
+// ADR-0799 at the server: a `Stop` whose answer waits for its turn judgment frees its slot once
 // its hook drained, and the answer follows on the same connection when the judgment is in.
 import { EventEmitter } from "node:events";
 import { connect } from "node:net";

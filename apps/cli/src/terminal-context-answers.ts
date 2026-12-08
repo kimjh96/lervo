@@ -15,7 +15,7 @@ export function failedRunAnswer(kind: TerminalContextKind): string {
 }
 
 /**
- * ADR-0798: writes an answer that is in only after the hook ended, a `Stop`'s that waits for its
+ * ADR-0799: writes an answer that is in only after the hook ended, a `Stop`'s that waits for its
  * turn judgment, once it settles. The slot does not wait for it: the wait is parked, so the
  * process finishes it before it exits, and it ends at the request's run limit from its commit,
  * when the launcher stops waiting too. A connection still open then closes without an answer.

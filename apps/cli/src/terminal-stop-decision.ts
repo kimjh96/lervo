@@ -174,7 +174,7 @@ export async function answerReenteredStop(
     now: new Date(),
   });
   // ADR-0738: what the turn wrote after its first Stop is judged and recorded, never held again.
-  // The answer still waits for it, but a served hook holds no slot while it calls (ADR-0798).
+  // The answer still waits for it, but a served hook holds no slot while it calls (ADR-0799).
   const judged =
     openTurnJudgmentAsk === undefined
       ? Promise.resolve()

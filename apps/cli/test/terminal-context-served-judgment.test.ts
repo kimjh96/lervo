@@ -1,4 +1,4 @@
-// ADR-0798 through a served Stop: its turn judgment holds the slot only while it reads. The hook
+// ADR-0799 through a served Stop: its turn judgment holds the slot only while it reads. The hook
 // ends with its answer handed on, the drain waits for the judgment's reads, and the provider calls
 // run parked while the process serves the next hook.
 import { beforeEach, expect, it, vi } from "vitest";

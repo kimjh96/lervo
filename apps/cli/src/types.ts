@@ -27,7 +27,7 @@ export interface CliIo {
   /**
    * ADR-0636: delivers a hook's complete answer before the hook finishes its records. Only the
    * resident context server provides it; a hook in its own process prints when it is done. A
-   * `Stop` may hand an answer still waiting for its turn judgment (ADR-0798): the first answer
+   * `Stop` may hand an answer still waiting for its turn judgment (ADR-0799): the first answer
    * handed is the one delivered, once it settles.
    */
   answer?: (stdout: string | Promise<string>) => void;

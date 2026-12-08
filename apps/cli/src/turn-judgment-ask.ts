@@ -38,7 +38,7 @@ export const openTurnJudgmentAsk: OpenTurnJudgmentAsk = async (provider, deadlin
   const strategy = noCapabilityJsonInvocationStrategy(provider);
   const model = strategy.fastModel ?? null;
   const remaining = () => deadline - performance.now();
-  // ADR-0798: the calls run after the served hook restored the server's own values, while the
+  // ADR-0799: the calls run after the served hook restored the server's own values, while the
   // server may apply another session's, so each spawns with the environment of the hook that asked.
   const environment = { ...process.env };
   const runners = new Map<string, Promise<Runner>>();

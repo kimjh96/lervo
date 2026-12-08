@@ -1,4 +1,4 @@
-// ADR-0798: a `Stop`'s turn judgment holds its served slot only while it reads. Its reads of the
+// ADR-0799: a `Stop`'s turn judgment holds its served slot only while it reads. Its reads of the
 // turn, the rules, and the store run with the session's values applied, so the slot drains them as
 // abandoned work. Once it opens its provider calls it reads nothing of the session: the calls carry
 // the environment pinned when they opened, and the record names its roots. From there it is

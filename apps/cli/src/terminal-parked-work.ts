@@ -1,4 +1,4 @@
-// Work a served hook handed on so it holds no slot of the context server or a lane (ADR-0798):
+// Work a served hook handed on so it holds no slot of the context server or a lane (ADR-0799):
 // a turn judgment's provider calls, and the answer that waits for them. Unlike abandoned work
 // (terminal-abandoned-work.ts), it reads nothing of the session that served it, so the process
 // serves the next hook beside it, and only waits for it before it exits.

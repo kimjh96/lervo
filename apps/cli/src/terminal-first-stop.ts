@@ -29,7 +29,7 @@ export interface ServedAnswer {
 /**
  * A turn's first `Stop`: its checks, its judgment against the owner rules (ADR-0738), which runs
  * beside the checks and records within the time the handler has left, and its records. The
- * answer waits for the judgment; a served hook hands that waiting answer on and ends (ADR-0798).
+ * answer waits for the judgment; a served hook hands that waiting answer on and ends (ADR-0799).
  */
 export async function answerFirstStop({
   io,
@@ -62,7 +62,7 @@ export async function answerFirstStop({
 }): Promise<number> {
   const openAsk = services.openTurnJudgmentAsk;
   // A served process drains its reads before the next hook, even when this hook fails before
-  // them, and serves the next hook while its provider calls run (ADR-0798).
+  // them, and serves the next hook while its provider calls run (ADR-0799).
   const judgment =
     openAsk === undefined
       ? Promise.resolve(null)

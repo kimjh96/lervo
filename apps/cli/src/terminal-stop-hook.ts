@@ -236,7 +236,7 @@ export async function completeTerminalHookTurn({
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
   // The judgment's reason joins every block, a worker's included, so a turn it records as held
-  // was told why. A served `Stop` hands the answer on and ends without waiting for it (ADR-0798).
+  // was told why. A served `Stop` hands the answer on and ends without waiting for it (ADR-0799).
   await answerStop(
     io,
     (turnJudgment ?? Promise.resolve(null)).then((held) => joinStopBlocks(blockReason, held)),

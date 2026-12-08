@@ -130,7 +130,7 @@ export function serveTerminalContextLane(input: {
   send({ type: "ready" });
   return {
     busy: () => busy,
-    // A Stop's answer that waits for its judgment holds no slot, but ends with the lane (ADR-0798).
+    // A Stop's answer that waits for its judgment holds no slot, but ends with the lane (ADR-0799).
     finish: () =>
       (busy ? new Promise<void>((resolveIdle) => (idle = resolveIdle)) : Promise.resolve()).then(
         parkedTerminalWorkSettled,
