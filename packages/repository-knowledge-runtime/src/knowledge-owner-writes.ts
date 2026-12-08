@@ -203,19 +203,27 @@ async function supersededRules(
  * force, with why, and each merged into it as a source (rule lifecycle, "Merging"). A statement
  * that held nothing records nothing kept, so an earlier statement's list never outlives it.
  */
-function withHeldDecisions(
+async function withHeldDecisions(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
   profile: StoredKnowledgeRuleProfile,
   input: OwnerKnowledgeRuleWrite,
   replaced: { checkedRuleIds: readonly string[]; mergedRuleIds: readonly string[] },
-): { profile: StoredKnowledgeRuleProfile; heldKept: KnowledgeRuleHeldKept[] } {
+): Promise<{ profile: StoredKnowledgeRuleProfile; heldKept: KnowledgeRuleHeldKept[] }> {
   // The stated profile carries no earlier `heldKept`: each statement records only what it held.
   const { mergedFrom: listed, ...rest } = profile;
+  // A held rule another write superseded or retired after planning is out of force, not kept.
+  const inForce: string[] = [];
+  for (const ruleId of input.held?.ruleIds ?? []) {
+    const state = (await currentProfile(storage, ledger, ruleId))?.state;
+    if (state !== "superseded" && state !== "retired") inForce.push(ruleId);
+  }
   const heldKept =
     input.held === undefined
       ? []
       : knowledgeRuleHeldKept({
           ownRuleId: input.ruleId,
-          heldRuleIds: input.held.ruleIds,
+          heldRuleIds: inForce,
           checkedKept: input.held.checkedKept,
           checkedSupersededRuleIds: (input.checkedSupersedes ?? []).map((entry) => entry.ruleId),
           supersededRuleIds: replaced.checkedRuleIds,
@@ -310,7 +318,7 @@ async function attemptOwnerKnowledgeRule(
       ? { ...scoped, enforcement: input.enforcement }
       : scoped;
   const replaced = await supersededRules(storage, ledger, input);
-  const { profile, heldKept } = withHeldDecisions(enforced, input, replaced);
+  const { profile, heldKept } = await withHeldDecisions(storage, ledger, enforced, input, replaced);
   const changes: PendingChange[] = [
     { itemId: input.ruleId, kind: "owner_rule", bytes },
     profileChange(profile),
