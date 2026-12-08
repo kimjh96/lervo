@@ -6,7 +6,7 @@ run-name: "ADE release${{ inputs.pull_request && format(' pinned to PR #{0}', in
 # own concurrency group, so it never cancels or delays a CLI run.
 #
 # Dispatched with `pull_request` and `head`, it tags the release review's approved head before the
-# pull request merges (ADR-0786, as ADR-0767 does for the CLI), so merging needs no tag to follow.
+# pull request merges (ADR-0788, as ADR-0767 does for the CLI), so merging needs no tag to follow.
 # A push to main that changes the ADE's release notes, which only ADE preparation does, tags a
 # release merged without one, however it merged, and leaves one tagged before its merge as it is.
 on:

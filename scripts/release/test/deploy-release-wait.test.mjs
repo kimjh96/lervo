@@ -184,7 +184,7 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.equal(passed.status, 0, passed.stdout);
     assert.doesNotMatch(passed.trace, /cli-release-matrix/u);
     assert.doesNotMatch(passed.trace, /pr checks/u);
-    // ADR-0786: it is tagged at its approved head before it merges, as the CLI's is.
+    // ADR-0788: it is tagged at its approved head before it merges, as the CLI's is.
     assert.match(
       passed.stdout,
       /gh workflow run ade-release\.yml --ref main -f pull_request=7 -f head=b{40}/u,
@@ -217,7 +217,7 @@ describe("deploy-lervo-release pull-request wait", () => {
     );
     assert.equal(both.status, 2);
     assert.match(both.stdout, /release preparation queued\//u);
-    // ADR-0786: the bot's ADE preparation is tagged before it merges and main checks no ADE
+    // ADR-0788: the bot's ADE preparation is tagged before it merges and main checks no ADE
     // metadata exactly, so a tip behind main is judged as it is, like the CLI's (ADR-0767).
     const stale = await wait({
       ...ade,

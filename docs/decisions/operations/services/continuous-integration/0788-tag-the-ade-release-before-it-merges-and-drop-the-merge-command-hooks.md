@@ -1,4 +1,4 @@
-# ADR-0786: Tag the ADE release before it merges and drop the merge command hooks
+# ADR-0788: Tag the ADE release before it merges and drop the merge command hooks
 
 Status: `proposed`
 Decision date: 2026-12-08

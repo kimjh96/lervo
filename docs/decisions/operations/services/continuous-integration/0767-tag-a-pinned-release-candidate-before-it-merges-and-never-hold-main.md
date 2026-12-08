@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-08
-Amended by: [ADR-0786](0786-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 2 and the ADE limit: the ADE is tagged before it merges, and no hook reads a merge)
+Amended by: [ADR-0788](0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 2 and the ADE limit: the ADE is tagged before it merges, and no hook reads a merge)
 Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 4: the tag step can read a pinned release pull request), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: a tagged CLI release merges behind the base and opens no window), [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) (the bot's CLI preparation is judged without current `main`)
 Supersedes: [ADR-0750](0750-refresh-a-kept-release-candidate-once-from-the-release-wait.md) (the release wait no longer refreshes a candidate)
 Related: [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md), [CLI version and release management](../../../../distribution/cli-version-management.md), owner rule `rule_4506ba89347d1c01582d2042`, `pli_bfd382cb`, `pli_986b978e`

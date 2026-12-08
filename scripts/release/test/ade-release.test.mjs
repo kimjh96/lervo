@@ -122,7 +122,7 @@ describe("ADE release preparation (ADR-0615)", () => {
     });
   });
 
-  it("never prepares a version an ade-v tag already published (ADR-0786)", async () => {
+  it("never prepares a version an ade-v tag already published (ADR-0788)", async () => {
     const root = await ade();
     await createReleaseIntent(root, { impact: "patch", summary, target: "ade" });
     // A candidate tagged ade-v0.2.0 before its merge: main still names 0.1.0.

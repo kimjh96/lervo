@@ -23,7 +23,7 @@ export function adeTaggedVersions(lsRemoteOutput) {
 
 /**
  * The ADE versions the remote has tagged. A release can be tagged at its approved head before it
- * merges (ADR-0786), so main can name a version below a published tag. Any failure throws, so an
+ * merges (ADR-0788), so main can name a version below a published tag. Any failure throws, so an
  * unread remote never passes.
  */
 export async function remoteAdeTaggedVersions(root) {
@@ -115,7 +115,7 @@ const impactOrder = { patch: 0, minor: 1, major: 2 };
 
 /**
  * The next ADE release from the pending ADE intents, or null when none is pending. A tagged version
- * is never prepared again (ADR-0786, as ADR-0767 decision 1a for the CLI): the next version must be
+ * is never prepared again (ADR-0788, as ADR-0767 decision 1a for the CLI): the next version must be
  * above every `ade-v` tag, or a release tagged before its merge would be prepared a second time.
  */
 export async function planAdeRelease(root, { taggedVersions = remoteAdeTaggedVersions } = {}) {

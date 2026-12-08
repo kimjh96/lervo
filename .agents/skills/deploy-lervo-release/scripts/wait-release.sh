@@ -4,7 +4,7 @@
 #   wait-release.sh pr <number> [timeout-seconds]   PR release preparation, then verification of the
 #                                                   current head; a head whose tip is the bot's CLI
 #                                                   or ADE preparation is judged as it is and tagged
-#                                                   before it merges (ADR-0767, ADR-0786), and any
+#                                                   before it merges (ADR-0767, ADR-0788), and any
 #                                                   other head that carries a release preparation
 #                                                   must contain main
 #   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI,
@@ -158,7 +158,7 @@ pr_fresh() {
   # A head that carries a CLI or ADE release preparation must contain current main: the
   # preparation was verified on its base, and main checks the release metadata exactly after a
   # release merge (ADR-0572, ADR-0725 decision 3). The caller exempts the bot's CLI and ADE
-  # preparations, which are tagged before they merge (ADR-0767, ADR-0786). Any other head is judged on the
+  # preparations, which are tagged before they merge (ADR-0767, ADR-0788). Any other head is judged on the
   # base it has (ADR-0725 decision 2): main's own full check decides after the merge, and the guard
   # marks a red main. Requiring current main there starved pull requests while main moved, and main
   # gained nothing for it: a pull request run that tests only what it affects publishes no tests
@@ -193,7 +193,7 @@ pr_prepared() {
 pin_instruction() {
   # A passed CLI or ADE preparation, which pr_prepared read as $3, is tagged before it merges, so
   # main never waits for its tag and a head behind main still merges as the bytes its runs verified
-  # (ADR-0767, ADR-0786).
+  # (ADR-0767, ADR-0788).
   case $3 in
     cli) echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its apps/cli/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
     *) echo "tag it before it merges, once its review approves head $2: gh workflow run ade-release.yml --ref main -f pull_request=$1 -f head=$2, wait for that run to pass and tag ade-v<the version in its apps/ade/package.json>, then gh pr merge $1 --merge --match-head-commit $2";;
@@ -320,7 +320,7 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
         pr_prepared "$head"; code=$?
         [ $code -eq 3 ] && { last="stale head $head: tip author unknown"; pause; continue; }
         # The bot's CLI and ADE preparations are tagged before they merge, so they are judged
-        # without current main; main's newer commits wait for the next release (ADR-0767, ADR-0786).
+        # without current main; main's newer commits wait for the next release (ADR-0767, ADR-0788).
         [ $code -eq 0 ] || [ $code -eq 4 ] ||
           finish "PR #$target head carries a release preparation but does not contain current main: $(stale_instruction "$target"), then wait again" 3
       fi

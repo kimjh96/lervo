@@ -145,7 +145,7 @@ describe("ADE release workflow", () => {
     expect(checkOut).toThrow();
   });
 
-  it("leaves a release tagged before its merge at its tag, and refuses a tag elsewhere (ADR-0786)", async () => {
+  it("leaves a release tagged before its merge at its tag, and refuses a tag elsewhere (ADR-0788)", async () => {
     const { git, write, commit, checkOut } = await clone();
     await write("apps/ade/package.json", '{"version":"0.1.0"}\n');
     commit("chore(ade): prepare release");
@@ -167,7 +167,7 @@ describe("ADE release workflow", () => {
     expect(refusal(checkOut)).toBe("ade_release_tagged_elsewhere");
   });
 
-  it("checks out only the open pull request's approved, verified preparation head (ADR-0786)", async () => {
+  it("checks out only the open pull request's approved, verified preparation head (ADR-0788)", async () => {
     const { git, write, commit, answer, checkOut } = await clone();
     await write("apps/ade/package.json", '{"version":"0.1.0"}\n');
     commit("chore(ade): prepare release");
