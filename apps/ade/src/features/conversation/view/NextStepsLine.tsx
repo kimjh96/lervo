@@ -53,7 +53,7 @@ function NextStepsLine(props: { named: NamedSteps }) {
       {named.steps.map((step) => {
         const text = textOf(step);
         const backed = stepRead(step, named);
-        // A record the core cannot read stays words.
+        // A record no agent gave, or no agent holds, or a core that cannot read records, stays words.
         return read === null || backed === null ? (
           <span key={step.itemId} className={styles.step}>
             {text}

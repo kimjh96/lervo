@@ -107,9 +107,10 @@ describe("a turn's next steps (ADR-0731)", () => {
     });
     // A record an agent gave itself names it once in the popover: from and to are the same.
     expect(read(`${ITEM} agt_eren agt_eren T`)).toMatchObject({ from: "agt_eren", to: "agt_eren" });
-    // A person's record reads the holder's own change; a core that sent the record alone, the sender's.
-    expect(read(`${ITEM} - agt_orin T`)).toMatchObject({ from: "agt_orin", to: "agt_orin" });
-    expect(read(ITEM)).toMatchObject({ from: "agt_eren", to: "agt_eren" });
-    expect(stepRead(stepOf(ITEM)!, { ...named, sender: null })).toBeNull();
+    // No agent stands in for a person or an unknown party: the holder would read as the giver, and
+    // its own newest change as what was given (Bora, #1476). Those steps stay words.
+    expect(read(`${ITEM} - agt_orin T`)).toBeNull();
+    expect(read(`${ITEM} agt_eren - T`)).toBeNull();
+    expect(read(ITEM)).toBeNull();
   });
 });

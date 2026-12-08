@@ -80,12 +80,13 @@ export function namedSteps(
 
 /**
  * Which change a step's popover reads: the one the agent that gave the record made, so it says what
- * was asked and when it is done, to the agent that holds it. A person's record reads the holder's
- * own change, and a record nobody is known to hold is the sender's. Null when no agent is known.
+ * was asked and when it is done, to the agent that holds it. Null, so the step stays words, unless
+ * an agent gave the record and an agent holds it: `work.read` reads an agent's change, so standing
+ * in the holder or the sender for a person, or for a core that sent the record alone, would show
+ * that agent as the giver and its own newest change as what was given (Bora, #1476).
  */
 export function stepRead(step: NextStep, named: NamedSteps): BackedName | null {
-  const to = step.holderId ?? named.sender;
-  const from = step.requesterId ?? to;
+  const { requesterId: from, holderId: to } = step;
   if (from === null || to === null) return null;
   return { itemId: step.itemId, from, to, atMs: named.atMs };
 }
