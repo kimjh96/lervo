@@ -6,10 +6,10 @@ import { resolve } from "node:path";
  * so marking the folder leaves no untracked bytes either.
  */
 const PROJECT_CAPABILITY_IGNORE =
-  "# Lervo: project capability packages are host-local state (ADR-0774).\n*\n";
+  "# Lervo: project capability packages are host-local state (ADR-0775).\n*\n";
 
 /**
- * ADR-0774: project capability packages are host-local state, rebuilt from `.agents/skills` or
+ * ADR-0775: project capability packages are host-local state, rebuilt from `.agents/skills` or
  * installed again, so the folder ignores itself before its first package lands. An ignore file
  * already there, Lervo's or the owner's, is left as it is.
  */

@@ -1,4 +1,4 @@
-# ADR-0774: Keep project capability packages out of Git
+# ADR-0775: Keep project capability packages out of Git
 
 Status: `accepted`
 Decision date: 2026-12-08

@@ -16,7 +16,7 @@ afterEach(async () => {
 const git = (root: string, args: string[]) =>
   execFileSync("git", ["-c", "maintenance.auto=false", ...args], { cwd: root, encoding: "utf8" });
 
-it("keeps every project package version it installs out of Git (ADR-0774)", async () => {
+it("keeps every project package version it installs out of Git (ADR-0775)", async () => {
   const repositoryRoot = await mkdtemp(resolve(tmpdir(), "lervo-package-ignore-"));
   roots.push(repositoryRoot);
   git(repositoryRoot, ["init", "--quiet"]);
