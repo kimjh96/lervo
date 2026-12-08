@@ -71,6 +71,48 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     );
   });
 
+  it("wakes the worker while work under the record is still open", () => {
+    // pli_d9c61bb4: on 2026-12-07 Sena's release record had its own open step under it, and four
+    // ends of waits Sena handed Lervo (17:06 to 21:31) each made the record ready and called nobody.
+    for (const on of ["run", "time"] as const) {
+      const { room, work, since, until } = handed(on);
+      room.given(haru, haru, work, "a step of the release");
+      room.calls();
+      if (on === "run")
+        room.apply(
+          handedWaitEnded(room.ledger, {
+            itemId: work,
+            since,
+            ended: "met",
+            exit: { exitCode: 0, signal: null },
+          }),
+        );
+      else room.apply(waitsRunOut(room.ledger, until));
+      expect(room.calls()).toEqual([`haru:${work}`]);
+      // Called once: the open step under it holds the record again after that.
+      room.end(haru, work);
+      expect(room.calls()).toEqual([]);
+    }
+  });
+
+  it("leaves the end of the core's own wait to the open work under the record", () => {
+    // Only a wait the worker handed Lervo wakes it past open work; the core's own wait for
+    // background work still waits for the step under the record (pli_f0455bad).
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    room.calls();
+    room.apply({
+      ok: true,
+      itemId: work,
+      events: waitForBackground(room.ledger, { itemId: work, agent: haru, now: later(1) }),
+    });
+    room.given(haru, haru, work, "a step of the release");
+    room.calls();
+    room.apply(backgroundWorkEnded(room.ledger, haru, null));
+    expect(room.calls()).toEqual([]);
+  });
+
   it("wakes the worker once at the time it handed", () => {
     const { room, work, until } = handed("time");
     expect(nextWaitEnd(room.ledger)).toBe(until);
@@ -284,6 +326,40 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
   it("still holds back the worker's own call when the work it ended under the record was its own", () => {
     const { room, work } = readiedWithResultUnder(haru);
     expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+  });
+
+  // pli_92c3e805 with pli_d9c61bb4: on 2026-12-08 Juno's check watch ended at 01:23:34Z (event
+  // 234153) as Juno pushed a new head, and at 01:24:02Z Juno handed a new watch at the same revision;
+  // the old end still called Juno once the turn ended (event 234245).
+  it("lets a new wait answer the end of the last one, with or without work open under it", () => {
+    for (const stepUnder of [false, true]) {
+      const { room, work, since } = handed("run");
+      if (stepUnder) room.given(haru, haru, work, "a step of the release");
+      room.calls();
+      const exit = { exitCode: 1, signal: null };
+      room.apply(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit }));
+      expect(room.pending().map(({ itemId }) => itemId)).toContain(work);
+      const next = later(2);
+      room.apply(
+        handWait(room.ledger, {
+          itemId: work,
+          agent: haru,
+          on: "run",
+          now: next,
+          until: later(92),
+        }),
+      );
+      expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+      room.apply(
+        handedWaitEnded(room.ledger, {
+          itemId: work,
+          since: next,
+          ended: "met",
+          exit: { exitCode: 0, signal: null },
+        }),
+      );
+      expect(room.calls()).toEqual([`haru:${work}`]);
+    }
   });
 
   it("ends for good when the record leaves the worker; its late end changes nothing", () => {
