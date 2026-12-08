@@ -52,7 +52,7 @@ After the release review approves head `<sha>`, the commands are `gh workflow ru
 ### 4. No hook reads a merge command
 
 - **Removed.** The checkout hold that fetched the base and tags for each merge, its refusals (`release_in_flight`, `release_pr_behind`, `release_merge_window`, `release_unreadable`), the window record `lervo/release-merge-window.json`, the attempt record `.lervo/state/knowledge/gh-pr-merge-release-held.json`, and the `gh_pr_merge_release_held` attention are removed from `lervo`. Records left on a host are never read again.
-- **Kept.** The adapter's classification of a merge action and its target stays. The owner-rule turn judgment reads it as evidence of what a turn did ([ADR-0738](../../../knowledge/store/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md)); it never refuses a call.
+- **Kept.** The adapter's classification of a merge action and its target stays. The owner-rule turn judgment reads it as evidence of what a turn did ([ADR-0738](../../../knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md)); it never refuses a call.
 - **Merge result.** ADR-0748's turn hold also matches the merge command. It is replaced in a follow-up under `pli_74f5686d`: the record's landing is read from the commits that reach `main`, so a merge through any path lands the record. Until then ADR-0748 is unchanged.
 
 No event or state is added. The workflow inputs, the refusal codes, `ade_version_already_tagged`, and the wait's output lines are the whole contract.
