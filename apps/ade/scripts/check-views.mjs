@@ -6,8 +6,8 @@
 // view fades out as the new one fades in, on one clock, so their opacities add up to 1; and a view
 // replaced before it showed never shows (ADE motion, rules 1 and 3). On 2026-12-04 the whole view
 // faded, the reply card with it (Mira H17); until 2026-12-08 the new view waited for the old one to
-// leave, and the place showed 0.82 of a view at 32 ms. Headless WebKit draws no blur itself, so the
-// check reads computed values.
+// leave, and the place showed 0.82 of a view at 32 ms, and views changed 48 ms apart left it at 0.84.
+// Headless WebKit draws no blur itself, so the check reads computed values.
 //
 // It seeks the page's animations to each time instead of waiting for frames, so a slow runner reads
 // the same values as a fast one; it reads the copy as it first stands before seeking, so a leaving
@@ -140,6 +140,54 @@ const checks = {
         `at ${sample.at} ms the old words are still at ${sample.words}`,
       );
       assert.ok(sample.arriving > 0.95, `at ${sample.at} ms the new view is at ${sample.arriving}`);
+    }
+  },
+
+  "views changed 48 ms apart cross on one clock": async (page) => {
+    await page.evaluate(() => globalThis.__views.show("first"));
+    await settle(page);
+    const samples = await page.evaluate(
+      ([times, apart]) => {
+        const chain = (element) => {
+          let opacity = 1;
+          for (let box = element; box !== null; box = box.parentElement)
+            opacity *= Number(getComputedStyle(box).opacity);
+          return opacity;
+        };
+        // Each motion that still runs stands where its own clock is; one that ended stays ended.
+        const running = () =>
+          document.getAnimations().filter((animation) => animation.playState !== "finished");
+        globalThis.__views.show("start");
+        for (const animation of running()) {
+          animation.pause();
+          animation.currentTime = apart;
+        }
+        globalThis.__views.show("second");
+        const clocks = running().map((animation) => {
+          animation.pause();
+          return [animation, animation.currentTime ?? 0];
+        });
+        return times.map((time) => {
+          for (const [animation, start] of clocks) animation.currentTime = start + time;
+          const copies = [...document.querySelectorAll("[data-views] > [data-leaving]")].map(
+            (copy) => Math.max(0, ...[...copy.querySelectorAll("p")].map(chain)),
+          );
+          const arriving = [...document.querySelectorAll("[data-views] > :not([data-leaving]) p")];
+          return { at: time, copies, arriving: Math.max(0, ...arriving.map(chain)) };
+        });
+      },
+      [TIMES, 48],
+    );
+    assert.equal(samples[0].copies.length, 2, `the place holds ${samples[0].copies.length} copies`);
+    // Every copy leaves on the newest view's clock, so what leaves and what arrives add up to 1
+    // in every frame; a copy left on its own clock ended first, and the place showed 0.84 of a
+    // view (pli_ea6b0b25).
+    for (const { at, copies, arriving } of samples) {
+      const sum = copies.reduce((total, copy) => total + copy, arriving);
+      assert.ok(
+        sum > 0.9 && sum < 1.1,
+        `at ${at} ms the place shows ${sum.toFixed(2)} of a view: copies ${copies.map((copy) => copy.toFixed(2)).join(" and ")}, new ${arriving.toFixed(2)}`,
+      );
     }
   },
 

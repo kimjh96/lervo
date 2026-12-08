@@ -68,23 +68,46 @@ export function markLeaving(element: HTMLElement, value = ""): void {
   element.setAttribute("data-leaving", value);
 }
 
+/** The values on screen of every property a motion moves on its target, by their CSS names. */
+export function valuesOnScreen(animation: Animation): Record<string, string> {
+  const target = targetOf(animation);
+  const effect = animation.effect;
+  if (target === null || effect === null || !("getKeyframes" in effect)) return {};
+  const style = getComputedStyle(target);
+  const values: Record<string, string> = {};
+  for (const frame of (effect as KeyframeEffect).getKeyframes())
+    for (const property of Object.keys(frame))
+      if (!["offset", "computedOffset", "easing", "composite"].includes(property)) {
+        const name = property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`);
+        values[name] = style.getPropertyValue(name);
+      }
+  return values;
+}
+
 /**
- * Starts an element's leaving again from the opacity on screen, when new content arrives in its
+ * Starts an element's leaving again from the values on screen, when new content arrives in its
  * place (ADE motion, rule 3): every layer of the place then runs on the arrival's clock, so the
  * opacities of what leaves and what arrives sum to one in every frame. A fade that runs backward
- * belongs to content that came back, which turns on its own.
+ * belongs to content that came back, which turns on its own. A view's copy passes every motion it
+ * still runs, its glass closing included: a copy left on its own clock ended first, and the place
+ * showed 0.84 of a view as views changed 48 ms apart (pli_ea6b0b25).
  */
-export function restartLeaving(element: HTMLElement): void {
-  const fades = fadesOf(element).filter((fade) => fade.playbackRate > 0 && movesOpacity(fade));
-  const values = fades
-    .map(targetOf)
-    .filter((target) => target !== null)
-    .map((target) => [target, Number(getComputedStyle(target).opacity)] as const);
-  for (const [target, opacity] of values) target.style.opacity = String(opacity);
+export function restartLeaving(
+  element: HTMLElement,
+  fades = fadesOf(element).filter((fade) => fade.playbackRate > 0 && movesOpacity(fade)),
+): void {
+  const held = fades
+    .map((fade) => [targetOf(fade), valuesOnScreen(fade)] as const)
+    .filter((entry): entry is readonly [HTMLElement, Record<string, string>] => entry[0] !== null);
+  for (const [target, values] of held)
+    for (const [name, value] of Object.entries(values)) target.style.setProperty(name, value);
+  const opacities = held
+    .filter(([, values]) => "opacity" in values)
+    .map(([target, values]) => [target, Number(values.opacity)] as const);
   const kept = (frozen.get(element) ?? []).filter(([target]) =>
-    values.every(([restarted]) => restarted !== target),
+    opacities.every(([restarted]) => restarted !== target),
   );
-  frozen.set(element, [...kept, ...values]);
+  frozen.set(element, [...kept, ...opacities]);
   for (const fade of fades) fade.currentTime = 0;
 }
 

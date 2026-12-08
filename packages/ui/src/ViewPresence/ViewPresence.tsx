@@ -1,6 +1,6 @@
 import { Component, createRef, type ReactNode } from "react";
 
-import { Arriving } from "../motion";
+import { Arriving, restartLeaving, valuesOnScreen } from "../motion";
 import styles from "./ViewPresence.module.css";
 
 /** Where a glass surface sits in the window, by the edges it hangs from: its sides and its bottom. */
@@ -103,15 +103,7 @@ function movingValues(elements: readonly Element[]): Map<number, Record<string, 
       const effect = animation.effect;
       if (!(effect instanceof KeyframeEffect) || effect.target !== element) continue;
       if (effect.getComputedTiming().iterations === Infinity) continue;
-      const style = getComputedStyle(element);
-      const moved = values.get(index) ?? {};
-      for (const frame of effect.getKeyframes())
-        for (const property of Object.keys(frame))
-          if (!["offset", "computedOffset", "easing", "composite"].includes(property))
-            moved[property] = style.getPropertyValue(
-              property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`),
-            );
-      values.set(index, moved);
+      values.set(index, { ...values.get(index), ...valuesOnScreen(animation) });
     }
   });
   return values;
@@ -165,24 +157,8 @@ function holdValues(
     const element = elements[index];
     if (element instanceof HTMLElement)
       for (const [property, value] of Object.entries(values))
-        element.style.setProperty(
-          property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`),
-          value,
-        );
+        element.style.setProperty(property, value);
   }
-}
-
-/**
- * Starts a copy's leaving again from the values on screen, when another view change comes while it
- * still leaves (ADE motion, rule 3): every copy then leaves on the new view's clock, so what leaves
- * and what arrives sum to one in every frame. A copy left on its own clock ended first, and the
- * place showed 0.84 of a view as views changed 48 ms apart (pli_ea6b0b25).
- */
-function restartLeaving(layer: Element): void {
-  const elements = elementsOf(layer);
-  holdValues(elements, movingValues(elements));
-  for (const animation of layer.getAnimations({ subtree: true }))
-    if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.currentTime = 0;
 }
 
 /**
@@ -239,9 +215,15 @@ function place(
   if (arriving !== null) shareGlass(elements, ghost, arriving);
   // The copy starts leaving only now, so its own motion ends first and its leaving is never
   // finished with it.
-  // Copies of earlier views that still leave start again with this one, on one clock.
+  // Copies of earlier views that still leave start again with this one, on one clock (rule 3).
   for (const other of layer.parentElement?.children ?? [])
-    if (other !== layer && other.hasAttribute("data-leaving")) restartLeaving(other);
+    if (other !== layer && other instanceof HTMLElement && other.hasAttribute("data-leaving"))
+      restartLeaving(
+        other,
+        other
+          .getAnimations({ subtree: true })
+          .filter((motion) => motion.effect?.getComputedTiming().iterations !== Infinity),
+      );
   layer.setAttribute("data-leaving", "");
   afterMotion(layer.getAnimations({ subtree: true }), left);
 }
