@@ -1,17 +1,35 @@
 name: ADE release
+run-name: "ADE release${{ inputs.pull_request && format(' pinned to PR #{0}', inputs.pull_request) || '' }}"
 
 # Tags a prepared ADE release at its preparation commit as `ade-v<version>` (ADR-0615, ADR-0712)
-# and publishes its notes as a GitHub Release that is never marked "Latest" (ADR-0630). It runs only when the ADE's release
-# notes change, which only ADE release preparation does, and it has its own concurrency group, so
-# it never cancels or delays a CLI run.
+# and publishes its notes as a GitHub Release that is never marked "Latest" (ADR-0630). It has its
+# own concurrency group, so it never cancels or delays a CLI run.
+#
+# Dispatched with `pull_request` and `head`, it tags the release review's approved head before the
+# pull request merges (ADR-0786, as ADR-0767 does for the CLI), so merging needs no tag to follow.
+# A push to main that changes the ADE's release notes, which only ADE preparation does, tags a
+# release merged without one, however it merged, and leaves one tagged before its merge as it is.
 on:
   push:
     branches: [main]
     paths:
       - ".changes/ade/current-release.md"
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Open same-repository pull request whose approved head is the ADE preparation
+        type: string
+        required: true
+      head:
+        description: Full SHA of the head the release review approved
+        type: string
+        required: true
 
 permissions:
   contents: write
+  # A pinned dispatch reads the pull request and its head's verification check.
+  pull-requests: read
+  checks: read
 
 concurrency:
   group: ade-release
@@ -29,26 +47,60 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: true
-      # The tag names the commit that prepared the release, not the pushed head (ADR-0712): the
-      # newest `chore(ade): prepare release` commit that sets the ADE version on main (ADR-0615).
-      # Preparation consumed every ADE intent there, so intent merged after it waits for the next
-      # release, and a later edit of the notes cannot take its place. A version that no preparation
-      # sets fails visibly.
+      # The tag names the commit that prepared the release, not the pushed head (ADR-0712): on a
+      # push, the newest `chore(ade): prepare release` commit that sets the ADE version on main
+      # (ADR-0615). Preparation consumed every ADE intent there, so intent merged after it waits for
+      # the next release, and a later edit of the notes cannot take its place. A version that no
+      # preparation sets fails visibly. On a pinned dispatch, the approved head must be that
+      # preparation itself, still the open pull request's head, with a passed verification check.
+      # Either way, a tag of that version on another commit fails instead of being reused.
       - name: Check out the preparation commit
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          PINNED_HEAD: ${{ inputs.head }}
         run: |
           subject='chore(ade): prepare release'
-          version="$(git show HEAD:apps/ade/package.json | jq -r '.version')"
-          preparation=''
-          while IFS=$'\x1f' read -r candidate found; do
-            if [ "${found}" = "${subject}" ] && [ "$(git show "${candidate}:apps/ade/package.json" | jq -r '.version')" = "${version}" ]; then
-              preparation="${candidate}"
-              break
-            fi
-          done < <(git log --max-count=8 --fixed-strings --grep="${subject}" --format='%H%x1f%s' HEAD -- apps/ade/package.json)
-          if [ -z "${preparation}" ]; then
-            echo "::error title=ADE tag blocked::No '${subject}' commit on main sets ADE version ${version}."
+          blocked() {
+            echo "::error title=ADE tag blocked::$1"
             exit 1
+          }
+          if [ -n "${PULL_REQUEST:-}${PINNED_HEAD:-}" ]; then
+            [[ "${PULL_REQUEST:-}" =~ ^[1-9][0-9]{0,8}$ ]] || blocked 'release_pull_request_invalid'
+            [[ "${PINNED_HEAD:-}" =~ ^[0-9a-f]{40}$ ]] || blocked 'release_pinned_head_invalid'
+            open="$(gh pr view "${PULL_REQUEST}" --repo "${GITHUB_REPOSITORY}" \
+              --json state,baseRefName,isCrossRepository,headRefOid \
+              --jq 'select(.state == "OPEN" and .baseRefName == "main" and .isCrossRepository == false) | .headRefOid')"
+            [ "${open}" = "${PINNED_HEAD}" ] ||
+              blocked "release_pinned_head_moved: #${PULL_REQUEST} is not an open same-repository pull request into main at ${PINNED_HEAD}."
+            git fetch --quiet --no-tags origin "+refs/pull/${PULL_REQUEST}/head:refs/lervo/ade-pinned"
+            [ "$(git rev-parse refs/lervo/ade-pinned)" = "${PINNED_HEAD}" ] ||
+              blocked "release_pinned_head_moved: #${PULL_REQUEST} moved from ${PINNED_HEAD}."
+            if [ "$(git show -s --format=%s "${PINNED_HEAD}")" != "${subject}" ] ||
+              git diff --quiet "${PINNED_HEAD}^" "${PINNED_HEAD}" -- apps/ade/package.json; then
+              blocked "ade_release_pinned_not_preparation: ${PINNED_HEAD} in #${PULL_REQUEST} is not a '${subject}' commit that sets the ADE version."
+            fi
+            verified="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${PINNED_HEAD}/check-runs?check_name=CI%20verification%20(lervo-ci-v1)" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .status == "completed" and .conclusion == "success")] | length')"
+            [ "${verified:-0}" -gt 0 ] ||
+              blocked "ade_release_pinned_unverified: ${PINNED_HEAD} has no passed CI verification (lervo-ci-v1) check."
+            preparation="${PINNED_HEAD}"
+          else
+            version="$(git show HEAD:apps/ade/package.json | jq -r '.version')"
+            preparation=''
+            while IFS=$'\x1f' read -r candidate found; do
+              if [ "${found}" = "${subject}" ] && [ "$(git show "${candidate}:apps/ade/package.json" | jq -r '.version')" = "${version}" ]; then
+                preparation="${candidate}"
+                break
+              fi
+            done < <(git log --max-count=8 --fixed-strings --grep="${subject}" --format='%H%x1f%s' HEAD -- apps/ade/package.json)
+            [ -n "${preparation}" ] || blocked "No '${subject}' commit on main sets ADE version ${version}."
+          fi
+          version="$(git show "${preparation}:apps/ade/package.json" | jq -r '.version')"
+          tagged="$(git rev-parse --quiet --verify "refs/tags/ade-v${version}^{commit}" || true)"
+          if [ -n "${tagged}" ] && [ "${tagged}" != "${preparation}" ]; then
+            blocked "ade_release_tagged_elsewhere: ade-v${version} names ${tagged}, not the preparation ${preparation}."
           fi
           git checkout --quiet --detach "${preparation}"
       - name: Set up Node

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   adeReleaseNotesPath,
+  adeTaggedVersions,
   applyAdeRelease,
   checkAdeRelease,
   planAdeRelease,
@@ -66,6 +67,7 @@ async function ade(version = "0.1.0", engines = { lervo: ">=0.42.0" }) {
 }
 
 const summary = "Show the Lervo mark while the window opens.";
+const untagged = { taggedVersions: async () => [] };
 
 describe("ADE release preparation (ADR-0615)", () => {
   it("prepares nothing without an ADE intent", async () => {
@@ -82,7 +84,7 @@ describe("ADE release preparation (ADR-0615)", () => {
       summary: "Size the agent chooser to the chosen @Name.",
       target: "ade",
     });
-    const plan = await planAdeRelease(root);
+    const plan = await planAdeRelease(root, untagged);
     expect(plan).toMatchObject({ current: "0.1.0", version: "0.2.0", impact: "minor" });
     await applyAdeRelease(root, plan);
 
@@ -120,6 +122,38 @@ describe("ADE release preparation (ADR-0615)", () => {
     });
   });
 
+  it("never prepares a version an ade-v tag already published (ADR-0786)", async () => {
+    const root = await ade();
+    await createReleaseIntent(root, { impact: "patch", summary, target: "ade" });
+    // A candidate tagged ade-v0.2.0 before its merge: main still names 0.1.0.
+    for (const tagged of [["0.2.0"], ["0.1.1"], ["0.1.1", "0.10.0"]])
+      await expect(
+        planAdeRelease(root, { taggedVersions: async () => tagged }),
+      ).rejects.toMatchObject({ code: "ade_version_already_tagged" });
+    // Versions compare as numbers, and only a version above the highest tag is prepared.
+    expect(
+      await planAdeRelease(root, { taggedVersions: async () => ["0.1.0", "0.0.9"] }),
+    ).toMatchObject({ version: "0.1.1" });
+    await expect(
+      planAdeRelease(root, {
+        taggedVersions: async () => {
+          throw new Error("origin unreadable");
+        },
+      }),
+    ).rejects.toThrow("origin unreadable");
+    // Only `ade-v` tags are ADE versions; a CLI tag or a suffixed tag is not.
+    expect(
+      adeTaggedVersions(
+        [
+          "1111111111111111111111111111111111111111\trefs/tags/ade-v0.4.0",
+          "2222222222222222222222222222222222222222\trefs/tags/v0.95.1",
+          "3333333333333333333333333333333333333333\trefs/tags/ade-v0.5.0-rc.1",
+          "4444444444444444444444444444444444444444\trefs/tags/ade-v0.3.2",
+        ].join("\n"),
+      ),
+    ).toEqual(["0.4.0", "0.3.2"]);
+  });
+
   it("refuses to prepare when versions disagree or the needed CLI is not named", async () => {
     const mismatched = await ade();
     await write(
@@ -150,7 +184,7 @@ describe("ADE release preparation (ADR-0615)", () => {
       reason: "ade_release_notes_missing",
     });
     await createReleaseIntent(root, { impact: "minor", summary, target: "ade" });
-    await applyAdeRelease(root, await planAdeRelease(root));
+    await applyAdeRelease(root, await planAdeRelease(root, untagged));
     expect(await planAdeTag(root, none)).toMatchObject({
       tag: "ade-v0.2.0",
       message: "Lervo ADE 0.2.0",

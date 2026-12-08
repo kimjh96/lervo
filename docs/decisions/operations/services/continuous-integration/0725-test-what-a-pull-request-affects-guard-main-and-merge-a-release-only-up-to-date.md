@@ -2,6 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-05
+Superseded in part by: [ADR-0786](0786-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (decision 3)
 Amends: [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (step 3: pull requests run affected tests; every merge needs the verification check), [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 4 runs on a failed main check; decision 5 gains the release merge window), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) (decision 1: `strict` stays off), [ADR-0690](../../../release/packaging/0690-run-full-tests-on-pull-requests-that-carry-release-intent.md) (main's full suite covers pending intent)
 Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0708](../../../knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication pull requests are retired), owner rules `rule_71ba2fb394f82b0827829cd2`, `rule_4506ba89347d1c01582d2042`
 
@@ -85,7 +86,6 @@ GitHub counts a skipped job as passing, so no pull request event may skip Code q
 - `scripts/quality/test/code-quality-workflow.test.mjs`: shards do not need lint, the shadow needs a full selection, and only a full selection publishes a tests receipt.
 - `scripts/quality/test/main-guard.test.mjs`: a first failure reruns once; a second marks and reverts; a release merge is marked, not reverted; release metadata failures mark nothing and rerun whole once tagged; a fix that passes before a later red commit leaves the mark; a lost lease merges the files; a non-test failure selects the full suite; each cause.
 - `scripts/release/test/release-preparation-workflow.test.mjs`: a failed main check runs only the tag step, which still needs the preparation's own passing run.
-- `apps/cli/test/release-merge-window.test.ts`: a behind release is refused and opens the window; other merges and `gh api` merges wait; a guard revert and a stacked merge run; a red `main` pauses it; it ends at expiry or once the base has the preparation; one preparation holds at most three hours in all.
 - After the change, measured over at least 30 pull request runs: the median from creation to completion, and to the verification check, against 20.7 minutes.
 
 ## Rollout

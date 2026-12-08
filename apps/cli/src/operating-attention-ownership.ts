@@ -78,7 +78,6 @@ export function attributeOperatingAttention(
       break;
     case "git_hook_skipped_user_owned":
     case "git_push_verify_skipped":
-    case "gh_pr_merge_release_held":
     case "repository_rule_set_missed":
       ({ actor, waitingSince, recommendation } = hookStep(item));
       break;

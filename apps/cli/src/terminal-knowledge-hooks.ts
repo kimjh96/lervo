@@ -30,7 +30,6 @@ import { countUncheckedWrites, startPromptTurn } from "./terminal-turn-rules-rec
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
-import { refuseHeldMerge } from "./gh-pr-merge-release-held.js";
 import {
   refuseGitPushVerifySkipped,
   repositoryHooksOptedIn,
@@ -177,16 +176,6 @@ async function knowledgeHookAnswer(
         now,
       }),
     );
-  // ADR-0712 and ADR-0725: a merge into the checkout's repository waits while a release holds it.
-  const mergeHeld = await refuseHeldMerge({
-    calls,
-    workingDirectory,
-    provider,
-    providerSessionId: input.providerSessionId,
-    environment,
-    now,
-  });
-  if (mergeHeld !== null) return deny(mergeHeld);
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
   const deadline = performance.now() + budgetMs;
