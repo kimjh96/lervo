@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { listAgents } from "@lervo/agent-workforce";
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import {
@@ -12,7 +13,7 @@ import {
   loadProjectManifest,
   resolveProjectPaths,
 } from "@lervo/project";
-import type { ProjectStorage } from "@lervo/project-storage";
+import { inspectRepositoryCoordinationHome, type ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +28,10 @@ import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
+vi.mock("@lervo/agent-workforce", async (actual) => {
+  const workforce = await actual<typeof import("@lervo/agent-workforce")>();
+  return { ...workforce, listAgents: vi.fn(workforce.listAgents) };
+});
 vi.mock("../src/agent-memory-rise.js", async (actual) => {
   const rise = await actual<typeof import("../src/agent-memory-rise.js")>();
   return { ...rise, riseAgentMemory: vi.fn(rise.riseAgentMemory) };
@@ -228,5 +233,24 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     ]);
     await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
     expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+  });
+
+  it("runs a rise where no coordination home exists, and clears its failure", async () => {
+    const { storage } = await project();
+    const root = storage.paths.repositoryRoot;
+    expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
+    vi.mocked(riseAgentMemory).mockRejectedValueOnce(
+      new Error("Existing coordination directory could not be inspected."),
+    );
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "rise", failures: 1 }),
+    ]);
+    // The real rise reads the team read-only: no home means no agents, not a failure.
+    vi.mocked(listAgents).mockClear();
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    expect(listAgents).toHaveBeenCalledWith(root, { readOnly: true });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+    expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
   });
 });
