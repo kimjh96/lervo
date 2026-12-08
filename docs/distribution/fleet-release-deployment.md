@@ -75,7 +75,15 @@ The ADE's resident `lervo application serve` and `lervo-session-host serve` keep
 
 - **Build for installing with `LERVO_ADE_REQUIRE_SIGNING=1`.** The build then fails with `ade_signing_identity_required` instead of signing ad hoc, for example once a second code-signing identity is in the keychain and none is named.
 - **Check before installing.** `codesign -dvv` on the built app shows `Authority=` with the identity, not `Signature=adhoc`. The build prints which identity it used. With no identity, or several and none named, it signs ad hoc and says that Screen Recording will be asked again.
-- **Install.** Keep the replaced app beside the release's files, then replace `/Applications/Lervo.app` with the new bundle. The replaced app is the undo.
+- **Install with `pnpm --filter @lervo/ade install:app ade-v<version>`.** ADE 0.26.2 first reached `/Applications` as a bundle built by hand in a development worktree: its interface was not the tag's build, and no real-app check ran (`pli_770246de`). `apps/ade/scripts/install-app.mjs` now takes only an `ade-v` tag that origin has, and holds the shared build cache's lock throughout. It then:
+  1. Adds a detached worktree at the tag's commit and refuses unless it is that commit with no changes, before and after building.
+  2. Installs dependencies from the lockfile and runs `check:real-app` there. A failed check ends the install with `ade_install_gate_failed`, before anything is bundled or copied.
+  3. Bundles with `LERVO_ADE_REQUIRE_SIGNING=1`, verifies the signature, and refuses a bundle whose `CFBundleShortVersionString` is not the tag's version.
+  4. Copies the bundle beside `/Applications/Lervo.app`, verifies the copy, and swaps the two by rename. When the second rename fails, the installed app is renamed back.
+  5. Moves the replaced app to `releases/ade-<version>/replaced-Lervo.app-<stamp>`, which is the undo, and writes `installed-<stamp>.json` there with the tag, its commit, the check's last lines, and the SHA-256 of each executable.
+
+  Every refusal prints its code and that `/Applications/Lervo.app` was not replaced. An open Lervo window keeps its build until it restarts, and its sidebar offers Restart.
+
 - **Check after installing.** From an agent session under the app, `screencapture -x <file>` writes an image without a new grant, and the image shows another app's window. Without the grant, macOS still writes an image, with the desktop alone, so an image by itself proves nothing.
 - **Renewing the certificate.** The designated requirement names the certificate's common name. A renewed certificate with the same name keeps the grant; one with another name or team drops it once, and the owner grants Screen Recording again after that install.
 
