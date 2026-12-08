@@ -29,8 +29,9 @@
 }
 
 /* Held down, the fill takes a step of the primary text color: lighter in dark mode and darker in
-   light (ADE design system, "States"). */
-.name:active {
+   light (ADE design system, "States"). Only the name steps: the open field wears its class too, and
+   a press there moves the caret, so its fill stays (Bora, #1572). */
+.name:not(.field):active {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
