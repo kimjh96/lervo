@@ -150,11 +150,20 @@ const measure = (frame, probe) => {
  * frame to the last, or, for a space that closes and opens again to where it started, the range
  * it covers. A scene's mount is not a move. What a scene names `held` sits beside a place whose
  * space is held, and never moves at all, and an icon it names `centered` stays in its control's
- * middle.
+ * middle. A probe a scene pairs in `rests` ends level with its pair once the place settles.
  */
 function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
   const frames = scene.mount === undefined ? all : all.filter((frame) => frame.t > scene.mount);
+  // Content that came back rests where it stands without motion: a value its leaving held and
+  // never let go kept a row low after its room returned (Bora, pli_65b9760e).
+  const last = all.at(-1);
+  for (const [probe, pair] of scene.rests ?? []) {
+    if ([probe, pair].some((each) => last.boxes[each.split(".")[0]] === undefined))
+      return `${probe} or ${pair} is missing at ${last.t} ms, so nothing was measured`;
+    const off = measure(last, probe) - measure(last, pair);
+    if (Math.abs(off) > 0.25) return `${probe} rests ${fixed(off)} px from ${pair} at ${last.t} ms`;
+  }
   // An icon a scene names `centered` keeps its middle on its control's in every frame, through
   // each swap, to within a quarter of a pixel.
   for (const [inner, outer] of scene.centered ?? []) {

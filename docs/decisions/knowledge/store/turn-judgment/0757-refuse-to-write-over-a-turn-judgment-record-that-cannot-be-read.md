@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
-Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("The judgment record", "Visible"), [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (the daily report), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (the resident's cycle), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Visible), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md) (`turn_judgments_unreadable`)
+Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("The judgment record", "Visible"), [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md) (the daily report), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (the resident's cycle), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Visible), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md) (`turn_judgments_unreadable`)
 Related: owner rule `rule_71ba2fb394f82b0827829cd2`, [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md)
 
 ## Context

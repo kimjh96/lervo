@@ -3,7 +3,7 @@
 Status: `measured`
 As of: 2026-12-06
 
-This page records the replay that [ADR-0738](../../decisions/knowledge/store/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) asks for in its Verification. The judgment and its check ran over every agent turn of the audit's sessions after CLI 0.88.0, and the results are scored per rule against Orin's audit of that day (pli_6037d611, `~/.lervo/audits/owner-rules-2026-12-06.md`). [The coverage table](owner-rule-turn-judge-coverage.md) gives the rules the judge is expected to judge.
+This page records the replay that [ADR-0738](../../decisions/knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) asks for in its Verification. The judgment and its check ran over every agent turn of the audit's sessions after CLI 0.88.0, and the results are scored per rule against Orin's audit of that day (pli_6037d611, `~/.lervo/audits/owner-rules-2026-12-06.md`). [The coverage table](owner-rule-turn-judge-coverage.md) gives the rules the judge is expected to judge.
 
 ## Method
 
