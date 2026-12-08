@@ -834,10 +834,17 @@ jobs:
     needs: [plan, quality, release-artifacts, gate, supersede, test, distribution]
     if: ${{ always() }}
     outputs:
-      result: ${{ steps.outcome.outputs.result }}
+      # The base-change caller publishes it as the required check, so a settle step that failed or
+      # left a hold open turns a pass into `failure` or `held` (ADR-0786).
+      result: ${{ (steps.settle.outcome == 'failure' && 'failure') || (steps.settle.outputs.hold-open == 'true' && 'held') || steps.outcome.outputs.result }}
     runs-on: ubuntu-latest
     # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
     timeout-minutes: 15
+    # Settling a hold `main` opened writes its check run and may dispatch a rerun (ADR-0786).
+    permissions:
+      contents: read
+      actions: write
+      checks: write
     steps:
       - name: Check out repository
         if: always()
@@ -913,6 +920,20 @@ jobs:
         id: outcome
         if: always()
         run: echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"
+      - name: Settle the holds a newer main opened on this head
+        # After the verdict is written. A hold whose main commit the tested base lacks asks for this
+        # run again. A GitHub call that still fails after its retries fails the job, so its own
+        # check run refuses the merge instead of admitting an unsettled head (ADR-0786).
+        id: settle
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          VERIFICATION: ${{ steps.outcome.outputs.result }}
+          SUPERSEDED: ${{ steps.disposition.outputs.superseded-by }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/quality/ci-main-moved.mjs settle
 
   dispatched-status:
     name: Report dispatched verification on the commit

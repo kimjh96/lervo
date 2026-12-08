@@ -38,8 +38,6 @@ describe("motion of the row's and the header's marks", () => {
   it("gives each mark its own place, so one agent can come or go alone", () => {
     const html = render(createElement(MarkStack, { agents: [arin, ciel] }));
     expect(html.match(/<span class="[^"]*mark[^"]*"/gu)?.length).toBeGreaterThanOrEqual(2);
-    // The marks the group shows first arrive with it, not one by one.
-    expect(html).not.toContain("data-arrived");
     expect(html).not.toContain("data-leaving");
   });
 

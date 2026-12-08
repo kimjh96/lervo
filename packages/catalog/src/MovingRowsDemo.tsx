@@ -27,7 +27,6 @@ function Place(props: { arrived: boolean; leaving: boolean; children: ReactNode 
     <div
       ref={space}
       className={styles.movingRow}
-      data-arrived={props.arrived ? "true" : undefined}
       data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
