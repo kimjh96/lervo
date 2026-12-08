@@ -75,7 +75,7 @@ async function plan(f: FreshnessFixture, entry: Partial<FreshnessPlanEntry>) {
   await f.plan({ "README.md": { operation: "edit", hunks: [LINK, STATEMENT], ...entry } });
 }
 
-const minutes = (count: number) => new Date(Date.now() + count * 60_000);
+const minutes = (count: number) => new Date(testNow() + count * 60_000);
 
 describe("document freshness without the owner (ADR-0561)", () => {
   it(
