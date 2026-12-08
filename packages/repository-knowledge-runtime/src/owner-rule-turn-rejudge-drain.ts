@@ -78,7 +78,9 @@ export async function drainOwnerRuleTurnRejudges(
       if (times >= RUNS_PER_TURN) return ended();
     }
     const next = context.now().getTime() + (held ? TURN_REJUDGE_RETRY_MILLISECONDS : 0);
-    if (context.signal.aborted || next >= deadline) return ended();
+    if (next >= deadline) return ended();
     if (held) await pause(TURN_REJUDGE_RETRY_MILLISECONDS, context.signal);
+    // After the wait, so a cycle aborted while it waited asks nothing more.
+    if (context.signal.aborted) return ended();
   }
 }

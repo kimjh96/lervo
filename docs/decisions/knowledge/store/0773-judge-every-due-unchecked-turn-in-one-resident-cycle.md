@@ -28,7 +28,7 @@ Cause: the resident judges at most one turn per cycle, and a turn whose call is 
 
 - **A drain.** The resident's turn-judgment step runs the single-turn judgment again and again in one cycle, oldest first, until the record has no due turn or correction. Each run is the ADR-0745 judgment unchanged: one call at a time, outside the foreground share, the same attempts and judgment-call bounds, and the same rule that an entry a `Stop` changed meanwhile is never overwritten.
 - **A held call is asked again in the cycle.** When the host holds a call back because another call has the slot (`knowledge_capacity_unavailable` or `knowledge_foreground_yield`), the drain waits 20 seconds and asks again. A held call costs the turn nothing, as before. A paused provider (`knowledge_provider_paused`), a missing delegation or budget (`knowledge_authority_unavailable`), or a provider not admitted (`provider_not_admitted`) ends the step for this cycle; those do not pass in seconds.
-- **Bounds.** The step stops after 5 minutes, about one cycle's interval, so the cycle's other work and the other repositories still get their turn. It stops when the cycle is aborted. One turn key runs at most four times in a cycle without being held back (a turn and its correction, each within its two attempts), so a run that does not change its entry cannot spend calls for the rest of the five minutes.
+- **Bounds.** The step stops after 5 minutes, about one cycle's interval, so the cycle's other work and the other repositories still get their turn. It stops when the cycle is aborted, checked after each run and after each wait, so an abort during the 20-second wait asks nothing more. One turn key runs at most four times in a cycle without being held back (a turn and its correction, each within its two attempts), so a run that does not change its entry cannot spend calls for the rest of the five minutes.
 
 ### What the result says
 
@@ -59,5 +59,9 @@ The step's result is the last run's result with two counts: `judgedTurns`, the t
   - A paused provider ends the step at once and names the hold, and nothing waits.
   - Once five minutes are spent, the rest wait for the next cycle.
   - A held call whose wait would pass the five minutes is not waited for.
-- `packages/repository-knowledge-runtime/test/owner-rule-turn-rejudge-cycle.test.ts` and `owner-turn-capture-work.test.ts` pass unchanged: a single run still judges one turn, and the owner-turn work runs the step in its own cost scope.
+- `packages/repository-knowledge-runtime/test/owner-rule-turn-rejudge-drain-bounds.test.ts`, against the results of the runs alone:
+  - A turn whose run never settles runs four times.
+  - Runs the host held back do not count toward those four.
+  - An aborted cycle runs no more, and one aborted during the wait asks nothing more.
+- `packages/repository-knowledge-runtime/test/owner-rule-turn-rejudge-cycle.test.ts`: a correction the host held back names its hold, so the drain waits before asking again instead of counting a run. The rest of it and `owner-turn-capture-work.test.ts` pass unchanged: a single run still judges one turn, and the owner-turn work runs the step in its own cost scope.
 - **On the host.** After the release, the turn-judgment record shows no `unchecked` entry older than one cycle except those whose resident attempts are spent. The host log shows `judgedTurns` above one in cycles that had a backlog.
