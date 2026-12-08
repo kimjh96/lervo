@@ -1,6 +1,7 @@
 // ADR-0725, decision 3: an agent's merge of a release pull request runs only when its head contains
 // the base. Refusing one behind the base opens a release merge window that holds every other merge
 // until the release's preparation is on the base or the window ends. A `gh api` merge is a merge.
+// ADR-0767: a CLI release whose head its tag already names merges behind the base and opens none.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -172,6 +173,35 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect(await answer(root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
     // The window ends when it expires, even if the release never merged.
     expect(await answer(root, "gh pr merge 8 --merge", minutes(61))).not.toContain("Lervo refused");
+  });
+
+  it("lets a CLI release tagged at its head merge behind the base and opens no window", async () => {
+    const { root, git, preparation } = await releaseBehind();
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain(
+      "gh workflow run release-preparation.yml --ref main -f pull_request=<number>",
+    );
+    // The pinned candidate is tagged before it merges; the hook's first fetch brings the tag, and
+    // the window the refusal opened holds nothing once its preparation is tagged.
+    await git("tag", "-a", "v0.2.0", "-m", "Release", preparation);
+    await git("push", "-q", "origin", "v0.2.0");
+    await git("tag", "-d", "v0.2.0");
+    expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
+    expect(await answer(root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
+    // A tagged release that never asked first opens no window at all.
+    const fresh = await releaseBehind();
+    await fresh.git("tag", "-a", "v0.2.0", "-m", "Release", fresh.preparation);
+    await fresh.git("push", "-q", "origin", "v0.2.0");
+    expect(await answer(fresh.root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
+    expect(await readReleaseMergeWindows(fresh.root, now)).toEqual([]);
+    // A commit added on top of the tagged preparation is no longer the tagged bytes: refused.
+    await git("switch", "-q", "lervo/release-cli");
+    await writeFile(resolve(root, "apps/after.txt"), "after\n");
+    await git("add", "apps/after.txt");
+    await git("commit", "-q", "-m", "fix: after the tag");
+    await git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/head");
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain(
+      "release pull request #7 carries a release",
+    );
   });
 
   it("lets a merge into another branch run, holds a lookalike revert, and pauses on a red main", async () => {

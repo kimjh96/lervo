@@ -24,6 +24,7 @@ async function run({
   lines = [prepared(preparation)],
   tags = "",
   admit = 0,
+  pinned,
 }) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-reconcile-tag-"));
   roots.push(root);
@@ -31,7 +32,7 @@ async function run({
   await mkdir(bin);
   const stubs = {
     node: `case "$1" in
-  *check-release-ci.mjs) echo "admission $RELEASE_SOURCE_SHA run=[$RELEASE_CI_RUN_ID]" >>"$CALLS"; exit "$ADMIT_EXIT";;
+  *check-release-ci.mjs) echo "admission $RELEASE_SOURCE_SHA run=[$RELEASE_CI_RUN_ID]" >>"$CALLS"; echo "pinned [\${RELEASE_PINNED_PULL_REQUEST:-}]" >>"$CALLS"; exit "$ADMIT_EXIT";;
   *tag-cli-release.mjs) printf '%s\\n' "$PLAN_JSON"; [ "$PLAN_EXIT" = 0 ];;
 esac`,
     pnpm: "",
@@ -39,6 +40,7 @@ esac`,
   log) [ -n "$PREP_LINES" ] && printf '%s\\n' "$PREP_LINES";;
   show) case "$2" in "$OLDER":*) printf '{"version":"0.1.0"}\\n';; *) printf '{"version":"0.2.0"}\\n';; esac;;
   ls-remote) [ -n "$TAGS" ] && printf '%b' "$TAGS";;
+  rev-parse) [ "$2" = FETCH_HEAD ] && printf '%s\\n' "$PR_HEAD";;
 esac
 exit 0`,
     gh: `case "$1" in api) printf '{"workflow_runs":[]}';; esac`,
@@ -64,6 +66,8 @@ exit 0`,
       GITHUB_REPOSITORY: "owner/repo",
       RELEASE_SOURCE_SHA: source,
       RELEASE_CI_RUN_ID: "7",
+      PR_HEAD: "d".repeat(40),
+      ...(pinned === undefined ? {} : { RELEASE_PINNED_PULL_REQUEST: pinned }),
     },
   });
   return { ...result, calls: await readFile(calls, "utf8") };
@@ -93,6 +97,42 @@ describe("release tag reconciliation", () => {
     const order = ["admission", "git switch --quiet -C main p", "pnpm release:tag", "git push"];
     const positions = order.map((call) => result.calls.indexOf(call));
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it("tags the preparation a pinned release pull request carries before it merges", async () => {
+    const result = await run({ pinned: "1416" });
+    expect(result.status, result.stderr).toBe(0);
+    // The source is the pull request's head, fetched by its number; main does not contain it yet.
+    expect(result.calls).toMatch(/^git fetch --quiet --no-tags origin refs\/pull\/1416\/head$/mu);
+    expect(result.calls).toMatch(
+      new RegExp(
+        `^git log --max-count=8 --fixed-strings .* ${"d".repeat(40)} -- apps/cli/package\\.json$`,
+        "mu",
+      ),
+    );
+    // Admission reads the preparation's own run and accepts what that pull request carries.
+    expect(result.calls).toMatch(new RegExp(`^admission ${preparation} run=\\[\\]$`, "mu"));
+    expect(result.calls).toMatch(/^pinned \[1416\]$/mu);
+    expect(result.calls).toMatch(/^git push origin v0\.2\.0$/mu);
+    // Main returns to the run's own source, not to the pull request's head.
+    expect(result.calls.trimEnd().split("\n").at(-1)).toBe(`git switch --quiet -C main ${source}`);
+  });
+
+  it("refuses a pinned value that is not a pull request number before any effect", async () => {
+    for (const pinned of ["0", "abc", "1;true", "12345678901"]) {
+      const result = await run({ pinned });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toMatch(/is not a pull request number/u);
+      expect(result.calls).not.toMatch(/^git |^admission|^pnpm |^gh /mu);
+    }
+  });
+
+  it("names the pinned pull request when it carries no preparation of its version", async () => {
+    const result = await run({ pinned: "1416", lines: [] });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toMatch(
+      /no lervo-release\[bot\] preparation in pull request #1416 sets version 0\.2\.0/u,
+    );
   });
 
   it("tags the bot's preparation of the version even when the notes changed after it", async () => {

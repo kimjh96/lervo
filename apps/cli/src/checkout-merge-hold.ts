@@ -2,7 +2,9 @@
 // fetch, so it costs no GitHub request and asks no forge (ADR-0700):
 // - ADR-0712, decision 5: a merged CLI release has no tag yet;
 // - ADR-0725, decision 3: the merge is of a release pull request whose head does not contain the
-//   base, or another release pull request is being brought up to date in a merge window.
+//   base, or another release pull request is being brought up to date in a merge window;
+// - ADR-0767: except a CLI release pull request whose head its tag already names, which merges
+//   behind the base and opens no window.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -22,6 +24,7 @@ import {
   moveReleaseMergeWindow,
   readReleaseMergeWindows,
   releasePreparation,
+  releaseTagged,
   sameRelease,
   type ReleaseMergeWindow,
 } from "./release-merge-window.js";
@@ -107,8 +110,9 @@ async function mergedHead(directory: string, merge: MergeCall): Promise<string |
 }
 
 /**
- * A release pull request behind the base opens the window and is refused. A merge whose head
- * cannot be named cannot be judged, so it is refused as unreadable.
+ * A release pull request behind the base opens the window and is refused, unless it is a CLI
+ * release tagged at its head before it merged (ADR-0767). A merge whose head cannot be named cannot
+ * be judged, so it is refused as unreadable.
  */
 async function behindRelease(
   directory: string,
@@ -129,6 +133,8 @@ async function behindRelease(
       await moveReleaseMergeWindow(directory, preparation, pullRequest, now);
       continue;
     }
+    // Its tag was verified on these exact bytes, so being behind the base changes nothing it ships.
+    if (preparation.release === "cli" && (await releaseTagged(directory, head!))) continue;
     const opened = await openReleaseMergeWindow(
       directory,
       {
@@ -205,7 +211,8 @@ async function intoBase(
 }
 
 /**
- * An open window holds every merge into the base until the base contains its preparation, except
+ * An open window holds every merge into the base until the base contains its preparation or, for
+ * the CLI, a tag names it, except
  * a merge of that same release, whose head adds a preparation of it under the window's pull
  * request number, refreshed or not, and a pull request into another branch. A red `main` pauses it. Only a merge the window would hold fetches
  * its merge ref.
@@ -220,8 +227,12 @@ async function windowHold(
   refs: string,
 ): Promise<MergeRefusal | null> {
   const open: ReleaseMergeWindow[] = [];
-  for (const window of await readReleaseMergeWindows(directory, now))
-    if (!(await gitContains(directory, window.preparation, base))) open.push(window);
+  for (const window of await readReleaseMergeWindows(directory, now)) {
+    if (await gitContains(directory, window.preparation, base)) continue;
+    // A CLI release tagged since its window opened no longer needs current main (ADR-0767).
+    if (window.release === "cli" && (await releaseTagged(directory, window.preparation))) continue;
+    open.push(window);
+  }
   if (open.length === 0 || (await mainRed(directory, deadline))) return null;
   for (const [index, merge] of merges.entries()) {
     const head = heads[index];

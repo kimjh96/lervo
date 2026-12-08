@@ -20,6 +20,34 @@ export function mainContains(revision, { git = gitCommand } = {}) {
   }
 }
 
+/**
+ * Whether open pull request `number` into main, from this repository, carries `revision`: the
+ * pinned release candidate of ADR-0767, tagged before it merges. One API request reads the pull
+ * request; Git reads its head. A closed or forked pull request, or another base, carries nothing.
+ */
+export function pullRequestContains(
+  revision,
+  { repository, number, request, git = gitCommand } = {},
+) {
+  if (!/^[1-9]\d{0,8}$/u.test(String(number))) throw new Error("release_pull_request_invalid");
+  const pull = (request ?? createGitHubApi())(`repos/${repository}/pulls/${number}`);
+  if (
+    pull?.state !== "open" ||
+    pull.base?.ref !== "main" ||
+    pull.base?.repo?.full_name !== repository ||
+    pull.head?.repo?.full_name !== repository
+  )
+    return false;
+  git(["fetch", "--quiet", "--no-tags", "origin", `refs/pull/${number}/head`]);
+  try {
+    git(["merge-base", "--is-ancestor", revision, "FETCH_HEAD"]);
+    return true;
+  } catch (error) {
+    if (error?.status === 1) return false;
+    throw error;
+  }
+}
+
 function gitCommand(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }

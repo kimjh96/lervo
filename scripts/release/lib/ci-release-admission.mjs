@@ -22,9 +22,9 @@ function superseded(run, jobs) {
 
 /**
  * Whether one Code quality run admits a release effect for `revision`. A run on `main` admits it.
- * With `prepared`, the tag of a preparation commit that main contains (ADR-0712), the dispatched
- * run that verified that exact commit on its release branch admits it too, and only with full
- * coverage.
+ * With `prepared`, the tag of a preparation commit that main or the pinned release pull request
+ * contains (ADR-0712, ADR-0767), the dispatched run that verified that exact commit on its release
+ * branch admits it too, and only with full coverage.
  */
 export function evaluateReleaseCi({
   repository,

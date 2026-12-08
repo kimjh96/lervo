@@ -6,6 +6,13 @@ on:
     branches: [main]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      pull_request:
+        # ADR-0767: tag the release pull request's prepared head before it merges, so main never
+        # waits for a release. Empty keeps the ordinary dispatched run.
+        description: Open release pull request whose prepared head is tagged before it merges
+        required: false
+        default: ""
 
 permissions:
   actions: write
@@ -20,8 +27,9 @@ env:
   RELEASE_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   # ADR-0725, decision 4: after a main check that did not pass, only the tag step runs. The tag
   # still needs its preparation's own passing dispatched run, so a red main head no longer holds
-  # back a release that was verified before it merged.
-  TAG_ONLY: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' }}
+  # back a release that was verified before it merged. A pinned dispatch (ADR-0767) only tags too.
+  TAG_ONLY: ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || inputs.pull_request != '' }}
+  RELEASE_PINNED_PULL_REQUEST: ${{ inputs.pull_request }}
   RELEASE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
   GH_TOKEN: ${{ github.token }}
 
@@ -193,7 +201,8 @@ jobs:
         run: node scripts/release/commands/reconcile-release-workflow.mjs candidate
       # Every run tags a merged release that has no tag yet at its preparation commit (ADR-0712), so
       # neither a superseded check of the release merge nor intent merged after it leaves it untagged:
-      # the run of a newer main commit tags it (ADR-0741).
+      # the run of a newer main commit tags it (ADR-0741). A pinned dispatch tags the preparation its
+      # open release pull request carries instead, before that pull request merges (ADR-0767).
       - name: Tag a merged release at its preparation commit
         id: tag
         if: ${{ !cancelled() && (steps.admission.outputs.status == 'ready' || env.TAG_ONLY == 'true') }}
@@ -205,7 +214,7 @@ jobs:
       # the tag exists, a full rerun plans again and verifies `generated` metadata (ADR-0725). A
       # rerun that GitHub refuses, as for a run already rerunning, leaves the main guard to judge.
       - name: Rerun the failed main check now that its release is tagged
-        if: ${{ !cancelled() && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_run' && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}
         continue-on-error: true
         shell: bash
         env:

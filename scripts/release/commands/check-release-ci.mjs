@@ -1,15 +1,31 @@
 import { appendFile } from "node:fs/promises";
 
-import { observeReleaseCi } from "../lib/ci-release-observation.mjs";
+import {
+  mainContains,
+  observeReleaseCi,
+  pullRequestContains,
+} from "../lib/ci-release-observation.mjs";
 
 // `--plan` admits the source of a preparation; `--full --prepared` admits the tag of a preparation
-// commit that main contains, from its dispatched run (ADR-0712).
+// commit that main contains, from its dispatched run (ADR-0712). With RELEASE_PINNED_PULL_REQUEST,
+// the tag may also name a preparation that the open release pull request carries, before it merges
+// (ADR-0767).
+const repository = process.env.GITHUB_REPOSITORY;
+const prepared = process.argv.includes("--prepared");
+const requireFull = process.argv.includes("--full");
+const pinned = process.env.RELEASE_PINNED_PULL_REQUEST ?? "";
+if (pinned !== "" && !(prepared && requireFull)) throw new Error("release_pin_needs_prepared_tag");
 const result = observeReleaseCi({
-  repository: process.env.GITHUB_REPOSITORY,
+  repository,
   revision: process.env.RELEASE_SOURCE_SHA,
   runId: process.env.RELEASE_CI_RUN_ID,
-  requireFull: process.argv.includes("--full"),
-  prepared: process.argv.includes("--prepared"),
+  requireFull,
+  prepared,
+  contains:
+    pinned === ""
+      ? mainContains
+      : (revision) =>
+          mainContains(revision) || pullRequestContains(revision, { repository, number: pinned }),
 });
 process.stdout.write(`${JSON.stringify(result)}\n`);
 if (process.argv.includes("--plan"))

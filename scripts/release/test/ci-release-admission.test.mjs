@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import { evaluateReleaseCi, supersededStep } from "../lib/ci-release-admission.mjs";
-import { mainContains, observeReleaseCi } from "../lib/ci-release-observation.mjs";
+import {
+  mainContains,
+  observeReleaseCi,
+  pullRequestContains,
+} from "../lib/ci-release-observation.mjs";
 import { renderReleasePrBody } from "../lib/release-pr-body.mjs";
 
 const revision = "a".repeat(40);
@@ -241,6 +245,52 @@ describe("release effect CI admission", () => {
     ]);
     expect(mainContains(revision, { git: git(1) })).toBe(false);
     expect(() => mainContains(revision, { git: git(128) })).toThrow("git failed");
+  });
+
+  it("reads a pinned pull request's containment only for an open same-repository pull to main", () => {
+    // ADR-0767: a preparation is tagged from its open release pull request before it merges.
+    const open = {
+      state: "open",
+      base: { ref: "main", repo: { full_name: repository } },
+      head: { repo: { full_name: repository } },
+    };
+    const calls = [];
+    const git = (status) => (args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "merge-base" && status !== 0)
+        throw Object.assign(new Error("git failed"), { status });
+      return "";
+    };
+    const read = (pull) => (path) => {
+      calls.push(path);
+      return pull;
+    };
+    const ask = (pull, status = 0, number = 1416) =>
+      pullRequestContains(revision, { repository, number, request: read(pull), git: git(status) });
+    expect(ask(open)).toBe(true);
+    expect(calls).toEqual([
+      `repos/${repository}/pulls/1416`,
+      "fetch --quiet --no-tags origin refs/pull/1416/head",
+      `merge-base --is-ancestor ${revision} FETCH_HEAD`,
+    ]);
+    expect(ask(open, 1)).toBe(false);
+    expect(() => ask(open, 128)).toThrow("git failed");
+    // A closed or merged pull, another base, or a fork's head never admits, and reads no Git.
+    calls.length = 0;
+    for (const pull of [
+      { ...open, state: "closed" },
+      { ...open, base: { ...open.base, ref: "release" } },
+      { ...open, base: { ref: "main", repo: { full_name: "fork/repo" } } },
+      { ...open, head: { repo: { full_name: "fork/repo" } } },
+      null,
+    ])
+      expect(ask(pull)).toBe(false);
+    expect(calls.filter((call) => !call.startsWith("repos/"))).toEqual([]);
+    // A value that is not a pull request number is refused before any read.
+    calls.length = 0;
+    for (const number of ["0", "1;true", "../1", "1234567890"])
+      expect(() => ask(open, 0, number)).toThrow("release_pull_request_invalid");
+    expect(calls).toEqual([]);
   });
 });
 
