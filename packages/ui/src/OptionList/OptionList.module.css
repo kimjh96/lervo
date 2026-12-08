@@ -23,8 +23,9 @@
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-/* The list sits on glass, so hover and choice use the filled tints, which show in both modes. */
-.option:hover:not(:disabled) {
+/* The list sits on glass, so hover and choice use the filled tints, which show in both modes. Only a
+   line not chosen takes the hover fill: a chosen line keeps its selected fill under the pointer. */
+.option:hover:not(:disabled, [aria-checked="true"]) {
   background: var(--color-surface-hover-filled);
 }
 
@@ -130,8 +131,10 @@
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-.other:hover:not(:has(:disabled)),
-.other:has(> input:focus) {
+/* As an option's, only a line not chosen takes the hover fill, under the pointer or while its field
+   holds the focus; a chosen line keeps its selected fill as the person writes. */
+.other:hover:not([data-checked], :has(:disabled)),
+.other:not([data-checked]):has(> input:focus) {
   background: var(--color-surface-hover-filled);
 }
 

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c5cb8378ab8072be6222bd70"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A chosen answer to a question keeps its selected fill under the pointer, and a chosen Other line keeps it while the person writes, instead of paling to the hover fill"

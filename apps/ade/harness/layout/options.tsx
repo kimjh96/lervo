@@ -1,16 +1,18 @@
 // The layout harness's question choices (Lervo ADE sessions, "Questions"). It lays out the real
 // `OptionList` with its "Other" line on an opaque surface, so `scripts/layout-options.mjs` can hold
-// the pointer down on the line's mark and in its field and read the line's fill.
+// the pointer down on the line's mark and in its field, and point at a chosen line, and read the
+// lines' fills.
 import { OptionList } from "@lervo/ui";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 
+/** The line already chosen: the first option, the "Other" line, or none. */
+export type Chosen = "option" | "other";
+
 const QUESTION = "layout-question";
 const QUESTION_TEXT = "Which way?";
-const OPTIONS = [
-  { key: "left", label: "Left", checked: false },
-  { key: "right", label: "Right", checked: false },
-];
+const LEFT = "Left";
+const RIGHT = "Right";
 const OTHER_CHOICE = "Other";
 const OTHER_FIELD = "Your own words";
 const OTHER_PLACEHOLDER = "Write your own";
@@ -19,7 +21,7 @@ const OTHER_WORDS = "A path between the two";
 const ignore = () => undefined;
 
 /** Shows one question's choices, with words already in the "Other" field to select. */
-export function options(root: Root): void {
+export function options(root: Root, chosen?: Chosen): void {
   flushSync(() => {
     root.render(
       <div
@@ -34,9 +36,12 @@ export function options(root: Root): void {
         <OptionList
           multi={false}
           labelledBy={QUESTION}
-          options={OPTIONS}
+          options={[
+            { key: "left", label: LEFT, checked: chosen === "option" },
+            { key: "right", label: RIGHT, checked: false },
+          ]}
           other={{
-            checked: false,
+            checked: chosen === "other",
             choiceLabel: OTHER_CHOICE,
             fieldLabel: OTHER_FIELD,
             placeholder: OTHER_PLACEHOLDER,

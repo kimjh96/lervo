@@ -26,7 +26,7 @@ import { WholeMessages } from "../../src/features/conversation/view/whole-messag
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
 import { following, followingAppend } from "./following";
-import { options } from "./options";
+import { type Chosen, options } from "./options";
 import { speakers } from "./speakers";
 
 /** What each agent does, in the order their turns started; the first leads. */
@@ -246,7 +246,7 @@ function notice(): void {
       following: () => void;
       followingAppend: () => void;
       arrivals: ReturnType<typeof arrivals>;
-      options: () => void;
+      options: (chosen?: Chosen) => void;
     };
   }
 ).__layout = {
@@ -258,5 +258,5 @@ function notice(): void {
   following: () => following(root, intl),
   followingAppend,
   arrivals: arrivals(root, intl),
-  options: () => options(root),
+  options: (chosen?: Chosen) => options(root, chosen),
 };
