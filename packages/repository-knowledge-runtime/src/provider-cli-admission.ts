@@ -11,6 +11,7 @@ import {
   type ProviderCliIdentity,
 } from "./provider-cli-detection.js";
 import { detectProviderCliPaths } from "./provider-cli-detection.js";
+import { observeProviderCli, type ProviderCliIdentification } from "./provider-cli-identity.js";
 import { readProviderCliCache, readProviderCliOverrides } from "./provider-cli-store.js";
 export const PROVIDER_CLI_REFRESH_MS = 60_000;
 import { PROVIDER_CLI_STATE_PATH, providerCliProjection } from "./provider-cli-projection.js";
@@ -48,6 +49,33 @@ export async function resolveAdmittedProviderCli(
     input.directory ??
     resolve((input.ports ?? defaultProviderCliDetectionPorts()).home, ".lervo/state/provider-clis");
   return withProviderCliCacheLock(directory, () => admitProviderCli({ ...input, directory }));
+}
+
+/**
+ * A probe result holds only while the executable it probed is still the one identified. A re-check
+ * whose version command failed or timed out, or that threw, observed nothing, so it is unfinished;
+ * one that finished and saw another identity or no identifiable executable is `identity_changed`.
+ */
+async function recheckedProbeResult(
+  identity: ProviderCliIdentity,
+  result: ProviderCliProbeResult,
+  ports: ProviderCliDetectionPorts,
+  environment: NodeJS.ProcessEnv,
+): Promise<ProviderCliProbeResult> {
+  const after = await observeProviderCli(
+    identity.provider,
+    identity.executable,
+    ports,
+    environment,
+    identity,
+  ).catch((): ProviderCliIdentification => ({ outcome: "unfinished" }));
+  if (after.outcome === "identified" && after.identity.identityHash === identity.identityHash)
+    return result;
+  return {
+    admitted: false,
+    reason: after.outcome === "unfinished" ? "identity_check_unfinished" : "identity_changed",
+    exposedTools: [],
+  };
 }
 
 async function admitProviderCli(input: ResolveProviderCliInput) {
@@ -161,24 +189,10 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
         }
         entry = {
           identityHash: identity.identityHash,
-          result,
+          result: await recheckedProbeResult(identity, result, ports, detected.environment),
           probedAt: now.toISOString(),
           failures: Math.min(32, (cached?.failures ?? 0) + 1),
         };
-        const after = await identifyProviderCli(
-          provider,
-          identity.executable,
-          ports,
-          detected.environment,
-          identity,
-        ).catch(() => null);
-        if (after?.identityHash !== identity.identityHash)
-          entry = {
-            identityHash: identity.identityHash,
-            result: { admitted: false, reason: "identity_changed", exposedTools: [] },
-            probedAt: now.toISOString(),
-            failures: Math.min(32, (cached?.failures ?? 0) + 1),
-          };
       }
       if (entry === undefined) continue;
       if (entry.result.admitted) {

@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -66,3 +66,8 @@ export const memoryDeliveryMeasureEventSchemaVersion = 24 as const;
  * operation of a terminal `Stop` under its own stage (pli_3c352860).
  */
 export const stopStageCatalogEventSchemaVersion = 25 as const;
+/**
+ * The writer version whose `provider.cli.rejected` may give `identity_check_unfinished`: the
+ * identity check after an admission probe did not finish, so nothing was observed to change.
+ */
+export const identityCheckUnfinishedEventSchemaVersion = 26 as const;

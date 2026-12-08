@@ -47,6 +47,7 @@ import {
   executionStagesObservedBeforeV13,
   executionStagesObservedBeforeV25,
 } from "./execution-observability-event.js";
+import { providerCliRejectedBeforeV26 } from "./provider-cli-event.js";
 
 export const eventTypesV1 = [
   "run.requested",
@@ -292,7 +293,12 @@ export const eventTypesV24 = eventTypesV23;
  * (`executionStagesObservedBeforeV25`); no new event type.
  */
 export const eventTypesV25 = eventTypesV24;
-export const eventTypes = eventTypesV25;
+/**
+ * pli_bbce7687: `provider.cli.rejected` may give `identity_check_unfinished`
+ * (`providerCliRejectedBeforeV26`); no new event type.
+ */
+export const eventTypesV26 = eventTypesV25;
+export const eventTypes = eventTypesV26;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -362,6 +368,7 @@ const eventEnvelopeInvariants = [
   terminalTurnObservedBeforeV12,
   executionStagesObservedBeforeV13,
   executionStagesObservedBeforeV25,
+  providerCliRejectedBeforeV26,
   terminalContextPreparedBeforeV15,
   agentContextPromotedBeforeV16,
   terminalTurnObservedBeforeV17,
@@ -466,6 +473,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV23 }, schemaVersion: { const: 23 } } },
     { properties: { type: { enum: eventTypesV24 }, schemaVersion: { const: 24 } } },
     { properties: { type: { enum: eventTypesV25 }, schemaVersion: { const: 25 } } },
+    { properties: { type: { enum: eventTypesV26 }, schemaVersion: { const: 26 } } },
   ],
 } as const;
 
@@ -563,7 +571,11 @@ export type EventEnvelopeV25 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 25;
   type: (typeof eventTypesV25)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV25, "schemaVersion"> & {
+export type EventEnvelopeV26 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 26;
+  type: (typeof eventTypesV26)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV26, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -589,7 +601,8 @@ export type EventEnvelope = Omit<EventEnvelopeV25, "schemaVersion"> & {
     | 22
     | 23
     | 24
-    | 25;
+    | 25
+    | 26;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -601,4 +614,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV25)[number];
+export type EventType = (typeof eventTypesV26)[number];
