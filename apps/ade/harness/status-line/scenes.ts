@@ -63,6 +63,11 @@ export interface Scene {
   readonly watchMs: number;
   /** When every place must have stopped moving, in milliseconds after the first step. */
   readonly settlesBy?: number;
+  /**
+   * Words, as the line shows them with their agent, that a record turns away from while the words
+   * before them are still above half: the line turns back before they show whole.
+   */
+  readonly fleeting?: string;
 }
 
 /**
@@ -179,6 +184,18 @@ const STRESS: Record<string, Scene> = {
       [120, r([at("Yuna", "Thinking")])],
     ],
     watchMs: 1600,
+  },
+  // The words come back 40 ms into a change, while still above half: the line turns back to them
+  // at once, so the new words never show whole.
+  "back-quick": {
+    width: 640,
+    before: r([at("Yuna", "Thinking")]),
+    steps: [
+      [0, r([at("Yuna", "Read is running")])],
+      [40, r([at("Yuna", "Thinking")])],
+    ],
+    watchMs: 1600,
+    fleeting: "Yuna · Read is running",
   },
   // The turn ends 60 ms into a change.
   "stop-mid": {

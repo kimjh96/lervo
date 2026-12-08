@@ -227,7 +227,16 @@ function read() {
       ];
       return `${name}:${moves.join("+")}`;
     });
-  return { ink, texts, overlap, stalled: stalledOf(place), held, dot: dotOf(place) };
+  // The clauses' places open on the line, more than a pixel wide, with words in them or not.
+  const places = [...place.querySelectorAll('[data-place]:not([data-place=""])')].flatMap(
+    (clause) => {
+      const box = clause.getBoundingClientRect();
+      if (getComputedStyle(clause).visibility === "hidden" || box.height <= 1) return [];
+      if (shownWidth(clause, box, place) <= 1) return [];
+      return [clause.getAttribute("data-place") ?? ""];
+    },
+  );
+  return { ink, texts, places, overlap, stalled: stalledOf(place), held, dot: dotOf(place) };
 }
 
 (globalThis as { __line?: unknown }).__line = {
@@ -238,6 +247,7 @@ function read() {
         steps: scene.steps.map(([ms]) => ms),
         watchMs: scene.watchMs,
         settlesBy: scene.settlesBy,
+        fleeting: scene.fleeting,
       },
     ]),
   ),

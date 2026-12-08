@@ -221,17 +221,25 @@ function lateMoves(frames, settlesBy) {
  * both show words at 0.5 or more, in the sentence's clauses as a whole or in one clause's place:
  * the words go before the words that come for them show, so the sentence or a clause stands empty.
  * A separator kept whole beside a changing clause is not its words. A clause's place counts only
- * while it is on the line, so a clause that leaves and comes back later stood nowhere between.
+ * while it is on the line, so a clause that leaves and comes back later stood nowhere between. A
+ * frame's `places` names the places open on the line, more than a pixel wide, so a place that stays
+ * open while its old words went and its new have not come counts as empty; a frame without it
+ * counts a place as open while words show in it.
  * Words cross in one place on one clock (ADE motion, "Working status"), so no such frame may come.
  */
 export function hollows(frames) {
-  const keys = new Set(frames.flatMap((frame) => frame.texts.map((each) => each.clause)));
+  const keys = new Set([
+    ...frames.flatMap((frame) => frame.texts.map((each) => each.clause)),
+    ...frames.flatMap((frame) => frame.places ?? []),
+  ]);
   keys.delete(null);
-  // The most a frame shows of the words `inside` takes, or null where none of them is on the line.
-  const wordsOf = (inside) =>
+  // The most a frame shows of the words `inside` takes, 0 in an open place with none, or null
+  // where the place `key` names is not on the line.
+  const wordsOf = (inside, key) =>
     frames.map((frame) => {
       const words = frame.texts.filter((each) => inside(each.clause) && !SEPARATOR.test(each.text));
-      return words.length === 0 ? null : Math.max(...words.map((each) => each.opacity));
+      if (words.length > 0) return Math.max(...words.map((each) => each.opacity));
+      return key !== undefined && frame.places?.includes(key) === true ? 0 : null;
     });
   // The frames with no words at 0.05 between two with words at 0.5, in each stretch on the line.
   const gaps = (words, whole) => {
@@ -255,13 +263,23 @@ export function hollows(frames) {
     ),
     ...[...keys].flatMap((key) =>
       gaps(
-        wordsOf((clause) => clause === key),
+        wordsOf((clause) => clause === key, key),
         false,
       ),
     ),
   ]);
   return frames.filter((frame) => hollow.has(frame)).map((frame) => frame.t);
 }
+
+/**
+ * The times a text shows at 0.9 or more. Words a record turns away from while they are still under
+ * half come back no further: the crossing turns back from them, so they never show whole (ADE
+ * motion, "Working status").
+ */
+export const wholeAt = (frames, text) =>
+  frames
+    .filter((frame) => frame.texts.some((each) => each.text === text && each.opacity >= 0.9))
+    .map((frame) => frame.t);
 
 /** The findings of a verdict, one line each, or none when the frames show nothing wrong. */
 export const findingsOf = (verdict) =>
