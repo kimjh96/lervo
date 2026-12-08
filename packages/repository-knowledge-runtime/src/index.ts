@@ -127,7 +127,10 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
-export { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
+export {
+  knowledgeStoreViewInspection,
+  knowledgeStoreViewInspectionStorage,
+} from "./knowledge-store-view-inspection.js";
 export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationGate,
@@ -151,6 +154,7 @@ export {
 export {
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
+  storePlanReaders,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
@@ -188,6 +192,14 @@ export {
   type OwnerRuleTurnCallAnswer,
   type OwnerRuleTurnJudgment,
 } from "./owner-rule-turn-judge.js";
+export {
+  afterHoldOf,
+  correctionToJudge,
+  heldRuleIds,
+  namedCorrections,
+  rejudgedAfterHold,
+  violatedRuleIds,
+} from "./owner-rule-turn-correction.js";
 export {
   noteUnrecordedTurnJudgment,
   readUnrecordedTurnJudgments,

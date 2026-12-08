@@ -73,6 +73,31 @@ describe("a failed agent memory step (rule_71ba2fb3)", () => {
     expect(report(await readAgentMemoryStepFailures(root)).items).toEqual([]);
   });
 
+  it("says a failed cycle ran no step after its throw", () => {
+    const [cycle, rise] = agentMemoryStepAttentionItems(
+      [
+        {
+          step: "cycle",
+          code: "store unreadable",
+          firstAt: "2026-12-08T09:00:00.000Z",
+          lastAt: "2026-12-08T09:00:00.000Z",
+          failures: 1,
+        },
+        {
+          step: "rise",
+          code: "roles unreadable",
+          firstAt: "2026-12-08T09:00:00.000Z",
+          lastAt: "2026-12-08T09:00:00.000Z",
+          failures: 1,
+        },
+      ],
+      observedAt,
+    );
+    expect(cycle!.instruction).toContain("in its next cycle; no step of the failed cycle ran");
+    expect(cycle!.instruction).not.toContain("the steps after it still ran");
+    expect(rise!.instruction).toContain("the steps after it still ran");
+  });
+
   it("shows nothing when the record did not read", () => {
     expect(agentMemoryStepAttentionItems(null, observedAt)).toEqual([]);
     expect(report(null).items).toEqual([]);

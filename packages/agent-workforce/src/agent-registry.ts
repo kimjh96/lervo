@@ -1,3 +1,4 @@
+import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
 import { type AgentRoleUnresolvedCode, type WorkforceAgent } from "./types.js";
 import {
   assertRoleContractBinding,
@@ -231,12 +232,16 @@ export async function registry(
 /**
  * The project's agents, each verified against its role contract. An agent whose role does not
  * resolve in this checkout is listed with `roleResolution` rather than failing the list, so one
- * unresolved role never hides the rest of the team (ADR-0674).
+ * unresolved role never hides the rest of the team (ADR-0674). With `readOnly` it creates nothing:
+ * a repository without a coordination home has no agents, as it has no assignments, where the
+ * read-only home lookup alone would refuse it and fail a reader such as the memory rise.
  */
 export async function listAgents(
   root: string,
   options: { readOnly?: boolean } = {},
 ): Promise<WorkforceAgent[]> {
+  if (options.readOnly === true && (await inspectRepositoryCoordinationHome(root)) === null)
+    return [];
   return structuredClone((await readVerifiedAgents(root, options)).agents);
 }
 

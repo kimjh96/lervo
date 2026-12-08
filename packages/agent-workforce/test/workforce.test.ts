@@ -6,6 +6,10 @@ import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
+  inspectRepositoryCoordinationHome,
+  resolveRepositoryCoordinationHome,
+} from "@lervo/project-storage";
+import {
   hashCapabilityFiles,
   installCapabilityPackage,
   readCapabilityPackage,
@@ -680,6 +684,17 @@ describe("repository agent workforce", () => {
       true,
     );
     expect(inventoryReads.count).toBe(1);
+  });
+
+  it("reads no agents where no coordination home exists, and creates none", async () => {
+    const root = await repository();
+    expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
+    expect(await listAgents(root, { readOnly: true })).toEqual([]);
+    expect(await listAssignments(root, { readOnly: true })).toEqual([]);
+    expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
+    // The home lookup itself still refuses a missing home, which a caller such as the coordination
+    // gate reads as open.
+    await expect(resolveRepositoryCoordinationHome(root, { readOnly: true })).rejects.toThrow();
   });
 
   it("reads role sources once per agent or assignment listing", async () => {
