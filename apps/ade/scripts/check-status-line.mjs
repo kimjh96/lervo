@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, open, serve, webkit } from "./harness-page.mjs";
 import { findingsOf, judge } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
@@ -112,7 +112,7 @@ try {
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
         await page.clock.install({ time: 0 });
-        await page.goto(site.url);
+        await open(page, site.url);
         await page.waitForFunction(() => globalThis.__line !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
