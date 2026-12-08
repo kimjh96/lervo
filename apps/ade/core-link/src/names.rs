@@ -61,6 +61,9 @@ pub(crate) const DECODER_MESSAGE_ID: &str = "decoder.message_id";
 pub(crate) const DECODER_PRESSED_AT: &str = "decoder.pressed_at";
 /// `turns.watch`'s `notices`, after which a process says lines for quiet conversations by itself.
 pub(crate) const CORE_NOTICES: &str = "core.notices";
+/// `turns.watch`'s `nextSteps`, after which a process says the `work_next` line: the records a
+/// turn named as its next steps (ADR-0731). Only with `notices`.
+pub(crate) const CORE_WORK_NEXT: &str = "core.work_next";
 /// `message.read`, which answers the whole of a message of the owner's that the core keeps.
 pub(crate) const MESSAGE_READ: &str = "message.read";
 /// `decoder.open`'s `stopInput`: the bytes that stop a turn, with the opening's answer.

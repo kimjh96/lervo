@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-30
+Amended by: [ADR-0774](../../operations/services/continuous-integration/0774-run-the-code-quality-tests-in-six-shards.md) (A1: a trusted main run passed every shard of its own matrix)
 Amends: [ADR-0565](../../operations/services/0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md) (Stage 1 ledgers and Stage 2 trust)
 
 ## Context

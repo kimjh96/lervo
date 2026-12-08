@@ -4,6 +4,7 @@ import {
   claudeKnowledge,
   claudeKnowledgeToolCalls,
   claudeModelContexts,
+  claudeNamedPaths,
 } from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
@@ -134,6 +135,70 @@ describe("Claude Code model contexts (ADR-0687)", () => {
       "",
     ];
     expect(claudeModelContexts(lines)).toEqual(["A", "B"]);
+  });
+});
+
+describe("where a Claude Code tool call reaches (ADR-0743)", () => {
+  const home = "/Users/noel";
+
+  it("reads the working directory and each path field, with `~` as the home directory", () => {
+    expect(
+      claudeNamedPaths("Write", { file_path: "~/orca/a.md", content: "x" }, cwd, home),
+    ).toEqual(["/repo", "/Users/noel/orca/a.md"]);
+    expect(claudeNamedPaths("Read", { file_path: "docs/a.md" }, cwd, home)).toEqual([
+      "/repo",
+      "/repo/docs/a.md",
+    ]);
+    expect(claudeNamedPaths("Grep", { pattern: "x", path: "/Users/noel/orca" }, cwd, home)).toEqual(
+      ["/repo", "/Users/noel/orca"],
+    );
+    // Glob reaches its pattern from its directory.
+    expect(claudeNamedPaths("Glob", { pattern: "old/**", path: "/srv" }, cwd, home)).toEqual([
+      "/repo",
+      "/srv",
+      "/srv/old/**",
+    ]);
+    // Grep's glob reaches from its directory the same way, and braces are each choice.
+    for (const glob of ["old/**", "**/old/*", "o*/x"])
+      expect(claudeNamedPaths("Grep", { pattern: "x", path: "/repo", glob }, cwd, home)).toEqual([
+        "/repo",
+        `/repo/${glob}`,
+      ]);
+    expect(claudeNamedPaths("Grep", { pattern: "x", glob: "{o,}ld/x" }, cwd, home)).toEqual([
+      "/repo",
+      "/repo/old/x",
+      "/repo/ld/x",
+    ]);
+    expect(claudeNamedPaths("Read", { file_path: "a", glob: "old/**" }, cwd, home)).toEqual([
+      "/repo",
+      "/repo/a",
+    ]);
+    expect(claudeNamedPaths("Glob", { pattern: "~/orca/*.md" }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/orca/*.md",
+    ]);
+    expect(claudeNamedPaths("NotebookEdit", { notebook_path: "~/n.ipynb" }, cwd, home)).toEqual([
+      "/repo",
+      "/Users/noel/n.ipynb",
+    ]);
+    expect(claudeNamedPaths("WebFetch", { url: "https://example.com" }, cwd, home)).toEqual([
+      "/repo",
+    ]);
+    expect(claudeNamedPaths("Bash", { command: "cd ~/orca && ls" }, cwd, home)).toEqual([
+      "/Users/noel/orca",
+    ]);
+    expect(claudeKnowledge.namedPaths("Bash", { command: "ls" }, cwd, home)).toEqual(["/repo"]);
+  });
+
+  it("reads actions every statement runs, and the code it cannot read that names GitHub", () => {
+    expect(claudeKnowledgeToolCalls("Bash", { command: "bash -lc 'gh pr review 1'" }, cwd)).toEqual(
+      [{ kind: "action", action: "review", githubPost: true }],
+    );
+    expect(
+      claudeKnowledge.githubUnread("Bash", { command: "node -e \"x('gh pr review 1')\"" }),
+    ).toBe("node\n-e\nx('gh pr review 1')");
+    expect(claudeKnowledge.githubUnread("Bash", { command: "gh pr view 1" })).toBeNull();
+    expect(claudeKnowledge.githubUnread("Write", { file_path: "gh", content: "gh" })).toBeNull();
   });
 });
 

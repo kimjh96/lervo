@@ -9,7 +9,7 @@ An agent changes [work records](../work-records.md) with `lervo work` ([ADR-0700
 lervo work list
 lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
 lervo work assign <item-id> --to <agent-id> [--in <workspace-id>]
-lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem]
+lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>]
 lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>]
 lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]
@@ -31,7 +31,8 @@ Each field appears only when it has something to say.
 - **Who acts.** The agent and the conversation of the provider session the command runs in, as its hosted launch record names them. `LERVO_AGENT_ID` must name the same agent. Anything else is refused with `agent_not_caller`. Launch records that do not read are refused with `launch_records_unreadable`.
 - **The session that really ran it.** Each change's event carries the session of the nearest process above the command that Lervo launched, as terminal events name it. An environment can name another session of the same user; the event then shows which one ran. It refuses nothing. When no such process is found, the event names no session.
 - **The turn.** Which record a turn is for comes from the ledger, by the session. Without `<item-id>`, `done` and `ask` mean that record.
-- **`list`** shows only the caller's own: its move, what it waits for, what waits for the owner, and what it gave away.
+- **`list`** shows only the caller's own: its move, what it waits for, what waits for the owner, and what it gave away. To the owner's delegate it also shows what else the owner holds and did not stop ([ADR-0765](../../../decisions/coordination/work-records/0765-let-the-owners-delegate-act-on-what-the-owner-holds.md)); when the project's agents do not read, it lists the rest and warns.
+- **For the owner.** `done`, `return`, `drop`, and `assign <item-id>` on a record the owner holds read the project's agents to tell whether the caller is the owner's delegate. Agents that do not read are refused with `agent_registry_unreadable`, and nothing changes; a record the owner does not hold never reads them.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
 - **`ask`** without `--to` asks the next one above the caller. `--to owner` by the record's worker makes a question record that the owner's answer closes, so work assigned `--after` it starts by itself ([reach](reach.md)); `--title` and `--done-when` name it and are taken only with `--to owner`.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
@@ -54,5 +55,7 @@ The rules trust the commit they are given, so the commands check it first.
 A terminal turn of an agent's session is always told how much of its own work it has in that conversation, and nothing when it has none. The line is near the top of the context, so no cut leaves it out. The records follow while they fit, six of each at most, and work that waits for other work says so.
 
 A turn the owner's message started is also told what waits for the owner that the agent may take up again. The records say so: the core wrote the owner's message and the session before it gave the message to the agent. No text is read for it.
+
+The owner's delegate of [ADR-0765](../../../decisions/coordination/work-records/0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) is also told what the owner holds and did not stop, with the three commands that act on it ([ADR-0768](../../../decisions/coordination/work-records/0768-call-the-owners-delegate-on-what-the-owner-holds.md)). The project's agents are read only while the owner holds such a record; a registry that does not read gives one line with `owner_delegate_unreadable`.
 
 A session that is no agent's is told none. Records that cannot be read give one line with `work_unchecked`, never an empty list. A turn whose context could not be made says that no work is shown, and names `lervo work list`.

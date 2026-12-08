@@ -27,9 +27,10 @@ export interface DoneReading {
   /**
    * The misses each approval refusal names on this copy of the records: `work_not_approved` those
    * of the commit given, or of the held result `by` takes, as the rules decide it, and
-   * `work_result_unapproved` those of the results under the record.
+   * `work_result_unapproved` those of the results under the record. `ownerDelegate` says whether
+   * `by` acts for the owner (ADR-0765).
    */
-  missesFor(latest: WorkLedger, by: WorkAgent): RefusalMisses;
+  missesFor(latest: WorkLedger, by: WorkAgent, ownerDelegate?: boolean): RefusalMisses;
 }
 
 /**
@@ -56,11 +57,12 @@ export async function readDoneLanded(
     landed: read.landed,
     // A result given since Git read the old one must start the move over (Bora on d0ecbe70b).
     current: (latest) => resultsOf(latest).join() === asked.join(),
-    missesFor: (latest, by) => {
+    missesFor: (latest, by, ownerDelegate) => {
       const record = latest.records.get(itemId);
-      const takes = record !== undefined && heldResult(latest, record, by);
+      const takes = record !== undefined && heldResult(latest, record, by, ownerDelegate);
       return new Map([
-        ["work_not_approved", missesOf([takes ? record.result!.commit : commit])],
+        // A result that names no commit is taken on the one given (ADR-0771).
+        ["work_not_approved", missesOf([takes ? (record.result!.commit ?? commit) : commit])],
         ["work_result_unapproved", missesOf(under)],
       ]);
     },

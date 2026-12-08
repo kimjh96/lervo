@@ -14,9 +14,11 @@ import {
 import {
   foregroundShareNextAt,
   latestForegroundShareGrant,
+  isOutsideSharePurpose,
   KNOWLEDGE_FOREGROUND_YIELD,
   recordForegroundShareGrant,
   type KnowledgeProviderAdmissionMode,
+  type OutsideSharePurpose,
 } from "./foreground-share.js";
 import {
   foregroundShareYields,
@@ -61,14 +63,14 @@ function pauseBypassed(
 
 /**
  * How a call is admitted: by the host's idle limit, the foreground share, or, while a turn runs,
- * as a placement or a turn rejudgment outside the share's spacing.
+ * as a placement, a turn rejudgment, or a captured rule's cross-check outside the share's spacing.
  */
 function admissionMode(
   liveWorkPending: boolean,
   purpose: string | undefined,
 ): KnowledgeProviderAdmissionMode {
   if (!liveWorkPending) return "idle";
-  if (purpose === "owner_rule_placement" || purpose === "owner_rule_turn_rejudge") return purpose;
+  if (isOutsideSharePurpose(purpose)) return purpose;
   return "foreground_share";
 }
 
@@ -125,7 +127,8 @@ function withdrawWaitingRequest(db: DatabaseSync, repositoryHash: string): false
  * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
  * stays host capacity (ADR-0675). A placement call for a new owner rule text skips the interval
  * and leaves the share untouched, but still runs one at a time and waits for a pause (ADR-0733);
- * so does a call that judges an unchecked turn again (ADR-0745). An open share goes first to the
+ * so does a call that judges an unchecked turn again (ADR-0745), and the cross-check of a rule an
+ * owner-turn assessment planned (ADR-0755). An open share goes first to the
  * class that waits for it and was served least recently, so owner-turn work, which asks first in
  * every worker turn, cannot take every share from convergence (ADR-0755).
  */
@@ -141,9 +144,12 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * `owner_rule_turn_rejudge`: a call that judges a turn its `Stop` left unchecked (ADR-0738).
    * Turns run nearly all day, so it is admitted while one runs on the placement's terms: outside
    * the share's spacing, one call at a time, pauses applied, and no share grant (ADR-0745).
+   *
+   * `owner_rule_cross_check`: the ADR-0561 cross-check of the owner rule an owner-turn
+   * assessment planned, on the same terms. Each assessment gets at most one, so it follows the
+   * assessment's own admission instead of waiting a second share interval (ADR-0755).
    */
-  purpose?:
-    "availability_probe" | "pause_reprobe" | "owner_rule_placement" | "owner_rule_turn_rejudge";
+  purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose;
   /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */
   shareClass?: ForegroundShareClass;
   liveWorkPending: () => Promise<boolean>;

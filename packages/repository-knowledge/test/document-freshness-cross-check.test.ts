@@ -550,4 +550,48 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       }).map((entry) => entry.reason),
     ).toEqual(["budget_exceeded"]);
   });
+
+  it("drops the debt of a finding the cycle no longer observes (ADR-0735)", () => {
+    const now = new Date("2026-12-08T00:00:00.000Z");
+    const exhausted = (id: string, findingDigest: string) => ({
+      ...candidate([managed]),
+      candidateId: id,
+      findingDigest,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      state: "rejected" as const,
+      rejection: {
+        reasonCode: "freshness_budget_exhausted" as const,
+        rejectorKind: "budget" as const,
+        contestedHunkIds: [],
+      },
+    });
+    const gone = exhausted(`kfresh_${"7".repeat(24)}`, `sha256:${"a".repeat(64)}`);
+    const seen = exhausted(`kfresh_${"8".repeat(24)}`, `sha256:${"b".repeat(64)}`);
+    const previous = projectDocumentFreshnessDebt({ candidates: [gone, seen], previous: [], now });
+    expect(previous.map((entry) => entry.findingDigest)).toEqual([
+      gone.findingDigest,
+      seen.findingDigest,
+    ]);
+    const later = new Date("2026-12-09T00:00:00.000Z");
+    // Without an observation the debt carries forward unchanged.
+    expect(
+      projectDocumentFreshnessDebt({ candidates: [gone, seen], previous, now: later }),
+    ).toEqual(previous);
+    // A cycle that observes only one finding keeps that debt and drops the other, prior or new.
+    const observed = new Set([seen.findingDigest]);
+    expect(
+      projectDocumentFreshnessDebt({ candidates: [gone, seen], previous, now: later, observed }),
+    ).toEqual([previous[1]]);
+    expect(
+      projectDocumentFreshnessDebt({ candidates: [gone, seen], previous: [], now, observed }),
+    ).toEqual([previous[1]]);
+    expect(
+      projectDocumentFreshnessDebt({
+        candidates: [gone, seen],
+        previous,
+        now: later,
+        observed: new Set(),
+      }),
+    ).toEqual([]);
+  });
 });

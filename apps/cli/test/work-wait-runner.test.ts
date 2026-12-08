@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { localProcessIdentity } from "@lervo/project-storage";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   exitPath,
@@ -92,6 +92,44 @@ async function goneWithin(pid: number, ms: number): Promise<boolean> {
   }
 }
 
+/**
+ * The program's output once a line of it matches `line`. A program on a loaded host can take
+ * seconds to start, so this waits for what it prints instead of guessing a time; a program that
+ * never prints fails the test with what it did print.
+ */
+async function printed(path: string, line: RegExp): Promise<string> {
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const output = await readFile(outputPath(path), "utf8").catch(() => "");
+    if (line.test(output)) return output;
+    if (Date.now() >= deadline) {
+      throw new Error(`The program never printed ${line}; it printed ${JSON.stringify(output)}.`);
+    }
+    await new Promise((settle) => setTimeout(settle, 20));
+  }
+}
+
+/**
+ * Runs the program with a stop and a deadline the test calls itself: the stop as the core sends it
+ * once nobody waits, and the deadline as its timer fires, but only once the program has started.
+ */
+function stoppable(path: string, runner: ReturnType<typeof ports>) {
+  let stop: (() => void) | null = null;
+  let deadline: (() => void) | null = null;
+  const running = runHandedProgram(path, {
+    ...runner.value,
+    onStop: (end) => {
+      stop = end;
+      return () => undefined;
+    },
+    atDeadline: (fire) => {
+      deadline = fire;
+      return () => undefined;
+    },
+  });
+  return { running, stop: () => stop?.(), deadline: () => deadline?.() };
+}
+
 describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
   it("runs the program, keeps its output, writes how it ended, and then the wait's end", async () => {
     const { path } = await requested(node("console.log('measured 2h'); process.exit(3)"));
@@ -106,14 +144,31 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     expect(identity?.identity.pid).toBe(process.pid);
   });
 
-  it("ends the program's whole group at the deadline, as a timeout", async () => {
-    // The program starts a child of its own; both end with the group.
-    const { path } = await requested(
-      node(
-        "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); console.log(c.pid); setTimeout(() => {}, 60000)",
-      ),
-      300,
-    );
+  it("leaves no deadline or stop listener behind once the program has ended", async () => {
+    // The runner's process only sets its exit code, so a deadline left armed would keep it alive
+    // until the wait's time, and then signal a group that ended long before (Orin, #1455). The
+    // deadline's own timer is watched: a count of every timer moves with timers of other work.
+    const hour = 60 * 60_000;
+    const armed = vi.spyOn(globalThis, "setTimeout");
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
+    onTestFinished(() => {
+      armed.mockRestore();
+      cleared.mockRestore();
+    });
+    const { path } = await requested(node("process.exit(0)"), hour);
+    const stops = process.listenerCount("SIGTERM");
+    expect(await runHandedProgram(path, ports().value)).toBe(0);
+    const deadlines = armed.mock.calls
+      .map((call, index) => ({ ms: call[1] ?? 0, timer: armed.mock.results[index]?.value }))
+      .filter(({ ms }) => ms > hour - 60_000);
+    expect(deadlines).toHaveLength(1);
+    expect(cleared).toHaveBeenCalledWith(deadlines[0]!.timer);
+    expect(process.listenerCount("SIGTERM")).toBe(stops);
+  });
+
+  it("ends the program at the deadline, as a timeout", async () => {
+    // Nothing here needs the program to have started: the group ends whatever it has reached.
+    const { path } = await requested(node("setTimeout(() => {}, 60000)"), 300);
     const runner = ports();
     const started = Date.now();
     expect(await runHandedProgram(path, runner.value)).toBe(0);
@@ -123,62 +178,87 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
       signal: "SIGTERM",
       timedOut: true,
     });
-    // The grandchild ends after the group's SIGTERM, but not synchronously: on a loaded host it can
-    // still exist for a while, so look until it is gone, within a bound (PR 1300, shard 4/4).
-    const child = Number((await readFile(outputPath(path), "utf8")).trim());
-    expect(await goneWithin(child, 5_000)).toBe(true);
   });
 
-  it("ends a program nobody waits for, with its group, even one that ignores SIGTERM", async () => {
-    const { path } = await requested(
-      node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
-    );
-    let stop: (() => void) | null = null;
-    const runner = ports();
-    const running = runHandedProgram(path, {
-      ...runner.value,
-      onStop: (end) => {
-        stop = end;
-        return () => undefined;
+  for (const [how, timedOut] of [
+    ["at the deadline", true],
+    ["on a stop", false],
+  ] as const) {
+    it(
+      `ends the program's whole group ${how}, its own children too`,
+      { timeout: 30_000 },
+      async () => {
+        // The deadline and the stop each come only once the program has printed its child's number:
+        // a real 300 ms deadline raced the start of the program, and an empty output read as
+        // process 0, which always exists (#1448, shard 2/4).
+        const { path } = await requested(
+          node(
+            "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); console.log(c.pid); setTimeout(() => {}, 60000)",
+          ),
+        );
+        const runner = ports();
+        const control = stoppable(path, runner);
+        const child = Number((await printed(path, /^\d+$/m)).trim());
+        expect(child).toBeGreaterThan(0);
+        if (timedOut) control.deadline();
+        else control.stop();
+        expect(await control.running).toBe(0);
+        expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
+          exitCode: null,
+          signal: "SIGTERM",
+          timedOut,
+        });
+        // The grandchild ends after the group's SIGTERM, but not synchronously: on a loaded host it
+        // can still exist for a while, so look until it is gone, within a bound (PR 1300, shard 4/4).
+        expect(await goneWithin(child, 5_000)).toBe(true);
       },
-    });
-    // Once the program printed, it has its handler; then the core asks the runner to stop.
-    for (let tries = 0; tries < 100; tries += 1) {
-      if ((await readFile(outputPath(path), "utf8").catch(() => "")).includes("up")) break;
-      await new Promise((settle) => setTimeout(settle, 20));
-    }
-    expect(stop).not.toBeNull();
-    const asked = Date.now();
-    stop!();
-    expect(await running).toBe(0);
-    expect(Date.now() - asked).toBeLessThan(2_000);
-    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
-      exitCode: null,
-      signal: "SIGKILL",
-      timedOut: false,
-    });
-  });
-
-  it("takes every SIGTERM it gets, so a second one never ends it before its program (Bora, #1225)", async () => {
-    const { path } = await requested(
-      node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
     );
-    // No stop port: the runner listens for real signals, as its own process does.
-    const listening = process.listenerCount("SIGTERM");
-    const running = runHandedProgram(path, ports().value);
-    for (let tries = 0; tries < 100; tries += 1) {
-      if ((await readFile(outputPath(path), "utf8").catch(() => "")).includes("up")) break;
-      await new Promise((settle) => setTimeout(settle, 20));
-    }
-    // The core looks twice within the grace; with a once-only handler the second signal would end
-    // this process, which runs the runner.
-    process.kill(process.pid, "SIGTERM");
-    await new Promise((settle) => setTimeout(settle, 50));
-    process.kill(process.pid, "SIGTERM");
-    expect(await running).toBe(0);
-    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({ signal: "SIGKILL" });
-    expect(process.listenerCount("SIGTERM")).toBe(listening);
-  });
+  }
+
+  it(
+    "ends a program nobody waits for, with its group, even one that ignores SIGTERM",
+    { timeout: 30_000 },
+    async () => {
+      const { path } = await requested(
+        node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
+      );
+      const runner = ports();
+      const { running, stop } = stoppable(path, runner);
+      // Once the program printed, it has its handler; then the core asks the runner to stop.
+      await printed(path, /up/);
+      const asked = Date.now();
+      stop();
+      expect(await running).toBe(0);
+      expect(Date.now() - asked).toBeLessThan(2_000);
+      expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
+        exitCode: null,
+        signal: "SIGKILL",
+        timedOut: false,
+      });
+    },
+  );
+
+  it(
+    "takes every SIGTERM it gets, so a second one never ends it before its program (Bora, #1225)",
+    { timeout: 30_000 },
+    async () => {
+      const { path } = await requested(
+        node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
+      );
+      // No stop port: the runner listens for real signals, as its own process does.
+      const listening = process.listenerCount("SIGTERM");
+      const running = runHandedProgram(path, ports().value);
+      await printed(path, /up/);
+      // The core looks twice within the grace; with a once-only handler the second signal would end
+      // this process, which runs the runner.
+      process.kill(process.pid, "SIGTERM");
+      await new Promise((settle) => setTimeout(settle, 50));
+      process.kill(process.pid, "SIGTERM");
+      expect(await running).toBe(0);
+      expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({ signal: "SIGKILL" });
+      expect(process.listenerCount("SIGTERM")).toBe(listening);
+    },
+  );
 
   it("signals only a runner it knows alive by number and start time, and without an exit", async () => {
     const root = await directory();

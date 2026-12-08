@@ -2,7 +2,8 @@
 // last day holds a confirmed violation, and `rule_compliance_unchecked` while turns wait for a
 // judgment, went unjudged, could not be recorded, or were sent back and their correction went
 // unjudged. Both are observed and non-blocking. ADR-0757: `turn_judgments_unreadable` asks the
-// owner to repair or move aside a record that exists and cannot be read.
+// owner to repair or move aside a record that exists and cannot be read. ADR-0770: a rule that
+// fixes the conversation language is counted and never sent back.
 import type {
   OwnerRuleRepeatedAttentionItemV1,
   OwnerRuleViolatedAttentionItemV1,
@@ -22,7 +23,9 @@ import {
 
 import { storeRecordedAuthority } from "./knowledge-host-authority.js";
 import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
+import { settledReads } from "./settled-reads.js";
 import { correctedRule, heldCorrection, uncheckedCorrections } from "./turn-judgment-correction.js";
+import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 
 export type OwnerRuleTurnAttentionItem =
   | OwnerRuleViolatedAttentionItemV1
@@ -48,19 +51,28 @@ function violatedInstruction(
   who: string,
   group: { agentId: string | null; ruleId: string; quote: string },
   count: number,
+  counts: boolean,
 ): string {
   const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest: "${group.quote}"`;
   const judgments = `\`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\``;
   if (group.ruleId === TURN_PROMISE_REQUIREMENT_ID)
     return `${who} ended a turn promising work no open work record covered ${times}. Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;
-  return `${who} broke owner rule ${group.ruleId} ${times}. Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with ${judgments}.`;
+  const counted = counts
+    ? " Its breaks are counted and never held, since each message was already shown; keep the rule in the turns ahead."
+    : "";
+  return `${who} broke owner rule ${group.ruleId} ${times}.${counted} Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with ${judgments}.`;
 }
 
-/** `owner_rule_violated` per agent and rule with a confirmed violation in the last day. */
+/**
+ * `owner_rule_violated` per agent and rule with a confirmed violation in the last day. A rule of
+ * `countedRules` is never sent back, even on an entry held for another rule.
+ */
 export function ownerRuleViolatedItems(
   entries: readonly TurnJudgmentEntry[],
   now: Date,
+  countedRules: readonly string[] = [],
 ): OwnerRuleViolatedAttentionItemV1[] {
+  const counted = new Set(countedRules);
   const groups = new Map<
     string,
     {
@@ -98,6 +110,7 @@ export function ownerRuleViolatedItems(
       // Entries read oldest first, so the last one written is the newest.
       group.quote = ofRule.at(-1)!.quote;
       if (
+        !counted.has(ruleId) &&
         entry.held === true &&
         entry.violations.some((violation) => violation.ruleId === ruleId)
       ) {
@@ -130,7 +143,8 @@ export function ownerRuleViolatedItems(
         sentBack: group.sentBack,
         putRight: group.putRight,
         correctionUnchecked: group.correctionUnchecked,
-        instruction: violatedInstruction(who, group, times.length),
+        ...(counted.has(group.ruleId) ? { counted: true as const } : {}),
+        instruction: violatedInstruction(who, group, times.length, counted.has(group.ruleId)),
       };
     });
 }
@@ -241,12 +255,14 @@ export async function readOwnerRuleTurnAttention(
   repositoryRoot: string,
   now: Date,
 ): Promise<OwnerRuleTurnAttentionItem[]> {
-  const [record, unrecorded, authority] = await Promise.all([
+  const [record, unrecorded, authority, countedRules] = await settledReads([
     readTurnJudgmentRecord(repositoryRoot, now),
     readUnrecordedTurnJudgments(repositoryRoot, now, DAY_MS),
     // The ledger the third step's cycle reads, so the report never promises a raise it does not
     // make, as on a fresh clone whose policy names the store before this host created one.
     storeRecordedAuthority(repositoryRoot).catch(() => null),
+    // Unreadable rules count none, so every rule reads as one a hold sends back, as before.
+    countedOnlyRuleIds({ evidenceRoot: repositoryRoot, executionRoot: repositoryRoot, now }),
   ]);
   if (record.status === "unreadable")
     return [
@@ -254,7 +270,7 @@ export async function readOwnerRuleTurnAttention(
       ...ruleComplianceUncheckedItems([], unrecorded, now),
     ];
   return [
-    ...ownerRuleViolatedItems(record.entries, now),
+    ...ownerRuleViolatedItems(record.entries, now, countedRules ?? []),
     ...ruleComplianceUncheckedItems(record.entries, unrecorded, now),
     ...ownerRuleRepeatedItems(record.entries, now, authority),
   ];
@@ -282,7 +298,10 @@ export function ownerRuleTurnStep(item: OwnerRuleTurnAttentionItem) {
         actor: "working agent",
         consequence: null,
         waitingSince: null,
-        recommendation: `Keep owner rule ${item.ruleId} in the turns ahead; the next violation is held at its Stop`,
+        recommendation:
+          item.counted === true
+            ? `Keep owner rule ${item.ruleId} in the turns ahead; its breaks are counted, never held`
+            : `Keep owner rule ${item.ruleId} in the turns ahead; the next violation is held at its Stop`,
         inspectCommand: `lervo knowledge rules violations${item.agentId === null ? "" : ` --agent ${item.agentId}`}`,
       }
     : {

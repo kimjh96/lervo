@@ -17,6 +17,7 @@ import {
   PENDING_START_LIMIT,
 } from "../src/room-starts.js";
 import { startAgentConversation } from "../src/workspace-agent-start.js";
+import type { StartedWork } from "../src/workspace-start-work.js";
 
 const agent = `agt_${"c".repeat(24)}`;
 const directories: string[] = [];
@@ -76,6 +77,25 @@ describe("an agent starting a conversation", () => {
     await expect(startAgentConversation(options, environment, now)).rejects.toMatchObject({
       code: "conversation_start_limited",
     });
+  });
+
+  it("asks whether its lead may be given the work on the provider the conversation runs on", async () => {
+    const { environment } = await state();
+    const asked: StartedWork[] = [];
+    const refused = new Error("refused before anything is prepared");
+    const gives = async (work: StartedWork) => {
+      asked.push(work);
+      throw refused;
+    };
+    await expect(
+      startAgentConversation({ ...options, provider: "codex" }, environment, new Date(), gives),
+    ).rejects.toBe(refused);
+    await expect(startAgentConversation(options, environment, new Date(), gives)).rejects.toBe(
+      refused,
+    );
+    // Without --provider, the conversation runs on the default, which the check reads itself.
+    expect(asked.map((work) => work.provider)).toEqual(["codex", undefined]);
+    expect(asked.map((work) => work.agentId)).toEqual([agent, agent]);
   });
 });
 

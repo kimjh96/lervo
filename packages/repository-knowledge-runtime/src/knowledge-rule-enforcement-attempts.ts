@@ -2,7 +2,8 @@
 // with no profile are placed by the resident"). A derivation that ends with no profile publishes
 // no version, so the store cannot say it ran; this host-private record does, and keeps a rule whose
 // answers keep failing from spending two provider calls every cycle. It also holds a proposal
-// whose check was held back, so the proposal's call is not spent again.
+// whose check was held back, so the proposal's call is not spent again, and when a rule's call was
+// last held back, so a rule whose calls keep waiting goes behind the others instead of before them.
 import { resolve } from "node:path";
 
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
@@ -27,9 +28,16 @@ export interface KnowledgeRuleEnforcementHeld {
   at: string;
 }
 
+/** When a call of this text was last held back before it ran; it holds only for that text. */
+export interface KnowledgeRuleEnforcementWaited {
+  contentHash: string;
+  at: string;
+}
+
 export interface KnowledgeRuleEnforcementState {
   attempts: Record<string, KnowledgeRuleEnforcementAttempt>;
   held: Record<string, KnowledgeRuleEnforcementHeld>;
+  waited: Record<string, KnowledgeRuleEnforcementWaited>;
 }
 
 const dated = (value: { contentHash?: unknown; at?: unknown } | undefined) =>
@@ -53,14 +61,17 @@ export async function readKnowledgeRuleEnforcementState(
     schemaVersion?: unknown;
     attempts?: unknown;
     held?: unknown;
+    waited?: unknown;
   } | null;
-  if (value?.schemaVersion !== 1) return { attempts: {}, held: {} };
+  if (value?.schemaVersion !== 1) return { attempts: {}, held: {}, waited: {} };
   return {
     attempts: entries<KnowledgeRuleEnforcementAttempt>(value.attempts, dated),
     held: entries<KnowledgeRuleEnforcementHeld>(
       value.held,
       (item) => dated(item) && item.value !== undefined,
     ),
+    // A record written before this field reads as no rule held back, which only costs one turn.
+    waited: entries<KnowledgeRuleEnforcementWaited>(value.waited, dated),
   };
 }
 
@@ -75,6 +86,7 @@ export async function writeKnowledgeRuleEnforcementEntry(
   entry: {
     attempt: KnowledgeRuleEnforcementAttempt | undefined;
     held: KnowledgeRuleEnforcementHeld | undefined;
+    waited: KnowledgeRuleEnforcementWaited | undefined;
   },
   ruleIds: ReadonlySet<string>,
 ): Promise<void> {
@@ -86,12 +98,14 @@ export async function writeKnowledgeRuleEnforcementEntry(
     };
     set(latest.attempts, entry.attempt);
     set(latest.held, entry.held);
+    set(latest.waited, entry.waited);
     const current = <T>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).filter(([id]) => ruleIds.has(id)));
     await writePrivate(root, STATE_ROOT, STATE_FILE, {
       schemaVersion: 1,
       attempts: current(latest.attempts),
       held: current(latest.held),
+      waited: current(latest.waited),
     });
   });
 }

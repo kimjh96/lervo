@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
+Amended by: [ADR-0770](../../knowledge/store/0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (the hold asks only for a record)
 Amends: [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md) ("Lervo checks the records, never the words", and Limits), [ADR-0738](../../knowledge/store/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (open work, the check, and what counts as unfinished), [ADR-0700](0700-call-agents-only-when-work-changes.md) (item 2 of "The seven items")
 Related: [ADR-0745](../../knowledge/store/0745-judge-unchecked-turns-while-turns-run.md) (the resident judges unchecked turns), [next steps](../../../specifications/knowledge/work-records/next-steps.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [the replay](../../../evidence/quality/turn-promise-replay.md), pli_4a504f6d
 
@@ -53,7 +54,7 @@ The decision in code is unchanged: a violation counts only when the check agrees
 A confirmed promise holds the turn's first `Stop` once, joined with every other check's reason, as any confirmed violation does.
 
 - The reason says the turn broke Lervo's promise requirement, gives the requirement's text, and quotes each promise.
-- It tells the agent to give each promise a record with `lervo work assign --to <agent ID> --title <text> --done-when <text>`, its own agent ID for its own work, and name it with `lervo work next <item-id>`, or to write the message again without the promise.
+- It tells the agent to give each promise a record with `lervo work assign --to <agent ID> --title <text> --done-when <text>`, its own agent ID for its own work, and name it with `lervo work next <item-id>`. Since ADR-0770 it no longer offers writing the message again without the promise, since the message is already shown.
 - The second `Stop` judges what the turn wrote after the hold against the records as they are then, and never holds again.
 
 ### Where the requirement is not given

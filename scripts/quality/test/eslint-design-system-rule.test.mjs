@@ -6,14 +6,18 @@ import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { afterAll, describe, it } from "vitest";
 
-import { noDeepImportRule, packageShapeRule } from "../lib/eslint-design-system-rule.mjs";
+import {
+  noDeepImportRule,
+  noRawControlRule,
+  packageShapeRule,
+} from "../lib/eslint-design-system-rule.mjs";
 
 RuleTester.afterAll = afterAll;
 RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
 
-// A repository with both packages' manifests, so the rules read their exports maps, a component
+// A repository with the three packages' manifests, so the rules read their exports maps, a component
 // folder that holds a stylesheet of another name, and one that holds a subfolder.
 const root = mkdtempSync(join(tmpdir(), "design-system-rule-"));
 const manifest = (folder, exports) => {
@@ -30,6 +34,7 @@ manifest("design-tokens", {
   "./tokens.css": "./src/tokens.css",
   "./tokens.json": "./tokens.json",
 });
+manifest("catalog", { ".": "./src/index.ts" });
 for (const [folder, files] of [
   ["Button", ["Button.module.css"]],
   ["Card", ["Card.module.css", "CardEdge.module.css"]],
@@ -57,9 +62,11 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
     { code: 'import "@lervo/ui/motion.css";', filename: at("apps/ade/src/main.tsx") },
     {
       code: 'import tokens from "@lervo/design-tokens/tokens.json";',
-      filename: at("apps/ade/catalog/foundations.tsx"),
+      filename: at("packages/catalog/src/foundations.tsx"),
     },
     { code: 'import { motion } from "@lervo/design-tokens";', filename: at("apps/site/src/a.ts") },
+    // The site takes the catalog's entries by its root (ADR-0760).
+    { code: 'import { entries } from "@lervo/catalog";', filename: at("apps/site/src/a.ts") },
     // A package's own tests and modules reach its files by relative paths.
     {
       code: 'import { moving } from "../src/motion/moving";',
@@ -88,6 +95,11 @@ ruleTester.run("no-deep-import", noDeepImportRule(root), {
     {
       code: 'export * from "@lervo/design-tokens/src/motion";',
       filename: at("apps/site/src/index.ts"),
+      errors: [{ messageId: "deepName" }],
+    },
+    {
+      code: 'import { entries } from "@lervo/catalog/src/entries";',
+      filename: at("apps/site/src/a.ts"),
       errors: [{ messageId: "deepName" }],
     },
     {
@@ -210,6 +222,88 @@ ruleTester.run("package-shape", packageShapeRule(root), {
       code: 'import styles from "../Button/Button.module.css";',
       filename: at("packages/ui/src/Card/Card.tsx"),
       errors: [{ messageId: "stylesheetOutside" }],
+    },
+  ],
+});
+
+ruleTester.run("no-raw-control", noRawControlRule, {
+  valid: [
+    { code: "const a = <Button variant='quiet' onClick={go}>Go</Button>;", filename: "a.tsx" },
+    { code: "const a = <TextField value={v} onChange={set} />;", filename: "a.tsx" },
+    { code: "const a = <label><span>Name</span></label>;", filename: "a.tsx" },
+    { code: 'const a = createElement("span");', filename: "a.tsx" },
+    { code: "const a = <Chip role='tab' tabIndex={0} onClick={go} />;", filename: "a.tsx" },
+    { code: "const a = <div role='log' tabIndex={0} />;", filename: "a.tsx" },
+    { code: "const a = <div tabIndex={-1} onKeyDown={go} />;", filename: "a.tsx" },
+    { code: "const a = <ul onKeyDown={go} />;", filename: "a.tsx" },
+    { code: "const a = <div contentEditable={false} />;", filename: "a.tsx" },
+    { code: "const a = <div role={props.role} />;", filename: "a.tsx" },
+  ],
+  invalid: [
+    {
+      code: "const a = <button type='button' onClick={go}>Go</button>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "button" } }],
+    },
+    {
+      code: "const a = <input value={v} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "input" } }],
+    },
+    {
+      code: "const a = <textarea rows={3} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "textarea" } }],
+    },
+    {
+      code: "const a = <select><option /></select>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "select" } }],
+    },
+    {
+      code: "const a = <span role='button' tabIndex={0} onClick={go}>@Yuna</span>;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: 'span role="button"' } }],
+    },
+    {
+      code: 'const a = <div role="button" tabIndex={0} onKeyDown={go} />;',
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: 'div role="button"' } }],
+    },
+    {
+      code: "const a = <li role={kind} onClick={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: 'li role="…"' } }],
+    },
+    {
+      code: "const a = <div contentEditable />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "div contentEditable" } }],
+    },
+    {
+      code: "const a = <div tabIndex={0} onClick={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "div tabIndex onClick" } }],
+    },
+    {
+      code: 'const a = <span aria-hidden="true" onClick={go} />;',
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "span onClick" } }],
+    },
+    {
+      code: "const a = <div tabIndex={0} onPointerUp={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "div tabIndex onPointerUp" } }],
+    },
+    {
+      code: "const a = <li onMouseUp={go} />;",
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "li onMouseUp" } }],
+    },
+    {
+      code: 'const a = React.createElement("button", null);',
+      filename: "a.tsx",
+      errors: [{ messageId: "rawControl", data: { element: "button" } }],
     },
   ],
 });

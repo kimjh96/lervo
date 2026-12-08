@@ -14,7 +14,9 @@ import {
 import {
   readTurnJudgments,
   TURN_JUDGMENT_RECORD_PATH,
+  TurnJudgmentRecordUnreadableError,
   writeTurnJudgments,
+  type TurnJudgmentEntry,
 } from "../src/owner-rule-turn-judgments.js";
 
 const roots: string[] = [];
@@ -295,6 +297,322 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     ).toMatchObject({
       status: "unchecked",
       residentAttempts: 2,
+    });
+  });
+
+  describe("a held turn's correction its second Stop left unchecked (ADR-0764)", () => {
+    const confirmed = (index: number, quote: string) => ({
+      ruleId: "rule_a",
+      kind: "message" as const,
+      index,
+      quote,
+      judgmentDigest: "sha256:j",
+      checkDigest: "sha256:c",
+    });
+
+    /** t1 broke rule_a; t9's first Stop held for it, and its second Stop could not finish. */
+    async function heldCorrection(
+      t9: (stretch: {
+        path: string;
+        start: number;
+        end: number;
+      }) => Partial<TurnJudgmentEntry> = () => ({}),
+      t1: Partial<TurnJudgmentEntry> = {},
+    ) {
+      const idle = await context(false);
+      const root = idle.storage.paths.repositoryRoot;
+      const path = resolve(root, "session.jsonl");
+      const lines = [assistant("m1", "Now the diffs."), assistant("m2", "Merging it.")];
+      await writeFile(path, `${lines.join("\n")}\n`);
+      const end = (await readFile(path)).length;
+      const entry = (turnKey: string, at: Date): TurnJudgmentEntry => ({
+        turnKey,
+        at: at.toISOString(),
+        updatedAt: now.toISOString(),
+        agentId: null,
+        sessionDigest: "s",
+        turnDigest: `d-${turnKey}`,
+        provider: "claude",
+        judge: null,
+        status: "judged",
+        rules: [],
+        violations: [],
+        transcript: { path, start: 0, end: 0 },
+      });
+      const stretch = { path, start: 0, end };
+      await writeTurnJudgments(
+        root,
+        [
+          {
+            ...entry("t1", new Date(now.getTime() - 60_000)),
+            violations: [confirmed(0, "Earlier words.")],
+            heldBy: "t9",
+            afterHold: { status: "unchecked", reason: "timeout", violations: [], by: "t9" },
+            ...t1,
+          },
+          {
+            ...entry("t9", now),
+            held: true,
+            afterHold: {
+              status: "unchecked",
+              reason: "timeout",
+              violations: [],
+              transcript: stretch,
+              at: now.toISOString(),
+            },
+            ...t9(stretch),
+          },
+        ],
+        { now, waitMs: 1_000 },
+      );
+      const read = async (turnKey: string) =>
+        (await readTurnJudgments(root, now)).find((item) => item.turnKey === turnKey)!;
+      return { idle, root, stretch, read };
+    }
+
+    /** A judgment that finds every rule kept. */
+    const keptAll: OwnerRuleTurnResidentAsk = async () => ({
+      status: "answered",
+      value: { schemaVersion: 1, kept: [0], notJudgeable: [], violated: [] },
+    });
+
+    it("judges it again and writes it onto the held turn and the entry its hold named", async () => {
+      const { idle, stretch, read } = await heldCorrection();
+      const also: (readonly string[] | undefined)[] = [];
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: oneAtATime(),
+        rules: async (_root, _entry, named) => {
+          also.push(named);
+          return rules;
+        },
+      });
+      expect(result).toEqual({ status: "judged", turnKey: "t9" });
+      // The rules the hold named are judged beside the turn's own.
+      expect(also).toEqual([["rule_a"]]);
+      const words = [{ quote: "Now the diffs." }, { quote: "Merging it." }];
+      const t9 = await read("t9");
+      expect(t9.afterHold).toMatchObject({
+        status: "judged",
+        transcript: stretch,
+        at: now.toISOString(),
+        violations: words,
+      });
+      expect(t9.afterHold).not.toHaveProperty("reason");
+      const t1 = await read("t1");
+      expect(t1.afterHold).toMatchObject({ status: "judged", by: "t9", violations: words });
+      expect(t1.afterHold).not.toHaveProperty("reason");
+      expect(await runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime() })).toEqual({
+        status: "idle",
+      });
+    });
+
+    it("writes onto an entry its hold named only what breaks that entry's rules", async () => {
+      const { idle, read } = await heldCorrection();
+      const other = { ruleId: "rule_b", contentHash: "sha256:b", text: "Owner rule rule_b:\n# B" };
+      // The judgment finds the turn's words break rule_b, which t1 did not break, and keep rule_a.
+      const judging = oneAtATime();
+      const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+        const answer = await judging(entry, call);
+        return call.stage === "judge" && answer.status === "answered"
+          ? { ...answer, value: { ...(answer.value as object), kept: [1] } }
+          : answer;
+      };
+      expect(
+        await runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => [other, ...rules] }),
+      ).toEqual({ status: "judged", turnKey: "t9" });
+      expect((await read("t9")).afterHold).toMatchObject({
+        status: "judged",
+        violations: [{ ruleId: "rule_b" }, { ruleId: "rule_b" }],
+      });
+      expect((await read("t1")).afterHold).toEqual({ status: "judged", violations: [], by: "t9" });
+    });
+
+    it("keeps a violation an earlier judgment of the correction confirmed", async () => {
+      const kept = confirmed(1, "Merging it.");
+      const { idle, stretch, read } = await heldCorrection((transcript) => ({
+        afterHold: {
+          status: "unchecked",
+          reason: "check_unfinished",
+          violations: [kept],
+          heldBy: "t10",
+          transcript,
+          at: now.toISOString(),
+        },
+      }));
+      expect(
+        await runOwnerRuleTurnRejudgeCycle(idle, { ask: keptAll, rules: async () => rules }),
+      ).toEqual({ status: "judged", turnKey: "t9" });
+      expect((await read("t9")).afterHold).toEqual({
+        status: "judged",
+        violations: [kept],
+        heldBy: "t10",
+        transcript: stretch,
+        at: now.toISOString(),
+      });
+      expect((await read("t1")).afterHold).toEqual({ status: "judged", violations: [], by: "t9" });
+    });
+
+    it("judges a held turn's own unchecked judgment before its correction", async () => {
+      const { idle, read } = await heldCorrection((transcript) => ({
+        status: "unchecked",
+        reason: "timeout",
+        transcript,
+      }));
+      const options = { ask: keptAll, rules: async () => rules };
+      expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+        status: "judged",
+        turnKey: "t9",
+      });
+      expect(await read("t9")).toMatchObject({
+        status: "judged",
+        afterHold: { status: "unchecked" },
+      });
+      expect(await runOwnerRuleTurnRejudgeCycle(idle, options)).toEqual({
+        status: "judged",
+        turnKey: "t9",
+      });
+      expect((await read("t9")).afterHold).toMatchObject({ status: "judged" });
+    });
+
+    it("counts only the judge call when the host held its checks back", async () => {
+      const { idle, read } = await heldCorrection();
+      const before = await read("t9");
+      // The host held back the judgment itself: nothing ran, and nothing is written.
+      expect(
+        await runOwnerRuleTurnRejudgeCycle(idle, {
+          ask: async () => ({ status: "deferred" }),
+          rules: async () => rules,
+        }),
+      ).toEqual({ status: "deferred", turnKey: "t9" });
+      expect(await read("t9")).toEqual(before);
+      expect(
+        await runOwnerRuleTurnRejudgeCycle(idle, {
+          ask: oneAtATime(() => "defer"),
+          rules: async () => rules,
+        }),
+      ).toEqual({ status: "deferred", turnKey: "t9" });
+      const t9 = await read("t9");
+      expect(t9.afterHold).toMatchObject({ status: "unchecked", residentJudgeCalls: 1 });
+      expect(t9.afterHold).not.toHaveProperty("residentAttempts");
+      expect((await read("t1")).afterHold).toEqual({
+        status: "unchecked",
+        reason: "timeout",
+        violations: [],
+        by: "t9",
+      });
+    });
+
+    it("names why the host held it back, so a drain waits before it asks again (ADR-0773)", async () => {
+      const { idle, read } = await heldCorrection();
+      const before = await read("t9");
+      expect(
+        await runOwnerRuleTurnRejudgeCycle(idle, {
+          ask: async () => ({ status: "deferred", hold: "knowledge_foreground_yield" }),
+          rules: async () => rules,
+        }),
+      ).toEqual({ status: "deferred", turnKey: "t9", hold: "knowledge_foreground_yield" });
+      expect(await read("t9")).toEqual(before);
+    });
+
+    it("leaves it unchecked, visibly, after two judgments that failed", async () => {
+      // The second Stop finished t1's rules, and not the turn's own.
+      const t1Judged = { status: "judged" as const, violations: [], by: "t9" };
+      const { idle, read } = await heldCorrection(undefined, { afterHold: t1Judged });
+      const failing = {
+        ask: (async () => ({ status: "failed" })) as OwnerRuleTurnResidentAsk,
+        rules: async () => rules,
+      };
+      for (const attempts of [1, 2]) {
+        expect(await runOwnerRuleTurnRejudgeCycle(idle, failing)).toEqual({
+          status: "deferred",
+          turnKey: "t9",
+        });
+        expect((await read("t9")).afterHold).toMatchObject({
+          status: "unchecked",
+          residentAttempts: attempts,
+        });
+      }
+      expect(await runOwnerRuleTurnRejudgeCycle(idle, failing)).toEqual({ status: "idle" });
+      expect((await read("t1")).afterHold).toEqual(t1Judged);
+    });
+
+    it("judges an agent's promise its hold named against the records open at its second Stop", async () => {
+      const secondStop = "2026-12-06T12:05:00.000Z";
+      const { idle, read } = await heldCorrection(
+        (transcript) => ({
+          agentId: "agt_a",
+          rules: [{ ruleId: "rule_a", contentHash: "sha256:a", result: "kept" }],
+          afterHold: {
+            status: "unchecked",
+            reason: "timeout",
+            violations: [],
+            transcript,
+            at: secondStop,
+          },
+        }),
+        {
+          violations: [{ ...confirmed(0, "I will add it."), ruleId: TURN_PROMISE_REQUIREMENT_ID }],
+        },
+      );
+      const asked: [string, string][] = [];
+      const requests: unknown[] = [];
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: async (_entry, call) => {
+          requests.push(call.request);
+          return {
+            status: "answered",
+            value: { schemaVersion: 1, kept: [0, 1], notJudgeable: [], violated: [] },
+          };
+        },
+        rules: async () => rules,
+        openWork: (agentId, endedAt) => {
+          asked.push([agentId, endedAt]);
+          return [];
+        },
+      });
+      expect(result).toEqual({ status: "judged", turnKey: "t9" });
+      expect(asked).toEqual([["agt_a", secondStop]]);
+      expect(requests[0]).toMatchObject({
+        untrustedRules: [{ text: rules[0]!.text }, { text: TURN_PROMISE_REQUIREMENT.text }],
+      });
+      expect((await read("t1")).afterHold).toMatchObject({ status: "judged", violations: [] });
+    });
+
+    it("writes nothing when a Stop changed an entry it speaks for while it judged", async () => {
+      const { idle, root, read } = await heldCorrection();
+      let stopped = false;
+      const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+        if (!stopped) {
+          stopped = true;
+          // Another writer records t1 again while the resident's call runs.
+          const t1 = await read("t1");
+          await writeTurnJudgments(root, [{ ...t1, updatedAt: "2026-12-06T12:00:01.000Z" }], {
+            now,
+            waitMs: 1_000,
+          });
+        }
+        return keptAll(entry, call);
+      };
+      expect(await runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules })).toEqual({
+        status: "deferred",
+        turnKey: "t9",
+      });
+      expect((await read("t9")).afterHold).toMatchObject({ status: "unchecked" });
+      expect((await read("t9")).afterHold).not.toHaveProperty("residentAttempts");
+      expect((await read("t1")).afterHold).toMatchObject({ status: "unchecked" });
+    });
+
+    it("writes over no record that stopped reading while it judged (ADR-0757)", async () => {
+      const { idle, root } = await heldCorrection();
+      const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+      const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+        await writeFile(file, "{torn");
+        return keptAll(entry, call);
+      };
+      await expect(
+        runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules }),
+      ).rejects.toBeInstanceOf(TurnJudgmentRecordUnreadableError);
+      expect(await readFile(file, "utf8")).toBe("{torn");
     });
   });
 

@@ -73,6 +73,8 @@ export function changeAnswer(input: {
   movedUpTo: WorkParty | null;
   /** The hold of the agent the record is now with, from `heldTarget` (pli_c052de13). */
   heldTarget: WorkHold | null;
+  /** The caller changed the record for the owner, from the ledger's `forOwner` (ADR-0765). */
+  forOwner?: boolean;
   warnings: readonly string[];
 }): string {
   const said = changeLine(input);
@@ -87,7 +89,11 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
     const memory = memoryMiss === null ? {} : { memory: { kept: false, reason: memoryMiss } };
     const up = input.movedUpTo === null ? {} : { movedUpTo: input.movedUpTo };
     const held = input.heldTarget === null ? {} : { heldTarget: input.heldTarget };
-    return answerJson({ action, changed, record, ...up, ...held, ...memory }, input.warnings);
+    const owner = input.forOwner === true ? { forOwner: true } : {};
+    return answerJson(
+      { action, changed, record, ...up, ...held, ...owner, ...memory },
+      input.warnings,
+    );
   }
   if (input.movedUpTo !== null) return upText(action, record, input.movedUpTo);
   if (!changed)
@@ -95,7 +101,8 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
   if (action === "ask" && input.question)
     return `Asked the owner ${record.itemId} "${record.title}". Assign work that waits for the answer with --after ${record.itemId}.\n`;
   const said = input.accepted ? "Accepted the result of" : SAID[action];
-  return `${said} ${record.itemId} "${record.title}".\n`;
+  const owner = input.forOwner === true ? " for the owner" : "";
+  return `${said} ${record.itemId} "${record.title}"${owner}.\n`;
 }
 
 const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
@@ -123,9 +130,13 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
     "The owner stopped this work, and its agent is gone. Drop it and assign it anew.",
   work_you_are_stopped:
     "The owner stopped you here. Your commands work again once the owner writes.",
-  work_verdict_needed: "A review ends with its verdict: add --approve or --problem.",
+  work_verdict_needed: "A review ends with its verdict: add --approve, or --problem <reason>.",
   work_take_has_no_verdict:
     "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
+  work_take_off_main:
+    "This result names no commit, so taking it names the commit its review approved, and only once the project's main branch holds that commit. Merge it, fetch, and run the same command again.",
+  work_lift_off_main:
+    "Your review closed with your problem, so you approve here only a commit the project's main branch holds: name it with --approve --commit <sha> once it is merged and fetched. Nothing was changed.",
   work_next_too_many: "Name at most 16 next steps at once; nothing was changed.",
   work_next_not_yours:
     "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> [--after <item-id>]`; nothing was changed.",
@@ -150,6 +161,10 @@ export function ownWorkText(own: OwnWork, agent: WorkAgent): string {
     ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent, own)))],
     ["Waiting for the owner:", own.forOwner.map((record) => workLine(record, ownerHint(record)))],
     ["Given to others:", own.given.map((record) => workLine(record, `with ${who(record.with)}`))],
+    [
+      "Held by the owner, yours to act on for the owner:",
+      own.ownerHeld.map((record) => workLine(record, ownerHint(record))),
+    ],
   ] as const;
   const shown = parts.filter(([, lines]) => lines.length > 0);
   return shown.length === 0

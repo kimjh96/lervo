@@ -4,7 +4,7 @@
 // commit (merge-result-stop.ts, ADR-0748), and living documents the turn's own change left
 // suspect (ADR-0716), and owner rules the turn broke (turn-judgment-stop.ts, ADR-0738) may refuse
 // the end of a turn, together and once: neither work an agent holds nor a stored proposal does
-// (ADR-0700).
+// (ADR-0700). Every block asks for actions only, never the shown message again (ADR-0770).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
@@ -52,25 +52,32 @@ export async function answerStopWithoutContext(
 }
 
 /**
- * Said once when a check of the turn's records holds it: the message the agent ended with is
- * already shown, and the calls it records now carry it, named or not, as the provider reports the
- * answer it ended (`callWords` in room-turn.ts). Until pli_f04ac257 each check told the agent to
- * end with the same message, so the conversation showed it twice. A rule the turn broke may still
- * ask for the message written again (turn-judgment-hold-text.ts).
+ * Said once at the end of every `Stop` block (ADR-0770): a hook holds a turn only after its last
+ * message is shown, so no hold of any kind asks for it written again. Work handed over now carries
+ * it, named or not, as the provider reports the answer it ended (`callWords` in room-turn.ts).
+ * Until pli_f04ac257 each record check told the agent to end with the same message, and until
+ * ADR-0770 a broken rule asked for the message written again, so the conversation showed it twice.
  */
 export const HELD_MESSAGE_SHOWN =
-  "Your last message is already shown, and work you hand over now carries it with the turn's other messages that name an agent with `@`, so do not write it again: end with nothing more, or with one short line on what you recorded.";
+  "Your last message is already shown, and work you hand over now carries it with the turn's other messages that name an agent with `@`, so do not write it again, whatever this hold is for: end with nothing more, or with one short line on what you did.";
 
-/** The blocks of the checks of the turn's records, with {@link HELD_MESSAGE_SHOWN} once. */
-export function recordBlocks(...reasons: readonly (string | null)[]): string | null {
-  const blocks = joinStopBlocks(...reasons);
-  return blocks === null ? null : `${blocks}\n\n${HELD_MESSAGE_SHOWN}`;
-}
-
-/** The reasons of the turn-end checks that keep the turn open, in one answer; null when none. */
+/**
+ * The one rule of a `Stop` block (ADR-0770): the reasons of the turn-end checks that keep the turn
+ * open, in one answer that ends with {@link HELD_MESSAGE_SHOWN} once; null when none. A reason
+ * that already carries it, such as an answer joined before, gives it up, so joining twice says it
+ * once.
+ */
 export function joinStopBlocks(...reasons: readonly (string | null)[]): string | null {
-  const blocks = reasons.filter((reason) => reason !== null);
-  return blocks.length === 0 ? null : blocks.join("\n\n");
+  const blocks = reasons
+    .filter((reason) => reason !== null)
+    .map((reason) =>
+      reason
+        .split("\n\n")
+        .filter((part) => part !== HELD_MESSAGE_SHOWN)
+        .join("\n\n"),
+    )
+    .filter((reason) => reason.length > 0);
+  return blocks.length === 0 ? null : [...blocks, HELD_MESSAGE_SHOWN].join("\n\n");
 }
 
 /** A conversation's reconciliation at `Stop`: the block reason, or null to let the turn end. */
@@ -145,11 +152,7 @@ export async function stopBlockReason(
     workingDirectory: io?.cwd ?? root,
     deadline: performance.now() + MERGE_RESULT_CHECK_MS,
   });
-  return joinStopBlocks(
-    reconciliationBlock,
-    recordBlocks(handoffBlock, nextBlock, mergeBlock),
-    freshnessBlock,
-  );
+  return joinStopBlocks(reconciliationBlock, handoffBlock, nextBlock, mergeBlock, freshnessBlock);
 }
 
 /**

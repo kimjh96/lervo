@@ -9,6 +9,8 @@ interface ToolLinesState {
   readonly opened: ReadonlySet<string>;
   /** How many times the user opened or closed a line, so the list can keep it in place. */
   readonly toggles: number;
+  /** How many of those toggles opened a line, the only ones that can push the list's end away. */
+  readonly opens: number;
   readonly toggle: (itemId: string) => void;
 }
 
@@ -19,11 +21,17 @@ export function createToolLinesStore(opened: Iterable<string> = []): ToolLinesSt
   return createStore<ToolLinesState>()((set) => ({
     opened: new Set(opened),
     toggles: 0,
+    opens: 0,
     toggle: (itemId) =>
       set((state) => {
         const next = new Set(state.opened);
-        if (!next.delete(itemId)) next.add(itemId);
-        return { opened: next, toggles: state.toggles + 1 };
+        const opening = !next.delete(itemId);
+        if (opening) next.add(itemId);
+        return {
+          opened: next,
+          toggles: state.toggles + 1,
+          opens: state.opens + (opening ? 1 : 0),
+        };
       }),
   }));
 }
@@ -59,6 +67,11 @@ function useToolLinesStore(): ToolLinesStore {
 /** How many times the user opened or closed a tool line of this conversation. */
 export function useToolLineToggles(): number {
   return useStore(useToolLinesStore(), (state) => state.toggles);
+}
+
+/** How many times the user opened a tool line of this conversation. */
+export function useToolLineOpens(): number {
+  return useStore(useToolLinesStore(), (state) => state.opens);
 }
 
 /** Whether the tool line `itemId` is open, and how to open or close it. */

@@ -14,9 +14,13 @@ import { readSheet } from "./stylesheet-read.mjs";
 
 /**
  * Pressable places that show a press another way, each with why: the image viewer's backdrop
- * closes the viewer on a press, so the press is shown by the viewer leaving.
+ * closes the viewer on a press, so the press is shown by the viewer leaving; a text field takes
+ * the focus as it is pressed, so the press is shown by its focus ring.
  */
-const SHOWN_OTHERWISE = new Set(["packages/ui/src/ImageViewer/ImageViewer.module.css .veil"]);
+const SHOWN_OTHERWISE = new Set([
+  "packages/ui/src/ImageViewer/ImageViewer.module.css .veil",
+  "packages/ui/src/TextField/TextField.module.css .field",
+]);
 
 /**
  * The controls that are an image, each with why, and the only ones whose press may darken by

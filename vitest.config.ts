@@ -121,6 +121,12 @@ export default defineConfig({
       "./scripts/quality/lib/test-user-state-isolation.mjs",
       "./scripts/quality/lib/test-worker-orphan-exit.mjs",
     ],
+    // One per-test deadline for every run, local and CI. Vitest's own 5 s default failed tests
+    // that drive real Git and stores on a busy Mac while CI, which passed 30 s, ran them clean: at
+    // load averages of 20 to 30 one room-join test took 4 to 11 s, and the cleanup it timed out
+    // into removed directories its still-running body wrote (pli_38890e7e). A test that needs
+    // longer says so.
+    testTimeout: 30_000,
     // Locally, at most four workers and half the cores: a worker can hold about 4 GB, and the
     // default of one per core but one filled a 24 GB Mac (pli_ac323b1f). CI names its own count.
     ...(process.env.CI === "true" ? {} : { maxWorkers: localWorkers, minWorkers: 1 }),

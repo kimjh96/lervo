@@ -6,9 +6,12 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
-  shellCommandWords,
+  braceWords,
+  namedPath,
   shellConsequentialActions,
-  shellStatements,
+  shellExecution,
+  shellGitHubUnread,
+  shellNamedPaths,
 } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
@@ -54,12 +57,14 @@ function shellReadPaths(words: readonly string[], directory: string): string[] {
     .filter((path): path is string => path !== null);
 }
 
-/** What one `Bash` command does: its reads, writes, and consequential actions, in order. */
+/**
+ * What one `Bash` command does: its reads, writes, and consequential actions, in order, in every
+ * statement it runs, a `bash -c` script or a `$(…)` included (ADR-0743).
+ */
 function shellCalls(command: string, workingDirectory: string): KnowledgeToolCall[] {
   const calls: KnowledgeToolCall[] = [];
   let directory = workingDirectory;
-  for (const statement of shellStatements(command)) {
-    const words = shellCommandWords(statement.words);
+  for (const { words } of shellExecution(command).statements) {
     if (words[0] === "cd" && words[1] !== undefined) {
       directory = absolute(words[1], directory) ?? directory;
       continue;
@@ -107,6 +112,44 @@ export function claudeKnowledgeToolCalls(
   return [];
 }
 
+/** The tool fields that name a file or directory a Claude Code tool reads or writes. */
+const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
+/** The field of a tool's input that holds a glob it matches from its `path`. */
+const GLOB_FIELDS: Readonly<Record<string, string>> = { Glob: "pattern", Grep: "glob" };
+
+/**
+ * Every absolute path a Claude Code tool call reaches (ADR-0743): the directory it runs in, and
+ * the paths its fields or its shell words name, with `~` read as `home`; for Glob, its pattern
+ * from its directory, which a `path` denial matches as a glob.
+ */
+export function claudeNamedPaths(
+  toolName: string,
+  input: unknown,
+  workingDirectory: string,
+  home: string,
+): string[] {
+  if (toolName === "Bash") {
+    const command = stringField(input, "command");
+    if (command !== null) return shellNamedPaths(command, workingDirectory, home);
+  }
+  const paths = new Set([resolve(workingDirectory)]);
+  for (const field of PATH_FIELDS) {
+    const value = stringField(input, field);
+    if (value === null) continue;
+    paths.add(namedPath(value, home) ?? resolve(workingDirectory, value));
+  }
+  // Glob's pattern and Grep's `glob` match from the call's directory, so `old/**`, `o*/x`, or
+  // `{o,}ld/x` from the checkout reaches `old`.
+  const pattern = stringField(input, GLOB_FIELDS[toolName] ?? "");
+  if (pattern !== null) {
+    const from = stringField(input, "path") ?? ".";
+    const directory = namedPath(from, home) ?? resolve(workingDirectory, from);
+    for (const glob of braceWords(pattern))
+      paths.add(namedPath(glob, home) ?? resolve(directory, glob));
+  }
+  return [...paths];
+}
+
 /**
  * Claude Code records each hook's added context as an `attachment` of type
  * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
@@ -139,6 +182,11 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  namedPaths: claudeNamedPaths,
+  githubUnread: (toolName, input) => {
+    const command = toolName === "Bash" ? stringField(input, "command") : null;
+    return command === null ? null : shellGitHubUnread(command);
+  },
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
   turnPrompt: claudeTurnPrompt,

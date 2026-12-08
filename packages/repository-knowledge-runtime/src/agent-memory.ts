@@ -21,6 +21,12 @@ export { AGENT_MEMORY_UNUSED_SESSIONS, scanUnusedMemory } from "./agent-memory-u
 export { checkMemoryGrowth } from "./agent-memory-growth.js";
 export { GROWING_WEEKS } from "./agent-memory-growth-weeks.js";
 export {
+  AGENT_MEMORY_STEPS,
+  readAgentMemoryStepFailures,
+  type AgentMemoryStep,
+  type AgentMemoryStepFailure,
+} from "./agent-memory-step-failures.js";
+export {
   createAgentMemoryEvidenceCheck,
   type AgentMemoryEvidenceOptions,
 } from "./agent-memory-evidence.js";

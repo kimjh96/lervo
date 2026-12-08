@@ -8,9 +8,12 @@ import {
 } from "@lervo/repository-knowledge";
 import { turnJudgmentTriggers } from "@lervo/repository-knowledge-runtime";
 
+import { languageRules } from "../src/turn-judgment-hold.js";
 import {
+  countedOnlyRuleIds,
   rulesSelectedBy,
   turnJudgmentRules,
+  turnJudgmentSubjects,
   type TurnJudgmentRulePorts,
 } from "../src/turn-judgment-rules.js";
 
@@ -186,5 +189,56 @@ describe("the rules the judge reads (ADR-0743)", () => {
       },
     });
     expect(chosen?.selected).toHaveLength(7);
+  });
+});
+
+// ADR-0770: a break of the rule that fixes the conversation language is counted, never held. The
+// hold, the violations report, and the attention line all read that from the rules for every
+// action, so the language a rule fixes must reach each of them.
+describe("the rules whose breaks are counted only (ADR-0770)", () => {
+  const set = [
+    { ruleId: "rule_c57d", contentHash: "sha256:c57d", block: "Korean only.", fixedLanguage: "ko" },
+    { ruleId: "rule_f6e5", contentHash: "sha256:f6e5", block: "Reconcile open work." },
+  ];
+  const input = { evidenceRoot: "/repo", executionRoot: "/repo", now: new Date() };
+
+  it("keeps the language a rule for every action fixes, and only there", () => {
+    expect(turnJudgmentSubjects(set)).toEqual([
+      {
+        ruleId: "rule_c57d",
+        contentHash: "sha256:c57d",
+        text: "Korean only.",
+        fixedLanguage: "ko",
+      },
+      { ruleId: "rule_f6e5", contentHash: "sha256:f6e5", text: "Reconcile open work." },
+    ]);
+  });
+
+  it("names the language rules for the report and the attention line, and null when unread", async () => {
+    const wide = async () => turnJudgmentSubjects(set);
+    expect(await countedOnlyRuleIds(input, { repositoryWide: wide })).toEqual(["rule_c57d"]);
+    expect(await countedOnlyRuleIds(input, { repositoryWide: async () => null })).toBeNull();
+    expect(
+      await countedOnlyRuleIds(input, {
+        repositoryWide: async () => {
+          throw new Error("unreadable");
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("gives the hold the same rules through the turn's selection", async () => {
+    const chosen = await turnJudgmentRules(
+      { ...input, provider: "claude", providerSessionId: "s" },
+      {
+        repositoryWide: async () => turnJudgmentSubjects(set),
+        writesSelected: async () => [],
+        named: async () => ({ named: [], scoped: [] }),
+        enforcement: async () => null,
+      },
+    );
+    const countedOnly = languageRules(chosen!.byId);
+    expect(countedOnly("rule_c57d")).toBe(true);
+    expect(countedOnly("rule_f6e5")).toBe(false);
   });
 });

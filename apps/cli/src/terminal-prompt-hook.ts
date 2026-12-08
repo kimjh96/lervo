@@ -37,6 +37,7 @@ import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
 import { teamAgents } from "./workspace-participants.js";
+import { readOwnerDelegate } from "./work-owner-delegate.js";
 
 /**
  * The prompt's context and, for a session whose pre-tool hook never ran, its owner rules
@@ -89,6 +90,7 @@ async function promptContextWithKnowledge(input: {
               displayName,
             ]),
           ),
+        ownerDelegate: (agentId) => readOwnerDelegate(input.root, agentId),
       },
     }),
     agent.then((agentId) =>

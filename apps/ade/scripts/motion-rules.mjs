@@ -3,7 +3,9 @@
 // the names beside it, each probe's box, and how many elements joined or left the place. Each rule returns null when the frames keep it,
 // or one sentence that names the frame that breaks it.
 
+import { fixed, SHOWS, WHOLE } from "./frame-opacity.mjs";
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { strengthChanges } from "./motion-strength.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
 /** How long content a person has seen stays, `motion.duration.dwell` (ADE motion, rule 2). */
@@ -11,17 +13,12 @@ export const DWELL_MS = Number.parseFloat(
   readTokensSync(REPOSITORY_ROOT, "motion rules").motion.duration.dwell.$value,
 );
 
-/** A text counts as showing above this opacity, and as fully shown at or above `WHOLE`. */
-const SHOWS = 0.05;
-const WHOLE = 0.95;
-
 /** A text that passes in a burst may reach this opacity at most (rule 1). */
 const PASSING = 0.5;
 
 /** How far a box may move in a frame without motion, in pixels: below what a person sees. */
 const STILL_PX = 1.5;
 
-const fixed = (value) => value.toFixed(2);
 const shown = (frame) =>
   Object.entries(frame.values)
     .filter(([, opacity]) => opacity > SHOWS)
@@ -66,13 +63,14 @@ const CROSSING = 0.1;
  */
 function crossesOnOneClock(frames, scene) {
   // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
-  const steady = new Set(scene.steady ?? []);
+  // What it names `beside` stands in its own place beside this one, such as a second ring.
+  const apart = new Set([...(scene.steady ?? []), ...(scene.beside ?? [])]);
   // What a scene names `together` is one content, a holder and what arrives inside it, so it counts
   // once, by its holder.
   const [holder, ...held] = scene.together ?? [];
   const sumOf = (frame) =>
     Object.entries(frame.values)
-      .filter(([value]) => !steady.has(value) && !held.includes(value))
+      .filter(([value]) => !apart.has(value) && !held.includes(value))
       .reduce((total, [, opacity]) => total + opacity, 0);
   // No place shows its old and its new content both whole, whether it crosses, empties, or fills:
   // a scene without `crosses` once passed two values whole at once (Bora, pli_ef1f16ab).
@@ -120,6 +118,8 @@ function crossesOnOneClock(frames, scene) {
     if (late !== undefined)
       return `"${answer.value}" still shows whole at ${late.t} ms, after the change at ${answer.at} ms`;
   }
+  const step = strengthChanges(frames, scene);
+  if (step !== null) return step;
   const cut = scene.interrupted;
   if (cut === undefined) return null;
   const before = frames.filter((frame) => frame.t < cut.at).at(-1);

@@ -67,6 +67,16 @@ describe("the motion check", () => {
     expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
   });
 
+  it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
+    const css = `.caret { transition: transform var(--motion-duration-change) var(--motion-easing-standard); }`;
+    const view = "apps/ade/src/features/conversation/view/ToolLine.module.css";
+    expect(motionViolations(css, view)).toEqual([
+      `${view}: a view turns its own transform; use DisclosureCaret`,
+    ]);
+    const caret = "packages/ui/src/DisclosureCaret/DisclosureCaret.module.css";
+    expect(motionViolations(css, caret)).toEqual([]);
+  });
+
   it("lets a registered number move only while every stylesheet reads it inside an opacity", () => {
     const registered = (name: string) =>
       `@property ${name} { syntax: "<number>"; inherits: false; initial-value: 0; }`;
@@ -245,7 +255,7 @@ describe("the motion check", () => {
       .menu { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
       .menu[data-closing] { animation: sink var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes sink { to { opacity: 0; transform: scale(var(--motion-scale)); } }
-      .sheet { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .sheet { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade); }
       .backdrop[data-closing] .sheet { animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes glass-close { to { background-color: transparent; box-shadow: none; backdrop-filter: blur(0); } }
       @keyframes tint { to { background-color: transparent; } }
@@ -310,6 +320,32 @@ describe("the motion check", () => {
   it("names a stylesheet it cannot read rather than passing what it skipped", () => {
     expect(motionViolations(".a { color: red; } .b { color: ", "x.css")).toEqual([
       expect.stringMatching(/^x\.css: cannot read the stylesheet: /u),
+    ]);
+  });
+
+  it("opens a glass surface only as its closing played backwards", () => {
+    const css = `
+      .menu { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: menu-rise var(--motion-duration-change) var(--motion-easing-standard); }
+      @keyframes menu-rise { from { transform: scale(var(--motion-scale)); } }
+      .menu[data-closing] { animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      .blur { backdrop-filter: blur(var(--glass-backdrop-blur)); animation: blur-in var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes blur-in { from { backdrop-filter: blur(0); } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: glass closes by lervo-glass-close but never opens by lervo-glass-open",
+      "x.css: .menu opens a glass surface by something other than its glass",
+    ]);
+    const mirrored = css.replace(
+      "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
+      "global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade)",
+    );
+    expect(motionViolations(mirrored, "x.css")).toEqual([]);
+    const late = css.replace(
+      "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
+      "global(lervo-glass-open) var(--motion-duration-change) var(--motion-easing-standard)",
+    );
+    expect(motionViolations(late, "x.css")).toEqual([
+      "x.css: an arrival runs over something other than enter on the fade easing",
     ]);
   });
 

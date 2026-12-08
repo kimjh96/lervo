@@ -1,4 +1,4 @@
-export { listAgents } from "./agent-registry.js";
+export { listAgents, readAgentRoleId } from "./agent-registry.js";
 export { assertAgentRoleResolved } from "./agent-role-resolution.js";
 export { registerAgent } from "./agent-registration.js";
 export { changeAgentStatus } from "./agent-status-transition.js";
