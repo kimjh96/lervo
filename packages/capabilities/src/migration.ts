@@ -6,6 +6,11 @@ import { installCapabilityPackage, capabilityRoot } from "./resolution.js";
 import { hashCapabilityPackageFiles, readCapabilityPackage } from "./package-reader.js";
 import { CapabilityPackageError, type VerifiedCapabilityPackage } from "./types.js";
 import { readMigratedSkillPackage } from "./skill-migration-package.js";
+import {
+  keepProjectCapabilitiesLocal,
+  projectCapabilityIgnore,
+  type ProjectCapabilityIgnore,
+} from "./project-package-ignore.js";
 
 export interface CapabilityMigrationItem {
   sourcePath: string;
@@ -24,6 +29,8 @@ export interface CapabilityMigrationPlan {
   repositoryRoot: string;
   status: "ready" | "current";
   items: CapabilityMigrationItem[];
+  /** `pending` makes the plan ready even with no package to create (ADR-0775). */
+  packageIgnore: ProjectCapabilityIgnore;
   observedProviderSurfaces: Array<{
     kind: "mcp_or_plugin_configuration";
     path: string;
@@ -179,13 +186,17 @@ export async function createCapabilityMigrationPlan(
       ),
     )
   ).flat();
-  const materials = { items, observedProviderSurfaces };
+  const packageIgnore = await projectCapabilityIgnore(root);
+  const materials = { items, observedProviderSurfaces, packageIgnore };
   return {
     schemaVersion: 1,
     planKind: "capability_repository_migration",
     planId: `kcapmig_${digest(materials).slice("sha256:".length, 24 + "sha256:".length)}`,
     repositoryRoot: root,
-    status: items.some((item) => item.action === "create") ? "ready" : "current",
+    status:
+      packageIgnore === "pending" || items.some((item) => item.action === "create")
+        ? "ready"
+        : "current",
     ...materials,
   };
 }
@@ -199,6 +210,9 @@ export async function applyCapabilityMigration(
       "capability_approval_mismatch",
       "The capability migration plan changed before apply.",
     );
+  // A checkout that installed packages before ADR-0775 gets its mark even when nothing is new.
+  if (current.packageIgnore === "pending")
+    await keepProjectCapabilitiesLocal(current.repositoryRoot);
   for (const item of current.items.filter((value) => value.action === "create")) {
     const packageValue = await readMigratedSkillPackage(
       resolve(current.repositoryRoot, item.sourcePath),

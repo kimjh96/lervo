@@ -201,6 +201,10 @@ routes:
     path: execution/orchestration/conversation-claims
     priority: 56
     description: "How a conversation's claims are judged against other conversations' work: what a recorded change holds, what a refusal names, and checking a turn's changes again."
+  - id: execution.orchestration.capability-packages
+    path: execution/orchestration/capability-packages
+    priority: 56
+    description: "Where capability packages live and what Git sees of them: project and user package storage, generated skill package versions, and their ignore rule."
   - id: execution.orchestration.governed-work.resource-accounting
     path: execution/orchestration/governed-work/resource-accounting
     priority: 59
