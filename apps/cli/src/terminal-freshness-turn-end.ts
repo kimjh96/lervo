@@ -2,10 +2,8 @@
 // once when the turn's own change left living documents suspect, joined to the reconciliation
 // block in one message; the second lets the turn end and leaves them `unresolved`. The
 // declaration refuses `canonical_sources_current` while the turn has open suspicions.
-import { execFile } from "node:child_process";
 import { lstat, readFile, readlink } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import {
   checkDocumentFreshnessAtTurnEnd,
@@ -28,15 +26,10 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
-import { reflogCreated, turnAuthoredFiles } from "./terminal-turn-authored-files.js";
+import { reflogCreated, turnAuthoredFiles, turnGit } from "./terminal-turn-authored-files.js";
 
-const run = promisify(execFile);
 /** The turn end's own bound inside the `Stop` hook's budget. */
 const TURN_END_FRESHNESS_MS = 3_000;
-
-async function git(root: string, args: string[]): Promise<string> {
-  return (await run("git", ["-C", root, ...args], { maxBuffer: 32 * 1024 * 1024 })).stdout;
-}
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
 
@@ -66,16 +59,21 @@ export async function freshnessTurnChange(
   prepared: Pick<PreparedRepositorySnapshot, "files" | "commits">,
   deadlineAt?: number,
 ): Promise<DocumentFreshnessTurnChange | null> {
-  stopPastDeadline(deadlineAt);
-  const head = (await git(executionRoot, ["rev-parse", "--verify", "HEAD"]).catch(() => "")).trim();
+  const git = (args: string[]) => turnGit(executionRoot, args, deadlineAt);
+  const head = (
+    await git(["rev-parse", "--verify", "HEAD"]).catch((error: unknown) => {
+      if (error instanceof WorkDeadlineExceededError) throw error;
+      return "";
+    })
+  ).trim();
   if (head === "") return null;
-  stopPastDeadline(deadlineAt);
-  const created = await reflogCreated(executionRoot, Math.floor(turnStartedAt.getTime() / 1000));
-  stopPastDeadline(deadlineAt);
+  const created = await reflogCreated(
+    executionRoot,
+    Math.floor(turnStartedAt.getTime() / 1000),
+    deadlineAt,
+  );
   // Oldest first, so the base is the first created commit's parent.
-  const commits = (
-    await git(executionRoot, ["rev-list", "--reverse", "--parents", head, "-n", "512"])
-  )
+  const commits = (await git(["rev-list", "--reverse", "--parents", head, "-n", "512"]))
     .split("\n")
     .filter(Boolean)
     .map((line) => line.split(" "))
@@ -83,16 +81,14 @@ export async function freshnessTurnChange(
   const candidates = new Set<string>();
   for (const [commit, ...parents] of commits) {
     if (parents.length !== 1) continue;
-    stopPastDeadline(deadlineAt);
     for (const path of nulList(
-      await git(executionRoot, ["diff", "-z", "--name-only", "--no-renames", parents[0]!, commit!]),
+      await git(["diff", "-z", "--name-only", "--no-renames", parents[0]!, commit!]),
     ))
       candidates.add(path);
   }
-  stopPastDeadline(deadlineAt);
   for (const path of [
-    ...nulList(await git(executionRoot, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
-    ...nulList(await git(executionRoot, ["ls-files", "-z", "--others", "--exclude-standard"])),
+    ...nulList(await git(["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
+    ...nulList(await git(["ls-files", "-z", "--others", "--exclude-standard"])),
   ])
     candidates.add(path);
   const afterFiles: Record<string, string> = { ...prepared.files };

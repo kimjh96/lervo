@@ -6,7 +6,16 @@ import { stopPastDeadline, WorkDeadlineExceededError } from "@lervo/repository-k
 const run = promisify(execFile);
 const MAXIMUM_TIPS = 16;
 
-async function git(root: string, args: string[]): Promise<string> {
+/**
+ * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none and throws
+ * `WorkDeadlineExceededError`, so every Git step of a bounded turn end checks the bound first.
+ */
+export async function turnGit(
+  root: string,
+  args: string[],
+  deadlineAt: number | undefined,
+): Promise<string> {
+  stopPastDeadline(deadlineAt);
   return (await run("git", ["-C", root, ...args], { maxBuffer: 32 * 1024 * 1024 })).stdout;
 }
 
@@ -22,16 +31,18 @@ const MOVING_ENTRY = /Fast-forward|\((?:start|finish)\)/u;
  * host's own time of each step, even when a rebase keeps author dates as commit dates. Null means
  * the reflog cannot be read, and the commit dates of unpublished commits decide alone.
  */
-export async function reflogCreated(root: string, started: number): Promise<Set<string> | null> {
+export async function reflogCreated(
+  root: string,
+  started: number,
+  deadlineAt?: number,
+): Promise<Set<string> | null> {
   try {
     const created = new Set<string>();
-    const entries = await git(root, [
-      "reflog",
-      "show",
-      "--date=unix",
-      "--format=%H%x00%gd%x00%gs",
-      "HEAD",
-    ]);
+    const entries = await turnGit(
+      root,
+      ["reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"],
+      deadlineAt,
+    );
     for (const line of entries.split("\n")) {
       const [hash, selector, subject] = line.split("\0");
       const time = Number(/@\{(\d+)\}$/u.exec(selector ?? "")?.[1]);
@@ -39,7 +50,8 @@ export async function reflogCreated(root: string, started: number): Promise<Set<
       if (hash && Number.isFinite(time) && time >= started && creates) created.add(hash);
     }
     return created;
-  } catch {
+  } catch (error) {
+    if (error instanceof WorkDeadlineExceededError) throw error;
     return null;
   }
 }
@@ -56,21 +68,16 @@ async function preTurnTips(
   deadlineAt: number | undefined,
 ): Promise<string[]> {
   const started = Math.floor(turnStartedAt.getTime() / 1000);
-  const listing = await git(root, [
-    "rev-list",
-    "--format=%H %ct %P",
-    "--no-commit-header",
-    "HEAD",
-    "--not",
-    preparedHead,
-  ]);
-  stopPastDeadline(deadlineAt);
-  const created = await reflogCreated(root, started);
-  stopPastDeadline(deadlineAt);
+  const listing = await turnGit(
+    root,
+    ["rev-list", "--format=%H %ct %P", "--no-commit-header", "HEAD", "--not", preparedHead],
+    deadlineAt,
+  );
+  const created = await reflogCreated(root, started, deadlineAt);
   // Commits no remote holds yet. Another agent's work merged to main during the turn is on
   // `origin/main`; a branch made elsewhere during the turn, such as a subagent's, is not.
   const unpublished = new Set(
-    (await git(root, ["rev-list", "HEAD", "--not", preparedHead, "--remotes"]))
+    (await turnGit(root, ["rev-list", "HEAD", "--not", preparedHead, "--remotes"], deadlineAt))
       .split("\n")
       .filter((hash) => hash !== ""),
   );
@@ -89,8 +96,7 @@ async function preTurnTips(
       return { hash: hash!, made, parents };
     });
   const tips = new Set([preparedHead]);
-  stopPastDeadline(deadlineAt);
-  const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+  const head = (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
   const madeHere = new Set(commits.filter((commit) => commit.made).map((commit) => commit.hash));
   if (!madeHere.has(head)) tips.add(head);
   for (const commit of commits)
@@ -128,14 +134,23 @@ export async function turnAuthoredFiles(input: {
   let authored: Set<string>;
   try {
     const untracked = nulList(
-      await git(input.root, ["ls-files", "-z", "--others", "--exclude-standard"]),
+      await turnGit(
+        input.root,
+        ["ls-files", "-z", "--others", "--exclude-standard"],
+        input.deadlineAt,
+      ),
     );
     authored = new Set(changed);
     const tips = await preTurnTips(input.root, preparedHead, input.turnStartedAt, input.deadlineAt);
     for (const tip of tips) {
-      stopPastDeadline(input.deadlineAt);
       const differs = new Set([
-        ...nulList(await git(input.root, ["diff", "-z", "--name-only", "--no-renames", tip, "--"])),
+        ...nulList(
+          await turnGit(
+            input.root,
+            ["diff", "-z", "--name-only", "--no-renames", tip, "--"],
+            input.deadlineAt,
+          ),
+        ),
         ...untracked,
       ]);
       for (const path of authored) if (!differs.has(path)) authored.delete(path);

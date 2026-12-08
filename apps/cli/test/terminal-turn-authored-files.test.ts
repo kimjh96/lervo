@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
-import { turnAuthoredFiles } from "../src/terminal-turn-authored-files.js";
+import { reflogCreated, turnAuthoredFiles } from "../src/terminal-turn-authored-files.js";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -149,6 +149,14 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
         deadlineAt: performance.now() - 1,
       }),
     ).rejects.toBeInstanceOf(WorkDeadlineExceededError);
+  });
+
+  it("reports its deadline, not unreadable history, when the reflog read is past it", async () => {
+    const repo = await repository();
+    await expect(reflogCreated(repo.root, 0, performance.now() - 1)).rejects.toBeInstanceOf(
+      WorkDeadlineExceededError,
+    );
+    expect(await reflogCreated(repo.root, 0)).toBeInstanceOf(Set);
   });
 
   it("binds every change, as before, when the checkout had no Git head", async () => {
