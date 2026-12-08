@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_915ccd0f22b6cf62d396d418"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Fold the work ledger before a work move takes the event store write lock, so a new process no longer holds the lock past the other writers' busy timeout and a turn end is recorded."
