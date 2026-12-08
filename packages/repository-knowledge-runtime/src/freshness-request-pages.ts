@@ -1,12 +1,20 @@
 // ADR-0754: a freshness request over its bound, split by changed path into pages that each carry
 // whole evidence. Every page repeats the document window, the finding's reasons, and the related
-// documents; each changed or deleted path, with its replacements, is on exactly one page.
+// documents; each changed or deleted path, with its replacements, is on exactly one page. ADR-0780:
+// when no such split fits, the document window is split into parts of whole sections instead, and
+// each part goes with every path whose evidence fits beside it.
 import {
   DOCUMENT_FRESHNESS_EXPLANATION_BYTES,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessPolicy,
 } from "@lervo/repository-knowledge";
 
+import {
+  freshnessDocumentPartWindow,
+  freshnessDocumentParts,
+  type FreshnessDocumentLine,
+  type FreshnessDocumentParts,
+} from "./freshness-document-pages.js";
 import type { FreshnessEvidenceBundleV1 } from "./freshness-evidence-bundle.js";
 import { freshnessGenerationRequestBytes } from "./freshness-generation.js";
 
@@ -44,10 +52,12 @@ function pathUnits(bundle: FreshnessEvidenceBundleV1): PathUnit[] {
   return [...units.values()];
 }
 
+type PageNumber = NonNullable<FreshnessEvidenceBundleV1["page"]>;
+
 function pageOf(
   bundle: FreshnessEvidenceBundleV1,
   units: readonly PathUnit[],
-  page: { number: number; count: number },
+  page: PageNumber,
 ): FreshnessEvidenceBundleV1 {
   const paths = new Set([
     ...bundle.relatedDocuments.map((document) => document.path),
@@ -89,17 +99,12 @@ function pageCoverage(
   };
 }
 
-/**
- * The requests `bundle` is asked over within `bound` request bytes: the bundle itself when it
- * fits, else pages filled in path order. Null when one path's whole evidence alone does not fit
- * a page, or when the bundle has no path to split by.
- */
-export function freshnessRequestPages(
+/** Pages of the bundle's paths, each with the whole document window; null unless two or more. */
+function pathPages(
   bundle: FreshnessEvidenceBundleV1,
+  units: readonly PathUnit[],
   bound: number,
 ): FreshnessEvidenceBundleV1[] | null {
-  if (freshnessGenerationRequestBytes(bundle) <= bound) return [bundle];
-  const units = pathUnits(bundle);
   // Measured with the largest page number it could carry, so numbering never pushes it over.
   const widest = { number: units.length, count: units.length };
   const fits = (candidate: readonly PathUnit[]) =>
@@ -115,6 +120,89 @@ export function freshnessRequestPages(
   return groups.map((group, index) =>
     pageOf(bundle, group, { number: index + 1, count: groups.length }),
   );
+}
+
+/** One page of a document split: the lines of its window it carries and its paths, null for all. */
+interface DocumentPage {
+  lines: FreshnessDocumentLine[];
+  units: PathUnit[] | null;
+}
+
+/**
+ * ADR-0780: pages of the document window's parts. Consecutive parts share a page while it carries
+ * every path; a part that cannot carry every path goes with its paths over pages, as ADR-0754
+ * splits them. Null when one part with one path is over the bound, or the window has one part.
+ *
+ * Null as well for a bundle with unresolved references: `references_resolve` passes an edit only
+ * when no reference is left in the whole document, and a page that does not carry every referenced
+ * line can neither edit the lines it lacks nor answer no change.
+ */
+function documentPages(
+  bundle: FreshnessEvidenceBundleV1,
+  units: readonly PathUnit[],
+  bound: number,
+): FreshnessEvidenceBundleV1[] | null {
+  if (bundle.unresolvedReferences.length > 0) return null;
+  // ADR-0751: the document's share of a request is half of it.
+  const parts = freshnessDocumentParts(bundle.document, Math.floor(bound / 2));
+  if (parts === null || parts.parts.length < 2) return null;
+  const most = parts.parts.length * Math.max(1, units.length);
+  const widest = { number: most, count: most };
+  const render = (page: DocumentPage, number: PageNumber) =>
+    documentPageOf(bundle, parts, page, number);
+  const fits = (page: DocumentPage) =>
+    freshnessGenerationRequestBytes(render(page, widest)) <= bound;
+  const pages: DocumentPage[] = [];
+  for (const part of parts.parts) {
+    const last = pages.at(-1);
+    const joined = last === undefined ? null : { lines: [...last.lines, ...part], units: null };
+    if (last !== undefined && last.units === null && fits(joined!)) last.lines = joined!.lines;
+    else if (fits({ lines: part, units: null })) pages.push({ lines: [...part], units: null });
+    else {
+      const split: DocumentPage[] = [];
+      for (const unit of units) {
+        const open = split.at(-1);
+        if (open !== undefined && fits({ lines: part, units: [...open.units!, unit] }))
+          open.units!.push(unit);
+        else if (fits({ lines: part, units: [unit] })) split.push({ lines: part, units: [unit] });
+        else return null;
+      }
+      if (split.length === 0) return null;
+      pages.push(...split);
+    }
+  }
+  if (pages.length < 2) return null;
+  return pages.map((page, index) => render(page, { number: index + 1, count: pages.length }));
+}
+
+function documentPageOf(
+  bundle: FreshnessEvidenceBundleV1,
+  parts: FreshnessDocumentParts,
+  page: DocumentPage,
+  number: PageNumber,
+): FreshnessEvidenceBundleV1 {
+  const document = {
+    path: bundle.document.path,
+    hash: bundle.document.hash,
+    ...freshnessDocumentPartWindow(parts, page.lines),
+  };
+  return page.units === null
+    ? { ...bundle, document, page: number }
+    : { ...pageOf(bundle, page.units, number), document };
+}
+
+/**
+ * The requests `bundle` is asked over within `bound` request bytes: the bundle itself when it
+ * fits, else pages filled in path order, else pages of the document window's parts. Null when no
+ * split fits.
+ */
+export function freshnessRequestPages(
+  bundle: FreshnessEvidenceBundleV1,
+  bound: number,
+): FreshnessEvidenceBundleV1[] | null {
+  if (freshnessGenerationRequestBytes(bundle) <= bound) return [bundle];
+  const units = pathUnits(bundle);
+  return pathPages(bundle, units, bound) ?? documentPages(bundle, units, bound);
 }
 
 /**
