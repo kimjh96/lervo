@@ -7,6 +7,8 @@ import { fixture } from "./fixture.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+/** The crash worker's pass bound: a loaded runner may end one or two passes early. */
+const CRASH_WORKER_PASSES = 4;
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
@@ -16,7 +18,7 @@ afterEach(async () => {
 
 it(
   "retains owned uncertainty after process death between canonical file apply and evidence append",
-  { timeout: 120_000 },
+  { timeout: 240_000 },
   async () => {
     const f = await fixture(true, true);
     fixtures.push(f);
@@ -48,16 +50,27 @@ events.append = (event) => {
   if (event.type === "knowledge.materialization.applied" && event.payload.operation === "canonicalize") process.kill(process.pid, "SIGKILL");
   return append(event);
 };
-const result = await runAutonomousKnowledgeWorker({storage: {manifest, paths, events, artifacts, writableEventSchemaVersion: 4, close: async () => events.close()}, workerId: "crashed", provider: "claude", executable: ${JSON.stringify(f.executable)}, admissionDirectory: ${JSON.stringify(f.admissionDirectory)}});
-// The worker returned before the boundary: name what it returned and the stages it recorded.
-throw new Error("The intended crash boundary was not reached: " + JSON.stringify({result, appended: appended.slice(-8)}, null, 1));
+const storage = {manifest, paths, events, artifacts, writableEventSchemaVersion: 4, close: async () => events.close()};
+// A pass may end before the boundary as the resident's passes do: it yields its spent time
+// quantum, or a provider identity check that did not finish parks the stage until the next pass
+// readmits the provider (pli_58ca2e61). The child runs the next pass, as the resident would.
+const passes = [];
+for (let pass = 0; pass < ${CRASH_WORKER_PASSES}; pass += 1) {
+  const result = await runAutonomousKnowledgeWorker({storage, workerId: "crashed", provider: "claude", executable: ${JSON.stringify(f.executable)}, admissionDirectory: ${JSON.stringify(f.admissionDirectory)}});
+  passes.push(result);
+  const convergence = result.convergence ?? {};
+  const resumable = convergence.state === "queued" || (convergence.state === "waiting_authority" && convergence.reason === "provider_not_admitted");
+  if (!resumable) break;
+}
+// No pass reached the boundary: name what each returned and the stages they recorded.
+throw new Error("The intended crash boundary was not reached: " + JSON.stringify({passes, appended: appended.slice(-8)}, null, 1));
 `,
     );
     const crashed = await promisify(execFile)(
       process.execPath,
       // The child loads workspace sources the way the vitest aliases do, so no build is needed.
       ["--import", sources, child],
-      { timeout: 110_000 },
+      { timeout: 200_000 },
     ).then(
       () => ({ signal: null, stderr: "The crash worker exited without an error." }),
       (error: { signal?: NodeJS.Signals | null; stderr?: string }) => error,

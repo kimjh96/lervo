@@ -5,12 +5,17 @@
 // "Verification"; ADE craft rules, 19). It also reads the components, so glass drawn inside a view
 // carries the mark the view's crossing keeps whole.
 import { readFile } from "node:fs/promises";
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 
 import { canonical } from "./css-canonical.mjs";
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
+import {
+  SHARED_MOTION,
+  sharedKeyframeCopies,
+  sharedKeyframes,
+} from "./motion-shared-keyframes.mjs";
 
 const MOVING = new Set([
   "opacity",
@@ -329,10 +334,12 @@ export async function checkMotion(root) {
   for await (const path of interfaceFiles(root, /\.css$/u))
     css.set(path, await readFile(path, "utf8"));
   const parts = opacityParts([...css.values()]);
+  const shared = sharedKeyframes(css.get(join(root, SHARED_MOTION)) ?? "");
   for (const [path, source] of css)
     violations.push(
       ...motionViolations(source, relative(root, path), parts),
       ...mainThreadOpacityViolations(source, relative(root, path), parts),
+      ...sharedKeyframeCopies(source, relative(root, path), shared),
     );
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)

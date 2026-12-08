@@ -459,9 +459,17 @@
     "defaultMessage": "Done when",
     "description": "Above the condition that finishes new work or a review, in a backed mention's popover."
   },
+  "conversation.work.you": {
+    "defaultMessage": "You",
+    "description": "Who gave or holds a next step's work in its popover, when that is the person in the conversation rather than an agent, as in \"You → Orin\"."
+  },
   "conversation.work.status.open": {
     "defaultMessage": "Open · with {agent}",
     "description": "How a backed mention's work stands now: still open, and {agent} has the move."
+  },
+  "conversation.work.status.openYou": {
+    "defaultMessage": "Open · with you",
+    "description": "How a next step's work stands now: still open, and you, the person in the conversation, have the move."
   },
   "conversation.work.status.done": {
     "defaultMessage": "Done",
@@ -482,6 +490,10 @@
   "conversation.work.status.waits": {
     "defaultMessage": "Waits for {agent}",
     "description": "How a backed mention's result, question, or answer stands now: {agent}, the named agent, has not taken it up yet."
+  },
+  "conversation.work.status.waitsYou": {
+    "defaultMessage": "Waits for you",
+    "description": "How a next step's result, question, or answer stands now: you, the person in the conversation, have not taken it up yet."
   },
   "conversation.work.status.taken": {
     "defaultMessage": "Taken",
@@ -666,6 +678,14 @@
   "conversation.next.given": {
     "defaultMessage": "{agent} · {title}",
     "description": "A next step the agent gave to another agent, in the line under its message: {agent} is the agent that holds the work and {title} its title."
+  },
+  "conversation.next.yours": {
+    "defaultMessage": "You · {title}",
+    "description": "A next step the agent left with you, the person in the conversation, in the line under its message, such as a question to you: {title} is the work's title."
+  },
+  "conversation.next.lervo": {
+    "defaultMessage": "Lervo · {title}",
+    "description": "A next step the agent left with Lervo, such as the result of work Lervo gave it, in the line under its message: {title} is the work's title. Lervo is the product's name."
   },
   "conversation.queued": {
     "defaultMessage": "Queued · the agent reads it at its next step",

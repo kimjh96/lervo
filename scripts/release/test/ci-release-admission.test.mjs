@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import {
+  blockedPreparationNotice,
   coversEveryTestShard,
   evaluateReleaseCi,
   supersededStep,
@@ -203,7 +205,8 @@ describe("release effect CI admission", () => {
     );
     const step = workflow.jobs.verification.steps.find(({ name }) => name === supersededStep);
     // `always()` keeps the step when the cancel lands while the job runs (ADR-0741, decision 1).
-    expect(step?.if).toBe("always() && steps.disposition.outputs.status == 'superseded'");
+    // Only a newer main commit names it; a base change has its own step (ADR-0783).
+    expect(step?.if).toBe("always() && steps.disposition.outputs.superseded-by == 'main_head'");
   });
 
   it("admits a dispatched preparation run only for the tag of a contained preparation", () => {
@@ -292,6 +295,92 @@ describe("release effect CI admission", () => {
     ]);
     expect(mainContains(revision, { git: git(1) })).toBe(false);
     expect(() => mainContains(revision, { git: git(128) })).toThrow("git failed");
+  });
+
+  it("fails a blocked dispatched preparation with its reason and only warns after a main check", () => {
+    // ADR-0781: run 48028960209 was dispatched, blocked on release_exact_ci_not_found, and ended
+    // green with nothing prepared.
+    const blocked = { status: "blocked", reason: "release_exact_ci_not_found" };
+    const dispatched = blockedPreparationNotice({
+      result: blocked,
+      revision,
+      eventName: "workflow_dispatch",
+    });
+    expect(dispatched.failed).toBe(true);
+    expect(dispatched.annotation).toMatch(
+      new RegExp(
+        `^::error title=Release preparation blocked::release_exact_ci_not_found for ${revision};`,
+        "u",
+      ),
+    );
+    expect(dispatched.annotation).toContain("Close a stale lervo/release-cli candidate");
+    const superseded = blockedPreparationNotice({
+      result: { status: "blocked", reason: "release_tests_superseded" },
+      revision,
+      eventName: "workflow_dispatch",
+    });
+    expect(superseded.annotation).toContain("Close a stale lervo/release-cli candidate");
+    // Another reason has no busy-main way back to name.
+    const offMain = blockedPreparationNotice({
+      result: { status: "blocked", reason: "release_revision_not_on_main" },
+      revision,
+      eventName: "workflow_dispatch",
+    });
+    expect(offMain.failed).toBe(true);
+    expect(offMain.annotation).not.toContain("candidate");
+    const afterMain = blockedPreparationNotice({
+      result: blocked,
+      revision,
+      eventName: "workflow_run",
+    });
+    expect(afterMain.failed).toBe(false);
+    expect(afterMain.annotation).toMatch(/^::warning title=Release preparation blocked::/u);
+    expect(afterMain.annotation).not.toContain("candidate");
+    expect(
+      blockedPreparationNotice({
+        result: { status: "ready", reason: "exact_main_ci_passed" },
+        revision,
+        eventName: "workflow_dispatch",
+      }),
+    ).toEqual({ annotation: "", failed: false });
+  });
+
+  it("ends a blocked dispatched --plan run red and a blocked main-check run green", async () => {
+    // A Git that finds the revision off main blocks before any API read, so the command runs offline.
+    const scratch = await mkdtemp(join(tmpdir(), "lervo-release-plan-"));
+    try {
+      const git = join(scratch, "git");
+      await writeFile(git, '#!/bin/sh\n[ "$1" = merge-base ] && exit 1\nexit 0\n');
+      await chmod(git, 0o755);
+      const command = resolve(import.meta.dirname, "../commands/check-release-ci.mjs");
+      for (const [eventName, status, level] of [
+        ["workflow_dispatch", 1, "error"],
+        ["workflow_run", 0, "warning"],
+      ]) {
+        const output = join(scratch, `${eventName}.out`);
+        await writeFile(output, "");
+        const result = spawnSync(process.execPath, [command, "--plan"], {
+          encoding: "utf8",
+          env: {
+            PATH: scratch,
+            GITHUB_REPOSITORY: repository,
+            GITHUB_EVENT_NAME: eventName,
+            GITHUB_OUTPUT: output,
+            RELEASE_SOURCE_SHA: revision,
+            GH_TOKEN: "",
+          },
+        });
+        expect(result.status, `${eventName}: ${result.stderr}`).toBe(status);
+        expect(result.stdout).toContain(
+          `::${level} title=Release preparation blocked::release_revision_not_on_main for ${revision};`,
+        );
+        expect(await readFile(output, "utf8")).toBe(
+          "status=blocked\nreason=release_revision_not_on_main\n",
+        );
+      }
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
 
   it("refuses a pin for anything but a full prepared tag admission before any read", () => {

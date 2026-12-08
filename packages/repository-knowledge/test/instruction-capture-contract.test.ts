@@ -437,6 +437,77 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
       "The durable-instruction candidate record is invalid.",
     );
   });
+
+  it("carries the held rules the conflict check superseded, each with its text's hash and evidence (ADR-0782)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-checked-candidate-"));
+    roots.push(root);
+    const plan = await createDurableInstructionPlan({
+      repositoryRoot: root,
+      projectId: "prj_capturefixture",
+      requestDigest: `sha256:${"1".repeat(64)}`,
+      resolverResultDigest: `sha256:${"2".repeat(64)}`,
+      instruction: rule as GroundedDurableInstruction,
+    });
+    const create = (checkedSupersedes: unknown[]) =>
+      createDurableInstructionCandidate({
+        plan,
+        provider: "claude",
+        sourceSnapshotId: `ksnap_${"3".repeat(24)}`,
+        instruction: rule as GroundedDurableInstruction,
+        now: new Date("2026-12-08T00:00:00.000Z"),
+        checkedSupersedes: checkedSupersedes as never,
+      });
+    const checked = {
+      ruleId: `rule_${"7".repeat(24)}`,
+      olderContentHash: `sha256:${"8".repeat(64)}`,
+      reason: "newer_statement",
+      evidenceRefs: [`sha256:${"9".repeat(64)}`],
+    };
+    const candidate = create([checked]);
+    expect(validateDurableInstructionCandidate(candidate).checkedSupersedes).toEqual([checked]);
+    // The decisions are not part of the candidate's identity, and none leaves the field out.
+    expect(create([]).candidateId).toBe(candidate.candidateId);
+    expect("checkedSupersedes" in create([])).toBe(false);
+    for (const invalid of [
+      [],
+      [checked, checked],
+      [{ ...checked, ruleId: candidate.ruleId }],
+      [{ ...checked, reason: "conflict_check" }],
+      [{ ...checked, evidenceRefs: [] }],
+      [{ ...checked, evidenceRefs: ["not a reference"] }],
+      [{ ...checked, olderContentHash: "sha256:short" }],
+      [{ ...checked, extra: true }],
+    ])
+      expect(() =>
+        validateDurableInstructionCandidate({ ...candidate, checkedSupersedes: invalid }),
+      ).toThrow("The durable-instruction candidate record is invalid.");
+
+    // The held rules the check kept, with why, travel with the candidate to its apply.
+    const kept = { ruleId: `rule_${"6".repeat(24)}`, reason: "scope_not_shared" };
+    const keeping = createDurableInstructionCandidate({
+      plan,
+      provider: "claude",
+      sourceSnapshotId: `ksnap_${"3".repeat(24)}`,
+      instruction: rule as GroundedDurableInstruction,
+      now: new Date("2026-12-08T00:00:00.000Z"),
+      checkedSupersedes: [checked as never],
+      checkedKept: [kept as never],
+    });
+    expect(validateDurableInstructionCandidate(keeping).checkedKept).toEqual([kept]);
+    expect(keeping.candidateId).toBe(candidate.candidateId);
+    expect("checkedKept" in candidate).toBe(false);
+    for (const invalid of [
+      [],
+      [kept, kept],
+      [{ ...kept, ruleId: keeping.ruleId }],
+      [{ ...kept, ruleId: checked.ruleId }],
+      [{ ...kept, reason: "superseded" }],
+      [{ ...kept, extra: true }],
+    ])
+      expect(() =>
+        validateDurableInstructionCandidate({ ...keeping, checkedKept: invalid }),
+      ).toThrow("The durable-instruction candidate record is invalid.");
+  });
 });
 
 describe("practice field isolation (ADR-0543)", () => {

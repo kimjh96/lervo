@@ -130,7 +130,13 @@ async function setup() {
   };
   const results = async () =>
     readOwnerRulePointResults(root, new Date().toISOString().slice(0, 10));
-  return { root, juno, orin, claude, codex, run, deny, records, results };
+  /** Each recorded result as its outcome, point, and the agent whose move it was. */
+  const outcomes = async () => {
+    const read = await results();
+    if (read === "unreadable") throw new Error("The point results did not read.");
+    return read.results.map((entry) => [entry.outcome, entry.point, entry.agentId]);
+  };
+  return { root, juno, orin, claude, codex, run, deny, records, results, outcomes };
 }
 
 const work = (title: string, ...extra: string[]) => [
@@ -196,7 +202,8 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
       );
       expect(review.code, review.text).toBe(0);
     }
-    expect(await at.results()).toEqual({ results: [], skipped: 0 });
+    // The work the denial checked and let pass keeps the rule; a review is never checked.
+    expect(await at.outcomes()).toEqual([["kept", "work_record", at.juno]]);
   });
 
   it("gives work other than a review to an any-provider agent in a conversation on Claude", async () => {
@@ -205,7 +212,7 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
     // The conversation's lead runs on Claude, so the agent that joins it to do the work does too.
     const lexer = await at.run(at.juno, "assign", "--to", at.orin, ...work("Write the lexer"));
     expect(lexer.code, lexer.text).toBe(0);
-    expect(await at.results()).toEqual({ results: [], skipped: 0 });
+    expect(await at.outcomes()).toEqual([["kept", "work_record", at.juno]]);
   });
 
   it("refuses work other than a review in a conversation on Codex, even to Claude, and allows a review", async () => {
@@ -259,11 +266,59 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
       ...work("Review the parser", "--reviews", parser.record!.itemId, ...there),
     );
     expect(review.code, review.text).toBe(0);
-    expect((await at.results()) as { results: unknown[] }).toMatchObject({
+    expect(await at.outcomes()).toEqual([
+      ["refused", "work_record", at.juno],
+      ["kept", "work_record", at.juno],
+      ["refused", "work_record", at.juno],
+    ]);
+  });
+
+  it("records the rules a review verdict names as kept or violated, once the verdict is written", async () => {
+    const at = await setup();
+    await at.deny("review=the reviewer reads the diff");
+    const parser = await at.run(at.juno, "assign", "--to", at.claude, ...work("Write the parser"));
+    expect(parser.code, parser.text).toBe(0);
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      ...work("Review the parser", "--reviews", parser.record!.itemId),
+    );
+    expect(review.code, review.text).toBe(0);
+    const reviewId = review.record!.itemId;
+    const verdict = (...args: string[]) => at.run(at.orin, "done", reviewId, ...args);
+
+    // A rule with no review point, or an approval that names a violation, gives no verdict.
+    const unknown = await verdict("--approve", "--rule-kept", `rule_${"9".repeat(24)}`);
+    expect(unknown.error).toMatchObject({ code: "work_rule_not_reviewed" });
+    const approved = await verdict("--approve", "--rule-violated", STORE_COMMAND_RULE_ID);
+    expect(approved.error).toMatchObject({ code: "work_usage" });
+    expect((await at.records()).get(reviewId)?.state).toBe(review.record!.state);
+    expect(await at.outcomes()).toEqual([]);
+
+    const problem = await verdict(
+      "--problem",
+      "The parser drops the last token; keep it.",
+      "--rule-violated",
+      STORE_COMMAND_RULE_ID,
+    );
+    expect(problem.code, problem.text).toBe(0);
+    const read = await at.results();
+    expect(read).toMatchObject({
       results: [
-        { point: "work_record", outcome: "refused", agentId: at.juno },
-        { point: "work_record", outcome: "refused", agentId: at.juno },
+        {
+          ruleId: STORE_COMMAND_RULE_ID,
+          point: "review",
+          outcome: "violated",
+          check: "the reviewer reads the diff",
+          provider: "claude",
+          sessionDigest: sha256(sessionOf(at.orin)),
+          agentId: at.orin,
+          subject: `work:${reviewId}@none`,
+        },
       ],
+      skipped: 0,
     });
   });
 
@@ -305,8 +360,9 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
     expect((await at.records()).get(review.record!.itemId)?.worker).toMatchObject({
       agentId: at.codex,
     });
-    expect((await at.results()) as { results: unknown[] }).toMatchObject({
-      results: [{ point: "work_record", check: "deny codex_implementation" }],
-    });
+    expect(await at.outcomes()).toEqual([
+      ["kept", "work_record", at.juno],
+      ["refused", "work_record", at.juno],
+    ]);
   });
 });

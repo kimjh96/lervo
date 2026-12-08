@@ -8,7 +8,8 @@ export const EXECUTION_EVENT_SOURCE_ADAPTER = "execution-event-v1+event-chain";
 
 const MAX_EVENT_BYTES = 256 * 1024;
 
-const executionEventTypes = new Set<EventType>([
+/** The event types the execution evidence adapter selects, in no particular order. */
+export const EXECUTION_EVENT_TYPES: readonly EventType[] = [
   "run.requested",
   "run.resolved",
   "run.completed",
@@ -41,7 +42,9 @@ const executionEventTypes = new Set<EventType>([
   "deliberation.artifact.recorded",
   "deliberation.completed",
   "unmanaged_change.detected",
-]);
+];
+
+const executionEventTypes = new Set<EventType>(EXECUTION_EVENT_TYPES);
 
 export function executionEvidenceFailure(): never {
   throw new RepositoryKnowledgeError(

@@ -25,6 +25,7 @@ import {
 import { buildRelationWeb, type RelationWeb } from "./relation-web.js";
 import { repositoryScanPriority } from "./scan-priority.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
+import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 const execute = promisify(execFile);
 const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
@@ -212,13 +213,15 @@ export interface RelationWebBuildResult {
 /**
  * ADR-0562: builds the relation web of one checkout without writing it. Documents whose bytes are
  * unchanged keep their stored extraction. `commands` is the CLI command catalog; `"stored"` keeps
- * the catalog of the stored web, because only the CLI knows its own usage text.
+ * the catalog of the stored web, because only the CLI knows its own usage text. Past `deadlineAt`
+ * (`performance.now()`), the build stops before its next step with `WorkDeadlineExceededError`.
  */
 export async function buildRepositoryRelationWeb(
   root: string,
-  input: { commands: readonly string[] | "stored" },
+  input: { commands: readonly string[] | "stored"; deadlineAt?: number | undefined },
 ): Promise<RelationWebBuildResult> {
   const files = await repositoryTrackedFiles(root);
+  stopPastDeadline(input.deadlineAt);
   const [{ documents, archiveScopes: scopes }, packages, lineageRecords, revision] =
     await Promise.all([
       readDocuments(root, files),
@@ -226,6 +229,7 @@ export async function buildRepositoryRelationWeb(
       lineage(root),
       headRevision(root),
     ]);
+  stopPastDeadline(input.deadlineAt);
   // Reading never creates the state directory, so a read-only caller writes nothing.
   const previous = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
   const build = buildRelationWeb(
@@ -264,11 +268,18 @@ export async function readCurrentRelationWeb(root: string): Promise<RelationWeb>
 
 /**
  * Rebuilds and stores the web, keeping the stored document lifecycle rows of documents that still
- * exist. `durationMs` covers reading, extraction, and the store write.
+ * exist. `durationMs` covers reading, extraction, and the store write. A refresh that reaches
+ * `deadlineAt` before the write writes nothing and throws `WorkDeadlineExceededError`: its caller
+ * stopped waiting, so it is neither `current` nor a failed build.
  */
 export async function refreshRelationWeb(
   root: string,
-  input: { commands: readonly string[] | "stored"; now: Date; clock?: () => number },
+  input: {
+    commands: readonly string[] | "stored";
+    now: Date;
+    clock?: () => number;
+    deadlineAt?: number | undefined;
+  },
 ): Promise<RelationWebRefresh> {
   let path: string | null = null;
   try {
@@ -276,6 +287,7 @@ export async function refreshRelationWeb(
     const started = clock();
     path = await relationWebStorePath(root);
     const build = await buildRepositoryRelationWeb(root, input);
+    stopPastDeadline(input.deadlineAt);
     writeRelationWebStore(path, build.web, input.now.toISOString(), "keep");
     return {
       status: "current",
@@ -286,6 +298,7 @@ export async function refreshRelationWeb(
       durationMs: Math.round(clock() - started),
     };
   } catch (error) {
+    if (error instanceof WorkDeadlineExceededError) throw error;
     return {
       status: "stale",
       code: "relation_web_stale",

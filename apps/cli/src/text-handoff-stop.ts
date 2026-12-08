@@ -70,7 +70,7 @@ export function textHandoffMessage(names: Team): string {
     said.length < 3 ? said.join(" and ") : `${said.slice(0, -1).join(", ")}, and ${said.at(-1)}`;
   return [
     `Lervo kept this turn open once: this turn's messages name ${list}, but none of this turn's work changes reached ${names.length === 1 ? "that agent" : "those agents"}, and a name calls nobody.`,
-    "Hand the work over on a record before you end: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, `lervo work ask` for a question, or `lervo work return <item-id>` for an answer or a result.",
+    "Hand the work over on a record before you end: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, `lervo work ask` for a question, `lervo work return <item-id> --answer <text>` for an answer, or `lervo work return <item-id>` for a result.",
     "If you meant no hand-over, record nothing and end. A later message that names the agent without `@` does not take it back: the name stays marked as one that called nobody, and your next turn is told so.",
   ].join("\n");
 }

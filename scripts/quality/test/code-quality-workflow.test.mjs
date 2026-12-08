@@ -688,12 +688,13 @@ it("records test input ledgers without changing which tests run or the verdict",
     "retention-days": 7,
     overwrite: true,
   });
-  // Only the test job and the shadow comparison know the ledger; planning, reuse and the
-  // aggregate never read it, and no job consumes the shadow comparison.
+  // Only the test job, the shadow comparison and the placement record know the ledger; planning,
+  // reuse and the aggregate never read it, and no job consumes the shadow or the record.
   for (const [name, definition] of Object.entries(workflow.jobs)) {
-    if (name !== "test" && name !== "test-shadow")
+    if (!["test", "test-shadow", "test-profile"].includes(name))
       assert.doesNotMatch(JSON.stringify(definition), /LEDGER|ledger/u, name);
     assert.ok(![definition.needs ?? []].flat().includes("test-shadow"), name);
+    assert.ok(![definition.needs ?? []].flat().includes("test-profile"), name);
   }
   for (const script of ["ci-plan.mjs", "ci-reuse.mjs", "ci-result.mjs", "ci-receipt.mjs"])
     assert.doesNotMatch(
@@ -746,6 +747,73 @@ it("compares predicted test reuse in a shadow job that can never fail the run", 
     ],
   );
   assert.ok(!workflow.jobs.verification.needs.includes("test-shadow"));
+});
+
+it("places shards by the times recent main runs measured, never changing what runs", async () => {
+  // A 294 s file the committed profile lacked shared a shard with four more, which took 721 s
+  // (ADR-0779). Main runs keep their measured times in the cache; the plan hands one profile on.
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const cache = "@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+  const restore = {
+    path: "${{ runner.temp }}/lervo-ci-test-profile",
+    key: "lervo-ci-test-profile-v1-latest",
+    "restore-keys": "lervo-ci-test-profile-v1-",
+  };
+  const plan = workflow.jobs.plan;
+  assert.equal(plan.outputs.testProfile, "${{ steps.profile.outputs.testProfile }}");
+  const planNames = plan.steps.map(({ name }) => name);
+  const planRestore =
+    plan.steps[planNames.indexOf("Restore the test placement profile measured on main")];
+  assert.equal(planRestore.uses, `actions/cache/restore${cache}`);
+  assert.deepEqual(planRestore.with, restore);
+  const choose = plan.steps[planNames.indexOf("Choose the test placement profile")];
+  assert.equal(choose.id, "profile");
+  assert.equal(
+    choose.run,
+    'node scripts/quality/ci-test-profile.mjs select "${RUNNER_TEMP}/lervo-ci-test-profile"',
+  );
+  const run = workflow.jobs.test.steps.find(({ name }) => name === "Run tests");
+  assert.equal(run.env.LERVO_CI_TEST_PROFILE, "${{ needs.plan.outputs.testProfile }}");
+
+  const job = workflow.jobs["test-profile"];
+  assert.deepEqual(job.needs, ["plan", "test"]);
+  assert.equal(job["continue-on-error"], true);
+  assert.equal(job.permissions, undefined);
+  for (const condition of [
+    "!cancelled()",
+    "github.ref == 'refs/heads/main'",
+    "(github.event_name == 'push' || github.event_name == 'schedule')",
+    "needs.plan.outputs.coverage == 'full'",
+    "needs.plan.outputs.testSelection == 'full'",
+    "needs.plan.outputs.reuseTests == ''",
+    "(needs.test.result == 'success' || needs.test.result == 'failure')",
+    "vars.LERVO_CI_TEST_LEDGER != 'off'",
+  ])
+    assert.ok(job.if.includes(condition), condition);
+  const names = job.steps.map(({ name }) => name);
+  const download = job.steps[names.indexOf("Download this run's test input ledgers")];
+  assert.deepEqual(download.with, {
+    pattern: "lervo-ci-test-ledger-*",
+    path: "${{ runner.temp }}/lervo-ci-test-profile-ledgers",
+  });
+  const stored = job.steps[names.indexOf("Restore the stored test times")];
+  assert.equal(stored.uses, `actions/cache/restore${cache}`);
+  assert.deepEqual(stored.with, restore);
+  const record = job.steps[names.indexOf("Add this run's test times and rebuild the profile")];
+  assert.equal(record.id, "record");
+  const save = job.steps.at(-1);
+  assert.equal(save.uses, `actions/cache/save${cache}`);
+  assert.equal(save.if, "steps.record.outputs.recorded == 'true'");
+  // A cache entry is immutable, so each run saves its own and the prefix restores the newest.
+  assert.deepEqual(save.with, {
+    path: "${{ runner.temp }}/lervo-ci-test-profile",
+    key: "lervo-ci-test-profile-v1-${{ github.run_id }}-${{ github.run_attempt }}",
+  });
+  assert.ok(
+    names.indexOf("Download this run's test input ledgers") <
+      names.indexOf("Add this run's test times and rebuild the profile"),
+  );
+  assert.ok(!workflow.jobs.verification.needs.includes("test-profile"));
 });
 
 it("verifies distribution wherever main will reuse the result", async () => {
@@ -1039,16 +1107,28 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   const named = verification.steps.find(
     ({ name }) => name === "Superseded: a newer main commit runs the tests",
   );
-  assert.equal(named.if, "always() && steps.disposition.outputs.status == 'superseded'");
-  assert.equal(verification.steps[verification.steps.indexOf(named) - 1].id, "disposition");
-  // The cancel can land while the job runs: every step up to the mark has a status function, so
+  assert.equal(named.if, "always() && steps.disposition.outputs.superseded-by == 'main_head'");
+  const disposition = verification.steps[verification.steps.indexOf(named) - 1];
+  assert.equal(disposition.id, "disposition");
+  // It reads only this pull request's base-change runs on this head (ADR-0783).
+  assert.equal(disposition.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+  assert.equal(disposition.env.PULL_REQUEST, "${{ github.event.pull_request.number }}");
+  // A pull request run that a base change cancelled names its own reason (ADR-0783), so release
+  // admission never reads it as a superseded main push.
+  const baseChange = verification.steps[verification.steps.indexOf(named) + 1];
+  assert.equal(baseChange.name, "Superseded: a base change verifies this head");
+  assert.equal(
+    baseChange.if,
+    "always() && steps.disposition.outputs.superseded-by == 'base_change'",
+  );
+  // The cancel can land while the job runs: every step up to the marks has a status function, so
   // GitHub keeps it instead of cancelling it with the run.
-  for (const step of verification.steps.slice(0, verification.steps.indexOf(named) + 1))
+  for (const step of verification.steps.slice(0, verification.steps.indexOf(baseChange) + 1))
     assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
-  // The receipts after the mark keep the default condition: a run that failed or was cancelled
+  // The receipts after the marks keep the default condition: a run that failed or was cancelled
   // publishes no receipt for later runs to reuse. The last step only writes the job's status to an
   // output for the base-change caller, which must hear a failure too, so it alone runs always.
-  const after = verification.steps.slice(verification.steps.indexOf(named) + 1, -1);
+  const after = verification.steps.slice(verification.steps.indexOf(baseChange) + 1, -1);
   assert.equal(verification.steps.at(-1).id, "outcome");
   assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
   for (const step of after) assert.doesNotMatch(step.if ?? "", /always\(\)/u, step.name);
@@ -1095,19 +1175,19 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       assert.deepEqual(await record(cancelled), {
         status: 0,
         receipt: "superseded",
-        output: "status=superseded\n",
+        output: "status=superseded\nsuperseded-by=main_head\n",
       });
     // A cancel request that failed leaves a run whose tests never ran: it fails, never passes.
     assert.deepEqual(await record("failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\n",
+      output: "status=failed\nsuperseded-by=\n",
     });
     // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
     assert.deepEqual(await record("skipped", "failure"), {
       status: 1,
       receipt: "failed",
-      output: "status=failed\n",
+      output: "status=failed\nsuperseded-by=\n",
     });
   } finally {
     await rm(root, { recursive: true, force: true });

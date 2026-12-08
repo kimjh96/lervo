@@ -530,7 +530,13 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
           text: rewritten,
           supersedes: [],
         }),
-      ).toEqual({ outcome: "already_applied", version, enforcementCarried: false });
+      ).toEqual({
+        outcome: "already_applied",
+        version,
+        enforcementCarried: false,
+        checkedSupersededRuleIds: [],
+        heldKept: [],
+      });
     });
   });
 

@@ -37,7 +37,7 @@ const startAgentConversation = (
     { ...options, doneWhen: "It is done." },
     environment,
     new Date(),
-    async () => async () => undefined,
+    async () => async () => "",
   );
 const roots: string[] = [];
 const instruction = "Add a health check endpoint\nReturn 200 with the build version.";

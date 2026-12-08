@@ -13,6 +13,7 @@ import { layoutDeferrals } from "./upgrade-deferred-documents.js";
 import { heldUpgradeKnowledgeReason } from "./held-effect-debt.js";
 import { knowledgeBackgroundOwner } from "./knowledge-background-owner.js";
 import { upgradeLayoutFindings } from "./upgrade-layout-findings.js";
+import { repositoryWritesOf } from "./upgrade-knowledge-ignored.js";
 import { runKnowledgeCommand, runKnowledgeMigration } from "./knowledge-command.js";
 import type { CliIo, CliServices } from "./types.js";
 import type { StageDisposition } from "./upgrade-stage-policy.js";
@@ -55,6 +56,8 @@ export interface KnowledgeStage {
   heldRegistryItems?: RepositoryLayoutHeldRegistryItem[];
   /** The full number of held registry files; `heldRegistryItems` lists at most 16. */
   heldRegistryItemCount?: number;
+  /** With a `safe_apply` plan: whether it changes a path Git does not ignore (pli_4f7ad103). */
+  writesRepository?: boolean;
 }
 
 export { inspectTerminalIntegration } from "./upgrade-terminal-inspection.js";
@@ -199,6 +202,7 @@ export async function inspectKnowledge(root: string): Promise<KnowledgeStage> {
   const deferred = await layoutDeferrals(root, result.value, planned);
   return {
     ...stage,
+    ...(await repositoryWritesOf(root, stage.disposition, result.value?.operations)),
     ...(deferred.length === 0
       ? {}
       : { deferredDocuments: deferred.slice(0, maximumReportedBlockers) }),

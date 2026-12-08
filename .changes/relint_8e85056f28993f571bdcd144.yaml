@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8e85056f28993f571bdcd144"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Time each operation of a terminal Stop under its own stage with stage catalog 3 and event schema 25, and raise the event writer target to 25."

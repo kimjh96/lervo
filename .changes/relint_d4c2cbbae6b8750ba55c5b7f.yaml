@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d4c2cbbae6b8750ba55c5b7f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An answer to another agent's question is given with `lervo work return --answer <text>`, and the asker reads it at once, also in a turn that runs before the call: at its next tool call, in `lervo work list`, its turn context, and the call."

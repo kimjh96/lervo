@@ -93,6 +93,60 @@ describe("the owner rule point result record (ADR-0743)", () => {
     });
   });
 
+  it("counts one result per rule, point, and subject, the last one written", async () => {
+    const at = await root();
+    const verdict = (
+      outcome: OwnerRulePointResult["outcome"],
+      extra: Partial<OwnerRulePointResult> = {},
+    ): OwnerRulePointResult => ({
+      ...refused("2026-12-06T01:00:00.000Z"),
+      point: "review",
+      check: "the reviewer reads the diff",
+      outcome,
+      subject: "work:pli_1@abc",
+      ...extra,
+    });
+    const written = [
+      verdict("violated"),
+      // Another rule, point, or subject is another result, even with the same other parts.
+      verdict("kept", { ruleId: "rule_titles" }),
+      verdict("kept", { point: "ci", subject: "work:pli_1@abc" }),
+      verdict("kept", { subject: "work:pli_1@def" }),
+      // A result without a subject is never folded into another.
+      refused("2026-12-06T02:00:00.000Z"),
+      refused("2026-12-06T02:00:00.000Z"),
+      // The verdict given again on the same work replaces the first.
+      verdict("kept"),
+    ];
+    for (const entry of written) await recordOwnerRulePointResult(at, entry);
+    expect(await readOwnerRulePointResults(at, "2026-12-06")).toEqual({
+      results: written.slice(1),
+      skipped: 0,
+    });
+  });
+
+  it("skips a line whose subject is empty, too long, or not text", async () => {
+    const at = await root();
+    const file = resolve(at, OWNER_RULE_POINT_RESULTS_DIRECTORY, "2026-12-06.jsonl");
+    await mkdir(resolve(file, ".."), { recursive: true });
+    const base = refused("2026-12-06T01:00:00.000Z");
+    const kept = { ...base, outcome: "kept", subject: "x".repeat(200) };
+    await writeFile(
+      file,
+      [
+        JSON.stringify({ ...base, subject: "" }),
+        JSON.stringify({ ...base, subject: "x".repeat(201) }),
+        JSON.stringify({ ...base, subject: 7 }),
+        JSON.stringify(kept),
+        "",
+      ].join("\n"),
+    );
+    expect(await readOwnerRulePointResults(at, "2026-12-06")).toEqual({
+      results: [kept],
+      skipped: 3,
+    });
+  });
+
   it("reads a day's file that is not a file as unreadable and refuses to write to it", async () => {
     const at = await root();
     const file = resolve(at, OWNER_RULE_POINT_RESULTS_DIRECTORY, "2026-12-06.jsonl");

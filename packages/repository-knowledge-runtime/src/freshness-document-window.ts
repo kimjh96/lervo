@@ -23,7 +23,7 @@ interface Range {
 }
 
 /** Zero-based heading lines outside fenced code blocks. */
-function headingLines(lines: readonly string[]): number[] {
+export function freshnessHeadingLines(lines: readonly string[]): number[] {
   const headings: number[] = [];
   let fence: string | null = null;
   for (const [index, line] of lines.entries()) {
@@ -96,7 +96,7 @@ export function freshnessDocumentWindow(input: {
     .filter((line) => line >= 1 && line <= lines.length)
     .map((line) => line - 1);
   if (named.length === 0) return { text: input.text };
-  const headings = headingLines(lines);
+  const headings = freshnessHeadingLines(lines);
   const title: Range[] =
     headings[0] === undefined ? [] : [{ start: headings[0], end: headings[0] }];
   const window = (ranges: Range[]): FreshnessDocumentWindow => ({

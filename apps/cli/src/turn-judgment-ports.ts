@@ -31,6 +31,7 @@ import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { turnJudgmentRules } from "./turn-judgment-rules.js";
+import { answersOf } from "./work-answer-words.js";
 import { moveHint, ownerHint, ownWork, waitHint } from "./work-own-records.js";
 
 export interface TurnJudgmentStopPorts {
@@ -103,8 +104,9 @@ async function agentOpenWork(
       workspaceId: agent.conversationId,
     };
     const own = ownWork(ledger, party);
+    const answers = await answersOf(ledger, own.move);
     return [
-      ...own.move.map((record) => ({ record, state: moveHint(record) })),
+      ...own.move.map((record) => ({ record, state: moveHint(record, answers) })),
       ...own.waits.map((record) => ({ record, state: waitHint(record, party, own) })),
       ...own.forOwner.map((record) => ({
         record,

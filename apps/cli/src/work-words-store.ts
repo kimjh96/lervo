@@ -34,6 +34,11 @@ export interface WorkExchange {
    * which the call to the record's worker carries apart from the turn's words.
    */
   readonly reason?: true;
+  /**
+   * The words of `return --answer` for this record (pli_d1c21572): the answer itself, kept with the
+   * move that answered, which its asker reads with the record at once.
+   */
+  readonly answer?: true;
 }
 
 export function workWordsDirectory(environment: NodeJS.ProcessEnv = process.env): string {
@@ -58,11 +63,12 @@ function exchangesOf(value: unknown): WorkExchange[] {
   );
 }
 
-/** The same exchange kept again: one agent, one revision, and a reason or a turn's words. */
+/** The same exchange kept again: one agent, one revision, and a reason, an answer, or a turn's words. */
 const sameExchange = (one: WorkExchange, other: WorkExchange): boolean =>
   one.revision === other.revision &&
   one.by.agentId === other.by.agentId &&
-  one.reason === other.reason;
+  one.reason === other.reason &&
+  one.answer === other.answer;
 
 /** A record's file as it is written, the one form whose size a write measures. */
 export function wordsFile(itemId: string, exchanges: readonly WorkExchange[]): string {

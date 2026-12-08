@@ -3,6 +3,7 @@ export {
   validateDurableInstructionCandidate,
   type DurableInstructionCandidate,
   type DurableInstructionCaptureSource,
+  type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
 export {
@@ -323,6 +324,7 @@ export * from "./knowledge-delivery-selection.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
+export * from "./knowledge-rule-conflict-contract.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
 export * from "./knowledge-rule-enforcement.js";
@@ -330,6 +332,7 @@ export * from "./knowledge-rule-call-denials.js";
 export * from "./knowledge-rule-move-denials.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
+export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
 export * from "./owner-rule-turn-judgment-decision.js";
@@ -393,6 +396,7 @@ export * from "./relation-web-suspects.js";
 export * from "./relation-web-stats.js";
 export * from "./relation-web-store.js";
 export { relationWebSuccessors } from "./relation-web-supersession.js";
+export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export {
   refreshRelationWeb,
   repositoryTrackedFiles,

@@ -1,16 +1,18 @@
 // ADR-0737, section 4: what a look reads of Git for the work records: which commits of open results
-// the default branch holds. A result the owner holds whose approved commit landed closes, and an
-// agent that waited for such a landing is called once. The rules decide; this reads and writes.
+// the default branch holds. A result the owner holds whose approved commit landed closes, an agent
+// that waited for such a landing is called once, and the reviewers of one that landed unapproved
+// are given a review of what landed (pli_78809554). The rules decide; this reads and writes.
 import { landingCommits, resultsLanded, type WorkLedger } from "@lervo/repository-knowledge";
 
 import type { WorkRoomPorts } from "./work-room-deliveries.js";
 
 /**
  * ADR-0737, section 4: at each look, a result the owner holds whose approved commit Git says the
- * default branch holds closes, and an agent that waited for such a landing is called once.
+ * default branch holds closes, an agent that waited for such a landing is called once, and each
+ * reviewer whose word holds a landed result is given a review of what landed, once.
  */
 export async function closeLanded(
-  ports: Pick<WorkRoomPorts, "ledger" | "landed" | "move" | "onMain">,
+  ports: Pick<WorkRoomPorts, "ledger" | "landed" | "move" | "onMain" | "now">,
   root: string,
   ledger: WorkLedger,
 ): Promise<WorkLedger> {
@@ -20,7 +22,7 @@ export async function closeLanded(
   if (onMain.size === 0) return ledger;
   const landed = (await ports.landed(root, [...onMain])).landed;
   const moved = await ports
-    .move(root, (latest) => resultsLanded(latest, onMain, landed))
+    .move(root, (latest) => resultsLanded(latest, onMain, { landed, now: ports.now() }))
     .catch(() => null);
   return moved?.ok === true && moved.events.length > 0 ? ports.ledger(root) : ledger;
 }

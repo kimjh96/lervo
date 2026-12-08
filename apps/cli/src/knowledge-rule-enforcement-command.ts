@@ -222,6 +222,16 @@ export async function runKnowledgeRuleEnforcement(
   }
 }
 
+type ReportPoint = NonNullable<OwnerRuleDayReport["rules"][number]["points"]>[number];
+
+/** A point's recorded counts and its note; a count that could not be read is not shown as zero. */
+const pointLine = (point: ReportPoint) => {
+  const counts = (["refused", "kept", "violated"] as const)
+    .filter((outcome) => typeof point[outcome] === "number")
+    .map((outcome) => `${outcome} ${point[outcome]}`);
+  return [...counts, ...(point.note === null ? [] : [point.note])].join(" · ");
+};
+
 const countLine = (row: OwnerRuleDayReport["rules"][number]) => {
   const count = row.turnJudge;
   return `given ${count.given} · kept ${count.kept} · violated ${count.violated} · cleared ${count.cleared} · not judgeable ${count.not_judgeable} · unchecked ${count.unchecked}`;
@@ -244,8 +254,7 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
     }
     for (const point of row.points) {
       const name = point.check === "" ? point.point : `${point.point}: ${point.check}`;
-      const refused = typeof point.refused === "number" ? `refused ${point.refused} · ` : "";
-      lines.push(`  ${name}: ${point.counted ? countLine(row) : `${refused}${point.note}`}`);
+      lines.push(`  ${name}: ${point.counted ? countLine(row) : pointLine(point)}`);
     }
     for (const point of row.noMechanism) lines.push(`  ${point}: no_mechanism`);
     if (!row.points.some((point) => point.counted) && row.turnJudge.given > 0)
@@ -255,11 +264,15 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
     lines.push(`Not readable, so not shown: ${report.unreadable.join(", ")}`);
   const results = report.pointResults;
   if (results?.status === "unreadable")
-    lines.push("The day's tool_call refusals could not be read, so none is counted.");
+    lines.push("The day's point results could not be read, so none is counted.");
   else if (results !== undefined && results.skipped > 0)
     lines.push(
-      `The day's tool_call refusal record had ${results.skipped} lines that did not read, not counted.`,
+      `The day's point result record had ${results.skipped} lines that did not read, not counted.`,
     );
+  if (report.ci?.status === "read")
+    lines.push(`CI jobs read when the report was written: ${report.ci.results} new results.`);
+  else if (report.ci?.status === "unreadable")
+    lines.push(`CI jobs could not be read when the report was written: ${report.ci.reason}.`);
   if (report.escalation === null)
     lines.push("Escalation steps (ADR-0744): not recorded when this report was written.");
   else if (report.escalation.length === 0)

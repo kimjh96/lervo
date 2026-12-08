@@ -71,6 +71,7 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
       ? `${JSON.stringify(result, null, 2)}\n`
       : `Workspace started.\nworkspace: ${result.workspaceId}\nbranch: ${result.branch}\nworkstream: ${result.workstreamId}\nsession: ${result.sessionId}\n`,
   );
+  if (values.json !== true) for (const note of result.notes ?? []) io.stderr(`${note}\n`);
   return 0;
 }
 

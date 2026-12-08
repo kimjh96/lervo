@@ -7,11 +7,14 @@ import type { ApplicationCommands } from "../../../ports";
 
 export type BackedWork = NonNullable<WorkReadResult["work"]>;
 
-/** Which backed name to read: the record, who wrote the message, who it named, and when. */
+/**
+ * Which backed name to read: the record, who wrote the message, who it named, and when. A person
+ * party, which only a next step names, is null.
+ */
 export interface BackedName {
   readonly itemId: string;
-  readonly from: string;
-  readonly to: string;
+  readonly from: string | null;
+  readonly to: string | null;
   /** When the core judged the names, the time of the `work_mentions` line. */
   readonly atMs: number;
 }

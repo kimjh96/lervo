@@ -63,6 +63,8 @@ jobs:
       # ADR-0725: `affected` runs only `testUnits`; `full` runs every test file.
       testSelection: ${{ steps.plan.outputs.testSelection }}
       testUnits: ${{ steps.plan.outputs.testUnits }}
+      # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
+      testProfile: ${{ steps.profile.outputs.testProfile }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -111,6 +113,17 @@ jobs:
           RELEASE_METADATA: ${{ steps.plan.outputs.releaseMetadata }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-reuse.mjs
+      - name: Restore the test placement profile measured on main
+        # Main runs keep the profile of their newest test times in the Actions cache (ADR-0779). The
+        # plan reads it once, so every shard of the run places files by the same profile.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lervo-ci-test-profile
+          key: lervo-ci-test-profile-v1-latest
+          restore-keys: lervo-ci-test-profile-v1-
+      - name: Choose the test placement profile
+        id: profile
+        run: node scripts/quality/ci-test-profile.mjs select "${RUNNER_TEMP}/lervo-ci-test-profile"
 
   quality:
     name: ESLint and Prettier
@@ -610,6 +623,8 @@ jobs:
         if: env.REUSED_RUN == ''
         env:
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
+          # ADR-0779: one profile for every shard of the run; empty places by the committed one.
+          LERVO_CI_TEST_PROFILE: ${{ needs.plan.outputs.testProfile }}
         run: pnpm test --maxWorkers=2 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
       - name: Salvage the test input ledger of a cancelled shard
         # A cancelled shard never reaches the end of its run, where the full ledger is written; this
@@ -629,6 +644,56 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
+
+  test-profile:
+    name: Record test placement times
+    # Keeps this main run's measured test times for the shard placement of the runs after it
+    # (ADR-0779). No job needs it and it never fails the run: the times change which shard runs a
+    # file, never which files run or the verdict. Only a full run on main has every file's time.
+    needs: [plan, test]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') && needs.plan.outputs.coverage == 'full' && needs.plan.outputs.testSelection == 'full' && needs.plan.outputs.reuseTests == '' && (needs.test.result == 'success' || needs.test.result == 'failure') && vars.LERVO_CI_TEST_LEDGER != 'off' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Download this run's test input ledgers
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: lervo-ci-test-ledger-*
+          path: ${{ runner.temp }}/lervo-ci-test-profile-ledgers
+      - name: Restore the stored test times
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lervo-ci-test-profile
+          key: lervo-ci-test-profile-v1-latest
+          restore-keys: lervo-ci-test-profile-v1-
+      - name: Add this run's test times and rebuild the profile
+        id: record
+        run: node scripts/quality/ci-test-profile.mjs record "${RUNNER_TEMP}/lervo-ci-test-profile-ledgers" "${RUNNER_TEMP}/lervo-ci-test-profile"
+      - name: Store the rebuilt profile for the next runs
+        if: steps.record.outputs.recorded == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lervo-ci-test-profile
+          key: lervo-ci-test-profile-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
   test-shadow:
     name: Test reuse shadow
@@ -771,7 +836,8 @@ jobs:
     outputs:
       result: ${{ steps.outcome.outputs.result }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         if: always()
@@ -798,12 +864,20 @@ jobs:
         if: always()
         env:
           CI_JOBS: ${{ toJSON(needs) }}
+          # A cancelled pull request run reads whether a base change holds the required check on
+          # this head; nothing else here calls the API (ADR-0783).
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: node scripts/quality/ci-result.mjs
       # Release admission reads this step's name from the run's jobs and refuses the run with
       # `release_tests_superseded` (ADR-0741, decision 2).
       - name: "Superseded: a newer main commit runs the tests"
-        if: always() && steps.disposition.outputs.status == 'superseded'
+        if: always() && steps.disposition.outputs.superseded-by == 'main_head'
         run: echo "A newer main commit runs the tests; this cancelled run is no verdict (ADR-0741)."
+      - name: "Superseded: a base change verifies this head"
+        if: always() && steps.disposition.outputs.superseded-by == 'base_change'
+        run: echo "A base-change run holds the required check on this head; this cancelled run is no verdict (ADR-0783)."
       - name: Record receipts for components this run executed
         env:
           CI_JOBS: ${{ toJSON(needs) }}
