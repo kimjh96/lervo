@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { buildPage, open, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
 
 const at = process.argv.indexOf("--shots");
@@ -365,7 +365,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
-        await open(page, site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__questions !== undefined);
         await check(page);
         assert.deepEqual(errors, []);
