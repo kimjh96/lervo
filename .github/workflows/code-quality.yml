@@ -868,6 +868,7 @@ jobs:
           # this head; nothing else here calls the API (ADR-0783).
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: node scripts/quality/ci-result.mjs
       # Release admission reads this step's name from the run's jobs and refuses the run with
       # `release_tests_superseded` (ADR-0741, decision 2).

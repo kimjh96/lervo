@@ -51,6 +51,7 @@ async function heldByBaseChange() {
       repository: process.env.GITHUB_REPOSITORY,
       runId: process.env.GITHUB_RUN_ID,
       headSha: process.env.HEAD_SHA,
+      pullRequest: process.env.PULL_REQUEST,
       timeoutMs: BASE_CHANGE_HOLD_TIMEOUT_MS,
       pollMs: BASE_CHANGE_HOLD_POLL_MS,
     });

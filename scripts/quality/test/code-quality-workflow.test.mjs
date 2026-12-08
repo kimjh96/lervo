@@ -1108,7 +1108,11 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
     ({ name }) => name === "Superseded: a newer main commit runs the tests",
   );
   assert.equal(named.if, "always() && steps.disposition.outputs.superseded-by == 'main_head'");
-  assert.equal(verification.steps[verification.steps.indexOf(named) - 1].id, "disposition");
+  const disposition = verification.steps[verification.steps.indexOf(named) - 1];
+  assert.equal(disposition.id, "disposition");
+  // It reads only this pull request's base-change runs on this head (ADR-0783).
+  assert.equal(disposition.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+  assert.equal(disposition.env.PULL_REQUEST, "${{ github.event.pull_request.number }}");
   // A pull request run that a base change cancelled names its own reason (ADR-0783), so release
   // admission never reads it as a superseded main push.
   const baseChange = verification.steps[verification.steps.indexOf(named) + 1];

@@ -12,18 +12,34 @@ import {
   baseChangeHoldJob,
   baseChangeHoldState,
   cancelledBeforeVerdict,
+  ownRunFailed,
 } from "../lib/ci-base-change-takeover.mjs";
 
 const head = "a".repeat(40);
 // #1451 on 2026-12-08: the pull request run started at 08:47, the base changed at 09:19, and the
 // base-change run's hold opened the required check at 09:22:59, after the cancelled run's
 // verification had already failed at 09:22:52.
-const own = { runId: 48022907927, createdAt: "2026-12-08T08:47:10Z" };
+const own = { runId: 48022907927, createdAt: "2026-12-08T08:47:10Z", pullRequest: 1451 };
 const hold = (status, conclusion = null) => [{ name: baseChangeHoldJob, status, conclusion }];
-const baseChange = (jobs, created_at = "2026-12-08T09:19:30Z", id = 48028235329) => ({
+const baseChange = (
+  jobs,
+  created_at = "2026-12-08T09:19:30Z",
+  id = 48028235329,
+  pullRequests = [own.pullRequest],
+) => ({
   id,
   created_at,
+  pull_requests: pullRequests.map((number) => ({ number })),
   jobs,
+});
+// This run's own jobs while its verification job runs: three shards ran, three were cancelled.
+const ownJobs = (shard = "cancelled") => ({
+  total_count: 3,
+  jobs: [
+    { name: "Plan verification", conclusion: "success" },
+    { name: "Tests (shard 1/6)", conclusion: shard },
+    { name: "CI verification (lervo-ci-v1)", conclusion: null },
+  ],
 });
 
 describe("a pull request run that a base change cancelled", () => {
@@ -41,6 +57,15 @@ describe("a pull request run that a base change cancelled", () => {
     );
     // Nothing was cancelled: a failure is a verdict.
     assert.equal(cancelledBeforeVerdict({ ...ran, test: { result: "failure" } }), false);
+    // A shard failed before the cancel reached the distribution checks: the failure is a verdict.
+    assert.equal(
+      cancelledBeforeVerdict({
+        ...ran,
+        test: { result: "failure" },
+        distribution: { result: "cancelled" },
+      }),
+      false,
+    );
     // Lint failed before the cancel, so the run fails on what it checked.
     for (const quality of ["failure", "skipped"])
       assert.equal(
@@ -60,6 +85,13 @@ describe("a pull request run that a base change cancelled", () => {
       }),
       false,
     );
+  });
+
+  it("reads a failed shard from the run's own jobs, and a partial list as failed", () => {
+    assert.equal(ownRunFailed(ownJobs()), false);
+    // `needs` reports the matrix as one result, which may read cancelled beside a failed shard.
+    assert.equal(ownRunFailed(ownJobs("failure")), true);
+    assert.equal(ownRunFailed({ ...ownJobs(), total_count: 120 }), true);
   });
 
   it("gives way only once a newer base-change run holds the required check on its head", () => {
@@ -94,6 +126,23 @@ describe("a pull request run that a base change cancelled", () => {
       }),
       "none",
     );
+    // Another pull request on the same head has its own base; its hold is not this run's.
+    for (const pullRequests of [[1452], []])
+      assert.equal(
+        baseChangeHoldState({
+          ...own,
+          runs: [baseChange(hold("completed", "success"), undefined, undefined, pullRequests)],
+        }),
+        "none",
+        String(pullRequests),
+      );
+    assert.equal(
+      baseChangeHoldState({
+        ...own,
+        runs: [baseChange(hold("completed", "success"), undefined, undefined, [1452, 1451])],
+      }),
+      "held",
+    );
     // One held run is enough beside a skipped title edit.
     assert.equal(
       baseChangeHoldState({
@@ -110,8 +159,10 @@ describe("a pull request run that a base change cancelled", () => {
   it("polls until the hold lands, and stops at the deadline or for an invalid head", async () => {
     const paths = [];
     const answers = [hold("queued"), hold("in_progress"), hold("completed", "success")];
+    let shard = "cancelled";
     const request = async (path) => {
       paths.push(path);
+      if (path.includes(`/runs/${own.runId}/jobs`)) return ownJobs(shard);
       if (path.endsWith(`/runs/${own.runId}`)) return { created_at: own.createdAt };
       if (path.includes("/workflows/")) return { workflow_runs: [baseChange(undefined)] };
       return { jobs: answers.shift() ?? hold("completed", "success") };
@@ -123,15 +174,17 @@ describe("a pull request run that a base change cancelled", () => {
       repository: "owner/lervo",
       runId: own.runId,
       headSha: head,
+      pullRequest: own.pullRequest,
       timeoutMs: 600_000,
       pollMs: 20_000,
       ...timing,
     });
     assert.equal(held, "held");
     assert.equal(clock, 40_000);
-    assert.equal(paths[0], `repos/owner/lervo/actions/runs/${own.runId}`);
+    assert.equal(paths[0], `repos/owner/lervo/actions/runs/${own.runId}/jobs?per_page=100`);
+    assert.equal(paths[1], `repos/owner/lervo/actions/runs/${own.runId}`);
     assert.equal(
-      paths[1],
+      paths[2],
       `repos/owner/lervo/actions/workflows/code-quality-base-change.yml/runs?event=pull_request&head_sha=${head}&per_page=20`,
     );
 
@@ -142,6 +195,7 @@ describe("a pull request run that a base change cancelled", () => {
       repository: "owner/lervo",
       runId: own.runId,
       headSha: head,
+      pullRequest: own.pullRequest,
       timeoutMs: 60_000,
       pollMs: 20_000,
       ...timing,
@@ -149,17 +203,40 @@ describe("a pull request run that a base change cancelled", () => {
     assert.equal(late, "none");
     assert.equal(clock, 60_000);
 
+    // A shard of this run failed: no hold is read, so no base change can turn it into a pass.
     paths.length = 0;
-    const invalid = await awaitBaseChangeHold({
+    shard = "failure";
+    const failed = await awaitBaseChangeHold({
       request,
       repository: "owner/lervo",
       runId: own.runId,
-      headSha: "main",
+      headSha: head,
+      pullRequest: own.pullRequest,
       timeoutMs: 60_000,
       pollMs: 20_000,
       ...timing,
     });
-    assert.equal(invalid, "none");
+    assert.equal(failed, "none");
+    assert.deepEqual(paths, [`repos/owner/lervo/actions/runs/${own.runId}/jobs?per_page=100`]);
+
+    paths.length = 0;
+    for (const [headSha, pullRequest] of [
+      ["main", own.pullRequest],
+      [head, ""],
+      [head, undefined],
+    ]) {
+      const invalid = await awaitBaseChangeHold({
+        request,
+        repository: "owner/lervo",
+        runId: own.runId,
+        headSha,
+        pullRequest,
+        timeoutMs: 60_000,
+        pollMs: 20_000,
+        ...timing,
+      });
+      assert.equal(invalid, "none");
+    }
     assert.deepEqual(paths, []);
   });
 });
@@ -179,7 +256,15 @@ function run(command, args, options) {
 
 describe("ci-result for a cancelled pull request run", () => {
   // The verification job's disposition step, against a local API that answers as GitHub did.
-  async function dispose({ holdJobs, event = "pull_request", test = "cancelled", refuse = false }) {
+  async function dispose({
+    holdJobs,
+    event = "pull_request",
+    test = "cancelled",
+    distribution = "skipped",
+    shard = "cancelled",
+    holdFor = [own.pullRequest],
+    refuse = false,
+  }) {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-takeover-"));
     const seen = [];
     const server = createServer((request, response) => {
@@ -189,11 +274,17 @@ describe("ci-result for a cancelled pull request run", () => {
         response.end();
         return;
       }
-      const body = request.url.endsWith(`/runs/${own.runId}`)
-        ? { created_at: own.createdAt }
-        : request.url.includes("/workflows/")
-          ? { workflow_runs: holdJobs ? [baseChange(undefined)] : [] }
-          : { jobs: holdJobs };
+      const body = request.url.includes(`/runs/${own.runId}/jobs`)
+        ? ownJobs(shard)
+        : request.url.endsWith(`/runs/${own.runId}`)
+          ? { created_at: own.createdAt }
+          : request.url.includes("/workflows/")
+            ? {
+                workflow_runs: holdJobs
+                  ? [baseChange(undefined, undefined, undefined, holdFor)]
+                  : [],
+              }
+            : { jobs: holdJobs };
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify(body));
     });
@@ -203,13 +294,16 @@ describe("ci-result for a cancelled pull request run", () => {
       await writeFile(output, "");
       await writeFile(resolve(root, "summary"), "");
       const jobs = {
-        plan: { result: "success", outputs: { coverage: "full", distribution: "false" } },
+        plan: {
+          result: "success",
+          outputs: { coverage: "full", distribution: String(distribution !== "skipped") },
+        },
         quality: { result: "success" },
         "release-artifacts": { result: "success" },
         gate: { result: "skipped", outputs: {} },
         supersede: { result: "skipped" },
         test: { result: test },
-        distribution: { result: "skipped" },
+        distribution: { result: distribution },
       };
       // The fake API answers from this process, so the child runs asynchronously: a synchronous
       // spawn would block the server it reads.
@@ -225,6 +319,7 @@ describe("ci-result for a cancelled pull request run", () => {
           GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
           GH_TOKEN: "token-for-test",
           HEAD_SHA: head,
+          PULL_REQUEST: String(own.pullRequest),
         },
       });
       return {
@@ -265,6 +360,29 @@ describe("ci-result for a cancelled pull request run", () => {
     const failed = await dispose({ holdJobs: hold("completed", "success"), test: "failure" });
     assert.equal(failed.status, 1);
     assert.deepEqual(failed.seen, []);
+    // A shard failed, then the base change cancelled the distribution checks (Orin, #1517).
+    const shardFailed = await dispose({
+      holdJobs: hold("completed", "success"),
+      test: "failure",
+      distribution: "cancelled",
+    });
+    assert.equal(shardFailed.status, 1);
+    assert.equal(shardFailed.output, "status=failed\nsuperseded-by=\n");
+    assert.deepEqual(shardFailed.seen, []);
+    // `needs` read the matrix as cancelled, but one of its shards failed.
+    const matrixFailed = await dispose({
+      holdJobs: hold("completed", "success"),
+      shard: "failure",
+    });
+    assert.equal(matrixFailed.status, 1);
+    assert.deepEqual(
+      matrixFailed.seen.map(({ url }) => url),
+      [`/repos/owner/lervo/actions/runs/${own.runId}/jobs?per_page=100`],
+    );
+    // Another pull request on the same head held the check for its own base.
+    const otherPull = await dispose({ holdJobs: hold("completed", "success"), holdFor: [1452] });
+    assert.equal(otherPull.status, 1);
+    assert.equal(otherPull.receipt.status, "failed");
     const push = await dispose({ holdJobs: hold("completed", "success"), event: "push" });
     assert.equal(push.status, 1);
     assert.deepEqual(push.seen, []);
