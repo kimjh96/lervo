@@ -11,9 +11,11 @@ import {
 import { askWork } from "./work-record-moves.js";
 import {
   OWNER,
+  sameAgent,
   sameParty,
   type WorkAgent,
   type WorkLedger,
+  type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
 
@@ -108,6 +110,53 @@ export function answerQuestion(
   });
   callWaiting(draft, ended, { itemId: input.turnItemId ?? null, agent: input.by });
   return draft.move(record.itemId);
+}
+
+/**
+ * pli_d1c21572: the agent whose answer is this record's last change, when that answer is to a
+ * question the record's worker asked: a question record another agent ended, or a record asked of
+ * another agent and sent back to its worker. Null for the asker's own change, such as taking a
+ * question back or taking up the owner's answer, and once another change follows.
+ */
+export function answeredBy(ledger: WorkLedger, record: WorkRecord): WorkParty | null {
+  if (ledger.causes.get(record.itemId) !== "answered") return null;
+  const by = ledger.causedBy.get(record.itemId);
+  if (by === undefined || sameAgent(by, record.worker)) return null;
+  // An owner's answer taken up gives the record to whoever took it, not back to its worker.
+  return sameParty(record.with, record.worker) ? by : null;
+}
+
+/** A record's question that another agent ended in the same write as the record's last change. */
+export interface QuestionClosed {
+  readonly itemId: string;
+  readonly questionId: string;
+  readonly how: "answered" | "dropped";
+  readonly by: WorkParty;
+}
+
+/**
+ * pli_d1c21572: an answer, or a drop, ends a question and makes the record it asks about its asker's
+ * move in one write, while the answerer's words reach the asker only with the call that waits for
+ * both turns to end. A turn of the asker that runs in between reads the record as its move. This
+ * names the question that write ended, so each reading of the record carries the answer with it.
+ */
+export function questionClosed(ledger: WorkLedger, record: WorkRecord): QuestionClosed | null {
+  const by = answeredBy(ledger, record);
+  if (by !== null) return { itemId: record.itemId, questionId: record.itemId, how: "answered", by };
+  const last = ledger.causedBy.get(record.itemId);
+  if (last === undefined || sameAgent(last, record.worker)) return null;
+  // The store stamps every change of one write with one time: the question's end and this
+  // record's last change are one write when they share it. Readers compare no clocks for order.
+  const at = ledger.changedAt.get(record.itemId);
+  for (const questionId of ledger.questions) {
+    const question = ledger.records.get(questionId);
+    if (question?.parentId !== record.itemId || ledger.changedAt.get(questionId) !== at) continue;
+    if (answeredBy(ledger, question) !== null)
+      return { itemId: record.itemId, questionId, how: "answered", by: last };
+    if (question.state === "cancelled" && ledger.causes.get(questionId) === "dropped")
+      return { itemId: record.itemId, questionId, how: "dropped", by: last };
+  }
+  return null;
 }
 
 /**

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { recordWait } from "../src/work-record-wait-of.js";
 import { waitForRecord } from "../src/work-record-waits.js";
 import { landingCommits, resultsLanded } from "../src/work-record-landed.js";
-import { sameParty } from "../src/work-record.js";
-import { haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
+import { LERVO, sameParty, type WorkParty } from "../src/work-record.js";
+import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /**
  * pli_06d53379 on 2026-12-06: the worker's review approved before any result, the requester sent
@@ -22,6 +22,12 @@ function uncoveredResult() {
   expect(room.done(juno, work).ok).toBe(true);
   return { room, root, work, review };
 }
+
+/** Who made each change of a move. */
+const authors = (move: { readonly events: readonly { type: string; payload: object }[] }) =>
+  move.events.flatMap(({ type, payload }) =>
+    type === "plan.work.changed" ? [(payload as { by: WorkParty }).by] : [],
+  );
 
 const shownIn = (move: ReturnType<Room["end"]>) =>
   move.ok ? move.events.filter(({ type }) => type === "plan.work.shown").length : -1;
@@ -129,15 +135,20 @@ describe("the wait of a record (ADR-0737)", () => {
     const commit = "e".repeat(40);
     const { room, work } = ownerHeld(commit);
     expect(landingCommits(room.ledger)).toEqual([commit]);
-    expect(resultsLanded(room.ledger, new Set()).events).toEqual([]);
-    room.apply(resultsLanded(room.ledger, new Set([commit])));
+    expect(resultsLanded(room.ledger, new Set(), { now: at }).events).toEqual([]);
+    const closed = resultsLanded(room.ledger, new Set([commit]), { now: at });
+    room.apply(closed);
     expect(room.record(work)).toMatchObject({ state: "done" });
     expect(room.ledger.causes.get(work)).toBe("landed");
+    // Lervo closed it from what Git said, and called its worker; the owner did neither (pli_28645ebe).
+    expect(authors(closed).length).toBeGreaterThan(0);
+    expect(new Set(authors(closed).map(({ kind }) => kind))).toEqual(new Set(["lervo"]));
+    expect(room.ledger.causedBy.get(work)).toEqual(LERVO);
   });
 
   it("closes no result without a commit, and none the owner stopped", () => {
     const { room, work } = ownerHeld(null);
-    expect(resultsLanded(room.ledger, new Set(["f".repeat(40)])).events).toEqual([]);
+    expect(resultsLanded(room.ledger, new Set(["f".repeat(40)]), { now: at }).events).toEqual([]);
     expect(room.record(work)).toMatchObject({ state: "open" });
     const stopped = new Room();
     const root = stopped.owner(yuna);
@@ -146,7 +157,7 @@ describe("the wait of a record (ADR-0737)", () => {
     const commit = "1".repeat(40);
     expect(stopped.done(juno, held, commit).ok).toBe(true);
     stopped.stop(haru);
-    expect(resultsLanded(stopped.ledger, new Set([commit])).events).toEqual([]);
+    expect(resultsLanded(stopped.ledger, new Set([commit]), { now: at }).events).toEqual([]);
   });
 
   it("calls an agent that holds a landed result once, and closes nothing it holds", () => {
@@ -158,11 +169,12 @@ describe("the wait of a record (ADR-0737)", () => {
     // Yuna's turn is shown it before the merge: it waits for its landing, and she leaves it.
     room.end(yuna, root, { onMain: new Set(), ending: { kind: "failed" } });
     expect(room.ledger.shown.get(work)).toMatchObject({ wait: "landing" });
-    const called = resultsLanded(room.ledger, new Set([commit]));
+    const called = resultsLanded(room.ledger, new Set([commit]), { now: at });
     room.apply(called);
     expect(room.record(work)).toMatchObject({ state: "open", with: yuna });
     expect(room.ledger.causes.get(work)).toBe("ready");
+    expect(authors(called)).toEqual([LERVO]);
     // Once: the change is new, so a second look finds nothing it was shown waiting.
-    expect(resultsLanded(room.ledger, new Set([commit])).events).toEqual([]);
+    expect(resultsLanded(room.ledger, new Set([commit]), { now: at }).events).toEqual([]);
   });
 });

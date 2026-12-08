@@ -33,3 +33,19 @@ export function repositoryInstructionRouteBlock(input: RepositoryInstructionRout
     "",
   ].join("\n");
 }
+
+const beginMarker = /^(<!-- lervo:begin [^\n]*-->\n)\n*/u;
+const endMarker = /\n+(<!-- lervo:end [^\n]*-->\n?)$/u;
+
+/**
+ * The route block spaced like the committed block it replaces (pli_4f7ad103). Prettier puts a blank
+ * line between each marker comment and the Markdown next to it, so in a repository that formats
+ * AGENTS.md the committed block never equaled the generated one: every knowledge plan asked to
+ * remove the two blank lines, and the pre-push check refused the result. The spacing next to the
+ * markers carries no meaning, so the block keeps the repository's.
+ */
+export function routeBlockSpacedLike(block: string, committed: string): string {
+  const after = /^<!-- lervo:begin [^\n]*-->\n\n/u.test(committed) ? "\n" : "";
+  const before = /\n\n<!-- lervo:end [^\n]*-->\n?$/u.test(committed) ? "\n\n" : "\n";
+  return block.replace(beginMarker, `$1${after}`).replace(endMarker, `${before}$1`);
+}

@@ -840,7 +840,7 @@ describe("lervo work (ADR-0700)", () => {
     });
     const again = await at.run(at.orin, "ask");
     expect(again).toMatchObject({ code: 1, error: { code: "work_not_yours" } });
-    const answered = await at.run(at.juno, "return", record.itemId);
+    const answered = await at.run(at.juno, "return", record.itemId, "--answer", "Use the queue.");
     expect(answered).toMatchObject({ code: 0, record: { with: party(at.orin), question: false } });
     // Nothing new since: the second question goes one step up, to the owner.
     const second = await at.run(at.orin, "ask");
@@ -864,14 +864,14 @@ describe("lervo work (ADR-0700)", () => {
     await inWorktree(async (at, { commit, others }) => {
       const record = await given(at);
       await at.run(at.orin, "ask");
-      await at.run(at.juno, "return", record.itemId);
+      await at.run(at.juno, "return", record.itemId, "--answer", "Yes.");
       // A commit made elsewhere is not the agent's own.
       await others("elsewhere");
       // The reflog keeps whole seconds.
       await new Promise((done) => setTimeout(done, 1100));
       await commit("own");
       expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: party(at.juno) } });
-      await at.run(at.juno, "return", record.itemId);
+      await at.run(at.juno, "return", record.itemId, "--answer", "Still yes.");
       expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: { kind: "owner" } } });
     });
   });

@@ -49,13 +49,24 @@ describe("a turn's next steps (ADR-0731)", () => {
   it("reads who gave each record, who holds it, and its whole title", () => {
     expect(stepOf(`${ITEM} agt_yuna agt_eren Build the line  in the app`)).toEqual({
       itemId: ITEM,
-      requesterId: "agt_yuna",
-      holderId: "agt_eren",
+      requester: { kind: "agent", agentId: "agt_yuna" },
+      holder: { kind: "agent", agentId: "agt_eren" },
       title: "Build the line  in the app",
     });
-    // `-` is a person; a core before the title sent the record alone.
-    expect(stepOf(`${ITEM} - agt_eren Ship`)).toMatchObject({ requesterId: null, title: "Ship" });
-    expect(stepOf(ITEM)).toEqual({ itemId: ITEM, requesterId: null, holderId: null, title: null });
+    // `-` is the person and `lervo` is Lervo; a core before the title sent the record alone.
+    expect(stepOf(`${ITEM} - agt_eren Ship`)).toMatchObject({
+      requester: { kind: "person" },
+      title: "Ship",
+    });
+    expect(stepOf(`${ITEM} lervo agt_eren Grow`)).toMatchObject({ requester: { kind: "lervo" } });
+    expect(stepOf(ITEM)).toEqual({
+      itemId: ITEM,
+      requester: { kind: "unknown" },
+      holder: { kind: "unknown" },
+      title: null,
+    });
+    // A party of a kind this interface does not know is not taken for an agent.
+    expect(stepOf(`${ITEM} hub agt_eren T`)).toMatchObject({ requester: { kind: "unknown" } });
     expect(stepOf("")).toBeNull();
   });
 
@@ -98,7 +109,7 @@ describe("a turn's next steps (ADR-0731)", () => {
 
   it("reads the change of the agent that gave the record, to the agent that holds it", () => {
     const named = { sender: "agt_eren", steps: [], atMs: 9 };
-    const read = (value: string) => stepRead(stepOf(value)!, named);
+    const read = (value: string) => stepRead(stepOf(value)!, named, false);
     expect(read(`${ITEM} agt_yuna agt_orin T`)).toEqual({
       itemId: ITEM,
       from: "agt_yuna",
@@ -112,5 +123,39 @@ describe("a turn's next steps (ADR-0731)", () => {
     expect(read(`${ITEM} - agt_orin T`)).toBeNull();
     expect(read(`${ITEM} agt_eren - T`)).toBeNull();
     expect(read(ITEM)).toBeNull();
+  });
+
+  it("reads a record a person gave or holds with the person as null, once the core reads people", () => {
+    const named = { sender: "agt_eren", steps: [], atMs: 9 };
+    const read = (value: string) => stepRead(stepOf(value)!, named, true);
+    // The owner gave Orin the work: the core reads the change that created it (pli_708067b7).
+    expect(read(`${ITEM} - agt_orin T`)).toEqual({
+      itemId: ITEM,
+      from: null,
+      to: "agt_orin",
+      atMs: 9,
+    });
+    // Eren left a question with the owner: it waits for the person.
+    expect(read(`${ITEM} agt_eren - T`)).toEqual({
+      itemId: ITEM,
+      from: "agt_eren",
+      to: null,
+      atMs: 9,
+    });
+    expect(read(`${ITEM} agt_yuna agt_orin T`)).toMatchObject({ from: "agt_yuna", to: "agt_orin" });
+    // A value from a core before the title names no one, not a person: it still stays words.
+    expect(read(ITEM)).toBeNull();
+  });
+
+  it("keeps a record Lervo gave or holds as words, never reading Lervo as the person (Bora, #1501)", () => {
+    const named = { sender: "agt_eren", steps: [], atMs: 9 };
+    for (const people of [true, false]) {
+      const read = (value: string) => stepRead(stepOf(value)!, named, people);
+      // Lervo asked Eren for work (lervoAsks), and Eren holds it.
+      expect(read(`${ITEM} lervo agt_eren Grow the memory`)).toBeNull();
+      // Eren gave the result, and the record is back with Lervo.
+      expect(read(`${ITEM} lervo lervo Grow the memory`)).toBeNull();
+      expect(read(`${ITEM} hub agt_eren T`)).toBeNull();
+    }
   });
 });

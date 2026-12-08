@@ -986,6 +986,52 @@ describe("repository layout migration", () => {
     );
   });
 
+  // pli_4f7ad103 (Orin, #1512): Prettier puts a blank line after the begin marker and before the end
+  // marker. A refresh keeps that spacing, so the next plan is current instead of asking to undo it.
+  it("refreshes the AGENTS route block with the spacing the repository formatted", async () => {
+    const root = await repository();
+    await writeFile(
+      resolve(root, "AGENTS.md"),
+      [
+        "# Repository instructions",
+        "",
+        "<!-- lervo:begin block=repository_instruction_routes schema=2 -->",
+        "",
+        "## Repository instruction bootstrap",
+        "",
+        "- Words an earlier release wrote.",
+        "",
+        "<!-- lervo:end block=repository_instruction_routes -->",
+        "",
+      ].join("\n"),
+    );
+
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.operations).toContainEqual(
+      expect.objectContaining({ path: "AGENTS.md", ownership: "managed_blocks" }),
+    );
+    await applyRepositoryLayoutMigrationPlan({
+      plan,
+      itemBindings: plan.moves.map((move) => ({
+        operationId: move.operationId,
+        approvalHash: move.approvalHash,
+      })),
+      now: new Date(),
+      recordApplied: () => undefined,
+    });
+
+    const agents = await readFile(resolve(root, "AGENTS.md"), "utf8");
+    expect(agents).not.toContain("Words an earlier release wrote.");
+    expect(agents).toContain("lervo knowledge query");
+    expect(agents).toMatch(
+      /<!-- lervo:begin block=repository_instruction_routes schema=2 -->\n\n## /u,
+    );
+    expect(agents).toMatch(/[^\n]\n\n<!-- lervo:end block=repository_instruction_routes -->\n$/u);
+    expect((await createRepositoryLayoutMigrationPlan({ repositoryRoot: root })).status).toBe(
+      "current",
+    );
+  });
+
   it("binds every item to its exact hash and rolls back all moves after interruption", async () => {
     const root = await repository();
     const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
