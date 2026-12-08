@@ -1,0 +1,102 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import {
+  applyKnowledgeInstructionBridgePlan,
+  applyKnowledgeMigrationPlan,
+  applyTerminalIntegrationPlan,
+  createKnowledgeInstructionBridgePlan,
+  createKnowledgeMigrationPlan,
+  createTerminalIntegrationPlan,
+} from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { collectLocalKnowledgeSources } from "../src/knowledge-sources.js";
+import { runCli } from "../src/main.js";
+import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
+
+vi.mock("../src/knowledge-sources.js", async (actual) => {
+  const module = await actual<typeof import("../src/knowledge-sources.js")>();
+  return { collectLocalKnowledgeSources: vi.fn(module.collectLocalKnowledgeSources) };
+});
+
+const run = promisify(execFile);
+const roots: string[] = [];
+const runtimeContent = "#!/usr/bin/env node\nprocess.stdout.write('{}\\n');\n";
+const collected = vi.mocked(collectLocalKnowledgeSources);
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  collected.mockClear();
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const git = (cwd: string, ...args: string[]) =>
+  run("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=T", ...args], { cwd });
+
+/** A committed repository with Lervo's knowledge layout and terminal integration. */
+async function repository() {
+  const base = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-attention-")));
+  roots.push(base);
+  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", resolve(base, "state"));
+  const root = resolve(base, "repository");
+  await git(base, "init", "-q", "--initial-branch", "main", root);
+  await writeFile(
+    resolve(root, "AGENTS.md"),
+    "# Agent instructions\n\nUse repository knowledge.\n",
+  );
+  const code = await runCli(["init"], { cwd: root, stdout: () => undefined, stderr: () => {} });
+  expect(code).toBe(0);
+  await applyKnowledgeMigrationPlan(
+    await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" }),
+    new Date(),
+    () => undefined,
+  );
+  const bridge = await createKnowledgeInstructionBridgePlan({
+    repositoryRoot: root,
+    provider: "claude",
+  });
+  await applyKnowledgeInstructionBridgePlan({
+    plan: bridge,
+    approvedOperationId: bridge.operationId,
+    approvedHash: bridge.approvalHash,
+    now: new Date(),
+    recordApplied: () => undefined,
+  });
+  const terminal = await createTerminalIntegrationPlan(root, runtimeContent);
+  await applyTerminalIntegrationPlan({
+    plan: terminal,
+    runtimeContent,
+    now: new Date(),
+    recordApplied: () => undefined,
+  });
+  await git(root, "add", "-A");
+  await git(root, "commit", "-q", "-m", "base");
+  return root;
+}
+
+describe("operating attention's knowledge lifecycle (pli_1f913751)", () => {
+  it("reads the lifecycle recorded for its revision without traversing the event log", async () => {
+    const root = await repository();
+
+    // No entry yet: a complete inspection reads the execution events and records its result.
+    const first = await inspectOperatingAttention({ repositoryRoot: root });
+    expect(first.coverage.knowledgeLifecycle).toBe("complete");
+    expect(collected).toHaveBeenCalledTimes(1);
+
+    // Every hook appends execution events, so their digest never matches again. The recorded
+    // entry for this revision is read as recorded, and the event log is not traversed.
+    const second = await inspectOperatingAttention({ repositoryRoot: root });
+    expect(second.coverage.knowledgeLifecycle).toBe("cached");
+    expect(collected).toHaveBeenCalledTimes(1);
+
+    // A new revision has no entry, so the files are inspected completely again.
+    await writeFile(resolve(root, "NOTES.md"), "# Notes\n\nA new file.\n");
+    const third = await inspectOperatingAttention({ repositoryRoot: root });
+    expect(third.coverage.knowledgeLifecycle).toBe("complete");
+    expect(collected).toHaveBeenCalledTimes(2);
+  }, 60_000);
+});
