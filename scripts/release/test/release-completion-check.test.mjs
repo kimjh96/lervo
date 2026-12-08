@@ -234,6 +234,69 @@ describe("CLI release completion", () => {
     ).resolves.toMatchObject(expected);
   });
 
+  it("accepts a tagged release merge after main gained intent for the next release", async () => {
+    // v0.97.0: the candidate was tagged, three pull requests with intent merged, then it merged.
+    const { root } = await fixture();
+    await git(root, "switch", "-c", "lervo/release-cli");
+    await changeBundledSource(root);
+    await createReleaseIntent(root, {
+      impact: "patch",
+      summary: "Correct a bundled behavior in the tagged release.",
+    });
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "fix: correct bundled behavior");
+    await prepareFixtureRelease(root, "0.2.3");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "chore(cli): prepare release");
+    const prepared = await git(root, "rev-parse", "HEAD");
+    await git(root, "switch", "main");
+    await writeFile(resolve(root, "apps/cli/src/main.ts"), "export const value = 2;\n");
+    await createReleaseIntent(root, {
+      impact: "minor",
+      summary: "Add a CLI behavior that the next release carries.",
+    });
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "feat: add next CLI behavior");
+    const moved = await git(root, "rev-parse", "HEAD");
+    await git(root, "merge", "--no-ff", "-m", "Merge pull request #2 from lervo/release-cli", prepared);
+    const merged = await git(root, "rev-parse", "HEAD");
+    const inspect = () => inspectReleaseCompletion({ repositoryRoot: root, baseRevision: moved });
+
+    // Untagged, the next release's pending intent makes the merge an incomplete preparation.
+    await expect(inspect()).resolves.toMatchObject({
+      valid: false,
+      diagnostics: expect.arrayContaining(["release_intent_not_consumed"]),
+    });
+    await git(root, "tag", "v0.2.3", prepared);
+    await expect(inspect()).resolves.toMatchObject({
+      valid: true,
+      disposition: "release_tagged",
+      taggedRelease: { version: "0.2.3", taggedRevision: prepared },
+    });
+
+    // Uncommitted bytes are not the tag's.
+    await writeFile(resolve(root, "packages/bundled/src/index.ts"), "export const bundled = 9;\n");
+    await expect(inspect()).resolves.toMatchObject({ valid: false });
+    await git(root, "checkout", "--", "packages/bundled/src/index.ts");
+
+    // A merge that adds bytes the tag never had is not the tagged release.
+    await git(root, "reset", "--hard", moved);
+    await git(root, "merge", "--no-ff", "--no-commit", prepared);
+    await writeFile(resolve(root, "packages/bundled/src/index.ts"), "export const bundled = 9;\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "Merge pull request #2 from lervo/release-cli");
+    await expect(inspect()).resolves.toMatchObject({ valid: false });
+
+    // A later push whose base already holds the tag gains nothing from it.
+    await git(root, "reset", "--hard", merged);
+    await writeFile(resolve(root, "packages/bundled/src/index.ts"), "export const bundled = 3;\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "fix: change bundled behavior without intent");
+    await expect(
+      inspectReleaseCompletion({ repositoryRoot: root, baseRevision: merged }),
+    ).resolves.toMatchObject({ valid: false });
+  });
+
   it("blocks a squashed intent and preparation because no reviewed intent reached history", async () => {
     const { root, base } = await fixture();
     await changeBundledSource(root);

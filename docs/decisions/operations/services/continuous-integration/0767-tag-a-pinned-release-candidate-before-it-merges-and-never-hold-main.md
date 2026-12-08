@@ -39,7 +39,14 @@ A review can send a candidate back after its tag. `main` still names the version
 
 ### 2. A tagged CLI release merges behind the base
 
-With the tag in place, `main`'s metadata check runs in `generated` mode for that version, so the release merge cannot turn `main` red even when `main` moved since preparation. The provider hook's checks change to match:
+With the tag in place, `main`'s metadata check runs in `generated` mode for that version, so the release merge cannot turn `main` red even when `main` moved since preparation. The release merge itself edits the release metadata and consumes intent, so two checks treat it as the tagged release it is:
+
+- **Metadata mode.** A change that edits the release metadata is `generated` when the tree's CLI version has a tag and the committed files are byte-identical to the tag commit's. Any other edit stays `exact`.
+- **Direct-main completion.** A push whose changed paths all equal the tag commit's bytes, where the tag names the tree's CLI version, is new to the push's base, and leaves nothing uncommitted, passes as `release_tagged`. Intent that merged after the tag stays pending for the next release. The tag's admission already proved its preparation complete.
+
+v0.97.0 showed both were missing: its candidate merged after #1569, #1571, and #1552, and `main`'s run for the merge, 2363f5c0c, failed `release_artifact_mismatch` and `release_intent_not_consumed`.
+
+The provider hook's checks change to match:
 
 - **Behind.** A head that adds the bot's CLI preparation is not refused with `release_pr_behind` when a `v*` tag names that head itself (`git tag --points-at <head> --list 'v*'`, which also lists an annotated tag by the commit it peels to). The hook reads local tags, which its first fetch brought, so it asks the remote nothing (ADR-0700). A commit added on top of the tagged head is untagged, so that head is refused again.
 - **Window.** A tagged CLI release opens no window. A CLI window that is already open holds nothing once a `v*` tag names its recorded preparation.
@@ -78,10 +85,12 @@ No event, state, or record is added. The workflow input, the admission error cod
 - `scripts/release/test/ci-release-admission.test.mjs`: a pinned pull request admits only its approved head, only while it is open, targets `main`, comes from the same repository, and still has that head; a number or a `head` that is malformed throws before any read; a dispatched run admits only when its actor is `github-actions[bot]`; `check-release-ci.mjs` with a pin and without `--full --prepared` exits with `release_pin_needs_prepared_tag`.
 - `apps/cli/test/release-merge-window.test.ts`: the refusal names the pinned path; once a tag names the head, the release and a held merge both run; a fresh behind release with a tagged head opens no window; a commit added on top of the tagged head is refused again; an `ade-v*` tag on the CLI preparation frees nothing, and a `v*` tag on an ADE preparation frees neither its merge nor its window.
 - Mutation check: removing each guard above (the CLI-only tag reads in the hook, the `v*` filter, the pin flag check, the head match, the head format, the actor, the tag step's three pinned refusals, the version-tagged refusal, its at-or-below comparison, the numeric comparison, the highest-tag choice, the CLI tag pattern, and the default reader's remote read) fails at least one of these tests.
+- `scripts/quality/test/ci-verification-plan.test.mjs`: a release merge after `main` moved is `exact` before its tag and `generated` after it, for the push and for a pull request run of the candidate, and a later edit that differs from the tagged files is `exact`.
+- `scripts/release/test/release-completion-check.test.mjs`: the same merge with pending intent for the next release is blocked with `release_intent_not_consumed` before its tag and passes as `release_tagged` after it; uncommitted bytes, a merge that adds bytes the tag never had, and a later push whose base already holds the tag are blocked.
 - `scripts/release/test/deploy-release-wait.test.mjs`: a stale bot CLI preparation is judged as it is and its success names the pin command; preparation results are reported before any verification; the release candidate is judged without reading or refreshing `main`.
 
 ## Rollout
 
 1. This ADR, the workflow and release script changes, and the hook change in one pull request, reviewed by Orin (Sena). The hook ships as a `minor` CLI change.
 2. **Transition.** Until the release that carries this hook is installed, the installed v0.94.0 hook still refuses a behind release merge. For that release, bring the head up to date (`gh workflow run release-pull-request.yml -f pull_request=<number>` or the release candidate's dispatch) or merge it after the new CLI is installed. The tag step change works from the first `main` that carries it.
-3. Over the next three trains, count merges held by a release (expected 0) and release merges that turned `main` red (expected 0).
+3. Over the next three trains, count merges held by a release (expected 0) and release merges that turned `main` red (expected 0). v0.97.0 counted one red merge, which the metadata mode and direct-main completion checks in decision 2 remove; the count restarts from the release after them.

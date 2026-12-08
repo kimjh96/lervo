@@ -212,6 +212,36 @@ async function inspectPreparedRelease(repositoryRoot, baseRevision, breakingEvid
   };
 }
 
+// ADR-0767 tags a prepared candidate before it merges, so `main` can gain commits, including intent
+// for the next release, between the tag and the merge. That merge is complete when it brings only
+// the tagged bytes: the tag is new to this comparison, every changed path equals the tag commit's,
+// and nothing is uncommitted. The tag's own admission already proved its preparation complete.
+async function inspectTaggedReleaseMerge(repositoryRoot, baseRevision, changedPaths) {
+  const { version } = await jsonFile(repositoryRoot, "apps/cli/package.json");
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/u.test(version)) return null;
+  const tagged = await optionalGit(repositoryRoot, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `refs/tags/v${version}^{commit}`,
+  ]);
+  if (tagged === null) return null;
+  const ancestor = async (revision) =>
+    (await optionalGit(repositoryRoot, ["merge-base", "--is-ancestor", tagged, revision])) !== null;
+  if (!(await ancestor("HEAD")) || (await ancestor(baseRevision))) return null;
+  if ((await git(repositoryRoot, ["status", "--porcelain", "--untracked-files=all"])) !== "")
+    return null;
+  const identical = await optionalGit(repositoryRoot, [
+    "diff",
+    "--quiet",
+    tagged,
+    "HEAD",
+    "--",
+    ...changedPaths,
+  ]);
+  return identical === null ? null : { version, taggedRevision: tagged };
+}
+
 export async function inspectReleaseCompletion(input) {
   const repositoryRoot = resolve(input.repositoryRoot);
   const comparison = await resolveReleaseCompletionComparison(input);
@@ -248,6 +278,26 @@ export async function inspectReleaseCompletion(input) {
           intent.breakingEvidence,
         )
       : null;
+  const taggedRelease =
+    preparedRelease !== null && !preparedRelease.valid
+      ? await inspectTaggedReleaseMerge(
+          repositoryRoot,
+          comparison.baseRevision,
+          comparison.changedPaths,
+        )
+      : null;
+  if (taggedRelease !== null)
+    return {
+      schemaVersion: 1,
+      inspectionKind: "cli_release_completion",
+      valid: true,
+      disposition: "release_tagged",
+      comparison: publicComparison,
+      releaseIntent: intent,
+      preparedRelease: null,
+      taggedRelease,
+      diagnostics: [],
+    };
   const valid = preparedRelease?.valid === true;
   return {
     schemaVersion: 1,
