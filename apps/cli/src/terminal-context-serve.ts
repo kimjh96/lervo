@@ -34,6 +34,7 @@ import {
   TERMINAL_CONTEXT_LANE_FLAG,
 } from "./terminal-context-lanes.js";
 import { terminalContextExitLine } from "./terminal-context-exit-line.js";
+import { watchEventLoopStalls } from "./terminal-event-loop-stalls.js";
 import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
@@ -92,8 +93,8 @@ export function servedTerminalContextRun(
 /**
  * Exits so a fresh process takes the next hook: abandoned work must not reach it. First it writes
  * one line to the host's log naming the lane, the reason, the hook's kind, the work it left
- * running, and the scopes that work still waits in, and nothing of the session, so a replacement
- * can be explained later (resident-context-socket.md).
+ * running, the scopes that work still waits in, and the event loop's recent stalls, and nothing of
+ * the session, so a replacement can be explained later (resident-context-socket.md).
  */
 function exitAfterOverrun(
   lane: number,
@@ -150,8 +151,10 @@ function enterStore(entry: string): string {
  */
 export async function serveTerminalContext(entry: string): Promise<void> {
   const store = enterStore(entry);
-  // For the process's life: an overrun's line names the scopes its work still waits in.
+  // For the process's life: an overrun's line names the scopes its work still waits in and the
+  // stalls that held them.
   watchOpenProcessCostScopes();
+  watchEventLoopStalls();
   // A lane starts while this process may hold a session's values; it gets the server's own.
   const ownEnvironment = { ...process.env };
   let release = () => undefined as void;
@@ -223,6 +226,7 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
   if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
   const store = enterStore(entry);
   watchOpenProcessCostScopes();
+  watchEventLoopStalls();
   let served: TerminalContextLane | null = null;
   let stopping = false;
   // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.

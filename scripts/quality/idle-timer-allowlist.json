@@ -250,6 +250,12 @@
       "kind": "period",
       "name": "UPGRADE_PREEMPTION_POLL_MILLISECONDS",
       "reason": "Upgrade-waiting check while a provider call runs, only when no admission in this process can be woken; otherwise an upgrade's wake triggers the check (ADR-0602)."
+    },
+    {
+      "path": "packages/repository-knowledge-runtime/src/work-record-store.ts",
+      "kind": "loop",
+      "count": 1,
+      "reason": "Gives the event loop back between two pages of one work-ledger read that is bounded by its caller's deadline; armed only while pages remain to fold, never while idle (pli_c65a9dd1)."
     }
   ]
 }
