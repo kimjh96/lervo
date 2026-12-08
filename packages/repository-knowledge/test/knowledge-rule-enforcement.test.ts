@@ -60,6 +60,22 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
       ],
     });
     expect(knowledgeRuleEnforcementProblem(twice)).toContain("named twice");
+    // ADR-0743: a tool_call check written as a denial names one Lervo implements, or is refused.
+    expect(
+      knowledgeRuleEnforcementProblem(
+        enforcement({ points: [{ point: "tool_call", check: "deny path orca" }] }),
+      ),
+    ).toBe("point tool_call names a denial Lervo does not implement: deny path orca");
+    expect(
+      knowledgeRuleEnforcementProblem(
+        enforcement({ points: [{ point: "tool_call", check: "deny path ~/orca" }] }),
+      ),
+    ).toBeNull();
+    expect(
+      knowledgeRuleEnforcementProblem(
+        enforcement({ points: [{ point: "tool_call", check: "before gh pr create" }] }),
+      ),
+    ).toBeNull();
     expect(
       knowledgeRuleEnforcementProblem(enforcement({ points: [{ point: "ci", check: " " }] })),
     ).toContain("no workflow job or test file");

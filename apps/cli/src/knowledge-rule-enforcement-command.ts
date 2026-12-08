@@ -15,6 +15,7 @@ import {
   ownerRuleDayReport,
   ownerRuleReportDay,
   readOwnerRuleDayReport,
+  readOwnerRulePointResults,
   readReportedRules,
   readTurnJudgments,
   recordKnowledgeRuleEnforcements,
@@ -243,7 +244,8 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
     }
     for (const point of row.points) {
       const name = point.check === "" ? point.point : `${point.point}: ${point.check}`;
-      lines.push(`  ${name}: ${point.counted ? countLine(row) : point.note}`);
+      const refused = typeof point.refused === "number" ? `refused ${point.refused} · ` : "";
+      lines.push(`  ${name}: ${point.counted ? countLine(row) : `${refused}${point.note}`}`);
     }
     for (const point of row.noMechanism) lines.push(`  ${point}: no_mechanism`);
     if (!row.points.some((point) => point.counted) && row.turnJudge.given > 0)
@@ -251,6 +253,13 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
   }
   if (report.unreadable.length > 0)
     lines.push(`Not readable, so not shown: ${report.unreadable.join(", ")}`);
+  const results = report.pointResults;
+  if (results?.status === "unreadable")
+    lines.push("The day's tool_call refusals could not be read, so none is counted.");
+  else if (results !== undefined && results.skipped > 0)
+    lines.push(
+      `The day's tool_call refusal record had ${results.skipped} lines that did not read, not counted.`,
+    );
   if (report.escalation === null)
     lines.push("Escalation steps (ADR-0744): not recorded when this report was written.");
   else if (report.escalation.length === 0)
@@ -287,6 +296,7 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
           day,
           entries: await readTurnJudgments(roots.evidenceRoot, now),
           ...(await readReportedRules(roots.evidenceRoot)),
+          pointResults: await readOwnerRulePointResults(roots.evidenceRoot, day),
           now,
         })
       : await readOwnerRuleDayReport(roots.evidenceRoot, day);
