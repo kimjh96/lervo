@@ -176,6 +176,24 @@ describe("lervo work done on an orphaned result (ADR-0771)", () => {
     );
     expect(code(answer)).toBe("work_not_approved");
   }, 30_000);
+
+  it("refuses with work_main_unknown, changing nothing, when Git names no main branch", async () => {
+    const at = await room();
+    const { itemId, fix } = await orphanedResult(at);
+    at.git("merge", "-q", "--ff-only", "fix");
+    // No remote advertises a default and neither main nor master exists, so Lervo cannot look.
+    at.git("branch", "-m", "main", "trunk");
+    const before = await at.ledger();
+    const answer = await at.run(
+      at.yuna,
+      ...["done", itemId, "--commit", fix, "--learned", "none", "--json"],
+    );
+    expect(answer.code).toBe(1);
+    expect(code(answer)).toBe("work_main_unknown");
+    const after = await at.ledger();
+    expect(after.records.get(itemId)).toEqual(before.records.get(itemId));
+    expect([...after.records.values()]).toEqual([...before.records.values()]);
+  }, 30_000);
 });
 
 describe("lervo work done on an orphaned result through a merge (ADR-0771)", () => {
@@ -285,7 +303,12 @@ describe("lervo work done on a review that closed with the reviewer's problem (A
     expect(code(await at.run(at.juno, "done", itemId, "--json"))).toBe("work_not_approved");
 
     const approve = ["done", review, "--approve", "--commit", fix, "--learned", "none", "--json"];
+    const closed = (await at.ledger()).records.get(review)!;
     expect(code(await at.run(at.orin, ...approve))).toBe("work_lift_off_main");
+    // Refused off main, the closed review keeps its verdicts and state as they were.
+    const kept = (await at.ledger()).records.get(review)!;
+    expect(kept).toEqual(closed);
+    expect(kept.verdicts.map(({ verdict }) => verdict)).toEqual(["problem"]);
     at.git("merge", "-q", "--ff-only", "fix");
     const lifted = await at.run(at.orin, ...approve);
     expect(lifted.code, lifted.stdout).toBe(0);

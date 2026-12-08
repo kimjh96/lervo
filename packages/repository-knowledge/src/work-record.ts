@@ -543,7 +543,11 @@ export function foldWorkLedger(
     if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
       continue;
     // A closed record stays as it ended, but for a reviewer's approval after its own problem.
-    if (current !== undefined && current.state !== "open" && !liftsOwnProblem(current, record))
+    if (
+      current !== undefined &&
+      current.state !== "open" &&
+      !liftsOwnProblem(current, record, event.payload.by)
+    )
       continue;
     records.set(record.itemId, record);
     if (current === undefined && event.payload.cause === "asked") questions.add(record.itemId);

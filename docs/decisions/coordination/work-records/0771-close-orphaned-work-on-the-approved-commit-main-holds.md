@@ -71,7 +71,7 @@ Anyone else, any other verdict, and a review whose reviewed work ended are refus
 
 The review stays closed and keeps its result. Its record gains the approval as one more verdict and one more revision, with cause `done`. The approval counts under the approvals rule as it stands, so the reviewed result closes once every other word approves it too. Whoever waits for the reviewed work is called, as when an open review approves.
 
-**What the ledger takes.** `foldWorkLedger` still skips every change to a closed record, except one: `liftsOwnProblem` in `work-record-closed-review.ts` admits a change to a review that closed as done which adds exactly one approval of a named commit, by a reviewer whose last word on it was a problem, and changes nothing else. No event or schema changes. A reader without this rule skips the change, so its reviewed work stays held, as before. The store writes no second `plan.item.closed` for the review: a plan item closes once.
+**What the ledger takes.** `foldWorkLedger` still skips every change to a closed record, except one: `liftsOwnProblem` in `work-record-closed-review.ts` admits a change to a review that closed as done which adds exactly one approval of a named commit, by a reviewer whose last word on it was a problem, and changes nothing else. The change must be written by that reviewer: the fold compares the change's writer with the approval's, so no agent lifts another's problem by naming it in a verdict. No event or schema changes. A reader without this rule skips the change, so its reviewed work stays held, as before. The store writes no second `plan.item.closed` for the review: a plan item closes once.
 
 Main must hold the commit for the same reason as in decision 1: the review is over, so only main can show that the approved fix was delivered. A reviewer that wants to judge a commit not yet on main asks its requester for a new review instead.
 
@@ -94,7 +94,8 @@ Main must hold the commit for the same reason as in decision 1: the review is ov
 - `apps/cli/test/work-orphan-close.test.ts` runs `lervo work done` and `lervo work assign` with the real store, agent registry, and Git:
   - The take is refused before the fix branch merges, and succeeds after a fast-forward or a merge commit that lands the fix.
   - An octopus merge is refused with the merge named.
+  - When Git names no main branch, the take is refused with `work_main_unknown` and the ledger is unchanged.
   - The hand-over succeeds, a non-delegate is refused, and `return` is refused.
-  - A reviewer's approval on its closed review is refused before the fix merges, and after the merge it lets the requester take the result.
-- `packages/repository-knowledge/test/work-record-lift.test.ts` replays pli_800a1a52: the approval lifts the problem and calls whoever waits; it is refused off main, without a commit, to another agent, a second time, as a problem, and once the reviewed work ended; and the fold skips every other change to a closed review.
+  - A reviewer's approval on its closed review is refused before the fix merges, leaving the review's verdicts and state unchanged, and after the merge it lets the requester take the result.
+- `packages/repository-knowledge/test/work-record-lift.test.ts` replays pli_800a1a52: the approval lifts the problem and calls whoever waits; it is refused off main, without a commit, to another agent, a second time, as a problem, and once the reviewed work ended; and the fold skips every other change to a closed review, including the approval when the change's writer is not the reviewer it names.
 - `packages/repository-knowledge-runtime/test/work-record-store.test.ts`: the review's plan item is closed once, by the change that closed it.

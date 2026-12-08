@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { liftsOwnProblem } from "../src/work-record-closed-review.js";
 import { finishWork } from "../src/work-record-moves.js";
-import { foldWorkLedger, type WorkAgent } from "../src/work-record.js";
+import { foldWorkLedger, OWNER, type WorkAgent, type WorkParty } from "../src/work-record.js";
 import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 // ADR-0771 decision 3: a reviewer lifts its own problem after its review closed (pli_7385e04c).
@@ -122,9 +122,9 @@ describe("the fold keeps a closed record as it ended but for that approval", () 
     const { room, review } = heldByClosedProblem();
     const closed = room.record(review);
     const word = { by: orin, verdict: "approve" as const, commit: FIX, at: later };
-    const changed = (record: typeof closed) =>
+    const changed = (record: typeof closed, by: WorkParty = orin) =>
       foldWorkLedger(
-        [{ type: "plan.work.changed", payload: { record, cause: "done", by: orin } }],
+        [{ type: "plan.work.changed", payload: { record, cause: "done", by } }],
         room.ledger,
       ).records.get(review);
     const next = { ...closed, revision: closed.revision + 1 };
@@ -142,15 +142,31 @@ describe("the fold keeps a closed record as it ended but for that approval", () 
       expect(changed(record)).toBe(closed);
   });
 
+  it("skips the approval when the change's writer is not the reviewer it names", () => {
+    const { room, review } = heldByClosedProblem();
+    const closed = room.record(review);
+    const word = { by: orin, verdict: "approve" as const, commit: FIX, at: later };
+    const next = { ...closed, revision: closed.revision + 1, verdicts: [...closed.verdicts, word] };
+    for (const by of [yuna, OWNER])
+      expect(
+        foldWorkLedger(
+          [{ type: "plan.work.changed", payload: { record: next, cause: "done", by } }],
+          room.ledger,
+        ).records.get(review),
+      ).toBe(closed);
+  });
+
   it("takes it only on a review that closed as done", () => {
     const { room, review } = heldByClosedProblem();
     const closed = room.record(review);
     const word = { by: orin, verdict: "approve" as const, commit: FIX, at: later };
     const next = { ...closed, revision: closed.revision + 1, verdicts: [...closed.verdicts, word] };
-    expect(liftsOwnProblem(closed, next)).toBe(true);
-    expect(liftsOwnProblem({ ...closed, reviews: null }, { ...next, reviews: null })).toBe(false);
+    expect(liftsOwnProblem(closed, next, orin)).toBe(true);
+    expect(liftsOwnProblem({ ...closed, reviews: null }, { ...next, reviews: null }, orin)).toBe(
+      false,
+    );
     expect(
-      liftsOwnProblem({ ...closed, state: "cancelled" }, { ...next, state: "cancelled" }),
+      liftsOwnProblem({ ...closed, state: "cancelled" }, { ...next, state: "cancelled" }, orin),
     ).toBe(false);
   });
 });
