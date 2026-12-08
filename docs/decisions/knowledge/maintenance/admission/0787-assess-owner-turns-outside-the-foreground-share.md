@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-08
 Amends: [ADR-0755](0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md) (which calls take the `owner_turns` share)
-Related: [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0467](../../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md), [ADR-0733](../../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0745](../../store/0745-judge-unchecked-turns-while-turns-run.md), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md), `pli_08f5e775`
+Related: [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0467](../../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md), [ADR-0733](../../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0745](../../store/turn-judgment/0745-judge-unchecked-turns-while-turns-run.md), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md), `pli_08f5e775`
 
 ## Context
 
