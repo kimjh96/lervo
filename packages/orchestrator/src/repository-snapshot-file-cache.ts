@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import {
   defaultRepositorySnapshotPolicy,
   type RepositorySnapshot,
+  type RepositorySnapshotCacheTemperature,
   type RepositorySnapshotFileReader,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot.js";
@@ -59,12 +60,17 @@ function validCache(value: unknown): value is RepositorySnapshotCacheState {
  * A capture that runs out of time still persists the hashes it computed. Without that, a cold
  * cache in a checkout that cannot be hashed within one deadline, such as a fresh worktree of a
  * large repository, would never warm, and every capture there would fail the same way.
+ *
+ * `options.onCacheTemperature` hears whether the capture started with reusable hashes, from this
+ * process's memory or from the file (`warm`), or with none (`cold`), even when the capture then
+ * runs out of time.
  */
 export async function capturePersistentRepositorySnapshot(
   repositoryRoot: string,
   cachePath: string,
   policy: RepositorySnapshotPolicy = defaultRepositorySnapshotPolicy,
   fileReader?: RepositorySnapshotFileReader,
+  options?: { onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void },
 ): Promise<RepositorySnapshot> {
   let previous = await rememberedCache(cachePath);
   if (previous === undefined) {
@@ -82,6 +88,9 @@ export async function capturePersistentRepositorySnapshot(
       policy,
       ...(previous === undefined ? {} : { previous }),
       ...(fileReader === undefined ? {} : { readFile: fileReader }),
+      ...(options?.onCacheTemperature === undefined
+        ? {}
+        : { onCacheTemperature: options.onCacheTemperature }),
     });
   } catch (error) {
     const partial = partialRepositorySnapshotCache(error);

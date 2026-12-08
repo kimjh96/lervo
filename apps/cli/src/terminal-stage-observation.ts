@@ -4,6 +4,7 @@ import {
   ExecutionStageRecorder,
   executionEnvironmentProfileBytes,
   executionEnvironmentProfileHash,
+  type ExecutionColdState,
   type ExecutionStageId,
   type ExecutionStageOutcome,
 } from "@lervo/execution-contract";
@@ -28,6 +29,11 @@ export interface TerminalStageObservationPort {
   trackWork?(work: Promise<unknown>, name: TerminalWorkName): void;
   /** How the hook's answer reached the provider, recorded from writer schema 13. */
   delivery?(): TerminalHookDelivery | undefined;
+  /**
+   * Records whether a stage's own work started on a cold or a warm cache, as the work observed it,
+   * in place of the profile's `cacheState`.
+   */
+  coldState?(stageId: ExecutionStageId, coldState: ExecutionColdState): void;
   measure<T>(stageId: ExecutionStageId, operation: () => Promise<T>): Promise<T>;
   measureChild<T>(
     stageId: ExecutionStageId,
@@ -90,6 +96,10 @@ export class TerminalStageObservation implements TerminalStageObservationPort {
 
   measure<T>(stageId: ExecutionStageId, operation: () => Promise<T>): Promise<T> {
     return this.recorder.measure(stageId, "total", operation);
+  }
+
+  coldState(stageId: ExecutionStageId, coldState: ExecutionColdState): void {
+    if (this.finalized === undefined) this.recorder.observeColdState(stageId, coldState);
   }
 
   measureChild<T>(

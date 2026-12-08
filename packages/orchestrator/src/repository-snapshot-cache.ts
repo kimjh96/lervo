@@ -9,6 +9,7 @@ import {
   type CachedSnapshotEntry,
   type CaptureRepositorySnapshot,
   type RepositorySnapshot,
+  type RepositorySnapshotCacheTemperature,
   type RepositorySnapshotFileReader,
   type RepositorySnapshotPolicy,
   type SnapshotCaptureState,
@@ -38,8 +39,12 @@ export async function captureRepositorySnapshotIncrementally(input: {
   previous?: RepositorySnapshotCacheState;
   policy?: RepositorySnapshotPolicy;
   readFile?: RepositorySnapshotFileReader;
+  onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void;
 }): Promise<{ snapshot: RepositorySnapshot; cache: RepositorySnapshotCacheState }> {
   const result = await captureRepositorySnapshotWithCache({
+    ...(input.onCacheTemperature === undefined
+      ? {}
+      : { onCacheTemperature: input.onCacheTemperature }),
     repositoryRoot: input.repositoryRoot,
     policy: input.policy ?? defaultRepositorySnapshotPolicy,
     previous:

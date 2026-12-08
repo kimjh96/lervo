@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bb5a3d6cfaa759a7acbb768e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A terminal hook's repository_snapshot stage now records whether its capture started cold, with no file hashes to reuse, or warm, instead of always unknown, including a capture that then runs out of time."
