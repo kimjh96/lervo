@@ -3,6 +3,7 @@
 // where the change puts it, on one clock that ends at `enter`. `Clauses.tsx` decides when a
 // crossing starts, turns, and settles; `clause-change.ts` decides what each place holds.
 import { motion } from "@lervo/design-tokens";
+import { reducedMotion } from "@lervo/ui";
 
 import type { Item, Phase, Place } from "./clause-change";
 
@@ -69,7 +70,13 @@ export function playCrossing(
     return plan === null ? [] : [plan];
   });
   cancel();
-  const timing = { duration: motion.enterMs, easing: motion.fadeEasing, fill: "forwards" } as const;
+  // Under reduced motion a crossing ends at once (principle 9), as one that reduced motion met
+  // after it started: script reads the token's full time, which reduced motion does not shorten.
+  const timing = {
+    duration: reducedMotion() ? 0 : motion.enterMs,
+    easing: motion.fadeEasing,
+    fill: "forwards",
+  } as const;
   const fade = (element: Element, from: number, to: number) =>
     element.animate([{ opacity: from }, { opacity: to }], timing);
   return plans.flatMap((plan) => [
