@@ -9,6 +9,7 @@ import { relative } from "node:path";
 
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
 
 const MOVING = new Set([
@@ -237,32 +238,6 @@ function glassOpeningViolations(source, file) {
   return violations;
 }
 
-/**
- * The registered numbers an opacity is made of, such as a status ring's strength and the shared
- * breath (ADE motion, "Working status"): each is an `@property` of `<number>` syntax that every
- * stylesheet reads only inside an opacity or inside another such number. They move as the opacity
- * they make, so a transition or a keyframe may move them.
- */
-export function opacityParts(sheets) {
-  const sources = sheets.map((sheet) => readSheet(sheet).source);
-  const parts = new Set();
-  for (const source of sources)
-    for (const [, name] of source.matchAll(
-      /@property\s+(--[\w-]+)\s*\{[^}]*syntax\s*:\s*["']<number>["']/gu,
-    ))
-      parts.add(name);
-  // A number read anywhere else, or by a number that is not a part itself, is no part.
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const source of sources)
-      for (const [, property, value] of source.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+)/gu))
-        if (property !== "opacity" && !parts.has(property))
-          for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
-            changed = parts.delete(name) || changed;
-  }
-  return parts;
-}
-
 /** The violations in one stylesheet's text; `parts` are the numbers an opacity is made of. */
 export function motionViolations(css, file, parts = new Set()) {
   const { source, unread } = readSheet(css);
@@ -352,7 +327,10 @@ export async function checkMotion(root) {
     css.set(path, await readFile(path, "utf8"));
   const parts = opacityParts([...css.values()]);
   for (const [path, source] of css)
-    violations.push(...motionViolations(source, relative(root, path), parts));
+    violations.push(
+      ...motionViolations(source, relative(root, path), parts),
+      ...mainThreadOpacityViolations(source, relative(root, path), parts),
+    );
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)
     if (path.endsWith(".tsx"))

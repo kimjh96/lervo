@@ -6,6 +6,7 @@ import {
   knowledgeRuleRepositoryWide,
   selectKnowledgeDelivery,
   sha256,
+  withProcessCostScope as step,
   type KnowledgeDeliveryTrigger,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
@@ -163,25 +164,23 @@ export async function deliverTerminalKnowledge(
   const answering = () => input.answering?.() ?? input.enforcement?.answering() ?? true;
   let storage;
   try {
-    storage = await openKnowledgeStoreStorage(input.evidenceRoot);
+    storage = await step("open_store", () => openKnowledgeStoreStorage(input.evidenceRoot));
   } catch {
     // pli_c15a8772: a write the pre-tool hook could not check still runs; its turn counts it.
     if (input.enforcement !== undefined) await appendCallWrites(input, null);
     return NOTHING;
   }
   try {
-    const rules = await readDeliverableKnowledgeRules(
-      storage,
-      input.executionRoot,
-      sha256(input.providerSessionId),
+    // Each awaited step runs in a named scope, so a context server that exits while one still
+    // runs can say which (resident-context-socket.md).
+    const rules = await step("rules", () =>
+      readDeliverableKnowledgeRules(storage, input.executionRoot, sha256(input.providerSessionId)),
     );
-    const stored = await readTerminalKnowledgeSession(
-      input.evidenceRoot,
-      input.provider,
-      input.providerSessionId,
+    const stored = await step("session_read", () =>
+      readTerminalKnowledgeSession(input.evidenceRoot, input.provider, input.providerSessionId),
     );
-    const triggers = await Promise.all(
-      input.calls.map((call) => trigger(input.executionRoot, call)),
+    const triggers = await step("triggers", () =>
+      Promise.all(input.calls.map((call) => trigger(input.executionRoot, call))),
     );
     const adjusted = input.session?.(stored) ?? stored;
     let session = withSessionEnforcementState(adjusted, rules, triggers);
@@ -189,36 +188,38 @@ export async function deliverTerminalKnowledge(
     const meter = input.agentId === null ? undefined : input.memoryMeter;
     const record = knowledgeDeliveryRecorder(storage, rules, input, answering, meter);
     if (!input.calls.some((call) => call.kind === "session_start"))
-      session = await recordCarriedRuleParts({ ...input, rules, session, record });
+      session = await step("carried_rules", () =>
+        recordCarriedRuleParts({ ...input, rules, session, record }),
+      );
     // ADR-0728: the rules the launch put in the system prompt, and those that no longer apply.
-    const launched = await applyLaunchCarriedRules({
-      ...input,
-      environment: input.environment ?? process.env,
-      rules,
-      session,
-      storage,
-      record,
-    });
+    const launched = await step("launch_rules", () =>
+      applyLaunchCarriedRules({
+        ...input,
+        environment: input.environment ?? process.env,
+        rules,
+        session,
+        storage,
+        record,
+      }),
+    );
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
     // session has not acknowledged leads the call's own rules and memory under one version line.
     if (input.enforcement !== undefined) {
-      const enforced = await enforceAndTell(input.enforcement, {
-        storage,
-        rules,
-        session,
-        triggers,
-        input,
-        record,
-      });
+      const enforcement = input.enforcement;
+      const enforced = await step("enforcement", () =>
+        enforceAndTell(enforcement, { storage, rules, session, triggers, input, record }),
+      );
       session = enforced.session;
       texts.push(...enforced.texts);
       denied = enforced.denied;
     }
     const versionLine = knowledgeVersionLine(rules);
-    const memory = denied ? null : await callsMemory(input, storage, session.delivered, meter);
+    const memory = denied
+      ? null
+      : await step("memory", () => callsMemory(input, storage, session.delivered, meter));
     // Recorded once every call has chosen, so the first delivery recorded here carries the selection
     // time of all of them (one recorded above, before memory was read, carries none), a later call's that records nothing included (ADR-0726).
     const chosen: Omit<TerminalDeliveryRecord, "session">[] = [];
@@ -269,23 +270,28 @@ export async function deliverTerminalKnowledge(
       const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
       if (delivery !== null) chosen.push(delivery);
     }
-    for (const delivery of chosen) session = await record({ session, ...delivery });
+    for (const delivery of chosen)
+      session = await step("record", () => record({ session, ...delivery }));
     // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead.
     if (input.enforcement !== undefined && !denied && answering())
-      await appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered });
+      await step("call_writes", () =>
+        appendCallWrites(input, { ...rules, triggers, delivered: adjusted.delivered }),
+      );
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
     if (JSON.stringify(kept) !== JSON.stringify(stored))
-      await writeTerminalKnowledgeSession(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        kept,
+      await step("session_write", () =>
+        writeTerminalKnowledgeSession(
+          input.evidenceRoot,
+          input.provider,
+          input.providerSessionId,
+          kept,
+        ),
       );
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (launched.notice !== null && !denied && answering()) {
       texts.push(launched.notice);
-      await launched.told();
+      await step("told", () => launched.told());
     }
     if (texts.length === 0) return NOTHING;
     return {
@@ -293,7 +299,7 @@ export async function deliverTerminalKnowledge(
       text: texts.filter((text) => text !== "").join("\n\n"),
     };
   } finally {
-    await storage.close();
+    await step("close_store", () => storage.close());
   }
 }
 

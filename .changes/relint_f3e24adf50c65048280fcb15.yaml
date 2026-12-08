@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f3e24adf50c65048280fcb15"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A heavy check whose host check slot step fails for any reason but a give-up or a signal, such as a runtime an upgrade pruned, now runs with a line saying it has no slot instead of not running."
