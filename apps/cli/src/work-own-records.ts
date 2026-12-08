@@ -1,6 +1,7 @@
 // The work records of one agent in one conversation, as that agent sees them (ADR-0700). Nobody
 // else's work is shown to it.
 import {
+  delegateHolds,
   heldWait,
   openReviews,
   type HandedWaitKind,
@@ -23,6 +24,11 @@ export interface OwnWork {
   readonly forOwner: readonly WorkRecord[];
   /** Work it gave to others, who have the move. */
   readonly given: readonly WorkRecord[];
+  /**
+   * What else the owner holds, for the owner's delegate to take, send back, or drop for the owner
+   * (ADR-0765); empty for any other agent.
+   */
+  readonly ownerHeld: readonly WorkRecord[];
   /** The records whose last turn waits for what it left running (pli_cd30d7e1). IDs only. */
   readonly background: readonly string[];
   /** The records that hold a wait the agent handed Lervo (ADR-0730): what for, and until when. */
@@ -43,8 +49,8 @@ function waits(ledger: WorkLedger, record: WorkRecord): boolean {
     : openReviews(ledger, record.itemId).length > 0;
 }
 
-/** The agent's open records, oldest first. */
-export function ownWork(ledger: WorkLedger, agent: WorkAgent): OwnWork {
+/** The agent's open records, oldest first; `ownerDelegate` says it acts for the owner. */
+export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = false): OwnWork {
   const { mine, waitingForOwner } = workOf(ledger, agent);
   const move = mine.filter((record) => !waits(ledger, record));
   const open = [...ledger.records.values()].filter(({ state }) => state === "open");
@@ -80,6 +86,11 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent): OwnWork {
           !sameParty(record.worker, agent) &&
           !sameParty(record.with, agent) &&
           !waitingForOwner.includes(record),
+      ),
+    ),
+    ownerHeld: oldest(
+      open.filter(
+        (record) => delegateHolds(record, ownerDelegate) && !waitingForOwner.includes(record),
       ),
     ),
   };

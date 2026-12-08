@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, open, serve, webkit } from "./harness-page.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
@@ -358,7 +358,7 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
-        await page.goto(site.url);
+        await open(page, site.url);
         await page.waitForFunction(() => globalThis.__layout !== undefined);
         await check(page);
         assert.deepEqual(errors, []);

@@ -17,7 +17,7 @@ describe("a turn Lervo writes into a session", () => {
     expect(isDeliveredTurn(LEGACY_PAUSED_SUMMARY)).toBe(true);
   });
 
-  it("reads turns from before work records, with where they came from", () => {
+  it("reads turns from before work records, with where they came from but never a relation", () => {
     const text = [
       `${MARK} From Ciel (Developer):\nUse the second option.`,
       `${MARK} Sent 2026-12-02 02:52:55Z.`,
@@ -27,7 +27,8 @@ describe("a turn Lervo writes into a session", () => {
     expect(readEnvelope(text)).toEqual({
       from: "Ciel",
       message: "Use the second option.",
-      origin: { workspaceId: "wsp_other", relation: "parent" },
+      // The relation comes from the conversations' links, never from a guide line (ADR-0763).
+      origin: { workspaceId: "wsp_other" },
     });
     expect(readEnvelope(`${MARK} Answer from Arin (Researcher):\nSeconds.`)).toEqual({
       from: "Arin",

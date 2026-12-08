@@ -14,15 +14,21 @@ const MAXIMUM_LINES = 6;
 
 export const who = (party: WorkParty): string => partyName(party);
 
+/** Who made a change, and that it was for the owner when it was (ADR-0765). */
+export const actor = (by: WorkParty, forOwner = false): string =>
+  forOwner ? `${who(by)}, for the owner,` : who(by);
+
 /** What a change left the agent to do, as the turn's own line and these lines say it. */
 export const became = {
-  dropped: (by: WorkParty) => `${who(by)} dropped it; stop working on it.`,
-  aside: (by: WorkParty) => `${who(by)} put it aside; stop working on it until it comes back.`,
+  dropped: (by: WorkParty, forOwner?: boolean) =>
+    `${actor(by, forOwner)} dropped it; stop working on it.`,
+  aside: (by: WorkParty, forOwner?: boolean) =>
+    `${actor(by, forOwner)} put it aside; stop working on it until it comes back.`,
   stopped: () => "the owner stopped it; start nothing more for it.",
   waits: () => "it waits for you there; Lervo starts it there.",
   finished: (by: WorkParty) =>
     `you gave its result from ${by.kind === "agent" ? by.workspaceId : "another session"}; stop working on it.`,
-} as const satisfies Record<WorkElsewhereChange, (by: WorkParty) => string>;
+} as const satisfies Record<WorkElsewhereChange, (by: WorkParty, forOwner?: boolean) => string>;
 
 /** The conversation the change concerns: where the record waits, or where its worker works. */
 function whereOf({ record, change }: WorkElsewhere): string {
@@ -35,7 +41,7 @@ function line(item: WorkElsewhere, agent: WorkAgent): string {
   const record: WorkRecord = item.record;
   const where = whereOf(item);
   const place = where === agent.workspaceId ? "" : ` (in ${where})`;
-  return `- ${record.itemId} "${record.title}"${place}: ${became[item.change](item.by)}`;
+  return `- ${record.itemId} "${record.title}"${place}: ${became[item.change](item.by, item.forOwner)}`;
 }
 
 /** The lines for a session, newest last, or null when nothing changed. */
