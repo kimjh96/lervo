@@ -3,7 +3,12 @@
 // turn again.
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import type { TurnJudgmentAfterHold, TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
-import { judgedTurnEntry } from "@lervo/repository-knowledge-runtime";
+import {
+  afterHoldOf,
+  heldRuleIds,
+  judgedTurnEntry,
+  violatedRuleIds,
+} from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
@@ -62,7 +67,7 @@ async function firstStopEntry(
   const withNamed = (first: TurnJudgmentEntry) => ({
     first,
     named: entries.filter((item) => item.heldBy === first.turnKey && item.afterHold === undefined),
-    heldRules: entries.flatMap((item) => heldRulesOf(item, first.turnKey)),
+    heldRules: heldRuleIds(entries, first.turnKey),
   });
   const marked = entries.find((item) => item.turnKey === turn.turnKey);
   if (marked !== undefined) return withNamed(marked);
@@ -85,38 +90,6 @@ async function firstStopEntry(
   return withNamed(newest);
 }
 
-const violatedRules = (entry: TurnJudgmentEntry) =>
-  new Set(entry.violations.map((violation) => violation.ruleId));
-
-/**
- * The rules of what the hold of `holder` named in `entry`: its violations when the hold marked
- * it, and those of its `afterHold` when the hold marked that (ADR-0753). The holding turn's own
- * `afterHold` speaks for an entry that already had one, so these are judged with its rules.
- */
-const heldRulesOf = (entry: TurnJudgmentEntry, holder: string): string[] => [
-  ...(entry.heldBy === holder ? violatedRules(entry) : []),
-  ...(entry.afterHold?.heldBy === holder
-    ? entry.afterHold.violations.map((violation) => violation.ruleId)
-    : []),
-];
-
-/**
- * What a judgment of the stretch after the first `Stop` says about the rules `of` names, or every
- * rule it judged. As for a turn's own entry (`judgedTurnEntry`), a rule whose check did not finish
- * leaves the correction `unchecked` (`check_unfinished`) with the violations that were confirmed:
- * an unfinished check of a held rule never reads as the turn putting it right.
- */
-function afterHoldOf(result: TurnRangeJudgment, of?: ReadonlySet<string>): TurnJudgmentAfterHold {
-  const { judgment } = result;
-  if (judgment.status !== "judged")
-    return { status: "unchecked", reason: judgment.reason, violations: [] };
-  const named = (ruleId: string) => of === undefined || of.has(ruleId);
-  const violations = judgment.violations.filter((violation) => named(violation.ruleId));
-  return judgment.rules.some((rule) => rule.result === "unchecked" && named(rule.ruleId))
-    ? { status: "unchecked", reason: "check_unfinished", violations }
-    : { status: "judged", violations };
-}
-
 async function judgeAfterHold(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
@@ -135,31 +108,46 @@ async function judgeAfterHold(
       await judgeWholeTurn(input, ports, false);
     return;
   }
-  const { first, named, heldRules } = found;
+  const { first, named, heldRules: namedRules } = found;
   const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   // A first judgment that did not finish is the turn's own, done again over what the first read.
   const whole = first.status !== "judged";
   // The held turn and every entry the hold named record what the turn wrote after it (ADR-0744).
   // Only `afterHold` is written, onto each entry as the record holds it then: the resident may
-  // have judged one of them while this `Stop` ran its calls.
+  // have judged one of them while this `Stop` ran its calls. The held turn's names the stretch it
+  // judged, when known, and each named entry's names the held turn, so the resident judges an
+  // unchecked correction again for all of them (ADR-0764).
   const after = (
     own: TurnJudgmentAfterHold,
     each: (item: TurnJudgmentEntry) => TurnJudgmentAfterHold,
+    stretch?: { path: string; start: number; end: number },
   ) => {
     const updatedAt = ports.now().toISOString();
     return record(
       input,
       ports,
       [
-        { ...first, updatedAt, afterHold: own },
-        ...named.map((item) => ({ ...item, updatedAt, afterHold: each(item) })),
+        {
+          ...first,
+          updatedAt,
+          afterHold:
+            stretch === undefined ? own : { ...own, transcript: stretch, at: now.toISOString() },
+        },
+        ...named.map((item) => ({
+          ...item,
+          updatedAt,
+          afterHold: { ...each(item), by: first.turnKey },
+        })),
       ],
       { only: "afterHold" },
     );
   };
-  const unchecked = (reason: NonNullable<TurnJudgmentAfterHold["reason"]>) => {
+  const unchecked = (
+    reason: NonNullable<TurnJudgmentAfterHold["reason"]>,
+    stretch?: { path: string; start: number; end: number },
+  ) => {
     const afterHold = { status: "unchecked" as const, reason, violations: [] };
-    return after(afterHold, () => afterHold);
+    return after(afterHold, () => afterHold, stretch);
   };
   // A first `Stop` that read no transcript, such as one that found neither an open-turn marker nor
   // the turn's prompt, left no point to judge the turn's later words from, so the correction is
@@ -170,11 +158,16 @@ async function judgeAfterHold(
     return;
   }
   const end = await ports.transcriptEnd(transcript.path).catch(() => null);
-  if (deadline - ports.clock() < TURN_JUDGMENT_MINIMUM_MS || end === null) {
-    await unchecked(end === null ? "transcript_unreadable" : "budget");
+  if (end === null) {
+    await unchecked("transcript_unreadable");
     return;
   }
-  const namedRules = [...new Set(heldRules)];
+  // The stretch the turn wrote after its hold: its words from where the first `Stop` read to now.
+  const stretch = { path: transcript.path, start: transcript.end, end };
+  if (deadline - ports.clock() < TURN_JUDGMENT_MINIMUM_MS) {
+    await unchecked("budget", stretch);
+    return;
+  }
   const [rules, work] = await Promise.all([
     ports.rules({
       evidenceRoot: input.evidenceRoot,
@@ -187,7 +180,7 @@ async function judgeAfterHold(
     turnPromiseWork(ports, input.evidenceRoot, turn.agent),
   ]);
   if (rules === null) {
-    await unchecked("rules_unreadable");
+    await unchecked("rules_unreadable", stretch);
     return;
   }
   // The requirement of ADR-0747 is no owner rule, so the store never holds it: the first judgment
@@ -228,8 +221,9 @@ async function judgeAfterHold(
       bound.ask,
     );
   const since = judge(transcript.end, end, input.lastAssistantMessage);
+  // A later judgment reads the same stretch, so a position names the same message in each.
   const correction = (result: TurnRangeJudgment) =>
-    after(afterHoldOf(result), (item) => afterHoldOf(result, violatedRules(item)));
+    after(afterHoldOf(result), (item) => afterHoldOf(result, violatedRuleIds(item)), stretch);
   if (!whole) {
     await correction(await since);
     return;
