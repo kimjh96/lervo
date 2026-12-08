@@ -99,7 +99,6 @@ export function documentFreshnessFinding(input: {
     documentPath: input.documentPath,
     documentHash: input.documentHash,
     verifiedRevision: input.suspicion?.baseRevision ?? null,
-    currentRevision: input.currentRevision,
     reasons: reasonOrder.filter((reason) => reasons.has(reason)),
     connectedPathChanges: changes,
     references,
@@ -107,7 +106,14 @@ export function documentFreshnessFinding(input: {
     supersededBy: input.supersededBy,
     ...(suspicions.length === 0 ? {} : { suspicions }),
   };
-  return { ...body, findingDigest: sha256(canonicalJson(body)), detectedAt: input.detectedAt };
+  // The revision a finding was observed at is not its identity: path changes carry their object
+  // hashes, so an unrelated commit leaves the finding, its attempts, debt, and holds unchanged.
+  return {
+    ...body,
+    currentRevision: input.currentRevision,
+    findingDigest: sha256(canonicalJson(body)),
+    detectedAt: input.detectedAt,
+  };
 }
 
 /** ADR-0461 fence input: changes whenever any finding's evidence or bytes change. */

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d4012d968a2ad4719345cd71"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Write one not-given mark per revision for an owner's message a restarted core still finds unsure."

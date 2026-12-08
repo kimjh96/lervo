@@ -19,12 +19,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
+import { riseAgentMemory } from "../src/agent-memory-rise.js";
+import { readAgentMemoryStepFailures } from "../src/agent-memory-step-failures.js";
 import { backfillSubjectOrigins } from "../src/agent-memory-subject-origins.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
+vi.mock("../src/agent-memory-rise.js", async (actual) => {
+  const rise = await actual<typeof import("../src/agent-memory-rise.js")>();
+  return { ...rise, riseAgentMemory: vi.fn(rise.riseAgentMemory) };
+});
 vi.mock("../src/agent-memory-subject-origins.js", async (actual) => {
   const origins = await actual<typeof import("../src/agent-memory-subject-origins.js")>();
   return { ...origins, backfillSubjectOrigins: vi.fn(origins.backfillSubjectOrigins) };
@@ -206,5 +212,21 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
       status: "idle",
     });
     expect(backfillSubjectOrigins).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a rise that throws where it is seen, and clears it once a rise runs", async () => {
+    const { storage } = await project();
+    const root = storage.paths.repositoryRoot;
+    vi.mocked(riseAgentMemory)
+      .mockRejectedValueOnce(new Error("roles unreadable"))
+      .mockResolvedValueOnce({ rose: 0, offered: 0, deferred: false });
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ status: "idle" });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "rise", code: "roles unreadable", failures: 1 }),
+    ]);
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
   });
 });
