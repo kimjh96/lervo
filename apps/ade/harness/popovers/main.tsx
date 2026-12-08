@@ -259,30 +259,47 @@ function frameOf(name: Surface) {
 }
 
 let recording: { name: Surface; frames: unknown[]; handle: number } | null = null;
-/** When, while recording, a wheel event last reached the conversation, or null. */
-let wheeledAt: number | null = null;
-const onWheel = () => (wheeledAt = Math.round(performance.now()));
+/** When the record started, and each wheel event that reached the page while it ran, and where. */
+let startedAt = 0;
+let wheels: { t: number; on: string }[] = [];
+const onWheel = (event: Event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  const on =
+    target?.closest('[role="log"]') != null
+      ? "the conversation"
+      : target?.closest("[data-sidebar]") != null
+        ? "the sidebar"
+        : (target?.tagName.toLowerCase() ?? "the page");
+  wheels.push({ t: Math.round(performance.now()), on });
+};
 
 (globalThis as { __popovers?: unknown }).__popovers = {
   show,
   /** Reads `name` every frame until `stop`. */
   record(name: Surface) {
     const frames: unknown[] = [];
-    wheeledAt = null;
-    document.querySelector('[role="log"]')!.addEventListener("wheel", onWheel, { passive: true });
+    startedAt = Math.round(performance.now());
+    wheels = [];
+    window.addEventListener("wheel", onWheel, { capture: true, passive: true });
     const each = () => {
       if (recording === null) return;
-      frames.push({ t: Math.round(performance.now()), wheeledAt, ...frameOf(name) });
+      frames.push({ t: Math.round(performance.now()), ...frameOf(name) });
       recording.handle = requestAnimationFrame(each);
     };
     recording = { name, frames, handle: requestAnimationFrame(each) };
   },
+  /**
+   * Ends the record: its frames, when it started and stopped, the wheels it heard, and the
+   * surface as it stands at the stop, which a frame that never painted would not show.
+   */
   stop() {
     const done = recording;
     recording = null;
-    document.querySelector('[role="log"]')?.removeEventListener("wheel", onWheel);
+    window.removeEventListener("wheel", onWheel, { capture: true });
     if (done !== null) cancelAnimationFrame(done.handle);
-    return done?.frames ?? [];
+    const stoppedAt = Math.round(performance.now());
+    const end = done === null ? null : frameOf(done.name);
+    return { frames: done?.frames ?? [], startedAt, stoppedAt, wheels, end };
   },
   read: frameOf,
 };

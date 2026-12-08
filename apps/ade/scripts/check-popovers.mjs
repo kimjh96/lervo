@@ -105,7 +105,7 @@ async function open(page, surface, site, byKey) {
   await page.waitForTimeout(400);
 }
 
-/** Plays a case and returns its frames, read from just before the scroll until the leave ends. */
+/** Plays a case and returns its record, read from just before the scroll until the leave ends. */
 async function play(page, site, { surface, act, byKey }) {
   await open(page, surface, site, byKey);
   await page.evaluate((name) => globalThis.__popovers.record(name), surface);
@@ -116,30 +116,38 @@ async function play(page, site, { surface, act, byKey }) {
 }
 
 /**
- * What the conversation did over `frames`: how far it stood above its live end,
- * whether it still followed it, and when a wheel reached it. A list over the working line closes
- * only once the view leaves the live end, so this tells a scroll that never came from one the view
- * did not count as the person's (pli_03a3a405).
+ * What happened over a case's `record`, in ms from its start: the frames painted and the longest
+ * wait between two, what the sidebar and the conversation did, which wheels reached the page and
+ * where, and how the surface stood at the stop. A surface that never closed in its frames says by
+ * this whether nothing moved its opener, no wheel landed where the case aimed, or the page painted
+ * no frame after the close (pli_03a3a405).
  */
-function logOf(frames) {
+function logOf({ frames, startedAt, stoppedAt, wheels, end }) {
   const [first] = frames;
   const last = frames.at(-1);
-  const since = (t) => `${t - first.t} ms`;
-  const moved = frames.find((frame) => frame.below !== first.below);
-  const scrolled =
-    moved === undefined
-      ? `stayed ${first.below} px above its live end`
-      : `moved from ${first.below} px above its live end at ${since(moved.t)} to ${last.below} px`;
+  const at = (t) => `${t - startedAt}`;
+  const gap = frames.reduce(
+    (most, frame, index) => (index === 0 ? most : Math.max(most, frame.t - frames[index - 1].t)),
+    0,
+  );
+  const painted = `${frames.length} frames from ${at(first.t)} to ${at(last.t)} of ${at(stoppedAt)} ms, ${gap} ms apart at most`;
+  const sidebar = `the sidebar scrolled ${first.scrolled} to ${last.scrolled} px`;
+  const follows = last.live ? "following its live end" : "away from its live end";
+  const conversation = `the conversation stood ${first.below} to ${last.below} px above its live end, ${follows}`;
   const heard =
-    last.wheeledAt === null
-      ? "no wheel reached it"
-      : `a wheel reached it at ${since(last.wheeledAt)}`;
-  const follows = last.live ? "still followed the live end" : "left the live end";
-  return `the conversation ${scrolled} and ${follows} by ${since(last.t)}; ${heard}`;
+    wheels.length === 0
+      ? "no wheel reached the page"
+      : wheels.map((wheel) => `a wheel on ${wheel.on} at ${at(wheel.t)}`).join(", ");
+  const stood =
+    end === null || !end.shows
+      ? "gone"
+      : `${end.leaving ? "leaving" : "open"}, its opener ${end.inert ? "inert" : "live"}, the sidebar at ${end.scrolled} px`;
+  return `${painted}; ${sidebar}; ${conversation}; ${heard}; at the stop the surface stood ${stood}`;
 }
 
-/** Why a case's frames fail, or null. */
-function judge(frames, { closes, byKey }) {
+/** Why a case's record fails, or null. */
+function judge(record, { closes, byKey }) {
+  const { frames } = record;
   const [first] = frames;
   if (first === undefined || !first.shows || first.leaving) return "the surface did not show open";
   const moved = (frame) =>
@@ -153,7 +161,7 @@ function judge(frames, { closes, byKey }) {
     if (moved(frame))
       return `at ${frame.t} ms the surface stands open ${frame.dy - first.dy} px from its opener`;
   }
-  if (closes && frames.at(-1).shows) return `the surface never closed; ${logOf(frames)}`;
+  if (closes && frames.at(-1).shows) return `the surface never closed; ${logOf(record)}`;
   // The sidebar only ever moves the way the wheel moved it: closing never scrolls it back.
   let furthest = first.scrolled;
   for (const frame of frames) {
