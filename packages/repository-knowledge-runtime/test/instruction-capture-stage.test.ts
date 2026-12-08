@@ -1376,8 +1376,11 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect((await readInstructionCaptureState(f.root)).budget.assessmentsToday).toBe(1);
   });
 
-  /** A queued turn whose cross-check the provider's usage limit deferred, so it is kept. */
-  async function keptCapture() {
+  /**
+   * A queued turn whose cross-check the provider's usage limit deferred, so it is kept, and the
+   * provider recovered unless `recover` is false.
+   */
+  async function keptCapture({ recover = true } = {}) {
     const f = await captureFixture();
     await f.plan([rulePlan(ENGLISH_RULE, "quota")]);
     await f.enqueue({ ownerTurn: ENGLISH_RULE });
@@ -1385,12 +1388,12 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await turn(false)).toMatchObject({ deferred: "knowledge_provider_paused" });
     expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
     expect(await readdir(resolve(f.root, KEPT_ROOT))).toHaveLength(1);
-    // The provider recovers.
     const paused = await knowledgeProviderAdmissionState({
       provider: "claude",
       directory: f.admissionDirectory,
     });
     expect(paused.paused).toBe(true);
+    if (!recover) return { f, turn };
     await settleKnowledgeProviderProbe({
       provider: "claude",
       priorObservationHash: paused.observationHash,
@@ -1445,7 +1448,9 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(held).not.toBeNull();
     try {
       // While a turn runs, the cross-check runs one call at a time, so it waits and reads nothing.
-      expect(await turn(true)).toMatchObject({ deferred: KNOWLEDGE_FOREGROUND_YIELD });
+      const waited = await measureProcessCost(() => turn(true));
+      expect(waited.value).toMatchObject({ deferred: KNOWLEDGE_FOREGROUND_YIELD });
+      expect(waited.cost.scopes.scan).toBeUndefined();
       expect(await tasksOf(f)).toEqual([
         "instruction_capture_assessment",
         "durable_instruction_cross_check",
@@ -1454,7 +1459,45 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     } finally {
       await held?.release();
     }
-    expect(await turn(true)).toMatchObject({ instructionCandidateCount: 1 });
+    const settled = await measureProcessCost(() => turn(true));
+    expect(settled.value).toMatchObject({ instructionCandidateCount: 1 });
+    // Settling reads the catalog, so a wait that read nothing above is observable.
+    expect(settled.cost.scopes.scan?.calls).toBeGreaterThan(0);
+  });
+
+  it("keeps the assessment without reading the catalog while the provider is paused (ADR-0755)", async () => {
+    const { f, turn } = await keptCapture({ recover: false });
+    const waited = await measureProcessCost(() => turn(false));
+    expect(waited.value).toMatchObject({ deferred: "knowledge_provider_paused" });
+    expect(waited.cost.scopes.scan).toBeUndefined();
+    expect(await tasksOf(f)).toEqual([
+      "instruction_capture_assessment",
+      "durable_instruction_cross_check",
+    ]);
+    expect(await readdir(resolve(f.root, KEPT_ROOT))).toHaveLength(1);
+  });
+
+  it("keeps the assessment without reading the catalog while the host's two calls run (ADR-0755)", async () => {
+    const { f, turn } = await keptCapture();
+    const held = await Promise.all(
+      ["/repo/convergence", "/repo/other"].map((repositoryRoot) =>
+        acquireKnowledgeProviderAdmission({
+          repositoryRoot,
+          provider: "claude",
+          liveWorkPending: async () => false,
+          directory: f.admissionDirectory,
+        }),
+      ),
+    );
+    expect(held.every((admission) => admission !== null)).toBe(true);
+    try {
+      const waited = await measureProcessCost(() => turn(false));
+      expect(waited.value).toMatchObject({ deferred: "knowledge_capacity_unavailable" });
+      expect(waited.cost.scopes.scan).toBeUndefined();
+      expect(await readdir(resolve(f.root, KEPT_ROOT))).toHaveLength(1);
+    } finally {
+      await Promise.all(held.map((admission) => admission?.release()));
+    }
   });
 
   it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {

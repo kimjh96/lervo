@@ -105,11 +105,11 @@ The bound comes from the structure:
 
 So the share still limits how often a new assessment starts while turns run, and the cross-checks never exceed the assessments.
 
-The kept assessment remains for the cross-check a pause or a call in flight defers. Taking it now checks only those two conditions. It records no share wait, because it never asks the share.
+The kept assessment remains for the cross-check a pause or a call in flight defers. Taking it now checks only those conditions: a pause, one call in flight while a turn runs, or the host's two otherwise. It records no share wait, because it never asks the share.
 
 #### Failure meaning
 
-`knowledge_provider_paused` and `knowledge_foreground_yield` (another call in flight while a turn runs) keep the turn queued with its kept assessment, as before. A refused admission leaves no waiting row.
+`knowledge_provider_paused`, `knowledge_foreground_yield` (another call in flight while a turn runs), and `knowledge_capacity_unavailable` (the host's two calls in flight otherwise) keep the turn queued with its kept assessment, as before, and read no catalog. A refused admission leaves no waiting row.
 
 ## Consequences
 
@@ -124,7 +124,9 @@ The kept assessment remains for the cross-check a pause or a call in flight defe
 - `packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts`:
   - "cross-checks a rule in the turn that assessed it, outside the share and the quantum": with one call per worker turn and a turn running, one cycle makes the assessment and its cross-check, stores the rule, empties the queue, and keeps no file. Only the assessment spends the quantum and takes the share. Without `crossCheck: true` on the cross-check call, the test fails, which is the observed wait.
   - "settles a turn whose cross-check waited from its kept assessment while the share is spent": a cross-check the provider's usage limit deferred keeps one file. After the pause clears, the next cycle makes only the cross-check while another class holds the share, stores the rule, and removes the file. The assessment counts once.
-  - "keeps the assessment while another background call is in flight": while a turn runs and another call holds the slot, the kept cross-check defers with `knowledge_foreground_yield`, reads nothing, and settles once the slot frees.
+  - "keeps the assessment while another background call is in flight": while a turn runs and another call holds the slot, the kept cross-check defers with `knowledge_foreground_yield` and records no catalog scan. Once the slot frees, it settles and records one, so the scan is observable.
+  - "keeps the assessment without reading the catalog while the provider is paused" and "... while the host's two calls run": the kept cross-check defers with `knowledge_provider_paused` or `knowledge_capacity_unavailable`, records no catalog scan, and keeps its file.
+  - Each check before admission is tested on its own: removing the pause check, the in-flight check, or the host-capacity check, or always admitting, fails at least one of these tests. Admission refuses the same cases, so only the absent scan tells the pre-check from admission.
 - `packages/repository-knowledge-runtime/test/provider-admission.test.ts`: `owner_rule_cross_check`, like `owner_rule_turn_rejudge`, is admitted while a turn runs with the share spent, records no grant, runs one at a time, and waits for a pause.
 - `packages/repository-knowledge-runtime/test/foreground-share-fairness.test.ts`:
   - With a turn running throughout, `owner_turns` takes a share. `convergence` is refused and waits, and at the next open share `owner_turns` yields and `convergence` is granted. The share after that returns to `owner_turns`.
