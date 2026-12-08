@@ -20,6 +20,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
+import { hostedLaunchRecordsPath, latestHostedLaunch } from "./hosted-launch-records.js";
 import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
 import type { WorkCaller } from "./work-caller.js";
 
@@ -32,6 +33,11 @@ export interface WorkMoveRefusalPorts {
     root: string,
   ): Promise<{ rules: readonly KnowledgeRuleMoveDenialRule[]; unreadable: readonly string[] }>;
   record(root: string, entry: OwnerRulePointResult): Promise<void>;
+  /**
+   * The provider the conversation's lead session was launched on, which an agent that joins it to
+   * do the work runs on too, or null when the conversation has no launch on this host.
+   */
+  conversationProvider(workspaceId: string): Promise<string | null>;
 }
 
 export const defaultWorkMoveRefusalPorts: WorkMoveRefusalPorts = {
@@ -46,6 +52,8 @@ export const defaultWorkMoveRefusalPorts: WorkMoveRefusalPorts = {
     return { rules: reported.rules.filter(reportedRuleInForce), unreadable: reported.unreadable };
   },
   record: recordOwnerRulePointResult,
+  conversationProvider: async (workspaceId) =>
+    (await latestHostedLaunch(hostedLaunchRecordsPath(), workspaceId))?.provider ?? null,
 };
 
 /** Where and by whom the command moves work, as its context says. */
@@ -62,20 +70,31 @@ const unreadText = (unreadable: readonly string[] | null) =>
   `Lervo could not read ${unreadable === null ? "the owner rules" : `owner ${unreadable.length === 1 ? "rule" : "rules"} ${unreadable.join(", ")}`}, so it cannot tell that no rule refuses giving this work; no work was given.`;
 
 /**
+ * Where the work goes: a conversation the move opens on the provider it names, or an existing
+ * conversation the receiver joins or continues in, on the provider its lead session runs on.
+ */
+export type WorkMoveConversation = { provider: string } | { workspaceId: string };
+
+/**
  * Throws the refusal when an owner rule's `work_record` denial refuses giving `receiver` the work:
  * `move` says whether it is new or handed over, `review` whether it reviews other work, and
- * `sessionProvider` the provider of the conversation the move opens, or null when it opens none.
+ * `conversation` where the receiver runs it. A conversation whose provider cannot be read is
+ * refused by a denial that depends on it, never let pass unchecked.
  */
 export async function refuseRuleDeniedMove(
   at: WorkMoveAt,
   receiver: string,
   move: KnowledgeRuleMoveFacts["move"],
   review: boolean,
-  sessionProvider: string | null,
+  conversation: WorkMoveConversation,
   ports: WorkMoveRefusalPorts = defaultWorkMoveRefusalPorts,
 ): Promise<void> {
   const root = at.repositoryRoot;
   const receiverProvider = await ports.provider(root, receiver).catch(() => null);
+  const sessionProvider =
+    "provider" in conversation
+      ? conversation.provider
+      : await ports.conversationProvider(conversation.workspaceId).catch(() => null);
   const facts: KnowledgeRuleMoveFacts = { move, receiverProvider, review, sessionProvider };
   if (!knowledgeRuleMoveDeniable(facts)) return;
   const read = await ports.rules(root).catch(() => null);

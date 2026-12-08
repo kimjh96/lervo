@@ -38,6 +38,8 @@ const codexOnlyReviews = {
     decidedAt: "2026-12-08T00:00:00.000Z",
   } satisfies KnowledgeRuleEnforcement,
 };
+/** The conversation the receiver joins, whose provider the ports read. */
+const ROOM = { workspaceId: "wsp_room" } as const;
 const at = {
   repositoryRoot: "/repo",
   caller: {
@@ -52,6 +54,8 @@ function ports(input: {
   provider?: "codex" | "claude" | "any" | null | Error;
   rules?: Awaited<ReturnType<WorkMoveRefusalPorts["rules"]>> | Error;
   record?: Error;
+  /** The provider the conversation's lead session runs on; Claude unless given. */
+  conversation?: string | null | Error;
 }) {
   const recorded: OwnerRulePointResult[] = [];
   const read = { rules: 0 };
@@ -71,6 +75,11 @@ function ports(input: {
       if (input.record !== undefined) throw input.record;
       recorded.push(entry);
     },
+    conversationProvider: async () => {
+      const provider = input.conversation === undefined ? "claude" : input.conversation;
+      if (provider instanceof Error) throw provider;
+      return provider;
+    },
   };
   return { value, recorded, read };
 }
@@ -88,7 +97,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
   it("refuses giving Codex work other than a review, names the rule, and records it", async () => {
     const used = ports({});
     const failure = await failureOf(
-      refuseRuleDeniedMove(at, "agt_codex", "assign", false, null, used.value),
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used.value),
     );
     expect(failure.code).toBe("work_rule_refused");
     expect(failure.details).toEqual({ ruleId: "rule_55bb" });
@@ -112,7 +121,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
   it("refuses handing work over the same way", async () => {
     const used = ports({});
     const failure = await failureOf(
-      refuseRuleDeniedMove(at, "agt_codex", "hand", false, null, used.value),
+      refuseRuleDeniedMove(at, "agt_codex", "hand", false, ROOM, used.value),
     );
     expect(failure.message).toContain("it hands work other than a review");
     expect(used.recorded).toHaveLength(1);
@@ -120,12 +129,13 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
 
   it("allows a review given to anyone and work given to Claude without reading the rules", async () => {
     for (const [provider, review, session] of [
-      ["codex", true, null],
-      ["any", true, null],
-      ["any", true, "codex"],
-      ["claude", false, null],
-      ["claude", false, "claude"],
-      ["any", false, "claude"],
+      ["codex", true, ROOM],
+      ["any", true, ROOM],
+      ["any", true, { provider: "codex" }],
+      ["claude", false, ROOM],
+      ["claude", false, { provider: "claude" }],
+      ["any", false, { provider: "claude" }],
+      ["any", false, ROOM],
     ] as const) {
       const used = ports({ provider });
       await expect(
@@ -136,15 +146,37 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     }
   });
 
-  it("refuses other work to an any-provider agent, which may run on Codex", async () => {
-    for (const move of ["assign", "hand"] as const) {
-      const used = ports({ provider: "any" });
+  it("refuses other work to any receiver that joins a conversation whose lead runs on Codex", async () => {
+    for (const [provider, move] of [
+      ["claude", "assign"],
+      ["any", "hand"],
+    ] as const) {
+      const used = ports({ provider, conversation: "codex" });
       const failure = await failureOf(
-        refuseRuleDeniedMove(at, "agt_any", move, false, null, used.value),
+        refuseRuleDeniedMove(at, "agt_other", move, false, ROOM, used.value),
       );
       expect(failure.details).toEqual({ ruleId: "rule_55bb" });
       expect(failure.message).toContain(
-        "to an agent whose provider is any, which may run on Codex",
+        "work other than a review in a conversation that runs on codex",
+      );
+      expect(used.recorded).toHaveLength(1);
+    }
+    // A review there passes, and reads no rule.
+    const review = ports({ provider: "claude", conversation: "codex" });
+    await expect(
+      refuseRuleDeniedMove(at, "agt_other", "assign", true, ROOM, review.value),
+    ).resolves.toBeUndefined();
+    expect(review.read.rules).toBe(0);
+  });
+
+  it("refuses other work when the conversation's provider cannot be read, and says so", async () => {
+    for (const conversation of [null, new Error("launch records unreadable")]) {
+      const used = ports({ provider: "claude", conversation });
+      const failure = await failureOf(
+        refuseRuleDeniedMove(at, "agt_claude", "assign", false, ROOM, used.value),
+      );
+      expect(failure.message).toContain(
+        "Lervo could not read the provider of the conversation the work goes to, so it cannot tell it gives work other than a review away from Codex",
       );
       expect(used.recorded).toHaveLength(1);
     }
@@ -153,7 +185,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
   it("refuses other work in a conversation that runs on Codex, even to a Claude agent", async () => {
     const used = ports({ provider: "claude" });
     const failure = await failureOf(
-      refuseRuleDeniedMove(at, "agt_claude", "assign", false, "codex", used.value),
+      refuseRuleDeniedMove(at, "agt_claude", "assign", false, { provider: "codex" }, used.value),
     );
     expect(failure.message).toContain(
       "it gives work other than a review in a conversation that runs on codex",
@@ -171,7 +203,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
       },
     });
     await expect(
-      refuseRuleDeniedMove(at, "agt_codex", "assign", false, null, used.value),
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used.value),
     ).resolves.toBeUndefined();
     expect(used.read.rules).toBe(1);
     expect(used.recorded).toEqual([]);
@@ -180,7 +212,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
   it("refuses a receiver it could not read, and says so", async () => {
     const used = ports({ provider: new Error("registry unreadable") });
     const failure = await failureOf(
-      refuseRuleDeniedMove(at, "agt_codex", "assign", false, null, used.value),
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used.value),
     );
     expect(failure.message).toContain(
       "Lervo could not read the receiver's provider, so it cannot tell it gives work other than a review to Codex",
@@ -195,7 +227,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
         "agt_codex",
         "assign",
         false,
-        null,
+        ROOM,
         ports({ rules: new Error("x") }).value,
       ),
     );
@@ -205,7 +237,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     expect(none.details).toEqual({});
     const one = ports({ rules: { rules: [], unreadable: ["rule_broken"] } });
     const failure = await failureOf(
-      refuseRuleDeniedMove(at, "agt_codex", "assign", false, null, one.value),
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, one.value),
     );
     expect(failure.message).toBe(
       "Lervo could not read owner rule rule_broken, so it cannot tell that no rule refuses giving this work; no work was given.",
@@ -220,7 +252,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
         "agt_codex",
         "assign",
         false,
-        null,
+        ROOM,
         ports({ record: new Error("disk full") }).value,
       ),
     );
@@ -238,9 +270,13 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
       ],
       unreadable: [],
     });
-    const used = { ...defaultWorkMoveRefusalPorts, provider: async () => "codex" as const };
+    const used = {
+      ...defaultWorkMoveRefusalPorts,
+      provider: async () => "codex" as const,
+      conversationProvider: async () => "claude",
+    };
     await expect(
-      refuseRuleDeniedMove(at, "agt_codex", "assign", false, null, used),
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used),
     ).resolves.toBeUndefined();
     vi.mocked(readReportedRules).mockResolvedValue({
       rules: [{ ...codexOnlyReviews, state: "active" }],
@@ -248,7 +284,7 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
     });
     const recorded: OwnerRulePointResult[] = [];
     const failure = await failureOf(
-      refuseRuleDeniedMove(at, "agt_codex", "assign", false, null, {
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, {
         ...used,
         record: async (_root, entry) => void recorded.push(entry),
       }),
@@ -262,18 +298,26 @@ describe("refusing a move an owner rule's profile denies (ADR-0743, work_record)
       authority: "repository",
       storeCreated: false,
     });
-    const used = { ...defaultWorkMoveRefusalPorts, provider: async () => "any" as const };
+    const used = {
+      ...defaultWorkMoveRefusalPorts,
+      provider: async () => "codex" as const,
+      conversationProvider: async () => "claude",
+    };
     await expect(
-      refuseRuleDeniedMove(at, "agt_any", "assign", false, null, used),
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used),
     ).resolves.toBeUndefined();
     expect(readReportedRules).not.toHaveBeenCalled();
   });
 
   it("refuses when it cannot tell whether this host created the store", async () => {
     vi.mocked(hostKnowledgeAuthority).mockRejectedValue(new Error("store ledger unreadable"));
-    const used = { ...defaultWorkMoveRefusalPorts, provider: async () => "any" as const };
+    const used = {
+      ...defaultWorkMoveRefusalPorts,
+      provider: async () => "codex" as const,
+      conversationProvider: async () => "claude",
+    };
     const failure = await failureOf(
-      refuseRuleDeniedMove(at, "agt_any", "assign", false, null, used),
+      refuseRuleDeniedMove(at, "agt_codex", "assign", false, ROOM, used),
     );
     expect(failure.message).toBe(
       "Lervo could not read the owner rules, so it cannot tell that no rule refuses giving this work; no work was given.",

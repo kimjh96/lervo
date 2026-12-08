@@ -32,16 +32,17 @@ export interface KnowledgeRuleMoveFacts {
   /** Whether the work is a review of other work, as `--reviews` makes it. */
   review: boolean;
   /**
-   * The provider the conversation the move opens runs on, as `lervo workspace start --provider`
-   * names it, or null when the move opens none and the receiver works where it already runs.
+   * The provider of the conversation the work goes to, where the receiver runs it: the one
+   * `lervo workspace start --provider` names, or the one the conversation's lead session was
+   * launched on, which a joining agent runs on too. Null when Lervo could not read it.
    */
   sessionProvider: string | null;
 }
 
 /**
  * What the move does that `denial` refuses, or null when it does nothing the denial covers. A
- * receiver Lervo could not read is refused with that reason, never let pass unchecked (owner rule
- * `rule_71ba2fb394f82b0827829cd2`).
+ * receiver or a conversation provider Lervo could not read is refused with that reason, never let
+ * pass unchecked (owner rule `rule_71ba2fb394f82b0827829cd2`).
  */
 export function knowledgeRuleMoveBreach(
   denial: KnowledgeRuleMoveDenial,
@@ -53,13 +54,14 @@ export function knowledgeRuleMoveBreach(
       const verb = facts.move === "assign" ? "gives" : "hands";
       if (facts.sessionProvider === "codex")
         return `it ${verb} work other than a review in a conversation that runs on codex`;
-      if (facts.receiverProvider === null)
-        return `Lervo could not read the receiver's provider, so it cannot tell it ${verb} work other than a review to Codex`;
       if (facts.receiverProvider === "codex")
         return `it ${verb} work other than a review to an agent whose provider is codex`;
-      // An `any` agent may run on Codex, unless the conversation the move opens runs on Claude.
-      return facts.receiverProvider === "any" && facts.sessionProvider !== "claude"
-        ? `it ${verb} work other than a review to an agent whose provider is any, which may run on Codex`
+      if (facts.sessionProvider === null)
+        return `Lervo could not read the provider of the conversation the work goes to, so it cannot tell it ${verb} work other than a review away from Codex`;
+      // The receiver runs the work on the conversation's provider, so an `any` agent in a
+      // conversation that does not run on Codex does not either.
+      return facts.receiverProvider === null
+        ? `Lervo could not read the receiver's provider, so it cannot tell it ${verb} work other than a review to Codex`
         : null;
     }
   }

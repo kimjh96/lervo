@@ -62,7 +62,7 @@ export async function givesWorkThere(
     work.agentId,
     "assign",
     false,
-    work.provider ?? defaultHostedProvider,
+    { provider: work.provider ?? defaultHostedProvider },
   );
   const itemId = newWorkItemId();
   const decide = (workspaceId: string) => (ledger: WorkLedger) =>

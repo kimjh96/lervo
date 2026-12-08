@@ -8,8 +8,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { defaultWorkMoveRefusalPorts } from "../src/work-rule-move-refusal.js";
 import {
   caller,
   CONVERSATION,
@@ -25,6 +27,25 @@ useSessionFixture();
 const RULE_TEXT =
   "# Codex only reviews\n\nImplementation is done by Claude; Codex is used only for review.\n";
 const ROOT = `pli_${"1".repeat(24)}`;
+const CODEX_ROOM = `wsp_${"c".repeat(24)}`;
+
+/** Records the lead launch of a conversation of the fixture's project that runs on Codex. */
+async function codexConversation(agentId: string): Promise<void> {
+  await recordHostedLaunch(hostedLaunchRecordsPath(), {
+    schemaVersion: 1,
+    workspaceId: CODEX_ROOM,
+    sessionId: "codex-room-session",
+    provider: "codex",
+    projectId: "prj_sessionfixture1",
+    branch: "lervo/codex-room",
+    conversationMode: "native",
+    argumentDigest: `sha256:${"0".repeat(64)}`,
+    settingsDigest: null,
+    mcpConfigDigest: null,
+    preparedAt: new Date().toISOString(),
+    agentId,
+  });
+}
 
 interface Answer {
   code: number;
@@ -178,23 +199,81 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
     expect(await at.results()).toEqual({ results: [], skipped: 0 });
   });
 
-  it("refuses work other than a review to an any-provider agent, which may run on Codex", async () => {
+  it("gives work other than a review to an any-provider agent in a conversation on Claude", async () => {
     const at = await setup();
     await at.deny("work_record=deny codex_implementation");
+    // The conversation's lead runs on Claude, so the agent that joins it to do the work does too.
+    const lexer = await at.run(at.juno, "assign", "--to", at.orin, ...work("Write the lexer"));
+    expect(lexer.code, lexer.text).toBe(0);
+    expect(await at.results()).toEqual({ results: [], skipped: 0 });
+  });
+
+  it("refuses work other than a review in a conversation on Codex, even to Claude, and allows a review", async () => {
+    const at = await setup();
+    await codexConversation(at.codex);
+    await at.deny("work_record=deny codex_implementation");
     const count = (await at.records()).size;
-    const refused = await at.run(at.juno, "assign", "--to", at.orin, ...work("Write the lexer"));
+    const there = ["--in", CODEX_ROOM];
+    const refused = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.claude,
+      ...work("Write the lexer", ...there),
+    );
     expect(refused.code).toBe(1);
     expect(refused.error).toMatchObject({
       code: "work_rule_refused",
       ruleId: STORE_COMMAND_RULE_ID,
     });
     expect(refused.error?.message).toContain(
-      "it gives work other than a review to an agent whose provider is any, which may run on Codex",
+      "it gives work other than a review in a conversation that runs on codex",
     );
     expect((await at.records()).size).toBe(count);
-    expect((await at.results()) as { results: unknown[] }).toMatchObject({
-      results: [{ point: "work_record", outcome: "refused", agentId: at.juno }],
+
+    // Handing existing work into that conversation is refused the same way.
+    const parser = await at.run(at.juno, "assign", "--to", at.claude, ...work("Write the parser"));
+    expect(parser.code, parser.text).toBe(0);
+    const handed = await at.run(
+      at.juno,
+      "assign",
+      parser.record!.itemId,
+      "--to",
+      at.orin,
+      ...there,
+    );
+    expect(handed.code).toBe(1);
+    expect(handed.error?.message).toContain(
+      "it hands work other than a review in a conversation that runs on codex",
+    );
+    expect((await at.records()).get(parser.record!.itemId)?.worker).toMatchObject({
+      agentId: at.claude,
     });
+
+    // A review given there passes.
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.codex,
+      ...work("Review the parser", "--reviews", parser.record!.itemId, ...there),
+    );
+    expect(review.code, review.text).toBe(0);
+    expect((await at.results()) as { results: unknown[] }).toMatchObject({
+      results: [
+        { point: "work_record", outcome: "refused", agentId: at.juno },
+        { point: "work_record", outcome: "refused", agentId: at.juno },
+      ],
+    });
+  });
+
+  it("reads a conversation's provider from its lead launch, and none for one never launched", async () => {
+    const at = await setup();
+    await codexConversation(at.codex);
+    const read = defaultWorkMoveRefusalPorts.conversationProvider;
+    expect(await read(CODEX_ROOM)).toBe("codex");
+    expect(await read(CONVERSATION)).toBe("claude");
+    expect(await read(`wsp_${"e".repeat(24)}`)).toBeNull();
   });
 
   it("refuses handing work other than a review to Codex, and allows handing a review", async () => {
