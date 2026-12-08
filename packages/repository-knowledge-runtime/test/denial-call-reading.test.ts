@@ -204,3 +204,22 @@ describe("the files a turn's earlier calls wrote (ADR-0761)", () => {
     expect(written).toEqual([]);
   });
 });
+
+describe("a gh command handed to Lervo to run (ADR-0737)", () => {
+  it("lets a check watch handed to Lervo pass and still refuses a bad title it is handed", () => {
+    // A pull request's check watch is a read the owner allows to run in the background.
+    for (const command of [
+      "lervo work wait --run -- gh pr checks 1539 --watch",
+      "lervo work wait pli_1 --run --within 90m -- gh pr checks 1539 --watch --interval 60",
+    ])
+      expect(breaches(command)).toEqual({ command, review: null, title: null });
+    // The command after `--` is read as the call's own, so a title Lervo is handed is still checked.
+    for (const command of [
+      "lervo work wait --run -- gh pr create --title bad --body x",
+      "lervo work wait pli_1 --run -- gh pr edit 1 --title bad",
+    ])
+      expect(breaches(command)).toEqual({ command, review: null, title: expect.any(String) });
+    const good = "lervo work wait --run -- gh pr edit 1 --title 'fix(cli): keep a good title'";
+    expect(breaches(good)).toEqual({ command: good, review: null, title: null });
+  });
+});
