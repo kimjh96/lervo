@@ -114,6 +114,15 @@ const rules: ReportedRule[] = [
     state: "active",
     enforcement: profile([{ point: "tool_call", check: "before gh pr create" }]),
   },
+  {
+    ruleId: "rule_ci",
+    title: "Pull request titles follow the convention",
+    state: "active",
+    enforcement: profile([
+      { point: "ci", check: ".github/workflows/commit-convention.yml#commitlint (title)" },
+      { point: "ci", check: "a check that names no job" },
+    ]),
+  },
   { ruleId: "rule_new", title: "A rule with no profile", state: "active" },
   { ruleId: "rule_gone", title: "Superseded", state: "superseded" },
   { ruleId: "rule_retired", title: "Retired", state: "retired" },
@@ -124,16 +133,19 @@ const refused = (
   at: string,
   check = "deny github_review",
   point: OwnerRulePointResult["point"] = "tool_call",
+  outcome: OwnerRulePointResult["outcome"] = "refused",
 ): OwnerRulePointResult => ({
   at,
   ruleId,
   point,
-  outcome: "refused",
+  outcome,
   check,
   provider: "claude",
   sessionDigest: hash("s"),
   agentId: "agt_noel",
 });
+
+const CI_CHECK = ".github/workflows/commit-convention.yml#commitlint (title)";
 
 const result = (ruleId: string, value: TurnJudgmentEntry["rules"][number]["result"]) => ({
   ruleId,
@@ -179,6 +191,24 @@ describe("the daily owner rule report (ADR-0743)", () => {
           ),
           // A move refusal is counted at its own point, never at the rule's tool_call point.
           refused("rule_codex", "2026-12-06T06:00:00.000Z", "deny codex_implementation"),
+          ...(["kept", "kept", "violated"] as const).map((outcome) =>
+            refused(
+              "rule_codex",
+              "2026-12-06T07:00:00.000Z",
+              "deny codex_implementation",
+              "work_record",
+              outcome,
+            ),
+          ),
+          // Each outcome is counted apart, and only at the point that recorded it.
+          ...(["kept", "violated", "violated"] as const).map((outcome) =>
+            refused("rule_product", "2026-12-06T08:00:00.000Z", "", "review", outcome),
+          ),
+          refused("rule_product", "2026-12-06T08:00:00.000Z", "", "ci", "violated"),
+          ...(["kept", "kept", "violated", "refused"] as const).map((outcome) =>
+            refused("rule_ci", "2026-12-06T09:00:00.000Z", CI_CHECK, "ci", outcome),
+          ),
+          refused("rule_ci", "2026-12-06T09:00:00.000Z", "a check that names no job", "ci", "kept"),
         ],
         skipped: 1,
       },
@@ -200,13 +230,38 @@ describe("the daily owner rule report (ADR-0743)", () => {
       points: [{ point: "turn_words", counted: true, note: null }],
       turnJudge: { given: 4, checked: 3, kept: 1, violated: 1, cleared: 1, unchecked: 1 },
     });
-    // A review verdict and a check run are not in a record Lervo keeps, so no count is shown.
+    // A review point counts the verdicts that named the rule kept and violated.
     expect(row("rule_product")).toMatchObject({
       unenforced: "review_only",
       noMechanism: ["ci"],
-      points: [{ point: "review", counted: false, note: expect.stringContaining("not recorded") }],
+      points: [
+        {
+          point: "review",
+          counted: false,
+          kept: 1,
+          violated: 2,
+          note: "counts the verdicts that name the rule",
+        },
+      ],
       turnJudge: { given: 0 },
     });
+    // A ci point counts its jobs; one that names no job reads none, and says so rather than zero.
+    expect(row("rule_ci")?.points).toEqual([
+      {
+        point: "ci",
+        check: CI_CHECK,
+        counted: false,
+        kept: 2,
+        violated: 1,
+        note: "CI jobs are read when the resident writes the day's report",
+      },
+      {
+        point: "ci",
+        check: "a check that names no job",
+        counted: false,
+        note: "names no workflow job, so Lervo reads no result for it",
+      },
+    ]);
     // A denial counts the calls it refused; a check that only delivers the rule refuses none.
     expect(row("rule_reviews")).toMatchObject({
       unenforced: null,
@@ -232,7 +287,8 @@ describe("the daily owner rule report (ADR-0743)", () => {
         check: "deny codex_implementation",
         counted: false,
         refused: 1,
-        note: "allowed moves are not counted",
+        kept: 2,
+        note: null,
       },
     ]);
     expect(row("rule_moves")?.points).toEqual([
@@ -240,7 +296,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
         point: "work_record",
         check: "assign checks the receiver",
         counted: false,
-        note: "names no move denial; no move is refused",
+        note: "names no move denial; no move is checked",
       },
     ]);
     expect(row("rule_told")?.points).toEqual([
@@ -266,7 +322,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
-  it("never shows a count of refusals it could not read", () => {
+  it("never shows a count of results it could not read", () => {
     const report = ownerRuleDayReport({
       day: "2026-12-06",
       entries: [],
@@ -282,7 +338,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
         check: "deny github_review",
         counted: false,
         refused: null,
-        note: "refusals could not be read",
+        note: "results could not be read",
       },
     ]);
     expect(report.rules.find((row) => row.ruleId === "rule_codex")?.points?.[1]).toEqual({
@@ -290,8 +346,62 @@ describe("the daily owner rule report (ADR-0743)", () => {
       check: "deny codex_implementation",
       counted: false,
       refused: null,
-      note: "refusals could not be read",
+      kept: null,
+      note: "results could not be read",
     });
+    expect(report.rules.find((row) => row.ruleId === "rule_product")?.points).toEqual([
+      {
+        point: "review",
+        check: "",
+        counted: false,
+        kept: null,
+        violated: null,
+        note: "results could not be read",
+      },
+    ]);
+    expect(report.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toEqual({
+      point: "ci",
+      check: CI_CHECK,
+      counted: false,
+      kept: null,
+      violated: null,
+      note: "results could not be read",
+    });
+  });
+
+  it("shows the ci counts as unread when the resident could not read the day's CI jobs", () => {
+    const results = [refused("rule_ci", "2026-12-06T09:00:00.000Z", CI_CHECK, "ci", "kept")];
+    const of = (ci: Parameters<typeof ownerRuleDayReport>[0]["ci"]) =>
+      ownerRuleDayReport({
+        day: "2026-12-06",
+        entries: [],
+        rules,
+        unreadable: [],
+        pointResults: { results, skipped: 0 },
+        ci,
+        now,
+      });
+    const unread = of({ status: "unreadable", reason: "GitHub could not be read through gh" });
+    expect(unread.ci).toEqual({
+      status: "unreadable",
+      reason: "GitHub could not be read through gh",
+    });
+    expect(unread.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toEqual({
+      point: "ci",
+      check: CI_CHECK,
+      counted: false,
+      kept: null,
+      violated: null,
+      note: "CI jobs not read: GitHub could not be read through gh",
+    });
+    const read = of({ status: "read", results: 1 });
+    expect(read.ci).toEqual({ status: "read", results: 1 });
+    expect(read.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
+      kept: 1,
+      violated: 0,
+      note: null,
+    });
+    expect(of(undefined)).not.toHaveProperty("ci");
   });
 
   it("reads the previous UTC day by default and refuses a day that is not a date", () => {
@@ -338,6 +448,55 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(await readFile(path, "utf8")).toBe(bytes);
   });
 
+  it("records the day's CI results for the rules in force before it counts them", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(root, [], { now, waitMs: 1000 });
+    const ci = vi.fn(async (day: string, given: readonly ReportedRule[]) => {
+      await recordOwnerRulePointResult(
+        root,
+        refused("rule_ci", `${day}T09:00:00.000Z`, CI_CHECK, "ci", "violated"),
+      );
+      expect(given.map((rule) => rule.ruleId)).not.toContain("rule_gone");
+      expect(given.map((rule) => rule.ruleId)).not.toContain("rule_retired");
+      return { status: "read" as const, results: 1 };
+    });
+    await runOwnerRuleDayReportCycle({
+      root,
+      now,
+      rules: async () => ({ rules, unreadable: [] }),
+      ci,
+    });
+    expect(ci).toHaveBeenCalledWith("2026-12-06", expect.any(Array));
+    const written = await readOwnerRuleDayReport(root, "2026-12-06");
+    expect(written?.ci).toEqual({ status: "read", results: 1 });
+    expect(written?.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
+      kept: 0,
+      violated: 1,
+      note: null,
+    });
+  });
+
+  it("writes the report with the ci counts unread when the CI read throws", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(root, [], { now, waitMs: 1000 });
+    await runOwnerRuleDayReportCycle({
+      root,
+      now,
+      rules: async () => ({ rules, unreadable: [] }),
+      ci: async () => {
+        throw new Error("gh: token for github.com is invalid");
+      },
+    });
+    const written = await readOwnerRuleDayReport(root, "2026-12-06");
+    expect(written?.ci).toEqual({ status: "unreadable", reason: "the CI read failed" });
+    expect(written?.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
+      kept: null,
+      violated: null,
+    });
+  });
+
   it("writes nothing when the store cannot be read, so the next cycle tries again", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
     roots.push(root);
@@ -360,10 +519,13 @@ describe("the daily owner rule report (ADR-0743)", () => {
     await mkdir(resolve(file, ".."), { recursive: true });
     await writeFile(file, "{torn");
     const read = async () => ({ rules, unreadable: [] });
-    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read })).toEqual({
+    // No report is written, so GitHub is not read for one either.
+    const ci = vi.fn(async () => ({ status: "read" as const, results: 0 }));
+    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read, ci })).toEqual({
       status: "judgments_unreadable",
       day: "2026-12-06",
     });
+    expect(ci).not.toHaveBeenCalled();
     expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
     await rm(file);
     await writeTurnJudgments(

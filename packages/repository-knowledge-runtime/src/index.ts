@@ -618,10 +618,20 @@ export {
 export {
   readOwnerRulePointResults,
   recordOwnerRulePointResult,
+  OWNER_RULE_POINT_OUTCOMES,
   OWNER_RULE_POINT_RESULTS_DIRECTORY,
   OWNER_RULE_POINT_RESULT_RETENTION_DAYS,
+  type OwnerRulePointOutcome,
   type OwnerRulePointResult,
 } from "./owner-rule-point-results.js";
+export {
+  ghOwnerRuleCiForge,
+  ownerRuleCiJobReferences,
+  recordOwnerRuleCiResults,
+  type OwnerRuleCiForge,
+  type OwnerRuleCiJob,
+  type OwnerRuleCiRead,
+} from "./owner-rule-ci-results.js";
 export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js";
 export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {

@@ -11,10 +11,12 @@ import {
   runKnowledgeRuleEnforcementCycle,
   type KnowledgeRuleEnforcementCycleResult,
 } from "./knowledge-rule-enforcement-cycle.js";
+import { readKnowledgeRuleCiChecks } from "./knowledge-rule-enforcement-place.js";
 import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
+import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
 import {
   readReportedRules,
   runOwnerRuleDayReportCycle,
@@ -118,13 +120,22 @@ export async function runOwnerTurnCaptureWork(input: {
   const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context)).catch(
     (): OwnerTurnCaptureWorkResult["turnJudgment"] => ({ status: "unavailable" }),
   );
-  // ADR-0743: no provider call, so it runs whether or not a turn runs.
+  // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs are read
+  // through `gh` once, when the day's report is written.
   const ruleReport = await step("rule_report", () => {
     const root = input.storage.paths.repositoryRoot;
     return runOwnerRuleDayReportCycle({
       root,
       now: context.now(),
       rules: () => readReportedRules(root),
+      ci: (day, rules) =>
+        recordOwnerRuleCiResults({
+          root,
+          day,
+          rules,
+          ciChecks: () => readKnowledgeRuleCiChecks(root),
+          forge: ghOwnerRuleCiForge(root),
+        }),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.

@@ -14,11 +14,15 @@ import { defaultHostedProvider } from "./hosted-session-adapters.js";
 import { callerOfWork } from "./work-caller.js";
 import { refusalText } from "./work-command-text.js";
 import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
+import { addCheckedMove, pendingRulePoints, recordRulePoints } from "./work-rule-point-results.js";
 import { newWorkItemId } from "./work-room-ports.js";
 import { registeredRepository } from "./workspace-launch-service.js";
 
-/** Gives the work to the lead of the conversation that was prepared. */
-export type GiveWork = (workspaceId: string) => Promise<void>;
+/**
+ * Gives the work to the lead of the conversation that was prepared, and returns what could not be
+ * recorded of the owner rules the move kept (ADR-0743), or "" when nothing was missed.
+ */
+export type GiveWork = (workspaceId: string) => Promise<string>;
 
 export interface StartedWork {
   readonly repository: string;
@@ -57,12 +61,16 @@ export async function givesWorkThere(
   const caller = await callerOfWork(environment, { evidenceRoot: repositoryRoot });
   // ADR-0743, the `work_record` point: the lead is given work of its own, never a review, in a
   // conversation that runs on the provider the start names.
-  await refuseRuleDeniedMove(
-    { repositoryRoot, caller, now: work.now },
-    work.agentId,
-    "assign",
-    false,
-    { provider: work.provider ?? defaultHostedProvider },
+  const kept = pendingRulePoints();
+  addCheckedMove(
+    kept,
+    await refuseRuleDeniedMove(
+      { repositoryRoot, caller, now: work.now },
+      work.agentId,
+      "assign",
+      false,
+      { provider: work.provider ?? defaultHostedProvider },
+    ),
   );
   const itemId = newWorkItemId();
   const decide = (workspaceId: string) => (ledger: WorkLedger) =>
@@ -81,8 +89,10 @@ export async function givesWorkThere(
       throw new WorkRecordsInactiveError();
     checked(decide(NO_CONVERSATION)(readWorkLedger(storage)));
   });
-  return (workspaceId) =>
-    inStore(repositoryRoot, (storage) =>
+  return async (workspaceId) => {
+    await inStore(repositoryRoot, (storage) =>
       checked(moveWork(storage, decide(workspaceId), { now: work.now.toISOString() })),
     );
+    return recordRulePoints(repositoryRoot, kept);
+  };
 }

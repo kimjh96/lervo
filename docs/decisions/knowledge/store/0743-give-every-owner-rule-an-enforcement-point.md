@@ -2,7 +2,7 @@
 
 Status: `accepted` (2026-12-08)
 Decision date: 2026-12-06
-Amended by: ADR-0757 (daily report)
+Amended by: ADR-0757 (daily report), ADR-0784 (point results)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (which rules the turn judge reads), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (enforcement points)
 Related: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md), [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md), [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [owner rule turn judge coverage](../../../evidence/quality/owner-rule-turn-judge-coverage.md)
 
@@ -98,7 +98,7 @@ The attention report shows one `owner_rule_unenforced` item per repository while
 - the agents at step 2 or 3 of [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md);
 - for `none`, the reason.
 
-The resident writes the previous day's report once a day to `.lervo/state/knowledge/rule-reports/<date>.json`. The report does not read CI results, so a `ci` point shows "not recorded by Lervo" with the check's name, never a count it did not see.
+The resident writes the previous day's report once a day to `.lervo/state/knowledge/rule-reports/<date>.json`. ADR-0784 counts the `review`, `ci`, and `work_record` results.
 
 ## Rejected alternatives
 

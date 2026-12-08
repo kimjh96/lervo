@@ -67,6 +67,25 @@ export function knowledgeRuleMoveBreach(
   }
 }
 
+/**
+ * Whether `denial` checks the move at all, so that a move it lets pass keeps the rule that names
+ * it: `codex_implementation` checks every move that gives work other than a review.
+ */
+export function knowledgeRuleMoveChecked(
+  denial: KnowledgeRuleMoveDenial,
+  facts: KnowledgeRuleMoveFacts,
+): boolean {
+  switch (denial.name) {
+    case "codex_implementation":
+      return !facts.review;
+  }
+}
+
+/** Whether some denial Lervo implements checks the move, so the rules are read for it. */
+export function knowledgeRuleMoveCheckable(facts: KnowledgeRuleMoveFacts): boolean {
+  return KNOWLEDGE_RULE_MOVE_DENIALS.some((name) => knowledgeRuleMoveChecked({ name }, facts));
+}
+
 /** A rule whose `work_record` point may name a move denial, as `lervo work` reads rules in force. */
 export interface KnowledgeRuleMoveDenialRule {
   ruleId: string;
@@ -103,6 +122,26 @@ export function knowledgeRuleMoveRefusal(
         return { ruleId: rule.ruleId, title: rule.title, check: point.check, breach };
     }
   return null;
+}
+
+/**
+ * The rules, with the check text, whose `work_record` denial checked the move and let it pass, in
+ * the order given; the move keeps each of them. Empty when some denial refuses the move.
+ */
+export function knowledgeRuleMoveKept(
+  rules: readonly KnowledgeRuleMoveDenialRule[],
+  facts: KnowledgeRuleMoveFacts,
+): { ruleId: string; check: string }[] {
+  if (knowledgeRuleMoveRefusal(rules, facts) !== null) return [];
+  const kept: { ruleId: string; check: string }[] = [];
+  for (const rule of rules)
+    for (const point of rule.enforcement?.points ?? []) {
+      if (point.point !== "work_record") continue;
+      const denial = knowledgeRuleMoveDenial(point.check);
+      if (denial !== null && denial !== "invalid" && knowledgeRuleMoveChecked(denial, facts))
+        kept.push({ ruleId: rule.ruleId, check: point.check });
+    }
+  return kept;
 }
 
 /** The refusal `lervo work` prints: the rule, what the move did, and that no record changed. */
