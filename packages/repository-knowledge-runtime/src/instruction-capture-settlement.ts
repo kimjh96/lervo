@@ -196,7 +196,7 @@ async function materializeInstruction(input: {
     );
     return "rejected";
   }
-  // ADR-0779: one rule the statement reverses or repeats is superseded in its own version.
+  // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
   const checked = await checkCapturedHeldReplacements({
     context: input.context,
     captureId: capture.captureId,

@@ -265,7 +265,7 @@ export async function intakeDurableInstruction(input: {
       now: input.now,
       ask: input.services.askKnowledgeRuleScope,
     });
-    // ADR-0779: each held rule is judged with this one; the candidate carries what supersedes it.
+    // ADR-0782: each held rule is judged with this one; the candidate carries what supersedes it.
     const held = await checkIntakeHeldReplacements({
       provider: input.provider,
       plan,

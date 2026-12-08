@@ -16,7 +16,7 @@ import { fixture } from "../../../packages/repository-knowledge-runtime/test/fix
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import type { CliIo } from "../src/types.js";
 
-// ADR-0779: the capture cycle judges each rule a captured statement holds, so a rule the owner's
+// ADR-0782: the capture cycle judges each rule a captured statement holds, so a rule the owner's
 // words reverse without naming it is superseded with the statement (pli_36da0b0b).
 const execute = promisify(execFile);
 const fixtureProvider = resolve(
@@ -178,7 +178,7 @@ async function storeCaptureFixture() {
   };
 }
 
-describe("capture judges a rule the owner's words reverse without naming it (ADR-0779)", () => {
+describe("capture judges a rule the owner's words reverse without naming it (ADR-0782)", () => {
   it("stores the statement with the held rule the check found reversed, sent without an ID", async () => {
     const f = await storeCaptureFixture();
     await f.conflictAnswer({

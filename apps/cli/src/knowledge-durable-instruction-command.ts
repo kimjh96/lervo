@@ -93,7 +93,7 @@ export function formatIntake(
     const replaced =
       result.replacedPaths.length === 0 ? "" : `replaced: ${result.replacedPaths.join(", ")}\n`;
     // Issue #830: a rule the classifier called replaced stays unless the conflict check found
-    // this rule reverses or repeats it (ADR-0779); each kept rule says why.
+    // this rule reverses or repeats it (ADR-0782); each kept rule says why.
     const why = result.heldReplacementKept.map((kept) => `${kept.ruleId} ${kept.reason}`);
     const held =
       result.heldReplacementPaths.length === 0

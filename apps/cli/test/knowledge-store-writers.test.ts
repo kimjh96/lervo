@@ -591,7 +591,7 @@ describe("capture sees the rules only the store holds (pli_4956033d)", () => {
   });
 });
 
-describe("intake judges a rule the owner's words reverse without naming it (ADR-0779)", () => {
+describe("intake judges a rule the owner's words reverse without naming it (ADR-0782)", () => {
   const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
   const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
 

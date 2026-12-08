@@ -1,4 +1,4 @@
-// The capture cycle's conflict check of the rules a captured statement holds (ADR-0779). Each call
+// The capture cycle's conflict check of the rules a captured statement holds (ADR-0782). Each call
 // is governed as the statement's cross-check is (ADR-0755): admitted in the cycle that assessed
 // the turn, outside the share, so the statement settles with the decision on each held rule. A
 // statement holds at most 16 rules (the classifier's `replaces` bound), so it makes at most 16.

@@ -438,7 +438,7 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     );
   });
 
-  it("carries the held rules the conflict check superseded, each with its text's hash and evidence (ADR-0779)", async () => {
+  it("carries the held rules the conflict check superseded, each with its text's hash and evidence (ADR-0782)", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-checked-candidate-"));
     roots.push(root);
     const plan = await createDurableInstructionPlan({

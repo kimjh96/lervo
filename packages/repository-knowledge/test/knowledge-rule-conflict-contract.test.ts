@@ -19,7 +19,7 @@ const answer = {
   ],
 };
 
-describe("the provider contract of the owner rule conflict check (ADR-0779)", () => {
+describe("the provider contract of the owner rule conflict check (ADR-0782)", () => {
   it("sends the two rules as older and newer, with no rule ID", () => {
     const request = knowledgeRuleConflictRequest({
       older: { text: "# Old\n\nMove every project." },

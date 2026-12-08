@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // Fixture Claude provider for ADR-0467 owner-turn capture, the ADR-0561 cross-check, and the
-// ADR-0710 held-capture review, and the ADR-0779 rule conflict check. It answers
+// ADR-0710 held-capture review, and the ADR-0782 rule conflict check. It answers
 // the no-capability JSON contract from `instruction-capture-plan.json` beside this script, keyed by
 // the sha256 digest of the owner turn, so a test decides the semantic classification instead of a model and never
 // relies on words in the turn. It logs only digests and whether context arrived.
@@ -93,7 +93,7 @@ if (request.task === "held_capture_review") {
   });
   process.exit(0);
 }
-// ADR-0779: `rule-conflict-plan.json` is the answer to every conflict check, `unrelated` without
+// ADR-0782: `rule-conflict-plan.json` is the answer to every conflict check, `unrelated` without
 // it; the log keeps only that a check ran and whether either rule ID reached the request.
 if (request.task === "owner_rule_conflict_check") {
   const conflictPlanPath = resolve(directory, "rule-conflict-plan.json");

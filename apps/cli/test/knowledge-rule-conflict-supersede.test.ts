@@ -96,7 +96,7 @@ const stateChanges = (storage: KnowledgeStoreStorage) =>
     .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
     .map((event) => event.payload as Record<string, unknown>);
 
-describe("a newer owner rule supersedes the held rule the conflict check finds it reverses (ADR-0779)", () => {
+describe("a newer owner rule supersedes the held rule the conflict check finds it reverses (ADR-0782)", () => {
   it("replays rule_105c over rule_7f11: rule_7f11 is superseded by Lervo in rule_105c's own version", async () => {
     const root = await storeWithOlderRule();
     const sent: string[] = [];

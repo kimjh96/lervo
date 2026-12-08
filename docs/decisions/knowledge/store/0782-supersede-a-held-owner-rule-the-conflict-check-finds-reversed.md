@@ -1,4 +1,4 @@
-# ADR-0779: Supersede a held owner rule the conflict check finds reversed
+# ADR-0782: Supersede a held owner rule the conflict check finds reversed
 
 Status: `accepted`
 Decision date: 2026-12-08
