@@ -6,9 +6,12 @@ import {
   InlineAlert,
   Presence,
   Sheet,
+  SheetActions,
+  SheetButton,
   SheetField,
   SheetHeading,
   sheetStyles,
+  TextField,
   Waiting,
 } from "@lervo/ui";
 
@@ -121,16 +124,14 @@ function ProjectSheet(props: {
                 )
               }
             >
-              <input
+              <TextField
                 ref={field}
-                className={sheetStyles.input}
+                look="boxed"
                 value={value}
                 spellCheck={false}
                 disabled={adding !== null}
-                onChange={(event) => setValue(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
-                }}
+                onChange={setValue}
+                onEnter={submit}
               />
             </SheetField>
             {/* The location shows once it is read, opening its space, rather than as an empty
@@ -156,7 +157,7 @@ function ProjectSheet(props: {
               </InlineAlert>
             )}
           </Presence>
-          <div className={sheetStyles.actions}>
+          <SheetActions>
             <Presence as="span">
               {adding === null ? null : (
                 <Waiting
@@ -168,23 +169,18 @@ function ProjectSheet(props: {
                 />
               )}
             </Presence>
-            <button type="button" className={sheetStyles.secondary} onClick={close}>
+            <SheetButton variant="secondary" onClick={close}>
               <FormattedMessage id="projects.sheet.cancel" />
-            </button>
-            <button
-              type="button"
-              className={sheetStyles.primary}
-              disabled={!ready}
-              onClick={submit}
-            >
+            </SheetButton>
+            <SheetButton variant="primary" disabled={!ready} onClick={submit}>
               {/* motion: Overlays: command palette, menus, popovers */}
               {kind === "clone" ? (
                 <FormattedMessage id="projects.sheet.clone.submit" />
               ) : (
                 <FormattedMessage id="projects.sheet.new.submit" />
               )}
-            </button>
-          </div>
+            </SheetButton>
+          </SheetActions>
         </>
       )}
     </Sheet>

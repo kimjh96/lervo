@@ -18,6 +18,7 @@ import { createCiTestInputIndex } from "../lib/ci-test-shadow-index.mjs";
 import { createCiTestInputSnapshot } from "../lib/ci-test-shadow-inputs.mjs";
 import { readCiTestLedgerFiles } from "../lib/ci-test-ledger-read.mjs";
 import { runCiTestShadow } from "../lib/ci-test-shadow-run.mjs";
+import { CI_TEST_SHARD_COUNT, ciTestShardJobName } from "../lib/ci-test-shard-jobs.mjs";
 import { GITHUB_API_RELEASE_RESERVE } from "../lib/github-api-budget.mjs";
 import {
   SHADOW_TOOLCHAIN,
@@ -26,11 +27,14 @@ import {
 } from "./fixtures/ci-test-shadow-ledgers.mjs";
 
 const repository = "owner/lervo";
-/** Shard jobs; `ran` lists the shards whose `Run tests` step ran and so must have a ledger. */
-const shardJobs = (conclusion = "success", ran = []) =>
-  [1, 2, 3, 4].map((shard) => ({
-    name: `Tests (shard ${shard}/4)`,
-    conclusion: shard === 4 ? conclusion : "success",
+/**
+ * Shard jobs of a matrix of `count`; the last one ends with `conclusion`. `ran` lists the shards
+ * whose `Run tests` step ran and so must have a ledger.
+ */
+const shardJobs = (conclusion = "success", ran = [], count = CI_TEST_SHARD_COUNT) =>
+  Array.from({ length: count }, (_, index) => index + 1).map((shard) => ({
+    name: ciTestShardJobName(shard, count),
+    conclusion: shard === count ? conclusion : "success",
     started_at: "2026-11-15T11:00:00Z",
     completed_at: "2026-11-15T11:10:00Z",
     steps: ran.includes(shard) ? [{ name: "Run tests", conclusion: "success" }] : [],
@@ -82,6 +86,25 @@ describe("history trust", () => {
       { use: true, trusted: false },
     ],
     ["a pull request whose shards all passed", runOf(1), shardJobs(), { use: true, trusted: true }],
+    // The window holds runs from before a shard count change; each is judged by its own matrix.
+    [
+      "a push to main from the four-shard matrix that succeeded",
+      runOf(1, { event: "push", head_branch: "main", conclusion: "success" }),
+      shardJobs("success", [], 4),
+      { use: true, trusted: true },
+    ],
+    [
+      "a pull request whose shards name two matrices",
+      runOf(1),
+      [...shardJobs("success", [], 4), ...shardJobs()],
+      { use: true, trusted: false },
+    ],
+    [
+      "a pull request missing its last shard",
+      runOf(1),
+      shardJobs().slice(0, -1),
+      { use: true, trusted: false },
+    ],
     [
       "a pull request with a failed shard",
       runOf(1),
@@ -674,6 +697,8 @@ describe("shadow comparison", () => {
     });
     expect(written).toMatchObject({ run: { id: "9", revision } });
     expect(report.toolchainDigests).toEqual([SHADOW_TOOLCHAIN]);
+    // This run's jobs are `Tests (shard <n>/CI_TEST_SHARD_COUNT)`; each took 600 seconds.
+    expect(report.shards.map(({ index, jobSeconds }) => [index, jobSeconds])).toEqual([[1, 600]]);
     expect(Object.keys(written.inputs)).toEqual([
       "a.test.ts",
       "b.test.ts",

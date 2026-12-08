@@ -488,7 +488,7 @@ jobs:
 
   gate:
     name: Skip the tests of a superseded main push
-    # ADR-0741, decision 1: a full main push that is no longer main's head skips its four test
+    # ADR-0741, decision 1: a full main push that is no longer main's head skips its test
     # shards and its distribution checks, but only when the newer head's own change runs at least
     # the same checks, so a documentation-only push never leaves the code before it untested. Since
     # the merge window, a release takes main's head (ADR-0725), so a verdict on an older commit
@@ -542,7 +542,7 @@ jobs:
         run: gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   test:
-    name: Tests (shard ${{ matrix.shard }}/4)
+    name: Tests (shard ${{ matrix.shard }}/6)
     # Shards start once the build is shared, without waiting for lint, which takes longer than the
     # build (ADR-0725); a lint failure still fails the run.
     needs: [plan, release-artifacts, gate]
@@ -552,7 +552,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       REUSED_RUN: ${{ needs.plan.outputs.reuseTests }}
       # Observe-only test input ledger (ADR-0565). Set the repository variable to `off` to stop
@@ -563,7 +563,7 @@ jobs:
     steps:
       - name: Reuse verified tests for identical content
         if: env.REUSED_RUN != ''
-        run: echo "Run ${REUSED_RUN} passed this shard for identical content; see its Tests (shard ${{ matrix.shard }}/4) job."
+        run: echo "Run ${REUSED_RUN} passed this shard for identical content; see its Tests (shard ${{ matrix.shard }}/6) job."
       - name: Check out repository
         if: env.REUSED_RUN == ''
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -610,7 +610,7 @@ jobs:
         if: env.REUSED_RUN == ''
         env:
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
-        run: pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/4
+        run: pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/6
       - name: Salvage the test input ledger of a cancelled shard
         # A cancelled shard never reaches the end of its run, where the full ledger is written; this
         # writes a partial ledger from the results it recorded so far. It never fails the shard.

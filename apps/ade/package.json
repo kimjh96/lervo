@@ -14,10 +14,8 @@
     "bundle": "node scripts/bundle-app.mjs",
     "generate": "pnpm --filter @lervo/design-tokens generate && node scripts/build-catalog.mjs",
     "test": "vitest run --root ../.. apps/ade packages/ui packages/design-tokens",
-    "test:accessibility": "node scripts/check-accessibility.mjs",
     "test:layout": "node scripts/check-layout.mjs && node scripts/check-views.mjs && node scripts/check-main-area.mjs && node scripts/check-questions.mjs && node scripts/check-popovers.mjs",
     "test:motion": "node scripts/check-status-line.mjs && node scripts/check-motion-rules.mjs",
-    "catalog": "vite --config vite.catalog.config.ts",
     "check:real-app": "node scripts/check-real-app.mjs",
     "prune:shared-target": "node scripts/prune-shared-target.mjs"
   },
@@ -40,7 +38,6 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
-    "axe-core": "4.14.1",
     "playwright-core": "1.64.1",
     "vite": "8.3.8"
   }

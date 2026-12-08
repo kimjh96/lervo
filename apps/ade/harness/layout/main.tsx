@@ -1,8 +1,8 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
-// agents do, and it shows an unsure message to open and fold, tool lines at a given width, a
-// room's changes of speaker (`speakers.tsx`), and a finished conversation to open lines in
-// (`following.tsx`).
+// agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
+// sidebar footer's notice line, a room's changes of speaker (`speakers.tsx`), and a finished
+// conversation to open lines in (`following.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -21,6 +21,7 @@ import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
+import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { following, followingAppend } from "./following";
@@ -210,12 +211,35 @@ function tools(width: number): void {
   });
 }
 
+/**
+ * Shows the sidebar footer's update notice, which opens its details and offers Restart, as wide as
+ * the sidebar (ADE design patterns, "Sidebar footer notices").
+ */
+function notice(): void {
+  flushSync(() => {
+    root.render(
+      <RawIntlProvider value={intl}>
+        <div style={{ width: "260px", paddingBlockStart: "40vh" }}>
+          <NoticeLine
+            notice={{ kind: "updated", stops: null }}
+            more={1}
+            open={false}
+            onToggle={() => undefined}
+            onAction={() => undefined}
+          />
+        </div>
+      </RawIntlProvider>,
+    );
+  });
+}
+
 (
   globalThis as {
     __layout?: {
       show: typeof show;
       unsure: typeof unsure;
       tools: typeof tools;
+      notice: typeof notice;
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
@@ -225,6 +249,7 @@ function tools(width: number): void {
   show,
   unsure,
   tools,
+  notice,
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,

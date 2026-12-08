@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_39d5e6f4e13d7c98ed8d37d5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The knowledge worker reads a base branch's commits and the paths they touched with one git log instead of one git diff-tree per commit, so a checkout hundreds of commits ahead of its remote no longer costs seconds of Git processes every cycle"

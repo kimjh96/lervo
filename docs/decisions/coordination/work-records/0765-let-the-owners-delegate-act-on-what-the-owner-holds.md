@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (rule 2, who may act on a record), [work records](../../../specifications/knowledge/work-records.md)
+Amended by: [ADR-0771](0771-close-orphaned-work-on-the-approved-commit-main-holds.md) (the delegate also hands on what the owner holds; a result with no commit is taken on the approved commit main holds)
 Related: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md) (case 2, an agent above takes for the owner), [commands](../../../specifications/knowledge/work-records/commands.md)
 
 ## Context
@@ -35,6 +36,7 @@ While the owner holds a record (`with` is the owner) and did not stop it, the de
 - take its result with `lervo work done <item-id>`;
 - send it back, or answer it, with `lervo work return <item-id>`;
 - drop it, or set it aside, with `lervo work drop <item-id>`.
+- hand it to an active agent with `lervo work assign <item-id> --to <agent-id>` ([ADR-0771](0771-close-orphaned-work-on-the-approved-commit-main-holds.md)).
 
 `delegateHolds` in `work-record-for-owner.ts` decides this. The other rules stay as they are:
 

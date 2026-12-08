@@ -1,0 +1,57 @@
+/* A line pressed as a whole: the line's own font and color, no box, and the focus ring on its
+   edge. */
+.line {
+  display: flex;
+  gap: var(--space-8);
+  align-items: baseline;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: transparent;
+  cursor: pointer;
+}
+
+.line[data-width="content"] {
+  justify-self: start;
+  width: fit-content;
+}
+
+/* The words start where text would; the padding is only the hover tint's room. */
+.line[data-room="hover"] {
+  padding: var(--space-2) var(--space-4);
+  margin-inline: calc(var(--space-4) * -1);
+}
+
+.line[data-room="hover"]:hover {
+  background: var(--color-surface-hover);
+}
+
+/* Held down, a line with the hover room takes a step of the primary text color over its hover tint
+   (ADE design system, "States"). A flush line draws no press, as it draws no hover: the surface
+   around it shows both, as a notice's tint does. */
+.line[data-room="hover"]:active {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover)
+  );
+}
+
+/* A flush line's one child lays out its parts across the whole line. */
+.line[data-room="flush"] {
+  display: grid;
+}
+
+.line:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+.line[data-ring="outset"]:focus-visible {
+  outline-offset: var(--focus-ring-offset);
+}

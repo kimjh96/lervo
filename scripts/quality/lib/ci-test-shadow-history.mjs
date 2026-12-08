@@ -6,27 +6,32 @@ import { promisify } from "node:util";
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 import { readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
+import {
+  CI_TEST_SHARD_COUNT,
+  CI_TEST_SHARD_JOB,
+  holdsEveryCiTestShard,
+} from "./ci-test-shard-jobs.mjs";
 import { readGitHubApiBudget, spendableGitHubApi } from "./github-api-budget.mjs";
 
 /**
  * Loads earlier Code quality runs for the shadow predictor (ADR-0565, Stage 2) through the
  * read-only Actions API. Only runs of this workflow in this repository count; forks never do.
- * A run is trusted when it verified `main` (a push or the daily audit that succeeded with all four
- * test shards passing) or when it is a pull request whose four test shards all succeeded.
+ * A run is trusted when it verified `main` (a push or the daily audit that succeeded with every
+ * test shard of its matrix passing) or when it is a pull request whose test shards all succeeded.
+ * A run is judged by its own matrix, so runs from before a shard count change still count.
  * Untrusted runs still load their ledgers, because a failure
  * they recorded revokes reuse; a reused result only ever comes from a trusted run. Any API or
  * download failure makes the whole history incomplete, so every file reruns.
  */
 const WORKFLOW_PATH = ".github/workflows/code-quality.yml";
-const SHARD_JOBS = [1, 2, 3, 4].map((shard) => `Tests (shard ${shard}/4)`);
 export const CI_TEST_INPUT_INDEX_ARTIFACT = "lervo-ci-test-input-index";
 const ledgerArtifact = /^lervo-ci-test-ledger-\d+$/u;
 const defaultMaximumPages = 10;
 /**
  * The most requests one run of the window costs: its artifacts, its jobs, and `gh run download`,
- * which lists the run's artifacts and fetches each of at most four ledgers and the index.
+ * which lists the run's artifacts and fetches each of its ledgers, one per test shard, and the index.
  */
-export const CI_TEST_HISTORY_REQUESTS_PER_RUN = 8;
+export const CI_TEST_HISTORY_REQUESTS_PER_RUN = 4 + CI_TEST_SHARD_COUNT;
 /** Runs read at once; the window holds over a hundred runs, each a few seconds to fetch. */
 const defaultConcurrency = 8;
 // A server error or a rate limit is worth one more try; anything else fails the run at once.
@@ -115,7 +120,7 @@ export function classifyCiTestHistoryRun({ run, jobs, repository }) {
   const succeeded = new Set(
     (jobs ?? []).filter((job) => job.conclusion === "success").map((job) => job.name),
   );
-  const shardsPassed = SHARD_JOBS.every((name) => succeeded.has(name));
+  const shardsPassed = holdsEveryCiTestShard(succeeded);
   // A main run is cancelled when the next push supersedes it, and then holds partial ledgers;
   // only a main run that finished with every shard passing verified the branch.
   const verifiedMain =
@@ -180,13 +185,11 @@ export async function countCiTestShadowRuns({ repository, request = readCiTestHi
 
 const failureCode = (error) =>
   error?.message?.startsWith("ci_") ? error.message : "ci_test_history_unavailable";
-const shardJob = /^Tests \(shard (\d+)\/4\)$/u;
-
 /** Shards whose `Run tests` step started in this run, so their ledgers must exist. */
 function shardsThatRanTests(jobs) {
   const shards = [];
   for (const job of jobs) {
-    const shard = shardJob.exec(job.name ?? "")?.[1];
+    const shard = CI_TEST_SHARD_JOB.exec(job.name ?? "")?.[1];
     const step = (job.steps ?? []).find(({ name }) => name === "Run tests");
     if (shard && step && ["success", "failure", "cancelled"].includes(step.conclusion))
       shards.push(Number(shard));

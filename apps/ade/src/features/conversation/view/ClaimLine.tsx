@@ -1,4 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
+import { TextButton } from "@lervo/ui";
 import type { ReactNode } from "react";
 import { FormattedMessage, type MessageDescriptor } from "react-intl";
 
@@ -85,9 +86,9 @@ export function ClaimLine({ item }: { item: Extract<ConversationItem, { kind: "l
       </p>
     );
   const link = (chunks: ReactNode) => (
-    <button type="button" className={styles.roomLink} onClick={() => select(workspaceId)}>
+    <TextButton tone="link" onClick={() => select(workspaceId)}>
       {chunks}
-    </button>
+    </TextButton>
   );
   return (
     <p className={styles.roomLine}>

@@ -13,8 +13,8 @@
 # "calling" advertises `decoder.deliveries` and `turns.watch`, answers the watch, and then
 # sends one delivery; "uncalling" advertises it and refuses it. "unsaving" is "calling" that cannot
 # save a `session.stopped`, and "mutestops" one that never answers it. "numbering" is "calling" that
-# also advertises `decoder.message_id`, `decoder.pressed_at`, `core.notices`, and `message.read`, and
-# keeps one message; "numbers" advertises `decoder.message_id` alone. "ending" is "calling" that
+# also advertises `decoder.message_id`, `decoder.pressed_at`, `core.notices`, `core.work_next`, and
+# `message.read`, and keeps one message; "numbers" advertises `decoder.message_id` alone. "ending" is "calling" that
 # also advertises `turns.ended`, answers it, and adds "<pid> turns.ended <sessionId>" to the trace.
 # "fragile" is "watching" and "brittle" is "current", except that the first process of either
 # exits as it starts, as a resident core that is not ready yet does.
@@ -99,7 +99,7 @@ while IFS= read -r line; do
             watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
             ending) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input","turns.ended"]}}\n' "$id" ;;
             calling|uncalling|unsaving|mutestops) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input"]}}\n' "$id" ;;
-            numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions","message.read","decoder.pressed_at","core.notices"]}}\n' "$id" ;;
+            numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions","message.read","decoder.pressed_at","core.notices","core.work_next"]}}\n' "$id" ;;
             numbers) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id"]}}\n' "$id" ;;
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;

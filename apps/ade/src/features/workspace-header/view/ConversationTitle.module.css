@@ -62,29 +62,10 @@
 /* The parent and its chevron, which come and go together in their own place. */
 .parentTrail {
   display: inline-flex;
+  flex: none;
   gap: var(--space-6);
   align-items: center;
-}
-
-.parent {
-  flex: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--color-text-secondary);
-  font: inherit;
+  /* The parent's words read regular beside the bold title, and never wrap. */
   font-weight: var(--font-weight-regular);
   white-space: nowrap;
-  background: transparent;
-  cursor: pointer;
-}
-
-.parent:hover {
-  color: var(--color-text-primary);
-}
-
-.parent:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
 }

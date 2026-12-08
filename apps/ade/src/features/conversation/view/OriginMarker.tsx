@@ -1,7 +1,14 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { useId, useRef, useState } from "react";
 import { FormattedMessage, type IntlShape, useIntl } from "react-intl";
-import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, Popover, usePopover } from "@lervo/ui";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ArrowUpRightIcon,
+  Popover,
+  TextButton,
+  usePopover,
+} from "@lervo/ui";
 
 import { useWorkspaceStore } from "../../workspaces";
 import styles from "./OriginMarker.module.css";
@@ -148,9 +155,9 @@ function OriginRows(props: {
         {props.title === null ? (
           props.shownTitle
         ) : (
-          <button type="button" className={styles.link} onClick={props.open}>
+          <TextButton tone="link" onClick={props.open}>
             {props.title}
-          </button>
+          </TextButton>
         )}
       </dd>
       <dt>

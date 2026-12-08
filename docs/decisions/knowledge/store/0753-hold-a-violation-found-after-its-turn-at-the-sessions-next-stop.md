@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
-Amended by: ADR-0764 (an `afterHold` a hold named records its holder as `by`)
+Amended by: ADR-0764 (an `afterHold` a hold named records its holder as `by`), [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (a break of the conversation language is never taken)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A violation is sent back in the same turn" and "A judgment that could not finish is said, then finished later"), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (what a resident judgment's violation leads to), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Unfinished, Visible), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md) (`sentBack`)
 
 ## Context

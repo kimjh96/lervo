@@ -1,13 +1,13 @@
+import { MAXIMUM_OWNER_TITLE_CHARACTERS } from "@lervo/session-host-contract";
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { ChevronRightIcon, Presence } from "@lervo/ui";
+import { ChevronRightIcon, NameField, Presence, TextButton } from "@lervo/ui";
 
 import { useApplicationCommands, useListCache } from "../../../ports";
 import {
   changesConversations,
   nearestListedAncestor,
   renameConversation,
-  TitleField,
   type Workspace,
   useWorkspaceStore,
 } from "../../workspaces";
@@ -50,13 +50,9 @@ function ParentTitle(props: { workspace: Workspace }) {
     <Presence as="span" contentKey={parent?.workspaceId ?? "none"}>
       {parent === undefined ? null : (
         <span className={styles.parentTrail}>
-          <button
-            type="button"
-            className={styles.parent}
-            onClick={() => select(parent.workspaceId)}
-          >
+          <TextButton tone="quiet" onClick={() => select(parent.workspaceId)}>
             {parent.title ?? parent.branch}
-          </button>
+          </TextButton>
           <ChevronRightIcon size="sm" />
         </span>
       )}
@@ -79,10 +75,11 @@ function OwnTitle(props: { workspace: Workspace }) {
   if (!renames) return title;
   // motion: Renaming in place
   return editing !== null ? (
-    <TitleField
-      title={title}
+    <NameField
+      name={title}
       label={intl.formatMessage({ id: "workspaces.rename.label" })}
       className={styles.field}
+      maxLength={MAXIMUM_OWNER_TITLE_CHARACTERS}
       keyboard={editing.keyboard}
       onDone={(renamed) => {
         setEditing(null);

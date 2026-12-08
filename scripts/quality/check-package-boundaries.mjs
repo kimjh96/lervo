@@ -105,10 +105,12 @@ for (const dependency of manifests.get("@lervo/ade")?.dependencies ?? []) {
 }
 
 // ADR-0742: the design system knows nothing of Lervo. `@lervo/ui` depends only on the tokens, and
-// the tokens depend on no workspace package.
+// the tokens depend on no workspace package. Its catalog depends on the two (ADR-0760), and the
+// ADE, which may not depend on the catalog, is held to its list above.
 const designSystemWorkspaceDependencies = new Map([
   ["@lervo/design-tokens", new Set()],
   ["@lervo/ui", new Set(["@lervo/design-tokens"])],
+  ["@lervo/catalog", new Set(["@lervo/design-tokens", "@lervo/ui"])],
 ]);
 for (const [name, allowed] of designSystemWorkspaceDependencies) {
   for (const dependency of manifests.get(name)?.dependencies ?? []) {

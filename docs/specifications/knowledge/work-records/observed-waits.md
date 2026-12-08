@@ -10,7 +10,7 @@ The first wait that holds, in this order:
 2. **`record`**: work under it, a review of that work, or a record in its `after` list is open. A result under it that waits for an `approval` counts too, since its holder must act on it.
 3. **`review`**: its result has an open review.
 4. **`handed`**: a wait the agent handed holds ([waits](waits.md#a-wait-the-agent-hands-lervo)).
-5. **`approval`**: it has a result, with or without a commit, that its reviews do not approve, and none of them is open. A closed review cannot be sent back (`work_ended`), so its holder opens a new one with `lervo work assign --to <reviewer> --reviews <item-id>`. Then the wait is `review`.
+5. **`approval`**: it has a result, with or without a commit, that its reviews do not approve, and none of them is open. A closed review cannot be sent back (`work_ended`), so its holder opens a new one with `lervo work assign --to <reviewer> --reviews <item-id>`. Then the wait is `review`. A reviewer whose problem closed with its review may instead approve there a commit main holds ([ADR-0771](../../../decisions/coordination/work-records/0771-close-orphaned-work-on-the-approved-commit-main-holds.md) decision 3).
 6. **`landing`**: its result names a commit its reviews approve, and the default branch does not hold it. Without a Git reading, no record has this wait.
 
 ## Rule 2
