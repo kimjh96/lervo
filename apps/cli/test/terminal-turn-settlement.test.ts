@@ -1,33 +1,10 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { promisify } from "node:util";
 
 import { openProjectStorage } from "@lervo/project-storage";
-import {
-  applyKnowledgeInstructionBridgePlan,
-  applyKnowledgeMigrationPlan,
-  applyTerminalIntegrationPlan,
-  createKnowledgeInstructionBridgePlan,
-  createKnowledgeMigrationPlan,
-  createTerminalIntegrationPlan,
-} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { runCli } from "../src/main.js";
-import { prefetchTerminalPromptContext } from "../src/terminal-knowledge-snapshot.js";
 import { openTurnJudgmentOffset, type OpenTerminalTurn } from "../src/terminal-open-turns.js";
 import {
   listTerminalTurnSettlements,
@@ -44,130 +21,23 @@ import {
   terminalCachedBaseDirectory,
   terminalCachedBaseNameDigest,
 } from "../src/terminal-cached-base-turn.js";
+import {
+  removeTerminalHookRepositories,
+  terminalEvents as events,
+  terminalHook as hook,
+  terminalHookRepository as repository,
+} from "./terminal-hook-repository-fixture.js";
 
-const run = promisify(execFile);
-const roots: string[] = [];
 /** Where Stop and the settlement worker queue a turn for its skill assessment. */
 const skillQueue = ".lervo/state/knowledge/terminal-skills/queue";
-const runtimeContent = "#!/usr/bin/env node\nprocess.stdout.write('{}\\n');\n";
 
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-const git = (cwd: string, ...args: string[]) =>
-  run("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=T", ...args], { cwd });
-
-async function cli(cwd: string, args: string[], stdin?: string): Promise<string> {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await runCli(args, {
-    cwd,
-    stdout: (message) => out.push(message),
-    stderr: (message) => err.push(message),
-    ...(stdin === undefined ? {} : { stdin: async () => stdin }),
-  });
-  expect(code, `${args.join(" ")}: ${err.join("")}`).toBe(0);
-  return out.join("");
-}
-
-/** A registered repository with Lervo's terminal integration whose writer selects `schema`. */
-async function repository(schema: number) {
-  const base = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-settle-")));
-  roots.push(base);
-  const state = resolve(base, "state");
-  vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
-  const root = resolve(base, "main");
-  await git(base, "init", "-q", "--initial-branch", "main", root);
-  await writeFile(
-    resolve(root, "AGENTS.md"),
-    "# Agent instructions\n\nUse repository knowledge.\n",
-  );
-  await writeFile(resolve(root, "login.ts"), "export const maximum = 64;\n");
-  await cli(root, ["init"]);
-  await applyKnowledgeMigrationPlan(
-    await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" }),
-    new Date(),
-    () => undefined,
-  );
-  const bridge = await createKnowledgeInstructionBridgePlan({
-    repositoryRoot: root,
-    provider: "claude",
-  });
-  await applyKnowledgeInstructionBridgePlan({
-    plan: bridge,
-    approvedOperationId: bridge.operationId,
-    approvedHash: bridge.approvalHash,
-    now: new Date(),
-    recordApplied: () => undefined,
-  });
-  const terminal = await createTerminalIntegrationPlan(root, runtimeContent);
-  await applyTerminalIntegrationPlan({
-    plan: terminal,
-    runtimeContent,
-    now: new Date(),
-    recordApplied: () => undefined,
-  });
-  const refreshed = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
-  if (refreshed.operations.some((item) => item.action !== "unchanged"))
-    await applyKnowledgeMigrationPlan(refreshed, new Date(), () => undefined);
-  await git(root, "add", "-A");
-  await git(root, "commit", "-q", "-m", "base");
-  await cli(root, [
-    "repository",
-    "register",
-    "--root",
-    root,
-    "--registry",
-    resolve(state, "repositories.json"),
-    "--write",
-    "--json",
-  ]);
-  const evidence = await cli(root, ["event-contract", "evidence", "--json"]);
-  const version = String(schema);
-  const planned = JSON.parse(
-    await cli(
-      root,
-      ["event-contract", "activate", "--stdin", "--schema-version", version, "--json"],
-      evidence,
-    ),
-  ) as { planId: string };
-  await cli(
-    root,
-    [
-      "event-contract",
-      "activate",
-      "--stdin",
-      "--schema-version",
-      version,
-      "--apply",
-      planned.planId,
-      "--json",
-    ],
-    evidence,
-  );
-  await prefetchTerminalPromptContext(root);
-  return root;
-}
-
-async function events(root: string, types: string[]) {
-  const storage = await openProjectStorage(root);
-  try {
-    return storage.events.list({ types, limit: 1000 });
-  } finally {
-    await storage.close();
-  }
-}
+afterEach(removeTerminalHookRepositories);
 
 const exists = (path: string) =>
   stat(path).then(
     () => true,
     () => false,
   );
-
-const hook = (cwd: string, input: Record<string, unknown>) =>
-  cli(cwd, ["terminal", "hook", "--provider", "claude", "--contract", "2"], JSON.stringify(input));
 
 /** A settlement request for `contextEventId`, as a hook writes one. */
 const request = (contextEventId: string, executionRoot: string): TerminalTurnSettlementRequest => ({

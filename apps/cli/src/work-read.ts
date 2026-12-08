@@ -2,7 +2,8 @@
 // hand-over"): the record of the change the sender's turn made that reached the named agent, as
 // that change left it and as it stands now. `work.read` answers it for the ADE's popover. It reads
 // only, from the same events the room writes. A next step reads the same way; a record a person
-// or Lervo gave or holds names that party as null.
+// gave or holds names that person as null. Null is only ever the person: work one of Lervo's checks
+// gave or holds never reads as the person's (pli_ea026e37).
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   type WorkChange,
@@ -27,16 +28,26 @@ const ITEM = /^pli_[a-f0-9]{24}$/u;
 const AGENT = /^agt_[A-Za-z0-9_-]{1,64}$/u;
 const WORKSPACE = /^wsp_[a-f0-9]{24}$/u;
 
-/** A party's agent ID; null for a person (the owner) or Lervo, the parties that are not agents. */
+/** A party's agent ID; null for a party that is no agent. */
 const agentOf = (party: WorkParty): string | null =>
   party.kind === "agent" ? party.agentId : null;
 
 /**
- * Whether `change` is the one a read names: the giver's own change, or, for work a person or Lervo
- * gave, the change that created the record, since no agent's change says what was asked.
+ * Whether `party` is the one a read names: the agent with that ID, or, for null, the person (the
+ * owner). Lervo is neither, so a record Lervo gave or holds is never read as the person's.
+ */
+const isParty = (party: WorkParty, id: string | null): boolean =>
+  id === null ? party.kind === "owner" : agentOf(party) === id;
+
+/**
+ * Whether `change` is the one a read names: the giver's own change, or, for work the person gave,
+ * the change that created the record, since no agent's change says what was asked. A record Lervo
+ * created is not the person's, so none of its changes is named and the kind reads as `other`.
  */
 const madeBy = (change: WorkChange, from: string | null): boolean =>
-  from === null ? change.record?.revision === 1 : agentOf(change.by) === from;
+  from === null
+    ? change.record?.revision === 1 && change.record.requester.kind === "owner"
+    : isParty(change.by, from);
 
 /** What the sender's change was, as the popover names it. */
 function kindOf(change: WorkChange, ledger: WorkLedger): Pick<Work, "kind" | "commit"> {
@@ -68,7 +79,11 @@ function kindOf(change: WorkChange, ledger: WorkLedger): Pick<Work, "kind" | "co
   }
 }
 
-/** How the record stands now, for the party the name called: an agent, or null for a person. */
+/**
+ * How the record stands now, for the party the name called: an agent, or null for the person. An
+ * open record whose move is Lervo's, such as a question sent up to one of Lervo's checks, reads as
+ * taken: `open` or `waits` with no agent reads as the person's move.
+ */
 function statusOf(
   kind: Work["kind"],
   record: WorkRecord,
@@ -79,13 +94,15 @@ function statusOf(
     return { status: "dropped", ...none };
   if (kind === "new_work" || kind === "review") {
     if (record.state === "open")
-      return { status: "open", statusAgentId: agentOf(record.with), statusCommit: null };
+      return record.with.kind === "lervo"
+        ? { status: "taken", ...none }
+        : { status: "open", statusAgentId: agentOf(record.with), statusCommit: null };
     const verdict = record.result?.verdict ?? null;
     if (verdict === "approve") return { status: "approved", ...none };
     if (verdict === "problem") return { status: "sent_back", ...none };
     return { status: "done", statusAgentId: null, statusCommit: record.result?.commit ?? null };
   }
-  const waits = record.state === "open" && agentOf(record.with) === to;
+  const waits = record.state === "open" && isParty(record.with, to);
   if (kind === "question")
     return waits && record.question
       ? { status: "waits", statusAgentId: to, statusCommit: null }
@@ -152,7 +169,7 @@ export function workOf(
 const text = (value: unknown, pattern: RegExp): string | null =>
   typeof value === "string" && pattern.test(value) ? value : null;
 
-/** A party argument: an agent's ID, null for a person or Lervo, or undefined when it is neither. */
+/** A party argument: an agent's ID, null for the person, or undefined when it is neither. */
 const partyArgument = (value: unknown): string | null | undefined =>
   value === null ? null : (text(value, AGENT) ?? undefined);
 
@@ -160,16 +177,16 @@ const partyArgument = (value: unknown): string | null | undefined =>
 export interface WorkRequest {
   readonly workspaceId: string;
   readonly itemId: string;
-  /** The agent that gave the work, or null for a person or Lervo. */
+  /** The agent that gave the work, or null for the person. */
   readonly from: string | null;
-  /** The agent the work went to, or null for a person or Lervo. */
+  /** The agent the work went to, or null for the person. */
   readonly to: string | null;
   readonly at: string;
 }
 
 /**
  * The request in `work.read`'s arguments, or null when one is not valid. `fromAgentId` and
- * `toAgentId` are agent IDs, or null for a person or Lervo; a missing one is not a person.
+ * `toAgentId` are agent IDs, or null for the person; a missing one is not a person.
  */
 export function workRequestOf(arguments_: Record<string, unknown>): WorkRequest | null {
   const workspaceId = text(arguments_.workspaceId, WORKSPACE);

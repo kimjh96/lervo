@@ -143,12 +143,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .projects > li[data-arrived="true"] {
-    animation: none;
-  }
-
   .projects > li[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }

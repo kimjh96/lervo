@@ -27,7 +27,7 @@ At a managed session's `Stop`, Lervo refreshes the web and looks up suspicions f
 - When suspicions other than `target_amended` remain, the first `Stop` blocks once. A reconciliation block joins the same message, so a turn blocks at most once.
 - The second `Stop` lets the turn end. Each open entry of the session's newest turn-end set becomes `updated` when the agent changed the document after the first `Stop`. Otherwise it becomes `unresolved`. The set records each document's hash when it was suspected, which tells the two apart.
 - The turn-end set lists every commit the turn created and checked, even when it found nothing. The resident never checks those commits again.
-- A turn end that does not finish within its 2.5-second core bound records `deadline_exceeded` and no set. It does not block, and the resident checks its commits.
+- A turn end that does not finish within its 2.5-second bound records `deadline_exceeded` and no set. It does not block, and the resident checks its commits. The bound starts before Lervo reads the turn's change from Git and covers the web refresh and every later step. Each step checks it and stops: no further Git command, no web build or web write, no set. Work the hook stopped waiting for therefore ends within one step of the bound instead of running on in the background.
 - `lervo terminal declare` refuses `canonical_sources_current` while the turn has open suspicions, and names them.
 
 ## Resident check

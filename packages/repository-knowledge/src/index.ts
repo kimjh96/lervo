@@ -395,6 +395,7 @@ export * from "./relation-web-suspects.js";
 export * from "./relation-web-stats.js";
 export * from "./relation-web-store.js";
 export { relationWebSuccessors } from "./relation-web-supersession.js";
+export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export {
   refreshRelationWeb,
   repositoryTrackedFiles,

@@ -18,7 +18,7 @@ import { linePause } from "../../src/features/conversation/view/messages";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import { tick } from "../motion/clock";
+import { hold, tick } from "../motion/clock";
 import { none, type Records, TEAM } from "./scene-records";
 import { scenesOf } from "./scenes";
 
@@ -64,6 +64,7 @@ function render(records: Records, width: number) {
       </RawIntlProvider>,
     ),
   );
+  hold();
 }
 
 /**

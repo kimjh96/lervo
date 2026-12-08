@@ -92,6 +92,17 @@ describe("a Presence place", () => {
     expect(state.dwelling).toBe(shownLayer(state)?.id);
   });
 
+  it("shows content that comes to an empty place at once while its holder arrives", () => {
+    const empty = initialPresence(null, true);
+    const joined = want(empty, content("image"), false, "arrives");
+    expect(shownLayer(joined)?.still).toBe(true);
+    // Once the holder shows whole, content arrives by its own fade again.
+    expect(shownLayer(want(empty, content("image"), false, "shows"))?.still).toBe(false);
+    // A crossing keeps its own clock inside an arriving holder, so the two still sum to one.
+    const crossed = want(settled("Saving"), content("Saved"), true, "arrives");
+    expect(crossed.layers.map((layer) => layer.still)).toEqual([true, false]);
+  });
+
   it("renews the shown content in place, and a removed layer stays gone", () => {
     const state = settled("Saving");
     const renewed = want(state, { key: "Saving", node: "Saving…" }, false);

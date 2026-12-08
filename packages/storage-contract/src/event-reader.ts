@@ -271,25 +271,35 @@ export function collectProjectEventsBounded(input: {
 /**
  * Visits a project event snapshot without retaining the full project history.
  * Events appended after throughSeq are never observed by this scan. Visiting through the
- * head verifies every predecessor link up to that head.
+ * head verifies every predecessor link up to that head; with `from`, every link from that
+ * event, so the head is proven to extend it (ADR-0778).
  */
 export function visitEventSnapshot(input: {
   events: Pick<EventStore, "list">;
   throughSeq: number;
   /** When supplied, the visited head must be exactly this observed event. */
   throughHash?: string;
+  /** When supplied, the visit starts after this event, which the first visited event must extend. */
+  from?: { seq: number; eventHash: string };
   visit(event: EventEnvelope): void;
   pageSize?: number;
 }): void {
   if (!Number.isSafeInteger(input.throughSeq) || input.throughSeq < 0) {
     throw new TypeError("throughSeq must be a safe integer of at least 0.");
   }
+  if (
+    input.from !== undefined &&
+    (!Number.isSafeInteger(input.from.seq) ||
+      input.from.seq < 1 ||
+      input.from.seq > input.throughSeq)
+  )
+    throw new TypeError("from must name a sequence between 1 and throughSeq.");
   const pageSize = input.pageSize ?? maximumPageSize;
   assertPositiveSafeInteger(pageSize, "pageSize");
   if (pageSize > maximumPageSize) throw new TypeError("pageSize must not exceed 1,000.");
 
-  let afterSeq = 0;
-  let position: ChainPosition = { seq: 0, eventHash: null };
+  let afterSeq = input.from?.seq ?? 0;
+  let position: ChainPosition = input.from ?? { seq: 0, eventHash: null };
   while (afterSeq < input.throughSeq) {
     const page = input.events.list({ afterSeq, limit: pageSize });
     const snapshotPage = page.filter((event) => event.seq <= input.throughSeq);

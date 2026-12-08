@@ -72,15 +72,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .view[data-enter]:not([data-leaving]) > :not([data-glass], :has([data-glass])),
-  .view[data-enter]:not([data-leaving])
-    :not([data-glass], [data-glass] *):has([data-glass])
-    > :not([data-glass], :has([data-glass])),
-  .view[data-enter]:not([data-leaving]) [data-glass]:not([data-shared]),
-  .view[data-enter]:not([data-leaving]) [data-glass] > * {
-    animation: none;
-  }
-
   .view[data-leaving] {
     visibility: hidden;
   }

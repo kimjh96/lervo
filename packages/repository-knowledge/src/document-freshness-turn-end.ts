@@ -34,6 +34,7 @@ import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { readCurrentRelationWeb, refreshRelationWeb } from "./relation-web-refresh.js";
 import type { RelationWeb } from "./relation-web.js";
+import { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 
 /** What one turn changed, as its checkout records it. */
 export interface DocumentFreshnessTurnChange {
@@ -121,6 +122,7 @@ async function webForTurn(
   root: string,
   record: boolean,
   now: Date,
+  deadlineAt: number | undefined,
 ): Promise<{ web: RelationWeb; previous: RelationWeb | null } | null> {
   if (!record) {
     try {
@@ -129,8 +131,75 @@ async function webForTurn(
       return null;
     }
   }
-  const refresh = await refreshRelationWeb(root, { commands: "stored", now });
+  const refresh = await refreshRelationWeb(root, { commands: "stored", now, deadlineAt });
   return refresh.status === "current" ? { web: refresh.web, previous: refresh.previous } : null;
+}
+
+type TurnEndLookup =
+  | { reasonCode: "relation_web_stale" }
+  | {
+      suspicions: DocumentFreshnessSuspicion[];
+      blockReason: string | null;
+      summary: string | null;
+      authored: ReadonlySet<string>;
+    };
+
+/**
+ * The suspicions the turn's authored paths raise, without recording anything. Past `deadlineAt`,
+ * it stops before its next step with `WorkDeadlineExceededError`, so an abandoned turn end neither
+ * writes the web nor keeps reading the checkout.
+ */
+async function lookUpTurnEnd(
+  input: Pick<
+    Parameters<typeof checkDocumentFreshnessAtTurnEnd>[0],
+    "root" | "stateRoot" | "change" | "turnStartedAt" | "now" | "record"
+  >,
+  deadlineAt: number | undefined,
+): Promise<TurnEndLookup> {
+  const { change } = input;
+  stopPastDeadline(deadlineAt);
+  const webs = await webForTurn(input.root, input.record, input.now, deadlineAt);
+  if (webs === null) return { reasonCode: "relation_web_stale" };
+  stopPastDeadline(deadlineAt);
+  const { web } = webs;
+  const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
+    await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
+  );
+  stopPastDeadline(deadlineAt);
+  const kindOf = (target: RelationWeb) => (path: string) =>
+    documentFreshnessKind({
+      path,
+      recordRoots,
+      historical: target.documents.get(path)?.historical ?? false,
+      toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
+    });
+  const living = (target: RelationWeb) => (path: string) => kindOf(target)(path) === "living";
+  const authored = new Set(change.authoredPaths);
+  const changedPaths = [...authored].filter((path) => existsSync(resolve(input.root, path)));
+  const deletedPaths = [...authored].filter((path) => !existsSync(resolve(input.root, path)));
+  let previous;
+  try {
+    previous = await previousHeaderExtractions(input.root, web, change.baseRevision, changedPaths);
+  } catch {
+    return { reasonCode: "relation_web_stale" };
+  }
+  stopPastDeadline(deadlineAt);
+  const sets = await readDocumentFreshnessSuspicionSets(input.stateRoot ?? input.root);
+  stopPastDeadline(deadlineAt);
+  const confirmed = confirmedThisTurn(input.root, sets, input.turnStartedAt);
+  const { suspicions: all } = documentFreshnessSuspicionsFor({
+    web,
+    change: { changedPaths, deletedPaths, previousExtractions: previous },
+    kindOf: kindOf(web),
+    summaryMinimumAreas,
+  });
+  const suspicions = all.filter(
+    (suspicion) => !authored.has(suspicion.documentPath) && !confirmed.has(suspicion.documentPath),
+  );
+  const summary = summaryNotice(webs.previous, web, living, summaryMinimumAreas);
+  const notice = documentFreshnessNotice(suspicions, SUBJECT);
+  const blockReason = notice === null ? null : [notice, summary].filter(Boolean).join("\n");
+  return { suspicions, blockReason, summary, authored };
 }
 
 /**
@@ -155,8 +224,9 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   now: Date;
   record: boolean;
   /**
-   * `performance.now()` after which nothing is recorded: a check its caller stopped waiting for
-   * must not leave open entries the turn never saw, so it records `deadline_exceeded` instead.
+   * `performance.now()` after which a recording check stops before its next step, the web refresh
+   * and its write included, and records `deadline_exceeded` instead of a set: a check its caller
+   * stopped waiting for must neither leave open entries the turn never saw nor keep running.
    */
   deadlineAt?: number;
 }): Promise<DocumentFreshnessTurnEnd> {
@@ -184,45 +254,19 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
       notice: documentFreshnessUncheckedNotice(SUBJECT, reasonCode),
     };
   };
-  const webs = await webForTurn(input.root, input.record, input.now);
-  if (webs === null) return unchecked("relation_web_stale");
-  const { web } = webs;
-  const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
-    await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
-  );
-  const kindOf = (target: RelationWeb) => (path: string) =>
-    documentFreshnessKind({
-      path,
-      recordRoots,
-      historical: target.documents.get(path)?.historical ?? false,
-      toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
-    });
-  const living = (target: RelationWeb) => (path: string) => kindOf(target)(path) === "living";
-  const authored = new Set(change.authoredPaths);
-  const changedPaths = [...authored].filter((path) => existsSync(resolve(input.root, path)));
-  const deletedPaths = [...authored].filter((path) => !existsSync(resolve(input.root, path)));
-  let previous;
+  // Only a recording check is bounded: the declaration check writes nothing and waits for its answer.
+  const deadlineAt = input.record ? input.deadlineAt : undefined;
+  let found: TurnEndLookup;
   try {
-    previous = await previousHeaderExtractions(input.root, web, change.baseRevision, changedPaths);
-  } catch {
-    return unchecked("relation_web_stale");
+    found = await lookUpTurnEnd(input, deadlineAt);
+    // Nothing is recorded past the bound: the caller stopped waiting, and the turn never saw it.
+    stopPastDeadline(deadlineAt);
+  } catch (error) {
+    if (error instanceof WorkDeadlineExceededError) return unchecked("deadline_exceeded");
+    throw error;
   }
-  const sets = await readDocumentFreshnessSuspicionSets(stateRoot);
-  const confirmed = confirmedThisTurn(input.root, sets, input.turnStartedAt);
-  const { suspicions: all } = documentFreshnessSuspicionsFor({
-    web,
-    change: { changedPaths, deletedPaths, previousExtractions: previous },
-    kindOf: kindOf(web),
-    summaryMinimumAreas,
-  });
-  const suspicions = all.filter(
-    (suspicion) => !authored.has(suspicion.documentPath) && !confirmed.has(suspicion.documentPath),
-  );
-  const summary = summaryNotice(webs.previous, web, living, summaryMinimumAreas);
-  const notice = documentFreshnessNotice(suspicions, SUBJECT);
-  const blockReason = notice === null ? null : [notice, summary].filter(Boolean).join("\n");
-  if (input.record && input.deadlineAt !== undefined && performance.now() > input.deadlineAt)
-    return unchecked("deadline_exceeded");
+  if ("reasonCode" in found) return unchecked(found.reasonCode);
+  const { suspicions, blockReason, summary, authored } = found;
   if (!input.record)
     return {
       status: "checked",
