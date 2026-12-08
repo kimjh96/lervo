@@ -412,9 +412,6 @@ export default defineConfig(
     // shrinks: a view leaves it in the change that moves its last control.
     name: "lervo/ade-controls-pending",
     files: [
-      // A name pressed to rename it in place, which then turns into a NameField.
-      "apps/ade/src/features/agents/view/AgentProfile.tsx",
-      "apps/ade/src/features/workspace-header/view/ConversationTitle.tsx",
       // A select field with a visible label.
       "apps/ade/src/features/agents/view/RoleFields.tsx",
       // A pressable mark that opens a popover.

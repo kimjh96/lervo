@@ -26,64 +26,27 @@
   min-width: 0;
 }
 
-/* The heading keeps the name's line, so the field that hugs the words never moves the role. */
+/* The heading sets the name's type and keeps its line, so the name, which renames in place in that
+   type and hugs its words, sits centered in the line and never moves the role. */
 .heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: calc(var(--type-title-size) * var(--type-title-line-height));
   margin: 0;
-  font: inherit;
-  font-size: var(--type-title-size);
-  line-height: var(--type-title-line-height);
-}
-
-/* The name and its field share one type, size, and place, so renaming never moves the line. */
-.name {
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  overflow: hidden;
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--type-title-size);
   font-weight: var(--font-weight-semibold);
   line-height: var(--type-title-line-height);
+}
+
+/* A name the core cannot rename is text, cut at the column's edge. */
+.still {
+  display: block;
+  overflow: hidden;
   white-space: nowrap;
-  text-align: start;
   text-overflow: ellipsis;
-  background: transparent;
-  cursor: text;
-}
-
-.name:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-}
-
-/* Renaming shows as the hover's quiet fill around the words, reaching out by its padding so not
-   one glyph moves, with the whole name selected and the caret; a press draws no ring. Only a field
-   entered from the keyboard draws the ring, inside the fill, until the first key, as a
-   conversation's title does (ADE patterns, "Focus is always visible"; mockup ade-text-field). */
-.field {
-  field-sizing: content;
-  line-height: 1;
-  margin-block: calc(var(--space-2) * -1);
-  margin-inline: calc(var(--space-8) * -1);
-  padding-block: var(--space-2);
-  padding-inline: var(--space-8);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-hover-filled);
-  outline: none;
-  cursor: text;
-}
-
-/* The field wears the name's class too; a press draws no ring. */
-.field:focus-visible {
-  outline: none;
-}
-
-.field[data-keyboard-focus] {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
 }
 
 .role {

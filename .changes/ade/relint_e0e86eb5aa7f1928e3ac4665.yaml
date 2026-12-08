@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e0e86eb5aa7f1928e3ac4665"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A conversation title and an agent name show a quiet fill under the pointer, step it on a press, and keep the keyboard focus on the name after Return or Escape"

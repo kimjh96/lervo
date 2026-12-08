@@ -2,9 +2,9 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 import {
+  EditableName,
   InlineAlert,
   ListRow,
-  NameField,
   Presence,
   SectionHeading,
   useDepartingInPlace,
@@ -37,34 +37,18 @@ const failedMessage = (failure: { code: string; auto: boolean }): MessageDescrip
 function Name(props: { agent: AgentSummary; onRename: ((name: string) => void) | undefined }) {
   const intl = useIntl();
   const { agent, onRename } = props;
-  // Whether the name is being edited, and whether the keyboard pressed it, which a click with no
-  // pointer behind it, Return or Space on the focused name, tells.
-  const [editing, setEditing] = useState<{ keyboard: boolean } | null>(null);
-  if (onRename === undefined) return <h1 className={styles.name}>{agent.displayName}</h1>;
   return (
-    <h1 className={styles.heading}>
-      {/* motion: Renaming in place */}
-      {editing !== null ? (
-        <NameField
+    <h1 className={onRename === undefined ? `${styles.heading} ${styles.still}` : styles.heading}>
+      {onRename === undefined ? (
+        agent.displayName
+      ) : (
+        <EditableName
           name={agent.displayName}
           label={intl.formatMessage({ id: "agents.profile.rename" })}
-          className={`${styles.name} ${styles.field}`}
+          action={intl.formatMessage({ id: "agents.profile.rename" })}
           maxLength={40}
-          keyboard={editing.keyboard}
-          onDone={(name) => {
-            setEditing(null);
-            if (name !== null) onRename(name);
-          }}
+          onRename={onRename}
         />
-      ) : (
-        <button
-          type="button"
-          className={styles.name}
-          title={intl.formatMessage({ id: "agents.profile.rename" })}
-          onClick={(event) => setEditing({ keyboard: event.detail === 0 })}
-        >
-          {agent.displayName}
-        </button>
       )}
     </h1>
   );

@@ -7,6 +7,7 @@ export * from "./FloatingButton";
 export * from "./FloatingCard";
 export * from "./IconButton";
 export * from "./ImageViewer";
+export * from "./EditableName";
 export * from "./InlineAlert";
 export * from "./InputCard";
 export * from "./Kbd";

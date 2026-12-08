@@ -1,7 +1,7 @@
 import { MAXIMUM_OWNER_TITLE_CHARACTERS } from "@lervo/session-host-contract";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useIntl } from "react-intl";
-import { ChevronRightIcon, NameField, Presence, TextButton } from "@lervo/ui";
+import { ChevronRightIcon, EditableName, Presence, TextButton } from "@lervo/ui";
 
 import { useApplicationCommands, useListCache } from "../../../ports";
 import {
@@ -67,34 +67,18 @@ function OwnTitle(props: { workspace: Workspace }) {
   const renames = useWorkspaceStore(
     (store) => changesConversations(store.advertisedCommands).renames,
   );
-  // Whether the title is being edited, and whether the keyboard pressed it, which a click with no
-  // pointer behind it, Return or Space on the focused title, tells.
-  const [editing, setEditing] = useState<{ keyboard: boolean } | null>(null);
   const { workspace } = props;
   const title = workspace.title ?? workspace.branch;
   if (!renames) return title;
-  // motion: Renaming in place
-  return editing !== null ? (
-    <NameField
+  return (
+    <EditableName
       name={title}
       label={intl.formatMessage({ id: "workspaces.rename.label" })}
-      className={styles.field}
+      action={intl.formatMessage({ id: "workspaces.rename" })}
       maxLength={MAXIMUM_OWNER_TITLE_CHARACTERS}
-      keyboard={editing.keyboard}
-      onDone={(renamed) => {
-        setEditing(null);
-        if (renamed !== null)
-          void renameConversation({ commands, lists }, workspace.workspaceId, renamed);
-      }}
+      onRename={(renamed) =>
+        void renameConversation({ commands, lists }, workspace.workspaceId, renamed)
+      }
     />
-  ) : (
-    <button
-      type="button"
-      className={styles.title}
-      title={intl.formatMessage({ id: "workspaces.rename" })}
-      onClick={(event) => setEditing({ keyboard: event.detail === 0 })}
-    >
-      {title}
-    </button>
   );
 }

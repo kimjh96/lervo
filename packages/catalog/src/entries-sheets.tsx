@@ -1,7 +1,7 @@
 // The catalog's entries for the small windows that hold a short form over Lervo, the fields they
 // hold, and the one overlay motion they share with the image viewer and the menu.
 import { useState } from "react";
-import { NameField, TextField } from "@lervo/ui";
+import { EditableName, TextField } from "@lervo/ui";
 
 import styles from "./Catalog.module.css";
 import type { Entry } from "./entries";
@@ -40,32 +40,13 @@ function FieldDemo(props: {
 }
 
 /**
- * A name that turns into its field when pressed, as a conversation's title does; a click with no
- * pointer behind it, Return or Space on the name, opens it as the keyboard's.
+ * A name that turns into its field when pressed, in the type of what holds it: a heading, as an
+ * agent's name is, or the header's title.
  */
-function NameDemo() {
+function NameDemo(props: { heading: boolean }) {
   const [name, setName] = useState("Release reviewer");
-  const [editing, setEditing] = useState<{ keyboard: boolean } | null>(null);
-  return editing === null ? (
-    <button
-      type="button"
-      className={styles.name}
-      onClick={(event) => setEditing({ keyboard: event.detail === 0 })}
-    >
-      {name}
-    </button>
-  ) : (
-    <NameField
-      name={name}
-      label="Name"
-      className={`${styles.name} ${styles.nameField}`}
-      keyboard={editing.keyboard}
-      onDone={(renamed) => {
-        setEditing(null);
-        if (renamed !== null) setName(renamed);
-      }}
-    />
-  );
+  const editable = <EditableName name={name} label="Name" action="Rename" onRename={setName} />;
+  return props.heading ? <h3 className={styles.nameHeading}>{editable}</h3> : editable;
 }
 
 export const sheetEntries: readonly Entry[] = [
@@ -152,14 +133,33 @@ export const sheetEntries: readonly Entry[] = [
     purpose:
       "A name edited in place, in its own type: it opens with the whole name selected, Return or leaving keeps the new name, and Escape keeps the old one. Its place draws the quiet fill around the words, and the ring only when the keyboard opened it, until the first key.",
     use: [
-      "Renaming what the name belongs to where it shows: a conversation's title, an agent's name, or a project's row",
+      "Renaming a project's row, which its menu opens in place",
+      "The field an editable name turns into, which draws it in the name's look",
     ],
     avoid: [
+      "A name that is pressed to rename it, which an editable name draws",
       "A new thing's name, which a sheet's boxed text field asks for",
       "Words a person writes, which a text field or the input card holds",
     ],
+    // A field opens focused, which would take the catalog's focus as it loads; it shows here as
+    // the field an editable name opens.
     variants: [
-      { name: "Press the name, or Tab to it and press Return", render: () => <NameDemo /> },
+      { name: "Opened from a name: press it", render: () => <NameDemo heading={false} /> },
+    ],
+  },
+  {
+    module: "EditableName",
+    name: "Editable name",
+    purpose:
+      "A name pressed to rename it where it shows, in the type of what holds it. Under the pointer it takes the quiet fill its field edits in, a press steps that fill, and the keyboard's focus draws the ring inside it; Return or Space opens the field with the ring until its first key.",
+    use: ["A conversation's title in its header", "An agent's name at the head of its profile"],
+    avoid: [
+      "A name that cannot change, which stays text",
+      "A row's name, which its menu renames, so a press still opens the row",
+    ],
+    variants: [
+      { name: "In a heading", render: () => <NameDemo heading /> },
+      { name: "In a line", render: () => <NameDemo heading={false} /> },
     ],
   },
 ];
