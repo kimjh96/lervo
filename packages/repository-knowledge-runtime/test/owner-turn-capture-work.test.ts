@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import type { ProjectStorage } from "@lervo/project-storage";
+import { observeProcessCost } from "@lervo/repository-knowledge";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
@@ -49,6 +50,24 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       },
     });
     expect(order).toEqual(["capture", "apply", "scope", "memory"]);
+  });
+
+  it("runs each step in its own cost scope, so a host log names the step that spent the CPU", async () => {
+    const observer = observeProcessCost();
+    try {
+      await runOwnerTurnCaptureWork({ ...input, applyOwnerStatedInstructions: async () => {} });
+      expect(Object.keys(observer.snapshot().scopes).sort()).toEqual([
+        "agent_memory",
+        "instruction_capture",
+        "rule_enforcement",
+        "rule_repeats",
+        "rule_report",
+        "rule_scope",
+        "turn_judgment",
+      ]);
+    } finally {
+      observer.close();
+    }
   });
 
   it("still derives scopes when the apply fails, and when no apply is given", async () => {

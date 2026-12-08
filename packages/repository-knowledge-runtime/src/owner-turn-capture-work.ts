@@ -1,4 +1,5 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import { withProcessCostScope } from "@lervo/repository-knowledge";
 
 import {
   runInstructionCaptureCycle,
@@ -49,6 +50,15 @@ export interface OwnerTurnCaptureWorkResult {
 }
 
 /**
+ * Runs one step in its own process cost scope under `owner_turns`, so a host log names the step
+ * that spent the cycle's CPU (pli_97862789: 1,207 of 1,865 owner-turn CPU seconds had no step).
+ * A step that throws before its first await rejects too, so its own `catch` closes it.
+ */
+function step<T>(name: string, run: () => Promise<T>): Promise<T> {
+  return withProcessCostScope(name, async () => run());
+}
+
+/**
  * ADR-0467 owner-turn work of one resident cycle on any host, owner or not: assess this host's
  * own queued turns under this host's delegation and budget, apply the owner rules stored, derive
  * the scope of owner rules that have none yet, and keep agents' memory current (ADR-0693, ADR-0701). It writes no repository
@@ -83,13 +93,13 @@ export async function runOwnerTurnCaptureWork(input: {
     ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
     now: () => new Date(),
   };
-  const instructionCapture = await runInstructionCaptureCycle(context).catch(
-    (): InstructionCaptureCycleResult => ({ status: "unavailable" }),
-  );
+  const instructionCapture = await step("instruction_capture", () =>
+    runInstructionCaptureCycle(context),
+  ).catch((): InstructionCaptureCycleResult => ({ status: "unavailable" }));
   await input.applyOwnerStatedInstructions?.().catch(() => undefined);
   // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is due in the same
   // cycle, through the path every earlier rule takes.
-  const ruleScope = await runKnowledgeRuleScopeCycle(context).catch(
+  const ruleScope = await step("rule_scope", () => runKnowledgeRuleScopeCycle(context)).catch(
     (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
   );
   // ADR-0743: after scope, so a rule this cycle applied is placed through the same path as every
@@ -97,35 +107,38 @@ export async function runOwnerTurnCaptureWork(input: {
   const ruleEnforcement: OwnerTurnCaptureWorkResult["ruleEnforcement"] =
     input.applyOwnerStatedInstructions === undefined
       ? { status: "not_rule_writer" }
-      : await runKnowledgeRuleEnforcementCycle(context).catch(
+      : await step("rule_enforcement", () => runKnowledgeRuleEnforcementCycle(context)).catch(
           (): KnowledgeRuleEnforcementCycleResult => ({ status: "unavailable" }),
         );
   // ADR-0745: admitted while a turn runs, one call at a time, never spending the share.
-  const turnJudgment = await runOwnerRuleTurnRejudgeCycle(context).catch(
-    (): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }),
-  );
+  const turnJudgment = await step("turn_judgment", () =>
+    runOwnerRuleTurnRejudgeCycle(context),
+  ).catch((): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }));
   // ADR-0743: no provider call, so it runs whether or not a turn runs.
-  const ruleReport = await (async () => {
+  const ruleReport = await step("rule_report", () => {
     const root = input.storage.paths.repositoryRoot;
     return runOwnerRuleDayReportCycle({
       root,
       now: context.now(),
       rules: () => readReportedRules(root),
     });
-  })().catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
+  }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
   const ruleRepeats: OwnerTurnCaptureWorkResult["ruleRepeats"] =
     input.applyOwnerStatedInstructions === undefined
       ? { status: "not_rule_writer" }
-      : await (async () =>
+      : await step("rule_repeats", () =>
           runOwnerRuleRepeatCycle({
             root: input.storage.paths.repositoryRoot,
             now: context.now(),
-          }))().catch((): OwnerTurnCaptureWorkResult["ruleRepeats"] => ({ status: "unavailable" }));
+          }),
+        ).catch((): OwnerTurnCaptureWorkResult["ruleRepeats"] => ({ status: "unavailable" }));
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701).
-  const agentMemory = await runAgentMemoryUpkeep(context).catch((): AgentMemoryCycleResult => ({
-    status: "unavailable",
-  }));
+  const agentMemory = await step("agent_memory", () => runAgentMemoryUpkeep(context)).catch(
+    (): AgentMemoryCycleResult => ({
+      status: "unavailable",
+    }),
+  );
   return {
     instructionCapture,
     agentMemory,
