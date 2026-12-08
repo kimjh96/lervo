@@ -10,7 +10,7 @@
 //   settle  In Code quality's verification job: completes the holds the tested base covers with
 //           this run's verdict. Otherwise it opens the hold again, newer than the job's own check
 //           run, and asks `wait` to rerun the run when the tested base lacks the hold's `main`.
-//           It never fails the job.
+//           When a call still fails after its retries, it fails the job instead of admitting it.
 //   wait    Dispatched with a run id: waits for that run to end, then reruns it when a hold of its
 //           head is still open, or fails the holds when GitHub will not run it again.
 import { appendFileSync } from "node:fs";
@@ -27,7 +27,13 @@ import {
   verificationMayHaveSettled,
   waitDecision,
 } from "./lib/ci-main-moved.mjs";
-import { BudgetSpentError, allPages, githubApi, readCoreBudget } from "./lib/ci-github-rest.mjs";
+import {
+  BudgetSpentError,
+  allPages,
+  githubApi,
+  readCoreBudget,
+  retryTransient,
+} from "./lib/ci-github-rest.mjs";
 import {
   completeHold,
   holdSummary,
@@ -166,11 +172,12 @@ export async function hold({ api, repository, before, after, runUrl, log = conso
 }
 
 /**
- * The verification job's step: settles or reruns for the holds of `headSha`. It reports a failure
- * as a warning and never throws, so it cannot change the verdict it publishes.
+ * The verification job's step: settles or reruns for the holds of `headSha`. It never throws. A
+ * call that still fails after its retries returns `failed`, and the step then fails the job, so the
+ * job's own check run cannot admit the merge on a head whose holds were not read or opened again.
  */
 export async function settle({
-  api,
+  api: givenApi,
   repository,
   headSha,
   testedBase,
@@ -178,8 +185,10 @@ export async function settle({
   superseded,
   runId,
   runUrl,
+  sleep,
   log = console.log,
 }) {
+  const api = retryTransient(givenApi, { sleep });
   try {
     if (!isRevision(headSha)) throw new Error("ci_main_moved_head_invalid");
     const holds = await holdsOf(api, repository, headSha);
@@ -206,19 +215,15 @@ export async function settle({
       // Opened before the wait is asked for: if the dispatch fails, the head stays blocked rather
       // than admitted on this job's verdict for a base without the hold's `main`.
       const mainSha = decision.reopen.external_id;
-      try {
-        await openHold(api, repository, {
-          headSha,
-          mainSha,
-          runUrl,
-          summary:
-            decision.action === "rerun"
-              ? `Code quality tested this head on \`main\` at ${testedBase}, which does not contain ${mainSha}, so it runs again (ADR-0786).`
-              : `Whether \`main\` at ${testedBase} contains ${mainSha} could not be read. Run Code quality again to verify this head on current \`main\` (ADR-0786).`,
-        });
-      } catch (error) {
-        log(`::warning::The hold on ${headSha} was not opened again: ${error.message}`);
-      }
+      await openHold(api, repository, {
+        headSha,
+        mainSha,
+        runUrl,
+        summary:
+          decision.action === "rerun"
+            ? `Code quality tested this head on \`main\` at ${testedBase}, which does not contain ${mainSha}, so it runs again (ADR-0786).`
+            : `Whether \`main\` at ${testedBase} contains ${mainSha} could not be read. Run Code quality again to verify this head on current \`main\` (ADR-0786).`,
+      });
     }
     if (decision.action === "rerun") {
       await dispatchWait(api, repository, runId);
@@ -241,7 +246,7 @@ export async function settle({
     }
     return decision.action;
   } catch (error) {
-    log(`::warning::Holds on ${headSha} were not settled: ${error.message}`);
+    log(`::error::Holds on ${headSha} were not settled, so this job fails: ${error.message}`);
     return "failed";
   }
 }
@@ -300,7 +305,7 @@ async function main() {
   const repository = process.env.GITHUB_REPOSITORY;
   const runUrl = process.env.RUN_URL;
   if (mode === "settle") {
-    await settle({
+    const action = await settle({
       api: githubApi(),
       repository,
       headSha: process.env.HEAD_SHA,
@@ -310,6 +315,8 @@ async function main() {
       runId: process.env.GITHUB_RUN_ID,
       runUrl,
     });
+    // A failed step fails the job's own check run, which then refuses the merge (ADR-0786).
+    if (action === "failed") process.exitCode = 1;
     return;
   }
   // Both stop before the release reserve (ADR-0718); `settle` runs in a pull request's own job.

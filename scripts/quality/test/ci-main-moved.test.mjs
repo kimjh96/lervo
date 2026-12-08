@@ -561,6 +561,7 @@ describe("settling in the verification job", () => {
     const { api, calls } = fakeApi({
       [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: [holdRun] },
       [`PATCH repos/${repository}/check-runs/31`]: {},
+      [`POST repos/${repository}/check-runs`]: { id: 33 },
       [`POST repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`]: null,
       ...routes,
     });
@@ -574,6 +575,7 @@ describe("settling in the verification job", () => {
       superseded: "",
       runId: 77,
       runUrl,
+      sleep: async () => {},
       log: (line) => logs.push(line),
       ...overrides,
     });
@@ -626,7 +628,57 @@ describe("settling in the verification job", () => {
     assert.deepEqual(checkRuns.at(-1), { id: 33, name: REQUIRED_CHECK, status: "in_progress" });
   });
 
-  it("warns and never throws when it cannot read or write", async () => {
+  // Orin R1 and R2 (pli_8fa8c151): one HTTP 502 on either call left the job's own passing check
+  // run the newest of the name, which admits the merge.
+  it("keeps the merge refused when opening the hold again fails", async () => {
+    for (const failures of [1, 3]) {
+      const checkRuns = [holdRun, { id: 32, name: REQUIRED_CHECK, status: "in_progress" }];
+      let posts = 0;
+      const { action, logs } = await settleWith({
+        [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: checkRuns },
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "behind" },
+        [`POST repos/${repository}/check-runs`]: ({ body }) => {
+          posts += 1;
+          if (posts <= failures) throw new GitHubCallError("HTTP 502", 502);
+          checkRuns.push({ id: 33, name: body.name, status: body.status });
+          return { id: 33 };
+        },
+      });
+      if (failures === 1) {
+        // A retry opens it, newer than the job's own check run.
+        assert.equal(action, "rerun");
+        assert.equal(checkRuns.at(-1).id, 33);
+      } else {
+        // Every try failed: the step fails, so the job's own check run fails too.
+        assert.equal(action, "failed");
+        assert.equal(posts, 3);
+        assert.equal(checkRuns.at(-1).id, 32);
+        assert.match(logs.at(-1), /^::error::/u);
+      }
+    }
+  });
+
+  it("keeps the merge refused when reading the holds fails", async () => {
+    for (const failures of [1, 3]) {
+      let reads = 0;
+      const { action, calls } = await settleWith({
+        [`GET repos/${repository}/commits/${head1391}/check-runs`]: () => {
+          reads += 1;
+          if (reads <= failures) throw new GitHubCallError("HTTP 502", 502);
+          return { check_runs: [holdRun] };
+        },
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "behind" },
+        [`POST repos/${repository}/check-runs`]: { id: 33 },
+      });
+      assert.equal(action, failures === 1 ? "rerun" : "failed");
+      assert.equal(
+        calls.some(({ method }) => method === "POST"),
+        failures === 1,
+      );
+    }
+  });
+
+  it("fails the step and never throws when it cannot read or write", async () => {
     const unreadable = await settleWith({
       [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: () => {
         throw new GitHubCallError("HTTP 502", 502);
@@ -648,7 +700,9 @@ describe("settling in the verification job", () => {
       },
     });
     assert.equal(refused.action, "failed");
-    assert.match(refused.logs.at(-1), /^::warning::/u);
+    // A refusal is not tried again.
+    assert.equal(refused.calls.length, 1);
+    assert.match(refused.logs.at(-1), /^::error::/u);
     const invalid = await settleWith({}, { headSha: "" });
     assert.equal(invalid.action, "failed");
   });

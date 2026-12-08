@@ -51,6 +51,30 @@ export function githubApi({
   };
 }
 
+/**
+ * `api` with each call tried again after a network failure or an HTTP 5xx, `attempts` times in
+ * all, waiting `delayMs` and then twice as long before each new try. A refusal (4xx) and the last
+ * failure throw as they came.
+ */
+export function retryTransient(api, { attempts = 3, delayMs = 2_000, sleep = defaultSleep } = {}) {
+  return async (path, options) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await api(path, options);
+      } catch (error) {
+        const transient =
+          error instanceof GitHubCallError && (error.status === 0 || error.status >= 500);
+        if (!transient || attempt >= attempts) throw error;
+        await sleep(delayMs * 2 ** (attempt - 1));
+      }
+    }
+  };
+}
+
+function defaultSleep(ms) {
+  return new Promise((done) => setTimeout(done, ms));
+}
+
 /** Every page of a list call, up to `pageLimit` pages of 100; `pick` takes one page's items. */
 export async function allPages(api, path, pick = (page) => page, { pageLimit = 30 } = {}) {
   const items = [];
