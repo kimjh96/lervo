@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_454128522d429b5a97120be8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The runner of a handed run wait arms its deadline through a port, so its tests fire the deadline only once the program has started; the deadline still ends the program's whole group as before."

@@ -42,18 +42,28 @@ const paths = resolveProjectPaths(root);
 const events = await SQLiteEventStore.open({path: paths.eventDatabase, projectId: manifest.projectId, writableEventSchemaVersion: 4});
 const artifacts = await FileSystemCas.open(paths.cas);
 const append = events.append.bind(events);
+const appended = [];
 events.append = (event) => {
+  appended.push(event.type + " " + JSON.stringify(event.payload).slice(0, 400));
   if (event.type === "knowledge.materialization.applied" && event.payload.operation === "canonicalize") process.kill(process.pid, "SIGKILL");
   return append(event);
 };
-await runAutonomousKnowledgeWorker({storage: {manifest, paths, events, artifacts, writableEventSchemaVersion: 4, close: async () => events.close()}, workerId: "crashed", provider: "claude", executable: ${JSON.stringify(f.executable)}, admissionDirectory: ${JSON.stringify(f.admissionDirectory)}});
-throw new Error("The intended crash boundary was not reached.");
+const result = await runAutonomousKnowledgeWorker({storage: {manifest, paths, events, artifacts, writableEventSchemaVersion: 4, close: async () => events.close()}, workerId: "crashed", provider: "claude", executable: ${JSON.stringify(f.executable)}, admissionDirectory: ${JSON.stringify(f.admissionDirectory)}});
+// The worker returned before the boundary: name what it returned and the stages it recorded.
+throw new Error("The intended crash boundary was not reached: " + JSON.stringify({result, appended: appended.slice(-8)}, null, 1));
 `,
     );
-    await expect(
+    const crashed = await promisify(execFile)(
+      process.execPath,
       // The child loads workspace sources the way the vitest aliases do, so no build is needed.
-      promisify(execFile)(process.execPath, ["--import", sources, child], { timeout: 110_000 }),
-    ).rejects.toMatchObject({ signal: "SIGKILL" });
+      ["--import", sources, child],
+      { timeout: 110_000 },
+    ).then(
+      () => ({ signal: null, stderr: "The crash worker exited without an error." }),
+      (error: { signal?: NodeJS.Signals | null; stderr?: string }) => error,
+    );
+    // A child that misses the boundary exits on its own; its stderr says why.
+    expect(crashed.signal, crashed.stderr).toBe("SIGKILL");
     expect(await readFile(resolve(f.root, "docs/specs/runtime.md"), "utf8")).toContain(
       "limited to two",
     );

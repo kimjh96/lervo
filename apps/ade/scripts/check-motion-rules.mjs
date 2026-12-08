@@ -20,7 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, open, serve, webkit } from "./harness-page.mjs";
 import { againstBaseline, brokenRules, DWELL_MS } from "./motion-rules.mjs";
 import { SCENES } from "./motion-rules-scenes.mjs";
 
@@ -145,7 +145,7 @@ try {
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
         await page.clock.install({ time: 0 });
-        await page.goto(site.url);
+        await open(page, site.url);
         await page.waitForFunction(() => globalThis.__motion !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
@@ -176,7 +176,7 @@ try {
           const again = await browser.newPage({ viewport: { width: 1200, height: 800 } });
           try {
             await again.clock.install({ time: 0 });
-            await again.goto(site.url);
+            await open(again, site.url);
             await again.waitForFunction(() => globalThis.__motion !== undefined);
             await again.clock.pauseAt(10 * 60 * 1000);
             const late = await play(again, scene, { late: true });

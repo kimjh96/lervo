@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b52d119269e04f069dd7a157"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check the names and the merge of a turn whose prompt opened no turn marker, such as one answered from the cached base, from the line of that prompt, instead of reading only its last message and never asking about its merge."

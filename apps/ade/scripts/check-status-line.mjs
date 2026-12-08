@@ -4,8 +4,9 @@
 // light and in dark: its everyday changes, the rapid changes it holds the line to, and three
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
-// that blinks, two contents of one place at once, a separator alone, or words that jump more than
-// 12 px in 16 ms (`status-line-judge.mjs`). It plays every scene once more in light with the end of
+// that blinks, two contents of one place at once, a separator alone, words that jump more than
+// 12 px in 16 ms, or a state dot that pops: gone, moved, or cut to another opacity or color in one
+// frame (`status-line-judge.mjs`). It plays every scene once more in light with the end of
 // every move heard three frames late, as a loaded CI host hears it, so the order of a move's end and
 // the next record never rests on the host's speed. It fails too while working words show with a
 // sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
@@ -23,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, open, serve, webkit } from "./harness-page.mjs";
 import { findingsOf, judge } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
@@ -52,9 +53,10 @@ if (options.shots?.startsWith("-") === true)
 const shots = options.shots === undefined ? null : resolve(options.shots);
 
 /**
- * Plays one scene on a page and returns its frames, each at its time from the first change. The
- * cleared line and the scene's first records settle in steps of four frames, since nothing reads
- * them; each watched frame then costs one move of the fake clock and one call to the page.
+ * Plays one scene on a page and returns its frames, each at its time from the first change, from
+ * the frame before it. The cleared line and the scene's first records settle in steps of four
+ * frames, since nothing reads them; each watched frame then costs one move of the fake clock and
+ * one call to the page.
  */
 async function play(page, name, scene, pass) {
   let now = 0;
@@ -72,12 +74,14 @@ async function play(page, name, scene, pass) {
   await settle(SETTLE_MS);
   const frames = [];
   let next = 0;
-  for (let t = 0; t <= scene.watchMs; t += FRAME_MS) {
+  // The frame before the first change is read too, so a change at 0 ms has a frame to differ from.
+  // The settle already moved the line's clock to `now`, so that first frame does not move it again.
+  for (let t = -FRAME_MS; t <= scene.watchMs; t += FRAME_MS) {
     const due = [];
     for (; next < scene.steps.length && scene.steps[next] <= t; next += 1) due.push(next);
     const read = await page.evaluate(
       ([shown, steps, at, moved]) => globalThis.__line.frame(shown, steps, at, moved),
-      [name, due, now, t > 0],
+      [name, due, now, t > -FRAME_MS],
     );
     frames.push({ t, ...read });
     if (shots !== null) {
@@ -114,7 +118,7 @@ try {
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
         await page.clock.install({ time: 0 });
-        await page.goto(site.url);
+        await open(page, site.url);
         await page.waitForFunction(() => globalThis.__line !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);

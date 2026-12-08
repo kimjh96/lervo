@@ -46,6 +46,16 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
     expect(formatDocumentFreshnessStatus(status(undefined))).not.toContain("suspicion queue");
   });
 
+  it("says no debt was observed before any cycle, never debt 0 (pli_7b7f1e99)", () => {
+    const report = { ...status(undefined), lastCycleAt: null, debt: [] };
+    expect(formatDocumentFreshnessStatus(report)).toContain(
+      "Lervo debt not observed: no cycle ran here",
+    );
+    expect(
+      formatDocumentFreshnessStatus({ ...report, lastCycleAt: "2026-12-08T00:00:00.000Z" }),
+    ).toContain("Lervo debt 0 (no owner action)");
+  });
+
   it("lists the summary set with each document's margin", () => {
     const report = {
       ...status(undefined),

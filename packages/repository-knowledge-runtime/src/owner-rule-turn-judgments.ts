@@ -71,6 +71,14 @@ export interface TurnJudgmentAfterHold {
    * whether they were put right (ADR-0753).
    */
   heldBy?: string;
+  /** The holder's own: what its second `Stop` read, and when, for the resident (ADR-0764). */
+  transcript?: { path: string; start: number; end: number };
+  at?: string;
+  /** On an entry the hold named: the holding turn's key, judged again with it. */
+  by?: string;
+  /** The resident's unfinished judgments and its judgment calls, as on a turn's entry. */
+  residentAttempts?: number;
+  residentJudgeCalls?: number;
 }
 
 export interface TurnJudgmentEntry {
