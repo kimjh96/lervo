@@ -12,14 +12,24 @@ const CAUSES = 3;
 /** A name or code the line keeps as it is; anything else could carry a path or words, and is cut. */
 const IDENTIFIER = /^[A-Za-z0-9_.-]{1,64}$/u;
 
-/** `<name>[:<code>]`, each kept only as an identifier. */
+/**
+ * SQLite's own result code, which `node:sqlite` carries as `errcode`: its `code` is always
+ * `ERR_SQLITE_ERROR`, so only this number tells a busy lock (5) from a missing table (1) or a file
+ * that is no database (26) (Bora, pli_985efd86). A number carries no path or words.
+ */
+function sqliteResult(error: Error): string {
+  const errcode = "errcode" in error ? error.errcode : undefined;
+  return Number.isSafeInteger(errcode) ? `:${String(errcode)}` : "";
+}
+
+/** `<name>[:<code>][:<SQLite result code>]`, each kept only as an identifier or a number. */
 function errorKind(error: Error): string {
   const name = IDENTIFIER.test(error.name) ? error.name : "Error";
   const code =
     "code" in error && (typeof error.code === "string" || typeof error.code === "number")
       ? String(error.code)
       : "";
-  return IDENTIFIER.test(code) ? `${name}:${code}` : name;
+  return `${IDENTIFIER.test(code) ? `${name}:${code}` : name}${sqliteResult(error)}`;
 }
 
 function oneError(error: unknown, withMessage: boolean): string {
