@@ -265,12 +265,21 @@ it("tags a pinned release pull request's preparation before it merges (ADR-0767)
 });
 
 // Fakes for the candidate script: git answers the candidate's parent and ancestry, gh the open pull
-// request and its mergeable state. Every call lands in the trace.
+// request, its mergeable state, and the newest completed dispatched verification of the candidate,
+// which ended with `newest` on `newestBranch` only for failedWorkflow. An `undispatchedRun`
+// conclusion answers only a query without the dispatch filter, and `ghFails` fails every completed
+// run query. Every call lands in the trace.
 async function runCandidate({
   event = "workflow_run",
   contained = true,
   older = false,
   mergeable = "MERGEABLE",
+  failedWorkflow = "none",
+  newest = "failure",
+  newestBranch = "lervo/release-cli",
+  undispatchedRun = "",
+  ghFails = false,
+  candidateSource = "e".repeat(40),
 }) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-release-candidate-"));
   await mkdir(resolve(root, "bin"));
@@ -302,7 +311,19 @@ printf 'gh %s\\n' "$*" >>"$CI_FIXTURE_TRACE"
 case "$1 $2" in
   'pr list') echo 41 ;;
   'pr view') case "$*" in *mergeable*) echo "$MERGEABLE" ;; *) echo '{"body":""}' ;; esac ;;
-  'api --method') echo 'total 0' ;;
+  'api --method') case "$*" in
+    *status=completed*)
+      [ "$GH_FAILS" = true ] && exit 1
+      case "$*" in
+        *event=workflow_dispatch*) ;;
+        *) [ -n "$UNDISPATCHED_RUN" ] && printf 'lervo/release-cli %s\\n' "$UNDISPATCHED_RUN" ;;
+      esac
+      case "$*" in
+        *"/$FAILED_WORKFLOW/"*) printf '%s %s\\nlervo/release-cli success\\n' "$NEWEST_BRANCH" "$NEWEST" ;;
+        *) echo 'lervo/release-cli success' ;;
+      esac ;;
+    *) echo 'total 0' ;;
+  esac ;;
 esac
 `,
   };
@@ -326,10 +347,15 @@ esac
           PATH: `${root}/bin:${process.env.PATH}`,
           RELEASE_SOURCE_SHA: "a".repeat(40),
           CANDIDATE: "d".repeat(40),
-          CANDIDATE_SOURCE: "e".repeat(40),
+          CANDIDATE_SOURCE: candidateSource,
           CONTAINED: String(contained),
           OLDER: String(older),
           MERGEABLE: mergeable,
+          FAILED_WORKFLOW: failedWorkflow,
+          NEWEST: newest,
+          NEWEST_BRANCH: newestBranch,
+          UNDISPATCHED_RUN: undispatchedRun,
+          GH_FAILS: String(ghFails),
           GITHUB_EVENT_NAME: event,
           GITHUB_OUTPUT: output,
           GITHUB_REPOSITORY: "owner/repo",
@@ -388,3 +414,80 @@ it("refreshes the candidate on dispatch, on a source main lacks, or on a conflic
     assert.match(result.effects, /^gh pr edit 41 /mu);
   }
 }, 30_000);
+
+it("refreshes a candidate whose own verification failed once main moves past it", async () => {
+  // 8cce10f16 was kept on ancestry alone while its dispatched verification failed five times
+  // (10:31-12:17Z) on a packed smoke bug that #1523 had fixed on main (pli_5d0fb08e).
+  for (const failedWorkflow of ["code-quality.yml", "cli-release-matrix.yml"]) {
+    const result = await runCandidate({ failedWorkflow });
+    assert.equal(result.status, 0, `${failedWorkflow} ${result.stderr}`);
+    assert.match(result.output, /^disposition=release_pr$/mu, failedWorkflow);
+    assert.match(result.effects, /^pnpm release:prepare --json$/mu);
+    assert.match(result.effects, /^git push --force-with-lease=/mu);
+  }
+}, 30_000);
+
+it("keeps a failed candidate when a late check of an older main commit finishes", async () => {
+  // An older source cannot carry a fix that the newer candidate lacks.
+  const result = await runCandidate({
+    contained: false,
+    older: true,
+    failedWorkflow: "code-quality.yml",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.output, /^disposition=release_pr_kept$/mu);
+  assert.doesNotMatch(result.effects, /^pnpm release:prepare|^git push|^gh pr (create|edit)/mu);
+}, 15_000);
+
+// Each case below names one rule of ADR-0712 decision 3 that a mutation of the script broke while
+// every case above still passed (Orin's review of #1549, pli_5d0fb08e).
+describe("a failed candidate verification", () => {
+  const assertKept = (result) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.output, /^disposition=release_pr_kept$/mu);
+    assert.doesNotMatch(result.effects, /^pnpm release:prepare|^git push/mu);
+  };
+  const assertRefreshed = (result) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.output, /^disposition=release_pr$/mu);
+    assert.match(result.effects, /^pnpm release:prepare --json$/mu);
+  };
+
+  it("stops the reconcile when the run query fails", async () => {
+    const result = await runCandidate({ ghFails: true });
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.output, /disposition=/u);
+    assert.doesNotMatch(result.effects, /^pnpm release:prepare|^git push|^gh workflow run/mu);
+  }, 15_000);
+
+  it("keeps a failed candidate whose source equals the admitted source", async () => {
+    assertKept(
+      await runCandidate({
+        older: true,
+        failedWorkflow: "code-quality.yml",
+        candidateSource: "a".repeat(40),
+      }),
+    );
+  }, 15_000);
+
+  it("counts timed_out and startup_failure as failures", async () => {
+    assertRefreshed(
+      await runCandidate({ failedWorkflow: "code-quality.yml", newest: "timed_out" }),
+    );
+    assertRefreshed(
+      await runCandidate({ failedWorkflow: "cli-release-matrix.yml", newest: "startup_failure" }),
+    );
+  }, 30_000);
+
+  it("keeps a candidate whose newest run was cancelled", async () => {
+    assertKept(await runCandidate({ failedWorkflow: "code-quality.yml", newest: "cancelled" }));
+  }, 15_000);
+
+  it("ignores a failed run of the same commit on another branch", async () => {
+    assertKept(await runCandidate({ failedWorkflow: "code-quality.yml", newestBranch: "other" }));
+  }, 15_000);
+
+  it("ignores a failed run that was not dispatched", async () => {
+    assertKept(await runCandidate({ undispatchedRun: "failure" }));
+  }, 15_000);
+});

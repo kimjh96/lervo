@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_062086e18a363bbf7bc43181"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "A work record lands by the heads its agent pushed, however its pull request merged: the pre-push hook names each pushed head, and the turn-end hold that read the merge command is removed."

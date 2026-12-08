@@ -68,6 +68,8 @@ const notStarted = (ledger: WorkLedger) =>
 class Host {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   readonly running = new Set<string>();
+  /** When each running turn began, as the link saw it; absent for a turn it did not see begin. */
+  readonly began = new Map<string, string>();
   readonly committed = new Set<string>();
   readonly background = new Set<string>();
   now = at;
@@ -156,7 +158,12 @@ class Host {
       },
       opening: async (workspaceId, agentId) =>
         this.openings.get(`${workspaceId}/${agentId}`) ?? null,
-      runs: (sessionId) => this.running.has(sessionId),
+      runs: (sessionId, at) => {
+        const began = this.began.get(sessionId);
+        return (
+          this.running.has(sessionId) && (at === undefined || began === undefined || began <= at)
+        );
+      },
       joinFailure: (workspaceId, agentId, code) =>
         this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
@@ -195,8 +202,10 @@ class Host {
     return move;
   }
   async owner(to: Name): Promise<void> {
-    await this.room.ownerWrote(context(to), session(to), this.running.has(session(to)));
+    const busy = this.running.has(session(to));
+    await this.room.ownerWrote(context(to), session(to), busy);
     this.running.add(session(to));
+    if (!busy) this.began.set(session(to), this.now);
   }
   assign(by: Name, to: Name, turnItemId: string, title = "work"): string {
     const itemId = id(this.next++);
@@ -238,6 +247,7 @@ class Host {
     shown: readonly string[] = [],
   ): Promise<RoomDelivery[]> {
     this.running.delete(session(name));
+    this.began.delete(session(name));
     return this.room.ended(context(name), session(name), {
       end: { kind },
       text,
@@ -250,6 +260,7 @@ class Host {
     for (const turn of turns) {
       const name = turn.agentId.slice(4) as Name;
       await this.room.began(context(name), session(name), turn.deliveryId);
+      if (!this.running.has(session(name))) this.began.set(session(name), this.now);
       this.running.add(session(name));
     }
   }
@@ -673,6 +684,56 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       const turns = await host.end("noel", "Done with the owner's words.");
       const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
       expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
+    });
+
+    /**
+     * pli_da69b098: a call whose words were not kept waited on any running turn of the agent that
+     * last changed its record, days after the turn that changed it ended (pli_3c446c84@9 waited for
+     * Yuna's later turns, 04:00-04:54Z).
+     */
+    it("does not wait for a later turn of the answerer when the answer's words were not kept (pli_da69b098)", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      // The core restarted: no words of the answering turn are kept.
+      host.restart();
+      // Days later, Yuna works on the owner's words when Noel is free.
+      host.now = new Date(Date.parse(at) + 2 * 86_400_000).toISOString();
+      await host.owner("yuna");
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call?.agentId).toBe("agt_noel");
+      expect(call!.text).toContain(
+        `(read back) ${session("yuna")}, the turn at ${host.ledger.changedAt.get(work)}`,
+      );
+    });
+
+    it("does not wait for a later turn of the answerer whose answering turn's end the core missed", async () => {
+      const host = new Host();
+      const work = await asked(host, {});
+      // Yuna's answering turn ends while the core does not see it: no words are kept, and the
+      // ledger still lists what the turn reached.
+      host.running.delete(session("yuna"));
+      host.began.delete(session("yuna"));
+      expect(host.ledger.reached.get("agt_yuna\0wsp_room")).toMatchObject([{ itemId: work }]);
+      // Days later, Yuna works on the owner's words when Noel is free.
+      host.now = new Date(Date.parse(at) + 2 * 86_400_000).toISOString();
+      await host.owner("yuna");
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call?.agentId).toBe("agt_noel");
+    });
+
+    it("waits for a running turn of the answerer whose start this core did not see, with no words kept", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      host.restart();
+      // The app names Yuna's turn as running when the core starts: it may be the answering turn.
+      host.running.add(session("yuna"));
+      const turns = await host.end("noel", "Done with the owner's words.");
+      expect(turns.some(({ deliveryId }) => callOf(deliveryId)?.itemId === work)).toBe(false);
+      host.running.delete(session("yuna"));
+      const later = await host.room.due();
+      expect(later.some(({ deliveryId }) => callOf(deliveryId)?.itemId === work)).toBe(true);
     });
 
     it("reads back the answering turn, not the last one, after the core restarted", async () => {

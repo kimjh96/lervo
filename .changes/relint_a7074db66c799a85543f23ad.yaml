@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a7074db66c799a85543f23ad"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A forge denial no longer refuses a repository script that lervo work wait --run runs, such as the release wait: the words after lervo's -- are the command it runs, not files it writes. A script the same call writes is still refused."

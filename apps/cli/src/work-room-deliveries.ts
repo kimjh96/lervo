@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { JoinFailure } from "./room-join-failures.js";
+import type { ClaimedPushes } from "./work-pushed-marker.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
@@ -70,8 +71,11 @@ export interface WorkRoomPorts {
   contextOf(workspaceId: string): Promise<RoomContext | null>;
   /** What a conversation an agent started opens with, while its session has not opened. */
   opening(workspaceId: string, agentId: string): Promise<string | null>;
-  /** Whether a turn of the session runs. */
-  runs(sessionId: string): boolean;
+  /**
+   * Whether a turn of the session runs; with `at`, only one that may have run then, which began by
+   * that time or whose beginning was not seen.
+   */
+  runs(sessionId: string, at?: string): boolean;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /** Of each merge commit among these, the commits it lands, as the repository's Git says. */
@@ -86,6 +90,11 @@ export interface WorkRoomPorts {
    * has the landing wait and none closes by landing.
    */
   onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
+   * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
+   * absent, or null, where no hook names them, so no record lands by a push.
+   */
+  pushed?(sessionId: string): Promise<ClaimedPushes | null>;
   /**
    * The last message of the session's agent, from its transcript: the words of the turn that ran at
    * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.
@@ -240,18 +249,23 @@ export class WorkDeliveries {
     const kept = this.words.of(ledger, record, call.agent);
     const by = kept?.by ?? ledger.causedBy.get(call.itemId);
     const causing = by === undefined ? null : await this.sessionOf(by);
+    const since = ledger.changedAt.get(call.itemId) ?? null;
     // The turn that made the call is still writing; its last message goes with it. Once kept, its
-    // words do not wait for the agent's later turns (pli_51776478).
-    const writing = causing !== null && !sessions.includes(causing) && this.ports.runs(causing);
+    // words do not wait for the agent's later turns (pli_51776478), and neither do words that were
+    // lost: only a turn that ran when the change was written made it (pli_da69b098).
+    const writing =
+      causing !== null &&
+      !sessions.includes(causing) &&
+      this.ports.runs(causing, since ?? undefined);
     if (kept === null && writing) return null;
     // Another agent's turn that changed the record still runs: its words go with the call, also
     // when a change of the called agent's own came after it (Bora, #1074).
-    for (const writer of this.words.writers(ledger, call.itemId, call.agent)) {
-      const at = await this.sessionOf(writer);
-      if (at !== null && !sessions.includes(at) && this.ports.runs(at)) return null;
+    for (const { writer, at } of this.words.writers(ledger, call.itemId, call.agent)) {
+      const session = await this.sessionOf(writer);
+      if (session !== null && !sessions.includes(session) && this.ports.runs(session, at))
+        return null;
     }
     const shown = shownResults(ledger, record);
-    const since = ledger.changedAt.get(call.itemId) ?? null;
     const deliveryId = deliveryIdOf(call);
     const called = ledger.called.get(call.itemId) ?? 0;
     const exchanges = (await this.ports.reasons?.(call.itemId)) ?? [];

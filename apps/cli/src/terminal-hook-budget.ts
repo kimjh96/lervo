@@ -199,5 +199,6 @@ export function budgetTerminalStages(
     },
     finalize: (...args) => timing.finalize(...args),
     delivery: () => timing.delivery?.(),
+    coldState: (stage, coldState) => timing.coldState?.(stage, coldState),
   };
 }
