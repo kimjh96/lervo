@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { unapprovedWords } from "../src/work-record-approval.js";
 import { resultsLanded } from "../src/work-record-landed.js";
-import { landedReviewId } from "../src/work-record-landed-review.js";
+import { landedReviewerAskId, landedReviewId } from "../src/work-record-landed-review.js";
 import { agent, at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /**
@@ -112,7 +112,28 @@ describe("a result that landed past its approval (pli_78809554)", () => {
     expect(look(room).events).toEqual([]);
   });
 
-  it("starts nothing for the worker's own word", () => {
+  /** Bora on 7f8a89a29: a look that holds a landed result must call somebody, whatever word holds. */
+  function asksWorkerOnce(room: Room, work: string, worker: typeof juno, name: string) {
+    room.calls();
+    const itemId = landedReviewerAskId(work, merge);
+    expect(room.apply(look(room))).toMatchObject({ ok: true, itemId });
+    expect(room.record(itemId)).toMatchObject({
+      parentId: work,
+      requester: worker,
+      worker,
+      reviews: null,
+      state: "open",
+      title: `Find another reviewer for 222222222, which landed for ${work} unapproved`,
+      doneWhen: `Another reviewer's verdict on ${head}: no word that holds it can be asked again`,
+    });
+    expect(room.calls()).toEqual([`${name}:${itemId}`]);
+    // A second look calls nobody, and the result stays open.
+    expect(look(room).events).toEqual([]);
+    expect(room.calls()).toEqual([]);
+    expect(room.record(work)).toMatchObject({ state: "open" });
+  }
+
+  it("asks the worker once to find another reviewer when only its own word holds", () => {
     const room = new Room();
     const work = room.given(yuna, juno, room.owner(yuna));
     const review = room.review(juno, orin, work, work);
@@ -122,15 +143,25 @@ describe("a result that landed past its approval (pli_78809554)", () => {
     expect(unapprovedWords(room.ledger, room.record(work), merge, landed)).toMatchObject([
       { by: orin, holds: "own" },
     ]);
-    expect(look(room).events).toEqual([]);
+    asksWorkerOnce(room, work, orin, "orin");
   });
 
-  it("starts nothing for a reviewer that is gone, which only another approval answers", () => {
+  it("asks the worker once to find another reviewer when only a gone reviewer's word holds", () => {
     const { room, work } = landedPastApproval();
     room.gone(orin, yuna);
     expect(unapprovedWords(room.ledger, room.record(work), merge, landed)).toMatchObject([
       { holds: "gone" },
     ]);
-    expect(look(room).events).toEqual([]);
+    asksWorkerOnce(room, work, juno, "juno");
+  });
+
+  it("gives a reviewer whose word holds a review instead of asking the worker", () => {
+    const { room, work } = landedPastApproval();
+    const second = room.review(juno, bora, work, work);
+    expect(room.done(bora, second, approved, "approve").ok).toBe(true);
+    room.gone(orin, yuna);
+    room.apply(look(room));
+    expect(room.ledger.records.has(landedReviewerAskId(work, merge))).toBe(false);
+    expect(room.record(landedReviewId(work, merge, bora.agentId)).worker).toEqual(bora);
   });
 });
