@@ -220,28 +220,45 @@ function lateMoves(frames, settlesBy) {
  * The times of frames in which no word shows at 0.05 or more, between a frame and a later one that
  * both show words at 0.5 or more, in the sentence's clauses as a whole or in one clause's place:
  * the words go before the words that come for them show, so the sentence or a clause stands empty.
- * A separator kept whole beside a changing clause is not its words. Words cross in one place on
- * one clock (ADE motion, "Working status"), so no such frame may come.
+ * A separator kept whole beside a changing clause is not its words. A clause's place counts only
+ * while it is on the line, so a clause that leaves and comes back later stood nowhere between.
+ * Words cross in one place on one clock (ADE motion, "Working status"), so no such frame may come.
  */
 export function hollows(frames) {
   const keys = new Set(frames.flatMap((frame) => frame.texts.map((each) => each.clause)));
   keys.delete(null);
-  const gaps = (inside) => {
-    const words = frames.map((frame) =>
-      Math.max(
-        0,
-        ...frame.texts
-          .filter((each) => inside(each.clause) && !SEPARATOR.test(each.text))
-          .map((each) => each.opacity),
-      ),
-    );
-    const first = words.findIndex((opacity) => opacity >= 0.5);
-    const last = words.findLastIndex((opacity) => opacity >= 0.5);
-    return frames.filter((frame, at) => at > first && at < last && words[at] < 0.05);
+  // The most a frame shows of the words `inside` takes, or null where none of them is on the line.
+  const wordsOf = (inside) =>
+    frames.map((frame) => {
+      const words = frame.texts.filter((each) => inside(each.clause) && !SEPARATOR.test(each.text));
+      return words.length === 0 ? null : Math.max(...words.map((each) => each.opacity));
+    });
+  // The frames with no words at 0.05 between two with words at 0.5, in each stretch on the line.
+  const gaps = (words, whole) => {
+    const found = [];
+    for (let start = 0; start < words.length;) {
+      let end = start;
+      while (end < words.length && (whole || words[end] !== null)) end += 1;
+      const run = words.slice(start, end).map((opacity) => opacity ?? 0);
+      const first = run.findIndex((opacity) => opacity >= 0.5);
+      const last = run.findLastIndex((opacity) => opacity >= 0.5);
+      for (let at = first + 1; first >= 0 && at < last; at += 1)
+        if (run[at] < 0.05) found.push(frames[start + at]);
+      start = Math.max(end, start + 1);
+    }
+    return found;
   };
   const hollow = new Set([
-    ...gaps((clause) => clause !== null),
-    ...[...keys].flatMap((key) => gaps((clause) => clause === key)),
+    ...gaps(
+      wordsOf((clause) => clause !== null),
+      true,
+    ),
+    ...[...keys].flatMap((key) =>
+      gaps(
+        wordsOf((clause) => clause === key),
+        false,
+      ),
+    ),
   ]);
   return frames.filter((frame) => hollow.has(frame)).map((frame) => frame.t);
 }

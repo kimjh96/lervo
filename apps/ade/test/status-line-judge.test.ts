@@ -83,7 +83,26 @@ describe("the status line judge's hollow frames", () => {
       ],
       [["Read", 1, "Haru"]],
     );
-    expect([hollows(crossing), hollows(filled), hollows(leaving)]).toEqual([[], [], []]);
+    // The clause leaves, another stands alone, and the first comes back with new words.
+    const returning = framesOf(
+      [["Thinking", 1, "work"]],
+      [
+        ["Thinking", 0.5, "work"],
+        ["Needs you", 0.5, "needs"],
+      ],
+      [["Needs you", 1, "needs"]],
+      [
+        ["Needs you", 0.5, "needs"],
+        ["Thinking", 0.5, "work"],
+      ],
+      [["Thinking", 1, "work"]],
+    );
+    expect([hollows(crossing), hollows(filled), hollows(leaving), hollows(returning)]).toEqual([
+      [],
+      [],
+      [],
+      [],
+    ]);
   });
 });
 
