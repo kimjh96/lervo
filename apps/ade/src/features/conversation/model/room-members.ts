@@ -2,9 +2,8 @@
 import type { HostMessage } from "@lervo/session-host-contract";
 
 import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
-import { useWorkspaceStore } from "../../workspaces/model";
+import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
 import type { MemberLane } from "./room";
-import { forgetArrivals, withoutArrivals } from "./arrivals";
 import { useRoomStore } from "./room-store";
 import { applyAppended, applyDelta, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
 

@@ -1,11 +1,12 @@
 import type { ClientMessage, HostMessage } from "@lervo/session-host-contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   bindWorkspaces,
   reloadWorkspaces,
   restoreWorkspaces,
 } from "../src/features/workspaces/model/controller";
+import { ARRIVAL_MS } from "../src/features/workspaces/model/arrivals";
 import {
   arrivals,
   groupByRepository,
@@ -20,7 +21,7 @@ import {
   SessionHostCommands,
   type ShellMessage,
 } from "../src/platform/session-host";
-import { type ListCache, type Lists, RequestFailure } from "../src/ports";
+import { type ApplicationCommands, type ListCache, type Lists, RequestFailure } from "../src/ports";
 
 function workspace(id: string, repositoryName: string, preparedAt: string): Workspace {
   return {
@@ -342,6 +343,29 @@ describe("reloading the lists", () => {
     );
     expect(useWorkspaceStore.getState().workspaces).toEqual(kept);
     expect(useWorkspaceStore.getState().listFailure).toBe("application_failed");
+  });
+
+  it("forgets an arrival once its entrance has played, so a row mounted again stays still", async () => {
+    vi.useFakeTimers();
+    try {
+      let listed = [workspace("a", "web", "2026-11-23T01:00:00Z")];
+      const commands = {
+        run: (name: string) =>
+          Promise.resolve(
+            name === "workspace.list" ? { workspaces: listed, commands: [] } : { repositories: [] },
+          ),
+      } as unknown as ApplicationCommands;
+      await reloadWorkspaces(commands);
+      listed = [workspace("b", "web", "2026-11-23T02:00:00Z"), ...listed];
+      await reloadWorkspaces(commands);
+      expect([...useWorkspaceStore.getState().arrived]).toEqual(["b"]);
+      vi.advanceTimersByTime(ARRIVAL_MS - 1);
+      expect([...useWorkspaceStore.getState().arrived]).toEqual(["b"]);
+      vi.advanceTimersByTime(1);
+      expect(useWorkspaceStore.getState().arrived.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

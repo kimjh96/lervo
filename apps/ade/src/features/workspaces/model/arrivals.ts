@@ -17,7 +17,10 @@ export function withoutArrivals(
     : arrived;
 }
 
-/** Forgets `ids` once their entrance has played, through `forget`. */
+/**
+ * Forgets `ids` once their entrance has played, through `forget`, so a view that mounts them again,
+ * such as a list shown again after a project switch, shows them as loaded.
+ */
 export function forgetArrivals(
   ids: readonly string[],
   forget: (ids: ReadonlySet<string>) => void,
