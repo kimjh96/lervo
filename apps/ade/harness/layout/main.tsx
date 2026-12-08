@@ -24,6 +24,7 @@ import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessag
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
+import { arrivals } from "./arrivals";
 import { following, followingAppend } from "./following";
 import { speakers } from "./speakers";
 
@@ -243,6 +244,7 @@ function notice(): void {
       speakers: () => void;
       following: () => void;
       followingAppend: () => void;
+      arrivals: ReturnType<typeof arrivals>;
     };
   }
 ).__layout = {
@@ -253,4 +255,5 @@ function notice(): void {
   speakers: () => speakers(root, intl),
   following: () => following(root, intl),
   followingAppend,
+  arrivals: arrivals(root, intl),
 };

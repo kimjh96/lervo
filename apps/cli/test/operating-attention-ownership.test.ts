@@ -271,20 +271,6 @@ describe("attention authority at consequential effects", () => {
       agentIds: ["agt_0123456789abcdef01234567"],
       unattributed: 1,
     },
-    gh_pr_merge_release_held: {
-      ...base,
-      actionOwner: "agent",
-      requiresUserAction: false,
-      kind: "gh_pr_merge_release_held",
-      state: "observed",
-      itemId: "gh_pr_merge_release_held",
-      count: 2,
-      unreadable: 1,
-      firstAt: healthNow.toISOString(),
-      since: healthNow.toISOString(),
-      agentIds: ["agt_0123456789abcdef01234567"],
-      unattributed: 0,
-    },
     conversation_language_mismatch: {
       ...base,
       actionOwner: "agent",
@@ -646,7 +632,6 @@ describe("attention authority at consequential effects", () => {
     ["git_hook_skipped_user_owned", "repository upgrade", false],
     // ADR-0704: the provider hook refused each push before it ran, so nothing waits on anyone.
     ["git_push_verify_skipped", "provider hook", false],
-    ["gh_pr_merge_release_held", "provider hook", false],
     // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
     ["repository_rule_set_missed", "knowledge hook", false],
     // ADR-0728: agents shorten a long block; only the owner upgrades the provider CLI.

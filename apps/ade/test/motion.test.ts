@@ -18,6 +18,9 @@ import {
 // @ts-expect-error The frame cut is a plain build script without type declarations.
 import { isCut } from "../scripts/frame-cut.mjs";
 
+/** The stylesheet of the one overlay motion, which may key a blur. */
+const OVERLAY = "packages/ui/src/Overlay/Overlay.module.css";
+
 /** The indexes of `values`, one a frame, whose change from the frame before is a cut. */
 const cutsOf = (values: readonly number[]) =>
   values.flatMap((value, at) => {
@@ -228,10 +231,13 @@ describe("the motion check", () => {
       .d { backdrop-filter: blur(var(--glass-overlay-blur)); }
       .d[data-closing] { animation: d var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes d { 100.0% { opacity: 0; } }
+      .g { backdrop-filter: blur(var(--glass-overlay-blur)); animation: g var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes g { 5E1% { opacity: 0.5; } }
     `;
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: .a fades in an element with a backdrop blur",
       "x.css: .b fades in an element with a backdrop blur",
+      "x.css: .g fades in an element with a backdrop blur",
       "x.css: .d[data-closing] closes a glass surface by its opacity",
     ]);
   });
@@ -325,9 +331,9 @@ describe("the motion check", () => {
       @keyframes glass-close { to { background-color: transparent; box-shadow: none; backdrop-filter: blur(0); } }
       @keyframes tint { to { background-color: transparent; } }
     `;
-    expect(motionViolations(css, "x.css")).toEqual([
-      "x.css: @keyframes tint animates background-color",
-      "x.css: .menu[data-closing] closes a glass surface by its opacity",
+    expect(motionViolations(css, OVERLAY)).toEqual([
+      `${OVERLAY}: @keyframes tint animates background-color`,
+      `${OVERLAY}: .menu[data-closing] closes a glass surface by its opacity`,
     ]);
   });
 
@@ -472,22 +478,33 @@ describe("the motion check", () => {
       .blur { backdrop-filter: blur(var(--glass-backdrop-blur)); animation: blur-in var(--motion-duration-enter) var(--motion-easing-fade); }
       @keyframes blur-in { from { backdrop-filter: blur(0); } }
     `;
-    expect(motionViolations(css, "x.css")).toEqual([
-      "x.css: glass closes by lervo-glass-close but never opens by lervo-glass-open",
-      "x.css: .menu opens a glass surface by something other than its glass",
+    expect(motionViolations(css, OVERLAY)).toEqual([
+      `${OVERLAY}: glass closes by lervo-glass-close but never opens by lervo-glass-open`,
+      `${OVERLAY}: .menu opens a glass surface by something other than its glass`,
     ]);
     const mirrored = css.replace(
       "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
       "global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade)",
     );
-    expect(motionViolations(mirrored, "x.css")).toEqual([]);
+    expect(motionViolations(mirrored, OVERLAY)).toEqual([]);
     const late = css.replace(
       "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
       "global(lervo-glass-open) var(--motion-duration-change) var(--motion-easing-standard)",
     );
-    expect(motionViolations(late, "x.css")).toEqual([
-      "x.css: an arrival runs over something other than enter on the fade easing",
+    expect(motionViolations(late, OVERLAY)).toEqual([
+      `${OVERLAY}: an arrival runs over something other than enter on the fade easing`,
     ]);
+  });
+
+  it("keys a blur only in the shared glass keyframes and the one overlay motion", () => {
+    const css = `
+      .blur { backdrop-filter: blur(var(--glass-backdrop-blur)); animation: blur-in var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes blur-in { from { backdrop-filter: blur(0); } }
+    `;
+    expect(motionViolations(css, "packages/ui/src/Sheet/Sheet.module.css")).toEqual([
+      "packages/ui/src/Sheet/Sheet.module.css: @keyframes blur-in keys a blur; overlays and glass open and close by the shared motion",
+    ]);
+    expect(motionViolations(css, OVERLAY)).toEqual([]);
   });
 
   it("rejects glass drawn in a view without the mark its crossing keeps whole", () => {

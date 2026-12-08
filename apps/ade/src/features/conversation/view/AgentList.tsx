@@ -93,12 +93,7 @@ function ListEntry(props: { arrived: boolean; leaving: boolean; children: ReactN
   const [arrived] = useState(props.arrived);
   const space = useItemSpace<HTMLDivElement>(arrived, props.leaving);
   return (
-    <div
-      ref={space}
-      className={styles.entryRow}
-      data-arrived={arrived ? "" : undefined}
-      aria-hidden={props.leaving ? true : undefined}
-    >
+    <div ref={space} className={styles.entryRow} aria-hidden={props.leaving ? true : undefined}>
       {props.children}
     </div>
   );

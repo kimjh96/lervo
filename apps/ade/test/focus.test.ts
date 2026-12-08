@@ -42,6 +42,7 @@ describe("the focus check", () => {
           <button className={styles.chip} onClick={() => { if (a > b) run(); }}>A</button>
           <button className={styles.ringed}>B</button>
           <button className={styles.hidden}>C</button>
+          <button className={styles.carried}>E</button>
           <button className={styles.item} tabIndex={-1}>D</button>
           <input className={styles.field} />
         </>
@@ -50,11 +51,14 @@ describe("the focus check", () => {
     const css = `
       .ringed:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); }
       .hidden:focus { outline: none; }
+      .carried:focus-visible { --x-box-shadow: inset 0 0 0 var(--focus-ring-width) red; }
       .row:has(.field:focus-visible) { outline: var(--focus-ring-width) solid var(--color-accent); }
     `;
     expect(ringViolations(source, "x/X.tsx", () => css)).toEqual([
       "x/X.tsx: <button> styled .chip draws no focus ring",
       "x/X.tsx: <button> styled .hidden draws no focus ring",
+      // A custom property keeps a value for a var(); it draws no ring itself (pli_13eac43c).
+      "x/X.tsx: <button> styled .carried draws no focus ring",
     ]);
   });
 

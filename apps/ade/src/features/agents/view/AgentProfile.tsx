@@ -218,7 +218,6 @@ function ConversationRow(props: { arrived: boolean; leaving: boolean; children: 
     <div
       ref={space}
       className={styles.conversation}
-      data-arrived={props.arrived ? "true" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >

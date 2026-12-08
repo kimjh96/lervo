@@ -5,7 +5,7 @@
 // pli_c8cb2628). An overlay opened from the card, such as the image viewer, gives the caret back
 // while React commits, so the card must follow native focus events and open again (Orin,
 // pli_dcf40d1d).
-/* global document */
+/* global document, innerWidth */
 import assert from "node:assert/strict";
 
 /** The reply card's height, which only its text's wrapping and breaks may change. */
@@ -78,6 +78,28 @@ export function replyCardChecks(theme, { show, settle }) {
       await settle(page);
       const at = await page.evaluate(() => document.activeElement?.tagName);
       assert.equal(at, "TEXTAREA", `${theme}: the caret went to ${at}`);
+    },
+    // The viewer's controls are no flex box, so the count holds its own center; moved under the
+    // shared overlay, it fell to the window's left edge (pli_003f024e).
+    [`the image viewer centers its count under the image, in ${theme}`]: async (page) => {
+      await show(page, "L2", theme);
+      await page.evaluate(() =>
+        globalThis.__questions.drop(["/Users/me/Pictures/a.png", "/Users/me/Pictures/b.png"]),
+      );
+      await settle(page);
+      const card = page.locator("form").filter({ has: page.locator("textarea") });
+      await card.locator("li button").first().click();
+      await settle(page);
+      const off = await page.evaluate(() => {
+        const count = document.querySelector('[role="dialog"] p')?.getBoundingClientRect();
+        return count === undefined
+          ? null
+          : Math.abs((count.left + count.right) / 2 - innerWidth / 2);
+      });
+      assert.notEqual(off, null, `${theme}: the viewer shows no count for two images`);
+      assert.ok(off <= 1, `${theme}: the count sits ${off} px off the window's center`);
+      await page.keyboard.press("Escape");
+      await settle(page);
     },
     [`the reply card stays one line, without send until text, and grows at a break, in ${theme}`]:
       async (page) => {

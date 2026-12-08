@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
+import { declares } from "./declarations.mjs";
 import { interfaceFiles } from "./interface-sources.mjs";
 import { controls, interfaceModules, stylesheetsOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
@@ -42,8 +43,8 @@ function drawsRing(css, className) {
   return [...css.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)].some(
     ([, selector, body]) =>
       focused.test(selector) &&
-      (/(?:^|[;\s])outline\s*:\s*(?![\s0]|none\b)/u.test(body) ||
-        /box-shadow\s*:[^;]*--focus-ring-width/u.test(body)),
+      (declares(body, "outline", /^(?!0|none\b)/u) ||
+        declares(body, "box-shadow", /--focus-ring-width/u)),
   );
 }
 

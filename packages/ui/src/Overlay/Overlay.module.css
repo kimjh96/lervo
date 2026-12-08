@@ -1,0 +1,127 @@
+/* The one motion of every overlay: the sheet, the image viewer, and the menu (ADE motion,
+   "Overlays"). It opens as its closing played backwards, over `enter` on the fade easing, and closes
+   over `leave` on the same easing (principle 13):
+
+   - a dialog's layer blurs the window behind it by the blur's radius, never by its opacity, under
+     a veil of the glass tint that fades;
+   - glass gains its tint, its blur's radius, and its shadow from nothing as it rises from
+     `motion.scale`, and loses them sinking back;
+   - what the overlay holds fades in and out on the same clock.
+
+   Nothing that blurs fades as a whole: WebKit draws no backdrop blur under or on an element whose
+   opacity animates, and switched it on at the end, so a blur snapped in. The overlay's root marks
+   its closing with `data-closing`. */
+
+/* A dialog's layer: the window's size, so what it holds centers in it and its percentage bounds
+   resolve, and on the dialog layer, so a menu opened inside stacks over it (ADE design system,
+   "Layers"). It renders into the document's body, so no clipped ancestor holds it. */
+.layer {
+  position: fixed;
+  z-index: var(--stack-dialog);
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-48);
+}
+
+.layer[data-closing],
+.glass[data-closing] {
+  pointer-events: none;
+}
+
+/* A blur shows most in its first pixels of radius, so it eases in and out slowly at both ends. */
+.blur {
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-saturate));
+  pointer-events: none;
+  animation: overlay-blur-in var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.layer[data-closing] .blur {
+  animation: overlay-blur-out var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
+/* The veil tints the blurred window, more under an image, whose own colors would otherwise
+   compete with what lies behind it. A press on it is a press outside what the overlay holds. */
+.veil {
+  position: absolute;
+  inset: 0;
+  background-color: color-mix(
+    in srgb,
+    var(--glass-tint-color) calc(var(--glass-veil-dialog) * 100%),
+    transparent
+  );
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.veil[data-veil="image"] {
+  background-color: color-mix(
+    in srgb,
+    var(--glass-tint-color) calc(var(--glass-veil-image) * 100%),
+    transparent
+  );
+  cursor: zoom-out;
+}
+
+/* Glass leaves by its glass, never by its own opacity, so it keeps its blur to its last frame. */
+.glass {
+  animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.glass[data-closing],
+.layer[data-closing] .glass {
+  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
+    forwards;
+}
+
+.content {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.glass[data-closing] .content,
+.layer[data-closing] .content {
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
+/* A picture the overlay holds, such as the viewer's image, is both: it rises with the glass, its
+   shadow from nothing, and fades with the content, and closing plays that forward. */
+.picture {
+  animation:
+    global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade),
+    global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+/* A picture that replaces another crosses it in place, on one clock over `enter`: the new one fades
+   in as the old one fades out from the opacity on screen, so their opacities sum to one in every
+   frame (ADE motion, rule 3). Only the overlay's opening rises. */
+.picture[data-crossing] {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.picture[data-leaving] {
+  animation: global(lervo-leave) var(--motion-duration-enter) var(--motion-easing-fade) forwards;
+}
+
+.layer[data-closing] .picture {
+  animation:
+    global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards,
+    global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
+.layer[data-closing] .veil {
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
+@keyframes overlay-blur-in {
+  from {
+    backdrop-filter: blur(0) saturate(1);
+  }
+}
+
+@keyframes overlay-blur-out {
+  to {
+    backdrop-filter: blur(0) saturate(1);
+  }
+}
