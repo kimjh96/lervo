@@ -1,6 +1,6 @@
 // ADR-0765: the owner's delegate takes, sends back, and drops what the owner holds, with the real
 // command, store, and agent registry, and the change says it was made for the owner.
-import type { WorkforceAgent } from "@lervo/agent-workforce";
+import { listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   assignWork,
@@ -31,10 +31,11 @@ import { workCallText } from "../src/work-call-text.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { isOwnerDelegate, ownerDelegateFor } from "../src/work-owner-delegate.js";
 import { ownerDelegateOf } from "../src/work-room-deliveries.js";
+import { residentRoomPorts } from "../src/work-link-resident.js";
 import {
-  launchRecordsStamp,
   OwnerDelegates,
   ownerDelegateParty,
+  ownerDelegateStamp,
 } from "../src/work-room-owner-delegate.js";
 import {
   caller,
@@ -298,7 +299,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     const asked: string[] = [];
     const reported: unknown[] = [];
     const portOf = (read: (root: string) => Promise<WorkAgent | null>) => {
-      const delegates = new OwnerDelegates(read, () => launchRecordsStamp(launches()));
+      const delegates = new OwnerDelegates(read, (root) => ownerDelegateStamp(root, launches()));
       return {
         ownerDelegate: {
           of: (root: string, ledger: WorkLedger) => delegates.of(root, ledger),
@@ -354,6 +355,55 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(await ownerDelegateOf(failing, at.root, ledger)).toBeNull();
     expect(reported).toEqual([new Error("unreadable"), new Error("unreadable")]);
     expect(await ownerDelegateOf({}, at.root, ledger)).toBeNull();
+  });
+
+  it("reads again when the delegate is suspended or retired, and calls nobody then", async () => {
+    const at = await room();
+    let reads = 0;
+    const delegates = new OwnerDelegates(
+      (root) => {
+        reads += 1;
+        return ownerDelegateParty(root, launches());
+      },
+      (root) => ownerDelegateStamp(root, launches()),
+    );
+    const status = async (agentId: string, to: string) => {
+      const changed = io(at.root);
+      const { revision } = (await listAgents(at.root)).find((one) => one.agentId === agentId)!;
+      const code = await runAgentCommand(
+        ["status", "--agent", agentId, "--status", to, "--revision", `${revision}`, "--write"],
+        changed.value,
+      );
+      expect(code, changed.stderr.join("")).toBe(0);
+    };
+    await at.stoppedAtTop();
+    const ledger = await at.ledger();
+    expect(await delegates.of(at.root, ledger)).toEqual(party(at.yuna));
+    expect(reads).toBe(1);
+    // pli_5858e4bf: the registry changed, so what was judged may no longer hold.
+    await status(at.yuna, "suspended");
+    expect(await delegates.of(at.root, ledger)).toBeNull();
+    expect(reads).toBe(2);
+    expect(pendingWorkCalls(ledger, new Date().toISOString(), null)).toEqual([]);
+    expect(await delegates.of(at.root, ledger)).toBeNull();
+    expect(reads).toBe(2);
+    await status(at.yuna, "active");
+    expect(await delegates.of(at.root, ledger)).toEqual(party(at.yuna));
+    await status(at.yuna, "retired");
+    expect(await delegates.of(at.root, ledger)).toBeNull();
+    expect(reads).toBe(4);
+  });
+
+  it("says in the resident that the delegate did not read, by its code alone", () => {
+    const reported: string[] = [];
+    const ports = residentRoomPorts(
+      () => false,
+      (message) => reported.push(message),
+      () => undefined,
+    );
+    ports.ownerDelegate?.unreadable("/repository", new Error("secret detail"));
+    ports.unreadable("/repository", new Error("secret detail"));
+    expect(reported).toEqual(["owner_delegate_unreadable", "work_records_unreadable"]);
   });
 
   it("tells the delegate that the owner holds it and what it may do", async () => {

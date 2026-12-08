@@ -13,7 +13,7 @@ import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
 import { mentionsShown, nextShown } from "./work-notices.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
-import { WorkRoom } from "./work-room.js";
+import { WorkRoom, type WorkRoomPorts } from "./work-room.js";
 import { saveFailureLine } from "./work-save-failures.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
 import type { RoomJoinFailures } from "./room-join-failures.js";
@@ -66,6 +66,30 @@ async function watchRecords(
   };
 }
 
+/**
+ * The work room's ports in the resident process, each failure said as its code: records that do
+ * not read, a held end that was not saved, and an owner's delegate that does not read (ADR-0768).
+ */
+export function residentRoomPorts(
+  runs: (sessionId: string) => boolean,
+  report: (message: string) => void,
+  notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
+  joinFailures?: RoomJoinFailures,
+): WorkRoomPorts {
+  return workRoomPorts(
+    runs,
+    () => report("work_records_unreadable"),
+    (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
+    (sessionId, error) => {
+      report(saveFailureLine("work_turn_unrecorded", 1, error));
+      notice(sessionId, "work_turn_unrecorded");
+    },
+    (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
+    (sessionId, next) => notice(sessionId, "work_next", nextShown(next)),
+    () => report("owner_delegate_unreadable"),
+  );
+}
+
 export function residentWorkLink(
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
@@ -74,20 +98,7 @@ export function residentWorkLink(
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
   const runs = (sessionId: string) => link?.runs(sessionId) === true;
-  const room = new WorkRoom(
-    workRoomPorts(
-      runs,
-      () => report("work_records_unreadable"),
-      (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
-      (sessionId, error) => {
-        report(saveFailureLine("work_turn_unrecorded", 1, error));
-        notice(sessionId, "work_turn_unrecorded");
-      },
-      (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
-      (sessionId, next) => notice(sessionId, "work_next", nextShown(next)),
-      () => report("owner_delegate_unreadable"),
-    ),
-  );
+  const room = new WorkRoom(residentRoomPorts(runs, report, notice, joinFailures));
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again.
   const moveOldRecords = moveOldRecordsAtStart(report);

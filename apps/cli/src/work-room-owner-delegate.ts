@@ -2,7 +2,7 @@
 // in the conversation where it last started a session that was not removed since.
 import { stat } from "node:fs/promises";
 
-import { listAgents } from "@lervo/agent-workforce";
+import { agentListingSourcePaths, listAgents } from "@lervo/agent-workforce";
 import { ownerCallKeys, type WorkAgent, type WorkLedger } from "@lervo/repository-knowledge";
 
 import { hostedLaunchRecordsPath, readHostedLaunchRecords } from "./hosted-launch-records.js";
@@ -27,24 +27,41 @@ export async function ownerDelegateParty(
   return launch === undefined ? null : { kind: "agent", agentId, workspaceId: launch.workspaceId };
 }
 
-/** How the launch records stand now: a conversation that starts or is removed changes it. */
-export async function launchRecordsStamp(
+async function fileStamp(path: string): Promise<string> {
+  const stats = await stat(path).catch(() => null);
+  return stats === null ? "none" : `${stats.ino}:${stats.mtimeMs}:${stats.size}`;
+}
+
+/**
+ * How what {@link ownerDelegateParty} reads stands now: the project's agent registry, which a hire,
+ * a suspension, a retirement, or a change of role changes (pli_5858e4bf), and the launch records,
+ * which a conversation that starts or is removed changes. A registry whose path does not resolve
+ * stamps as missing, as the read finds no agents there or fails on its own.
+ */
+export async function ownerDelegateStamp(
+  root: string,
   launches: string = hostedLaunchRecordsPath(),
 ): Promise<string> {
-  const stats = await stat(launches).catch(() => null);
-  return stats === null ? "none" : `${stats.mtimeMs}:${stats.size}`;
+  const registry = await agentListingSourcePaths(root).then(
+    ({ files }) => files,
+    () => [],
+  );
+  const stamps = await Promise.all([launches, ...registry].map(fileStamp));
+  return stamps.join("|");
 }
 
 interface Judged {
   /** The owner's records, each at the revision this read judged, as {@link ownerCallKeys} names them. */
   readonly keys: ReadonlySet<string>;
-  readonly launches: string;
+  /** {@link ownerDelegateStamp} as it stood before that read. */
+  readonly stamp: string;
   readonly delegate: WorkAgent | null;
 }
 
 /**
  * The owner's delegate, read again only when what it judged may have changed: a record the owner
- * holds changed since, or a conversation started or was removed (pli_5858e4bf). The delegate's own
+ * holds changed since, an agent was hired, suspended, retired, or given another role, or a
+ * conversation started or was removed (pli_5858e4bf). The delegate's own
  * work that went up, or a project with no delegate, keeps the same keys, so it is read once and not
  * on every pass. A read that fails is not kept, so the next pass reads again.
  */
@@ -53,18 +70,17 @@ export class OwnerDelegates {
 
   constructor(
     private readonly read: (root: string) => Promise<WorkAgent | null> = ownerDelegateParty,
-    private readonly stamp: () => Promise<string> = launchRecordsStamp,
+    private readonly stamp: (root: string) => Promise<string> = ownerDelegateStamp,
   ) {}
 
   async of(root: string, ledger: WorkLedger): Promise<WorkAgent | null> {
     const keys = ownerCallKeys(ledger);
     if (keys.length === 0) return null;
-    const launches = await this.stamp();
+    const stamp = await this.stamp(root);
     const last = this.judged.get(root);
-    if (last?.launches === launches && keys.every((key) => last.keys.has(key)))
-      return last.delegate;
+    if (last?.stamp === stamp && keys.every((key) => last.keys.has(key))) return last.delegate;
     const delegate = await this.read(root);
-    this.judged.set(root, { keys: new Set(keys), launches, delegate });
+    this.judged.set(root, { keys: new Set(keys), stamp, delegate });
     return delegate;
   }
 }
