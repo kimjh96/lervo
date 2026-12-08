@@ -6,12 +6,14 @@ import { LERVO, sameParty, type WorkLedger } from "./work-record.js";
 import { unapprovedWords, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import { reviewWhatLanded } from "./work-record-landed-review.js";
+import { pushedLandingCommits, pushesLanded } from "./work-record-pushed.js";
 
-/** The commits of open results that a look asks Git about, each once. */
+/** The commits of open results, and the heads pushed for open records, that a look asks Git about. */
 export function landingCommits(ledger: WorkLedger): string[] {
   const commits = new Set<string>();
   for (const record of ledger.records.values())
     if (record.state === "open" && record.result?.commit != null) commits.add(record.result.commit);
+  for (const commit of pushedLandingCommits(ledger)) commits.add(commit);
   return [...commits];
 }
 
@@ -69,5 +71,7 @@ export function resultsLanded(
     draft.change(record.itemId, "ready", {}, true);
     ended.push(record.itemId);
   }
+  // ADR-0789: a record with no result commit is called once when a head pushed for it lands.
+  ended.push(...pushesLanded(draft, onMain, look.now));
   return { ok: true, itemId: ended[0] ?? "", events: draft.events };
 }

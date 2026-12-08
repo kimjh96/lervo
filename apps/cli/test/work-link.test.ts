@@ -43,6 +43,8 @@ function link(
     cutOffFails?: number;
     /** Settles when the first end may be saved. */
     firstSaved?: Promise<void>;
+    /** What may go out, as the room judges it from which sessions this link counts as running. */
+    dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
   } = {},
 ) {
   const did: string[] = [];
@@ -57,6 +59,7 @@ function link(
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
   let due = options.due ?? [];
+  const dueNow = () => options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due;
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
     senderOf: () => null,
@@ -103,13 +106,13 @@ function link(
         throw new Error("the records cannot be read");
       }
       did.push(`cutOff ${running.toSorted().join(",")}`);
-      return due;
+      return dueNow();
     },
     reported: async ({ deliveryId, outcome }) => {
       did.push(`reported ${deliveryId} ${outcome}`);
       return deliveryId !== "wrk_9";
     },
-    due: async () => due,
+    due: async () => dueNow(),
     lastWorked: async () => null,
     nextReset: async () => options.resetAt ?? null,
   };
@@ -121,8 +124,9 @@ function link(
     return context(sessionId);
   };
   const timers: { at: number; run: () => void }[] = [];
+  let now = Date.parse("2026-12-02T10:00:00.000Z");
   const made = new WorkLink(room, readContext, {
-    now: () => Date.parse("2026-12-02T10:00:00.000Z"),
+    now: () => now,
     schedule: (run, delayMs) => {
       const timer = { at: delayMs, run };
       timers.push(timer);
@@ -156,6 +160,7 @@ function link(
     end,
     change: () => records(),
     setDue: (next: RoomDelivery[]) => (due = next),
+    setNow: (at: string) => (now = Date.parse(at)),
   };
 }
 
@@ -236,6 +241,44 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(made.runs("juno")).toBe(false);
     await end("juno", [], [begins]);
     expect(made.runs("juno")).toBe(true);
+  });
+
+  // pli_da69b098: a call waited days for whatever turn the agent that changed its record ran next.
+  it("says whether a running turn may have run at a time: one that began by then", async () => {
+    const { made, end, setNow } = link();
+    made.sent("juno", CALL, false);
+    setNow("2026-12-02T10:05:00.000Z");
+    made.sent("juno", undefined, true);
+    expect(made.runs("juno")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T10:00:00.000Z")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T09:59:59.999Z")).toBe(false);
+    await end("orin", [], [begins]);
+    expect(made.runs("orin", "2026-12-02T10:04:00.000Z")).toBe(false);
+    expect(made.runs("orin", "2026-12-02T10:05:00.000Z")).toBe(true);
+    await end("orin", [{ kind: "normal" }], [finished]);
+    expect(made.runs("orin", "2026-12-02T10:05:00.000Z")).toBe(false);
+  });
+
+  it("dates a turn by when a message was first given, though the same number is given again", () => {
+    const { made, setNow } = link();
+    made.sent("juno", CALL, false);
+    setNow("2026-12-02T10:05:00.000Z");
+    made.sent("juno", CALL, false);
+    // A change at 10:01 may be the turn's own, which began with the call at 10:00.
+    expect(made.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(true);
+  });
+
+  it("still knows when a turn the owner stopped began", async () => {
+    const { made, setNow } = link();
+    setNow("2026-12-02T10:00:00.000Z");
+    made.sent("juno", CALL, false);
+    await made.stop("juno");
+    // Its end is still to come, so it runs; a change written before it began is not its own.
+    expect(made.runs("juno")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T09:59:00.000Z")).toBe(false);
+    expect(made.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(true);
+    await made.settled();
   });
 
   it("takes a turn whose process ended for a cut off one, and a session without a turn for nothing", async () => {
@@ -443,6 +486,8 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     const { made, did } = link({ cutOffFails: 1 });
     made.watch(() => undefined, { running: ["juno"], unknown: [] });
     expect(made.runs("juno")).toBe(true);
+    // Its beginning came before this process, so it may have run at any time (pli_da69b098).
+    expect(made.runs("juno", "2026-11-30T00:00:00.000Z")).toBe(true);
     await made.settled();
     made.exited("juno");
     await made.settled();
@@ -464,6 +509,22 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     made.exited("noel");
     await made.settled();
     expect(did).toEqual(["cutOff noel"]);
+  });
+
+  it("gives an idle agent a sender's call when the sender's turn ends on the core it replaced (pli_331a52c4)", async () => {
+    // Sena's turn began on the core a CLI upgrade replaced, and she called Orin, who was idle. The
+    // room holds a call while the turn that made it runs, so its last words go with it. The end
+    // reached only the draining core, because the session host then running predated turns.ended:
+    // Orin got the call when Sena's idle session ended, ten minutes later (2026-12-08 05:41:41
+    // to 05:51:56). It goes at the end the session host passes on.
+    const toOrin: RoomDelivery = { ...turn(2), agentId: "agt_orin" };
+    const { made } = link({ dueOf: (runs) => (runs("sena") ? [] : [toOrin]) });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), { running: ["sena"], unknown: [] });
+    await made.settled();
+    expect(sent).toEqual([]);
+    await made.endedElsewhere("sena");
+    expect(sent).toEqual([[toOrin]]);
   });
 
   it("keeps a session running when it was given a turn here, or never was told of (pli_18bc49f9)", async () => {

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c18cc8d88588b09e8d35bd23"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A work call no longer waits on a later turn of the agent that last changed its record: only a turn that ran when the change was written, or one whose start Lervo did not see, holds the call."

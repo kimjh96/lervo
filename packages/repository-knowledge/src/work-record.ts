@@ -263,6 +263,18 @@ export type WorkLedgerEvent =
       readonly payload: WorkShown & { readonly itemId: string; readonly occurredAt?: string };
     }
   | {
+      /**
+       * A head pushed for a record with no result commit, with `landedRevision` null, or that head
+       * on the default branch and the revision whose call says so (ADR-0789).
+       */
+      readonly type: "plan.work.pushed";
+      readonly payload: WorkPushedHead & {
+        readonly itemId: string;
+        readonly landedRevision: number | null;
+        readonly occurredAt?: string;
+      };
+    }
+  | {
       /** The records an agent named as its next steps; empty when it named none (pli_a0cabb24). */
       readonly type: "plan.work.next";
       readonly payload: {
@@ -347,6 +359,8 @@ export interface WorkLedger {
   readonly nextNamed: ReadonlyMap<string, WorkNextNamed>;
   /** By record: the state its holder was last shown (ADR-0737). */
   readonly shown: ReadonlyMap<string, WorkShown>;
+  /** By record: the heads pushed for it, and the one whose landing last called its holder. */
+  readonly pushed: ReadonlyMap<string, WorkPushed>;
   /** How many changes the fold has applied, in the store's order. */
   readonly changes: number;
   /** By record: the place of its last change in that order, so readers never compare clocks. */
@@ -364,6 +378,25 @@ export interface WorkShown {
   readonly workspaceId: string;
   readonly wait: RecordWait | null;
 }
+
+/** A commit a checkout pushed, and the remote ref it went to (ADR-0789). */
+export interface WorkPushedHead {
+  readonly commit: string;
+  readonly ref: string;
+}
+
+/**
+ * The heads pushed for a record while it had no result commit, newest last, at most
+ * {@link MAXIMUM_PUSHED_HEADS}; and the head whose landing last called its holder, with the
+ * revision of that call. A landing clears the heads, so each push calls once.
+ */
+export interface WorkPushed {
+  readonly heads: readonly WorkPushedHead[];
+  readonly landed: (WorkPushedHead & { readonly revision: number }) | null;
+}
+
+/** A record's pull request pushes a few heads; the oldest of more are dropped, never called. */
+export const MAXIMUM_PUSHED_HEADS = 8;
 
 /** The next steps one session named, as records, and when; `next` is empty for "none". */
 export interface WorkNextNamed {
@@ -401,6 +434,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   questions: new Set<string>(),
   nextNamed: new Map(),
   shown: new Map(),
+  pushed: new Map(),
   changes: 0,
   changedOrder: new Map(),
 });
@@ -485,6 +519,7 @@ export function foldWorkLedger(
   const questions = new Set(base.questions);
   const nextNamed = new Map(base.nextNamed);
   const shown = new Map(base.shown);
+  const pushed = new Map(base.pushed);
   const changedOrder = new Map(base.changedOrder);
   let changes = base.changes;
   for (const event of events) {
@@ -497,6 +532,10 @@ export function foldWorkLedger(
     if (event.type === "plan.work.shown") {
       const { itemId, revision, agentId, workspaceId, wait } = event.payload;
       shown.set(itemId, { revision, agentId, workspaceId, wait });
+      continue;
+    }
+    if (event.type === "plan.work.pushed") {
+      foldPushed(pushed, event.payload);
       continue;
     }
     if (event.type === "plan.work.unbacked") {
@@ -513,14 +552,7 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.held") {
-      const { agentId, workspaceId, reason, until, unordered, provider } = event.payload;
-      const key = partyKey({ kind: "agent", agentId, workspaceId });
-      if (reason === null) holds.delete(key);
-      else {
-        const order = unordered === true ? { unordered } : {};
-        const account = provider === undefined ? {} : { provider };
-        holds.set(key, { agentId, workspaceId, reason, until, ...order, ...account });
-      }
+      foldHeld(holds, event.payload);
       continue;
     }
     if (event.type === "plan.work.called") {
@@ -528,14 +560,7 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.undelivered") {
-      const { itemId, revision, code } = event.payload;
-      const before = undelivered.get(itemId);
-      // What is said late of an earlier call says nothing of a later one.
-      if (revision < Math.max(before?.revision ?? 0, called.get(itemId) ?? 0)) continue;
-      const again = before?.revision === revision;
-      undelivered.set(itemId, { revision, code, final: again || FINAL_CODES.has(code) });
-      // Recorded as given when it was written, and then never got.
-      if (called.get(itemId) === revision) called.set(itemId, revision - 1);
+      foldUndelivered({ called, undelivered }, event.payload);
       continue;
     }
     const { record } = event.payload;
@@ -604,9 +629,60 @@ export function foldWorkLedger(
     questions,
     nextNamed,
     shown,
+    pushed,
     changes,
     changedOrder,
   };
+}
+
+/** An agent's hold is set, or lifted by a null reason. */
+function foldHeld(
+  holds: Map<string, WorkHold>,
+  payload: Extract<WorkLedgerEvent, { type: "plan.work.held" }>["payload"],
+): void {
+  const { agentId, workspaceId, reason, until, unordered, provider } = payload;
+  const key = partyKey({ kind: "agent", agentId, workspaceId });
+  if (reason === null) {
+    holds.delete(key);
+    return;
+  }
+  const order = unordered === true ? { unordered } : {};
+  const account = provider === undefined ? {} : { provider };
+  holds.set(key, { agentId, workspaceId, reason, until, ...order, ...account });
+}
+
+/** A call that was written and never got: given again, unless a later call was given since. */
+function foldUndelivered(
+  ledger: { [Key in "called" | "undelivered"]: Mutable<WorkLedger[Key]> },
+  payload: Extract<WorkLedgerEvent, { type: "plan.work.undelivered" }>["payload"],
+): void {
+  const { called, undelivered } = ledger;
+  const { itemId, revision, code } = payload;
+  const before = undelivered.get(itemId);
+  // What is said late of an earlier call says nothing of a later one.
+  if (revision < Math.max(before?.revision ?? 0, called.get(itemId) ?? 0)) return;
+  const again = before?.revision === revision;
+  undelivered.set(itemId, { revision, code, final: again || FINAL_CODES.has(code) });
+  // Recorded as given when it was written, and then never got.
+  if (called.get(itemId) === revision) called.set(itemId, revision - 1);
+}
+
+/** A push adds its head once, newest last; a landing clears the heads and names the one it saw. */
+function foldPushed(
+  pushed: Map<string, WorkPushed>,
+  payload: Extract<WorkLedgerEvent, { type: "plan.work.pushed" }>["payload"],
+): void {
+  const { itemId, commit, ref, landedRevision } = payload;
+  if (landedRevision !== null) {
+    pushed.set(itemId, { heads: [], landed: { commit, ref, revision: landedRevision } });
+    return;
+  }
+  const before = pushed.get(itemId);
+  const others = (before?.heads ?? []).filter((head) => head.commit !== commit || head.ref !== ref);
+  pushed.set(itemId, {
+    heads: [...others, { commit, ref }].slice(-MAXIMUM_PUSHED_HEADS),
+    landed: before?.landed ?? null,
+  });
 }
 
 /**

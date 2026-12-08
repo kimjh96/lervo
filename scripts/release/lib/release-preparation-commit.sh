@@ -61,6 +61,24 @@ release_dispatch_succeeded() {
   grep -Fxq "${commit} ${branch}" <<<"${runs}"
 }
 
+# Sets candidate_failed=true when the newest completed dispatched run of Code quality or the CLI
+# release matrix for that commit on that branch failed. Keeping such a candidate only dispatches the
+# same failing commit again: 8cce10f16 failed five times on a smoke bug main had fixed (pli_5d0fb08e).
+# A cancelled run is no verdict, and a failed query stops the caller under `set -e`.
+release_candidate_failed() {
+  local branch="$1" commit="$2" workflow runs newest
+  candidate_failed=false
+  for workflow in code-quality.yml cli-release-matrix.yml; do
+    runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs" \
+      -f head_sha="${commit}" -f event=workflow_dispatch -f status=completed -F per_page=100 \
+      --jq '.workflow_runs[] | "\(.head_branch) \(.conclusion)"')"
+    newest="$(awk -v branch="${branch}" '$1 == branch { print $2; exit }' <<<"${runs}")"
+    case "${newest}" in
+      failure | timed_out | startup_failure) candidate_failed=true ;;
+    esac
+  done
+}
+
 # Dispatches full Code quality for the exact prepared commit. The CLI release matrix keeps the
 # release subjects that the tag later publishes, so it also runs before merge, but only after Code
 # quality passed on the commit (ADR-0593): Code quality's release-matrix job starts it. When a

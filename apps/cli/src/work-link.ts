@@ -111,9 +111,15 @@ export class WorkLink {
     else this.messages.unrecorded(arrival);
   }
 
-  /** Whether a turn of the session runs, as this process saw it. */
-  runs(sessionId: string): boolean {
-    return this.sessions.get(sessionId)?.running === true;
+  /**
+   * Whether a turn of the session runs, as this process saw it. With `at`, only a turn that may have
+   * run then: one that began by that time, or whose beginning this process did not see.
+   */
+  runs(sessionId: string, at?: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (session?.running !== true) return false;
+    const { since } = session;
+    return at === undefined || since === null || since <= Date.parse(at);
   }
 
   /**
@@ -135,7 +141,7 @@ export class WorkLink {
     if (!owners && (deliveryId === undefined || callOf(deliveryId) === null)) return null;
     // A stopped turn is over for the owner, though its end is still to come.
     const { busy } = session;
-    session.gave(messageId ?? deliveryId ?? null);
+    session.gave(messageId ?? deliveryId ?? null, this.ports.now());
     if (owners) {
       const before = this.messages.before();
       const kept = this.messages.keep(
@@ -174,7 +180,7 @@ export class WorkLink {
     for (const event of events) followTurn(session.turn, event);
     for (const text of answers) answerEnded(session.turn, text);
     if (events.some((event) => event.kind === "status" && event.event === "turn_started"))
-      session.began();
+      session.began(this.ports.now());
     // Every end is taken before any is saved: once the answer goes at its bound, the next output
     // may arrive while a save waits, and must not lend its words or its turn to an end (Bora, #1167).
     const ending = ends.map((end) => this.ended(sessionId, session, end));
@@ -316,7 +322,7 @@ export class WorkLink {
     this.numbered ||= sessions.messageIds === true;
     // The sessions the app says run are known to run before anything can fail, so their ends and
     // exits are judged and nothing is given to them meanwhile (pli_16b57b59).
-    for (const sessionId of sessions.running) this.of(sessionId).began();
+    for (const sessionId of sessions.running) this.of(sessionId).began(null);
     void this.inOrder(async () => {
       // What cannot be read now, as while a core that replaced another upgrades the records, never
       // keeps the records unwatched: the app took this ask for done and asks no more. The room keeps
