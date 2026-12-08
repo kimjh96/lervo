@@ -754,8 +754,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0489-migrate-node-configurations-only-inside-the-service-transition.md
 # sha256:df28f299c91d2974cb222ebca54bf2fa9528ab4a289b619f7b029f94488c92e1
 /docs/decisions/operations/services/0492-install-and-verify-node-runtime-dependency-closures.md
-# sha256:3eb30d49650409c702eeb88925bccd35f1cd298a854eb32793945483bfcb897c
-/docs/decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md
 # sha256:4e58e920658904cb1e1baebf488034b412dc098b7419569439fcfe6f359f883b
 /docs/decisions/operations/storage/0003-local-event-store-and-cas.md
 # sha256:e08dff2d0ccbdcab9fdb043018cfa514dcc174381e3d0de9d435f464f98daeaf
