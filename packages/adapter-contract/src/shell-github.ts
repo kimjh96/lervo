@@ -151,6 +151,29 @@ export function apiReads(words: readonly string[]): boolean {
   );
 }
 
+/** `gh` commands that only read, by command, with the subcommands that do; none posts or edits. */
+const GH_READS = new Map<string, ReadonlySet<string> | "any">([
+  ["pr", new Set(["view", "list", "diff", "checks", "status"])],
+  ["issue", new Set(["view", "list", "status"])],
+  ["run", new Set(["view", "list"])],
+  ["repo", new Set(["view", "list"])],
+  ["release", new Set(["view", "list"])],
+  ["workflow", new Set(["view", "list"])],
+  ["search", "any"],
+  ["status", "any"],
+]);
+
+/**
+ * Whether one statement's words, program first and options after the command, are a `gh` read
+ * (ADR-0761): it posts, edits, and writes no file but its output.
+ */
+export function ghReads(words: readonly string[]): boolean {
+  if (words[0] !== "gh") return false;
+  if (words[1] === "api") return apiReads(words);
+  const reads = GH_READS.get(words[1] ?? "");
+  return reads === "any" || reads?.has(words[2] ?? "") === true;
+}
+
 /**
  * The `title` field a `gh api` call sends, and whether it is read from a file (`-F title=@file`);
  * `input` when the body comes from `--input`, whose fields Lervo does not read.

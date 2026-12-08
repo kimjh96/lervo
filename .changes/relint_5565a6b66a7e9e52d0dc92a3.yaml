@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5565a6b66a7e9e52d0dc92a3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-rule denials no longer read a read-only CLI call's operands or its repository option as files the call writes, so a check watch handed to lervo work wait passes"

@@ -335,6 +335,27 @@ describe("the pre-tool hook refusing a denied call (ADR-0743)", () => {
     }
   });
 
+  it("lets a check watch handed to Lervo run, and still refuses a wrapped title it denies", async () => {
+    const titles = await denying(true, () => "deny pull_request_title");
+    const reason = async (command: string) =>
+      (await tool(titles, "Bash", { command })).hookSpecificOutput?.permissionDecisionReason;
+    for (const command of [
+      "lervo work wait --run -- gh pr checks 1539 --watch",
+      "lervo work wait --run -- gh pr checks 1539 --repo kimjh96/lervo --watch",
+      "lervo work wait pli_x --run --within 90m -- gh -R kimjh96/lervo pr checks 1539 --watch --fail-fast 2>&1 | tail -3",
+    ])
+      expect({ command, refused: await reason(command) }).toEqual({ command, refused: undefined });
+    for (const command of [
+      'lervo work wait --run -- gh pr create --repo kimjh96/lervo --title "Bad title."',
+      'lervo work wait --run -- gh pr edit 1 --repo kimjh96/lervo --title "Bad title."',
+      'gh pr edit 1 -R kimjh96/lervo --title "Bad title."',
+    ])
+      expect({ command, refused: await reason(command) }).toEqual({
+        command,
+        refused: expect.stringContaining("is not a Conventional Commits header"),
+      });
+  });
+
   it("never refuses a session no launch record names as an agent's", async () => {
     const root = await denying(false);
     const answer = await tool(root, "Read", { file_path: "/retired/notes.md" });

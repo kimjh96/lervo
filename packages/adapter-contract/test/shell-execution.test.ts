@@ -344,6 +344,32 @@ describe("what a shell command runs (ADR-0743)", () => {
     expect(shellExecution('cp "$(which gh)" -- ./hh && ./hh pr review 1').hidden).not.toEqual([]);
   });
 
+  it("reads no file a gh read writes, nor the repository or host a gh option names", () => {
+    // A check watch handed to Lervo was refused as hidden code: `--repo kimjh96/lervo` was read as
+    // a file `lervo` the call wrote, and the `lervo` statement as one running it.
+    for (const command of [
+      "lervo work wait --run -- gh pr checks 1539 --repo kimjh96/lervo --watch",
+      "lervo work wait pli_x --run --within 90m -- gh pr checks 1539 --repo kimjh96/lervo --watch --fail-fast 2>&1 | tail -3",
+      "gh -R kimjh96/lervo pr view 1 && lervo work list",
+      "gh pr view 1 --json title kimjh96/lervo && ./lervo",
+      "lervo work wait --run -- gh pr create --repo kimjh96/lervo --title x",
+      "gh pr edit 1 -R o/lervo --title x; gh --hostname h/lervo pr merge 1; lervo work list",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+    // A gh command that may write a file still writes each other operand, and `--repo` is gh's alone.
+    for (const command of [
+      "gh release download v1 -O ./lervo && ./lervo",
+      "gh release download v1 -p lervo && ./lervo",
+      "gh repo clone o/x lervo && ./lervo",
+      "gh run download 1 -R o/x -n lervo && ./lervo",
+      "tool --repo o/lervo && ./lervo",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+  });
+
   it("reads what a queue, xargs, or ssh runs from its input, and refuses what it cannot see", () => {
     for (const command of [
       "at now <<< 'gh pr review 1'",
