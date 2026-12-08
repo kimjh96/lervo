@@ -77,10 +77,22 @@ function readLifecycleAttention(
           if (cached === null) throw new Error("Lifecycle cache unavailable.");
           return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
         })
-      : inspectTerminalLifecycle(input.repositoryRoot, undefined, undefined, checkoutRoot)
+      : // ADR-0771: the lifecycle recorded for this revision, without the event log traversal.
+        inspectTerminalLifecycle(
+          input.repositoryRoot,
+          undefined,
+          undefined,
+          checkoutRoot,
+          undefined,
+          "as_recorded",
+        )
   ).then(
     (inspection) => ({
-      coverage: input.cachedSourcesOnly ? ("cached" as const) : ("complete" as const),
+      coverage:
+        input.cachedSourcesOnly ||
+        ("knowledgeRecorded" in inspection && inspection.knowledgeRecorded)
+          ? ("cached" as const)
+          : ("complete" as const),
       issues: [
         ...inspection.issues,
         ...(inspection.knowledgeAdvisories ?? []),

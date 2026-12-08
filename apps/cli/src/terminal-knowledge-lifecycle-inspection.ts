@@ -273,6 +273,25 @@ interface TerminalRepositoryKnowledgeInput {
   materialization?: KnowledgeMaterializationSettlement | undefined;
 }
 
+/**
+ * The entry the last complete inspection recorded for this revision and knowledge projection,
+ * whatever execution events it read, or null when there is none (ADR-0771). Matching the recorded
+ * execution events exactly costs a verified traversal of the whole event log, and every hook
+ * appends to it, so operating attention reads this before it inspects anything.
+ */
+export async function readRecordedTerminalRepositoryKnowledge(
+  input: Omit<TerminalRepositoryKnowledgeInput, "supplementalSources">,
+): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
+  await (input.materialization ?? terminalHookKnowledgeMaterializationSettlement(input.root)).run(
+    () => assertNoKnowledgeMaterializationTransaction({ repositoryRoot: input.root }),
+  );
+  return readTerminalKnowledgeLifecycleCacheEntry({
+    root: input.root,
+    repositoryRevision: input.repositoryRevision,
+    supplementalSources: "as_recorded",
+  });
+}
+
 /** Lifecycle gates only; drift advisories never block a turn, declaration, or checkpoint. */
 export async function inspectTerminalRepositoryKnowledgeLifecycle(
   input: TerminalRepositoryKnowledgeInput,

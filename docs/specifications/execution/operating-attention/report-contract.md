@@ -5,6 +5,7 @@
 - Project and current workstream revision coordinates.
 - A stable report digest excluding observation time.
 - Explicit workstream, canonicalization-registry, and knowledge-lifecycle coverage.
+  Knowledge-lifecycle coverage is `cached` when the report takes the lifecycle recorded for the checkout's exact revision instead of inspecting it again, and `complete` when it inspects. [ADR-0771](../../../decisions/operations/trace/0771-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) explains why the command reads the recorded entry first.
 - Bounded, typed items with action owner, user-authority requirement, blocking state, and next instruction.
 - All, omitted, blocking, user-action, and stale item counts.
 
