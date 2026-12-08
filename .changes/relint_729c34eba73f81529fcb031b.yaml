@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_729c34eba73f81529fcb031b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": 'A denied call''s reading treats another language''s code that a shell expansion makes, such as python3 -c "$CODE", as code Lervo cannot see, and reads single-quoted code such as perl -e ''$x=1'' as written.'

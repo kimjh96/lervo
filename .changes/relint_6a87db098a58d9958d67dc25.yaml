@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6a87db098a58d9958d67dc25"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Call the owner's delegate once on each record the owner holds and did not stop, so no such record waits unseen."
