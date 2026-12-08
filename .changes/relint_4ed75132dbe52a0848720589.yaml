@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4ed75132dbe52a0848720589"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Owner-rule intake now derives the new rule's enforcement profile with a proposal and an independent check, stores it in the same knowledge version as the rule, and prints an enforcement line; a profile it could not derive leaves the rule visible as no_profile."

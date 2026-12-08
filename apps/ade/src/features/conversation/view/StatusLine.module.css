@@ -1,4 +1,4 @@
-/* The status line above the reply card: the marks of who is on it, then one sentence (Lervo ADE
+/* The status line above the reply card: one dot that says its state, then one sentence (Lervo ADE
    rooms, "The working line"). The opened list hangs above it. */
 .place {
   position: relative;
@@ -15,7 +15,8 @@
   clip-path: inset(50%);
 }
 
-/* One row at the marks' height at any count: the marks, then the sentence, which never wraps. */
+/* One row at a mark's height, as the conversation's other rows, at any count: the dot, then the
+   sentence, which never wraps. */
 .line {
   position: relative;
   display: flex;
@@ -45,9 +46,8 @@
   outline-offset: var(--focus-ring-inset);
 }
 
-/* Who is on the line: the sidebar's group of marks in its ring, which keeps the ring's extent on
-   its start and the sentence's distance on its end, inside its own place, so the place's space
-   covers both and nothing beside it jumps as it comes or goes. */
+/* The dot's place: the ring's extent on its start, so the dot stands where an agent's ring would,
+   and the sentence's distance on its end. */
 .who {
   display: inline-flex;
   flex: none;
@@ -55,13 +55,80 @@
   padding-inline: calc(var(--size-ring-gap) + var(--size-ring-width)) var(--space-8);
 }
 
-/* The working dot, only while no agent has a mark to show, as while the workspace is created. */
+/* The dot's strength is its base less its breath: the depth of the breath times where the wave
+   is. Each is registered, so a change of state moves the base and the depth over `change` while
+   the wave runs on; no animation is ever taken off the dot, since WebKit then cuts the strength to
+   the new state's at once instead of leaving it from the strength on screen. */
+@property --dot-base {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --dot-depth {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --dot-wave {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* The line's state, in the sidebar ring's language: blue and breathing while an agent works,
+   amber and still while someone or a stopped loop waits on the owner, and blue and still at the
+   breath's faintest while only work left in the background runs. A status is not a control, so its
+   color and strength change over `change`. The wave rests while the dot is still and starts from
+   full strength, so a breath that starts or stops never jumps. */
 .dot {
+  --dot-base: 1;
+  --dot-depth: 0;
+
   display: block;
   width: var(--size-dot-default);
   height: var(--size-dot-default);
   border-radius: var(--radius-full);
   background: var(--color-status-working);
+  opacity: calc(var(--dot-base) - var(--dot-depth) * var(--dot-wave));
+  transition:
+    background-color var(--motion-duration-change) var(--motion-easing-standard),
+    --dot-base var(--motion-duration-change) var(--motion-easing-fade),
+    --dot-depth var(--motion-duration-change) var(--motion-easing-fade);
+  animation: breathe var(--motion-duration-breathe) var(--motion-easing-breathe) infinite alternate
+    paused;
+}
+
+.dot[data-tone="working"] {
+  --dot-depth: calc(1 - var(--motion-breathe-min-opacity));
+
+  animation-play-state: running;
+}
+
+.dot[data-tone="attention"] {
+  background: var(--color-status-needs-you);
+}
+
+.dot[data-tone="background"] {
+  --dot-base: var(--motion-breathe-min-opacity);
+}
+
+@keyframes breathe {
+  from {
+    --dot-wave: 0;
+  }
+
+  to {
+    --dot-wave: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    transition: none;
+    animation: none;
+  }
 }
 
 /* The sentence takes the rest of the row, and what is still too long ends in an ellipsis. */
@@ -81,7 +148,7 @@
 /* A clause lays out as text while still, so the sentence's ellipsis applies; while the clauses
    move it is a box whose width moves, clipped to it. */
 .clause[data-moving] {
-  display: inline-block;
+  display: inline-flex;
   overflow: clip;
   vertical-align: top;
 }
@@ -90,6 +157,41 @@
    alike with its separator (ADE motion, rule 6). */
 .clause[data-moving][data-open-end] {
   overflow: visible;
+}
+
+/* A place's words while they cross: every words it holds stand over one another at its start edge,
+   the first in flow and the rest laid over it, in a box whose width moves to the new words' width
+   while the old are clipped as they fade (ADE motion, "Working status"). */
+.box {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: clip;
+}
+
+.over {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+/* The separator after a place rides at its end. Where it stays or comes, a place narrower than its
+   words and separator cuts the words, as one that opens does; where it goes, the place cuts the
+   separator before its words (rule 6). */
+.clause[data-moving] > [data-after] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: clip;
+  margin-inline-start: auto;
+}
+
+.clause[data-moving][data-rides] > .box {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.clause[data-moving][data-rides] > [data-after] {
+  flex: none;
 }
 
 .comma {
@@ -120,7 +222,7 @@
   color: var(--color-text-tertiary);
 }
 
-/* One list for everyone the marks show, on the shared popover's glass (ADE craft rules, 1 and
+/* One list for everyone on the line, on the shared popover's glass (ADE craft rules, 1 and
    14). Who works comes first, then whose work runs on. A long list scrolls within the window. It
    is a menu's width where the line has room, and never wider than the place the popover gives it
    within the line, since a minimum width would win over that limit. */

@@ -188,3 +188,67 @@
     visibility: hidden;
   }
 }
+
+/* A name, and the field it turns into, as a conversation's title and its field are. */
+.name {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-title-size);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--type-title-line-height);
+  background: transparent;
+  cursor: text;
+}
+
+.name:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.nameField {
+  field-sizing: content;
+  line-height: 1;
+  margin-block: calc(var(--space-2) * -1);
+  margin-inline: calc(var(--space-8) * -1);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover-filled);
+  outline: none;
+}
+
+.nameField[data-keyboard-focus] {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* The line a bare field writes in, as a question's Other is: it fills under the pointer and while
+   the field has the focus, and draws the ring only for focus the keyboard moved, until the first
+   key (mockup ade-text-field). */
+.fieldLine {
+  box-sizing: border-box;
+  padding: var(--space-6);
+  border-radius: var(--radius-md);
+  cursor: text;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.fieldLine:hover,
+.fieldLine:has(> input:focus) {
+  background: var(--color-surface-hover-filled);
+}
+
+.fieldLine:has(> [data-keyboard-focus]:focus) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fieldLine {
+    transition: none;
+  }
+}

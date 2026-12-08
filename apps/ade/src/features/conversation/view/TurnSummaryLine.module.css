@@ -10,32 +10,12 @@
   gap: var(--space-8);
 }
 
+/* The line's quiet type; its parts lay out on the pressed line itself. */
 .line {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  min-width: 0;
-  padding-block: var(--space-2);
-  padding-inline: var(--space-4);
-  margin-inline: calc(var(--space-4) * -1);
-  border: 0;
-  border-radius: var(--radius-sm);
+  display: contents;
   color: var(--color-text-tertiary);
-  font: inherit;
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
-  text-align: start;
-  background: transparent;
-  cursor: pointer;
-}
-
-.line:hover {
-  background: var(--color-surface-hover);
-}
-
-.line:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
 }
 
 .caret {
@@ -47,12 +27,6 @@
   align-items: center;
   justify-content: center;
   width: var(--size-mark-sm);
-  transform: rotate(-90deg);
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open="true"] {
-  transform: none;
 }
 
 /* A summary the core could not read: the line's quiet type, without its press target. */

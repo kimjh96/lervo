@@ -4,7 +4,7 @@ Status: `proposed`
 Decision date: 2026-12-06
 Amended by: [ADR-0750](0750-refresh-a-kept-release-candidate-once-from-the-release-wait.md) (the strict release candidate wait refreshes the candidate once)
 Amends: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 3: the release wait asks the same of the same pull requests), [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md) (exit 3 `stale` only for a head that carries a release preparation), [ADR-0572](../../../release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md) (the guard against `release_artifact_mismatch` after an untagged release merge)
-Amended by: [ADR-0749](../../../release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (a stale head carrying the bot's ADE preparation reruns the ADE workflow)
+Amended by: [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md) (the bot's CLI preparation is judged without current `main`), [ADR-0749](../../../release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (a stale head carrying the bot's ADE preparation reruns the ADE workflow)
 Related: [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0588](../../../release/packaging/0588-generate-release-metadata-for-pull-requests-before-the-release-tag.md), [fleet release deployment](../../../../distribution/fleet-release-deployment.md), `pli_d4dcd18a`
 
 ## Context

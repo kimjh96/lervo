@@ -217,18 +217,52 @@ function terminalTextsItem(texts: UnreadTerminalTexts): TerminalTextsUnreadAtten
   };
 }
 
-/** Who stands behind a notice of owner words read for no rule: no one waits on it. */
-export function instructionNoticeStep(
-  item: TerminalTextsUnreadAttentionItemV1 | OwnerWordsDroppedAttentionItemV1,
+/** ADR-0561: each capture item is the knowledge resident's debt; none waits for the owner. */
+export function instructionCaptureStep(
+  item:
+    | DurableInstructionCandidateAttentionItemV1
+    | CapturedDecisionAttentionItemV1
+    | InstructionCaptureBlockedAttentionItemV1
+    | TerminalTextsUnreadAttentionItemV1
+    | OwnerWordsDroppedAttentionItemV1,
 ) {
-  return {
-    actor: "knowledge resident",
-    waitingSince: item.since,
-    recommendation:
-      item.kind === "terminal_texts_unread"
-        ? "None: rules come from what the owner writes in the app"
-        : "None: the owner writes a rule again in the app if it still holds",
-  };
+  const actor = "knowledge resident";
+  switch (item.kind) {
+    case "durable_instruction_candidate":
+      return {
+        actor,
+        waitingSince: item.createdAt ?? null,
+        recommendation: "Apply the stored owner rule in the next cycle",
+        inspectCommand: `lervo knowledge instruction status ${item.candidateId}`,
+      };
+    case "captured_decision":
+      return {
+        actor,
+        waitingSince: item.capturedAt,
+        recommendation:
+          item.heldKind === "decision"
+            ? "Document the owner decision once it can be grounded as a canonical rule"
+            : "Keep the rejected rule as debt until the owner states it again",
+        inspectCommand: "lervo knowledge instruction capture",
+      };
+    case "instruction_capture_blocked":
+      return {
+        actor,
+        waitingSince: item.since,
+        recommendation: "Assess queued owner turns once a convergence delegation is active",
+        inspectCommand: "lervo knowledge convergence doctor --json",
+      };
+    default:
+      return {
+        actor,
+        waitingSince: item.since,
+        recommendation:
+          item.kind === "terminal_texts_unread"
+            ? "None: rules come from what the owner writes in the app"
+            : "None: the owner writes a rule again in the app if it still holds",
+        inspectCommand: "lervo application attention --json",
+      };
+  }
 }
 
 /** Maps candidates, held items, and a missing delegation to the ADR-0467 attention kinds. */

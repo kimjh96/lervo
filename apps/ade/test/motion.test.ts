@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The motion check is a plain build script without type declarations.
+import { checkMotion, glassMarkViolations, motionViolations } from "../scripts/check-motion.mjs";
+// @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
-  checkMotion,
-  glassMarkViolations,
-  motionViolations,
+  mainThreadOpacityViolations,
   opacityParts,
-} from "../scripts/check-motion.mjs";
+} from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
 import { isCut } from "../scripts/frame-cut.mjs";
 
@@ -70,6 +70,16 @@ describe("the motion check", () => {
     expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
   });
 
+  it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
+    const css = `.caret { transition: transform var(--motion-duration-change) var(--motion-easing-standard); }`;
+    const view = "apps/ade/src/features/conversation/view/ToolLine.module.css";
+    expect(motionViolations(css, view)).toEqual([
+      `${view}: a view turns its own transform; use DisclosureCaret`,
+    ]);
+    const caret = "packages/ui/src/DisclosureCaret/DisclosureCaret.module.css";
+    expect(motionViolations(css, caret)).toEqual([]);
+  });
+
   it("lets a registered number move only while every stylesheet reads it inside an opacity", () => {
     const registered = (name: string) =>
       `@property ${name} { syntax: "<number>"; inherits: false; initial-value: 0; }`;
@@ -90,6 +100,36 @@ describe("the motion check", () => {
     ]);
     // An unregistered property cannot be interpolated, so it is no part either.
     expect(opacityParts([".d { opacity: var(--free); }"]).size).toBe(0);
+  });
+
+  it("lets only a status ring and the status line's dot make their opacity of a registered number", () => {
+    // A wait's dot read the shared breath and repainted on the main thread (Bora, #1428).
+    const breath = `@property --lervo-breath { syntax: "<number>"; inherits: false; initial-value: 0; }`;
+    const dot = `.dot { opacity: calc(1 - 0.6 * var(--lervo-breath)); }`;
+    const parts = opacityParts([breath, dot]);
+    expect(mainThreadOpacityViolations(dot, "a/FooterNotices.module.css", parts)).toEqual([
+      "a/FooterNotices.module.css: opacity reads the registered --lervo-breath, which repaints on the main thread; breathe by opacity keyframes",
+    ]);
+    expect(
+      mainThreadOpacityViolations(dot, "packages/ui/src/StatusRing/StatusRing.module.css", parts),
+    ).toEqual([]);
+    // The status line's dot changes state while it breathes, as the ring does (ADE motion,
+    // "Performance").
+    expect(
+      mainThreadOpacityViolations(
+        dot,
+        "apps/ade/src/features/conversation/view/StatusLine.module.css",
+        parts,
+      ),
+    ).toEqual([]);
+    // An opacity of tokens or literals is the compositor's.
+    expect(
+      mainThreadOpacityViolations(
+        ".dot { opacity: var(--motion-breathe-min-opacity); }",
+        "a.css",
+        parts,
+      ),
+    ).toEqual([]);
   });
 
   it("rejects literal durations and easings, layout transitions, and layout keyframes", () => {
@@ -145,7 +185,7 @@ describe("the motion check", () => {
     ]);
   });
 
-  it("reads keyframe stops as CSS does, so a stop written another way still fades in or closes", () => {
+  it("reads keyframe stops as numbers, so a start or middle written another way still fades in", () => {
     const css = `
       .a { backdrop-filter: blur(var(--glass-overlay-blur)); animation: a var(--motion-duration-enter) var(--motion-easing-fade); }
       @keyframes a { 0.0% { opacity: 0; } to { opacity: 1; } }
@@ -156,22 +196,74 @@ describe("the motion check", () => {
       .d { backdrop-filter: blur(var(--glass-overlay-blur)); }
       .d[data-closing] { animation: d var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes d { 100.0% { opacity: 0; } }
-      .e { backdrop-filter: blur(var(--glass-overlay-blur)); }
-      .e[data-closing] { animation: e var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
-      @keyframes e { TO { opacity: 0; } }
-      .f { backdrop-filter: blur(var(--glass-overlay-blur)); }
-      .f[data-closing] { animation: f var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
-      @keyframes f { 1e2% { opacity: 0; } }
-      .g { backdrop-filter: blur(var(--glass-overlay-blur)); animation: g var(--motion-duration-enter) var(--motion-easing-fade); }
-      @keyframes g { 5E1% { opacity: 0.5; } }
     `;
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: .a fades in an element with a backdrop blur",
       "x.css: .b fades in an element with a backdrop blur",
-      "x.css: .g fades in an element with a backdrop blur",
+      "x.css: .d[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
+  it("reads a stop in any case or percentage form, and counts one it cannot read against the glass", () => {
+    const closing = (name: string, stops: string) => `
+      .${name} { backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .${name}[data-closing] { animation: ${name} var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes ${name} { FROM { opacity: 1; } ${stops} { opacity: 0; } }
+    `;
+    const css = [
+      closing("upper", "TO"),
+      closing("exponent", "1e2%"),
+      closing("signed", "+100%"),
+      closing("unread", "end"),
+      closing("middle", "5e1%"),
+    ].join("");
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: .upper[data-closing] closes a glass surface by its opacity",
+      "x.css: .exponent[data-closing] closes a glass surface by its opacity",
+      "x.css: .signed[data-closing] closes a glass surface by its opacity",
+      "x.css: .unread[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
+  it("reads at-rule, property, and function names in any case and without a vendor prefix", () => {
+    const glass = "{ backdrop-filter: blur(var(--glass-overlay-blur)); }";
+    const css = `
+      .a ${glass} .a[data-closing] { animation: d1 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @KEYFRAMES d1 { to { opacity: 0; } }
+      .b ${glass} .b[data-closing] { animation: d2 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @Keyframes d2 { to { opacity: 0; } }
+      .c ${glass} .c[data-closing] { animation: d3 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d3 { to{OPACITY:0} }
+      .d ${glass} .d[data-closing]{ANIMATION:d4 var(--motion-duration-leave) var(--motion-easing-fade) forwards}
+      @keyframes d4 { to { opacity: 0; } }
+      .e{BACKDROP-FILTER:BLUR(var(--glass-overlay-blur))} .e[data-closing] { animation: d5 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d5 { to { opacity: 0; } }
+      .f ${glass} .f[data-closing] { animation: d6 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @-webkit-keyframes d6 { to { opacity: 0; } }
+      .g { -webkit-backdrop-filter: blur(var(--glass-overlay-blur)); } .g[DATA-CLOSING] { animation: d7 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d7 { to { opacity: 0; } }
+      .h { transition: OPACITY 200MS LINEAR; }
+      .Kept ${glass} .kept[data-closing] { animation: d8 var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes d8 { to { opacity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: transition uses a duration that is not a motion token",
+      "x.css: transition uses an easing that is not a motion token",
+      "x.css: .a[data-closing] closes a glass surface by its opacity",
+      "x.css: .b[data-closing] closes a glass surface by its opacity",
+      "x.css: .c[data-closing] closes a glass surface by its opacity",
       "x.css: .d[data-closing] closes a glass surface by its opacity",
       "x.css: .e[data-closing] closes a glass surface by its opacity",
       "x.css: .f[data-closing] closes a glass surface by its opacity",
+      "x.css: .g[DATA-CLOSING] closes a glass surface by its opacity",
+    ]);
+    const read = (path: string) =>
+      path === "/x/Card.module.css"
+        ? ".pill { BACKDROP-FILTER: BLUR(VAR(--glass-overlay-blur)); }"
+        : undefined;
+    const card = `import styles from "./Card.module.css"; export const Card = () => <b className={styles.pill} />;`;
+    expect(glassMarkViolations(card, "/x/Card.tsx", read)).toEqual([
+      "/x/Card.tsx: <b> styled .pill draws glass without data-glass",
     ]);
   });
 
@@ -196,7 +288,7 @@ describe("the motion check", () => {
       .menu { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
       .menu[data-closing] { animation: sink var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes sink { to { opacity: 0; transform: scale(var(--motion-scale)); } }
-      .sheet { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .sheet { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade); }
       .backdrop[data-closing] .sheet { animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
       @keyframes glass-close { to { background-color: transparent; box-shadow: none; backdrop-filter: blur(0); } }
       @keyframes tint { to { background-color: transparent; } }
@@ -204,6 +296,32 @@ describe("the motion check", () => {
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: @keyframes tint animates background-color",
       "x.css: .menu[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
+  it("opens a glass surface only as its closing played backwards", () => {
+    const css = `
+      .menu { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: menu-rise var(--motion-duration-change) var(--motion-easing-standard); }
+      @keyframes menu-rise { from { transform: scale(var(--motion-scale)); } }
+      .menu[data-closing] { animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      .blur { backdrop-filter: blur(var(--glass-backdrop-blur)); animation: blur-in var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes blur-in { from { backdrop-filter: blur(0); } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: glass closes by lervo-glass-close but never opens by lervo-glass-open",
+      "x.css: .menu opens a glass surface by something other than its glass",
+    ]);
+    const mirrored = css.replace(
+      "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
+      "global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade)",
+    );
+    expect(motionViolations(mirrored, "x.css")).toEqual([]);
+    const late = css.replace(
+      "menu-rise var(--motion-duration-change) var(--motion-easing-standard)",
+      "global(lervo-glass-open) var(--motion-duration-change) var(--motion-easing-standard)",
+    );
+    expect(motionViolations(late, "x.css")).toEqual([
+      "x.css: an arrival runs over something other than enter on the fade easing",
     ]);
   });
 

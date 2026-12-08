@@ -2,11 +2,12 @@
 # Waits for one release stage and always exits: 0 success, 1 failure, 2 timeout, 3 stale.
 # Usage:
 #   wait-release.sh pr <number> [timeout-seconds]   PR release preparation, then verification of the
-#                                                   current head, which must contain current main
-#                                                   only when it carries a release preparation
-#   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI; a
-#                                                   candidate that lacks current main is refreshed by one
-#                                                   release preparation dispatch once main's head passed
+#                                                   current head; a head whose tip is the bot's CLI
+#                                                   preparation is judged as it is and tagged before
+#                                                   it merges (ADR-0767), and any other head that
+#                                                   carries a release preparation must contain main
+#   wait-release.sh release-pr [timeout-seconds]     fallback lervo/release-cli PR and its candidate CI,
+#                                                   judged as it is and tagged before it merges
 #   wait-release.sh tag <version> [timeout-seconds]  tag v<version>, its CLI release matrix (any event), and the GitHub Release
 #                                                   with its verified release subjects attached; a matrix
 #                                                   whose jobs GitHub cancelled before any runner took
@@ -146,9 +147,10 @@ pr_preparation() {
 pr_fresh() {
   # Whether the observed head may be judged against its base: 0 yes, 1 it is stale, 3 unknown. The
   # caller passes the head it observed so freshness and verification judge the same commit.
-  # A head that carries a CLI or ADE release preparation, and with `all` every head, must contain
-  # current main: the preparation was verified on its base, and main checks the release metadata
-  # exactly after a release merge (ADR-0572, ADR-0725 decision 3). Any other head is judged on the
+  # A head that carries a CLI or ADE release preparation must contain current main: the
+  # preparation was verified on its base, and main checks the release metadata exactly after a
+  # release merge (ADR-0572, ADR-0725 decision 3). The caller exempts the bot's CLI preparation,
+  # which is tagged before it merges (ADR-0767). Any other head is judged on the
   # base it has (ADR-0725 decision 2): main's own full check decides after the merge, and the guard
   # marks a red main. Requiring current main there starved pull requests while main moved, and main
   # gained nothing for it: a pull request run that tests only what it affects publishes no tests
@@ -160,7 +162,6 @@ pr_fresh() {
     || return 3
   read -r status releases <<<"$compared"
   case "$status" in ahead|identical) return 0;; behind|diverged) ;; *) return 3;; esac
-  [ "${3:-all}" = all ] && return 1
   [[ "${releases:-}" =~ ^[0-9]+$ ]] || return 3
   [ "$releases" -gt 0 ] && return 1 || return 0
 }
@@ -179,6 +180,12 @@ pr_prepared() {
     "lervo-release[bot]|chore(ade): prepare release") return 4;;
     *) return 1;;
   esac
+}
+
+pin_instruction() {
+  # A passed CLI preparation is tagged before it merges, so main never waits for it and a head
+  # behind main still merges as the bytes its runs verified (ADR-0767).
+  echo "tag it before it merges, once its review approves head $2: gh workflow run release-preparation.yml --ref main -f pull_request=$1 -f head=$2, then wait-release.sh tag <the version in its apps/cli/package.json>, then gh pr merge $1 --merge --match-head-commit $2"
 }
 
 stale_instruction() {
@@ -257,6 +264,7 @@ pr_verified() {
   # waits for main's release tag. The ADE preparation publishes no CLI release subjects, so it needs
   # no matrix (ADR-0749).
   local head="$2" code matrix
+  cli_head=""
   pr_dispatched "$head"; code=$?
   if [ $code -eq 4 ]; then
     pr_prepared "$head"; code=$?
@@ -271,7 +279,7 @@ pr_verified() {
   fi
   pr_prepared "$head"
   case $? in
-    0) ;;
+    0) cli_head=1;;
     1|4) [ $code -eq 0 ] && { main_released "$1"; return $?; }; return $code;;
     *) last="head $head author unknown"; return 3;;
   esac
@@ -296,19 +304,25 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       esac
       head=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [[ "$head" =~ ^[a-f0-9]{40}$ ]] || { last="head unknown"; pause; continue; }
-      pr_fresh "$target" "$head" release; code=$?
+      pr_fresh "$target" "$head"; code=$?
+      [ $code -eq 3 ] && { last="freshness unknown"; pause; continue; }
       if [ $code -eq 1 ]; then
         # The way back depends on the tip, so an unread tip is read again like any unknown state.
         pr_prepared "$head"; code=$?
         [ $code -eq 3 ] && { last="stale head $head: tip author unknown"; pause; continue; }
-        finish "PR #$target head carries a release preparation but does not contain current main: $(stale_instruction "$target" "$code"), then wait again" 3
+        # The bot's CLI preparation is tagged before it merges, so it is judged without current
+        # main; main's newer commits wait for the next release (ADR-0767).
+        [ $code -eq 0 ] ||
+          finish "PR #$target head carries a release preparation but does not contain current main: $(stale_instruction "$target" "$code"), then wait again" 3
       fi
-      [ $code -eq 3 ] && { last="freshness unknown"; pause; continue; }
       pr_verified "$target" "$head"; code=$?
       # A head that moved during the checks was not the one judged: judge the new head next round.
       now=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)
       [ "$now" = "$head" ] || { last="head moved from $head to ${now:-unknown}"; pause; continue; }
-      [ $code -eq 0 ] && finish "PR #$target passed at $head (merge with: gh pr merge $target --merge --match-head-commit $head): $last" 0
+      if [ $code -eq 0 ]; then
+        [ -n "$cli_head" ] && finish "PR #$target passed at $head; $(pin_instruction "$target" "$head"): $last" 0
+        finish "PR #$target passed at $head (merge with: gh pr merge $target --merge --match-head-commit $head): $last" 0
+      fi
       [ $code -eq 1 ] && finish "PR #$target failed: $last" 1
       ;;
     release-pr) release_pr_round;;

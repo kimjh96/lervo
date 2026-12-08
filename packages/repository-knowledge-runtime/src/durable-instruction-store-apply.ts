@@ -17,7 +17,11 @@ import {
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
 import { markKnowledgeRuleTextForPlacement } from "./knowledge-rule-scope-attempts.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
-import { generatedRuleIdOf, storeInstructionPlanning } from "./instruction-store-planning.js";
+import {
+  generatedRuleIdOf,
+  storeInstructionPlanning,
+  storePlanReaders,
+} from "./instruction-store-planning.js";
 import {
   knowledgeOwnerWriteRoute,
   KnowledgeWriterUpgradePendingError,
@@ -67,8 +71,7 @@ export async function applyDurableInstructionByRoute(input: {
     requestDigest: candidate.requestDigest,
     resolverResultDigest: candidate.resolverResultDigest,
     instruction: candidate.instruction,
-    readRule: store.readRule,
-    readTarget: store.readTarget,
+    ...storePlanReaders(store),
   });
   const rule = plan.operations[0];
   if (

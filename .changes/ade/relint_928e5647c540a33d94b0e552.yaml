@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_928e5647c540a33d94b0e552"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Rename a title, an agent, or a project in place with one field that shows the keyboard ring only when the keyboard opened it, and draw the question card's Other line as an option"

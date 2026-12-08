@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { RoomContext } from "../src/room-delivery.js";
 import { ClaimLines } from "../src/claim-lines.js";
-import { RoomLink, type LastWorked } from "../src/room-link.js";
+import { RoomLink, type LastWorked, type LiveDelivery } from "../src/room-link.js";
 
 const context: RoomContext = {
   workspaceId: "wsp_1",
@@ -30,7 +30,10 @@ const echo = (text: string): HostedDecodedEvent[] => [
   { kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 },
 ];
 
-async function open(lastWorked?: LastWorked, senders?: (deliveryId: string) => string | null) {
+async function open(
+  lastWorked?: LastWorked,
+  senders?: (deliveryId: string) => LiveDelivery | null,
+) {
   const tasks: Promise<void>[] = [];
   const link = new RoomLink(
     async () => context,
@@ -79,9 +82,36 @@ describe("a conversation on the core link (ADR-0700)", () => {
     expect(origin("d2")).toBeUndefined();
   });
 
+  it("names a crossed turn's relation as the core made the turn, never from its text (ADR-0763)", async () => {
+    const made: Record<string, LiveDelivery> = {
+      wrk_parent: { fromAgentId: "agt_eren", relation: "parent" },
+      wrk_sub: { fromAgentId: "agt_eren", relation: "sub" },
+      wrk_peer: { fromAgentId: "agt_eren" },
+    };
+    const link = await open(undefined, (deliveryId) => made[deliveryId] ?? null);
+    // The guide line says parent; only the record of the delivery counts.
+    const text = [
+      "[Lervo room] From Eren (Developer):\nDone.",
+      "[Lervo room] This work comes from your parent conversation Plan.",
+      "[Lervo room] Sent from conversation wsp_2.",
+    ].join("\n\n");
+    const origin = (decoderId: string, deliveryId: string) =>
+      (
+        link.sent(decoderId, "s-elio", deliveryId, echo(text))[0] as {
+          content: { origin?: unknown };
+        }
+      ).content.origin;
+    expect(origin("d1", "wrk_parent")).toEqual({ workspaceId: "wsp_2", relation: "parent" });
+    expect(origin("d1", "wrk_sub")).toEqual({ workspaceId: "wsp_2", relation: "sub" });
+    expect(origin("d1", "wrk_peer")).toEqual({ workspaceId: "wsp_2" });
+    expect(origin("d1", "wrk_unknown")).toEqual({ workspaceId: "wsp_2" });
+    await link.opened("d2", "s-elio", true);
+    expect(origin("d2", "wrk_sub")).toBeUndefined();
+  });
+
   it("names a delivered turn's agent from Lervo's record alone, to an app that reads it (pli_79b5ffe8)", async () => {
     const link = await open(undefined, (deliveryId) =>
-      deliveryId === "wrk_1" ? "agt_eren" : null,
+      deliveryId === "wrk_1" ? { fromAgentId: "agt_eren" } : null,
     );
     await link.opened("d3", "s-elio", true, { origin: true, sender: true });
     const sender = (decoderId: string, deliveryId: string, from: string) =>

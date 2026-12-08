@@ -1,6 +1,7 @@
 // ADR-0738: what the attention report shows about turn judgments: confirmed violations per agent
-// and rule, and turns whose judgment did not finish. Both are observations an agent acts on; no
-// item waits on the owner, and no judgment is ever passed as kept.
+// and rule, and turns whose judgment did not finish. Both are observations an agent acts on, and
+// no judgment is ever passed as kept. ADR-0757: a record that exists and cannot be read is the
+// owner's, since Lervo writes nothing over bytes it could not read.
 import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 
 /**
@@ -24,6 +25,11 @@ export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItem
   putRight: number;
   /** Turns sent back whose correction no judgment reached, so neither put right nor not. */
   correctionUnchecked: number;
+  /**
+   * ADR-0770: the rule fixes the conversation language, so its violations are counted and never
+   * held, and `sentBack`, `putRight`, and `correctionUnchecked` stay 0. Absent for other rules.
+   */
+  counted?: true;
 }
 
 /**
@@ -76,4 +82,22 @@ export interface RuleComplianceUncheckedAttentionItemV1 extends OperatingAttenti
   /** The newest of them, at most 16, each with its reason. */
   corrections: UncheckedCorrectionV1[];
   oldestAt: string;
+}
+
+/**
+ * ADR-0757: the host's turn judgment record exists and cannot be read. Lervo neither reads it as
+ * empty nor writes over it, so until the owner repairs it or moves it aside, no turn judgment is
+ * recorded: each `Stop` is counted as unrecorded, and the resident's judgments and day report wait.
+ */
+export interface TurnJudgmentsUnreadableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "turn_judgments_unreadable";
+  state: "action_required";
+  /** The record, relative to the evidence root. */
+  path: string;
+  /**
+   * `file`: it cannot be opened, is not a regular file, or is over 16 MiB; `json`: it is not JSON;
+   * `shape`: it is not a schema 1 record; `entry`: an entry is not a judgment this CLI reads, such
+   * as one a newer CLI wrote.
+   */
+  reason: "file" | "json" | "shape" | "entry";
 }

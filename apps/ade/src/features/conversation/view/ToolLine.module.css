@@ -81,18 +81,6 @@
   align-items: center;
   justify-content: center;
   width: var(--size-mark-sm);
-  transform: rotate(-90deg);
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open="true"] {
-  transform: none;
-}
-
-/* The caret fades in inside its place, where an inline icon would sit on the text's baseline in a
-   box as tall as the line and turn off center; as a block it stays at the place's middle. */
-.caret svg {
-  display: block;
 }
 
 /* One column for every tool's name, TaskStop's included, so each line's subject starts at one

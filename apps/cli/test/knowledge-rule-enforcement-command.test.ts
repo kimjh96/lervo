@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -8,6 +8,7 @@ import { knowledgeRuleBlock, sha256 } from "@lervo/repository-knowledge";
 import {
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
+  TURN_JUDGMENT_RECORD_PATH,
   turnJudgmentTriggers,
   writeOwnerKnowledgeRule,
   writeTurnJudgments,
@@ -20,6 +21,7 @@ import {
   runKnowledgeRuleEnforcement,
   runKnowledgeRuleReport,
 } from "../src/knowledge-rule-enforcement-command.js";
+import { runKnowledgeRuleViolations } from "../src/knowledge-rule-violations-command.js";
 import { runKnowledgeRules } from "../src/knowledge-store-command.js";
 import { readOwnerRuleUnenforcedAttention } from "../src/owner-rule-enforcement-attention.js";
 import type { TerminalConfirmation } from "../src/terminal-confirmation.js";
@@ -342,6 +344,23 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(old.stderr.join("")).toContain("no report is kept for 2020-01-01");
   });
 
+  it("refuses with the reason when the turn judgment record cannot be read (ADR-0757)", async () => {
+    const root = await migrated();
+    const file = resolve(root, TURN_JUDGMENT_RECORD_PATH);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, "{torn");
+    const day = new Date().toISOString().slice(0, 10);
+    const report = io(root);
+    expect(await runKnowledgeRuleReport(["--day", day], report.value)).toBe(1);
+    expect(report.stderr.join("")).toContain("exists but cannot be read (json)");
+    expect(report.stdout.join("")).toBe("");
+    const violations = io(root);
+    expect(await runKnowledgeRuleViolations([], violations.value)).toBe(1);
+    expect(violations.stderr.join("")).toContain("exists but cannot be read (json)");
+    expect(violations.stdout.join("")).toBe("");
+    expect(await readFile(file, "utf8")).toBe("{torn");
+  });
+
   it("prints the turn judge's counts on their own line only for a row no counted point shows", () => {
     const at = "2026-12-06T10:00:00.000Z";
     const judged = (ruleId: string) => ({
@@ -384,9 +403,33 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
             state: "active",
             enforcement: profile("review"),
           },
+          {
+            ruleId: "rule_reviews",
+            title: "Reviews",
+            state: "active",
+            enforcement: {
+              ...profile("review"),
+              points: [{ point: "tool_call", check: "deny github_review" }],
+            },
+          },
           { ruleId: "rule_new", title: "New", state: "active" },
         ],
         unreadable: [],
+        pointResults: {
+          results: [
+            {
+              at,
+              ruleId: "rule_reviews",
+              point: "tool_call",
+              outcome: "refused",
+              check: "deny github_review",
+              provider: "claude",
+              sessionDigest: "sha256:s",
+              agentId: "agt_noel",
+            },
+          ],
+          skipped: 2,
+        },
         now: new Date("2026-12-07T01:00:00.000Z"),
       }),
     );
@@ -407,5 +450,11 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       `  turn judge: ${counts}`,
     ]);
     expect(block("rule_gone")).toEqual([`  turn judge: ${counts}`]);
+    expect(block("rule_reviews")).toEqual([
+      "  tool_call: deny github_review: refused 1 · allowed calls are not counted",
+    ]);
+    expect(report).toContain(
+      "The day's tool_call refusal record had 2 lines that did not read, not counted.",
+    );
   });
 });

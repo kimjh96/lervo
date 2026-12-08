@@ -1,4 +1,7 @@
-import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
+import type {
+  AgentMemoryStepFailedAttentionItemV1,
+  AgentMemoryUnattributedAttentionItemV1,
+} from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
@@ -14,6 +17,7 @@ import type {
   OwnerRuleViolatedAttentionItemV1,
   OwnerRuleRepeatedAttentionItemV1,
   RuleComplianceUncheckedAttentionItemV1,
+  TurnJudgmentsUnreadableAttentionItemV1,
 } from "./owner-rule-turn-attention.js";
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
@@ -480,6 +484,7 @@ export type OperatingAttentionItemV1 =
   | KnowledgeLinksProposedAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
+  | AgentMemoryStepFailedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
@@ -493,6 +498,7 @@ export type OperatingAttentionItemV1 =
   | OwnerRuleViolatedAttentionItemV1
   | OwnerRuleRepeatedAttentionItemV1
   | RuleComplianceUncheckedAttentionItemV1
+  | TurnJudgmentsUnreadableAttentionItemV1
   | OwnerRuleUnenforcedAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
