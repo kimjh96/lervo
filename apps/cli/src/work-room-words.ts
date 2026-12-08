@@ -120,16 +120,22 @@ export class TurnWords {
 
   /**
    * The agents other than `to` whose turn changed the record and has not ended: the ledger lists
-   * what their changes called until their turn ends. A call waits for their words.
+   * what their changes called until their turn ends. A call waits for their words. Each comes with
+   * when its latest change of the record was written, so only a turn that ran then is waited for.
    */
-  writers(ledger: WorkLedger, itemId: string, to: WorkAgent): WorkAgent[] {
-    const writers: WorkAgent[] = [];
+  writers(
+    ledger: WorkLedger,
+    itemId: string,
+    to: WorkAgent,
+  ): { readonly writer: WorkAgent; readonly at: string }[] {
+    const writers: { readonly writer: WorkAgent; readonly at: string }[] = [];
     for (const [key, reaches] of ledger.reached) {
       const [agentId, workspaceId] = key.split("\0");
       if (agentId === undefined || workspaceId === undefined) continue;
       const writer: WorkAgent = { kind: "agent", agentId, workspaceId };
-      if (!sameParty(writer, to) && reaches.some((reach) => reach.itemId === itemId))
-        writers.push(writer);
+      const times = reaches.filter((reach) => reach.itemId === itemId).map(({ at }) => at);
+      if (sameParty(writer, to) || times.length === 0) continue;
+      writers.push({ writer, at: times.reduce((latest, at) => (at > latest ? at : latest)) });
     }
     return writers;
   }

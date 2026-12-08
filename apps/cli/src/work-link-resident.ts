@@ -69,16 +69,17 @@ async function watchRecords(
 /**
  * The work room's ports in the resident process, each failure said as its code with its error:
  * records that do not read, a held end that was not saved, and an owner's delegate that does not
- * read (ADR-0768).
+ * read (ADR-0768). `link` is the work link once it is made, which knows whether a turn runs, and
+ * since when: the time a record changed goes to it whole (pli_da69b098).
  */
 export function residentRoomPorts(
-  runs: (sessionId: string) => boolean,
+  link: () => Pick<WorkLink, "runs"> | undefined,
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
   joinFailures?: RoomJoinFailures,
 ): WorkRoomPorts {
   return workRoomPorts(
-    runs,
+    (sessionId, at) => link()?.runs(sessionId, at) === true,
     (_root, error) => report(readFailureLine("work_records_unreadable", error)),
     (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
     (sessionId, error) => {
@@ -98,8 +99,7 @@ export function residentWorkLink(
 ): WorkLink {
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
-  const runs = (sessionId: string) => link?.runs(sessionId) === true;
-  const room = new WorkRoom(residentRoomPorts(runs, report, notice, joinFailures));
+  const room = new WorkRoom(residentRoomPorts(() => link, report, notice, joinFailures));
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again.
   const moveOldRecords = moveOldRecordsAtStart(report);
