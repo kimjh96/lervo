@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-07
 Amends: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (the bundle carries the whole document, and the budget is checked only after the call)
-Amended by: [ADR-0756](0756-estimate-a-freshness-review-call-by-its-measured-cost.md) (one call was charged at most 0.610 tokens per request byte; 1.16 could not be reproduced)
+Amended by: [ADR-0756](0756-estimate-a-freshness-review-call-by-its-measured-cost.md) (one call was charged at most 0.610 tokens per request byte; 1.16 could not be reproduced), [ADR-0780](0780-page-a-freshness-request-by-the-documents-sections.md) (a request the document keeps over the bound is split by the document's sections)
 Related: [ADR-0721](0721-read-a-findings-evidence-pages-in-one-cycle.md), [ADR-0735](0735-retry-freshness-debt-only-for-a-finding-the-stage-still-observes.md)
 
 ## Context

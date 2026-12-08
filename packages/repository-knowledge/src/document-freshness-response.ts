@@ -77,7 +77,7 @@ export const documentFreshnessGenerationInstruction = [
   "Edit only the lines the cited evidence invalidates and keep every other byte, heading, and list structure.",
   "Each hunk names exact text that occurs once in the document as before and its replacement as after.",
   "When untrustedSourceData.document.sections is present, document.text holds only those one-based line ranges of the document, separated by lines that read [lines omitted]; take each before from within one range, and leave the omitted lines alone.",
-  "When untrustedSourceData.page is present, the request is one page of the changed and deleted paths, each with its whole evidence, and other pages carry the rest: answer no_change_needed when nothing on this page invalidates the document, and never edit for a path this page does not carry.",
+  "When untrustedSourceData.page is present, the request is one page of a split request: it carries some of the changed and deleted paths, each with its whole evidence, or some sections of the document, and other pages carry the rest. Answer no_change_needed when nothing on this page invalidates the document text this page carries, and never edit for a path this page does not carry.",
   "Each hunk needs at least one claim whose evidence cites the evidence reference and path of an item in the bundle evidence list.",
   "Prefer no_change_needed over speculation, and needs_owner_input when the evidence does not determine the new value.",
   "When untrustedSourceData.unresolvedReferences is not empty, no_change_needed is never accepted: edit every listed reference.",

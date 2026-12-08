@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-07
 Amends: [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md) (a request whose evidence the bound cut, on a finding with no unresolved reference, is deferred with `freshness_evidence_truncated`)
+Amended by: [ADR-0780](0780-page-a-freshness-request-by-the-documents-sections.md) (when no split by changed path fits, the document's sections are split)
 Related: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0587](../../../distribution/0587-abandon-a-background-provider-call-for-a-waiting-upgrade.md)
 
 ## Context
