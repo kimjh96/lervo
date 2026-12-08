@@ -119,6 +119,14 @@ describe("the motion check", () => {
         parts,
       ),
     ).toEqual([]);
+    // CSS reads property and function names in any case, so the check does too (Bora on #1428).
+    for (const written of [
+      `.dot { OPACITY: calc(1 - 0.6 * var(--lervo-breath)); }`,
+      `.dot { Opacity: calc(1 - 0.6 * VAR(--lervo-breath)); }`,
+    ])
+      expect(
+        mainThreadOpacityViolations(written, "a/FooterNotices.module.css", parts),
+      ).toHaveLength(1);
     // An opacity of tokens or literals is the compositor's.
     expect(
       mainThreadOpacityViolations(
