@@ -115,11 +115,17 @@ export function workCallText(input: {
   readonly nameOf: NameOf;
   /** Where the program of a run wait the agent handed wrote, when that wait calls now. */
   readonly waitOutput?: string | null;
+  /** Each `done --problem` reason kept for this record since its last call (pli_58e7f215). */
+  readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
 }): string {
   const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
   const lines = [
     `${MARK} From ${from.name} (${from.role}):\n${message.text.trim()}`,
+    // A verdict's own reason, apart from its turn's words, which may speak of other work.
+    ...(input.problems ?? []).map(
+      ({ by, text }) => `${MARK} Problem found by ${nameOf(by)}:\n${text.trim()}`,
+    ),
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,
       `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,

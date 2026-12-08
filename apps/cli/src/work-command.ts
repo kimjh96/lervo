@@ -47,6 +47,7 @@ import {
 } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList, ownerDelegateFor } from "./work-owner-delegate.js";
+import { keepProblemReason } from "./work-problem-reason.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
@@ -360,7 +361,11 @@ export async function runWorkCommand(
               (error: unknown) =>
                 `The work changed, but what you learned was not kept (${error instanceof Error ? error.message : String(error)}). Keep it with \`lervo agent memory record\`: ${values.learned!.trim()}`,
             );
-      if (learned !== "" && json) warnings.push(learned);
+      // pli_58e7f215: a problem's reason goes with each record it sends back, for that worker.
+      const reason = { ledger, move, by: caller.agent, at: context.now.toISOString() };
+      const unkept = await keepProblemReason(values.problem, reason, environment);
+      const notes = [learned, unkept].filter((line) => line !== "");
+      if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
         () => undefined,
@@ -380,7 +385,7 @@ export async function runWorkCommand(
           warnings,
         }),
       );
-      if (learned !== "" && !json) io.stdout(`${learned}\n`);
+      if (!json) for (const line of notes) io.stdout(`${line}\n`);
       return 0;
     } finally {
       await storage.close();

@@ -130,7 +130,7 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
     "The owner stopped this work, and its agent is gone. Drop it and assign it anew.",
   work_you_are_stopped:
     "The owner stopped you here. Your commands work again once the owner writes.",
-  work_verdict_needed: "A review ends with its verdict: add --approve or --problem.",
+  work_verdict_needed: "A review ends with its verdict: add --approve, or --problem <reason>.",
   work_take_has_no_verdict:
     "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
   work_next_too_many: "Name at most 16 next steps at once; nothing was changed.",

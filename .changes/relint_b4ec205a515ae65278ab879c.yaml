@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b4ec205a515ae65278ab879c"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "When an agent's memory grows four weeks running, Lervo opens one work record for the maintainer of the ways out, sends back a result that did not stop the growth, and closes the record once a week ends without growing."
