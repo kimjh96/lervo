@@ -4,13 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The motion check is a plain build script without type declarations.
+import { checkMotion, glassMarkViolations, motionViolations } from "../scripts/check-motion.mjs";
+// @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
-  checkMotion,
-  glassMarkViolations,
   mainThreadOpacityViolations,
-  motionViolations,
   opacityParts,
-} from "../scripts/check-motion.mjs";
+} from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
 import { isCut } from "../scripts/frame-cut.mjs";
 
