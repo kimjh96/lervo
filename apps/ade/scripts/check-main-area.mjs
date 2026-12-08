@@ -171,13 +171,15 @@ const LATE_MS = 400;
  * Shows `view` and follows each frame until the list is placed and whole: the list's own opacity,
  * the opacity of the view and the window that hold it, and its opacity as painted through them.
  *
- * With `late`, the window opens, or the view changes, to a conversation with no items yet, and the
- * fades the change starts hold still, as on a machine whose first frame comes late. The items arrive after `LATE_MS`
- * of the page's own time, longer than any clock of the arrival, and the fades stay still until
- * the list is placed, then run. So the holder has not moved when the list is placed, however fast
- * or slow the machine renders it: the check reads why the window still arrives, never how quickly
- * the list was measured, which let a slow CI machine place it after a fade that had run (Bora on
- * #1430).
+ * Every fade that runs before the list is placed holds still until it is placed, then runs, the
+ * window's or the view's and one that starts after the change. So the holder has not moved when
+ * the list is placed, however fast or slow the machine renders it: the check reads why the holder
+ * still arrives, never how quickly the list was measured, which let a slow CI machine place it
+ * after a fade that had run (Bora and Orin on #1430; a view's change failed with 90 ms frames).
+ *
+ * With `late`, the window opens, or the view changes, to a conversation with no items yet, as on a
+ * machine whose first frame comes late, and the items arrive after `LATE_MS` of the page's own
+ * time, longer than any clock of the arrival.
  */
 const followPlacing = (page, view, theme, { late = false } = {}) =>
   page.evaluate(
@@ -185,7 +187,16 @@ const followPlacing = (page, view, theme, { late = false } = {}) =>
       new Promise((done) => {
         const frames = [];
         const opacity = (element) => Number(getComputedStyle(element).opacity);
-        let held = [];
+        const held = new Set();
+        // Every motion that runs before the list is placed holds still, including one that starts
+        // after the change, such as a view's arrival that restarts as the old view leaves.
+        const hold = () => {
+          for (const animation of document.getAnimations())
+            if (animation.playState === "running") {
+              animation.pause();
+              held.add(animation);
+            }
+        };
         const tick = () => {
           const list = document.querySelector("[data-placed]");
           let through = 1;
@@ -201,17 +212,20 @@ const followPlacing = (page, view, theme, { late = false } = {}) =>
             painted: own * through,
             leaving,
           });
-          if (list !== null) for (const animation of held.splice(0)) animation.play();
+          if (list === null) hold();
+          else {
+            for (const animation of held) animation.play();
+            held.clear();
+          }
           if (frames.length >= count) done(frames);
           else requestAnimationFrame(tick);
         };
         globalThis.__mainArea.show(shown, mode, undefined, lateMs > 0);
+        hold();
         if (lateMs === 0) {
           requestAnimationFrame(tick);
           return;
         }
-        held = document.getAnimations();
-        for (const animation of held) animation.pause();
         setTimeout(() => {
           globalThis.__mainArea.deliver(shown);
           requestAnimationFrame(tick);
