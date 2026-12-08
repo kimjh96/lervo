@@ -61,14 +61,21 @@ export async function runAgentMemoryCycle(
       subjectOriginsFailure: null as string | null,
     };
     // Lessons written before `subjectFrom` existed. One that fails or lost to a write runs again
-    // next cycle and says why here; until it runs, a lesson by paths alone is refused on those
-    // subjects, not joined.
-    const origins = await backfillSubjectOrigins({ store, root, now }).catch((error: unknown) => ({
-      status: "failed" as const,
-      reason: String(error),
-    }));
-    if (origins.status === "completed") result.subjectOrigins = origins.changed;
-    if (origins.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
+    // next cycle; until it runs, a lesson by paths alone is refused on those subjects, not joined.
+    // A failure is kept as the `origins` step until the backfill finishes (rule_71ba2fb3).
+    const origins = await runAgentMemoryStep({
+      root,
+      step: "origins",
+      now,
+      run: () =>
+        backfillSubjectOrigins({ store, root, now }).catch((error: unknown) => ({
+          status: "failed" as const,
+          reason: String(error),
+        })),
+      failed: (value) => (value.status === "failed" ? value.reason : null),
+    });
+    if (origins?.status === "completed") result.subjectOrigins = origins.changed;
+    if (origins?.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
     for (const turn of turns) {
       const read = await readAgentMemoryTurn({ root, turn });
       if (read === null) result.unreadable += 1;
