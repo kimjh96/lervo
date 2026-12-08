@@ -39,8 +39,11 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
 }
 
 export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusReport): string {
+  // Before any cycle wrote this state, no debt was observed, which is not the same as none.
+  const debt =
+    status.lastCycleAt === null ? "not observed: no cycle ran here" : (status.debt?.length ?? 0);
   return [
-    `Document freshness: ${status.enabled ? "enabled" : "disabled"} · stale ${status.summary.staleCount} · held by Lervo ${status.summary.awaitingReviewCount} · Lervo debt ${status.debt?.length ?? 0}${status.zeroSuccessHold ? ` · generation on hold until ${status.zeroSuccessHold.until}` : ""} (no owner action)`,
+    `Document freshness: ${status.enabled ? "enabled" : "disabled"} · stale ${status.summary.staleCount} · held by Lervo ${status.summary.awaitingReviewCount} · Lervo debt ${debt}${status.zeroSuccessHold ? ` · generation on hold until ${status.zeroSuccessHold.until}` : ""} (no owner action)`,
     `candidates by state: ${counts(status.counts.byState)}`,
     `candidates by priority: ${counts(status.counts.byPriority)}`,
     ...(status.technicalRecovery === undefined
