@@ -301,6 +301,11 @@ export interface DocumentFreshnessCandidateV1 {
    * independent review are this many requests.
    */
   requestPages?: number;
+  /**
+   * Additive (ADR-0791): the content hashes of the pages whose independent review agreed on an
+   * earlier day, so a review that today's budget could not finish resumes at the next page.
+   */
+  reviewedPages?: string[];
   /** CAS reference of the exact source bytes, written before any apply. */
   beforeBytesRef: string | null;
   /** Hash of the full verified output with every hunk applied. */

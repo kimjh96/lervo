@@ -35,7 +35,7 @@ ADR-0780 also gave each part that cannot carry every path its own pages. A long 
 ## Limits
 
 - A diff over the 16 KiB per-path bound is replaced by excerpts when the bundle is built, so no whole diff is left to cut. Such a finding is still deferred with `freshness_evidence_truncated`. Keeping a larger whole diff for paging changes the evidence bound and is a follow-up.
-- Pages that together cost more than `maximumTokensPerDay` are still deferred with `freshness_request_over_budget`. Carrying answered pages across days is a follow-up.
+- Pages that together cost more than `maximumTokensPerDay` are asked and reviewed over several days ([ADR-0791](0791-carry-answered-freshness-pages-across-days.md)).
 - A binary diff and a path with several changed entries are not cut.
 
 ## Verification
