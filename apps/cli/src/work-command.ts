@@ -46,6 +46,7 @@ import {
   type NextStepsCaller,
 } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
+import { delegateToList, ownerDelegateFor } from "./work-owner-delegate.js";
 import { keepProblemReason } from "./work-problem-reason.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
@@ -120,6 +121,10 @@ const assign: Action = async (context, ledger) => {
     });
 };
 
+/** ADR-0765: whether the caller acts for the owner on the record, as the project's agents say. */
+const delegateOf = (context: Context, ledger: WorkLedger, itemId: string) =>
+  ownerDelegateFor(context.repositoryRoot, ledger, itemId, context.caller.agent.agentId);
+
 const done: Action = async (context, ledger) => {
   const itemId = itemOf(context, ledger);
   const verdict = verdictOf(context.values);
@@ -130,13 +135,15 @@ const done: Action = async (context, ledger) => {
     throw new WorkUsageError("Name the commit you approve with --commit.");
   // A merge that lands an approved commit is approved with it, here and in the results under it.
   const reading = await readDoneLanded(context.repositoryRoot, ledger, itemId, commit);
+  const owner = await delegateOf(context, ledger, itemId);
   return (latest) => {
-    if (!reading.current(latest)) throw new WorkChangedMeanwhile();
-    for (const [code, misses] of reading.missesFor(latest, context.caller.agent))
+    if (!reading.current(latest) || !owner.current(latest)) throw new WorkChangedMeanwhile();
+    for (const [code, misses] of reading.missesFor(latest, context.caller.agent, owner.delegate))
       context.misses.set(code, misses);
     return finishWork(latest, {
       itemId,
       by: context.caller.agent,
+      ownerDelegate: owner.delegate,
       turnItemId: turnItemOf(context, latest),
       result: { commit, branch: context.values.branch ?? null, verdict, messageDigest: null },
       now: context.now.toISOString(),
@@ -179,26 +186,32 @@ const giveBack: Action = async (context, ledger) => {
   // A fix the result does not name is named by whoever sends it back. The rules count any other
   // commit as something new, so only one that is new reaches them.
   const commit = await sentBackCommit(context, ledger, record, await resultCommit(context));
+  const owner = await delegateOf(context, ledger, itemId);
   return (latest) => {
     if (latest.records.get(itemId)?.revision !== record?.revision) throw new WorkChangedMeanwhile();
     return returnWork(latest, {
       itemId,
       by: context.caller.agent,
+      ownerDelegate: owner.delegate,
       turnItemId: turnItemOf(context, latest),
       commit,
     });
   };
 };
 
-const drop: Action = async (context) => {
+const drop: Action = async (context, ledger) => {
   const itemId = namedItem(context);
-  return (latest) =>
-    dropWork(latest, {
+  const owner = await delegateOf(context, ledger, itemId);
+  return (latest) => {
+    if (!owner.current(latest)) throw new WorkChangedMeanwhile();
+    return dropWork(latest, {
       itemId,
       by: context.caller.agent,
+      ownerDelegate: owner.delegate,
       aside: context.values.aside === true,
       turnItemId: turnItemOf(context, latest),
     });
+  };
 };
 
 /** pli_a0cabb24: the records that bring the agent back for the next steps its message states. */
@@ -291,7 +304,11 @@ export async function runWorkCommand(
         misses: new Map(),
       };
       if (action === "list") {
-        const own = ownWork(readWorkLedger(storage), caller.agent);
+        const own = ownWork(
+          readWorkLedger(storage),
+          caller.agent,
+          await delegateToList(roots.evidenceRoot, caller.agent.agentId, warn),
+        );
         io.stdout(json ? answerJson(own, warnings) : ownWorkText(own, caller.agent));
         return 0;
       }
@@ -364,6 +381,7 @@ export async function runWorkCommand(
           memoryMiss: null,
           movedUpTo: movedUpTo(move.events, move.itemId),
           heldTarget: heldTarget(ledger, record, caller.agent.agentId, context.now.toISOString()),
+          forOwner: move.events.length > 0 && ledger.forOwner.has(record.itemId),
           warnings,
         }),
       );

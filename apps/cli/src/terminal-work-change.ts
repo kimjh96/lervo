@@ -20,7 +20,7 @@ import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-
 import { providerSessionDigest } from "./hosted-session-events.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workLine } from "./work-command-text.js";
-import { became, who, workElsewhereText } from "./terminal-work-elsewhere.js";
+import { actor, became, who, workElsewhereText } from "./terminal-work-elsewhere.js";
 import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
 
 /** A change somebody else made to the record a session's turn is for, not told yet. */
@@ -34,16 +34,18 @@ export interface ChangedWork {
 function whatBecame(ledger: WorkLedger, itemId: string, agent: WorkAgent): string | null {
   const record = ledger.records.get(itemId)!;
   const by = ledger.causedBy.get(itemId) ?? { kind: "owner" };
+  const forOwner = ledger.forOwner.has(itemId);
   // pli_9659098b: the agent's other session gave the result, not somebody else.
   if (finishedByOwnSession(record, by, agent)) return became.finished(by);
-  if (record.state === "cancelled") return became.dropped(by);
-  if (record.state === "aside") return became.aside(by);
-  if (record.state === "done") return `${who(by)} closed it; nothing more is asked of it.`;
+  if (record.state === "cancelled") return became.dropped(by, forOwner);
+  if (record.state === "aside") return became.aside(by, forOwner);
+  if (record.state === "done")
+    return `${actor(by, forOwner)} closed it; nothing more is asked of it.`;
   if (record.stopped !== null) return became.stopped();
   const worker = record.worker.agentId;
   // A turn for a result is its requester's; only the worker's turn loses the work to another.
   if (!sameParty(record.worker, agent) && !sameParty(record.requester, agent))
-    return `${who(by)} handed it to ${worker}; leave it to them.`;
+    return `${actor(by, forOwner)} handed it to ${worker}; leave it to them.`;
   if (!sameParty(record.with, agent)) return `it is with ${who(record.with)} now.`;
   return null;
 }
