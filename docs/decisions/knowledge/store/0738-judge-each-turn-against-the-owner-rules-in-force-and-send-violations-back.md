@@ -71,7 +71,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
 ### A violation is sent back in the same turn
 
-- **The first `Stop`.** When the turn holds a confirmed violation, its first `Stop` keeps the turn open once, as the other turn-end checks do. The reason names each broken rule by ID, gives its full text, and quotes what broke it. It asks the agent to put it right before it ends by acting on what the rule asks; since [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) it never asks for a shown message again, and a break of the conversation language is counted, not held.
+- **The first `Stop`.** When the turn holds a confirmed violation, its first `Stop` keeps the turn open once, as the other turn-end checks do. The reason names each broken rule by ID, gives its full text, and quotes what broke it. It asks the agent to act on it before it ends; since ADR-0770 it never asks for a shown message again, and a language break is counted, not held.
 - **Joined with the other checks.** The reason joins the other checks' reasons in one answer.
 - **The second `Stop`.** It lets the turn end, as with every other turn-end check. A violation it still finds is recorded, not held again.
 
