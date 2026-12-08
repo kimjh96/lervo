@@ -94,7 +94,15 @@ async function ownedElsewhere(root: string): Promise<void> {
 interface Plan {
   status: string;
   applicableStages: string[];
-  stages: { knowledge: { disposition: string; reason: string; planId: string | null } };
+  stages: {
+    knowledge: {
+      disposition: string;
+      reason: string;
+      planId: string | null;
+      planKind?: string;
+      writesRepository?: boolean;
+    };
+  };
 }
 
 /** Runs `body` as the host follower's upgrade pass does (ADR-0708). */
@@ -110,12 +118,16 @@ async function asFollower<T>(body: () => Promise<T>): Promise<T> {
 }
 
 async function apply(root: string): Promise<{
+  appliedStages: string[];
   skippedStages: Array<{ stage: string; reason: string }>;
 }> {
   const output: string[] = [];
   const errors: string[] = [];
   await runCli(["upgrade", "--apply", "--json"], io(root, output, errors), isolatedAdmission);
-  return JSON.parse(output.join("")) as { skippedStages: Array<{ stage: string; reason: string }> };
+  return JSON.parse(output.join("")) as {
+    appliedStages: string[];
+    skippedStages: Array<{ stage: string; reason: string }>;
+  };
 }
 
 async function plan(root: string): Promise<Plan> {
@@ -196,4 +208,37 @@ describe("upgrade knowledge stages leave their change in the working tree (ADR-0
       expect((await plan(root)).stages.knowledge.disposition).toBe("safe_apply");
     }
   }, 30_000);
+
+  it("applies a stage that changes only paths Git ignores, and holds the next one that writes the repository (pli_4f7ad103)", async () => {
+    const root = await repository();
+    // The repository ignores its knowledge projection, as lervo and digimon do.
+    await writeFile(resolve(root, ".git/info/exclude"), "docs/knowledge/\n");
+    await apply(root);
+    commitRepository(root, "chore: commit the knowledge sources");
+    await rm(resolve(root, "docs/knowledge"), { recursive: true, force: true });
+    const status = async () =>
+      (await execute("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"])).stdout;
+    const before = await status();
+    const ready = await asFollower(() => plan(root));
+    expect(ready.stages.knowledge).toMatchObject({
+      disposition: "safe_apply",
+      planKind: "knowledge_materialization",
+      writesRepository: false,
+    });
+    expect(ready.applicableStages).toContain("knowledge");
+    const receipt = await asFollower(() => apply(root));
+    expect(receipt.appliedStages).toContain("knowledge_materialization");
+    await expect(access(resolve(root, "docs/knowledge/index.md"))).resolves.toBeUndefined();
+    // The stage that applying it exposes writes the repository, so it waits; the loop asks again
+    // of every stage instead of trusting the plan's first answer.
+    expect(receipt.skippedStages).toEqual([
+      { stage: "knowledge", reason: NEEDS_FOREGROUND_UPGRADE },
+    ]);
+    // Every byte the follower wrote is one Git ignores: nothing waits for a commit.
+    expect(await status()).toBe(before);
+    expect((await asFollower(() => plan(root))).stages.knowledge).toMatchObject({
+      disposition: "lervo_debt",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+  }, 60_000);
 });
