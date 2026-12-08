@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_87d923238de7c74e4d8da82a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A measured or captured window writes its report beside the file it names and renames it into place, so the harness never reads a report half written"

@@ -4,7 +4,7 @@
 //! Without both variables nothing is injected and the commands refuse, so a user's app never
 //! measures.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::plugin::{Builder, TauriPlugin};
@@ -65,7 +65,19 @@ pub fn measure_report(
     if report.len() > 1024 * 1024 {
         return Err("measure_report_too_large".to_owned());
     }
-    std::fs::write(&measurement.out, report).map_err(|_| "measure_report_unwritten".to_owned())
+    write_whole(&measurement.out, report.as_bytes())
+        .map_err(|_| "measure_report_unwritten".to_owned())
+}
+
+/// Writes `bytes` beside `out` and renames them onto it, so `out` appears only whole. The harness
+/// waits for `out` to exist and then parses it, so a report written in place could be read half
+/// written.
+fn write_whole(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut partial = out.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = PathBuf::from(partial);
+    std::fs::write(&partial, bytes)?;
+    std::fs::rename(&partial, out)
 }
 
 /// Hides the window, for the idle scenario with a hidden window.
@@ -94,7 +106,7 @@ pub fn measure_opaque(
 
 #[cfg(test)]
 mod tests {
-    use super::scenario_name;
+    use super::{scenario_name, write_whole};
 
     #[test]
     fn accepts_only_plain_scenario_names() {
@@ -102,5 +114,22 @@ mod tests {
         assert!(!scenario_name(""));
         assert!(!scenario_name("x\"; alert(1); \""));
         assert!(!scenario_name(&"a".repeat(33)));
+    }
+
+    #[test]
+    fn a_report_appears_only_whole() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let out = dir.path().join("report.json");
+        write_whole(&out, b"{\"frames\":1}")?;
+        assert_eq!(std::fs::read(&out)?, b"{\"frames\":1}");
+        assert!(!dir.path().join("report.json.partial").exists());
+
+        // A write that cannot finish leaves no report for the harness to parse: the bytes go
+        // beside it first, never into `out` itself.
+        let failed = dir.path().join("failed.json");
+        std::fs::create_dir(dir.path().join("failed.json.partial"))?;
+        assert!(write_whole(&failed, b"{}").is_err());
+        assert!(!failed.exists());
+        Ok(())
     }
 }
