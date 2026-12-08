@@ -25,6 +25,7 @@ import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
+import { testNow } from "./utc-day-clock.js";
 
 /** AGENTS.md invariant 5: documents a test treats as Lervo-managed; every other one is user-owned. */
 const ownership = vi.hoisted(() => ({ managed: new Set<string>() }));
@@ -65,7 +66,7 @@ async function history(f: FreshnessFixture, directory = false) {
   );
   const observed = await observeDocumentFreshnessFindings({
     repositoryRoot: f.root,
-    now: new Date(),
+    now: new Date(testNow()),
   });
   if (observed.status !== "observed") throw new Error("Finding observation unavailable");
   const finding = observed.findings.find((item) => item.documentPath === "docs/specs/runtime.md")!;
@@ -151,7 +152,7 @@ it(
     expect((await f.providerCalls()).every((call) => call.offersIdentifiers === false)).toBe(true);
     const current = await observeDocumentFreshnessFindings({
       repositoryRoot: f.root,
-      now: new Date(),
+      now: new Date(testNow()),
     });
     expect(
       current.status === "observed" &&
@@ -161,7 +162,7 @@ it(
     await f.write("src/runtime.ts", "export const alive = false;\n");
     const dirty = await observeDocumentFreshnessFindings({
       repositoryRoot: f.root,
-      now: new Date(),
+      now: new Date(testNow()),
     });
     expect(
       dirty.status === "observed" &&
@@ -171,7 +172,7 @@ it(
     await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
     const stale = await observeDocumentFreshnessFindings({
       repositoryRoot: f.root,
-      now: new Date(),
+      now: new Date(testNow()),
     });
     expect(
       stale.status === "observed" &&
@@ -188,7 +189,7 @@ it(
     const f = await setup(5);
     await history(f);
     await f.plan({ "docs/specs/runtime.md": { operation: "no_change_needed" } });
-    const now = new Date();
+    const now = new Date(testNow());
     await f.cycle(now);
     expect((await listFreshnessCandidates(f.root))[0]!.state).toBe("generated");
     const spent = await readFreshnessCycleState(f.root);
@@ -240,7 +241,7 @@ it("records no cycle event for a review deferred without progress", async () => 
         admissionDirectory: f.admissionDirectory,
         signal: new AbortController().signal,
         liveWorkPending: async () => true,
-        now: () => new Date(),
+        now: () => new Date(testNow()),
       },
     });
   for (let attempt = 0; attempt < 2; attempt++)
@@ -308,7 +309,7 @@ it("supersedes a legacy owner-authority candidate for regeneration and keeps an 
     provider: "claude" as const,
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
-    now: () => new Date(),
+    now: () => new Date(testNow()),
   };
   const [recovered] = await recoverFreshnessCandidates(context, [legacy]);
   expect(recovered).toMatchObject({
@@ -360,7 +361,7 @@ it("refuses Lervo's apply when the exact reviewed source changed without a docum
   await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 3;\n");
   await expect(
     applyVerifiedFreshness(
-      { storage: f.storage, now: () => new Date() },
+      { storage: f.storage, now: () => new Date(testNow()) },
       { ...candidate!, state: "verified", crossCheck: "agreement" },
     ),
   ).rejects.toMatchObject({ code: "source_changed" });
@@ -408,7 +409,7 @@ it("retires record candidates, debt, and holds when change-time freshness activa
     provider: "claude" as const,
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
-    now: () => new Date(),
+    now: () => new Date(testNow()),
   };
   const recovered = await recoverFreshnessCandidates(
     context,
@@ -433,8 +434,8 @@ it("retires record candidates, debt, and holds when change-time freshness activa
     retryAt: "2026-12-02T00:00:00.000Z",
   };
   const state = { ...(await readFreshnessCycleState(f.root)), debt: [debt] };
-  expect(nextFreshnessDebt(state, [rejected], new Date())).toEqual([debt]);
-  expect(nextFreshnessDebt(state, recovered, new Date())).toEqual([]);
+  expect(nextFreshnessDebt(state, [rejected], new Date(testNow()))).toEqual([debt]);
+  expect(nextFreshnessDebt(state, recovered, new Date(testNow()))).toEqual([]);
 });
 
 it("reads findings from the suspicion queue only, and never for a record (ADR-0716)", async () => {
@@ -453,12 +454,15 @@ it("reads findings from the suspicion queue only, and never for a record (ADR-07
   await f.commit("change the runtime");
   const before = await observeDocumentFreshnessFindings({
     repositoryRoot: f.root,
-    now: new Date(),
+    now: new Date(testNow()),
   });
   expect(before.findings.map((item) => item.documentPath)).toEqual([]);
   await f.queueSuspicion("docs/decisions/0001-a.md", "src/runtime.ts");
   await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
-  const after = await observeDocumentFreshnessFindings({ repositoryRoot: f.root, now: new Date() });
+  const after = await observeDocumentFreshnessFindings({
+    repositoryRoot: f.root,
+    now: new Date(testNow()),
+  });
   expect(after.queuedSuspicions).toBe(1);
   expect(after.findings).toMatchObject([
     {
@@ -482,7 +486,10 @@ it("settles a queued suspicion once the document is updated after the change (AD
   await f.write("src/runtime.ts", "export const alive = false;\n");
   await f.commit("change the runtime");
   await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
-  const open = await observeDocumentFreshnessFindings({ repositoryRoot: f.root, now: new Date() });
+  const open = await observeDocumentFreshnessFindings({
+    repositoryRoot: f.root,
+    now: new Date(testNow()),
+  });
   expect(open.findings.map((item) => item.documentPath)).toEqual(["docs/specs/runtime.md"]);
   await f.write(
     "docs/specs/runtime.md",
@@ -491,7 +498,7 @@ it("settles a queued suspicion once the document is updated after the change (AD
   await f.commit("docs: refresh runtime");
   const updated = await observeDocumentFreshnessFindings({
     repositoryRoot: f.root,
-    now: new Date(),
+    now: new Date(testNow()),
   });
   expect(updated.findings).toEqual([]);
 });
@@ -504,7 +511,10 @@ it("finds the document a commit's path change makes suspect at the next cycle (A
     "# Runtime\n\nThe runtime stays alive. See `src/runtime.ts`.\n",
   );
   await f.commit("document the runtime");
-  const first = await observeDocumentFreshnessFindings({ repositoryRoot: f.root, now: new Date() });
+  const first = await observeDocumentFreshnessFindings({
+    repositoryRoot: f.root,
+    now: new Date(testNow()),
+  });
   expect(first.suspicionQueue?.resident).toEqual({ status: "initialized" });
   expect(first.findings).toEqual([]);
   await f.write("src/runtime.ts", "export const alive = false;\n");
@@ -522,5 +532,7 @@ it("finds the document a commit's path change makes suspect at the next cycle (A
     droppedUncheckedCount: 0,
   };
   expect((await readFreshnessCycleState(f.root)).suspicionQueue).toEqual(health);
-  expect((await inspectDocumentFreshnessStatus(f.root, new Date())).suspicionQueue).toEqual(health);
+  expect(
+    (await inspectDocumentFreshnessStatus(f.root, new Date(testNow()))).suspicionQueue,
+  ).toEqual(health);
 });

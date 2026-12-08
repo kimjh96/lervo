@@ -7,6 +7,7 @@ import {
   MAXIMUM_NEXT_STEPS,
   nameNext,
   namedNextSince,
+  shownNextSteps,
   unreachedNextSteps,
   withNextSteps,
 } from "../src/work-record-next.js";
@@ -31,6 +32,28 @@ const written = (room: Room, events: readonly object[], at: string) =>
   );
 
 describe("next steps named as records (pli_a0cabb24)", () => {
+  it("shows each step with who gave it, who holds it, and its title, and drops an unknown one", () => {
+    const room = new Room();
+    const own = room.owner(juno);
+    const given = room.given(juno, orin, own);
+    const unknown = `pli_${"c".repeat(24)}`;
+    expect(shownNextSteps(room.ledger, [given, unknown, own])).toEqual([
+      {
+        itemId: given,
+        requesterId: "agt_juno",
+        holderId: "agt_orin",
+        title: room.ledger.records.get(given)!.title,
+      },
+      // The owner gave it, who is no agent.
+      {
+        itemId: own,
+        requesterId: null,
+        holderId: "agt_juno",
+        title: room.ledger.records.get(own)!.title,
+      },
+    ]);
+  });
+
   it("takes work the agent holds and work whose result comes back to it, and nothing else", () => {
     const room = new Room();
     const own = room.owner(juno);

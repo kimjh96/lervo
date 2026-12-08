@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_13b16f68ac9ddb63c82590d5"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Menus, popovers, and sheets open as their closing played backwards, so their glass rises with what they hold."

@@ -133,3 +133,33 @@ export function SheetField(props: { label: ReactNode; children: ReactNode }) {
     </label>
   );
 }
+
+/** The sheet's row of actions, at its end: Cancel, then the one primary action last. */
+export function SheetActions(props: { children: ReactNode }) {
+  return <div className={styles.actions}>{props.children}</div>;
+}
+
+/**
+ * One of the sheet's actions: the primary, which does what the sheet is for, or a secondary, such
+ * as Cancel. Both share the fields' height and corner and differ only in fill (ADE craft rules, 6).
+ * An action `apart` from saving, such as removing, sits at the row's start.
+ */
+export function SheetButton(props: {
+  variant: "primary" | "secondary";
+  onClick: () => void;
+  children: ReactNode;
+  disabled?: boolean | undefined;
+  apart?: boolean | undefined;
+}) {
+  return (
+    <button
+      type="button"
+      className={props.variant === "primary" ? styles.primary : styles.secondary}
+      data-apart={props.apart === true ? "" : undefined}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </button>
+  );
+}

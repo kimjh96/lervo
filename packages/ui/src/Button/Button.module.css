@@ -22,6 +22,21 @@
     opacity var(--motion-duration-color) var(--motion-easing-standard);
 }
 
+/* A button inside a line, such as a footer notice's action: the small control height on the small
+   corner. */
+.button[data-size="sm"] {
+  height: var(--size-control-sm);
+  padding-inline: var(--space-8);
+  border-radius: var(--radius-sm);
+}
+
+/* One of a card's row of buttons, such as a question's "Back" and its action: one least width, and
+   the wider padding a word needs at that width (ADE craft rules, 5). */
+.button[data-row] {
+  min-width: var(--layout-button-min-width);
+  padding-inline: var(--space-12);
+}
+
 .button[data-icon-only] {
   width: var(--size-control-md);
   padding-inline: 0;
@@ -44,6 +59,28 @@
   background: var(--color-surface-hover);
 }
 
+/* A row's quiet button sits on a card's glass, where only the filled tint shows. */
+.button[data-row][data-variant="quiet"]:hover:not(:disabled) {
+  background: var(--color-surface-hover-filled);
+}
+
+/* The one action that sends now, on the accent as the reply card's send is. The accent is a fill of
+   its own, so under the pointer it takes a step of the primary text color (ADE design system,
+   "States"). */
+.button[data-variant="primary"] {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+
+.button[data-variant="primary"]:hover:not(:disabled) {
+  color: var(--color-on-accent);
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+    var(--color-accent)
+  );
+}
+
 /* Held down, a control's fill under the pointer takes a step of the primary text color: lighter in
    dark mode and darker in light (ADE design system, "States"). */
 .button:active:not(:disabled) {
@@ -59,6 +96,26 @@
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
     var(--color-surface-selected-filled)
+  );
+}
+
+.button[data-row][data-variant="quiet"]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover-filled)
+  );
+}
+
+.button[data-variant="primary"]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    color-mix(
+      in srgb,
+      var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+      var(--color-accent)
+    )
   );
 }
 

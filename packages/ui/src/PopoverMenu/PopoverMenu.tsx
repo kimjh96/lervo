@@ -140,8 +140,10 @@ export function PopoverMenu(props: {
       data-closing={closing ? "" : undefined}
       data-wide={props.wide === true ? "" : undefined}
       style={{ width: props.anchor.width }}
-      onAnimationEnd={() => {
-        if (closing) onClose();
+      // Only the menu's own closing ends it: an item's fade that ends meanwhile, as when the menu
+      // closes while it still opens, bubbles here too and cut the closing short.
+      onAnimationEnd={(event) => {
+        if (closing && event.target === event.currentTarget) onClose();
       }}
       onPointerLeave={() => setActive(-1)}
       onKeyDown={(event) => {

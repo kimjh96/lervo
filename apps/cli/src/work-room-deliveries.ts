@@ -2,21 +2,21 @@
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
   type BackedName,
-  nextWaitEnd,
   partyKey,
   pendingWorkCalls,
   sameParty,
+  type ShownNextStep,
   shownResults,
+  type WorkAgent,
   type WorkCall,
-  type WorkLanded,
   type WorkLedger,
   type WorkMove,
   type WorkParty,
-  type WorkRecord,
 } from "@lervo/repository-knowledge";
 
 import type { JoinFailure } from "./room-join-failures.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
+import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
 import { crossedRelation, type CrossedRelation } from "./room-crossed-relation.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
@@ -33,6 +33,15 @@ import {
   type HandedRunReading,
 } from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
+import { problemReasonsFor } from "./work-problem-reason.js";
+import type { WorkExchange } from "./work-words-store.js";
+
+export interface OwnerDelegatePort {
+  /** The owner's delegate and the conversation it works in now; null when there is none. */
+  of(root: string, ledger: WorkLedger): Promise<WorkAgent | null>;
+  /** The delegate could not be read, so what the owner holds called nobody this pass. */
+  unreadable(root: string, error: unknown): void;
+}
 
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
@@ -44,6 +53,11 @@ export interface WorkRoomPorts {
   /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
   stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
   ledger(root: string): Promise<WorkLedger>;
+  /**
+   * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is
+   * called.
+   */
+  ownerDelegate?: OwnerDelegatePort;
   /** The records of a repository could not be read; the owner's list says so. */
   unreadable(root: string, error: unknown): void;
   /** Decides a move from the latest records and writes all of it, or none. */
@@ -78,15 +92,20 @@ export interface WorkRoomPorts {
    */
   lastMessage(sessionId: string, since: string | null, named: Addressed): Promise<string | null>;
   /**
+   * The words kept with a record, among them each `done --problem` reason (pli_58e7f215); absent
+   * where nothing keeps words, so a call carries no reason.
+   */
+  reasons?(itemId: string): Promise<readonly WorkExchange[]>;
+  /**
    * What a saved turn's end said of its names: the backed ones with their records; the rest it named
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
   /**
-   * The records a saved turn's end named as its next steps, empty for `none` (ADR-0731). Not told
-   * of a turn that named none, so the surface shows nothing for it.
+   * The records a saved turn's end named as its next steps, as the ledger holds them, empty for
+   * `none` (ADR-0731). Not told of a turn that named none, so the surface shows nothing for it.
    */
-  nextNamed?(sessionId: string, next: readonly string[]): void;
+  nextNamed?(sessionId: string, next: readonly ShownNextStep[]): void;
   /**
    * A held turn end judged before a call went out could not be saved: its session shows that the
    * end was not recorded, as an end the link could not save does (pli_76a1a262), and the error is
@@ -133,58 +152,6 @@ export function callOf(deliveryId: string): Pick<WorkCall, "itemId" | "revision"
   return match === null ? null : { itemId: `pli_${match[1]!}`, revision: Number(match[2]) };
 }
 
-/** The commits the results among these records name. */
-export const resultCommits = (records: readonly WorkRecord[]): (string | null)[] =>
-  records.map(({ result }) => result?.commit ?? null);
-
-/** What the merge commits of these records' results landed, as the repository's Git says. */
-export async function landedOf(
-  ports: Pick<WorkRoomPorts, "ledger" | "landed">,
-  root: string,
-  itemIds: readonly string[],
-): Promise<WorkLanded> {
-  if (itemIds.length === 0) return new Map();
-  const ledger = await ports.ledger(root);
-  const commits = resultCommits(itemIds.flatMap((itemId) => ledger.records.get(itemId) ?? []));
-  return (await ports.landed(root, commits, approvedCommitsOf(ledger, itemIds))).landed;
-}
-
-/**
- * For each delivered turn read back from a transcript, the agent whose words it carried, as the
- * record of its call names it; null where no record does, or for no text (pli_79b5ffe8).
- */
-export async function recordedSenders(
-  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
-  texts: readonly (string | null)[],
-): Promise<(string | null)[]> {
-  const found: (string | null)[] = texts.map(() => null);
-  const digests = texts.map((text) => (text === null ? null : deliveredTextDigest(text)));
-  if (digests.every((digest) => digest === null)) return found;
-  for await (const [, ledger] of readable(ports))
-    digests.forEach((digest, at) => {
-      if (digest !== null) found[at] ??= ledger.deliveredFrom.get(digest) ?? null;
-    });
-  return found;
-}
-
-/** Each repository's records. One that cannot be read is reported and stops no other. */
-export async function* readable(
-  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
-  skipped: ReadonlySet<string> = new Set(),
-): AsyncGenerator<readonly [root: string, ledger: WorkLedger]> {
-  for (const root of await ports.roots()) {
-    if (skipped.has(root)) continue;
-    let ledger: WorkLedger;
-    try {
-      ledger = await ports.ledger(root);
-    } catch (error) {
-      ports.unreadable(root, error);
-      continue;
-    }
-    yield [root, ledger];
-  }
-}
-
 /** Every session of the agent in the conversation, the one prepared last at the end. */
 function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
   const all = context.agentSessions?.get(agentId) ?? [];
@@ -192,43 +159,28 @@ function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
   return last === undefined ? all : [...all.filter((id) => id !== last), last];
 }
 
-/** Of `sessions`, the one whose turn the records hold last. */
-export async function lastWorked(
-  ports: Pick<WorkRoomPorts, "sessionDigest">,
-  ledger: WorkLedger,
-  sessions: readonly string[],
-): Promise<string | null> {
-  const order = [...ledger.sessions.keys()];
-  let last: { readonly sessionId: string; readonly at: number } | null = null;
-  for (const sessionId of sessions) {
-    const at = order.indexOf((await ports.sessionDigest(sessionId)) ?? "");
-    if (at >= 0 && at > (last?.at ?? -1)) last = { sessionId, at };
-  }
-  return last?.sessionId ?? null;
-}
-
-/**
- * The next time records move by themselves: the earliest reset time of a usage limit that holds an
- * agent and is still to come, or the deadline of a wait on a pull request's checks.
- */
-export async function nextRecordTime(
-  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "now">,
-): Promise<string | null> {
-  const times: string[] = [];
-  for await (const [, ledger] of readable(ports)) {
-    for (const { reason, until } of ledger.holds.values())
-      if (reason === "limited" && until !== null && until > ports.now()) times.push(until);
-    // One that passed was run out by the last look; a write that failed waits for the next.
-    const wait = nextWaitEnd(ledger);
-    if (wait !== null && wait > ports.now()) times.push(wait);
-  }
-  return times.toSorted()[0] ?? null;
-}
-
 /** Where the program of the record's run wait wrote, for the call its end makes (ADR-0730). */
 function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string | null {
   const wait = ledger.waits.get(itemId);
   return wait?.on === "run" ? outputPath(handedWaitDirectory(root, itemId, wait.since)) : null;
+}
+
+/**
+ * The owner's delegate, read only while a record the owner holds has a call to make that it did
+ * not judge yet. A registry that does not read makes no call this pass and is reported, never
+ * silent (rule_71ba2fb3); the record stays in the owner's list until a later pass reads it.
+ */
+export async function ownerDelegateOf(
+  ports: Pick<WorkRoomPorts, "ownerDelegate">,
+  root: string,
+  ledger: WorkLedger,
+): Promise<WorkAgent | null> {
+  const port = ports.ownerDelegate;
+  if (port === undefined) return null;
+  return port.of(root, ledger).catch((error: unknown) => {
+    port.unreadable(root, error);
+    return null;
+  });
 }
 
 export class WorkDeliveries {
@@ -258,7 +210,8 @@ export class WorkDeliveries {
       await stopUnwaitedRunners(this.ports, root, ledger);
       ledger = await closeLanded(this.ports, root, ledger);
       const taken = new Set<string>();
-      for (const call of pendingWorkCalls(ledger, this.ports.now())) {
+      const delegate = await ownerDelegateOf(this.ports, root, ledger);
+      for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
         const key = partyKey(call.agent);
         if (taken.has(key)) continue;
         const turn = await this.deliveryOf(root, ledger, call);
@@ -300,6 +253,12 @@ export class WorkDeliveries {
     const shown = shownResults(ledger, record);
     const since = ledger.changedAt.get(call.itemId) ?? null;
     const deliveryId = deliveryIdOf(call);
+    const called = ledger.called.get(call.itemId) ?? 0;
+    const reasons = problemReasonsFor(
+      (await this.ports.reasons?.(call.itemId)) ?? [],
+      called,
+      call.agent,
+    );
     const message = await callMessage(
       (id) => this.ports.contextOf(id),
       { by, call, opening, kept: kept?.text ?? null },
@@ -319,6 +278,7 @@ export class WorkDeliveries {
       ),
       message,
       nameOf: (party) => nameOf(context, party),
+      problems: reasons,
       waitOutput: runWaitOutput(root, ledger, call.itemId),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.

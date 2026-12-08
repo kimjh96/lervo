@@ -62,20 +62,13 @@ export interface Scene {
   /** When every place must have stopped moving, in milliseconds after the first step. */
   readonly settlesBy?: number;
   /**
-   * The record that makes the changing words cross on one clock. Until it lands, the scene's place
-   * stands empty between the old words and the new, and the check expects that gap, so the check
-   * changes when the record closes it.
+   * Words, as the line shows them with their agent, that a record turns away from while the words
+   * before them are still above half: the line turns back before they show whole.
    */
-  readonly hollowUntil?: string;
+  readonly fleeting?: string;
   /**
-   * The ring's tone beside each of the scene's sentences: the ring takes the tone of the words that
-   * show, not of records whose words still wait (ADE motion, "Working status").
+   * The dot's tone beside each of the scene's sentences: the dot takes the tone of the words that
+   * come in, not of records whose words still wait (ADE motion, "Working status").
    */
   readonly tones?: Readonly<Record<string, "working" | "attention" | "background">>;
 }
-
-/**
- * The record that makes the clauses' words cross on one clock, which every scene whose sentence or
- * a clause of it stands empty between old words and new names until it lands.
- */
-export const TWO_HALVES = "pli_e4f8928f";

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_99814c98ea1fe11a218dd775"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Every typed field in the ADE shares one look and answers the pointer, a pressed chip, link, or notice line now shows the press, and the focus ring no longer touches the words of a question's other answer."

@@ -1,6 +1,8 @@
-// The status line's frame judge (Lervo ADE rooms, "The working line"), ported from the mockup the
-// owner confirmed on 2026-12-06. `check-status-line.mjs` reads a scene's 16 ms frames and fails on
+// The status line's frame judge (Lervo ADE rooms, "The working line"), ported from the mockups the
+// owner confirmed on 2026-12-06 and 2026-12-07. `check-status-line.mjs` reads a scene's 16 ms frames and fails on
 // anything it finds.
+
+import { isCut } from "./frame-cut.mjs";
 
 /**
  * A text whose place moves more than this in one 16 ms frame, and more than `CUT` times as far as in
@@ -13,6 +15,9 @@ const SEPARATOR = /^[,·]$/u;
 /** The time between two frames the check reads. */
 const FRAME_MS = 16;
 
+/** The dot stays still: its place may move at most this far between two frames. */
+const DOT_MOVE_PX = 0.5;
+
 /**
  * An ended animation that still holds the line in this many last frames was left behind: a host that
  * hears a fade end three frames late keeps it that long before the next half cancels it.
@@ -24,12 +29,12 @@ const REST_FRAMES = 6;
  * say something (`empty`), a text that dims and comes back while it stays the same (`blink`), two
  * contents of one place at once (`overlap`), a separator with no words beside it (`orphan`),
  * words whose place moves at once instead of easing (`jump`), words whose animation does not run,
- * as a working clause's sweep that stopped (`stalled`), and an animation a change started that ended
+ * as a working clause's sweep that stopped (`stalled`), an animation a change started that ended
  * and still holds the line through its last frames (`leftover`), which would pin a place's width or
- * a word's opacity after the change. Where the scene says when its places settle, it also finds
- * words that still move a frame after that (`late`), and where it says each sentence's tone, a ring
- * in another tone than the words that show (`tone`). Each lists the times it happens, the texts as
- * `text@ms`.
+ * a word's opacity after the change, and a dot that pops (`pop`). Where the scene says when its
+ * places settle, it also finds words that still move a frame after that (`late`), and where it says
+ * each sentence's tone, a dot in a tone no words on the line have (`tone`). Each lists the times it
+ * happens, the texts as `text@ms`.
  */
 export function judge(frames, settlesBy, tones) {
   const inks = frames.map((frame) => frame.ink);
@@ -55,27 +60,44 @@ export function judge(frames, settlesBy, tones) {
     stalled,
     leftover,
     late: settlesBy === undefined ? [] : lateMoves(frames, settlesBy),
+    pop: pops(frames),
     tone: tones === undefined ? [] : wrongTones(frames, tones),
   };
 }
 
 /**
- * Frames whose ring shows in another tone than the sentence that shows, by `tones`: the ring takes
- * the tone of the words a person reads, so it changes as the new words come in (ADE motion,
- * "Working status"). A sentence shows above 0.5 at its most visible copy; a frame where none does,
- * or where two of different tones do, says nothing about the ring.
+ * The state dot changing in a way the eye catches (owner, 2026-12-07): gone while the line says
+ * something (`gone@ms`), moved while it stays (`moved@ms`), its own opacity cut in one frame, as
+ * `frame-cut.mjs` judges a cut (`dimmed@ms`), or its color changed in one frame with none between, as a
+ * dot put back in another state would (`recolored@ms`). The line coming and going takes the dot
+ * with it, so a dot the line has not fully shown counts only for its color and its own opacity.
  */
-function wrongTones(frames, tones) {
+function pops(frames) {
   const found = [];
-  for (const frame of frames) {
-    if (frame.ring === null || !frame.ring.shown) continue;
-    const showing = Object.entries(tones).filter(([text]) =>
-      frame.texts.some((each) => each.text === text && each.opacity > 0.5),
-    );
-    const expected = new Set(showing.map(([, tone]) => tone));
-    if (expected.size !== 1) continue;
-    const [text, tone] = showing[0];
-    if (frame.ring.tone !== tone) found.push(`${frame.ring.tone} beside ${text}@${frame.t}`);
+  const said = (frame) => frame.texts.some((each) => each.opacity > 0.9);
+  const whole = (dot) => dot !== null && dot.own > 0 && dot.seen / dot.own > 0.99;
+  for (const [at, frame] of frames.entries()) {
+    const { dot } = frame;
+    if (said(frame) && (dot === null || dot.seen < 0.05)) found.push(`gone@${frame.t}`);
+    const before = frames[at - 1]?.dot ?? null;
+    if (dot === null || before === null) continue;
+    if (
+      whole(dot) &&
+      whole(before) &&
+      Math.max(Math.abs(dot.left - before.left), Math.abs(dot.top - before.top)) > DOT_MOVE_PX
+    )
+      found.push(`moved@${frame.t}`);
+    const earlier = frames[at - 2]?.dot ?? null;
+    const sooner = earlier === null ? 0 : Math.abs(before.own - earlier.own);
+    if (isCut(Math.abs(dot.own - before.own), sooner)) found.push(`dimmed@${frame.t}`);
+    // A change that starts and ends between the same two frames had nothing between.
+    const later = frames[at + 1]?.dot ?? null;
+    if (
+      dot.color !== before.color &&
+      (earlier === null || earlier.color === before.color) &&
+      (later === null || later.color === dot.color)
+    )
+      found.push(`recolored@${frame.t}`);
   }
   return found;
 }
@@ -137,8 +159,10 @@ function orphans(frames) {
  * Words whose place moves more than `JUMP_PX` between two frames and more than `CUT` times as far
  * as between the two frames before. Every place moves over `enter`, so a long move covers many
  * pixels a frame; what no eased move does is start at full speed. A text that shows more than once,
- * such as a separator, is matched to its nearest copy, and only while as many copies show in all
- * three frames: a copy that just came into view did not move.
+ * such as a separator, is matched to its nearest copy, and only while as many copies show in both
+ * frames: a copy that just came into view did not move. How far it moved the frame before counts
+ * however faint it was then, since words fade in while their place moves (ADE motion, "Working
+ * status"), and only words nowhere on the line then count as still.
  */
 function jumps(frames) {
   const shown = frames.map((frame) => frame.texts.filter((each) => each.opacity > 0.5));
@@ -164,8 +188,13 @@ function jumps(frames) {
         .reduce((near, each) =>
           Math.abs(each.left - text.left) < Math.abs(near.left - text.left) ? each : near,
         );
-      const earlier = movedFrom(at - 2, text.text, before.left, count) ?? 0;
-      if (moved > CUT * earlier) found.push(`${text.text}@${frames[at].t}`);
+      const earlier = Math.min(
+        ...(frames[at - 2]?.texts ?? [])
+          .filter((each) => each.text === text.text)
+          .map((each) => Math.abs(each.left - before.left)),
+      );
+      if (moved > CUT * (Number.isFinite(earlier) ? earlier : 0))
+        found.push(`${text.text}@${frames[at].t}`);
     }
   return found;
 }
@@ -193,36 +222,96 @@ function lateMoves(frames, settlesBy) {
  * The times of frames in which no word shows at 0.05 or more, between a frame and a later one that
  * both show words at 0.5 or more, in the sentence's clauses as a whole or in one clause's place:
  * the words go before the words that come for them show, so the sentence or a clause stands empty.
- * A separator kept whole beside a changing clause is not its words. Words cross on one clock (ADE
- * motion, "Working status"), so no such frame should come; until pli_e4f8928f lands, `Clauses`
- * still changes words in two halves, and a scene that shows the gap names that record in
- * `hollowUntil`.
+ * A separator kept whole beside a changing clause is not its words. A clause's place counts only
+ * while it is on the line, so a clause that leaves and comes back later stood nowhere between. A
+ * frame's `places` names the places open on the line, more than a pixel wide, so a place that stays
+ * open while its old words went and its new have not come counts as empty; a frame without it
+ * counts a place as open while words show in it.
+ * Words cross in one place on one clock (ADE motion, "Working status"), so no such frame may come.
  */
 export function hollows(frames) {
-  const keys = new Set(frames.flatMap((frame) => frame.texts.map((each) => each.clause)));
+  const keys = new Set([
+    ...frames.flatMap((frame) => frame.texts.map((each) => each.clause)),
+    ...frames.flatMap((frame) => frame.places ?? []),
+  ]);
   keys.delete(null);
-  const gaps = (inside) => {
-    const words = frames.map((frame) =>
-      Math.max(
-        0,
-        ...frame.texts
-          .filter((each) => inside(each.clause) && !SEPARATOR.test(each.text))
-          .map((each) => each.opacity),
-      ),
-    );
-    const first = words.findIndex((opacity) => opacity >= 0.5);
-    const last = words.findLastIndex((opacity) => opacity >= 0.5);
-    return frames.filter((frame, at) => at > first && at < last && words[at] < 0.05);
+  // The most a frame shows of the words `inside` takes, 0 in an open place with none, or null
+  // where the place `key` names is not on the line.
+  const wordsOf = (inside, key) =>
+    frames.map((frame) => {
+      const words = frame.texts.filter((each) => inside(each.clause) && !SEPARATOR.test(each.text));
+      if (words.length > 0) return Math.max(...words.map((each) => each.opacity));
+      return key !== undefined && frame.places?.includes(key) === true ? 0 : null;
+    });
+  // The frames with no words at 0.05 between two with words at 0.5, in each stretch on the line.
+  const gaps = (words, whole) => {
+    const found = [];
+    for (let start = 0; start < words.length;) {
+      let end = start;
+      while (end < words.length && (whole || words[end] !== null)) end += 1;
+      const run = words.slice(start, end).map((opacity) => opacity ?? 0);
+      const first = run.findIndex((opacity) => opacity >= 0.5);
+      const last = run.findLastIndex((opacity) => opacity >= 0.5);
+      for (let at = first + 1; first >= 0 && at < last; at += 1)
+        if (run[at] < 0.05) found.push(frames[start + at]);
+      start = Math.max(end, start + 1);
+    }
+    return found;
   };
   const hollow = new Set([
-    ...gaps((clause) => clause !== null),
-    ...[...keys].flatMap((key) => gaps((clause) => clause === key)),
+    ...gaps(
+      wordsOf((clause) => clause !== null),
+      true,
+    ),
+    ...[...keys].flatMap((key) =>
+      gaps(
+        wordsOf((clause) => clause === key, key),
+        false,
+      ),
+    ),
   ]);
   return frames.filter((frame) => hollow.has(frame)).map((frame) => frame.t);
 }
+
+/**
+ * The times a text shows at 0.9 or more. Words a record turns away from while they are still under
+ * half come back no further: the crossing turns back from them, so they never show whole (ADE
+ * motion, "Working status").
+ */
+export const wholeAt = (frames, text) =>
+  frames
+    .filter((frame) => frame.texts.some((each) => each.text === text && each.opacity >= 0.9))
+    .map((frame) => frame.t);
 
 /** The findings of a verdict, one line each, or none when the frames show nothing wrong. */
 export const findingsOf = (verdict) =>
   Object.entries(verdict).flatMap(([kind, times]) =>
     times.length === 0 ? [] : [`${kind} at ${times.join(", ")}`],
   );
+
+/**
+ * Frames whose dot shows a tone that none of the scene's sentences on the line has, by `tones`: the
+ * dot takes the tone of the words that come in, so it turns as they start to cross in, never beside
+ * the words they replace (ADE motion, "Working status"). A sentence counts while it shows, or while
+ * it rises into the next frame, since words that come in start from nothing; a frame where none of
+ * the scene's sentences counts says nothing about the dot.
+ */
+function wrongTones(frames, tones) {
+  const found = [];
+  const opacity = (frame, text) =>
+    Math.max(
+      0,
+      ...(frame?.texts ?? []).filter((each) => each.text === text).map((each) => each.opacity),
+    );
+  for (const [at, frame] of frames.entries()) {
+    const { dot } = frame;
+    if (dot === null || dot.seen < 0.05) continue;
+    const on = Object.entries(tones).filter(([text]) => {
+      const now = opacity(frame, text);
+      return now > 0.02 || opacity(frames[at + 1], text) > now;
+    });
+    if (on.length === 0 || on.some(([, tone]) => tone === dot.tone)) continue;
+    found.push(`${dot.tone} beside ${on[0][0]}@${frame.t}`);
+  }
+  return found;
+}

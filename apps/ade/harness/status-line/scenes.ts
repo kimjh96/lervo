@@ -8,7 +8,7 @@ import type { LinePause } from "../../src/features/conversation/model/line-conte
 import replayPair from "./replay-pair.json";
 import replaySolo from "./replay-solo.json";
 import replayTeam from "./replay-team.json";
-import { at, left, type Name, none, r, type Scene, TEAM, TWO_HALVES } from "./scene-records";
+import { at, left, type Name, none, r, type Scene, TEAM } from "./scene-records";
 
 /**
  * A stretch of real agent work, from session transcripts with their own timing: each step the
@@ -18,7 +18,6 @@ interface Replay {
   readonly before: readonly { name: string; activity: string }[];
   readonly steps: readonly (readonly [number, readonly { name: string; activity: string }[]])[];
 }
-
 // JSON reads each step as an array of either kind; the replays hold `[ms, agents]` pairs.
 const replayed = (json: unknown): Scene => {
   const replay = json as Replay;
@@ -47,7 +46,6 @@ const STRESS: Record<string, Scene> = {
       [1100, r([at("Yuna", "Writing a reply")])],
     ],
     watchMs: 2200,
-    hollowUntil: TWO_HALVES,
   },
   // Joins, a change, another join, and a leave, 60 ms apart.
   "burst-team": {
@@ -64,7 +62,6 @@ const STRESS: Record<string, Scene> = {
       [240, r([at("Yuna", "Waiting"), at("Eren", "Thinking")])],
     ],
     watchMs: 1800,
-    hollowUntil: TWO_HALVES,
   },
   // One leaves; another joins while the first is still leaving; the first comes back.
   "join-during-leave": {
@@ -91,7 +88,6 @@ const STRESS: Record<string, Scene> = {
       ],
     ],
     watchMs: 1800,
-    hollowUntil: TWO_HALVES,
   },
   // A retry starts; someone needs the owner 70 ms later; the retry's count moves on mid-change.
   "needs-mid": {
@@ -117,7 +113,29 @@ const STRESS: Record<string, Scene> = {
       ],
     ],
     watchMs: 1800,
-    hollowUntil: TWO_HALVES,
+  },
+  // The words that went come back 120 ms into a change, faded below half: turning back to them
+  // then would blink them, so the change shows whole and dwells first (ADE motion, rule 3).
+  "back-faint": {
+    width: 640,
+    before: r([at("Yuna", "Thinking")]),
+    steps: [
+      [0, r([at("Yuna", "Read is running")])],
+      [120, r([at("Yuna", "Thinking")])],
+    ],
+    watchMs: 1600,
+  },
+  // The words come back 40 ms into a change, while still above half: the line turns back to them
+  // at once, so the new words never show whole.
+  "back-quick": {
+    width: 640,
+    before: r([at("Yuna", "Thinking")]),
+    steps: [
+      [0, r([at("Yuna", "Read is running")])],
+      [40, r([at("Yuna", "Thinking")])],
+    ],
+    watchMs: 1600,
+    fleeting: "Yuna · Read is running",
   },
   // The turn ends 60 ms into a change.
   "stop-mid": {
@@ -128,7 +146,6 @@ const STRESS: Record<string, Scene> = {
       [60, none],
     ],
     watchMs: 1000,
-    hollowUntil: TWO_HALVES,
   },
   // The turn ends and the next starts 180 ms later.
   "stop-restart": {
@@ -139,17 +156,16 @@ const STRESS: Record<string, Scene> = {
       [180, r([at("Yuna", "Thinking")])],
     ],
     watchMs: 1400,
-    hollowUntil: TWO_HALVES,
   },
-  "replay-solo": { ...replayed(replaySolo), hollowUntil: TWO_HALVES },
+  "replay-solo": replayed(replaySolo),
   "replay-pair": replayed(replayPair),
   "replay-team": replayed(replayTeam),
 };
 
 /**
- * The ring's tone beside the words: someone needs the owner while the words of their work still
- * dwell, and goes back to work. The ring turns amber only with "Needs you", and back only with the
- * work's words (Mira, pli_00931cd7).
+ * The dot's tone beside the words: someone needs the owner while the words of their work still
+ * dwell, and goes back to work. The dot turns amber only as "Needs you" comes in, and back only as
+ * the work's words do (Mira, pli_00931cd7).
  */
 const TONES: Record<string, Scene> = {
   "needs-after-work": {
@@ -160,10 +176,9 @@ const TONES: Record<string, Scene> = {
       [400, r([at("Yuna", "", { needs: true })])],
     ],
     watchMs: 1600,
-    hollowUntil: TWO_HALVES,
     tones: {
-      "Writing a reply": "working",
-      Thinking: "working",
+      "Yuna · Writing a reply": "working",
+      "Yuna · Thinking": "working",
       "Yuna · Needs you": "attention",
     },
   },
@@ -175,11 +190,10 @@ const TONES: Record<string, Scene> = {
       [400, r([at("Yuna", "Read is running")])],
     ],
     watchMs: 1600,
-    hollowUntil: TWO_HALVES,
     tones: {
       "Yuna · Needs you": "attention",
-      Thinking: "working",
-      "Read is running": "working",
+      "Yuna · Thinking": "working",
+      "Yuna · Read is running": "working",
     },
   },
 };
@@ -197,7 +211,6 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
         [1200, r([at("Yuna", "Writing a reply")])],
       ],
       watchMs: 1760,
-      hollowUntil: TWO_HALVES,
     },
     // A clause's words change to longer ones and to shorter ones, with a clause after it that
     // stays: however far the places move, they stop at `enter`, and the separator between the two
@@ -208,7 +221,6 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Waiting for the release workflow to finish")], left("Haru"))]],
       watchMs: 760,
       settlesBy: motion.enterMs,
-      hollowUntil: TWO_HALVES,
     },
     "cross-short": {
       width: 640,
@@ -216,7 +228,6 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       steps: [[0, r([at("Yuna", "Waiting")], left("Haru"))]],
       watchMs: 760,
       settlesBy: motion.enterMs,
-      hollowUntil: TWO_HALVES,
     },
     stop: {
       width: 640,
@@ -236,7 +247,6 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
         [1900, r([at("Haru", "Thinking")])],
       ],
       watchMs: 2400,
-      hollowUntil: TWO_HALVES,
     },
     // The same, with the agent's status 600 ms late.
     "send-slow": {
@@ -247,14 +257,12 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
         [1500, r([at("Haru", "Waiting")])],
       ],
       watchMs: 2100,
-      hollowUntil: TWO_HALVES,
     },
     join: {
       width: 640,
       before: r([at("Yuna", "Writing a reply")]),
       steps: [[0, r([at("Yuna", "Writing a reply"), at("Haru", "Read is running")])]],
       watchMs: 560,
-      hollowUntil: TWO_HALVES,
     },
     leave: {
       width: 640,
@@ -265,28 +273,24 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
       ]),
       steps: [[0, r([at("Yuna", "Writing a reply"), at("Eren", "Thinking")])]],
       watchMs: 560,
-      hollowUntil: TWO_HALVES,
     },
     "leave-last": {
       width: 640,
       before: r([at("Yuna", "Writing a reply"), at("Haru", "Read is running")]),
       steps: [[0, r([at("Yuna", "Writing a reply")])]],
       watchMs: 560,
-      hollowUntil: TWO_HALVES,
     },
     background: {
       width: 640,
       before: r([at("Yuna", "Writing a reply")]),
       steps: [[0, r([], left("Yuna"))]],
       watchMs: 560,
-      hollowUntil: TWO_HALVES,
     },
     needs: {
       width: 640,
       before: r([at("Yuna", "Writing a reply"), at("Haru", "Read is running")]),
       steps: [[0, r([at("Yuna", "Writing a reply"), at("Haru", "", { needs: true })])]],
       watchMs: 560,
-      hollowUntil: TWO_HALVES,
     },
     retry: {
       width: 640,
@@ -302,7 +306,6 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
         ],
       ],
       watchMs: 1560,
-      hollowUntil: TWO_HALVES,
     },
     many: {
       width: 420,
@@ -320,14 +323,27 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
         ],
       ],
       watchMs: 560,
-      hollowUntil: TWO_HALVES,
     },
     paused: {
       width: 640,
       before: r([], null, paused),
       steps: [[0, r([at("Yuna", "Thinking")])]],
       watchMs: 560,
-      hollowUntil: TWO_HALVES,
+    },
+    // The dot through every state, each held long enough to settle (owner, 2026-12-07): work, a
+    // wait on the owner, work again, only background work, work, and a stopped loop. Each change
+    // lands at a different point of the breath.
+    tones: {
+      width: 640,
+      before: r([at("Yuna", "Thinking")]),
+      steps: [
+        [0, r([at("Yuna", "", { needs: true })])],
+        [700, r([at("Yuna", "Thinking")])],
+        [1900, r([], left("Yuna"))],
+        [2600, r([at("Yuna", "Writing a reply")], left("Haru"))],
+        [3500, r([], null, paused)],
+      ],
+      watchMs: 4200,
     },
   };
 

@@ -19,12 +19,12 @@ import {
 import { SQLiteEventChainVerifier } from "./chain-verifier.js";
 import { EventStoreError } from "./errors.js";
 import { rowToEvent } from "./row-codec.js";
-import { sqliteRow, sqliteRows } from "./sqlite-row.js";
+import { type SqliteRow, sqliteRow, sqliteRows } from "./sqlite-row.js";
 import { preparedStatement } from "./statement-cache.js";
+import { linkedToStoredNeighbours, withStoredNeighbours } from "./stored-neighbours.js";
 
 const maximumListedTypes = 64;
 
-/** Adjacent sequences in one result must form the stored predecessor chain. */
 /**
  * One page of events of several types as a single statement, so the page comes from one read
  * snapshot: separate queries would let a writer commit between them and a later page skip an
@@ -37,6 +37,7 @@ export function typeFilteredPageSql(typeCount: number, side: "after" | "before")
   return `${Array.from({ length: typeCount }, () => branch).join(" UNION ALL ")} ORDER BY seq ${order} LIMIT ?`;
 }
 
+/** Adjacent sequences in one result must form the stored predecessor chain. */
 function linkedEvents(events: EventEnvelope[]): EventEnvelope[] {
   for (let index = 1; index < events.length; index++) {
     const previous = events[index - 1]!,
@@ -47,6 +48,13 @@ function linkedEvents(events: EventEnvelope[]): EventEnvelope[] {
         `The event chain coordinates break at ${event.eventId}.`,
       );
   }
+  return events;
+}
+
+/** Decodes a page `withStoredNeighbours` read and proves each event's links to its neighbours. */
+function linkedPage(rows: SqliteRow[]): EventEnvelope[] {
+  const events = rows.map(rowToEvent);
+  events.forEach((event, index) => linkedToStoredNeighbours(event, rows[index]!));
   return events;
 }
 
@@ -315,30 +323,30 @@ export class SQLiteEventRepository {
     }
     conditions.push("seq > ?");
     parameters.push(afterSeq, limit);
+    const pageSql = `SELECT * FROM events WHERE ${conditions.join(" AND ")} ORDER BY seq LIMIT ?`;
+    // An unfiltered page is one run of adjacent events, checked at its edges.
+    if (options.runId === undefined && types === undefined) {
+      const events = linkedEvents(
+        sqliteRows(this.database.prepare(pageSql).all(...parameters)).map(rowToEvent),
+      );
+      if (events.length > 0) this.linkedToNeighbours(events[0]!, events.at(-1)!);
+      return events;
+    }
+    // A filtered page skips sequences, so every event is checked against its stored neighbours.
     // SQLite answers `type IN (two or more)` through the (project, seq) index and filters every
     // later row, a scan of the whole history; one branch per type uses the type index instead.
     const rows =
       types !== undefined && types.length > 1 && options.runId === undefined
         ? sqliteRows(
-            preparedStatement(this.database, typeFilteredPageSql(types.length, "after")).all(
-              ...types.flatMap((type) => [this.projectId, type, afterSeq, limit]),
-              limit,
-            ),
+            preparedStatement(
+              this.database,
+              withStoredNeighbours(typeFilteredPageSql(types.length, "after"), "ASC"),
+            ).all(...types.flatMap((type) => [this.projectId, type, afterSeq, limit]), limit),
           )
         : sqliteRows(
-            this.database
-              .prepare(
-                `SELECT * FROM events WHERE ${conditions.join(" AND ")} ORDER BY seq LIMIT ?`,
-              )
-              .all(...parameters),
+            this.database.prepare(withStoredNeighbours(pageSql, "ASC")).all(...parameters),
           );
-    const events = linkedEvents(rows.map(rowToEvent));
-    // A filtered page skips sequences, so each returned run of adjacent events is checked at its
-    // edges; an unfiltered page is one run.
-    if (events.length > 0 && options.runId === undefined && types === undefined)
-      this.linkedToNeighbours(events[0]!, events.at(-1)!);
-    else for (const event of events) this.linkedToNeighbours(event);
-    return events;
+    return linkedPage(rows);
   }
 
   listNewestFirst(options: {
@@ -358,14 +366,12 @@ export class SQLiteEventRepository {
     if (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1)
       throw new RangeError("beforeSeq must be a safe integer of at least 1.");
     const rows = sqliteRows(
-      preparedStatement(this.database, typeFilteredPageSql(types.length, "before")).all(
-        ...types.flatMap((type) => [this.projectId, type, beforeSeq, limit]),
-        limit,
-      ),
+      preparedStatement(
+        this.database,
+        withStoredNeighbours(typeFilteredPageSql(types.length, "before"), "DESC"),
+      ).all(...types.flatMap((type) => [this.projectId, type, beforeSeq, limit]), limit),
     );
-    const events = rows.map(rowToEvent);
-    for (const event of events) this.linkedToNeighbours(event);
-    return events;
+    return linkedPage(rows);
   }
 
   verifyIntegrity(): EventChainReport {

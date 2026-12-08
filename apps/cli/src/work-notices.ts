@@ -2,7 +2,7 @@
 // stopped agent says nothing a line could ride on; until an app asks for turns they wait for the
 // session's next answer. No value is longer than the link takes: one that is ends the link.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
-import type { BackedName } from "@lervo/repository-knowledge";
+import type { BackedName, ShownNextStep } from "@lervo/repository-knowledge";
 
 import type { NoticeShown, WorkNotice } from "./work-link.js";
 
@@ -50,12 +50,20 @@ export function mentionsShown(backed: readonly BackedName[]): NoticeShown {
 }
 
 /**
- * What `work_next` carries (ADR-0731): `next0` to `next15`, each the item ID of one record the turn
- * named as a next step, in the order named. None at all says the turn named `none`.
+ * What `work_next` carries (ADR-0731): `next0` to `next15`, one per record the turn named as a next
+ * step, in the order named. Each reads `<item> <requester> <holder> <title>`: the agent that gave
+ * the record and the agent that holds it, `-` for a party that is not an agent, then the record's
+ * title, which the value cuts with an ellipsis past 256 units. The line holds what the conversation
+ * draws, so it is drawn whole when it arrives. None at all says the turn named `none`.
  */
-export function nextShown(next: readonly string[]): NoticeShown {
+export function nextShown(next: readonly ShownNextStep[]): NoticeShown {
   return Object.fromEntries(
-    next.slice(0, VALUES_OF_A_LINE).map((itemId, at) => [`next${at}`, itemId]),
+    next
+      .slice(0, VALUES_OF_A_LINE)
+      .map(({ itemId, requesterId, holderId, title }, at) => [
+        `next${at}`,
+        `${itemId} ${requesterId ?? "-"} ${holderId ?? "-"} ${title}`,
+      ]),
   );
 }
 

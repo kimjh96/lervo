@@ -5,14 +5,16 @@
 // stretches of real agent work replayed with their own timing. It reads every 16 ms frame and fails
 // on any frame the judge finds wrong: the line empty between two states that say something, a text
 // that blinks, two contents of one place at once, a separator alone, words that move at once
-// instead of easing, or words that still move after the time a scene says its places settle by
+// instead of easing, words that still move after the time a scene says its places settle by, or a
+// state dot that pops: gone, moved, or cut to another opacity or color in one frame
 // (`status-line-judge.mjs`). It fails, too, on a frame in which the sentence or one clause stands
-// empty between its old words and its new; a scene that names the record closing that gap in
-// `hollowUntil` must still show it, so the check changes when that record lands. It plays every
-// scene once more in light with the end of every move heard three frames late, as a loaded CI host
-// hears it, so the order of a move's end and the next record never rests on the host's speed. It fails too while working words show with a
-// sweep that no longer runs, as a sweep that a clause change cancelled, and while a fade or move a
-// change started has ended and still holds the line at the end of a scene.
+// empty between its old words and its new, which cross in one place, even while the place stays
+// open, and on words a scene's record turned away from above half that still show whole. It plays
+// every scene once more in light with the end of every move heard three frames late, as a loaded CI
+// host hears it, so the order of a move's end and the next record never rests on the host's speed.
+// It fails too while working words show with a sweep that no longer runs, as a sweep that a clause
+// change cancelled, and while a fade or move a change started has ended and still holds the line at
+// the end of a scene.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-status-line.mjs [--scene <name>] [--shots <directory>]
@@ -26,13 +28,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
-import { findingsOf, hollows, judge } from "./status-line-judge.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { findingsOf, hollows, judge, wholeAt } from "./status-line-judge.mjs";
 
 const FRAME_MS = 16;
 /** How long the cleared line and then a scene's first records settle, in virtual milliseconds. */
 const CLEAR_MS = 1200;
 const SETTLE_MS = 2000;
+const SETTLE_STEP_MS = 4 * FRAME_MS;
 /**
  * Each pass: a color scheme, and how many frames late the line hears that a move ended. Timing does
  * not depend on the scheme, so one late pass covers both. Three frames put a move's end after the
@@ -53,16 +56,21 @@ if (options.shots?.startsWith("-") === true)
   throw new Error(`--shots needs a directory, not ${options.shots}`);
 const shots = options.shots === undefined ? null : resolve(options.shots);
 
-/** Plays one scene on a page and returns its frames, each at its time from the first change. */
+/**
+ * Plays one scene on a page and returns its frames, each at its time from the first change, from
+ * the frame before it. The cleared line and the scene's first records settle in steps of four
+ * frames, since nothing reads them; each watched frame then costs one move of the fake clock and
+ * one call to the page.
+ */
 async function play(page, name, scene, pass) {
   let now = 0;
-  const step = async () => {
-    await page.clock.runFor(FRAME_MS);
-    now += FRAME_MS;
-    await page.evaluate((at) => globalThis.__line.tick(at), now);
-  };
   const settle = async (ms) => {
-    for (let t = 0; t < ms; t += FRAME_MS) await step();
+    for (let t = 0; t < ms; t += SETTLE_STEP_MS) {
+      const span = Math.min(SETTLE_STEP_MS, ms - t);
+      await page.clock.runFor(span);
+      now += span;
+      await page.evaluate((at) => globalThis.__line.tick(at), now);
+    }
   };
   await page.evaluate(() => globalThis.__line.clear());
   await settle(CLEAR_MS);
@@ -70,13 +78,16 @@ async function play(page, name, scene, pass) {
   await settle(SETTLE_MS);
   const frames = [];
   let next = 0;
-  for (let t = 0; t <= scene.watchMs; t += FRAME_MS) {
-    while (next < scene.steps.length && scene.steps[next] <= t) {
-      await page.evaluate(([shown, index]) => globalThis.__line.show(shown, index), [name, next]);
-      next += 1;
-    }
-    await page.evaluate((at) => globalThis.__line.tick(at), now);
-    frames.push({ t, ...(await page.evaluate(() => globalThis.__line.read())) });
+  // The frame before the first change is read too, so a change at 0 ms has a frame to differ from.
+  // The settle already moved the line's clock to `now`, so that first frame does not move it again.
+  for (let t = -FRAME_MS; t <= scene.watchMs; t += FRAME_MS) {
+    const due = [];
+    for (; next < scene.steps.length && scene.steps[next] <= t; next += 1) due.push(next);
+    const read = await page.evaluate(
+      ([shown, steps, at, moved]) => globalThis.__line.frame(shown, steps, at, moved),
+      [name, due, now, t > -FRAME_MS],
+    );
+    frames.push({ t, ...read });
     if (shots !== null) {
       const folder = join(shots, name);
       mkdirSync(folder, { recursive: true });
@@ -87,7 +98,8 @@ async function play(page, name, scene, pass) {
         path: join(folder, `${pass}-${String(t).padStart(4, "0")}.png`),
       });
     }
-    await step();
+    await page.clock.runFor(FRAME_MS);
+    now += FRAME_MS;
   }
   return frames;
 }
@@ -111,7 +123,7 @@ try {
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
         await page.clock.install({ time: 0 });
-        await page.goto(site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__line !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
@@ -124,26 +136,22 @@ try {
           if (options.scene !== undefined && name !== options.scene) continue;
           const frames = await play(page, name, scene, pass);
           const findings = findingsOf(judge(frames, scene.settlesBy, scene.tones));
-          const known = [];
-          // Old words never go before the new show; a scene that names the record closing that gap
-          // still shows it until the record lands.
+          // Old words never go before the new show: they cross in one place.
           const hollow = hollows(frames);
-          if (scene.hollowUntil === undefined) {
-            if (hollow.length > 0)
-              findings.push(
-                `hollow at ${hollow.join(", ")}: the sentence or a clause shows no words between old and new`,
-              );
-          } else {
-            if (hollow.length === 0)
-              findings.push(
-                `no hollow frame: the words cross, so drop hollowUntil (${scene.hollowUntil}) and its caveat in ADE motion, "Working status"`,
-              );
-            else known.push(`known hollow at ${hollow.join(", ")} until ${scene.hollowUntil}`);
-          }
+          if (hollow.length > 0)
+            findings.push(
+              `hollow at ${hollow.join(", ")}: the sentence or a clause shows no words between old and new`,
+            );
+          // Words the line turns back from above half never show whole.
+          const whole = scene.fleeting === undefined ? [] : wholeAt(frames, scene.fleeting);
+          if (whole.length > 0)
+            findings.push(
+              `whole at ${whole.join(", ")}: ${scene.fleeting} showed though the line turned back from it`,
+            );
           played += 1;
           failures += findings.length === 0 ? 0 : 1;
           process.stdout.write(
-            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${pass}${[...findings, ...known].map((each) => `\n        ${each}`).join("")}\n`,
+            `${findings.length === 0 ? "ok     " : "FAILED "} ${name} ${pass}${findings.map((each) => `\n        ${each}`).join("")}\n`,
           );
         }
         if (errors.length > 0) throw new Error(errors.join("; "));

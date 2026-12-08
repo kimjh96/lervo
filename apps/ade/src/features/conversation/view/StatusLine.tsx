@@ -1,9 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { motion, sizes } from "@lervo/design-tokens";
-import { Popover, Presence, StatusRing, usePopover, useScrollFocus } from "@lervo/ui";
+import { Popover, Presence, usePopover, useScrollFocus } from "@lervo/ui";
 
-import { MarkStack, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
 import {
   contentKey,
@@ -11,6 +10,7 @@ import {
   type LineContent,
   lineContentOf,
   type LinePause,
+  pausedOnly,
   type SentencePart,
 } from "../model/line-content";
 import { announcedAgents, type LineAgent } from "../model/working-line";
@@ -22,11 +22,12 @@ import { lineWords } from "./messages";
 import styles from "./StatusLine.module.css";
 
 /**
- * The status line above the reply card (Lervo ADE rooms, "The working line"; owner, 2026-12-06):
- * the marks of who is on it, then one sentence of clauses that change on one clock. It has three
- * moving parts and no more: the whole line comes and goes, the sentence's clauses change, and a
- * mark joins or leaves the group as it does in the sidebar. Where two agents or more, or work left
- * in the background, are on it, pressing it opens one list of everyone above it.
+ * The status line above the reply card (Lervo ADE rooms, "The working line"; owner, 2026-12-06 and
+ * 2026-12-07): one dot that says the line's state, then one sentence of clauses that change on one
+ * clock. It has two moving parts and no more: the whole line comes and goes, and the sentence's
+ * clauses change. The dot stays in its place while the line shows, as agents come and go, and only
+ * its color and breath change. Where two agents or more, or work left in the background, are on
+ * it, pressing it opens one list of everyone above it.
  */
 export function StatusLine(props: {
   agents: readonly LineAgent[];
@@ -42,7 +43,7 @@ export function StatusLine(props: {
       <span className={styles.announce} role="status">
         <Announcement
           agents={props.agents}
-          pause={content?.marks.length === 0 ? props.pause : null}
+          pause={content !== null && pausedOnly(content) ? props.pause : null}
         />
       </span>
       <Presence>
@@ -84,16 +85,13 @@ function Line(props: {
 }) {
   const { content, background } = props;
   const intl = useIntl();
-  const known = useAgentStore((store) => store.agents);
-  const marks = content.marks.flatMap((id) => known.filter((agent) => agent.agentId === id));
   const [room, measured, index, , ready] = useFittedStage(
     content.forms.map(formKey).join("||"),
     content.forms.length,
   );
   const form = content.forms[Math.min(index, content.forms.length - 1)] ?? [];
-  // The ring takes the tone of the words that show, which the sentence tells as they come in.
+  // The dot takes the tone of the words that show, which the sentence tells as they come in.
   const [tone, setTone] = useState(content.tone);
-  const who = content.dot ? "dot" : marks.length > 0 ? "marks" : null;
   const [open, setOpen] = useState(false);
   const listId = useId();
   const line = useRef<HTMLDivElement>(null);
@@ -114,20 +112,10 @@ function Line(props: {
   };
   return (
     <div ref={line} className={styles.line}>
-      {/* motion: Coming and going */}
-      <Presence as="span" contentKey={who ?? "none"} enterOnMount={false}>
-        {who === "dot" ? (
-          <span className={styles.who}>
-            <span className={styles.dot} aria-hidden="true" />
-          </span>
-        ) : who === "marks" ? (
-          <span className={styles.who}>
-            <StatusRing tone={tone} label={marks.map((mark) => mark.displayName).join(", ")}>
-              <MarkStack agents={marks} />
-            </StatusRing>
-          </span>
-        ) : null}
-      </Presence>
+      {/* The dot comes and goes with the line alone; the announcement says who is on it. */}
+      <span className={styles.who}>
+        <span className={styles.dot} data-tone={tone} aria-hidden="true" />
+      </span>
       <div ref={room} className={styles.room}>
         {/* The sentence renders once its forms are measured, in the same commit, before the first
             frame paints, so its first paint is the form that fits (ADE motion, rule 5). */}
