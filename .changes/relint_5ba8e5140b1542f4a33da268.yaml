@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5ba8e5140b1542f4a33da268"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A conversation's next steps name Lervo as lervo instead of a person's -, and work.read takes null only as the person, so work one of Lervo's checks gave or holds never reads as waiting for or open with the person."
