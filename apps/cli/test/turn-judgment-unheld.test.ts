@@ -194,9 +194,7 @@ describe("a violation no hold reached (ADR-0753)", () => {
     expect(formatRuleViolations(report(written, now))).toContain("(not held yet)");
     const later = { turnKey: "turn-later", sessionDigest: own.sessionDigest };
     expect(
-      unheldTurns(unheldCandidates(written, later, now), () => false).map(
-        (entry) => entry.turnKey,
-      ),
+      unheldTurns(unheldCandidates(written, later, now), () => false).map((entry) => entry.turnKey),
     ).toEqual([third.turnKey]);
     expect(
       ruleViolationsReport({
@@ -230,9 +228,7 @@ describe("a violation no hold reached (ADR-0753)", () => {
     const later = { turnKey: "turn-later", sessionDigest: rewritten.sessionDigest };
     const entries = [rewritten, afterHeld, fresh];
     expect(
-      unheldTurns(unheldCandidates(entries, later, now), () => false).map(
-        (entry) => entry.turnKey,
-      ),
+      unheldTurns(unheldCandidates(entries, later, now), () => false).map((entry) => entry.turnKey),
     ).toEqual([fresh.turnKey]);
     const shown = ruleViolationsReport({
       entries,

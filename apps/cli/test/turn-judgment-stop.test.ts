@@ -13,7 +13,6 @@ import {
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
 
-import type { TurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import {
   judgeWholeTurn,
