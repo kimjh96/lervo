@@ -8,8 +8,10 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import {
   assignWork,
@@ -20,9 +22,9 @@ import {
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { claimPushedHeads, type PushReached } from "../src/work-pushed-marker.js";
+import { claimPushedHeads, gitPushReached, type PushReached } from "../src/work-pushed-marker.js";
 import { saveTurnEnd, type TurnAt } from "../src/work-room-turn-end.js";
 
 // ADR-0789, ADR-0795: the heads Lervo's pre-push hook names are claimed by the turn's end in that
@@ -48,6 +50,7 @@ const reached: PushReached = async () => true;
 const commits = async (top: string, answer: PushReached = reached) =>
   (await claimPushedHeads(top, answer))?.heads.map(({ commit }) => commit);
 
+const execute = promisify(execFile);
 const checkouts: string[] = [];
 afterEach(async () => {
   await Promise.all(checkouts.splice(0).map((path) => rm(path, { recursive: true, force: true })));
@@ -232,6 +235,52 @@ describe("the pushed-heads marker (ADR-0789)", () => {
     await symlink(elsewhere, join(lervo, "pushed"));
     expect(await commits(top)).toEqual([]);
   });
+});
+
+describe("Git's answer to whether a push reached its remote (ADR-0795)", () => {
+  const git = (top: string, ...arguments_: string[]) =>
+    execute("git", [
+      "-C",
+      top,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      ...arguments_,
+    ]);
+
+  /** A checkout with one commit that no remote-tracking ref holds yet. */
+  async function repository() {
+    const top = await mkdtemp(join(tmpdir(), "lervo-pushed-git-"));
+    checkouts.push(top);
+    await git(top, "init", "-q", "-b", "main");
+    await git(top, "commit", "-q", "--allow-empty", "-m", "one");
+    const head = (await git(top, "rev-parse", "HEAD")).stdout.trim();
+    return { top, line: { commit: head, ref, remote: "origin" } };
+  }
+
+  it("counts a branch deleted after its merge by the default branch holding its head", async () => {
+    const { top, line } = await repository();
+    expect(await gitPushReached(top, line)).toBe(false);
+    // The branch's tracking ref is gone; origin/main, as last fetched, holds the merged head.
+    await git(top, "update-ref", "refs/remotes/origin/main", line.commit);
+    expect(await gitPushReached(top, line)).toBe(true);
+  }, 30_000);
+
+  it("says no for a commit the checkout does not have, which it never pushed", async () => {
+    const { top, line } = await repository();
+    expect(await gitPushReached(top, { ...line, commit: "e".repeat(40) })).toBe(false);
+  }, 30_000);
+
+  it("cannot say when Git cannot run, so the next end asks again", async () => {
+    const { top, line } = await repository();
+    vi.stubEnv("PATH", "");
+    try {
+      expect(await gitPushReached(top, line)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 30_000);
 });
 
 function apply(ledger: WorkLedger, move: WorkMove): WorkLedger {

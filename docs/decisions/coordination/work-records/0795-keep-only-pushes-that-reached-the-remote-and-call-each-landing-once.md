@@ -37,9 +37,9 @@ A claim is now named `<name>.<place>.<pid>.<16 hex>`, where the place is the cla
 
 A claim from before this decision, `<name>.<pid>.<16 hex>`, reads before every placed claim, ordered by its modification time, which is when the hook last appended to it. The failed-open marker reads its claims the same way.
 
-### 4. A record never keeps the commit whose landing called
+### 4. A record never keeps a commit a landing cleared
 
-`pushedHeadEvents` drops every head whose commit is the one the record's last landing named, under any ref. A claim read again and the same commit pushed elsewhere both add nothing, so a landing calls once. A new commit after it is kept and lands as before.
+When a landing clears a record's heads, the record remembers the commit of each head it cleared, the one the landing named among them, each once and newest last. Across its landings it remembers at most 32, four times the 8 heads it keeps at once. `pushedHeadEvents` drops every head whose commit it remembers, under any ref. A claim read again and the same commit pushed elsewhere both add nothing, so a landing calls once. This covers the earlier heads of the same pull request too: a turn that pushed `a` and then `b` keeps both, the landing names `b`, and a claim read again names `a` as well as `b`. Remembering only the named commit, as this section first decided, kept `a` again, and the next look called the same landing a second time. A new commit after it is kept and lands as before.
 
 ### 5. ADR-0789 section 1 is corrected
 
@@ -64,12 +64,14 @@ ADR-0789 now says that from v3 on both hooks run the repository's own hook as a 
 - **A remote without the default fetch refspec** has no remote-tracking ref for the branch; a head kept by it alone is dropped unless `origin/main` holds it.
 - **A deleted tracking ref.** A branch whose remote-tracking ref was pruned before the turn's end keeps its head only if `origin/main` holds it.
 - **A stale `origin/main`.** The hook does not fetch, so a head merged since the last fetch is still written, and its landing calls once.
+- **A head cleared without landing.** A landing clears every kept head, also one pushed to another branch that the default branch does not hold. That head is remembered with the rest, so pushing it again later does not call when it lands; a new commit on that branch does.
+- **More than 32 cleared commits.** The oldest are forgotten, so a claim left unreleased through more landings than that could keep one of them again.
 
 ## Verification
 
 - `apps/cli/test/knowledge-git-hooks.test.ts`: through real pushes to a bare `origin`, a dry run and a push the remote's `pre-receive` refuses leave a line that the turn's end does not keep, and a real push afterwards is kept; a push to a URL writes nothing; a branch pushed at a head `origin/main` holds writes nothing, and its next commit is kept; a push under `TZ=Asia/Seoul` writes a UTC time within two minutes of now; neither a held push nor a push that runs leaves `lervo-push.*` or `lervo-gate.*` in `TMPDIR`.
-- `apps/cli/test/work-pushed-marker.test.ts`: each line's remote is what Git is asked about, and a v3 line's is `origin`; a line Git says did not reach its remote is dropped and released; a line Git cannot answer for keeps and releases nothing; claims read by place, whatever time a line names; two claims from before places, written within one second, read by modification time; a new claim reads after a left claim whose place is still to come; a marker of exactly 64 KiB is read and one byte more is not; a marker that is a link is not read.
-- `packages/repository-knowledge/test/work-record-pushed.test.ts`: one commit pushed under two refs is kept under each; after a landing, the same commit under its ref or another adds nothing and the next look calls nobody, and a new head is kept.
+- `apps/cli/test/work-pushed-marker.test.ts`: each line's remote is what Git is asked about, and a v3 line's is `origin`; a line Git says did not reach its remote is dropped and released; a line Git cannot answer for keeps and releases nothing; claims read by place, whatever time a line names; two claims from before places, written within one second, read by modification time; a new claim reads after a left claim whose place is still to come; a marker of exactly 64 KiB is read and one byte more is not; a marker that is a link is not read. Against a real repository, `gitPushReached` says yes for a head only `origin/main` holds, as for a branch deleted after its merge, and no before; no for a commit the checkout does not have; and cannot say when Git cannot start.
+- `packages/repository-knowledge/test/work-record-pushed.test.ts`: one commit pushed under two refs is kept under each; after a landing, the same commit under its ref or another adds nothing and the next look calls nobody, and a new head is kept; a claim of two heads read again after their landing keeps neither, so the look calls nobody; across landings of 36 commits the record remembers the newest 32, each once, and keeps the oldest again.
 
 ## Rollout
 

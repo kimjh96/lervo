@@ -387,16 +387,21 @@ export interface WorkPushedHead {
 
 /**
  * The heads pushed for a record while it had no result commit, newest last, at most
- * {@link MAXIMUM_PUSHED_HEADS}; and the head whose landing last called its holder, with the
- * revision of that call. A landing clears the heads, so each push calls once.
+ * {@link MAXIMUM_PUSHED_HEADS}; the head whose landing last called its holder, with the revision of
+ * that call; and the commits landings cleared, newest last, at most {@link MAXIMUM_CLEARED_HEADS}.
+ * A landing clears the heads and remembers them, so each push calls once, even when a turn's end
+ * reads the claim that named it again (ADR-0795).
  */
 export interface WorkPushed {
   readonly heads: readonly WorkPushedHead[];
   readonly landed: (WorkPushedHead & { readonly revision: number }) | null;
+  readonly cleared: readonly string[];
 }
 
 /** A record's pull request pushes a few heads; the oldest of more are dropped, never called. */
 export const MAXIMUM_PUSHED_HEADS = 8;
+/** The commits of the last few landings' heads, which a claim read again may name once more. */
+export const MAXIMUM_CLEARED_HEADS = 4 * MAXIMUM_PUSHED_HEADS;
 
 /** The next steps one session named, as records, and when; `next` is empty for "none". */
 export interface WorkNextNamed {
@@ -667,21 +672,34 @@ function foldUndelivered(
   if (called.get(itemId) === revision) called.set(itemId, revision - 1);
 }
 
-/** A push adds its head once, newest last; a landing clears the heads and names the one it saw. */
+/**
+ * A push adds its head once, newest last; a landing clears the heads, names the one it saw, and
+ * remembers the commits of all it cleared, each once.
+ */
 function foldPushed(
   pushed: Map<string, WorkPushed>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.pushed" }>["payload"],
 ): void {
   const { itemId, commit, ref, landedRevision } = payload;
+  const before = pushed.get(itemId);
+  const cleared = before?.cleared ?? [];
   if (landedRevision !== null) {
-    pushed.set(itemId, { heads: [], landed: { commit, ref, revision: landedRevision } });
+    const landing = [...(before?.heads ?? []).map((head) => head.commit), commit];
+    const commits = [...cleared, ...landing].filter(
+      (one, index, all) => all.indexOf(one, index + 1) === -1,
+    );
+    pushed.set(itemId, {
+      heads: [],
+      landed: { commit, ref, revision: landedRevision },
+      cleared: commits.slice(-MAXIMUM_CLEARED_HEADS),
+    });
     return;
   }
-  const before = pushed.get(itemId);
   const others = (before?.heads ?? []).filter((head) => head.commit !== commit || head.ref !== ref);
   pushed.set(itemId, {
     heads: [...others, { commit, ref }].slice(-MAXIMUM_PUSHED_HEADS),
     landed: before?.landed ?? null,
+    cleared,
   });
 }
 

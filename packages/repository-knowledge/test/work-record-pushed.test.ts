@@ -45,6 +45,8 @@ describe("a record that lands by its pushed heads (ADR-0789)", () => {
     expect(room.ledger.pushed.get(work)).toEqual({
       heads: [],
       landed: { ...second, revision: record.revision },
+      // Every commit the landing cleared, each once, the one it named among them.
+      cleared: [first.commit, second.commit],
     });
     // Its heads are cleared, so the next look asks Git nothing and calls nobody again.
     expect(landingCommits(room.ledger)).toEqual([]);
@@ -170,6 +172,39 @@ describe("which pushed heads a record keeps and names (ADR-0789)", () => {
     // A new head after it is kept and lands as before.
     expect(pushed(room, work, [landed, head("b")])).toHaveLength(1);
     expect(room.ledger.pushed.get(work)?.heads).toEqual([head("b")]);
+  });
+
+  it("calls once for a landing whose claim, with two heads, is read again (ADR-0795)", () => {
+    const { room, work } = given();
+    const [a, b] = [head("a"), head("b")];
+    // One turn pushed a, then b on the same branch; its end kept both, and the release did not run.
+    expect(pushed(room, work, [a, b])).toHaveLength(2);
+    // The pull request merged: main holds both commits. The look names b and calls once.
+    const main = new Set([a.commit, b.commit]);
+    room.apply(resultsLanded(room.ledger, main, { now: at }));
+    const called = room.record(work).revision;
+    // The next end reads the same claim again: a, an earlier head of that landing, is not kept.
+    expect(pushed(room, work, [a, b])).toEqual([]);
+    expect(resultsLanded(room.ledger, main, { now: at }).events).toEqual([]);
+    expect(room.record(work).revision).toBe(called);
+  });
+
+  it("remembers the commits of the last landings, each once, and no more", () => {
+    const { room, work } = given();
+    const letters = "abcdefghijklmnopqrstuvwxyz0123456789".split("");
+    const heads = letters.map((letter) => head(letter));
+    // Pull requests of up to eight heads land in turn: thirty-six commits, cleared newest last.
+    for (let landing = 0; landing < 5; landing += 1) {
+      const batch = heads.slice(landing * 8, landing * 8 + 8);
+      pushed(room, work, batch);
+      const main = new Set(batch.map(({ commit }) => commit));
+      room.apply(resultsLanded(room.ledger, main, { now: at }));
+    }
+    const cleared = room.ledger.pushed.get(work)?.cleared ?? [];
+    expect(cleared).toEqual(heads.slice(-32).map(({ commit }) => commit));
+    // The oldest dropped out, so a claim that names it again keeps it; a newer one is not kept.
+    expect(pushed(room, work, [heads[0]!])).toHaveLength(1);
+    expect(pushed(room, work, [heads.at(-1)!])).toEqual([]);
   });
 
   it("keeps nothing with a review that a review of a review is for", () => {
