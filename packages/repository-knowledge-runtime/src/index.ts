@@ -152,6 +152,7 @@ export {
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
 export {
+  generatedRuleIdOf,
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
   storePlanReaders,
@@ -173,6 +174,16 @@ export {
   deriveKnowledgeRuleScope,
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
+export {
+  checkHeldReplacements,
+  type HeldReplacementCheck,
+  type HeldReplacementKeptReason,
+} from "./knowledge-rule-conflict-check.js";
+export {
+  checkCapturedHeldReplacements,
+  KNOWLEDGE_RULE_CONFLICT_STAGE,
+  type CapturedHeldCheck,
+} from "./instruction-capture-held-check.js";
 export {
   findTurnPrompt,
   readTurnTranscript,

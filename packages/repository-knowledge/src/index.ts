@@ -3,6 +3,7 @@ export {
   validateDurableInstructionCandidate,
   type DurableInstructionCandidate,
   type DurableInstructionCaptureSource,
+  type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
 export {
@@ -323,6 +324,7 @@ export * from "./knowledge-delivery-selection.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
+export * from "./knowledge-rule-conflict-contract.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
 export * from "./knowledge-rule-enforcement.js";

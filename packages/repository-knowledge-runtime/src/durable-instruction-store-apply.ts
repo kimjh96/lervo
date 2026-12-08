@@ -90,6 +90,10 @@ export async function applyDurableInstructionByRoute(input: {
     ruleId: candidate.ruleId,
     text: rule.content,
     supersedes: plan.replacedPaths.map((path) => generatedRuleIdOf(path)!),
+    // Held rules the conflict check judged before the candidate was stored (rule lifecycle).
+    ...(candidate.checkedSupersedes === undefined
+      ? {}
+      : { checkedSupersedes: candidate.checkedSupersedes }),
     // A restore recorded since the route was read: the candidate stays queued for its rule file.
     whileStoreAuthority: true,
     now: input.now,
@@ -107,11 +111,13 @@ export async function applyDurableInstructionByRoute(input: {
       candidate.ruleId,
       contentHash,
     ).catch(() => undefined);
+  const checked = new Set(decision.checkedSupersededRuleIds);
+  const isChecked = (path: string) => checked.has(generatedRuleIdOf(path) ?? "");
   return {
     status: decision.outcome === "publish" ? "applied" : "current",
     planId: plan.planId,
-    replacedPaths: plan.replacedPaths,
-    heldReplacementPaths: plan.heldReplacementPaths,
+    replacedPaths: [...plan.replacedPaths, ...plan.heldReplacementPaths.filter(isChecked)].sort(),
+    heldReplacementPaths: plan.heldReplacementPaths.filter((path) => !isChecked(path)),
     scopePlaced,
     enforcementPlaced: decision.enforcementCarried,
   };

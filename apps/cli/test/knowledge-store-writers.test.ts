@@ -591,6 +591,132 @@ describe("capture sees the rules only the store holds (pli_4956033d)", () => {
   });
 });
 
+describe("intake judges a rule the owner's words reverse without naming it (ADR-0779)", () => {
+  const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
+  const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
+
+  /** Intake of `request`, which names no rule ID, with the classifier listing the stored rule. */
+  async function intakeReplacing(root: string, relation: "contradict" | "unrelated") {
+    await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
+    const conflictRequests: string[] = [];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const scope = everyReplyScope([]);
+    const exitCode = await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: (message) => stderr.push(message),
+        stdin: async () => JSON.stringify({ schemaVersion: 1, request, ownerWords: [request] }),
+      },
+      {
+        groundProductionRequest: async (input: { provider: "codex" | "claude" }) => ({
+          proposal: {
+            schemaVersion: 1,
+            requestDigest: `sha256:${"a".repeat(64)}`,
+            resolver: {
+              kind: "provider_adapter",
+              providerId: input.provider,
+              resultDigest: `sha256:${"b".repeat(64)}`,
+            },
+            ambiguityReasons: [],
+            durableInstruction: {
+              ...statement,
+              operation: "replace",
+              conflict: "possible",
+              replaces: [oldPath],
+            },
+          } as never,
+          decision: {
+            schemaVersion: 1,
+            status: "ready",
+            workflowId: "knowledge.instruction.intake",
+            effectIds: ["repository.change"],
+            capabilityIds: [],
+            providerIds: [input.provider],
+            authority: "repository_write",
+            sourceClasses: ["repository_state"],
+            subjectIds: [],
+            retrievalQueries: [],
+            reasons: [],
+          } as never,
+        }),
+        crossCheckDurableInstruction: async () => ({ verdict: "agree", reasonIds: [] }),
+        askKnowledgeRuleScope: () => async (call) => {
+          if (call.request.task !== "owner_rule_conflict_check") return scope(call);
+          conflictRequests.push(JSON.stringify(call.request));
+          return {
+            status: "answered",
+            value:
+              relation === "unrelated"
+                ? { schemaVersion: 1, sharedScope: true, relation, citations: [] }
+                : {
+                    schemaVersion: 1,
+                    sharedScope: true,
+                    relation,
+                    citations: [
+                      { rule: "older", sentence: "Run Lervo on the Mac only." },
+                      { rule: "newer", sentence: request },
+                    ],
+                  },
+          };
+        },
+      },
+    );
+    expect(exitCode, stderr.join("")).toBe(0);
+    return {
+      result: JSON.parse(stdout.join("")) as {
+        status: string;
+        ruleId: string;
+        heldReplacementPaths: string[];
+        heldReplacementKept: unknown[];
+      },
+      conflictRequests,
+    };
+  }
+
+  it("supersedes the stored rule the check finds reversed, in the version that stores the new one", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { result, conflictRequests } = await intakeReplacing(root, "contradict");
+    expect(result.status).toBe("applied");
+    expect(conflictRequests).toHaveLength(1);
+    expect(conflictRequests[0]).not.toContain(oldRuleId);
+    expect(result.heldReplacementPaths).toEqual([]);
+    expect(result.heldReplacementKept).toEqual([]);
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      expect(await readKnowledgeRuleProfile(storage, ledger, oldRuleId)).toMatchObject({
+        state: "superseded",
+        supersededBy: result.ruleId,
+      });
+      const changes = storage.events
+        .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+        .map((event) => event.payload as Record<string, unknown>);
+      const superseded = changes.find((payload) => payload.ruleId === oldRuleId);
+      const stated = changes.find((payload) => payload.ruleId === result.ruleId);
+      expect(superseded).toMatchObject({ by: "lervo", reason: "newer_statement" });
+      expect(stated).toMatchObject({ by: "owner", reason: "stated" });
+      expect(superseded?.version).toBe(stated?.version);
+    });
+  });
+
+  it("keeps the stored rule in force, and says why, when the check finds the two unrelated", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { result } = await intakeReplacing(root, "unrelated");
+    expect(result.status).toBe("applied");
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "unrelated" }]);
+    await withStore(root, async (storage) => {
+      expect(
+        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), oldRuleId),
+      ).toMatchObject({ state: "active" });
+    });
+  });
+});
+
 describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)", () => {
   const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
   const scopeCalls: string[] = [];

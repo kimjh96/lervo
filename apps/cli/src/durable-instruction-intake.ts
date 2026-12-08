@@ -22,6 +22,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
+import { checkIntakeHeldReplacements, heldAfterApply } from "./durable-instruction-held-check.js";
 import {
   checkFidelity,
   laterRuleTexts,
@@ -264,6 +265,14 @@ export async function intakeDurableInstruction(input: {
       now: input.now,
       ask: input.services.askKnowledgeRuleScope,
     });
+    // ADR-0779: each held rule is judged with this one; the candidate carries what supersedes it.
+    const held = await checkIntakeHeldReplacements({
+      provider: input.provider,
+      plan,
+      readRule: store?.readRule ?? null,
+      ask: input.services.askKnowledgeRuleScope,
+    });
+    stored = { ...stored, heldReplacementKept: held.kept };
     candidate = await storeDurableInstructionCandidate({
       repositoryRoot: input.repositoryRoot,
       candidate: createDurableInstructionCandidate({
@@ -273,6 +282,7 @@ export async function intakeDurableInstruction(input: {
         instruction: grounding.durableInstruction,
         now: input.now,
         instructionCatalogDigest: catalogDigest(catalog),
+        checkedSupersedes: held.supersedes,
       }),
     });
     await recordRuleSource(input.repositoryRoot, {
@@ -327,6 +337,7 @@ async function applyHere(
       planId: applied.planId,
       replacedPaths: applied.replacedPaths,
       heldReplacementPaths: applied.heldReplacementPaths,
+      heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied.heldReplacementPaths),
       commitHash: applied.commitHash,
       scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
       enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),
