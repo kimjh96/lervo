@@ -7,6 +7,34 @@ import { patternMakesOption } from "./shell-path-words.js";
 
 /** Shell options whose value is the next word. */
 const SHELL_TAKES_VALUE = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
+
+/**
+ * A word PowerShell's command-line parser reads as one of `switches`: trimmed, then a dash, an en
+ * dash, an em dash, a horizontal bar, or `/`, with a second like dash dropped, then any prefix of
+ * a switch's name in any case that is at least as long as its shortest form.
+ */
+function powerShellSwitch(
+  ...switches: readonly (readonly [name: string, shortest: string])[]
+): RegExp {
+  const prefixes = switches.map(
+    ([name, shortest]) =>
+      shortest +
+      [...name.slice(shortest.length)].reduceRight((rest, letter) => `(?:${letter}${rest})?`, ""),
+  );
+  return new RegExp(
+    String.raw`^\s*(?:([-\u2013\u2014\u2015])\1?|/)(?:${prefixes.join("|")})\s*$`,
+    "iu",
+  );
+}
+/** PowerShell's switches whose next word is code as written: `-Command` and `-CommandWithArgs`. */
+const POWERSHELL_COMMAND = powerShellSwitch(
+  ["command", "c"],
+  ["commandwithargs", "commandwithargs"],
+  ["cwa", "cwa"],
+);
+/** PowerShell's `-EncodedCommand`, whose next word is code in base64 that no word shows. */
+const POWERSHELL_ENCODED = powerShellSwitch(["encodedcommand", "e"], ["ec", "e"]);
+const POWERSHELL = /^(?:pwsh|powershell)$/u;
 /**
  * Each interpreter's options whose next word is code in place of a script file, by its program:
  * a letter means one thing to one and another to the next, as `-r` is PHP's code and Node's or
@@ -18,7 +46,7 @@ const INLINE_CODE: readonly (readonly [program: RegExp, option: RegExp])[] = [
   [/^perl/u, /^-[A-Za-z]*[eE]$/u],
   [/^(?:ruby|osascript|lua|Rscript|swift)$/u, /^-[A-Za-z]*e$/u],
   [/^php$/u, /^-[A-Za-z]*[rBRE]$/u],
-  [/^(?:pwsh|powershell)$/u, /^(?:-c|-{1,2}command)$/iu],
+  [POWERSHELL, POWERSHELL_COMMAND],
 ];
 /** Perl's `-M` or `-m` with more than a module and its imports, which Perl runs as `use <text>;`. */
 const PERL_USE_CODE = /^-[Mm]-?(?![\w:]+(?:=.*)?$)/su;
@@ -140,16 +168,24 @@ function dataUrlTexts(word: string): string[] {
  * The code an interpreter's words carry besides its operands, whether on its command line or in a
  * variable of its options such as `NODE_OPTIONS`: whether an option is code in place of a script,
  * as `-e` or Perl's `-M5;system …`, and the text its `data:` URLs encode, which Node runs before
- * the script it is still given, as it does a file `--import` names.
+ * the script it is still given, as it does a file `--import` names. `hidden` is code no word
+ * shows, as PowerShell's `-EncodedCommand`, which Lervo does not decode to read.
  */
-export function interpreterCode(words: readonly string[]): { inline: boolean; decoded: string[] } {
+export function interpreterCode(words: readonly string[]): {
+  inline: boolean;
+  hidden: boolean;
+  decoded: string[];
+} {
   const options = words.slice(1);
   const decoded = options.flatMap(dataUrlTexts);
   const code = INLINE_CODE.find(([program]) => program.test(words[0]!))?.[1];
+  const hidden =
+    POWERSHELL.test(words[0]!) && options.some((word) => POWERSHELL_ENCODED.test(word));
   const inline =
+    hidden ||
     (code !== undefined && options.some((word) => code.test(word))) ||
     (/^perl/u.test(words[0]!) && options.some((word) => PERL_USE_CODE.test(word)));
-  return { inline, decoded };
+  return { inline, hidden, decoded };
 }
 
 /** Interpreters whose inline code ends their options: what follows it is the code's arguments. */
