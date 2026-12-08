@@ -8,6 +8,7 @@ import {
 } from "./work-record.js";
 import { waitingFor } from "./work-record-links.js";
 import { openReviews, shownWithParent, shownWithReviewed } from "./work-record-shown.js";
+import { heldWait } from "./work-record-waits.js";
 
 /** ADR-0700: the turns the records ask for. Reading them changes nothing. */
 export interface WorkCall {
@@ -23,6 +24,19 @@ export function holdInForce(hold: WorkHold | undefined, now: string): boolean {
   return hold.until === null || Date.parse(now) < Date.parse(hold.until);
 }
 
+/**
+ * pli_92c3e805: the worker's own change called it, and it then handed the record a wait (ADR-0730)
+ * at that revision or later. The wait answers that call, and the wait's end calls the worker. Only
+ * the last change's author is known, so a call an earlier change made is still delivered.
+ */
+function answeredByHandedWait(ledger: WorkLedger, record: WorkRecord): boolean {
+  const wait = heldWait(ledger, record.itemId);
+  if (wait === null || wait.on === null || wait.revision < record.callRevision) return false;
+  if (record.revision !== record.callRevision) return false;
+  const by = ledger.causedBy.get(record.itemId);
+  return by !== undefined && sameParty(by, wait.agent);
+}
+
 function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.state !== "open" || record.with.kind !== "agent") return false;
   const missed = ledger.undelivered.get(record.itemId);
@@ -35,6 +49,7 @@ function callable(ledger: WorkLedger, record: WorkRecord): boolean {
       (record.urgent || openReviews(ledger, record.itemId).length === 0)
     );
   if (record.callRevision <= (ledger.called.get(record.itemId) ?? 0)) return false;
+  if (answeredByHandedWait(ledger, record)) return false;
   // Only its worker waits for what is under it; whoever it went up to decides now.
   if (!sameParty(record.with, record.worker) || record.urgent) return true;
   return waitingFor(ledger, record).length === 0;
