@@ -10,6 +10,7 @@ import { relative } from "node:path";
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
+import { classesOf, splitOutside, subjectOf } from "./selectors.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
 
 const MOVING = new Set([
@@ -193,23 +194,28 @@ function fadeOutKeyframes(source, movers) {
 function glassClosingViolations(source, file, movers) {
   const glass = new Set();
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
-    if (BLURS.test(body)) for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
+    if (BLURS.test(body)) for (const name of subjectClasses(selector)) glass.add(name);
   const fadeOuts = fadeOutKeyframes(source, movers);
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
-    for (const part of selector.split(",")) {
+    for (const part of splitOutside(selector, /,/u)) {
       if (!CLOSING.test(part)) continue;
-      // The surface the rule styles: the last compound of the selector.
-      const subject = part.trim().split(/\s+/u).at(-1) ?? "";
-      const classes = [...subject.matchAll(/\.([\w-]+)/gu)].map((match) => match[1]);
-      if (!classes.some((name) => glass.has(name))) continue;
+      if (!classesOf(subjectOf(part)).some((name) => glass.has(name))) continue;
       const names = animationOf(body)?.match(/[\w-]+/gu) ?? [];
       if (names.some((name) => fadeOuts.has(name)))
-        violations.push(`${file}: ${part.trim()} closes a glass surface by its opacity`);
+        violations.push(`${file}: ${part} closes a glass surface by its opacity`);
     }
   }
   return violations;
 }
+
+/**
+ * The classes of the elements a selector list styles: each selector's last compound, read outside
+ * brackets, parentheses, and quotes. Splitting at every comma and space let `[data-closing="x y"]`,
+ * `[data-closing="x,y"]`, and `:is(.a, .b)[data-closing]` close a glass unseen (Orin, pli_cb33fefb).
+ */
+const subjectClasses = (selector) =>
+  splitOutside(selector, /,/u).flatMap((part) => classesOf(subjectOf(part)));
 
 /** The surfaces of a stylesheet that are glass: a rule that tints them and blurs their backdrop. */
 function glassSurfaces(source) {
@@ -219,9 +225,7 @@ function glassSurfaces(source) {
       /(?<![\w-])backdrop-filter\s*:\s*(?!none)/u.test(body) &&
       /(?<![\w-])background(?:-color)?\s*:/u.test(body)
     )
-      for (const part of selector.split(","))
-        for (const [, name] of (part.trim().split(/\s+/u).at(-1) ?? "").matchAll(/\.([\w-]+)/gu))
-          surfaces.add(name);
+      for (const name of subjectClasses(selector)) surfaces.add(name);
   return surfaces;
 }
 
@@ -243,14 +247,11 @@ function glassOpeningViolations(source, file) {
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     const animation = animationOf(body);
     if (animation === undefined || animation === "none") continue;
-    for (const part of selector.split(",")) {
-      if (/\[data-(?:closing|leaving)\]/u.test(part)) continue;
-      const subject = part.trim().split(/\s+/u).at(-1) ?? "";
-      if (![...subject.matchAll(/\.([\w-]+)/gu)].some(([, name]) => surfaces.has(name))) continue;
+    for (const part of splitOutside(selector, /,/u)) {
+      if (CLOSING.test(part)) continue;
+      if (!classesOf(subjectOf(part)).some((name) => surfaces.has(name))) continue;
       if (!/\blervo-glass-open\b/u.test(animation))
-        violations.push(
-          `${file}: ${part.trim()} opens a glass surface by something other than its glass`,
-        );
+        violations.push(`${file}: ${part} opens a glass surface by something other than its glass`);
     }
   }
   return violations;
@@ -304,15 +305,7 @@ export function glassClasses(css) {
   const classes = new Set();
   for (const { selector, body } of rulesOf(readSheet(css).source)) {
     if (!/(?<![\w-])backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
-    for (const part of selector.split(",")) {
-      const subject = /\.([\w-]+)[^\s>+~.]*$/u.exec(
-        part
-          .trim()
-          .split(/[\s>+~]+/u)
-          .at(-1) ?? "",
-      );
-      if (subject !== null) classes.add(subject[1]);
-    }
+    for (const name of subjectClasses(selector)) classes.add(name);
   }
   return classes;
 }

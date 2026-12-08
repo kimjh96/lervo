@@ -16,9 +16,20 @@ function unescaped(text) {
   });
 }
 
-/** A selector with an attribute's spaces gone, so `[ data-closing = "x" ]` reads as written tight. */
+/**
+ * `text` without its comments, which CSS reads as nothing; a quote or an escape keeps what it holds.
+ * PostCSS leaves a comment in a selector where dropping it would join two tokens, so
+ * `[data-closing/**\/]` read as no closing mark (Orin, pli_cb33fefb).
+ */
+const uncommented = (text) =>
+  text.replaceAll(
+    /(\\[^])|("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*')|\/\*[^]*?\*\//gu,
+    (_, escape, quoted) => escape ?? quoted ?? "",
+  );
+
+/** A selector without comments and with an attribute's spaces gone, so `[ data-closing = "x" ]` reads as written tight. */
 const tight = (selector) =>
-  unescaped(selector).replaceAll(
+  unescaped(uncommented(selector)).replaceAll(
     /\[\s*([^\]]*?)\s*\]/gu,
     (_, inner) => `[${inner.replace(/\s*([~|^$*]?=)\s*/u, "$1")}]`,
   );

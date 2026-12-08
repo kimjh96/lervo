@@ -343,6 +343,40 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads a selector list and its subject only outside brackets, parentheses, quotes, and comments", () => {
+    // Each of these closed a glass by its opacity unseen, or opened one falsely, while the check
+    // split a selector at every comma and space and matched one spelling of the closing mark
+    // (Orin, pli_cb33fefb).
+    const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";
+    const fade = "animation: fade var(--motion-duration-leave) var(--motion-easing-fade) forwards;";
+    const surface = `background: var(--color-surface-floating); ${glass} animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);`;
+    const glassClose =
+      "animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards;";
+    const css = `
+      .a { ${glass} } .a[data-closing="x y"] { ${fade} }
+      .b { ${glass} } .b[data-closing="x" i] { ${fade} }
+      .c { ${glass} } .c[data-closing="x" s] { ${fade} }
+      .d { ${glass} } .d[data-closing/**/] { ${fade} }
+      .e { ${glass} } .e[data-closing="x,y"] { ${fade} }
+      .f { ${glass} } .g { ${glass} } :is(.f, .g)[data-closing] { ${fade} }
+      @keyframes fade { to { opacity: 0; } }
+      .h { ${surface} } .h[data-closing="true"] { ${glassClose} }
+      .i { ${surface} } .i[*|data-closing] { ${glassClose} }
+      .j { ${surface} } .j[DATA-CLOSING] { ${glassClose} }
+      .k { ${surface} } .k[data-open="x,y"] { animation: grow var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes grow { from { transform: scale(var(--motion-scale)); } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      'x.css: .a[data-closing="x y"] closes a glass surface by its opacity',
+      'x.css: .b[data-closing="x" i] closes a glass surface by its opacity',
+      'x.css: .c[data-closing="x" s] closes a glass surface by its opacity',
+      "x.css: .d[data-closing] closes a glass surface by its opacity",
+      'x.css: .e[data-closing="x,y"] closes a glass surface by its opacity',
+      "x.css: :is(.f, .g)[data-closing] closes a glass surface by its opacity",
+      'x.css: .k[data-open="x,y"] opens a glass surface by something other than its glass',
+    ]);
+  });
+
   it("reads the animation a rule runs from the declaration that wins, as CSS does", () => {
     // Each faded glass the check missed while it read a rule's first animation (Bora, pli_cb5beead).
     const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";
