@@ -1,5 +1,5 @@
 import { FormattedMessage, useIntl } from "react-intl";
-import { ChevronDownIcon, Presence, useResizeSpace } from "@lervo/ui";
+import { Button, DisclosureCaret, LineButton, Presence, useResizeSpace } from "@lervo/ui";
 
 import type { Notice, NoticeKind } from "../model/notices";
 import styles from "./FooterNotices.module.css";
@@ -93,8 +93,8 @@ export function NoticeLine(props: {
       </Presence>
       {/* motion: Fixed parts */}
       {action === null && props.onToggle !== undefined ? (
-        <span className={styles.caret} data-open={open ? "" : undefined}>
-          <ChevronDownIcon size="sm" />
+        <span className={styles.caret}>
+          <DisclosureCaret open={open} closed="down" />
         </span>
       ) : null}
     </>
@@ -107,22 +107,29 @@ export function NoticeLine(props: {
     >
       {/* motion: Fixed parts */}
       {props.onToggle === undefined ? (
-        <p className={styles.summary}>{content}</p>
+        <p className={styles.summary}>
+          <span className={styles.body}>{content}</span>
+        </p>
       ) : (
-        <button
-          type="button"
-          className={styles.summary}
-          aria-expanded={open}
-          onClick={props.onToggle}
-        >
-          {content}
-        </button>
+        <div className={styles.summary}>
+          <LineButton
+            room="flush"
+            width="line"
+            ring="outset"
+            expanded={open}
+            onClick={props.onToggle}
+          >
+            <span className={styles.body}>{content}</span>
+          </LineButton>
+        </div>
       )}
       {/* motion: Fixed parts */}
       {action === null ? null : (
-        <button type="button" className={styles.action} onClick={() => props.onAction(notice)}>
-          <FormattedMessage {...action} />
-        </button>
+        <span className={styles.action}>
+          <Button variant="secondary" size="sm" onClick={() => props.onAction(notice)}>
+            <FormattedMessage {...action} />
+          </Button>
+        </span>
       )}
     </div>
   );

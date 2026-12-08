@@ -13,12 +13,6 @@
   }
 }
 
-@keyframes lervo-rise {
-  from {
-    transform: scale(var(--motion-scale));
-  }
-}
-
 @keyframes lervo-leave {
   to {
     opacity: 0;
@@ -66,6 +60,19 @@
 
   to {
     --lervo-breath: 1;
+  }
+}
+
+/* The same breath as an element's own opacity, for a mark that breathes and never changes state
+   while it does, such as a wait's dot: it runs on the compositor, where a registered number
+   repaints on the main thread each frame (ADE motion, "Performance"). */
+@keyframes lervo-breathe-opacity {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: var(--motion-breathe-min-opacity);
   }
 }
 

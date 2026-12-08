@@ -63,10 +63,10 @@ export function Presence(props: {
   /**
    * How content arrives: it fades in, in the flow, opening its space. A floating surface takes no
    * space and scales from 0.98 at `--overlay-origin`, the edge it hangs from, so nothing clips it
-   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s without
-   * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
-   * element whose opacity animates (ADE craft rules, 14), while what the glass holds fades in.
-   * Content leaves by fading either way.
+   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s by its
+   * tint, its blur's radius, and its shadow, never by its opacity, since WebKit draws no backdrop
+   * blur on an element whose opacity animates (ADE craft rules, 14), while what the glass holds
+   * fades in on the same clock; it leaves the same way played forward.
    */
   arrival?: "fade" | "rise";
   /**

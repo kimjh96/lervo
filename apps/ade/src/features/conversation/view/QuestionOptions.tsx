@@ -1,7 +1,7 @@
 import type { Choices } from "@lervo/session-host-contract";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useIntl } from "react-intl";
-import { CheckIcon } from "@lervo/ui";
+import { CheckIcon, TextField } from "@lervo/ui";
 
 import { chose, choseOther, type Pick } from "../model/questions";
 import { AgentLine } from "./agent-text";
@@ -105,18 +105,14 @@ export function Options(props: {
             {multi && pick.other ? <CheckIcon size="sm" /> : null}
           </span>
         </button>
-        <input
-          className={styles.field}
-          aria-label={intl.formatMessage({ id: "conversation.question.otherWords" })}
+        <TextField
+          look="bare"
+          label={intl.formatMessage({ id: "conversation.question.otherWords" })}
           placeholder={intl.formatMessage({ id: "conversation.question.other" })}
           value={pick.words}
           disabled={props.sending}
-          onChange={(event) => props.onPick(choseOther(pick, multi, event.target.value))}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            props.onEnter();
-          }}
+          onChange={(words) => props.onPick(choseOther(pick, multi, words))}
+          onEnter={props.onEnter}
         />
       </div>
     </div>

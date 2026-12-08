@@ -83,8 +83,9 @@ export function SuggestionList(props: {
         bottom: window.innerHeight - anchor.top + MENU_GAP,
         maxHeight: Math.max(0, anchor.top - MENU_GAP - MENU_MARGIN),
       }}
-      onAnimationEnd={() => {
-        if (!props.open) setShown(false);
+      // Only the list's own closing ends it, not a row's fade that bubbles here.
+      onAnimationEnd={(event) => {
+        if (!props.open && event.target === event.currentTarget) setShown(false);
       }}
       // The field keeps the focus: a press on the list never takes it.
       onPointerDown={(event) => event.preventDefault()}

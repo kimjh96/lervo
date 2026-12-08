@@ -1,6 +1,7 @@
 // ADR-0725, decision 3: an agent's merge of a release pull request runs only when its head contains
 // the base. Refusing one behind the base opens a release merge window that holds every other merge
 // until the release's preparation is on the base or the window ends. A `gh api` merge is a merge.
+// ADR-0767: a CLI release whose head its tag already names merges behind the base and opens none.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -172,6 +173,64 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect(await answer(root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
     // The window ends when it expires, even if the release never merged.
     expect(await answer(root, "gh pr merge 8 --merge", minutes(61))).not.toContain("Lervo refused");
+  });
+
+  it("lets a CLI release tagged at its head merge behind the base and opens no window", async () => {
+    const { root, git, preparation } = await releaseBehind();
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain(
+      "gh workflow run release-preparation.yml --ref main -f pull_request=<number> -f head=<sha>",
+    );
+    // The pinned candidate is tagged before it merges; the hook's first fetch brings the tag, and
+    // the window the refusal opened holds nothing once its preparation is tagged.
+    await git("tag", "-a", "v0.2.0", "-m", "Release", preparation);
+    await git("push", "-q", "origin", "v0.2.0");
+    await git("tag", "-d", "v0.2.0");
+    expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
+    expect(await answer(root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
+    // A tagged release that never asked first opens no window at all.
+    const fresh = await releaseBehind();
+    await fresh.git("tag", "-a", "v0.2.0", "-m", "Release", fresh.preparation);
+    await fresh.git("push", "-q", "origin", "v0.2.0");
+    expect(await answer(fresh.root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
+    expect(await readReleaseMergeWindows(fresh.root, now)).toEqual([]);
+    // A commit added on top of the tagged preparation is no longer the tagged bytes: refused.
+    await git("switch", "-q", "lervo/release-cli");
+    await writeFile(resolve(root, "apps/after.txt"), "after\n");
+    await git("add", "apps/after.txt");
+    await git("commit", "-q", "-m", "fix: after the tag");
+    await git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/head");
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain(
+      "release pull request #7 carries a release",
+    );
+  });
+
+  it("lets only a CLI release tag on a CLI preparation stand in for current main", async () => {
+    // An ADE tag on the CLI preparation is not its release tag: still refused, window opened.
+    const { root, git, preparation } = await releaseBehind();
+    await git("tag", "-a", "ade-v0.3.0", "-m", "ADE release", preparation);
+    await git("push", "-q", "origin", "ade-v0.3.0");
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain(
+      "release pull request #7 carries a release",
+    );
+    expect(await answer(root, "gh pr merge 8 --merge")).toContain(
+      "release pull request #7 is being brought up to date",
+    );
+    // A `v*` tag on an ADE preparation behind the base frees neither its merge nor its window: only
+    // the CLI's tag is cut before its merge (ADR-0767), the ADE's after it.
+    const ade = await releaseBehind();
+    await ade.git("switch", "-q", "-c", "ade-release", "v0.1.0");
+    await writeFile(resolve(ade.root, "apps/ade.txt"), "0.3.0\n");
+    await ade.git("add", "apps/ade.txt");
+    await ade.git("commit", "-q", "-m", "chore(ade): prepare release");
+    await ade.git("push", "-q", "origin", "HEAD:refs/pull/11/head");
+    await ade.git("tag", "-a", "v0.3.0", "-m", "Release", "HEAD");
+    await ade.git("push", "-q", "origin", "v0.3.0");
+    expect(await answer(ade.root, "gh pr merge 11 --merge")).toContain(
+      "release pull request #11 carries a release",
+    );
+    expect(await answer(ade.root, "gh pr merge 8 --merge")).toContain(
+      "release pull request #11 is being brought up to date",
+    );
   });
 
   it("lets a merge into another branch run, holds a lookalike revert, and pauses on a red main", async () => {

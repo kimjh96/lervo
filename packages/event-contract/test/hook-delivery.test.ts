@@ -95,4 +95,17 @@ describe("how a terminal hook's answer was delivered (schema 13)", () => {
     expect(sanitizeEventPayload("execution.stages.observed", fallback).payload).toEqual(fallback);
     expect(sanitizeEventPayload("execution.stages.observed", observed).payload).toEqual(observed);
   });
+
+  // pli_3c352860: the allowlist dropped it, so no failed hook ever recorded why it failed.
+  it("keeps a failed hook's closed reason code", () => {
+    const failed = {
+      ...observed,
+      terminalHook: "Stop",
+      stages: [{ ...observed.stages[0], outcome: "failed" }],
+      failureReason: "lifecycle_inspection_failed",
+    };
+    const result = sanitizeEventPayload("execution.stages.observed", failed);
+    expect(result.payload).toEqual(failed);
+    expect(result.redactions).toEqual([]);
+  });
 });

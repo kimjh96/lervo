@@ -70,11 +70,9 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     expect(
       chooseLearnedSubject({ paths: ["apps/cli/src/work-words-store.ts"], entries }),
     ).toMatchObject({ subject: "apps/cli/src", joins: { itemId: "memory_apps/cli/src" } });
-    // No overlap, but the paths name the same directory: the same lesson, by its subject.
+    // No overlap, but the paths name the same directory: another topic there, never that lesson.
     expect(chooseLearnedSubject({ paths: ["apps/cli/src/work-room.ts"], entries })).toMatchObject({
-      subject: "apps/cli/src",
-      joins: { itemId: "memory_apps/cli/src" },
-      fromPaths: true,
+      refusal: expect.stringContaining('"apps/cli/src" is on other files'),
     });
     expect(chooseLearnedSubject({ paths: ["packages/schemas/src/a.ts"], entries })).toEqual({
       subject: "packages/schemas/src",
@@ -154,11 +152,59 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     expect(
       chooseLearnedSubject({ paths: ["apps/ade/src/a.ts"], entries: [], named: [src] }),
     ).toMatchObject({ refusal: expect.stringContaining("is a topic you named") });
-    // Named by Lervo, the same subject is joined.
-    const srcFromPaths = lesson("apps/ade/src", [], "paths");
+    // Named by Lervo, the same subject is joined on its files.
+    const srcFromPaths = lesson("apps/ade/src", ["apps/ade/src/"], "paths");
     expect(
       chooseLearnedSubject({ paths: ["apps/ade/src/a.ts"], entries: [srcFromPaths] }),
     ).toMatchObject({ subject: "apps/ade/src", joins: srcFromPaths });
+  });
+
+  it("never replaces a lesson on other files of the same directory by paths alone (pli_c82764ba)", () => {
+    // 2026-12-07 19:31Z: a lesson on terminal-context-serve.ts replaced "apps/cli/src", Lervo's
+    // lesson on work-room*.ts, because both name that directory and the store keeps one per subject.
+    const room = lesson("apps/cli/src", ["apps/cli/src/work-room*.ts"], "paths");
+    const serve = ["apps/cli/src/terminal-context-serve.ts"];
+    const refused = chooseLearnedSubject({ paths: serve, entries: [room] });
+    expect(refused).toMatchObject({
+      refusal: expect.stringContaining(
+        'your lesson "apps/cli/src" is on other files (apps/cli/src/work-room*.ts)',
+      ),
+    });
+    expect(refused).toMatchObject({ refusal: expect.stringContaining("--learned-new-subject") });
+    expect(refused).toMatchObject({
+      refusal: expect.stringContaining("--learned-subject apps/cli/src"),
+    });
+    // A resting lesson is the same item, so it is refused too.
+    expect(chooseLearnedSubject({ paths: serve, entries: [], named: [room] })).toMatchObject({
+      refusal: expect.stringContaining("is on other files"),
+    });
+    // Two topics in one directory: each named subject takes only its own.
+    const topic = { paths: serve, entries: [room], newSubject: "terminal-context/serve" };
+    expect(chooseLearnedSubject(topic)).toEqual({ subject: "terminal-context/serve", joins: null });
+    const both = [room, lesson("terminal-context/serve", serve, "paths")];
+    expect(chooseLearnedSubject({ paths: serve, entries: both })).toMatchObject({
+      subject: "terminal-context/serve",
+    });
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-room.ts"], entries: both }),
+    ).toMatchObject({ subject: "apps/cli/src", joins: room });
+    // Naming the directory's lesson writes its text, as asked.
+    expect(
+      chooseLearnedSubject({ paths: serve, entries: [room], subject: "apps/cli/src" }),
+    ).toEqual({ subject: "apps/cli/src", joins: room });
+    // A resting lesson on these files is joined by its subject; a directory, as a large change
+    // names it, holds the lesson's files.
+    const resting = lesson("apps/cli/src", serve, "paths");
+    expect(chooseLearnedSubject({ paths: serve, entries: [], named: [resting] })).toEqual({
+      subject: "apps/cli/src",
+      joins: null,
+      fromPaths: true,
+    });
+    expect(chooseLearnedSubject({ paths: ["apps/cli/src/"], entries: [], named: [room] })).toEqual({
+      subject: "apps/cli/src",
+      joins: null,
+      fromPaths: true,
+    });
   });
 
   it("joins a lesson Lervo named only on overlapping paths, by Orin's mutant inputs (#1381)", () => {
@@ -170,6 +216,38 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
         entries: [memory],
       }),
     ).toEqual({ subject: "apps/cli/src", joins: null, fromPaths: true });
+    // A path kept without its directory's `/` (before pli_9d9575ab) holds only what is under it.
+    const sibling = lesson(
+      "packages/repository-knowledge",
+      ["packages/repository-knowledge"],
+      "paths",
+    );
+    for (const path of [
+      "packages/repository-knowledge-runtime/src/a.ts",
+      "packages/repository-knowledge.ts",
+    ])
+      expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).not.toMatchObject({
+        joins: sibling,
+      });
+    for (const path of ["packages/repository-knowledge", "packages/repository-knowledge/src/a.ts"])
+      expect(chooseLearnedSubject({ paths: [path], entries: [sibling] }), path).toMatchObject({
+        subject: "packages/repository-knowledge",
+        joins: sibling,
+      });
+    // A directory kept with its `/` holds the files under it.
+    const kept = lesson("x-lesson", ["packages/x/"], "paths");
+    expect(chooseLearnedSubject({ paths: ["packages/x/a.ts"], entries: [kept] })).toMatchObject({
+      joins: kept,
+    });
+    // A glob still matches any text from its first `*`; a lone `*` names no prefix.
+    const glob = lesson("apps/cli/src/work-*", ["apps/cli/src/work-*.ts"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-learned.ts"], entries: [glob] }),
+    ).toMatchObject({ joins: glob });
+    const lone = lesson("anything", ["**"], "paths");
+    expect(
+      chooseLearnedSubject({ paths: ["apps/cli/src/work-learned.ts"], entries: [lone] }),
+    ).not.toMatchObject({ joins: lone });
     // The repository root's lesson takes a lesson one of whose paths it holds.
     const root = lesson(".", ["README.md"], "paths");
     expect(

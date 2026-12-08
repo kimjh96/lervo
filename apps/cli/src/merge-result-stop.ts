@@ -18,6 +18,7 @@ import { defaultNextStepsPorts, type NextStepsPorts } from "./next-steps-stop.js
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { openTurnJudgmentOffset, sessionOpenTerminalTurn } from "./terminal-open-turns.js";
+import { turnPromptStart } from "./turn-prompt-start.js";
 
 type MergeCall = Extract<KnowledgeToolCall, { kind: "action" }>;
 
@@ -73,8 +74,13 @@ async function readMergeTurn(input: MergeResultTurnInput): Promise<MergeTurn | n
   const digest = sha256(`${input.provider}\0${input.providerSessionId}`);
   const marker = await sessionOpenTerminalTurn(input.root, digest, new Date());
   const path = input.transcriptPath ?? marker?.transcript?.path;
-  const start = openTurnJudgmentOffset(marker, path);
-  if (path === undefined || start === undefined) return null;
+  if (path === undefined) return null;
+  // A turn without a marker is read from the line of its prompt, as turn judgment names it.
+  const start =
+    marker === null
+      ? await turnPromptStart(input.provider, path)
+      : openTurnJudgmentOffset(marker, path);
+  if (start === null || start === undefined) return null;
   const transcript = await readTurnTranscript(path, start);
   return transcript === null
     ? null

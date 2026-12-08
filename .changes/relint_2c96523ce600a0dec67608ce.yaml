@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2c96523ce600a0dec67608ce"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The operating attention contract no longer promises a lervo upgrade blocker for a stale Git index lock; the attention item is where it shows, and the unused fixed-text form of its instruction is removed."

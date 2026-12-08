@@ -30,6 +30,7 @@ import { measured, type MemorySelectionMeter } from "./terminal-memory-meter.js"
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
 import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
+import { refuseRuleDeniedCall, type TerminalRuleCallInput } from "./terminal-rule-call-refusal.js";
 import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
 import {
   knowledgeDeliveryRecorder,
@@ -68,6 +69,8 @@ export interface TerminalKnowledgeEnforcementInput {
    * is not recorded, since the action ran unchecked and is recorded as `failed_open` instead.
    */
   answering: () => boolean;
+  /** What the hook read of the call for an owner rule's `tool_call` denial (ADR-0743). */
+  call?: TerminalRuleCallInput;
 }
 
 /** What one knowledge delivery reads: the session, its calls, and the room each answer has. */
@@ -211,13 +214,13 @@ export async function deliverTerminalKnowledge(
         record,
       });
       session = enforced.session;
-      if (enforced.text !== null) texts.push(enforced.text);
-      denied = enforced.held;
+      texts.push(...enforced.texts);
+      denied = enforced.denied;
     }
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied ? null : await callsMemory(input, storage, session.delivered, meter);
-    // Recorded once every call has chosen, so the first recorded delivery carries the selection
-    // time of all of them, a later call's that records nothing included (ADR-0726).
+    // Recorded once every call has chosen, so the first delivery recorded here carries the selection
+    // time of all of them (one recorded above, before memory was read, carries none), a later call's that records nothing included (ADR-0726).
     const chosen: Omit<TerminalDeliveryRecord, "session">[] = [];
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
@@ -296,7 +299,8 @@ export async function deliverTerminalKnowledge(
 
 /**
  * The pre-tool hook's enforcement for a delivery: holds the call's first action the session may not
- * take yet, or tells the change it has not acknowledged, and records what it told.
+ * take yet, or tells the change it has not acknowledged, and records what it told. A call the gate
+ * lets through is then refused when an owner rule's profile denies it (ADR-0743).
  */
 async function enforceAndTell(
   enforcement: TerminalKnowledgeEnforcementInput,
@@ -306,14 +310,17 @@ async function enforceAndTell(
     session: TerminalKnowledgeSession;
     triggers: readonly KnowledgeDeliveryTrigger[];
     input: {
+      evidenceRoot: string;
+      provider: TerminalIntegrationProvider;
       providerSessionId: string;
       executionRoot: string;
+      calls: readonly TerminalKnowledgeCall[];
       characterLimit: number;
       now: Date;
     };
     record: (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession>;
   },
-): Promise<{ session: TerminalKnowledgeSession; text: string | null; held: boolean }> {
+): Promise<{ session: TerminalKnowledgeSession; texts: string[]; denied: boolean }> {
   const { input } = context;
   const enforced = await enforceBeforeToolCall({
     storage: context.storage,
@@ -329,15 +336,31 @@ async function enforceAndTell(
     now: input.now,
   });
   const told = enforced.held ?? enforced.change;
-  if (told === null) return { session: enforced.session, text: null, held: false };
-  const session = await context.record({
-    session: enforced.session,
-    trigger: enforced.held === null ? "tool_call" : "gate",
-    decision: enforced.held === null ? "context" : "deny",
-    loadedRuleIds: told.shownRuleIds,
-    selectedRuleIds: told.shownRuleIds,
-    omittedRules: [],
-    outputCharacters: told.text.length,
+  const session =
+    told === null
+      ? enforced.session
+      : await context.record({
+          session: enforced.session,
+          trigger: enforced.held === null ? "tool_call" : "gate",
+          decision: enforced.held === null ? "context" : "deny",
+          loadedRuleIds: told.shownRuleIds,
+          selectedRuleIds: told.shownRuleIds,
+          omittedRules: [],
+          outputCharacters: told.text.length,
+        });
+  const texts = told === null ? [] : [told.text];
+  if (enforced.held !== null || enforcement.call === undefined)
+    return { session, texts, denied: enforced.held !== null };
+  const refused = await refuseRuleDeniedCall({
+    evidenceRoot: input.evidenceRoot,
+    provider: input.provider,
+    providerSessionId: input.providerSessionId,
+    agent: enforcement.agent,
+    rules: context.rules.rules,
+    calls: input.calls,
+    call: enforcement.call,
+    now: input.now,
   });
-  return { session, text: told.text, held: enforced.held !== null };
+  if (refused !== null) texts.push(refused);
+  return { session, texts, denied: refused !== null };
 }

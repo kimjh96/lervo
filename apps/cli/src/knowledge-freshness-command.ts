@@ -12,6 +12,7 @@ import {
   assertFreshnessEventsWritable,
   DocumentFreshnessOperationError,
   inspectDocumentFreshnessStatus,
+  knowledgeStoreViewInspection,
   knowledgeStoreViewInspectionStorage,
   listDocumentFreshnessReview,
   renderDocumentFreshnessDiff,
@@ -78,10 +79,13 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
     if (parsed.positionals.length !== 1)
       throw new Error(`Freshness ${action} requires exactly one candidate ID.`);
     const candidateId = parsed.positionals[0]!;
-    const storage = await openProjectStorage(root);
+    // Candidates live where the stage ran: the view under store authority, else the checkout. A
+    // linked worktree has no view; its main checkout's is locked and woken, as the stage there is.
+    const storage = await openProjectStorage(
+      (await knowledgeStoreViewInspection(root)).checkoutRoot,
+    );
     try {
       const repositoryRoot = storage.paths.repositoryRoot;
-      // Candidates live where the stage ran: the view under store authority, else the checkout.
       const state = await knowledgeStoreViewInspectionStorage(storage);
       const stateRoot = state.paths.repositoryRoot;
       if (action === "review") {

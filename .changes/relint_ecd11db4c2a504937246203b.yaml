@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ecd11db4c2a504937246203b"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "lervo work and workspace start refuse work other than a review where it runs on Codex (a codex agent, or a conversation whose lead runs on Codex or cannot be read) when an owner rule's work_record point is deny codex_implementation, and record the refusal"

@@ -1,7 +1,8 @@
 # ADR-0750: Refresh a kept release candidate once from the release wait
 
-Status: `proposed`
+Status: `superseded`
 Decision date: 2026-12-07
+Superseded by: [ADR-0767](0767-tag-a-pinned-release-candidate-before-it-merges-and-never-hold-main.md) (a passed CLI candidate is tagged before it merges, so the wait no longer refreshes it)
 Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 3: who refreshes a kept candidate), [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) (the strict release candidate wait gains a way forward and exit 3)
 Related: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), [fleet release deployment](../../../../distribution/fleet-release-deployment.md), `pli_8460d222`
 

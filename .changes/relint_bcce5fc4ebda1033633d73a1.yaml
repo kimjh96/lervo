@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bcce5fc4ebda1033633d73a1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A lesson kept with --learned on root files or .changes alone is refused before the work changes, naming --learned-new-subject; a release intent beside a package's files no longer names the subject."

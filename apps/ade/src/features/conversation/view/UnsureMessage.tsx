@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage } from "react-intl";
-import { Presence, useResizeSpace } from "@lervo/ui";
+import { LineButton, Presence, useResizeSpace } from "@lervo/ui";
 
 import { Notice } from "./Notice";
 import { unsureSentence } from "./notice-sentences";
@@ -126,16 +126,18 @@ function WholeMessage(props: {
       </Presence>
       <Presence dwell={false} enterOnMount={false}>
         {opened && whole === "failed" ? (
-          <button
-            type="button"
-            className={styles.retry}
-            onClick={() => {
-              setWhole(null);
-              setTries((count) => count + 1);
-            }}
-          >
-            <FormattedMessage id="notice.work_message_unsure.unread" />
-          </button>
+          <div className={styles.retry}>
+            <LineButton
+              room="hover"
+              width="content"
+              onClick={() => {
+                setWhole(null);
+                setTries((count) => count + 1);
+              }}
+            >
+              <FormattedMessage id="notice.work_message_unsure.unread" />
+            </LineButton>
+          </div>
         ) : null}
       </Presence>
     </>

@@ -103,8 +103,8 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
     ) {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const baseRevision = (await git(["rev-parse", "HEAD^"])).trim();
-      const occurredAt = new Date().toISOString();
-      await updateDocumentFreshnessSuspicionSets(root, new Date(), (sets) => [
+      const occurredAt = new Date(testNow()).toISOString();
+      await updateDocumentFreshnessSuspicionSets(root, new Date(testNow()), (sets) => [
         ...sets,
         {
           schemaVersion: 1,

@@ -12,6 +12,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
+  type WorkParty,
   type WorkWait,
 } from "./work-record.js";
 
@@ -94,6 +95,40 @@ export function nextStepsOfTurn(
     .filter(([, wait]) => handedSince(wait, since, agent))
     .map(([itemId]) => itemId);
   return waits.length === 0 ? null : waits.slice(0, MAXIMUM_NEXT_STEPS);
+}
+
+/**
+ * A named step as a conversation shows it: the record, the agent that gave it, the agent that
+ * holds it, each null when not an agent, and its title.
+ */
+export interface ShownNextStep {
+  readonly itemId: string;
+  readonly requesterId: string | null;
+  readonly holderId: string | null;
+  readonly title: string;
+}
+
+const agentIdOf = (party: WorkParty): string | null =>
+  party.kind === "agent" ? party.agentId : null;
+
+/**
+ * The named steps as the ledger holds them now, in the order named, so a surface can draw them
+ * whole when the turn ends instead of reading each one after it shows. A record the ledger does not
+ * know is left out.
+ */
+export function shownNextSteps(ledger: WorkLedger, next: readonly string[]): ShownNextStep[] {
+  return next.flatMap((itemId) => {
+    const record = ledger.records.get(itemId);
+    if (record === undefined) return [];
+    return [
+      {
+        itemId,
+        requesterId: agentIdOf(record.requester),
+        holderId: agentIdOf(record.with),
+        title: record.title,
+      },
+    ];
+  });
 }
 
 /** A named step whose record another agent holds, and the agent that holds it. IDs only. */

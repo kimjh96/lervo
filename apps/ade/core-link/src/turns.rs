@@ -6,7 +6,9 @@ use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
 use crate::link::Route;
-use crate::names::{CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_WATCH};
+use crate::names::{
+    CORE_NOTICES, CORE_WORK_NEXT, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_WATCH,
+};
 use crate::queued::queue;
 use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
 
@@ -67,6 +69,10 @@ impl CoreLink {
             }
             if core.advertised_by(generation, CORE_NOTICES) {
                 request["notices"] = json!(true);
+                // The conversation draws the line itself, so the core no longer holds it back.
+                if core.advertised_by(generation, CORE_WORK_NEXT) {
+                    request["nextSteps"] = json!(true);
+                }
             }
             let asking = core.clone();
             let asked = queue(async move {
