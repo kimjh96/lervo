@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_76b2aff77f41765f7d4622e7"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The ADE defines the status breath and the work-in-progress sweep once in the shared motion stylesheet, so a wait's dot breathes on the working ring's wave and the working line and a preparing image share one sweep"

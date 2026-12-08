@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { settle, watchTimers } from "./page-settle.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -30,9 +31,6 @@ const HEADER = "header";
 const LOG = '[role="log"]';
 const FIELD = "textarea";
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
-
-/** Waits past the view's crossing and the conversation's placing at its end. */
-const settle = (page) => page.waitForTimeout(800);
 
 const show = async (page, view, theme, ending) => {
   await page.evaluate(
@@ -316,6 +314,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
+        await watchTimers(page);
         await openServed(page, site);
         await page.waitForFunction(() => globalThis.__mainArea !== undefined);
         await check(page);
