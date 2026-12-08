@@ -189,6 +189,8 @@ export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
  * core before this one did when it found the message unsure, gets no second mark (pli_9f7f2dc2).
  */
 export function ownerMessageUnsure(ledger: WorkLedger, messageId: string): WorkMove {
+  // Lervo found it unsure. Its only event, `plan.work.undelivered`, carries no party; the draft's
+  // party would reach only a change this move does not make (pli_28645ebe).
   const draft = new WorkDraft(ledger, LERVO);
   const made = ledger.messages.get(messageId);
   const record = made === undefined ? undefined : ledger.records.get(made.itemId);

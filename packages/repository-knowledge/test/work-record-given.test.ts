@@ -77,8 +77,17 @@ describe("a message no agent is known to have got (pli_9f7f2dc2)", () => {
   it("marks the revision a later message joined, and calls nobody for it", () => {
     const room = new Room();
     const first = room.owner(juno);
-    unsure(room, first);
+    const marked = ownerMessageUnsure(room.ledger, first);
+    room.apply(marked);
     expect(room.ledger.undelivered.get(first)).toMatchObject({ revision: 1, final: true });
+    // The mark is the move's only event and names no party, so no change of the record is said to
+    // be the owner's (pli_28645ebe). A move that also changed the record would fail here first.
+    expect(marked).toMatchObject({
+      ok: true,
+      events: [
+        { type: "plan.work.undelivered", payload: { itemId: first, revision: 1, code: "unknown" } },
+      ],
+    });
     // The owner's next message joins the record without a turn, and is unsure as well.
     const second = room.newId();
     wrote(room, second, { startsTurn: false });
