@@ -343,6 +343,34 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads the animation a rule runs from the declaration that wins, as CSS does", () => {
+    // Each faded glass the check missed while it read a rule's first animation (Bora, pli_cb5beead).
+    const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";
+    const surface = `background: var(--color-surface-floating); ${glass} animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);`;
+    const close =
+      "animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards;";
+    const out = "out var(--motion-duration-leave) var(--motion-easing-fade) forwards";
+    const css = `
+      .named { ${surface} }
+      .named[data-closing] { ${close} animation-name: out; }
+      .after { ${surface} }
+      .after[data-closing] { ${close} & .label { color: var(--color-text-primary); } animation: ${out}; }
+      .pinned { ${surface} }
+      .pinned[data-closing] { animation: ${out} !important; ${close} }
+      .reset { ${surface} }
+      .reset[data-closing] { animation-name: out; ${close} }
+      .blur { ${glass} animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade); animation-name: in; }
+      @keyframes in { from { opacity: 0; } }
+      @keyframes out { to { opacity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: .blur fades in an element with a backdrop blur",
+      "x.css: .named[data-closing] closes a glass surface by its opacity",
+      "x.css: .after[data-closing] closes a glass surface by its opacity",
+      "x.css: .pinned[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
   it("takes no backdrop-filter of none for glass, however it is spaced", () => {
     const css = `
       .plain { backdrop-filter: none; animation: in var(--motion-duration-enter) var(--motion-easing-fade); }

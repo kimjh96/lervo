@@ -138,6 +138,20 @@ function fadeInKeyframes(source, movers) {
 }
 
 /**
+ * The animation a rule's body runs: the value of its last `animation` or `animation-name`, since
+ * the later declaration wins and the shorthand sets the name too, unless an earlier one is
+ * `!important`. Reading the first let a later `animation-name: out` close glass by its opacity,
+ * and a flattened body joins the declarations on both sides of a nested rule (Bora, pli_cb5beead).
+ */
+function animationOf(body) {
+  const values = [...body.matchAll(/animation(?:-name)?\s*:\s*([^;]+)/gu)].map(([, value]) =>
+    value.trim(),
+  );
+  const important = values.filter((value) => /!\s*important$/iu.test(value));
+  return (important.length > 0 ? important : values).at(-1)?.replace(/\s*!\s*important$/iu, "");
+}
+
+/**
  * An element with a backdrop blur never fades in (ADE craft rules, 14): WebKit draws no backdrop
  * blur on an element whose opacity animates, so its glass would show unblurred and then snap. It
  * opens by its glass instead, its tint, its blur's radius, and its shadow rising from nothing
@@ -148,8 +162,7 @@ function blurFadeViolations(source, file, movers) {
   const violations = [];
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     if (!BLURS.test(body)) continue;
-    const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body);
-    const names = animation?.[1].match(/[\w-]+/gu) ?? [];
+    const names = animationOf(body)?.match(/[\w-]+/gu) ?? [];
     if (names.some((name) => fadeIns.has(name)))
       violations.push(`${file}: ${selector.trim()} fades in an element with a backdrop blur`);
   }
@@ -187,8 +200,7 @@ function glassClosingViolations(source, file, movers) {
       const subject = part.trim().split(/\s+/u).at(-1) ?? "";
       const classes = [...subject.matchAll(/\.([\w-]+)/gu)].map((match) => match[1]);
       if (!classes.some((name) => glass.has(name))) continue;
-      const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body);
-      const names = animation?.[1].match(/[\w-]+/gu) ?? [];
+      const names = animationOf(body)?.match(/[\w-]+/gu) ?? [];
       if (names.some((name) => fadeOuts.has(name)))
         violations.push(`${file}: ${part.trim()} closes a glass surface by its opacity`);
     }
@@ -223,7 +235,7 @@ function glassOpeningViolations(source, file) {
     );
   const surfaces = glassSurfaces(source);
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
-    const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
+    const animation = animationOf(body);
     if (animation === undefined || animation === "none") continue;
     for (const part of selector.split(",")) {
       if (/\[data-(?:closing|leaving)\]/u.test(part)) continue;
