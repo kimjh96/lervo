@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_506e0e3c92be75f146a05f1f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Pull request owner-rule denials no longer refuse an ssh given no host, such as ssh -V or ssh -Q kex, which connects nowhere and runs nothing; an ssh given a host and no command is still read as running its input"

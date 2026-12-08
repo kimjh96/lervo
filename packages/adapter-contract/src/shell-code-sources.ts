@@ -254,8 +254,9 @@ export function findCommands(words: readonly string[]): string[][] {
 
 /**
  * The command text `watch` or `ssh` runs: its words after its options and operands, joined;
- * `input` for an `ssh` given none, which runs what its standard input says; null for another
- * program.
+ * `input` for an `ssh` given a host and no command, which runs what its standard input says; null
+ * for another program. An `ssh` given no host, such as `ssh -V` or `ssh -Q kex`, connects nowhere
+ * and runs nothing.
  */
 export function textRun(words: readonly string[]): string | "input" | null {
   const runner = TEXT_RUNNERS[words[0]!];
@@ -264,7 +265,7 @@ export function textRun(words: readonly string[]): string | "input" | null {
   while (at < words.length && words[at]!.startsWith("-"))
     at += runner.takesValue.has(words[at]!) ? 2 : 1;
   const text = words.slice(at + runner.operands).join(" ");
-  return text === "" && words[0] === "ssh" ? "input" : text;
+  return text === "" && words[0] === "ssh" && at < words.length ? "input" : text;
 }
 
 /** The `ssh` configuration keys whose value is a command it runs, in lower case. */

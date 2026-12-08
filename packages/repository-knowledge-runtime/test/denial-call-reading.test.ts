@@ -156,6 +156,17 @@ describe("a command that hands its words to a program Lervo does not read (ADR-0
     ])
       expect(breaches(command)).toEqual({ command, review: null, title: null });
   });
+
+  it("reads an ssh given a host and no command as running its input, and one given no host as running nothing", () => {
+    for (const command of ["ssh h", "ssh -p 22 h", "ssh -v -l u h", "ssh -Q kex h"])
+      expect(breaches(command)).toEqual({
+        command,
+        review: expect.any(String),
+        title: expect.any(String),
+      });
+    for (const command of ["ssh -V", "ssh -Q kex", "ssh", "ssh -v -o Port=22", "ssh -p"])
+      expect(breaches(command)).toEqual({ command, review: null, title: null });
+  });
 });
 
 describe("the files a turn's earlier calls wrote (ADR-0761)", () => {
