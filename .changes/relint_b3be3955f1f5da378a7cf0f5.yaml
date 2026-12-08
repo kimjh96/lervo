@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b3be3955f1f5da378a7cf0f5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An owner rule captured while turns run is cross-checked in the cycle that assessed it, outside the foreground share spacing, so it no longer waits a second share with later owner messages queued behind it."
