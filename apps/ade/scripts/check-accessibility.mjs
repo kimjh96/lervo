@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { contrastFailures, contrastSelfCheck, measured } from "./accessibility-contrast.mjs";
-import { buildCatalog, serve, webkit } from "./harness-page.mjs";
+import { buildCatalog, openServed, serve, webkit } from "./harness-page.mjs";
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
@@ -187,7 +187,7 @@ async function open(browser, site, mode, viewport) {
   // A busy machine draws slowly; a slow page is not a failure of the interface.
   page.setDefaultTimeout(120_000);
   await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
-  await page.goto(site.url);
+  await openServed(page, site);
   await page.waitForSelector("section");
   await page.evaluate((theme) => {
     document.documentElement.dataset.theme = theme;
