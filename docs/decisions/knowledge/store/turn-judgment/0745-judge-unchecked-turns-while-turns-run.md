@@ -3,8 +3,8 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amended by: ADR-0753 (a violation the resident finds is held at the session's next Stop), ADR-0757 (no judgment over a record that cannot be read), ADR-0764 (the resident judges an unchecked correction too), [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) (one cycle judges every due turn, and a held call is asked again)
-Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A session with no next turn" and "The backlog's bound"), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (a second purpose outside the share's spacing), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Unfinished)
-Related: [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
+Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A session with no next turn" and "The backlog's bound"), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (a second purpose outside the share's spacing), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Unfinished)
+Related: [ADR-0733](../0733-place-a-new-owner-rule-outside-the-foreground-share.md), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context
 
@@ -22,7 +22,7 @@ The cause: the only path that can judge a long or orphaned turn waits for a mome
 ### The resident judges while turns run
 
 - **No early yield.** The rejudge cycle runs every resident cycle, whether a turn runs or not. It still takes one unchecked turn per run, the oldest (one cycle now runs it until none is due, [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md)), and still sends the judgment and its checks one call at a time.
-- **Admission purpose `owner_rule_turn_rejudge`.** It replaces `idle_only`. While a turn runs, the host admits it on a placement call's terms ([ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md)): it skips the foreground share's 15-minute spacing and records no share grant, so a running turn's own knowledge work finds the share as it was. It runs one call at a time, waits while the provider is paused, and keeps oldest-waiter fairness and the ten-minute admission expiry. With no turn running it takes the idle two-call limit, as before.
+- **Admission purpose `owner_rule_turn_rejudge`.** It replaces `idle_only`. While a turn runs, the host admits it on a placement call's terms ([ADR-0733](../0733-place-a-new-owner-rule-outside-the-foreground-share.md)): it skips the foreground share's 15-minute spacing and records no share grant, so a running turn's own knowledge work finds the share as it was. It runs one call at a time, waits while the provider is paused, and keeps oldest-waiter fairness and the ten-minute admission expiry. With no turn running it takes the idle two-call limit, as before.
 - **Bounds that stay.** Each turn gets at most two resident attempts and three resident judgment calls (ADR-0738). The calls do not spend the cycle's provider quantum. A call the host holds back, because another call is in flight or the provider paused, costs the turn nothing.
 
 ### A turn nothing can judge reads as unjudged at once

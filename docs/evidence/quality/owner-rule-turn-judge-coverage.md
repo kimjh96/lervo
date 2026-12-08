@@ -3,7 +3,7 @@
 Status: `measured`
 As of: 2026-12-06
 
-This page maps each owner rule in force on 2026-12-06 to [ADR-0738](../../decisions/knowledge/store/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md). The first two columns come from Orin's audit of that day (pli_3e825cd9), kept at `~/.lervo/audits/owner-rules-2026-12-06.md` on the Mac with its scripts beside it. The audit read 115 sessions, 2,521 agent messages, every agent command, 69 pull requests, and main at `684a518b3`.
+This page maps each owner rule in force on 2026-12-06 to [ADR-0738](../../decisions/knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md). The first two columns come from Orin's audit of that day (pli_3e825cd9), kept at `~/.lervo/audits/owner-rules-2026-12-06.md` on the Mac with its scripts beside it. The audit read 115 sessions, 2,521 agent messages, every agent command, 69 pull requests, and main at `684a518b3`.
 
 - **Judged.** The rule's keeping shows in a turn's words, its classified actions, or the agent's open work records.
 - **Not judged.** The rule is about the product's state, grants a permission, or sets an operating policy. Reviews and checks keep it.
