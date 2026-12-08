@@ -164,11 +164,13 @@ it("admits only same-repository successful push evidence and serializes effects"
   assert.equal(workflow.concurrency["cancel-in-progress"], false);
   assert.match(workflow.jobs.reconcile.if, /head_repository.full_name == github.repository/u);
   assert.match(workflow.jobs.reconcile.if, /workflow_run.event == 'push'/u);
-  assert.ok(
-    workflow.jobs.reconcile.steps.some(
-      ({ run }) => run === "node scripts/release/commands/check-release-ci.mjs --plan",
-    ),
+  const admission = workflow.jobs.reconcile.steps.find(
+    ({ run }) => run === "node scripts/release/commands/check-release-ci.mjs --plan",
   );
+  assert.ok(admission);
+  // A blocked dispatched preparation fails its run with the reason (ADR-0781); nothing may hide it.
+  assert.equal(admission.id, "admission");
+  assert.equal(admission["continue-on-error"], undefined);
 });
 
 it("starts nothing after a superseded main push run, not even the tag step (ADR-0741)", async () => {
