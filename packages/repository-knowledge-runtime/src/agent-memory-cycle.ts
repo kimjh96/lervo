@@ -5,6 +5,8 @@ import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
 import { settleTurnEffects } from "./agent-memory-effects.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
+import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
+import { backfillSubjectOrigins } from "./agent-memory-subject-origins.js";
 import { readAgentMemoryTurn } from "./agent-memory-turn.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
@@ -30,6 +32,10 @@ export type AgentMemoryCycleResult =
       heldAgainstCanon: number;
       releasedByCanon: number;
       rose: number;
+      /** Lessons the once-per-checkout backfill marked as named from their paths (#1381). */
+      subjectOrigins: number;
+      /** Why that backfill could not finish this cycle; it runs again next cycle. */
+      subjectOriginsFailure: string | null;
     };
 
 /** One resident cycle of agent memory upkeep. */
@@ -51,7 +57,25 @@ export async function runAgentMemoryCycle(
       heldAgainstCanon: 0,
       releasedByCanon: 0,
       rose: 0,
+      subjectOrigins: 0,
+      subjectOriginsFailure: null as string | null,
     };
+    // Lessons written before `subjectFrom` existed. One that fails or lost to a write runs again
+    // next cycle; until it runs, a lesson by paths alone is refused on those subjects, not joined.
+    // A failure is kept as the `origins` step until the backfill finishes (rule_71ba2fb3).
+    const origins = await runAgentMemoryStep({
+      root,
+      step: "origins",
+      now,
+      run: () =>
+        backfillSubjectOrigins({ store, root, now }).catch((error: unknown) => ({
+          status: "failed" as const,
+          reason: String(error),
+        })),
+      failed: (value) => (value.status === "failed" ? value.reason : null),
+    });
+    if (origins?.status === "completed") result.subjectOrigins = origins.changed;
+    if (origins?.status === "failed") result.subjectOriginsFailure = origins.reason.slice(0, 400);
     for (const turn of turns) {
       const read = await readAgentMemoryTurn({ root, turn });
       if (read === null) result.unreadable += 1;
@@ -64,13 +88,28 @@ export async function runAgentMemoryCycle(
     const canon = await checkAgentMemoryAgainstCanon(context, store);
     result.heldAgainstCanon = canon.held;
     result.releasedByCanon = canon.released;
-    await checkAgentMemoryAnchors({ root, store, readPlanLedger: readLedger, now });
+    await checkAgentMemoryAnchors({
+      root,
+      store,
+      storage: context.storage,
+      readPlanLedger: readLedger,
+      now,
+    });
     // ADR-0693 decision 8: team levels and growth, every 6 hours.
-    result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
+    // A failed rise is kept like the anchor steps' failures and runs again when next due.
+    const rise = await runAgentMemoryStep({
+      root,
+      step: "rise",
+      now,
+      run: () => riseAgentMemory(context, store),
+    });
+    result.rose = rise?.rose ?? 0;
     const idle =
       turns.length === 0 &&
       expired === 0 &&
       result.rose === 0 &&
+      result.subjectOrigins === 0 &&
+      result.subjectOriginsFailure === null &&
       result.heldAgainstCanon + result.releasedByCanon === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {

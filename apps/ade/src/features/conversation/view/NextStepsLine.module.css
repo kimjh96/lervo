@@ -1,0 +1,29 @@
+/* The next steps a turn named (Mira's mockup, pli_64502687): one quiet line in the meta type under
+   the turn's last message, a tertiary "Next", then each record as a backed name's pill. */
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-6);
+  row-gap: var(--space-4);
+  margin: 0;
+  padding-block-start: var(--space-6);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.label {
+  margin-inline-end: var(--space-2);
+}
+
+/* A step keeps one line: a long title ends in an ellipsis, and its popover holds all of it. */
+.step {
+  display: inline-block;
+  min-width: 0;
+  max-width: calc(var(--type-meta-size) * 22);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}

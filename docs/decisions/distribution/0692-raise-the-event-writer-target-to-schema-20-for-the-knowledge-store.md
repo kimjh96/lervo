@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-01
-Amended by: [ADR-0694](../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) (the Hub no longer moves first; readers are the CLI, the host resident, and the Node)
+Amended by: [ADR-0694](../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) (the Hub no longer moves first; readers are the CLI, the host resident, and the Node), [ADR-0759](0759-converge-the-event-writer-target-on-the-newest-schema-its-release-reads.md) (the target is the newest schema the release reads, and the rollback floor 0.93.0)
 Amends: [ADR-0650](0650-raise-the-event-writer-target-to-schema-16-after-its-readers.md) (the target, and the rollback floor)
 Related: [ADR-0687](../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0669](../execution/providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md), [ADR-0679](../execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md), [event envelope compatibility](../../specifications/execution/events-and-privacy/event-envelope-compatibility.md)
 

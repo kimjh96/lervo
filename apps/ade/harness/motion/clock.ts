@@ -21,9 +21,14 @@ interface Track {
 
 const tracks = new WeakMap<Animation, Track>();
 
+/** How far an animation's own time may differ from the last tick's before it counts as a seek. */
+const SEEK_MS = 0.5;
+
 /**
  * Moves every animation on the page to virtual time `now`, in milliseconds. One that started since
- * the last tick starts now; one a component reversed turns where the last tick left it.
+ * the last tick starts now; one a component reversed turns where the last tick left it; one a
+ * component moved to another time, as a place that starts its leavings again on a new clock does,
+ * runs on from that time now.
  */
 export function tick(now: number): void {
   for (const animation of document.getAnimations()) {
@@ -35,6 +40,21 @@ export function tick(now: number): void {
     } else if (track.sign !== sign) {
       track = { anchor: track.seen, from: track.last, sign, last: track.last, seen: track.seen };
       tracks.set(animation, track);
+    } else if (
+      typeof animation.currentTime === "number" &&
+      animation.playState !== "finished" &&
+      Math.abs(animation.currentTime - track.last) > SEEK_MS
+    ) {
+      track = { anchor: now, from: animation.currentTime, sign, last: track.last, seen: now };
+      tracks.set(animation, track);
+    }
+    // A paused animation, such as a still status's breath, keeps its time, as it does in the app,
+    // and goes on from it once it plays again.
+    if (animation.playState === "paused") {
+      track.anchor = now;
+      track.from = track.last;
+      track.seen = now;
+      continue;
     }
     const end = animation.effect?.getComputedTiming().endTime;
     const length = typeof end === "number" ? end : Number.POSITIVE_INFINITY;

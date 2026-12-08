@@ -1,25 +1,22 @@
-import {
-  listDurableInstructionCandidates,
-  parseInstructionCaptureAssessment,
-  stableId,
-  type DurableInstructionCatalogInspection,
-} from "@lervo/repository-knowledge";
+import { parseInstructionCaptureAssessment, stableId } from "@lervo/repository-knowledge";
 import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
-import { captureTurnRequest } from "./instruction-capture-turn-request.js";
-import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
+import { cycleInstructionCatalog } from "./instruction-capture-inputs.js";
+import {
+  assessOrTakeKeptCapture,
+  dropCaptureAssessment,
+  keepCaptureAssessment,
+  pruneKeptCaptureAssessments,
+} from "./instruction-capture-kept-assessment.js";
 import { exchangeMembers, groupOwnerRecordExchanges } from "./instruction-capture-exchange.js";
 import { writeCaptureExchangeWait } from "./instruction-capture-exchange-wait.js";
 import { readWorkLedger } from "./work-record-store.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
-import { preparePracticeCapture, completePracticeCapture } from "./practice-capture.js";
+import { completePracticeCapture } from "./practice-capture.js";
 import { releaseUnattemptedPracticeBudget } from "./practice-budget.js";
 
-import {
-  assessInstructionCapture,
-  type InstructionCaptureContext,
-} from "./instruction-capture-assessment.js";
+import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
   appendInstructionCaptureEvent,
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
@@ -68,24 +65,6 @@ interface CycleCounts {
   expiredCount: number;
   skippedForBudget: number;
   usageObserved: number;
-}
-
-const MAXIMUM_PENDING_OWNER_RULES = 16;
-
-/**
- * Rules stored but not applied yet, so a second phrasing of the same rule is judged `covered`
- * instead of becoming a duplicate candidate. Normalized text only, never turns.
- */
-async function pendingOwnerRules(
-  root: string,
-): Promise<Array<{ title: string; statement: string }>> {
-  const candidates = await listDurableInstructionCandidates(root).catch(() => []);
-  return candidates
-    .map((candidate) => ({
-      title: candidate.instruction.title ?? candidate.ruleId,
-      statement: candidate.instruction.statement ?? "",
-    }))
-    .slice(0, MAXIMUM_PENDING_OWNER_RULES);
 }
 
 /**
@@ -172,6 +151,11 @@ function ruleCaptureTokens(
   return (call.usage?.totalTokens ?? 0) - addedPracticeTokens - addedPlanTokens;
 }
 
+function countAssessment(budget: { assessmentsThisHour: number; assessmentsToday: number }): void {
+  budget.assessmentsThisHour += 1;
+  budget.assessmentsToday += 1;
+}
+
 /** Counts one settled turn by its outcome. */
 function countSettled(counts: CycleCounts, outcome: string): void {
   counts.assessedCount += 1;
@@ -252,12 +236,13 @@ export async function runInstructionCaptureCycle(
     usageObserved: 0,
   };
   const queue = await assessableCaptures(storage, now);
+  await pruneKeptCaptureAssessments(root);
   const { state, base } = await readCycleState(root);
   const idle = queue.length === 0 && counts.expiredCount === 0;
   if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
   const assessed = new Set(state.assessed.map((entry) => entry.captureId));
-  let catalog: DurableInstructionCatalogInspection | null = null;
+  const catalog = cycleInstructionCatalog(root);
   let deferred: string | null = null;
   let attempted = 0;
   let stoppedAt: number | null = null;
@@ -275,28 +260,11 @@ export async function runInstructionCaptureCycle(
       continue;
     }
     if (deferred !== null) break;
-    catalog ??= await inspectStoreAwareInstructionCatalog(root);
     attempted += 1;
-    const practice = await preparePracticeCapture(context, capture).catch(() => null);
-    const openPlanItems = openPlanItemsForCapture(context.storage);
-    const call = await assessInstructionCapture({
-      context,
-      captureId: capture.captureId,
-      ...(practice?.validateDisclosure === undefined
-        ? {}
-        : { validatePrecedingWork: practice.validateDisclosure }),
-      request: {
-        ...(practice === null ? {} : { precedingWork: practice.data }),
-        ...(await captureTurnRequest(root, capture)),
-        openPlanItems,
-        semanticCatalog: {
-          ...catalog.semanticCatalog,
-          pendingOwnerRules: await pendingOwnerRules(root),
-        },
-      },
-      catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
-      sourceRevision: catalog.sourceSnapshotId,
-    });
+    // Inputs are read only once the call may run; a deferred turn reads nothing (pli_97862789).
+    const turn = await assessOrTakeKeptCapture(context, capture, catalog);
+    const { call } = turn;
+    const practice = turn.inputs?.practice ?? null;
     if (call.status === "deferred") {
       if (practice !== null && call.attempted !== true)
         await releaseUnattemptedPracticeBudget(practice.reservation).catch(() => {});
@@ -304,10 +272,12 @@ export async function runInstructionCaptureCycle(
       stoppedAt = index;
       break;
     }
-    state.budget.assessmentsThisHour += 1;
-    state.budget.assessmentsToday += 1;
+    // ADR-0755: a kept assessment was counted when it was made.
+    if (!turn.kept) countAssessment(state.budget);
     let outcome: Awaited<ReturnType<typeof settleInstructionCapture>> | null = null;
-    if (call.status === "assessed") {
+    // An assessed call was admitted, so it read its inputs.
+    const { openPlanItems = [], catalog: read } = turn.inputs ?? {};
+    if (call.status === "assessed" && read !== undefined) {
       if (practice !== null)
         await completePracticeCapture(context, practice, call.value, call.usage).catch(() => {});
       const tokens = ruleCaptureTokens(call, practice, openPlanItems);
@@ -318,7 +288,7 @@ export async function runInstructionCaptureCycle(
           context: { ...context, provider: call.provider },
           capture,
           assessment: parseInstructionCaptureAssessment(call.value),
-          catalog,
+          catalog: read,
           state,
           now,
         });
@@ -331,11 +301,15 @@ export async function runInstructionCaptureCycle(
       }
     }
     if (typeof outcome === "object" && outcome !== null) {
-      // The cross-check could not run now; the turn stays queued for a later cycle.
+      // The cross-check could not run now; the turn stays queued for a later cycle with its
+      // assessment kept, so that cycle spends its call on the cross-check (ADR-0755).
+      if (call.status === "assessed" && !turn.kept)
+        await keepCaptureAssessment(root, capture, call, openPlanItems, now);
       deferred = outcome.deferred;
       stoppedAt = index;
       break;
     }
+    if (turn.kept) await dropCaptureAssessment(root, capture.captureId);
     if (call.status === "assessed" && outcome !== "regenerate" && outcome !== "retry" && outcome)
       await writeSettledPlanItems(context, capture, call, openPlanItems, now);
     // ADR-0561: the first cross-check disagreement regenerates the turn in a later cycle.
@@ -357,7 +331,7 @@ export async function runInstructionCaptureCycle(
   // ADR-0710: held items are reviewed after the owner's words, with what the budget leaves.
   const review =
     deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
-      ? await reviewHeldWithinBudget(context, state, now, catalog)
+      ? await reviewHeldWithinBudget(context, state, now, catalog.current())
       : { deferred: null, closedCount: 0 };
   deferred ??= review.deferred;
   state.lastCycleAt = now.toISOString();

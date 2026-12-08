@@ -26,6 +26,8 @@ const Judgment = createContext<{
  */
 const WorkReader = createContext<BackedWorkReader | null>(null);
 export const BackedWorkProvider = WorkReader.Provider;
+/** The conversation's reader of backed work, or null when the core cannot read it. */
+export const useBackedWorkReader = (): BackedWorkReader | null => useContext(WorkReader);
 
 /**
  * Gives the text of one agent message the core's judgment of its mentions, and the pills a name

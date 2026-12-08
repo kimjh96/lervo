@@ -78,6 +78,26 @@ describe("project verification", () => {
     await expect(loadVerificationSuiteIfPresent(root, "project.check")).resolves.toBeNull();
   });
 
+  it("names a suite missing when its directory is gone, and only an existing directory unsafe", async () => {
+    const { root } = await temporaryRepository();
+    const directory = resolve(root, ".lervo/verifications");
+    // ADR-0758: a commit that deleted the last suite deleted the directory with it.
+    await rm(directory, { recursive: true });
+    await expect(loadVerificationSuite(root, "repository.docs")).rejects.toMatchObject({
+      code: "verification_suite_not_found",
+    });
+    await writeFile(directory, "not a directory", "utf8");
+    await expect(loadVerificationSuite(root, "repository.docs")).rejects.toMatchObject({
+      code: "verification_layout_invalid",
+    });
+    await rm(directory);
+    await mkdir(resolve(root, "elsewhere"));
+    await symlink(resolve(root, "elsewhere"), directory);
+    await expect(loadVerificationSuite(root, "repository.docs")).rejects.toMatchObject({
+      code: "verification_layout_invalid",
+    });
+  });
+
   it("executes shell-free commands and stores stdout, stderr, and result bytes in CAS", async () => {
     const { root, artifacts } = await temporaryRepository();
     const definition = suite([

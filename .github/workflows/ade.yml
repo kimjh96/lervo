@@ -78,11 +78,17 @@ jobs:
 
   # A real layout in WebKit, in its own job, so the browser's install never slows the other checks.
   # The catalog's accessibility pass shares that install; it joined CI after 12 of its findings
-  # reached main (ADR-0742), and runs from the catalog's package (ADR-0760).
+  # reached main (ADR-0742), and runs from the catalog's package (ADR-0760). The motion checks run
+  # beside it on a second runner: together they took about 383 s of this job's 15 minutes
+  # (PR #1460), and each half now takes about 200 s (pli_48f21e6b).
   layout:
-    name: ADE layout
+    name: ADE ${{ matrix.suite }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [layout, motion]
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -99,9 +105,31 @@ jobs:
         uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # `--with-deps` downloads about 170 MB of Ubuntu packages on every run, and a slow mirror
+      # once stretched that to 7 minutes of this job's 15 (2026-12-07). apt keeps what it
+      # downloads in a directory the cache restores, so a cache hit installs from disk; WebKit
+      # itself stays in Playwright's own cache directory.
+      - name: Name the WebKit cache
+        id: webkit
+        working-directory: apps/ade
+        run: |
+          version=$(node -p "require('playwright-core/package.json').version")
+          echo "key=ade-webkit-${ImageOS}-${RUNNER_ARCH}-playwright-core-${version}" >> "$GITHUB_OUTPUT"
+          archives="$HOME/.cache/ade-webkit-apt"
+          mkdir -p "$archives/partial"
+          printf 'Dir::Cache::Archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' "$archives" |
+            sudo tee /etc/apt/apt.conf.d/99ade-webkit-cache
+      - name: Restore WebKit
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/ade-webkit-apt/*.deb
+          key: ${{ steps.webkit.outputs.key }}
       - name: Install WebKit
         run: pnpm --filter @lervo/ade exec playwright-core install --with-deps webkit
-      - name: Check the layout
-        run: pnpm --filter @lervo/ade run test:layout
+      - name: Check the ${{ matrix.suite }}
+        run: pnpm --filter @lervo/ade run test:${{ matrix.suite }}
       - name: Check accessibility
+        if: matrix.suite == 'layout'
         run: pnpm --filter @lervo/catalog run test:accessibility

@@ -39,6 +39,29 @@ describe("code-quality workflow", () => {
     assert.ok(accessibility > webkit, "the accessibility pass runs after WebKit installs");
   });
 
+  it("runs every ADE WebKit check in one of the layout job's suites", async () => {
+    // The checks took about 383 s of the job's 15 minutes in one runner, so they run as two
+    // suites on two runners (pli_48f21e6b); a split must not drop a check.
+    const workflow = parse(
+      await readFile(resolve(repositoryRoot, ".github/workflows/ade.yml"), "utf8"),
+    );
+    const { scripts } = JSON.parse(
+      await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
+    );
+    const suites = workflow.jobs.layout.strategy.matrix.suite;
+    const run = suites.map((suite) => scripts[`test:${suite}`]).join(" && ");
+    for (const check of [
+      "check-layout",
+      "check-views",
+      "check-main-area",
+      "check-questions",
+      "check-status-line",
+      "check-motion-rules",
+    ]) {
+      assert.match(run, new RegExp(`node scripts/${check}\\.mjs`, "u"), check);
+    }
+  });
+
   it("groups the other main push checks by commit and never cancels them", async () => {
     for (const [file, prefix] of [
       ["commit-convention.yml", "commit-convention-${{ github.workflow }}-"],

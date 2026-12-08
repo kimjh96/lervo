@@ -8,7 +8,8 @@ import {
 } from "../src/work-record.js";
 import { shownResults } from "../src/work-record-shown.js";
 import type { WorkMove } from "../src/work-record-draft.js";
-import { askWork, assignWork, dropWork, finishWork, handWork } from "../src/work-record-moves.js";
+import { dropWork } from "../src/work-record-drop.js";
+import { askWork, assignWork, finishWork, handWork } from "../src/work-record-moves.js";
 import {
   endWorkTurn,
   ownerStopped,
@@ -159,8 +160,8 @@ export class Room {
       }),
     );
   }
-  ask(by: WorkAgent, itemId: string, to: WorkAgent | typeof OWNER) {
-    return this.apply(askWork(this.ledger, { itemId, by, to }));
+  ask(by: WorkAgent, itemId: string, to?: WorkAgent | typeof OWNER) {
+    return this.apply(askWork(this.ledger, { itemId, by, ...(to === undefined ? {} : { to }) }));
   }
   send(by: WorkAgent, itemId: string, commit: string | null = null) {
     return this.apply(returnWork(this.ledger, { itemId, by, commit }));

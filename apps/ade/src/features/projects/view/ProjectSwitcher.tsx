@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { ChevronDownIcon, InlineAlert, ListRow, Presence, StatusDot } from "@lervo/ui";
+import { DisclosureCaret, InlineAlert, ListRow, Presence, StatusDot } from "@lervo/ui";
 
 import { withMessages } from "../../../i18n/catalog";
 import { isCommandKey } from "../../../platform/keyboard";
@@ -153,8 +153,8 @@ export function ProjectSwitcher() {
                   <StatusDot label={intl.formatMessage({ id: "projects.needsYou" })} />
                 ) : null}
               </Presence>
-              <span className={styles.chevron} data-expanded={expanded ? "true" : undefined}>
-                <ChevronDownIcon size="sm" />
+              <span className={styles.chevron}>
+                <DisclosureCaret open={expanded} closed="down" />
               </span>
             </span>
           }

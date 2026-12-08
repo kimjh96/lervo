@@ -7,6 +7,7 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
+  readTurnJudgmentRecord,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   writeTurnJudgments,
@@ -26,6 +27,11 @@ export const RULE = {
   contentHash: `sha256:${"c".repeat(64)}`,
   text: "Owner rule rule_c57d6e8be3fe72776cb83c26:\n# Conversation language is Korean without exception\n\nAll language in the conversation is Korean, without exception.",
 };
+/**
+ * RULE as the rule set places it in `every_reply`, fixing the conversation language: its breaks
+ * are counted and never held (ADR-0770).
+ */
+export const LANGUAGE: typeof RULE & { fixedLanguage: string } = { ...RULE, fixedLanguage: "ko" };
 /** A second rule, broken by a message that carries a TODO marker. */
 export const OTHER = {
   ruleId: "rule_0a7e0a7e0a7e0a7e0a7e0a7e",
@@ -140,7 +146,7 @@ export async function setUp(options: {
    */
   transcriptAbsent?: boolean;
   /** The rules the turn selects; RULE alone by default. */
-  rules?: (typeof RULE)[];
+  rules?: (typeof RULE & { fixedLanguage?: string })[];
 }) {
   // The first Stop's records close the turn's open-turn marker, as recordObservedTerminalTurn does.
   let markerClosed = false;
@@ -171,17 +177,31 @@ export async function setUp(options: {
           },
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
     openWork: options.openWork ?? (async () => null),
-    rules: async () => {
+    // The turn's rules, and the text of each rule `include` names, as the store gives an earlier
+    // turn's rules with them.
+    rules: async ({ include }) => {
       const selected = options.rules ?? [RULE];
-      return { selected, byId: new Map(selected.map((rule) => [rule.ruleId, rule])) };
+      const byId = new Map(selected.map((rule) => [rule.ruleId, rule]));
+      for (const rule of [RULE, OTHER])
+        if (include?.includes(rule.ruleId) === true && !byId.has(rule.ruleId))
+          byId.set(rule.ruleId, rule);
+      return { selected, byId };
     },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];
       return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
     },
     transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
+    turnPrompt: async (path, end, turnPrompt) => {
+      const lines = (transcripts.get(path) ?? []).slice(0, end);
+      for (let at = lines.length - 1; at >= 0; at -= 1) {
+        const id = turnPrompt(lines[at]!);
+        if (id !== null) return { id, offset: at };
+      }
+      return null;
+    },
     reading: () => options.reading ?? claudeKnowledge,
-    readRecord: readTurnJudgments,
+    readRecord: readTurnJudgmentRecord,
     writeRecord: options.writeRecord ?? writeTurnJudgments,
     noteUnrecorded: noteUnrecordedTurnJudgment,
     readUnrecorded: readUnrecordedTurnJudgments,

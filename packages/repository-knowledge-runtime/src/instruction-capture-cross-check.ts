@@ -67,6 +67,8 @@ export async function crossCheckCapturedInstruction(input: {
       runPrefix: "capturecheck",
       turnEventPrefix: "kchk",
       stage: INSTRUCTION_CROSS_CHECK_STAGE,
+      // ADR-0755: the rule settles in the cycle that assessed it, not a share interval later.
+      crossCheck: true,
     },
     systemPrompt: durableInstructionCrossCheckInstruction,
     catalogEntries: input.catalogEntries,

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "lervo_repository_role",
+  "roleId": "ade-engineer",
+  "version": "1.0.0",
+  "extends": [
+    {
+      "roleId": "developer",
+      "version": "1.0.0"
+    }
+  ],
+  "profile": {
+    "name": "ADE Engineer",
+    "description": "Builds the Lervo ADE: its interface, conversations, sidebar, motion, and session host, verified in the real app before release."
+  },
+  "checks": []
+}

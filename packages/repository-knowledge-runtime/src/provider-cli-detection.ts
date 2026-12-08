@@ -36,6 +36,43 @@ export function defaultProviderCliDetectionPorts(): ProviderCliDetectionPorts {
 export const PROVIDER_CLI_LOOKUP =
   'unalias -a 2>/dev/null; for name do unset -f "$name" 2>/dev/null; done; printf "\\0%s\\0" "$PATH"; for name do command -v "$name" || :; done';
 
+/**
+ * The shells asked for the owner's PATH, in order (ADR-0762). The owner's terminal opens an
+ * interactive login shell, and many installers, such as bun's, add their directory only to the
+ * interactive startup file (`~/.zshrc`), which a login shell alone never reads. A startup file that
+ * fails or hangs without a terminal falls back to the login shell alone.
+ */
+export const LOGIN_SHELL_LOOKUPS = [
+  { flags: "-ilc", timeoutMs: 5_000 },
+  { flags: "-lc", timeoutMs: 3_000 },
+] as const;
+
+/** One shell's lookup: its fields when it printed a usable PATH, otherwise null. */
+async function lookUpLoginShell(
+  ports: ProviderCliDetectionPorts,
+  shell: string,
+  flags: string,
+  timeoutMs: number,
+  environment: NodeJS.ProcessEnv,
+): Promise<{ status: ProviderCliCommandResult["status"]; fields: string[] | null }> {
+  const lookup = await ports.command(
+    shell,
+    [flags, PROVIDER_CLI_LOOKUP, "lervo-provider-lookup", "codex", "claude"],
+    timeoutMs,
+    environment,
+  );
+  const fields = lookup.stdout.split("\0");
+  const loginPath = fields.at(-2);
+  const valid =
+    lookup.status === "completed" &&
+    fields.length >= 3 &&
+    loginPath !== undefined &&
+    loginPath.length > 0 &&
+    loginPath.length <= 8192 &&
+    !/[\x00-\x1f\x7f]/u.test(loginPath);
+  return { status: lookup.status, fields: valid ? fields : null };
+}
+
 export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): Promise<{
   paths: Record<BackgroundProvider, string[]>;
   environment: NodeJS.ProcessEnv;
@@ -49,31 +86,24 @@ export async function detectProviderCliPaths(ports: ProviderCliDetectionPorts): 
     PATH: bins.join(":") + ":/usr/bin:/bin",
   };
   const shell = await executableRealPath(ports.shell);
-  const lookup =
-    shell === null
-      ? { status: "failed" as const, stdout: "" }
-      : await ports.command(
-          shell,
-          ["-lc", PROVIDER_CLI_LOOKUP, "lervo-provider-lookup", "codex", "claude"],
-          3_000,
-          environment,
-        );
-  const fields = lookup.stdout.split("\0");
-  const loginPath = fields.at(-2);
-  const valid =
-    lookup.status === "completed" &&
-    fields.length >= 3 &&
-    loginPath !== undefined &&
-    loginPath.length > 0 &&
-    loginPath.length <= 8192 &&
-    !/[\x00-\x1f\x7f]/u.test(loginPath);
-  const failure = valid
-    ? null
-    : lookup.status === "timed_out"
-      ? "login_shell_timed_out"
-      : "login_shell_failed";
-  if (valid) {
-    environment.PATH = loginPath;
+  let lookup: { status: ProviderCliCommandResult["status"]; fields: string[] | null } = {
+    status: "failed",
+    fields: null,
+  };
+  if (shell !== null)
+    for (const { flags, timeoutMs } of LOGIN_SHELL_LOOKUPS) {
+      lookup = await lookUpLoginShell(ports, shell, flags, timeoutMs, environment);
+      if (lookup.fields !== null) break;
+    }
+  const fields = lookup.fields;
+  const failure =
+    fields !== null
+      ? null
+      : lookup.status === "timed_out"
+        ? "login_shell_timed_out"
+        : "login_shell_failed";
+  if (fields !== null) {
+    environment.PATH = fields.at(-2)!;
     for (const line of fields.at(-1)!.split(/\r?\n/u)) {
       if ((await executableRealPath(line)) === null) continue;
       const name = line.split("/").at(-1);

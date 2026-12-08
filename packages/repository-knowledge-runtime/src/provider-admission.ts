@@ -1,9 +1,6 @@
-import { mkdir, lstat, chmod } from "node:fs/promises";
-import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
 
 import { sha256 } from "@lervo/repository-knowledge";
 
@@ -15,59 +12,24 @@ import {
   queryKnowledgeProviderAdmissionState,
 } from "./provider-admission-query.js";
 import {
-  createForegroundShareTable,
   foregroundShareNextAt,
   latestForegroundShareGrant,
+  isOutsideSharePurpose,
   KNOWLEDGE_FOREGROUND_YIELD,
   recordForegroundShareGrant,
   type KnowledgeProviderAdmissionMode,
+  type OutsideSharePurpose,
 } from "./foreground-share.js";
-
-async function database(directory: string): Promise<DatabaseSync> {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const parent = await lstat(directory);
-  if (!parent.isDirectory() || parent.isSymbolicLink())
-    throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-  const path = resolve(directory, "admission.sqlite");
-  try {
-    const file = await lstat(path);
-    if (!file.isFile() || file.isSymbolicLink())
-      throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
-  await chmod(path, 0o600);
-  db.exec(`CREATE TABLE IF NOT EXISTS requests (
-    repository_hash TEXT PRIMARY KEY, owner_pid INTEGER NOT NULL, requested_at INTEGER NOT NULL,
-    last_seen_at INTEGER NOT NULL, provider TEXT, purpose TEXT, nonce TEXT, acquired_at INTEGER, expires_at INTEGER
-  ); CREATE TABLE IF NOT EXISTS provider_pauses (
-    provider TEXT PRIMARY KEY, reason TEXT NOT NULL, observation_hash TEXT NOT NULL,
-    observed_at INTEGER NOT NULL, reset_at INTEGER
-  )`);
-  if (
-    !sqliteRows(db.prepare("PRAGMA table_info(requests)").all()).some(
-      (row) => row.name === "provider",
-    )
-  )
-    db.exec("ALTER TABLE requests ADD COLUMN provider TEXT");
-  if (
-    !sqliteRows(db.prepare("PRAGMA table_info(requests)").all()).some(
-      (row) => row.name === "purpose",
-    )
-  )
-    db.exec("ALTER TABLE requests ADD COLUMN purpose TEXT");
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS provider_recoveries(provider TEXT PRIMARY KEY, observation_hash TEXT NOT NULL, observed_at INTEGER NOT NULL)",
-  );
-  const pauseColumns = sqliteRows(db.prepare("PRAGMA table_info(provider_pauses)").all());
-  if (!pauseColumns.some((row) => row.name === "reprobe_attempts"))
-    db.exec("ALTER TABLE provider_pauses ADD COLUMN reprobe_attempts INTEGER NOT NULL DEFAULT 0");
-  if (!pauseColumns.some((row) => row.name === "last_reprobe_at"))
-    db.exec("ALTER TABLE provider_pauses ADD COLUMN last_reprobe_at INTEGER");
-  createForegroundShareTable(db);
-  return db;
-}
+import {
+  foregroundShareYields,
+  recordForegroundShareClassGrant,
+  recordForegroundShareRefusal,
+  type ForegroundShareClass,
+} from "./foreground-share-fairness.js";
+import {
+  admissionDirectory,
+  openAdmissionDatabase as database,
+} from "./provider-admission-database.js";
 
 interface AdmissionRow {
   repository_hash: string;
@@ -101,20 +63,50 @@ function pauseBypassed(
 
 /**
  * How a call is admitted: by the host's idle limit, the foreground share, or, while a turn runs,
- * as a placement or a turn rejudgment outside the share's spacing.
+ * as a placement, a turn rejudgment, or a captured rule's cross-check outside the share's spacing.
  */
 function admissionMode(
   liveWorkPending: boolean,
   purpose: string | undefined,
 ): KnowledgeProviderAdmissionMode {
   if (!liveWorkPending) return "idle";
-  if (purpose === "owner_rule_placement" || purpose === "owner_rule_turn_rejudge") return purpose;
+  if (isOutsideSharePurpose(purpose)) return purpose;
   return "foreground_share";
 }
 
-/** Whether a call the foreground share would admit is refused because the share is spent. */
-function shareRefuses(db: DatabaseSync, now: number): boolean {
-  return foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null;
+/**
+ * Whether a call the foreground share would admit is refused: the share is spent, or it is open
+ * and goes to a class that waits and was served less recently (ADR-0755).
+ */
+function shareRefuses(db: DatabaseSync, shareClass: ForegroundShareClass, now: number): boolean {
+  return (
+    foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null ||
+    foregroundShareYields(db, shareClass, now)
+  );
+}
+
+/** Drops the requests of dead owners and of waiters that stopped asking. */
+function pruneStaleRequests(db: DatabaseSync, now: number): void {
+  for (const row of rows(db)) {
+    const deadline = row.expires_at ?? row.last_seen_at + 60_000;
+    if (!alive(row.owner_pid) || (row.nonce === null && deadline <= now))
+      db.prepare("DELETE FROM requests WHERE repository_hash = ? AND owner_pid = ?").run(
+        row.repository_hash,
+        row.owner_pid,
+      );
+  }
+}
+
+/** The host tracks at most 1,024 repositories' requests; a repository without one waits. */
+function requestTableFull(db: DatabaseSync, repositoryHash: string): boolean {
+  return (
+    rows(db).length >= 1_024 &&
+    sqliteRow(
+      db
+        .prepare("SELECT repository_hash FROM requests WHERE repository_hash = ?")
+        .get(repositoryHash),
+    ) === undefined
+  );
 }
 
 /**
@@ -135,7 +127,10 @@ function withdrawWaitingRequest(db: DatabaseSync, repositoryHash: string): false
  * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
  * stays host capacity (ADR-0675). A placement call for a new owner rule text skips the interval
  * and leaves the share untouched, but still runs one at a time and waits for a pause (ADR-0733);
- * so does a call that judges an unchecked turn again (ADR-0745).
+ * so does a call that judges an unchecked turn again (ADR-0745), and the cross-check of a rule an
+ * owner-turn assessment planned (ADR-0755). An open share goes first to the
+ * class that waits for it and was served least recently, so owner-turn work, which asks first in
+ * every worker turn, cannot take every share from convergence (ADR-0755).
  */
 export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;
@@ -149,16 +144,21 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * `owner_rule_turn_rejudge`: a call that judges a turn its `Stop` left unchecked (ADR-0738).
    * Turns run nearly all day, so it is admitted while one runs on the placement's terms: outside
    * the share's spacing, one call at a time, pauses applied, and no share grant (ADR-0745).
+   *
+   * `owner_rule_cross_check`: the ADR-0561 cross-check of the owner rule an owner-turn
+   * assessment planned, on the same terms. Each assessment gets at most one, so it follows the
+   * assessment's own admission instead of waiting a second share interval (ADR-0755).
    */
-  purpose?:
-    "availability_probe" | "pause_reprobe" | "owner_rule_placement" | "owner_rule_turn_rejudge";
+  purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose;
+  /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */
+  shareClass?: ForegroundShareClass;
   liveWorkPending: () => Promise<boolean>;
   directory?: string;
   now?: () => Date;
 }): Promise<null | { release(): Promise<void>; observationHash: string }> {
   const liveWorkPending = await input.liveWorkPending();
-  const directory =
-    input.directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission");
+  const directory = admissionDirectory(input.directory);
+  const shareClass = input.shareClass ?? "maintenance";
   const db = await database(directory);
   const repositoryHash = sha256(resolve(input.repositoryRoot));
   const now = (input.now ?? (() => new Date()))().getTime();
@@ -168,7 +168,8 @@ export async function acquireKnowledgeProviderAdmission(input: {
     db.exec("BEGIN IMMEDIATE");
     transactionOpen = true;
     const mode = admissionMode(liveWorkPending, input.purpose);
-    if (mode === "foreground_share" && shareRefuses(db, now)) {
+    if (mode === "foreground_share" && shareRefuses(db, shareClass, now)) {
+      recordForegroundShareRefusal(db, shareClass, now);
       transactionOpen = withdrawWaitingRequest(db, repositoryHash);
       throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
     }
@@ -186,22 +187,8 @@ export async function acquireKnowledgeProviderAdmission(input: {
     }
     if (pause !== undefined && typeof pause.reset_at === "number" && pause.reset_at <= now)
       db.prepare("DELETE FROM provider_pauses WHERE provider = ?").run(input.provider);
-    for (const row of rows(db)) {
-      const deadline = row.expires_at ?? row.last_seen_at + 60_000;
-      if (!alive(row.owner_pid) || (row.nonce === null && deadline <= now))
-        db.prepare("DELETE FROM requests WHERE repository_hash = ? AND owner_pid = ?").run(
-          row.repository_hash,
-          row.owner_pid,
-        );
-    }
-    if (
-      rows(db).length >= 1_024 &&
-      sqliteRow(
-        db
-          .prepare("SELECT repository_hash FROM requests WHERE repository_hash = ?")
-          .get(repositoryHash),
-      ) === undefined
-    ) {
+    pruneStaleRequests(db, now);
+    if (requestTableFull(db, repositoryHash)) {
       db.exec("COMMIT");
       transactionOpen = false;
       return null;
@@ -235,6 +222,8 @@ export async function acquireKnowledgeProviderAdmission(input: {
       );
     });
     if (active.length >= maximum || first?.repository_hash !== repositoryHash) {
+      if (mode === "foreground_share" && active.length >= 1)
+        recordForegroundShareRefusal(db, shareClass, now);
       db.exec("COMMIT");
       transactionOpen = false;
       // The share runs one call at a time; a full host without a running turn is capacity.
@@ -245,7 +234,10 @@ export async function acquireKnowledgeProviderAdmission(input: {
     db.prepare(
       "UPDATE requests SET nonce=?, acquired_at=?, expires_at=? WHERE repository_hash=? AND nonce IS NULL",
     ).run(nonce, now, now + 10 * 60_000, repositoryHash);
-    if (mode === "foreground_share") recordForegroundShareGrant(db, repositoryHash, now);
+    if (mode === "foreground_share") {
+      recordForegroundShareGrant(db, repositoryHash, now);
+      recordForegroundShareClassGrant(db, shareClass, now);
+    }
     if (input.purpose === "pause_reprobe" && pause?.reset_at === null)
       db.prepare(
         "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
@@ -302,9 +294,7 @@ export async function pauseKnowledgeProvider(input: {
     (input.resetAt !== null && !Number.isFinite(Date.parse(input.resetAt)))
   )
     throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_invalid");
-  const db = await database(
-    input.directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission"),
-  );
+  const db = await database(admissionDirectory(input.directory));
   try {
     db.prepare(
       `INSERT INTO provider_pauses(provider,reason,observation_hash,observed_at,reset_at) VALUES(?,?,?,?,?)
@@ -338,9 +328,7 @@ export async function knowledgeProviderAdmissionState(input: {
   nextReprobeAt: string | null;
   foregroundShareNextAt: string | null;
 }> {
-  const db = await database(
-    input.directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission"),
-  );
+  const db = await database(admissionDirectory(input.directory));
   try {
     return queryKnowledgeProviderAdmissionState(db, input.provider, input.now ?? new Date());
   } finally {
@@ -358,9 +346,7 @@ export async function settleKnowledgeProviderProbe(input: {
 }): Promise<boolean> {
   if (!/^sha256:[a-f0-9]{64}$/u.test(input.observationHash))
     throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_invalid");
-  const db = await database(
-    input.directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission"),
-  );
+  const db = await database(admissionDirectory(input.directory));
   try {
     db.exec("BEGIN IMMEDIATE");
     const current = sqliteRow(

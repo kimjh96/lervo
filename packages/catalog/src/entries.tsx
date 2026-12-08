@@ -4,10 +4,7 @@
 import type { ReactNode } from "react";
 import {
   ArrowUpIcon,
-  Button,
   ChevronDownIcon,
-  FloatingButton,
-  IconButton,
   Kbd,
   LervoMark,
   ListRow,
@@ -20,6 +17,7 @@ import {
   TrashIcon,
 } from "@lervo/ui";
 
+import { controlEntries } from "./entries-controls";
 import { feedbackEntries } from "./entries-feedback";
 import { menuEntries } from "./entries-menus";
 import { sheetEntries } from "./entries-sheets";
@@ -33,7 +31,6 @@ import {
   FileChipDemo,
   ImageViewerDemo,
   SegmentedDemo,
-  SelectDemo,
 } from "./demos";
 
 export interface Variant {
@@ -136,110 +133,7 @@ export const entries: readonly Entry[] = [
       { name: "Scroll edges", render: () => <ScrollEdgesDemo /> },
     ],
   },
-  {
-    module: "Button",
-    name: "Button",
-    purpose:
-      "A secondary action in a bar: quiet text or a quiet icon, or an answer on the secondary fill.",
-    use: [
-      "A header control, such as removing the workspace, as a quiet icon with a name",
-      "The answers to a question in a bar: the action on the secondary fill, the safe answer quiet and focused",
-    ],
-    avoid: [
-      "The one primary action of an input card, which is an icon button",
-      "The failure color for an action that deletes something",
-    ],
-    variants: [
-      {
-        name: "Quiet icon",
-        render: () => (
-          <Button variant="quiet" label="Remove workspace" onClick={() => undefined}>
-            <TrashIcon size="md" />
-          </Button>
-        ),
-      },
-      {
-        name: "Question answers",
-        render: () => (
-          <span style={{ display: "inline-flex", gap: "var(--space-6)" }}>
-            <Button variant="secondary" onClick={() => undefined}>
-              Remove
-            </Button>
-            <Button variant="quiet" onClick={() => undefined}>
-              Cancel
-            </Button>
-          </span>
-        ),
-      },
-      {
-        name: "Disabled",
-        render: () => (
-          <Button variant="secondary" disabled onClick={() => undefined}>
-            Remove
-          </Button>
-        ),
-      },
-    ],
-  },
-  {
-    module: "FloatingButton",
-    name: "Floating button",
-    purpose: "A small pill that floats over content on glass and fades in when it appears.",
-    use: ["A way back to where the content continues, such as Jump to latest"],
-    avoid: ["Primary actions", "Anything that must stay on screen"],
-    variants: [
-      {
-        name: "Default",
-        render: () => <FloatingButton onClick={() => undefined}>Jump to latest</FloatingButton>,
-      },
-    ],
-  },
-  {
-    module: "IconButton",
-    name: "Icon button",
-    purpose: "The one action of an input card, such as send, shown as an icon with a name.",
-    use: ["The primary action inside an input card", "A control whose icon is understood at once"],
-    avoid: [
-      "A second primary action on the same surface",
-      "An action that needs words to be understood",
-    ],
-    variants: [
-      {
-        name: "Primary",
-        render: () => <IconButton label="Send" icon={<ArrowUpIcon size="lg" />} />,
-      },
-      {
-        name: "Disabled",
-        render: () => <IconButton label="Send" icon={<ArrowUpIcon size="lg" />} disabled />,
-      },
-      {
-        name: "Stop, while the agent works",
-        render: () => <IconButton label="Stop" icon={<StopIcon size="lg" />} />,
-      },
-    ],
-  },
-  {
-    module: "Select",
-    name: "Select chip",
-    purpose: "A compact native chooser inside a card's action bar.",
-    use: [
-      "Choosing among a few known options without leaving the card",
-      "Showing an option that exists but cannot be chosen now, disabled, with the reason in its text",
-    ],
-    avoid: ["A form field that needs a visible label", "More than a short list of options"],
-    variants: [{ name: "Default", render: () => <SelectDemo /> }],
-  },
-  {
-    module: "SegmentedControl",
-    name: "Segmented control",
-    purpose: "A choice between a few views of the same thing.",
-    use: ["Switching how one object is shown, such as a list or a grid of the same items"],
-    avoid: ["Navigation between different objects", "More than three options"],
-    variants: [
-      { name: "Default", render: () => <SegmentedDemo /> },
-      { name: "Disabled while switching", render: () => <SegmentedDemo disabled /> },
-    ],
-  },
+  ...controlEntries,
   {
     module: "Kbd",
     name: "Shortcut label",

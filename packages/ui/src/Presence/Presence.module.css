@@ -1,6 +1,6 @@
 /* Content that comes and goes, or changes in one place: layers share one grid cell, so the space
-   holds while the old content fades out over `leave` and the new fades in over `enter` (ADE
-   motion, "Coming and going" and "Changing in place"). */
+   holds while the old content fades out over `leave` and the new fades in over `enter`, the same
+   time, on one clock (ADE motion, "Coming and going", "Changing in place", and rule 3). */
 .presence {
   display: grid;
 }
@@ -62,14 +62,22 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-/* Glass arrives without fading, so its backdrop blur shows from the first frame; the content it
-   holds fades in on its own (ADE craft rules, 14). It floats and takes no space, so it scales from
-   the edge it hangs from with its whole shadow (ADE motion, principle 13). The content's fade
-   belongs to the arrival, so glass that comes back while leaving turns around without fading its
-   content in again. */
-.layer[data-enter][data-arrival="rise"]:not([data-leaving]) {
+/* Glass opens as it closes, played backwards (ADE motion, principle 13): its tint, its blur's
+   radius, and its shadow rise from nothing as it scales from 0.98 at the edge it hangs from, while
+   the content it holds fades in, over `enter` on one clock, so the glass is never stronger than
+   what it holds. It never fades by its opacity, since WebKit draws no backdrop blur on an element
+   whose opacity animates (ADE craft rules, 14). The content's fade belongs to the arrival, so
+   glass that comes back while leaving turns around without fading its content in again. */
+.layer[data-arrival="rise"] > * {
   transform-origin: var(--overlay-origin, center);
-  animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.layer[data-enter][data-arrival="rise"]:not([data-leaving]) {
+  animation: none;
+}
+
+.layer[data-enter][data-arrival="rise"]:not([data-leaving]) > * {
+  animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 .layer[data-enter][data-arrival="rise"]:not([data-leaving]) > * > * {
@@ -77,16 +85,11 @@
 }
 
 /* Leaving eases in and out, so the content never drops out at the end of its fade. It starts from
-   the opacity on screen, which the layer motion keeps as the layer's own (ADE motion, rule 3). */
+   the opacity on screen, which the layer motion keeps as the layer's own, and runs as long as an
+   arrival, so content that new content replaces crosses it (ADE motion, rule 3). */
 .layer[data-leaving] {
   pointer-events: none;
   animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-/* Content that new content replaces leaves over `change`, and only then does the new content
-   arrive (ADE motion, rule 3). */
-.layer[data-leaving="replaced"] {
-  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
 /* Glass that rose leaves by its glass, never by its opacity, so it keeps its blur to its last frame,
@@ -109,17 +112,10 @@
   pointer-events: auto;
 }
 
-/* In one place, the new content arrives only once the old content is gone, so two contents never
-   show at once (ADE motion, rule 3). The layer motion sets the delay to what the old content's
-   leaving still runs; until then it is the leaving of content that new content replaces. */
-.layer[data-after][data-enter]:not([data-leaving]) {
-  animation-delay: var(--motion-duration-change);
-  animation-fill-mode: backwards;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .layer[data-enter]:not([data-leaving]),
   .layer[data-enter][data-arrival="rise"]:not([data-leaving]),
+  .layer[data-enter][data-arrival="rise"]:not([data-leaving]) > *,
   .layer[data-enter][data-arrival="rise"]:not([data-leaving]) > * > * {
     animation: none;
   }

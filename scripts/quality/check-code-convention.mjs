@@ -3,6 +3,8 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { isReexportFacade } from "./lib/reexport-facade.mjs";
+
 const sourceExtensions = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".rs"]);
 const excludedSegments = new Set([
   "node_modules",
@@ -102,8 +104,9 @@ export async function inspectCodeConventionReviews(input) {
     const stats = await lstat(absolute);
     if (!stats.isFile() || stats.isSymbolicLink()) continue;
     const bytes = await readFile(absolute);
-    const lineCount = sourceLineCount(bytes.toString("utf8"));
-    if (lineCount < reviewSource.reviewLineThreshold) continue;
+    const content = bytes.toString("utf8");
+    const lineCount = sourceLineCount(content);
+    if (lineCount < reviewSource.reviewLineThreshold || isReexportFacade(path, content)) continue;
     files.push({ path, contentHash: sha256(bytes), lineCount });
   }
   const reviews = reviewSource.reviews;

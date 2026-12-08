@@ -26,6 +26,69 @@ Targets:
 
 A **resume probe** compacts or restarts a real agent in the middle of a multi-step task, such as after a push and before the merge. It passes when the agent's next turn, with no message restating the task, starts with the next step: its first action matches the checkpoint or the workstream's next action, it does not ask what to do, and it does not redo a finished step. Targets: 5 of 5 compaction probes and at least 4 of 5 restart probes, across at least 2 agents, after install and again at four weeks.
 
+A restarted session starts its next turn only when a message arrives, so what that message says decides whether the restart counts. Lervo's own call of work the agent already held ("Lervo gives you this work again") counts: it names the record and its finished-when, which every turn carries, but not the step. A new instruction or review request from another agent does not count, because it tells the agent what to do next. A session's first turn is not a restart.
+
+### Resume probes after install
+
+Juno judged these on 2026-12-07 from the transcripts on the owner's Mac. 0.91.0 was installed at 2026-12-07 05:55:33Z (`repositories_upgraded` in the host's follow log). The transcripts stay on the Mac and are not copied here.
+
+Compaction: 9 of 9 pass, across 9 agents. The sample is each agent's last compaction on 2026-12-07.
+
+| Time (Z) | Agent | Step before                                                               | First action after                                         |
+| -------- | ----- | ------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| 15:09    | Yuna  | Waiting for a result                                                      | Checks the v0.93.0 result, the summary's next step         |
+| 17:09    | Sena  | Checking CI                                                               | `work done`, then the verdict on #1420                     |
+| 18:22    | Haru  | `workstream update` had run                                               | The freshness check its output asked for; no second update |
+| 18:48    | Bora  | Reading the diff of #1432                                                 | Reads `runAgentMemoryStep` and the test diff               |
+| 18:53    | Mira  | Report                                                                    | `work list`, `work next`                                   |
+| 18:55    | Juno  | Push                                                                      | Writes the PR body                                         |
+| 18:56    | Noel  | Summary step 1: read `delivery.md` and `owner-rule-turn-rejudge-cycle.ts` | Reads them                                                 |
+| 18:56    | Orin  | Mutation script                                                           | Sees mutation M1 did not apply and reads the real line     |
+| 18:58    | Eren  | Status-line check                                                         | Sees the failed `cd` and runs `head` again                 |
+
+Restart: 28 of 28 pass, across 7 agents (Haru, Mira, Noel, Sena, Juno, Eren, Bora), so the after-install restart target is met. The four-week check judges the restarts after these.
+
+The sample is every restart between install and 19:06Z: each `SessionStart` hook with source `resume` in the agents' transcripts, one per conversation and minute. There were 91. Every one of the 28 below began with Lervo's call; the other 63 are counted under "Not counted".
+
+| Time (Z) | Agent                                   | Step before                                                                              | First action after                                                                                                           |
+| -------- | --------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 05:56    | Haru                                    | Waiting on three work waits; the session had hit its usage limit                         | Reads the three waits' output, then #1345 and the CLI tag                                                                    |
+| 06:54    | Haru                                    | Said it would check CI on the new commit bcd95547e when the wait ended, then merge #1367 | Checks #1367's CI on bcd95547e, then writes the run into the body to merge                                                   |
+| 07:59    | Mira                                    | The glass tokens waited on the capture permission                                        | Checks the installed ADE and whether capture works; it still does not, so it waits with `--for`                              |
+| 08:19    | Noel                                    | Said its next step was #1373; Lervo called pli_936081fd, whose timed wait had come due   | Looks the record up in `work list`, then searches its own transcript for what it had found on it (four calls) before working |
+| 09:47    | Haru                                    | Waiting for #1384's CI                                                                   | Reads the wait's output, finds a failed ADE check, reads its log                                                             |
+| 10:02    | Sena                                    | Waiting for #1371's CI                                                                   | Reads the wait's output, checks whether main moved, merges #1371                                                             |
+| 10:41    | Juno (#1381 sub-conversation)           | Waiting for CI on 4f359292d                                                              | Reads the wait's output, then `gh pr checks 1381`                                                                            |
+| 10:49    | Sena                                    | pli_445e0669 closes after the release installs                                           | Reads the release wait's output, then waits with `--for` on the release record                                               |
+| 11:03    | Sena                                    | Waiting for the release candidate                                                        | Reads the wait's output, checks the candidate holds main and the four commits, merges 0.92.0                                 |
+| 11:21    | Juno (ADR-0726 report sub-conversation) | Asked Bora to review #1393 again                                                         | Reads the wait's output and the checks of #1393                                                                              |
+| 11:36    | Sena                                    | Recheck convergence after the next share write                                           | Runs `knowledge convergence status`, then reads the host log                                                                 |
+| 11:42    | Noel                                    | Waiting on reviews; pli_dc65484a paused behind #1390                                     | Checks its pull requests and the record's link to #1390, then reads #1388's failed log                                       |
+| 11:42    | Haru                                    | Waiting while #1384 was not merged                                                       | Reads the wait's output (#1387 merged), merges main into its branch, pushes                                                  |
+| 11:48    | Eren                                    | Waiting for the required checks of #1393                                                 | Reads the wait's output, finds a failed test shard, reads its log                                                            |
+| 12:41    | Juno (#1381 sub-conversation)           | Waiting for CI                                                                           | Reads the wait's output, checks the body's Code quality item, returns pli_f9f933ad                                           |
+| 14:17    | Sena                                    | Waiting for the release run                                                              | Reads the failed wait's output, then the failed CLI release matrix run                                                       |
+| 14:32    | Juno (#1381 sub-conversation)           | Waiting for CI on #1381                                                                  | Reads the wait's output and its failures, then `work list`                                                                   |
+| 14:38    | Mira                                    | Waiting for #1409's CI                                                                   | Reads the failed wait's output, then the failed shard's log                                                                  |
+| 14:40    | Sena                                    | Waiting for the release matrix re-run                                                    | Reads the wait's output; the re-run failed again, so it reads each job's result                                              |
+| 14:52    | Sena                                    | Waiting for the release run                                                              | Reads the wait's success, merges #1397, then waits for the tag                                                               |
+| 15:08    | Mira                                    | Waiting for #1409's CI                                                                   | Reads the wait's output, then replaces the body's blocked lines with the runs                                                |
+| 15:17    | Sena                                    | pli_23d28884 after its child work                                                        | Reads how the knowledge host service builds `PATH`, then the installed plist                                                 |
+| 15:31    | Noel                                    | pli_068f83c0 waited behind pli_6d12ef78                                                  | Checks how the two relate, then reads the open-turn marker code                                                              |
+| 15:37    | Juno                                    | #1408 fixes pli_44084ca8 and was in review                                               | Checks #1408's review state; tries `work show`, which does not exist, then `work list`                                       |
+| 16:51    | Sena                                    | Recheck the held debt at 16:51Z                                                          | Checks that #1369 is installed, then reads the held debt by reason                                                           |
+| 17:30    | Haru                                    | Waiting until 17:30Z for a release with 4661c00d1                                        | Checks the tags and the installed version, then the open release pull requests                                               |
+| 17:43    | Bora                                    | Recheck the debt by reason once #1369 ships                                              | Checks that v0.93.0 holds #1369, then reads the debt by reason                                                               |
+| 18:43    | Haru                                    | Waiting for #1427's checks                                                               | Reads the wait's output, then the body's unchecked items before merging                                                      |
+
+08:19 Noel passes, at a cost. Its first action is the called record, not #1373, which matches the step Lervo's call named. But the restored state did not say what Noel had found on pli_936081fd before, so it read that back from its own transcript. That is the gap ADR-0726's memory is meant to close, and the four-week check looks for it again.
+
+Not counted, with the reason:
+
+- 63 restarts began with a message from another agent: an instruction, review request, verdict, or result. Among them: 05:56 Sena, 05:56 Juno, 05:56 Noel, 06:00 Mira, 06:04 Bora, 06:06 Eren, 11:21 Bora, and 12:15 Eren.
+- A session's first turn starts with source `startup`, not `resume`, so it is not among the 91.
+- 05:34, 05:38, and 05:46 (Noel, Mira, Eren): before install.
+
 The first probe is already chosen. On 2026-12-05, Juno found that verdicts and send-backs are `plan.work.changed` events, with `cause` set to `problem` or `returned`, in `.lervo/data/events.sqlite`. Juno then queried them read-only for the baseline below. A later Juno session that builds `lervo agent memory report` should use that without searching again.
 
 ## Supporting measures
@@ -39,7 +102,7 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 | Repeated corrections               | A `problem` verdict or send-back on a path where the same worker was corrected before                                                                                                                     | 82 of 121 corrected works (67.8%), from the report over the baseline window                                                          | At most half the baseline                                                                                   |
 | Lessons used                       | Lesson texts acknowledged with `--applied-memory`, out of lesson texts delivered                                                                                                                          | 0 used, after 23 to 326 subject lines shown to each of 9 agents                                                                      | At least 25%; every agent that received 5 or more lesson texts used at least one                            |
 | Delivery size                      | Memory characters per session start and per action                                                                                                                                                        | Up to 500 characters at start, of plan-ID subject lines, with no text                                                                | Within the 1,500-character start share and the per-action budget in every delivery, whatever the store size |
-| Delivery cost                      | Wall time and CPU time (`process.cpuUsage`) that memory selection adds to a hook, recorded on a tool hook's first delivery event                                                                          | Not recorded today; whole hook p95 is 814 ms for a tool hook, 3,878 ms for a prompt, 2,773 ms for `Stop` (1,962 hooks on 2026-12-05) | Memory selection at most 20 ms wall and 20 ms CPU at p95; whole hook p95 not above baseline by more than 5% |
+| Delivery cost                      | Wall time and CPU time (`process.cpuUsage`) that memory selection adds to a hook, recorded on the first delivery a tool hook records after its calls chose                                                | Not recorded today; whole hook p95 is 814 ms for a tool hook, 3,878 ms for a prompt, 2,773 ms for `Stop` (1,962 hooks on 2026-12-05) | Memory selection at most 20 ms wall and 20 ms CPU at p95; whole hook p95 not above baseline by more than 5% |
 | Store size over time               | Each agent's live entries and bytes, week by week                                                                                                                                                         | Juno: 79 live entries, 67,933 bytes in 3.5 days, none dormant                                                                        | Net weekly growth in week 4 at most a quarter of week 1, with no growth notice                              |
 | Flatness                           | Delivery cost and size in week 4 against week 1                                                                                                                                                           | —                                                                                                                                    | Within 10%                                                                                                  |
 
@@ -64,7 +127,7 @@ The first reading after lessons began reaching agents, `--since 2026-12-06T04:00
 The report computes the correction measures and lessons used, and ends each line with its target from the table and whether it is met, judged only when there are enough works or texts to judge. From schema 24, each delivery records the characters of the memory it gave and the wall and CPU time its hook spent reading and choosing memory ([knowledge store events](events.md#knowledgedeliveryrecorded)), and the report judges the four other measures from them and from the store:
 
 - **Delivery size** reads `memoryCharacters` on every delivery in the window that carries memory: a session start against the 1,500-character start share, and a tool call or a prompt against the 1,500-character action budget. One delivery over its budget misses the target, however few there are; within budget is judged only over at least 30 deliveries with memory.
-- **Delivery cost** sums `memorySelection` over the deliveries of one hook (one session and turn digest); a tool hook records its deliveries after every call has chosen, so its first delivery carries the selection time of all its calls. It judges the p95 (nearest rank) of wall and of CPU time over at least 30 timed hooks against 20 ms each. Only tool hooks are timed. The clocks are the process's own, and a session start or prompt chooses memory beside other hook work that runs concurrently, which they would count as selection time; a tool hook chooses alone in its process. A prompt-only delivery reads no session memory, since a prompt's recall is its own path. A tool hook that read memory and recorded no delivery is not timed. CPU time is the hook process's on all its threads, the V8 compiler and garbage collector threads and the file-read pool included, so it can exceed wall time; a Git child process the reads wait on counts in wall time only.
+- **Delivery cost** sums `memorySelection` over the deliveries of one hook (one session and turn digest); a tool hook records its deliveries after every call has chosen, so the first delivery it records after that carries the selection time of all its calls, and a delivery it records before reading memory (a carried rule part, the launch's rules, an enforcement notice) carries none. It judges the p95 (nearest rank) of wall and of CPU time over at least 30 timed hooks against 20 ms each. Only tool hooks are timed. The clocks are the process's own, and a session start or prompt chooses memory beside other hook work that runs concurrently, which they would count as selection time; a tool hook chooses alone in its process. A prompt-only delivery reads no session memory, since a prompt's recall is its own path. A tool hook that read memory and recorded no delivery is not timed. CPU time is the hook process's on all its threads, the V8 compiler and garbage collector threads and the file-read pool included, so it can exceed wall time; a Git child process the reads wait on counts in wall time only. A served tool hook never chooses beside the context server's warming: it waits at most five seconds for warming in flight and is refused past that before it reads memory, and the launcher then decides a claim in its own process, which never warms ([resident context socket](../../execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)). On the Mac from 2026-12-04T01:33Z to 2026-12-07T12:07Z, 1 of 370 context server exits named `warming`, and it was a prompt's. What wall time can still hold is other processes' load on the host, such as another session's hook or a lane; CPU time does not.
 - **Store size** counts each agent's live entries (not at rest, at agent level) and their stored bytes at `--since` and at the end of each full week after it, replaying the store's versions. A memory version is dated when its entry was said, so each week's end replays every version dated before it. Week 4's net growth in bytes must be at most a quarter of week 1's (none, if week 1 shrank), and any `agent_memory_growing` notice in the window misses the target on its own.
 - **Flatness** compares week 4 with week 1, counted from `--since`, for memory characters per delivery and wall and CPU time per hook: each week 4 p95 must be at most 10% above week 1's, with at least 30 samples in each week. Under four full weeks it is not judged.
 
@@ -74,13 +137,100 @@ The report runs 14 days after install for every measure but store size, and agai
 
 ## Simulated long use
 
-Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day. Each agent ends about 15 pieces of work a day, mostly on subjects and paths it already has; some entries are contradicted later; and repository changes delete paths. A set of useful entries is acknowledged whenever delivered, and a set of useless ones never is. The run shows:
+Before install, a simulated six-month run drives the real capture, delivery, acknowledgement, and retirement code for 9 agents, day by day (`apps/cli/test/memory-six-month-simulation.test.ts`). Each agent works mostly on subjects and paths it already has, some entries are reversed by later decisions, and commits on `main` delete areas of the repository and add new ones. Lessons in some areas are acknowledged whenever their text is delivered; lessons in the others never are. The test asserts:
 
-- each agent's live entries level off: growth over the last two months is a small fraction of the first two;
-- every session start and every action delivery stays within its share on every simulated day, and memory selection stays within its wall and CPU targets at the largest store size;
-- every useful entry is still live at the end, and every useless one is dormant with its reason;
-- no superseded entry is still delivered;
-- the growth notice names an agent in a variant where retirement is switched off, and none in the normal run.
+- each agent's live entries level off: across the 9 agents, live entries added from week 18 to week 26 are at most a quarter of the entries live in week 8;
+- every session start and every action delivery stays within its share on every simulated day;
+- memory selection's CPU time stays within its 20 ms p95 target in the last simulated month;
+- every useful entry in a live area is live at the end. A useless one is dormant with reason `unused` once its text has reached the 10 sessions an unused entry is given; one recorded too late to reach them is still live. An entry whose area was deleted is dormant as `unused` or `paths_gone`;
+- no entry is delivered after a later decision reversed it;
+- a lesson on another file of an area reaches that area's lesson only by naming it with `--learned-subject`, as the refusal says, and the run counts at least one such lesson (pli_c82764ba);
+- the growth notice names no agent in the normal run, and names at least one in a variant where retirement is switched off.
+
+CI runs it at 1 session of 3 works a day per agent. `LERVO_MEMORY_SIMULATION=full` runs the specification's rate, 3 sessions of 5 works a day, and `LERVO_MEMORY_SIMULATION_REPORT=<file>` writes the numbers below. A seed repeats a run exactly.
+
+Measured with seed 7 on the owner's Mac, 2026-12-07; the times at the CI rate again on 2026-12-08, after pli_95283bb6:
+
+| Measure                                             | CI rate       | Full rate      |
+| --------------------------------------------------- | ------------- | -------------- |
+| Store versions after six months                     | 1,488         | 5,985          |
+| Deliveries that carried memory                      | 1,780         | 6,491          |
+| Live entries of the 9 agents in weeks 8, 18, and 26 | 44, 49, 51    | 45, 48, 41     |
+| Live entries per agent in the last 8 weeks          | 3 to 7        | 2 to 7         |
+| Largest start and action delivery, in characters    | 1,500 and 695 | 1,500 and 695  |
+| Entries a later decision reversed                   | 108           | 108            |
+| Growth notices in the normal run                    | 0             | 0              |
+| Memory selection CPU time, p95 by month             | 2.2 to 4.4 ms | 5.3 to 7.1 ms  |
+| Memory selection wall time, p95 by month            | 1.7 to 4.7 ms | 26 to 64 ms    |
+| Whole session-start hook wall time, p95 by month    | 11 to 18 ms   | not measured   |
+| A fresh process's first read of the store           | 27 to 99 ms   | 61 to 1,058 ms |
+
+The times at the CI rate are the range of three runs after pli_95283bb6. The counts at the CI rate are the same in every run, before and after it. The full rate ran once, before it, with the growth check below. Its first reads of the store do not grow with it: 1,058 and 871 ms at 4,004 and 4,967 versions came while the host's load average was near 50, and 223 ms at 5,913 versions after it fell.
+
+**Hook cost (pli_95283bb6).** Before it, memory selection's wall time missed the 20 ms target: 28 to 45 ms at the CI rate and 26 to 64 ms at the full rate. The context server opens the store for every hook it serves, and the store's ledger fold and parsed entries were kept per open store, so each hook read and verified the store's whole history again. The simulation hid this, because it kept one store open for the whole run. Two smaller costs came with it. `readSessionMemory` listed and verified the whole team to read one agent's role. A session that sets `GIT_EDITOR`, as provider sessions do, disabled the reuse of the checkout's coordinates, so each call spawned `git`. The fixes:
+
+- The fold and the entries are kept per store directory across opens, at most 16 stores, and the fold is checked against the store's ledger before it is used (`knowledge-store-memo.ts`).
+- The role is read alone (`readAgentRoleId`).
+- Git variables that repository discovery never reads, such as editors, pagers, and identity, no longer disable reuse.
+
+The simulation now opens and closes the store in every hook, as the context server does, and reads a fresh process's first read in a child process. On the same host and seed, before the fix and in three runs after it, by month:
+
+| Measure, p95 by month at the CI rate   | Before      | After         |
+| -------------------------------------- | ----------- | ------------- |
+| Memory selection wall time             | 26 to 39 ms | 1.7 to 4.7 ms |
+| Memory selection CPU time              | 11 to 26 ms | 2.2 to 4.4 ms |
+| Session start's memory selection, wall | 26 to 44 ms | 2.0 to 4.6 ms |
+| Whole session-start hook, wall         | 42 to 96 ms | 11 to 18 ms   |
+| The test file's run (both tests)       | 606 s       | 147 s         |
+
+Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process still folds the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does; [a fresh process's first read](#a-fresh-processs-first-read) names each part of that cost.
+
+**Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
+
+The run found three defects, fixed with it:
+
+- The growth check named three agents in the normal run, 11 notices in all, while their live entries stayed between 4 and 6. It looked only at direction, so a level memory whose lessons were rewritten at different lengths rose four weeks in a row by chance; agent 4 went from 4,006 to 4,488 bytes with 6 entries. A growing week must now also be above every earlier week ([entry lifecycle](agent-memory-entries.md)).
+- With that fixed, the full rate still named agents 7 and 8 in the week of 2027-02-01, their fifth. No week had been dropped yet, so the five weeks compared began with the week their memory first filled in from empty. The five weeks are now judged only after a week before them; a real growth is named one week later.
+- The test required every useless entry to be dormant. One recorded in week 25 had reached only 4 sessions by the end, and is live by design, so the test now counts the sessions its text reached.
+
+## A fresh process's first read
+
+A command, or a hook the context server did not serve, starts with no fold in memory, so its first read folds and verifies the store's whole ledger and reads every memory entry from content-addressed storage (pli_85f9a6da). This was profiled on the owner's store on the owner's Mac, 2026-12-08: version 1,471 to 1,477, about 2,425 items, 841 to 845 memory entries, and about 2,700 ledger events among 32,234 in the store. Each figure is the median of 10 to 12 fresh processes; the parts were timed in separate runs, so they add up only roughly.
+
+| Part of the first read                    | Median        | Kept or changed                              |
+| ----------------------------------------- | ------------- | -------------------------------------------- |
+| Importing the CLI's packages              | 348 ms        | outside this read; see below                 |
+| Opening the store                         | 9 to 10 ms    | kept                                         |
+| Reading the ledger                        | 56 to 60 ms   | changed: neighbours read in the page's query |
+| - SQLite's queries for the ledger's pages | 13 ms         | kept                                         |
+| - Decoding each event                     | 34 ms         | kept: proof of each event                    |
+| - of which, checking the event's schema   | 17 ms         | kept; about 10 ms of it is first-use setup   |
+| - of which, recomputing the event's hash  | 13 ms         | kept                                         |
+| - of which, parsing JSON                  | 2 ms          | kept                                         |
+| - Reading each event's stored neighbours  | 11 ms         | changed                                      |
+| - Folding the events                      | 4 ms          | kept                                         |
+| Reading memory entries                    | 41 to 42 ms   | kept: each entry's bytes are hashed          |
+| - Parsing the entries                     | 4 ms          | kept                                         |
+| A second read in the same process         | 0.5 to 0.6 ms | kept fold, checked against the ledger        |
+
+**What changed.** The ledger is read as a page of five event types, which skips sequences, so ADR-0602 checks every event against the stored events before and after it. That check ran two queries per event, about 5,400 trips between JavaScript and SQLite for one read. The filtered pages of `list` and `listNewestFirst` now join each event's neighbours in the page's own statement (`stored-neighbours.ts`); the check and its errors are unchanged, and the neighbours now come from the page's snapshot. Before and after, alternated over 12 fresh processes each on the same store:
+
+| Measure, 12 fresh processes | Before          | After           |
+| --------------------------- | --------------- | --------------- |
+| Reading the ledger, median  | 55.6 ms         | 49.4 ms         |
+| Reading the ledger, range   | 54.7 to 72.6 ms | 48.8 to 50.4 ms |
+| Reading memory entries      | 40.8 ms         | 39.4 ms         |
+| Opening the store           | 8.7 ms          | 8.7 ms          |
+
+Both read the same version, items, and memory entries, with none unreadable. `stored-neighbours.test.ts` rejects a broken neighbour before or after a page event, or a missing one, through every filtered reader, and checks that SQLite finds each neighbour through the sequence index.
+
+**What is needed, and why.** The rest proves what a process reads, and none of it can be skipped without trusting bytes no check has seen in this process:
+
+- The schema check and the hash of each event are ADR-0602's proof at use. The schema check's first call compiles its validators: about 10 ms of its 17 ms, which later decoding in the same process does not pay again.
+- Reading memory entries is 841 reads, each hashed against its address. Reading them 4 to 32 at a time took 17 to 33 ms against 16 to 37 ms one by one in the same runs, so the cost is the reads and their hashes, not their order.
+- A fold saved to disk between processes would skip the ledger read, but it is a second copy of the store's state with its own way to go stale, and a process would still need to verify it against the ledger before trusting it. It is not built; the per-directory fold kept by a long-lived process (pli_95283bb6) already serves every hook the context server answers.
+
+Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than this read and is not part of it; it is measured with the released CLI's process costs (pli_97862789).
 
 ## Two live sessions of one agent
 

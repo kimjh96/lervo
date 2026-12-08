@@ -3,7 +3,9 @@
 // the names beside it, each probe's box, and how many elements joined or left the place. Each rule returns null when the frames keep it,
 // or one sentence that names the frame that breaks it.
 
+import { fixed, SHOWS, WHOLE } from "./frame-opacity.mjs";
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { strengthChanges } from "./motion-strength.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
 /** How long content a person has seen stays, `motion.duration.dwell` (ADE motion, rule 2). */
@@ -11,17 +13,12 @@ export const DWELL_MS = Number.parseFloat(
   readTokensSync(REPOSITORY_ROOT, "motion rules").motion.duration.dwell.$value,
 );
 
-/** A text counts as showing above this opacity, and as fully shown at or above `WHOLE`. */
-const SHOWS = 0.05;
-const WHOLE = 0.95;
-
 /** A text that passes in a burst may reach this opacity at most (rule 1). */
 const PASSING = 0.5;
 
 /** How far a box may move in a frame without motion, in pixels: below what a person sees. */
 const STILL_PX = 1.5;
 
-const fixed = (value) => value.toFixed(2);
 const shown = (frame) =>
   Object.entries(frame.values)
     .filter(([, opacity]) => opacity > SHOWS)
@@ -54,22 +51,47 @@ function dwells(frames, scene) {
     : `"${value}", whole at ${whole.t} ms, falls to ${fixed(early.values[value] ?? 0)} at ${early.t} ms, before ${whole.t + DWELL_MS} ms`;
 }
 
+/** In a place that crosses, the values' opacities sum to within this of 1 in every frame. */
+const CROSSING = 0.1;
+
 /**
- * Rule 3: one place never shows two values at once, a fade that a change cuts off continues from
- * the opacity it had reached instead of jumping, and content a change replaces starts leaving at
- * once. A control's state never fades, and what a change shows at once is whole in its next frame.
+ * Rule 3: in a place that changes from one content to another, the old and the new cross on one
+ * clock, so their opacities sum to 1 in every frame: the place never empties between them and
+ * never shows both whole. A fade that a change cuts off continues from the opacity it had reached
+ * instead of jumping. A control's state never fades, and what a change shows at once is whole in
+ * its next frame.
  */
-function leavesFirst(frames, scene) {
-  // The frame where the fainter of the two strongest values shows most.
+function crossesOnOneClock(frames, scene) {
   // What a scene names `steady` reads every state of one control at once, so it crosses nothing.
-  const steady = new Set(scene.steady ?? []);
-  const second = (frame) =>
+  // What it names `beside` stands in its own place beside this one, such as a second ring.
+  const apart = new Set([...(scene.steady ?? []), ...(scene.beside ?? [])]);
+  // What a scene names `together` is one content, a holder and what arrives inside it, so it counts
+  // once, by its holder.
+  const [holder, ...held] = scene.together ?? [];
+  const sumOf = (frame) =>
     Object.entries(frame.values)
-      .filter(([value]) => !steady.has(value))
-      .map(([, opacity]) => opacity)
-      .sort((a, b) => b - a)[1] ?? 0;
-  const crossing = frames.reduce((best, frame) => (second(frame) > second(best) ? frame : best));
-  if (second(crossing) > SHOWS) return `at ${crossing.t} ms the place shows ${shown(crossing)}`;
+      .filter(([value]) => !apart.has(value) && !held.includes(value))
+      .reduce((total, [, opacity]) => total + opacity, 0);
+  // No place shows its old and its new content both whole, whether it crosses, empties, or fills:
+  // a scene without `crosses` once passed two values whole at once (Bora, pli_ef1f16ab).
+  const both = frames.find((frame) => sumOf(frame) > 1 + CROSSING);
+  if (both !== undefined)
+    return `at ${both.t} ms the place shows ${shown(both)}, more than one content whole`;
+  // A place that crosses also never empties between them.
+  if (scene.crosses === true)
+    for (const frame of frames) {
+      const sum = sumOf(frame);
+      if (sum < 1 - CROSSING)
+        return `at ${frame.t} ms the place's values sum to ${fixed(sum)}, not 1: ${shown(frame) || "nothing shows"}`;
+    }
+  // A place that arrives or leaves with its holder shows the holder's opacity in every frame: it
+  // never fades again on its own clock inside the holder's fade.
+  for (const value of held)
+    for (const frame of frames) {
+      const [own, its] = [frame.values[value] ?? 0, frame.values[holder] ?? 0];
+      if (Math.abs(own - its) > SHOWS)
+        return `at ${frame.t} ms "${value}" shows ${fixed(own)} inside "${holder}" at ${fixed(its)}`;
+    }
   // A control's state, such as the reply card's send or stop icon, changes in one frame: what a
   // scene names `steady` shows whole in every frame.
   for (const value of scene.steady ?? []) {
@@ -96,6 +118,8 @@ function leavesFirst(frames, scene) {
     if (late !== undefined)
       return `"${answer.value}" still shows whole at ${late.t} ms, after the change at ${answer.at} ms`;
   }
+  const step = strengthChanges(frames, scene);
+  if (step !== null) return step;
   const cut = scene.interrupted;
   if (cut === undefined) return null;
   const before = frames.filter((frame) => frame.t < cut.at).at(-1);
@@ -254,7 +278,7 @@ function separatorsFollow(frames, scene) {
 export const RULES = {
   1: coalesces,
   2: dwells,
-  3: leavesFirst,
+  3: crossesOnOneClock,
   4: sizesMove,
   5: paintsOnce,
   6: separatorsFollow,

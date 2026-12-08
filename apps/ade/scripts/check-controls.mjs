@@ -11,14 +11,14 @@ import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /**
  * Disabled controls that show it another way, each with why: a moved or deleted file's chip shows
- * as a missing file, a preparing image shows its sweep, a room link that cannot open reads as
- * plain text, and a segment is disabled only for the moment a switch takes, where dimming would
+ * as a missing file, a preparing image shows its sweep, words that act, such as a room link, read
+ * as the sentence around them while they cannot open, and a segment is disabled only for the moment a switch takes, where dimming would
  * flash.
  */
 const SHOWN_OTHERWISE = new Set([
   "packages/ui/src/FileChip/FileChip.module.css .open",
   "packages/ui/src/AttachmentTray/AttachmentTray.module.css .open",
-  "apps/ade/src/features/conversation/view/renderers.module.css .roomLink",
+  "packages/ui/src/TextButton/TextButton.module.css .text",
   "packages/ui/src/SegmentedControl/SegmentedControl.module.css .segment",
 ]);
 

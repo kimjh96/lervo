@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { listAgents } from "@lervo/agent-workforce";
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import {
@@ -12,18 +13,46 @@ import {
   loadProjectManifest,
   resolveProjectPaths,
 } from "@lervo/project";
-import type { ProjectStorage } from "@lervo/project-storage";
+import { inspectRepositoryCoordinationHome, type ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { checkAgentMemoryAgainstCanon } from "../src/agent-memory-canon.js";
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
+import { settleTurnEffects } from "../src/agent-memory-effects.js";
 import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
-import { readAgentMemory } from "../src/agent-memory-store.js";
+import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
+import { riseAgentMemory } from "../src/agent-memory-rise.js";
+import {
+  readAgentMemoryStepFailures,
+  runAgentMemoryStep,
+} from "../src/agent-memory-step-failures.js";
+import { backfillSubjectOrigins } from "../src/agent-memory-subject-origins.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
+vi.mock("@lervo/agent-workforce", async (actual) => {
+  const workforce = await actual<typeof import("@lervo/agent-workforce")>();
+  return { ...workforce, listAgents: vi.fn(workforce.listAgents) };
+});
+vi.mock("../src/agent-memory-rise.js", async (actual) => {
+  const rise = await actual<typeof import("../src/agent-memory-rise.js")>();
+  return { ...rise, riseAgentMemory: vi.fn(rise.riseAgentMemory) };
+});
+vi.mock("../src/agent-memory-subject-origins.js", async (actual) => {
+  const origins = await actual<typeof import("../src/agent-memory-subject-origins.js")>();
+  return { ...origins, backfillSubjectOrigins: vi.fn(origins.backfillSubjectOrigins) };
+});
+vi.mock("../src/agent-memory-canon.js", async (actual) => {
+  const canon = await actual<typeof import("../src/agent-memory-canon.js")>();
+  return { ...canon, checkAgentMemoryAgainstCanon: vi.fn(canon.checkAgentMemoryAgainstCanon) };
+});
+vi.mock("../src/agent-memory-effects.js", async (actual) => {
+  const effects = await actual<typeof import("../src/agent-memory-effects.js")>();
+  return { ...effects, settleTurnEffects: vi.fn(effects.settleTurnEffects) };
+});
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -158,5 +187,125 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
         }),
       }),
     ).toEqual({ status: "unavailable" });
+  });
+
+  it("runs the subject origin backfill, and says why when it could not finish (#1381)", async () => {
+    const { storage } = await project();
+    await recordAgentMemory(storage, {
+      entry: {
+        schemaVersion: 1,
+        agentId,
+        workspaceId: null,
+        subject: "src",
+        kind: "decision",
+        text: "A lesson written before Lervo recorded who named a subject.",
+        scope: { paths: ["src/parser.ts"], actions: [] },
+        source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+        anchors: [],
+        closesOn: [],
+        level: "agent",
+        recordedAt: "2026-12-01T10:00:00.000Z",
+      },
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    // The check against the owner rules waits for its share; this test is not about it.
+    governed.mockResolvedValue({ status: "deferred" } as Awaited<
+      ReturnType<typeof runGovernedCaptureCall>
+    >);
+    vi.mocked(backfillSubjectOrigins).mockClear();
+    vi.mocked(backfillSubjectOrigins).mockRejectedValueOnce(new Error("store unreadable"));
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({
+      status: "completed",
+      subjectOrigins: 0,
+      subjectOriginsFailure: "Error: store unreadable",
+    });
+    expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([
+      expect.objectContaining({ step: "origins", code: "Error: store unreadable", failures: 1 }),
+    ]);
+    // The next cycle runs it again and marks the lesson; the one after has nothing to do.
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ status: "completed", subjectOrigins: 1, subjectOriginsFailure: null });
+    expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.subjectFrom).toBe("paths");
+    expect(await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) })).toEqual({
+      status: "idle",
+    });
+    expect(backfillSubjectOrigins).toHaveBeenCalledTimes(3);
+    // The failure was kept as the origins step, and the backfill that finished removed it.
+    expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([]);
+  });
+
+  it("keeps a rise that throws where it is seen, and clears it once a rise runs", async () => {
+    const { storage } = await project();
+    const root = storage.paths.repositoryRoot;
+    vi.mocked(riseAgentMemory)
+      .mockRejectedValueOnce(new Error("roles unreadable"))
+      .mockResolvedValueOnce({ rose: 0, offered: 0, deferred: false });
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ status: "idle" });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "rise", code: "roles unreadable", failures: 1 }),
+    ]);
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+  });
+
+  it("runs a rise where no coordination home exists, and clears its failure", async () => {
+    const { storage } = await project();
+    const root = storage.paths.repositoryRoot;
+    expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
+    vi.mocked(riseAgentMemory).mockRejectedValueOnce(
+      new Error("Existing coordination directory could not be inspected."),
+    );
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "rise", failures: 1 }),
+    ]);
+    // The real rise reads the team read-only: no home means no agents, not a failure.
+    vi.mocked(listAgents).mockClear();
+    await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    expect(listAgents).toHaveBeenCalledWith(root, { readOnly: true });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
+    expect(await inspectRepositoryCoordinationHome(root)).toBeNull();
+  });
+
+  // Settling a turn and the check against the owner rules run outside the cycle's own steps, after
+  // the subject origin backfill. A throw from either is kept as the cycle, stops what follows it,
+  // and leaves the backfill's own record as the backfill left it (Bora, #1432).
+  it("keeps a throw after the origin backfill as the cycle, and the backfill's record as it ran", async () => {
+    const { root, storage, before, after } = await project();
+    const upkeep = () =>
+      runAgentMemoryStep({
+        root,
+        step: "cycle",
+        now,
+        run: () => runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+      });
+    vi.mocked(backfillSubjectOrigins).mockRejectedValueOnce(new Error("store unreadable"));
+    await upkeep();
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "origins", failures: 1 }),
+    ]);
+    // The backfill runs through and clears its record; the canon check throws after it.
+    vi.mocked(checkAgentMemoryAgainstCanon).mockRejectedValueOnce(new Error("rules unreadable"));
+    vi.mocked(riseAgentMemory).mockClear();
+    expect(await upkeep()).toBeUndefined();
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "cycle", code: "rules unreadable", failures: 1 }),
+    ]);
+    expect(riseAgentMemory).not.toHaveBeenCalled();
+    // A turn whose settling throws stays queued, and its cycle is kept the same way.
+    await queueTurn(root, before, after, "Added the parser.");
+    vi.mocked(settleTurnEffects).mockRejectedValueOnce(new Error("feedback unreadable"));
+    expect(await upkeep()).toBeUndefined();
+    expect(await readAgentMemoryStepFailures(root)).toEqual([
+      expect.objectContaining({ step: "cycle", code: "feedback unreadable", failures: 2 }),
+    ]);
+    expect((await listAgentMemoryTurns(root, now)).turns).toHaveLength(1);
+    expect(await upkeep()).toMatchObject({ status: "completed", read: 1 });
+    expect(await readAgentMemoryStepFailures(root)).toEqual([]);
   });
 });

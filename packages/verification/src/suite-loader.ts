@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -11,6 +12,14 @@ import { validateVerificationSuite } from "./validation.js";
 const MAXIMUM_SUITE_BYTES = 64 * 1024;
 const SUITE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
 
+function unsafeSuiteDirectory(cause: unknown): VerificationError {
+  return new VerificationError(
+    "verification_layout_invalid",
+    "The verification suite directory is not a safe real directory.",
+    { cause },
+  );
+}
+
 export async function loadVerificationSuite(
   repositoryRoot: string,
   suiteId: string,
@@ -23,8 +32,21 @@ export async function loadVerificationSuite(
   }
   const root = resolve(repositoryRoot);
   const directory = resolve(root, ".lervo/verifications");
+  let stats: Stats;
   try {
-    const stats = await lstat(directory);
+    stats = await lstat(directory);
+  } catch (error) {
+    // No suite directory holds no suite of this ID, as after a commit deleted the last one; only a
+    // directory that exists can be unsafe.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      throw new VerificationError(
+        "verification_suite_not_found",
+        `Verification suite ${suiteId} was not found.`,
+        { cause: error },
+      );
+    throw unsafeSuiteDirectory(error);
+  }
+  try {
     const expectedDirectory = resolve(await realpath(root), ".lervo/verifications");
     if (
       !stats.isDirectory() ||
@@ -34,11 +56,7 @@ export async function loadVerificationSuite(
       throw new Error("unsafe directory");
     }
   } catch (error) {
-    throw new VerificationError(
-      "verification_layout_invalid",
-      "The verification suite directory is not a safe real directory.",
-      { cause: error },
-    );
+    throw unsafeSuiteDirectory(error);
   }
   const path = resolve(directory, `${suiteId}.yaml`);
   try {
@@ -89,11 +107,6 @@ export async function loadVerificationSuiteIfPresent(
   repositoryRoot: string,
   suiteId: string,
 ): Promise<VerificationSuite | null> {
-  try {
-    await lstat(resolve(repositoryRoot, ".lervo/verifications"));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-  }
   try {
     return await loadVerificationSuite(repositoryRoot, suiteId);
   } catch (error) {

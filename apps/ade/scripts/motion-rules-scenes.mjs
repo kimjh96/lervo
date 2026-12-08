@@ -1,6 +1,10 @@
 // The scenes of the motion rules check (ADE motion, "The six motion rules"). Each names a scene of
 // `harness/motion`, the state it settles in, its changes as `[ms, state]`, how long it plays, what
-// the page reads, and the rules it holds to. Audit items are the rows of ADE motion's audit.
+// the page reads, and the rules it holds to. A scene that `crosses` shows one of its values in
+// every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
+// ADE motion's audit.
+
+import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
 
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
@@ -13,6 +17,7 @@ export const SCENES = [
     events: [[0, 1]],
     until: 400,
     reading: { values: ["Saving the file", "Saved"] },
+    crosses: true,
     rules: [3],
   },
   {
@@ -26,6 +31,21 @@ export const SCENES = [
     until: 800,
     reading: { values: ["Stop", "Send"] },
     answers: { value: "Send", at: 400 },
+    crosses: true,
+    rules: [3],
+  },
+  {
+    // The person changes their mind while the change still crosses: what left turns back from
+    // where it is, and what arrived leaves, on one new clock (ADE motion, rule 3).
+    name: "swap-back",
+    label: "swap-turn",
+    events: [
+      [0, 1],
+      [96, 2],
+    ],
+    until: 600,
+    reading: { values: ["Stop", "Send"] },
+    crosses: true,
     rules: [3],
   },
   {
@@ -51,6 +71,7 @@ export const SCENES = [
     until: 600,
     reading: { values: ["Reading files", "Running tests", "Checking types", "Waiting for review"] },
     passing: ["Running tests", "Checking types"],
+    crosses: true,
     rules: [1, 3],
   },
   {
@@ -78,6 +99,7 @@ export const SCENES = [
       values: ["Read is running", "Bash is running", "Grep is running", "Writing a reply"],
     },
     passing: ["Bash is running", "Grep is running"],
+    crosses: true,
     rules: [1, 3],
   },
   {
@@ -127,6 +149,7 @@ export const SCENES = [
     reading: { values: ["Fix the flaky test", "Ship the release", "Read the logs"] },
     interrupted: { value: "Ship the release", at: 48 },
     passing: ["Ship the release"],
+    crosses: true,
     rules: [1, 3],
   },
   {
@@ -248,14 +271,17 @@ export const SCENES = [
     // Audit 22: an unsure message whose words overflow paints its caret, and the line as the caret's
     // button, from the first paint; a resize observer alone would report only after it. The
     // probes are the caret and the words' paragraph, not the words' lines, which break where the
-    // platform's fonts do. The caret is the hidden mark inside the notice's button; the severity
-    // icon beside its sentence is another `svg`, which a bare `svg` would read instead.
+    // platform's fonts do. The caret is the `DisclosureCaret` inside the notice's button, which
+    // marks where it points while closed; the severity icon beside its sentence is another `svg`,
+    // which a bare `svg` would read instead.
+    // The caret sits at any depth inside the button, so a line button that wraps its words keeps
+    // the reading.
     name: "unsure-first-paint",
     events: [[0, 1]],
     mount: 0,
     until: 400,
     reading: {
-      elements: { caret: "[aria-expanded] > [aria-hidden] svg", message: "p[data-folded]" },
+      elements: { caret: "[aria-expanded] [data-closed] svg", message: "p[data-folded]" },
     },
     probes: ["caret.w", "message.y", "message.h"],
     rules: [5],
@@ -307,4 +333,30 @@ export const SCENES = [
     once: true,
     rules: [4],
   },
+  {
+    // pli_7361879e: the project list's own `Presence` faded in again inside its arriving room, so
+    // the list opened at the square of the room's opacity and closed at the room's. A place that
+    // arrives with its holder shows the holder's opacity in every frame, opening and closing.
+    name: "nested-arrival",
+    events: [
+      [0, 1],
+      [400, 2],
+    ],
+    until: 800,
+    reading: { values: ["Projects", "lervo"] },
+    together: ["Projects", "lervo"],
+    rules: [3],
+  },
+  {
+    // pli_7361879e: a place inside a view that arrives fades with the view, not again inside it.
+    // A view waits for the old view to leave, so the place's own fade had mostly ended by then and
+    // it trailed the view by at most 0.011; the scene keeps it on the view's clock.
+    name: "nested-view-arrival",
+    events: [[0, 1]],
+    until: 800,
+    reading: { values: ["Fix the flaky test", "Ship the release", "lervo"] },
+    together: ["Ship the release", "lervo"],
+    rules: [3],
+  },
+  ...RING_SCENES,
 ];

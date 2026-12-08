@@ -7,15 +7,21 @@
 // grew to the list's height, so the header and the reply card left the window and the list no
 // longer scrolled. Short conversations fit the window, so no short fixture showed it.
 //
+// It also ends the conversation with tool lines and with a reply while an agent works, and the
+// working line must stand where the agent's next item would, the room between a message and a run
+// of tool lines (space.20), under each: on 2026-12-07 a reply's row kept its own room below it, so
+// the line stood 15 px under tool lines but 30 px under a reply, and the dock's own space.12 then
+// left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
+//
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
-/* global document, innerHeight -- handed to the page */
+/* global document, getComputedStyle, innerHeight -- handed to the page */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -28,10 +34,45 @@ const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notification
 /** Waits past the view's crossing and the conversation's placing at its end. */
 const settle = (page) => page.waitForTimeout(800);
 
-const show = async (page, view, theme) => {
-  await page.evaluate(([shown, mode]) => globalThis.__mainArea.show(shown, mode), [view, theme]);
+const show = async (page, view, theme, ending) => {
+  await page.evaluate(
+    ([shown, mode, end]) => globalThis.__mainArea.show(shown, mode, end ?? undefined),
+    [view, theme, ending ?? null],
+  );
   await settle(page);
 };
+
+/** A conversation short enough to show its end at once, and long enough to reach the dock. */
+const ENDED = 40;
+/**
+ * The endings the harness lays out (`Ending` in its page): a notice that is over ends two of them,
+ * so the end must skip it as it skips a silent mark (Orin on #1394).
+ */
+const ENDINGS = ["tools", "reply", "ended", "waiting", "waited", "stopping", "stopped"];
+/** Half a device pixel at 2x, the step the compositor places a layer on. */
+const ROOM_TOLERANCE = 0.25;
+
+/**
+ * The room from the conversation's last row to the working line's top, and the room a message and
+ * a run of tool lines keep between them (`--space-20`), in px. Both are measured between row
+ * content boxes, the way the conversation spaces its rows. A notice that goes once it is over keeps
+ * the row's room inside it (`data-row-room`), so its content box ends there: reading the row's
+ * padding alone left that 14 px uncounted (Bora on #1394).
+ */
+const roomAboveLine = (page) =>
+  page.evaluate(() => {
+    // The conversation ends at its last row that shows something; a mark after it draws nothing.
+    const rows = [...document.querySelectorAll("[data-index]:not([data-silent])")];
+    const last = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
+    const box = last.querySelector("[data-row-room]") ?? last;
+    const end =
+      box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom);
+    const room = parseFloat(getComputedStyle(last).getPropertyValue("--space-20"));
+    return {
+      room,
+      above: document.querySelector("[data-working-line]").getBoundingClientRect().top - end,
+    };
+  });
 
 /**
  * Where the header, the conversation, and the reply card's field stand, whether the pointer reaches
@@ -137,6 +178,21 @@ const checks = Object.fromEntries(
         await assertWorks(page, `after a change, ${theme}`);
       },
     ],
+    [
+      `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
+      async (page) => {
+        // Each notice ending follows the one it grows from, on one page, as the core sends them.
+        for (const ending of ENDINGS) {
+          await show(page, ENDED, theme, ending);
+          const { room, above } = await roomAboveLine(page);
+          assert.equal(room, 20, `${theme}: space.20 reads ${room} px`);
+          assert.ok(
+            Math.abs(above - room) <= ROOM_TOLERANCE,
+            `${theme}: the line stands ${above.toFixed(2)} px under ${ending}, not ${room} px`,
+          );
+        }
+      },
+    ],
   ]),
 );
 
@@ -156,7 +212,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
-        await page.goto(site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__mainArea !== undefined);
         await check(page);
         assert.deepEqual(errors, []);

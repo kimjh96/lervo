@@ -229,7 +229,133 @@ export function packageShapeRule(root = REPOSITORY_ROOT) {
   };
 }
 
+/** The controls a feature view takes from `@lervo/ui` and never draws itself. */
+const RAW_CONTROLS = new Set(["button", "input", "select", "textarea"]);
+/** The ARIA widget roles: an element that takes one is a control whatever its tag. */
+const CONTROL_ROLES = new Set([
+  "button",
+  "checkbox",
+  "combobox",
+  "gridcell",
+  "link",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+  "radio",
+  "searchbox",
+  "slider",
+  "spinbutton",
+  "switch",
+  "tab",
+  "textbox",
+  "treeitem",
+]);
+/** A pointer press makes an element a control on its own: a person can press it with no tab stop. */
+const POINTER_HANDLERS = new Set([
+  "onClick",
+  "onDoubleClick",
+  "onPointerDown",
+  "onPointerUp",
+  "onMouseDown",
+  "onMouseUp",
+]);
+/** A key handler makes one a control only where it takes focus, as a list that passes keys does not. */
+const KEY_HANDLERS = new Set(["onKeyDown", "onKeyUp"]);
+
+/** The value an attribute sets when it is a literal, `true` when it has none, else `undefined`. */
+function literalOf(attribute) {
+  const { value } = attribute;
+  if (value === null) return true;
+  if (value.type === "Literal") return value.value;
+  if (value.type !== "JSXExpressionContainer") return undefined;
+  const { expression } = value;
+  if (expression.type === "Literal") return expression.value;
+  if (expression.type === "UnaryExpression" && expression.argument.type === "Literal")
+    return expression.operator === "-" ? -expression.argument.value : undefined;
+  return undefined;
+}
+
+/**
+ * What makes an element of any tag a control: a widget role, editable content, a pointer press
+ * handler, or a place in the tab order together with a key handler. A span with role="button" draws
+ * a control as much as a <button> does; reading tags alone let three such spans and divs pass, and
+ * counting a press only beside a tab stop let an aria-hidden span with onClick pass (Bora,
+ * 2026-12-07).
+ */
+function controlOf(attributes) {
+  const named = new Map();
+  for (const attribute of attributes)
+    if (attribute.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier")
+      named.set(attribute.name.name, attribute);
+  const tabIndex = named.get("tabIndex");
+  const tabbed = tabIndex !== undefined && !(literalOf(tabIndex) < 0);
+  const pressed = [...named.keys()].find((name) => POINTER_HANDLERS.has(name));
+  const keyed = [...named.keys()].find((name) => KEY_HANDLERS.has(name));
+  const role = named.get("role");
+  if (role !== undefined) {
+    const value = literalOf(role);
+    if (value !== undefined && CONTROL_ROLES.has(String(value).split(/\s+/u)[0]))
+      return `role="${value}"`;
+    // A role decided at run time is a control's when the element also takes focus or presses.
+    if (value === undefined && (tabbed || pressed !== undefined || keyed !== undefined))
+      return 'role="…"';
+  }
+  const editable = named.get("contentEditable");
+  if (editable !== undefined && literalOf(editable) !== false && literalOf(editable) !== "false")
+    return "contentEditable";
+  if (pressed !== undefined) return tabbed ? `tabIndex ${pressed}` : pressed;
+  return tabbed && keyed !== undefined ? `tabIndex ${keyed}` : undefined;
+}
+
+/**
+ * A feature view assembles `@lervo/ui` components and decides only where they sit (ADE design
+ * system, "Components"): a control it draws itself sets its own padding, ring, and states, as the
+ * question card's Other field did with no padding under its focus ring (pli_4c1ea71f).
+ */
+export const noRawControlRule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Take every control of a feature view from @lervo/ui." },
+    messages: {
+      rawControl:
+        '<{{element}}> draws a control in a view; use the @lervo/ui component for it, or add one to @lervo/ui with its catalog entry (ADE design system, "Components").',
+    },
+    schema: [],
+  },
+  create(context) {
+    const report = (node, element) =>
+      context.report({ node, messageId: "rawControl", data: { element } });
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type !== "JSXIdentifier") return;
+        const tag = node.name.name;
+        if (RAW_CONTROLS.has(tag)) return report(node, tag);
+        // Only an element of the platform has a tag; a component's props are its own.
+        if (!/^[a-z]/u.test(tag)) return;
+        const control = controlOf(node.attributes);
+        if (control !== undefined) report(node, `${tag} ${control}`);
+      },
+      CallExpression(node) {
+        const [first] = node.arguments;
+        const callee = node.callee.type === "MemberExpression" ? node.callee.property : node.callee;
+        if (
+          callee.type === "Identifier" &&
+          callee.name === "createElement" &&
+          first?.type === "Literal" &&
+          RAW_CONTROLS.has(first.value)
+        )
+          report(node, first.value);
+      },
+    };
+  },
+};
+
 export const designSystemPlugin = {
   meta: { name: "lervo-design-system" },
-  rules: { "no-deep-import": noDeepImportRule(), "package-shape": packageShapeRule() },
+  rules: {
+    "no-deep-import": noDeepImportRule(),
+    "package-shape": packageShapeRule(),
+    "no-raw-control": noRawControlRule,
+  },
 };

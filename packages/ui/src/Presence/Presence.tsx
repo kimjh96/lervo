@@ -1,5 +1,15 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { motion } from "@lervo/design-tokens";
+
+import { Arriving } from "../motion";
 
 import { useLayerMotion } from "./layer-motion";
 import { usePlaceSpace } from "./place-space";
@@ -14,8 +24,8 @@ const shownOf = (children: ReactNode) =>
  * six motion rules", "Coming and going", and "Changing in place"). Content fades in over
  * `motion.duration.enter`. When `children` becomes empty, the last content fades out over
  * `motion.duration.leave` before it unmounts. When `contentKey` changes, the old content fades out
- * over `change` from the opacity on screen, and only then does the new content fade in, in the
- * same space, so two contents never show at once (rule 3). Content a person has seen whole stays
+ * from the opacity on screen while the new content fades in, in the same space, on one clock: the
+ * two cross over `enter`, and their opacities sum to one in every frame (rule 3). Content a person has seen whole stays
  * for `motion.duration.dwell` before a change replaces or removes it (rule 2), and of the changes
  * that wait, or that come before their content showed, only the latest shows (rule 1). The place's
  * space opens, closes, and resizes with its content (ADE motion, "Space"). Leaving content takes no
@@ -24,7 +34,7 @@ const shownOf = (children: ReactNode) =>
  */
 export function Presence(props: {
   children: ReactNode;
-  /** Names what is shown; under a new name, the new content arrives once the old has left. */
+  /** Names what is shown; under a new name, the new content crosses the old in its place. */
   contentKey?: string;
   /** `span` inside a line of controls, such as a header; `div` elsewhere. */
   as?: "div" | "span";
@@ -53,10 +63,10 @@ export function Presence(props: {
   /**
    * How content arrives: it fades in, in the flow, opening its space. A floating surface takes no
    * space and scales from 0.98 at `--overlay-origin`, the edge it hangs from, so nothing clips it
-   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s without
-   * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
-   * element whose opacity animates (ADE craft rules, 14), while what the glass holds fades in.
-   * Content leaves by fading either way.
+   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s by its
+   * tint, its blur's radius, and its shadow, never by its opacity, since WebKit draws no backdrop
+   * blur on an element whose opacity animates (ADE craft rules, 14), while what the glass holds
+   * fades in on the same clock; it leaves the same way played forward.
    */
   arrival?: "fade" | "rise";
   /**
@@ -75,7 +85,11 @@ export function Presence(props: {
   const wanted: Wanted | null = shownOf(props.children)
     ? { key: props.contentKey ?? "content", node: props.children }
     : null;
-  const [state, setState] = useState(() => initialPresence(wanted, props.enterOnMount !== false));
+  // Content that mounts with an arriving holder fades in with it, not again inside it.
+  const holderArrives = useContext(Arriving);
+  const [state, setState] = useState(() =>
+    initialPresence(wanted, props.enterOnMount !== false && !holderArrives),
+  );
   // The layers follow the children during render, so the leaving content is still at hand.
   const urgent = !(props.dwell ?? (props.arrival ?? "fade") === "fade");
   if (differs(state, wanted)) setState(want(state, wanted, urgent));
@@ -123,11 +137,12 @@ export function Presence(props: {
           data-returning={layer.returning ? "" : undefined}
           data-enter={layer.still ? undefined : ""}
           data-arrival={props.arrival === "fade" ? undefined : props.arrival}
-          data-after={layer.delayed ? "" : undefined}
           aria-hidden={layer.leaving === false ? undefined : true}
           inert={layer.leaving !== false}
         >
-          <Fragment key={layer.key}>{layer.node}</Fragment>
+          <Arriving.Provider value={holderArrives || (layer.leaving === false && !layer.still)}>
+            <Fragment key={layer.key}>{layer.node}</Fragment>
+          </Arriving.Provider>
         </Element>
       ))}
     </Element>

@@ -1,6 +1,7 @@
 // ADR-0738, "A violation is sent back in the same turn": the reason the first `Stop` gives when
 // it keeps a turn open for confirmed violations. It names each broken rule by ID, gives its full
-// text as delivered, and quotes what broke it.
+// text as delivered, and quotes what broke it. ADR-0770: it asks only for actions the turn left
+// undone; the message it quotes is already shown, and `joinStopBlocks` says so once.
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import type { TurnJudgmentViolation } from "@lervo/repository-knowledge-runtime";
 
@@ -8,18 +9,21 @@ import type { TurnJudgmentViolation } from "@lervo/repository-knowledge-runtime"
 export interface HeldTurnViolations {
   /** Null for the turn this `Stop` ends; the time an earlier turn of the session ended otherwise. */
   earlierTurnEndedAt: string | null;
+  /** The violations are in what the earlier turn wrote after it was held (ADR-0753). */
+  afterHold?: true;
   violations: readonly TurnJudgmentViolation[];
   ruleText: ReadonlyMap<string, { readonly text: string }>;
 }
 
-function where(violation: TurnJudgmentViolation, earlier: string | null): string {
+function where(violation: TurnJudgmentViolation, turn: HeldTurnViolations): string {
   const item =
     violation.kind === "message"
       ? `your message ${violation.index + 1}`
       : `your action ${violation.index + 1}`;
-  return earlier === null
-    ? `${item} of this turn`
-    : `${item} of an earlier turn that ended at ${earlier}`;
+  if (turn.earlierTurnEndedAt === null) return `${item} of this turn`;
+  return turn.afterHold === true
+    ? `${item} after the hold of an earlier turn that ended at ${turn.earlierTurnEndedAt}`
+    : `${item} of an earlier turn that ended at ${turn.earlierTurnEndedAt}`;
 }
 
 export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): string | null {
@@ -30,7 +34,7 @@ export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): stri
       byRule.set(violation.ruleId, [...(byRule.get(violation.ruleId) ?? []), violation]);
     for (const [ruleId, violations] of byRule) {
       const quotes = violations.map(
-        (violation) => `- In ${where(violation, turn.earlierTurnEndedAt)}: "${violation.quote}"`,
+        (violation) => `- In ${where(violation, turn)}: "${violation.quote}"`,
       );
       parts.push(
         [
@@ -58,9 +62,9 @@ export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): stri
     ...parts,
     ...(promised
       ? [
-          "For each promise with no record: give the work a record with `lervo work assign --to <agent ID> --title <text> --done-when <text>` (your own agent ID for your own work) and name it with `lervo work next <item-id>`, or write the message again without the promise.",
+          "For each promise with no record: give the work a record with `lervo work assign --to <agent ID> --title <text> --done-when <text>` (your own agent ID for your own work) and name it with `lervo work next <item-id>`.",
         ]
       : []),
-    "Put it right before you end, for example by writing the message again as the rule asks, such as in the conversation's language, or by acting on the open work it left. Then end the turn; the next Stop lets it end.",
+    "Put it right before you end by acting: do what the rule asks that the turn left undone, or give that work a record. Then end the turn; the next Stop lets it end.",
   ].join("\n\n");
 }

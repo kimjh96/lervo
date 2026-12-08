@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-07
 Amends: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (the bundle carries the whole document, and the budget is checked only after the call)
+Amended by: [ADR-0756](0756-estimate-a-freshness-review-call-by-its-measured-cost.md) (one call was charged at most 0.610 tokens per request byte; 1.16 could not be reproduced)
 Related: [ADR-0721](0721-read-a-findings-evidence-pages-in-one-cycle.md), [ADR-0735](0735-retry-freshness-debt-only-for-a-finding-the-stage-still-observes.md)
 
 ## Context
@@ -38,7 +39,7 @@ The observed-usage check stays: a call whose reported total is over the budget i
 
 ## Consequences
 
-- A finding whose changed paths have more diff than the bound allows, and that has no unresolved reference, is never sent. The stage could have proposed an edit from the cut evidence; it no longer can. Changed-path paging, which lets a call see each path's whole diff, brings both answers back. It is recorded as a follow-up.
+- A finding whose changed paths have more diff than the bound allows, and that has no unresolved reference, is never sent. The stage could have proposed an edit from the cut evidence; it no longer can. Changed-path paging, which lets a call see each path's whole diff, brings both answers back. It is recorded as a follow-up, decided in [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md).
 - A large document that names neither a changed path nor one of its directories is carried whole and deferred with `freshness_request_over_budget`. On 2026-12-07 this held for `ade-design-system.md`, whose changed paths are under `apps/ade/` and which writes neither.
 - The 1.5 ratio is empirical and comes from Claude calls only. When observed usage on a bounded request goes over the budget, the ratio is wrong and the observed-usage rejection still catches it.
 - The cross-check's own estimate (`bytes / 4`) is not changed here. No cross-check overrun has been observed.

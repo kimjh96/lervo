@@ -96,7 +96,11 @@ export {
   readKnowledgeOwnerWriteRoute,
   withKnowledgeStoreAt,
 } from "./knowledge-write-route.js";
-export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
+export {
+  writeOwnerKnowledgeRule,
+  type OwnerKnowledgeRuleWrite,
+  type OwnerKnowledgeRuleWritten,
+} from "./knowledge-owner-writes.js";
 export {
   waitingLinkProposals,
   type WaitingLinkProposals,
@@ -111,6 +115,7 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export { knowledgeLocalCleanupPending } from "./knowledge-store-migration-cleanup-local.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,
@@ -122,7 +127,10 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
-export { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
+export {
+  knowledgeStoreViewInspection,
+  knowledgeStoreViewInspectionStorage,
+} from "./knowledge-store-view-inspection.js";
 export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationGate,
@@ -146,6 +154,7 @@ export {
 export {
   inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
+  storePlanReaders,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
@@ -165,9 +174,11 @@ export {
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
 export {
+  findTurnPrompt,
   readTurnTranscript,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
+  TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
   turnJudgmentTriggers,
@@ -182,19 +193,33 @@ export {
   type OwnerRuleTurnJudgment,
 } from "./owner-rule-turn-judge.js";
 export {
-  MAXIMUM_TURN_JUDGMENTS,
+  afterHoldOf,
+  correctionToJudge,
+  heldRuleIds,
+  namedCorrections,
+  rejudgedAfterHold,
+  violatedRuleIds,
+} from "./owner-rule-turn-correction.js";
+export {
   noteUnrecordedTurnJudgment,
+  readUnrecordedTurnJudgments,
+} from "./owner-rule-turn-judgment-misses.js";
+export {
+  MAXIMUM_TURN_JUDGMENTS,
   readTurnJudgmentRecord,
   readTurnJudgments,
-  readUnrecordedTurnJudgments,
   settledTurnJudgment,
   TURN_JUDGMENT_PENDING_MS,
+  TURN_JUDGMENT_RECORD_PATH,
   TURN_JUDGMENT_RETENTION_MS,
   TURN_JUDGMENT_UNJUDGED_MS,
+  TurnJudgmentRecordUnreadableError,
   turnJudgmentUnjudgedAt,
   writeTurnJudgments,
   type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
+  type TurnJudgmentRecord,
+  type TurnJudgmentRecordUnreadableReason,
   type TurnJudgmentStatus,
   type TurnJudgmentUncheckedReason,
   type TurnJudgmentViolation,
@@ -214,6 +239,16 @@ export {
   type KnowledgeRuleScopePlacement,
   type KnowledgeRuleScopePlacementReport,
 } from "./knowledge-rule-scope-place.js";
+export {
+  deriveKnowledgeRuleEnforcement,
+  placeKnowledgeRuleEnforcementAtWrite,
+  readKnowledgeRuleCiChecks,
+  type KnowledgeRuleEnforcementPlacement,
+} from "./knowledge-rule-enforcement-place.js";
+export {
+  runKnowledgeRuleEnforcementCycle,
+  type KnowledgeRuleEnforcementCycleResult,
+} from "./knowledge-rule-enforcement-cycle.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";
@@ -563,11 +598,19 @@ export {
   type OwnerRuleDayReport,
   type OwnerRuleDayReportCycleResult,
   type OwnerRuleDayReportPoint,
+  type OwnerRuleDayReportPointResults,
   type OwnerRuleDayReportRow,
   type OwnerRuleTurnJudgeCounts,
   type ReportedRule,
   type ReportedRules,
 } from "./owner-rule-day-report.js";
+export {
+  readOwnerRulePointResults,
+  recordOwnerRulePointResult,
+  OWNER_RULE_POINT_RESULTS_DIRECTORY,
+  OWNER_RULE_POINT_RESULT_RETENTION_DAYS,
+  type OwnerRulePointResult,
+} from "./owner-rule-point-results.js";
 export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js";
 export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {

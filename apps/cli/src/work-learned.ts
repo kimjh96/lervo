@@ -4,13 +4,10 @@
 // new version starts from the text the session saw, or keeps the text it did not see beside its own
 // (decision 5). Nothing here calls an AI, and a lesson that is refused never undoes the work change
 // it came with.
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
 import {
-  AGENT_MEMORY_LIST_LIMIT,
   agentMemoryEntryProblem,
   agentMemoryKeptBeside,
+  agentMemoryPathsSubject,
   type AgentMemoryEntry,
   type AgentMemoryKind,
 } from "@lervo/repository-knowledge";
@@ -24,8 +21,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { unmergedLines, writeBase, type SeenMemory } from "./agent-memory-seen.js";
-
-const run = promisify(execFile);
+import { learnedPaths } from "./work-learned-paths.js";
 
 /** `--learned none`: the agent says it learned nothing worth keeping. Always accepted. */
 export const LEARNED_NONE = "none";
@@ -57,26 +53,26 @@ export function learnedFillerReason(
   return null;
 }
 
-/** The longest directory the paths share, or the first path's directory. */
-export function commonDirectory(paths: readonly string[]): string {
-  const parts = paths.map((path) => path.split("/").slice(0, -1));
-  const first = parts[0] ?? [];
-  let length = 0;
-  while (
-    length < first.length &&
-    parts.every((part) => part[length] === first[length] && part.length > length)
-  )
-    length += 1;
-  return length === 0 ? first.join("/") || "." : first.slice(0, length).join("/");
-}
-
+/**
+ * Whether a lesson's path holds `path`. A glob matches any text from its first `*`; a plain path
+ * holds only itself and what lies under it as a directory, so `packages/repository-knowledge`, as
+ * an entry kept before directories ended in `/`, never holds `packages/repository-knowledge-runtime`.
+ */
 function overlaps(entryPath: string, path: string): boolean {
-  const prefix = entryPath.replace(/\*+.*$/u, "");
-  return entryPath === path || (prefix !== "" && path.startsWith(prefix));
+  const glob = entryPath.indexOf("*");
+  if (glob !== -1) return glob > 0 && path.startsWith(entryPath.slice(0, glob));
+  return (
+    entryPath === path || path.startsWith(entryPath.endsWith("/") ? entryPath : `${entryPath}/`)
+  );
 }
 
 export type LearnedSubject =
-  | { readonly subject: string; readonly joins: StoredAgentMemory | null }
+  | {
+      readonly subject: string;
+      readonly joins: StoredAgentMemory | null;
+      /** Set when Lervo named the subject from the lesson's paths. */
+      readonly fromPaths?: true;
+    }
   | { readonly refusal: string };
 
 /** The subject a lesson joins or starts: Lervo's choice, from the paths it is about. */
@@ -110,7 +106,12 @@ export function chooseLearnedSubject(input: {
       refusal:
         "it names no path and no subject. Add --learned-path, --learned-subject for one of your lessons, or --learned-new-subject.",
     };
+  // Paths alone join only a lesson whose subject Lervo named from paths, as the entry records. A
+  // topic the agent named keeps its text until the agent names it: overlapping paths, often globs
+  // on a whole package, say where a lesson is delivered, not that a new one is about the same thing
+  // (pli_16fa3fdf). A subject's shape says nothing of who named it (#1381).
   const scored = input.entries
+    .filter((stored) => stored.entry.subjectFrom === "paths")
     .map((stored) => ({
       stored,
       score: input.paths.filter((path) =>
@@ -121,8 +122,33 @@ export function chooseLearnedSubject(input: {
     .sort((left, right) => right.score - left.score);
   if (scored[0] !== undefined)
     return { subject: scored[0].stored.entry.subject, joins: scored[0].stored };
-  const subject = commonDirectory(input.paths);
-  return { subject, joins: bySubject(subject) };
+  const subject = agentMemoryPathsSubject(input.paths);
+  if (subject === null)
+    return {
+      refusal:
+        "its paths name no subject: a file at the repository root or under a directory such as .changes names none. Give --learned-new-subject <name>, or --learned-subject for one of your lessons.",
+    };
+  const named = [...(input.named ?? []), ...input.entries].find(
+    (stored) => stored.entry.subject === subject,
+  );
+  if (named !== undefined && named.entry.subjectFrom !== "paths")
+    return {
+      refusal: `your lesson "${subject}" is a topic you named, so a lesson by its paths alone does not replace it. Give --learned-subject ${subject} to write its whole new text, or --learned-new-subject <name> for another topic.`,
+    };
+  // The store keeps one item per subject, so the directory's lesson on other files would lose its
+  // text to this one: a lesson on terminal-context-serve.ts replaced memory_3c6f91c1 ("apps/cli/src",
+  // on work-room*.ts) (pli_c82764ba). Either side's path may hold the other's, as a large change
+  // names directories.
+  if (
+    named !== undefined &&
+    !named.entry.scope.paths.some((entryPath) =>
+      input.paths.some((path) => overlaps(entryPath, path) || overlaps(path, entryPath)),
+    )
+  )
+    return {
+      refusal: `your lesson "${subject}" is on other files (${named.entry.scope.paths.slice(0, 3).join(", ") || "no path"}), so a lesson by its paths alone does not replace it. Give --learned-new-subject <name> for this topic, or --learned-subject ${subject} to write that lesson's whole new text.`,
+    };
+  return { subject, joins: bySubject(subject), fromPaths: true };
 }
 
 /**
@@ -135,17 +161,6 @@ export function existingLesson(
   subject: string,
 ): StoredAgentMemory | null {
   return own.find(({ entry }) => entry.level === "agent" && entry.subject === subject) ?? null;
-}
-
-/** The files a commit changed, from Git; none when it cannot be read. */
-export async function commitFiles(repositoryRoot: string, commit: string): Promise<string[]> {
-  return run("git", ["show", "--name-only", "--pretty=format:", commit], {
-    cwd: repositoryRoot,
-    timeout: 5_000,
-  }).then(
-    ({ stdout }) => stdout.split("\n").filter((line) => line.trim() !== ""),
-    () => [],
-  );
 }
 
 export interface LearnedRequest {
@@ -189,24 +204,6 @@ export type LearnedPlan =
       readonly existing: StoredAgentMemory | null;
     };
 
-/** Paths a lesson is about, at most the entry's bound: a larger change names its directories. */
-export function lessonPaths(paths: readonly string[]): string[] {
-  let named = [...new Set(paths)];
-  while (named.length > AGENT_MEMORY_LIST_LIMIT) {
-    const up = [
-      ...new Set(
-        named.map((path) => {
-          const parts = path.replace(/\/+$/u, "").split("/");
-          return parts.length <= 1 ? "./" : `${parts.slice(0, -1).join("/")}/`;
-        }),
-      ),
-    ];
-    if (up.length === named.length && up.every((path, at) => path === named[at])) break;
-    named = up;
-  }
-  return named.slice(0, AGENT_MEMORY_LIST_LIMIT);
-}
-
 /** Checks everything that could keep the lesson from being written, before anything changes. */
 export async function prepareLearned(request: LearnedRequest): Promise<LearnedPlan> {
   if (request.text.trim().toLowerCase() === LEARNED_NONE) return { none: true };
@@ -216,11 +213,7 @@ export async function prepareLearned(request: LearnedRequest): Promise<LearnedPl
     (request.commit === null ? "decision" : "result")) as AgentMemoryKind;
   if (!(LEARNED_KINDS as readonly string[]).includes(kind))
     return { refusal: `--learned-kind is one of ${LEARNED_KINDS.join(", ")}.` };
-  const paths = lessonPaths(
-    request.paths.length > 0 || request.commit === null
-      ? request.paths
-      : await commitFiles(request.repositoryRoot, request.commit),
-  );
+  const paths = await learnedPaths(request);
   const own = (await readAgentMemory(request.storage, request.agent.agentId)).entries;
   const live = own.filter(
     ({ entry }) =>
@@ -245,7 +238,7 @@ export async function prepareLearned(request: LearnedRequest): Promise<LearnedPl
       refusal: unseenLine(chosen.subject, existing),
       shown: { itemId: existing.itemId, contentHash: existing.contentHash },
     };
-  const entry = await learnedEntry(request, chosen.subject, kind, paths);
+  const entry = await learnedEntry(request, chosen, kind, paths);
   const problem = agentMemoryEntryProblem(entry);
   if (problem !== null) return { refusal: problem };
   const unproven = await evidenceRefusal(request, entry);
@@ -341,9 +334,10 @@ export function notKeptAfterChangeText(refusal: string, text: string): string {
   return `The work changed, but what you learned was not kept: ${refusal}\nKeep it with \`lervo agent memory record\`: ${text.trim()}`;
 }
 
-async function learnedEntry(
+/** The entry a lesson writes; exported for its test. */
+export async function learnedEntry(
   request: LearnedRequest,
-  subject: string,
+  { subject, fromPaths }: Extract<LearnedSubject, { subject: string }>,
   kind: AgentMemoryKind,
   paths: readonly string[],
 ): Promise<AgentMemoryEntry> {
@@ -373,6 +367,8 @@ async function learnedEntry(
     closesOn: [],
     waitsOn: null,
     level: "agent",
+    // Kept only when this lesson creates the item: the store carries an item's origin (#1381).
+    subjectFrom: fromPaths === true ? "paths" : "agent",
     recordedAt: request.now.toISOString(),
   };
 }

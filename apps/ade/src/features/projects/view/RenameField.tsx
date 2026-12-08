@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
-import { focusFromKeyboard, RowLeading, watchFocusModality } from "@lervo/ui";
+import { NameField, RowLeading } from "@lervo/ui";
 
 import type { Repository } from "../../workspaces";
 import { renameProject } from "../model/changes";
@@ -10,8 +10,11 @@ import { useProjectStore } from "../model/store";
 import styles from "./ProjectSwitcher.module.css";
 
 /**
- * A project's name edited in place (loaded on the first edit, with the change it makes), in its row: Return or leaving the field keeps the new name,
- * Escape keeps the old one. An unchanged or empty name changes nothing.
+ * A project's name edited in place, in its row (loaded on the first edit, with the change it
+ * makes): Return or leaving the field keeps the new name, Escape keeps the old one. An unchanged
+ * or empty name changes nothing. Choosing Rename moves the focus by the app, which counts as a
+ * press, so the row shows its fill and the caret, and no ring (ADE patterns, "Focus is always
+ * visible").
  */
 export function RenameField(props: {
   project: Repository;
@@ -19,44 +22,16 @@ export function RenameField(props: {
   dependencies: ProjectDependencies;
 }) {
   const intl = useIntl();
-  const original = projectName(props.project);
-  const [value, setValue] = useState(original);
-  const input = useRef<HTMLInputElement>(null);
-  const finished = useRef(false);
-  // Whether the keyboard moved the focus here, until the first key; the app's own focus as the
-  // field opens counts as a press (ADE patterns, "Focus is always visible").
-  const [ring, setRing] = useState(false);
-  useEffect(() => {
-    watchFocusModality();
-    input.current?.focus();
-    input.current?.select();
-  }, []);
-  const finish = (keep: boolean) => {
-    if (finished.current) return;
-    finished.current = true;
-    const name = value.trim();
-    if (keep && name.length > 0 && name !== original)
-      void renameProject(props.dependencies, props.project.projectId, name);
-    else useProjectStore.setState({ renaming: null });
-  };
   return (
     <div className={styles.renaming}>
       <RowLeading>{props.leading}</RowLeading>
-      <input
-        ref={input}
+      <NameField
+        name={projectName(props.project)}
+        label={intl.formatMessage({ id: "projects.rename.label" })}
         className={styles.input}
-        aria-label={intl.formatMessage({ id: "projects.rename.label" })}
-        value={value}
-        spellCheck={false}
-        data-keyboard-focus={ring ? "" : undefined}
-        onFocus={() => setRing(focusFromKeyboard())}
-        onChange={(event) => setValue(event.target.value)}
-        onBlur={() => finish(true)}
-        onKeyDown={(event) => {
-          setRing(false);
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Enter") finish(true);
-          else if (event.key === "Escape") finish(false);
+        onDone={(name) => {
+          if (name !== null) void renameProject(props.dependencies, props.project.projectId, name);
+          else useProjectStore.setState({ renaming: null });
         }}
       />
     </div>
