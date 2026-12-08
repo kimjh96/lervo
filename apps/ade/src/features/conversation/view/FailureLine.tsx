@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FormattedMessage } from "react-intl";
-import { DisclosureCaret, Presence } from "@lervo/ui";
+import { DisclosureCaret, LineButton, Presence } from "@lervo/ui";
 
 import styles from "./FailureLine.module.css";
 
@@ -24,10 +24,10 @@ export function FailureLine(props: { failure: CommandFailure }) {
   const parameters = Object.entries(failure.parameters).map(([name, value]) => ` ${name}=${value}`);
   return (
     <div className={styles.failure} role="alert">
-      <button
-        type="button"
-        className={styles.line}
-        aria-expanded={opened}
+      <LineButton
+        room="hover"
+        width="content"
+        expanded={opened}
         onClick={() => setOpened((now) => !now)}
       >
         <span className={styles.caret}>
@@ -36,7 +36,7 @@ export function FailureLine(props: { failure: CommandFailure }) {
         <span className={styles.sentence}>
           <FormattedMessage id={failure.id} values={{ code: failure.code }} />
         </span>
-      </button>
+      </LineButton>
       {/* The code opens its space and fades in, and closes it as it fades out (ADE motion,
           "Disclosure"). */}
       <Presence dwell={false} enterOnMount={false}>

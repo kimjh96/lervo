@@ -1,6 +1,6 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 import { FormattedMessage, useIntl } from "react-intl";
-import { SheetField, sheetStyles } from "@lervo/ui";
+import { SheetField, sheetStyles, TextField } from "@lervo/ui";
 
 /** A role's words as a sheet edits them. */
 export interface RoleWords {
@@ -26,25 +26,24 @@ export function RoleFields(props: {
   return (
     <>
       <SheetField label={<FormattedMessage id="agents.sheet.roleName" />}>
-        <input
-          className={sheetStyles.input}
+        <TextField
+          look="boxed"
           value={words.name}
           maxLength={100}
           placeholder={intl.formatMessage({ id: "agents.sheet.roleName.placeholder" })}
           disabled={props.disabled}
-          onChange={(event) => props.onChange({ ...words, name: event.target.value })}
+          onChange={(name) => props.onChange({ ...words, name })}
         />
       </SheetField>
       <SheetField label={<FormattedMessage id="agents.sheet.roleDescription" />}>
-        <textarea
-          className={sheetStyles.input}
-          data-multiline=""
-          rows={3}
+        <TextField
+          look="boxed"
+          lines={3}
           value={words.description}
           maxLength={1000}
           placeholder={intl.formatMessage({ id: "agents.sheet.roleDescription.placeholder" })}
           disabled={props.disabled}
-          onChange={(event) => props.onChange({ ...words, description: event.target.value })}
+          onChange={(description) => props.onChange({ ...words, description })}
         />
       </SheetField>
     </>
