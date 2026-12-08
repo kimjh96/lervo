@@ -8,7 +8,7 @@ import { moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runCli } from "../src/main.js";
-import { HELD_MESSAGE_SHOWN, recordBlocks } from "../src/terminal-stop-decision.js";
+import { HELD_MESSAGE_SHOWN } from "../src/terminal-stop-decision.js";
 import { teamAgents } from "../src/workspace-participants.js";
 import {
   CONVERSATION,
@@ -155,12 +155,4 @@ describe("a Stop after a name in an earlier message of the turn (pli_b1b8f789)",
     expect(first.decision).toBe("block");
     expect(first.reason).toContain(`name \`@${name}\` (${orin})`);
   }, 60_000);
-});
-
-describe("a turn the checks of its records hold (pli_f04ac257)", () => {
-  it("says once that the message is shown, and nothing when no check holds", () => {
-    expect(recordBlocks(null, null)).toBeNull();
-    expect(recordBlocks("names", null)).toBe(`names\n\n${HELD_MESSAGE_SHOWN}`);
-    expect(recordBlocks("names", "steps")).toBe(`names\n\nsteps\n\n${HELD_MESSAGE_SHOWN}`);
-  });
 });

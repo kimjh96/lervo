@@ -14,12 +14,13 @@ import {
 import {
   findTurnPrompt,
   noteUnrecordedTurnJudgment,
-  readTurnJudgments,
+  readTurnJudgmentRecord,
   readTurnTranscript,
   readUnrecordedTurnJudgments,
   readWorkLedger,
   writeTurnJudgments,
   type TurnJudgmentEntry,
+  type TurnJudgmentRecord,
   type TurnPromiseWorkItem,
   workClosedSince,
   type TurnTranscript,
@@ -63,7 +64,8 @@ export interface TurnJudgmentStopPorts {
     turnPrompt: (line: string) => string | null,
   ): Promise<{ id: string; offset: number } | null>;
   reading(provider: string): KnowledgeDeliveryReading | null;
-  readRecord(root: string, now: Date): Promise<TurnJudgmentEntry[]>;
+  /** The record, or `unreadable` when it exists and cannot be read; never an empty stand-in. */
+  readRecord(root: string, now: Date): Promise<TurnJudgmentRecord>;
   writeRecord(
     root: string,
     entries: readonly TurnJudgmentEntry[],
@@ -151,7 +153,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   },
   turnPrompt: findTurnPrompt,
   reading: knowledgeReading,
-  readRecord: readTurnJudgments,
+  readRecord: readTurnJudgmentRecord,
   writeRecord: writeTurnJudgments,
   noteUnrecorded: noteUnrecordedTurnJudgment,
   readUnrecorded: readUnrecordedTurnJudgments,

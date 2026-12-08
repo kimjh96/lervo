@@ -17,6 +17,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
+import { storeMemo } from "./knowledge-store-memo.js";
 
 /**
  * An agent's memory in the knowledge store (ADR-0693): one `agent_memory` item per agent and
@@ -334,14 +335,14 @@ export interface StoredAgentMemory {
 }
 
 /**
- * Each open store's parsed entries by content hash. Content never changes under its hash, so a
- * long-lived reader, such as the context server that delivers memory on every tool call or the
- * anchor cycle that reads it several times a pass, reads and verifies each entry once, not on every
- * read; every entry used to be read from disk each time (pli_1592bd40). A read keeps only the hashes
- * the store names now, so the memo never holds more than the store. Readers share the entries, so
- * they are frozen.
+ * Each store's parsed entries by content hash, kept across the store's opens (pli_95283bb6).
+ * Content never changes under its hash, so a long-lived reader, such as the context server that
+ * opens the store for every hook it serves or the anchor cycle that reads it several times a pass,
+ * reads and verifies each entry once, not on every read; every entry used to be read from disk each
+ * time (pli_1592bd40). A read keeps only the hashes the store names now, so the memo never holds
+ * more than the store. Readers share the entries, so they are frozen.
  */
-const parsed = new WeakMap<KnowledgeStoreStorage, Map<string, AgentMemoryEntry>>();
+const parsed = storeMemo<Map<string, AgentMemoryEntry>>();
 
 function frozen<T>(value: T): T {
   if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value;

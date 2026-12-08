@@ -7,13 +7,15 @@
  * WCAG exempts; a text below full opacity, which only a fade or a dimmed control draws; a text in
  * the fade at a scrolling list's edge (`--scroll-edge-top` and `--scroll-edge-bottom`), which dims
  * rows on purpose; a text under another mask, such as a folded message's last line; and a hidden
- * one. A row of a scrolling list outside its fades is measured.
+ * one. A row of a scrolling list outside its fades is measured. A text node of marks alone, such as the
+ * period after a link, is measured only when its element has no words to measure: its few pixels
+ * never reach their full color, and the element's words take the same color (`marks`).
  */
 const textsOf = (section) =>
   section.evaluate((root) => {
     const origin = root.getBoundingClientRect();
     const texts = [];
-    const skipped = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0 };
+    const skipped = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0, marks: 0 };
     /** Whether a box crosses the fade a scrolling list draws at an edge that hides rows. */
     const inFade = (list, box) => {
       const style = getComputedStyle(list);
@@ -76,7 +78,10 @@ const textsOf = (section) =>
       const size = Number.parseFloat(style.fontSize);
       const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
       // Rounded inward, so a box never takes in a column of what is drawn beside the words.
-      for (const { rect, words } of lines) {
+      const worded = lines.filter((line) => /[\p{L}\p{N}]/u.test(line.words));
+      const measuredLines = worded.length > 0 ? worded : lines;
+      skipped.marks += lines.length - measuredLines.length;
+      for (const { rect, words } of measuredLines) {
         const x = Math.ceil(rect.left - origin.left);
         const y = Math.ceil(rect.top - origin.top);
         texts.push({
@@ -143,7 +148,7 @@ const renderedRatios = (page, png, texts) =>
 /** How many texts the contrast check measured in both modes, and how many it skipped, by why. */
 export const measured = {
   texts: 0,
-  skipped: { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0 },
+  skipped: { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0, marks: 0 },
 };
 
 /**

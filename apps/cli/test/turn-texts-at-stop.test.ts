@@ -29,6 +29,25 @@ const ran = (id: string, command: string) =>
     message: { id, content: [{ type: "tool_use", name: "Bash", input: { command } }] },
   })}\n`;
 
+/** One line of Claude Code's transcript: the prompt `id` that starts a turn. */
+const prompted = (id: string) =>
+  `${JSON.stringify({
+    type: "user",
+    uuid: `u-${id}`,
+    promptId: id,
+    turnPromptId: id,
+    message: { content: [{ type: "text", text: "Go on." }] },
+  })}\n`;
+
+/** One line of Claude Code's transcript: a tool's result inside the turn of prompt `id`. */
+const answered = (id: string) =>
+  `${JSON.stringify({
+    type: "user",
+    uuid: `r-${id}`,
+    promptId: id,
+    message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "@Mira" }] },
+  })}\n`;
+
 /** The marker of a turn that starts `offset` bytes into `path`. */
 const startsAt = (path: string, offset: number): NonNullable<OpenTerminalTurn["transcript"]> => ({
   path,
@@ -117,5 +136,44 @@ describe("the turn's messages at Stop (pli_b1b8f789)", () => {
     const other = resolve(root, "other.jsonl");
     await writeFile(other, said("msg_0", "@Haru from another session"));
     expect(await turnTextsAtStop({ ...input, transcriptPath: other })).toBeNull();
+  });
+
+  it("reads a turn without a marker from the line of its prompt (pli_95cff379)", async () => {
+    const root = await directory();
+    const transcript = resolve(root, "unmarked.jsonl");
+    await writeFile(
+      transcript,
+      [
+        prompted("p0"),
+        said("msg_0", "@Haru from the turn before"),
+        prompted("p1"),
+        said("msg_1", "@Yuna, yours."),
+        ran("msg_2", "echo @Haru"),
+        answered("p1"),
+        said("msg_3", "Checking CI."),
+      ].join(""),
+    );
+    // A prompt answered from the cached base, or degraded, opens no marker.
+    const input = { root, provider: "claude" as const, providerSessionId: "session" };
+    expect(await turnTextsAtStop({ ...input, transcriptPath: transcript })).toEqual([
+      "@Yuna, yours.",
+      "Checking CI.",
+    ]);
+    // Without the path the provider gave Stop, there is no transcript to look for the prompt in.
+    expect(await turnTextsAtStop(input)).toBeNull();
+    // A transcript with no prompt line has no turn start to read from.
+    const promptless = resolve(root, "promptless.jsonl");
+    await writeFile(promptless, said("msg_1", "@Yuna, yours."));
+    expect(await turnTextsAtStop({ ...input, transcriptPath: promptless })).toBeNull();
+    // A marker still wins over the prompt: the turn starts where its marker says.
+    await openTerminalTurn(
+      root,
+      marker({ transcript: startsAt(transcript, prompted("p0").length) }),
+    );
+    expect(await turnTextsAtStop({ ...input, transcriptPath: transcript })).toEqual([
+      "@Haru from the turn before",
+      "@Yuna, yours.",
+      "Checking CI.",
+    ]);
   });
 });

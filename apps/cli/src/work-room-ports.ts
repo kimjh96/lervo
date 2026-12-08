@@ -27,7 +27,10 @@ import { callWords, type Addressed } from "./room-turn.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
+import type { OwnerDelegatePort } from "./work-room-deliveries.js";
 import type { WorkArrival } from "./work-arrivals.js";
+import { readProblemReasons } from "./work-problem-reason.js";
+import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
@@ -146,8 +149,9 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
 /**
  * The ports of the resident process; `runs` says whether a turn of a session runs now,
  * `unreadable` takes a repository whose records could not be read, `mentioned` what a turn's
- * end said of its names, `unrecorded` a held end judged before a call that was not saved, and
- * `nextNamed` the next steps a turn named.
+ * end said of its names, `unrecorded` a held end judged before a call that was not saved,
+ * `nextNamed` the next steps a turn named, and `delegateUnreadable` a repository whose owner's
+ * delegate could not be read.
  */
 export function workRoomPorts(
   runs: (sessionId: string) => boolean,
@@ -155,8 +159,10 @@ export function workRoomPorts(
   mentioned: WorkRoomPorts["mentioned"],
   unrecorded: WorkRoomPorts["unrecorded"],
   joinFailure: WorkRoomPorts["joinFailure"] = () => null,
-  nextNamed?: WorkRoomPorts["nextNamed"],
+  nextNamed: WorkRoomPorts["nextNamed"] | undefined,
+  delegateUnreadable: OwnerDelegatePort["unreadable"],
 ): WorkRoomPorts {
+  const delegates = new OwnerDelegates();
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
     const known = reads.get(root) ?? new WorkLedgerRead();
@@ -198,6 +204,10 @@ export function workRoomPorts(
         await storage.close();
       }
     },
+    ownerDelegate: {
+      of: (root, ledger) => delegates.of(root, ledger),
+      unreadable: delegateUnreadable,
+    },
     unreadable,
     mentioned,
     ...(nextNamed === undefined ? {} : { nextNamed }),
@@ -218,6 +228,7 @@ export function workRoomPorts(
         ? null
         : lastAgentMessage(transcript, sinceMs, addressed).catch(() => null);
     },
+    reasons: readProblemReasons,
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
       const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);

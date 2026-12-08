@@ -13,7 +13,12 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
-import { recordAndHold, unheldTurns } from "./turn-judgment-hold.js";
+import {
+  languageRules,
+  recordAndHold,
+  unheldCandidates,
+  unheldTurns,
+} from "./turn-judgment-hold.js";
 import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
@@ -160,7 +165,7 @@ export async function record(
 }
 
 /** A turn the record could not hold: noted where the attention report reads it (rule_71ba2fb3). */
-async function noteUnrecorded(
+export async function noteUnrecorded(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   turn: TurnIdentity,
@@ -237,14 +242,13 @@ export async function judgeWholeTurn(
   const now = ports.now();
   const turn = await identify(input, ports, now);
   // No first `Stop` closes a prompt as it closes a marker, so another `Stop` of the same prompt
-  // that is no second `Stop` finds the turn recorded: it was judged, and is never judged twice.
-  if (
-    turn.namedBy === "prompt" &&
-    (await ports.readRecord(input.evidenceRoot, now).catch(() => [])).some(
-      (item) => item.turnKey === turn.turnKey,
-    )
-  )
-    return null;
+  // that is no second `Stop` finds the turn recorded: it was judged, and is never judged twice. A
+  // record that cannot be read names no turn; the `pending` write below refuses it (ADR-0757).
+  if (turn.namedBy === "prompt") {
+    const judged = await ports.readRecord(input.evidenceRoot, now).catch(() => null);
+    if (judged?.status === "read" && judged.entries.some((item) => item.turnKey === turn.turnKey))
+      return null;
+  }
   const entry = pendingEntry(input, turn, now);
   const left = deadline - ports.clock();
   if (left < TURN_JUDGMENT_MINIMUM_MS) {
@@ -258,7 +262,13 @@ export async function judgeWholeTurn(
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }
-  const recorded = await ports.readRecord(input.evidenceRoot, now).catch(() => []);
+  const held = await ports.readRecord(input.evidenceRoot, now);
+  // Unreadable since the write: no judgment of it could be recorded, so no call is made (ADR-0757).
+  if (held.status === "unreadable") {
+    await noteUnrecorded(input, ports, turn, now);
+    return null;
+  }
+  const recorded = held.entries;
   const earlier = recorded
     .filter(
       (item) =>
@@ -269,8 +279,9 @@ export async function judgeWholeTurn(
     )
     .slice(0, EARLIER_TURNS);
   // What no hold reached is held now, with the turn's own and earlier violations (ADR-0753); a
-  // second `Stop` that judges its turn again holds nothing, so it takes none.
-  const unheld = hold ? unheldTurns(recorded, turn, earlier, now) : [];
+  // second `Stop` that judges its turn again holds nothing, so it takes none. Which candidates a
+  // hold may name is known once their rules are read (ADR-0770).
+  const candidates = hold ? unheldCandidates(recorded, turn, earlier, now) : [];
   // Read once: its actions and writes select narrower rules, and the judgment reads its words.
   const reading = ports.reading(input.provider);
   const read =
@@ -295,7 +306,7 @@ export async function judgeWholeTurn(
       }),
       include: [
         ...earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
-        ...unheld.flatMap((item) => [
+        ...candidates.flatMap((item) => [
           ...item.violations.map((violation) => violation.ruleId),
           ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
         ]),
@@ -322,6 +333,8 @@ export async function judgeWholeTurn(
     for (const [ruleId, rule] of chosen?.byId ?? [])
       if (!rules.byId.has(ruleId)) rules.byId.set(ruleId, rule);
   addPromiseRequirement(rules.byId, work);
+  const countedOnly = languageRules(rules.byId);
+  const unheld = unheldTurns(candidates, countedOnly);
   const jobs: TurnJudgmentJob[] = [
     // An earlier turn whose rules cannot be read now stays unchecked for a later judgment.
     ...earlier.flatMap((item, at): TurnJudgmentJob[] => {
@@ -365,6 +378,7 @@ export async function judgeWholeTurn(
     earlier,
     unheld,
     ruleText: rules.byId,
+    countedOnly,
     hold,
   });
 }

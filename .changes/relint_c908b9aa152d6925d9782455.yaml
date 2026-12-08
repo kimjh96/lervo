@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c908b9aa152d6925d9782455"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A failed terminal hook's stage record keeps its closed failure reason; the event allowlist dropped it, so no failed hook recorded why it failed."

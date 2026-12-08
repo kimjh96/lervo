@@ -62,6 +62,12 @@ export interface DocumentFreshnessObservation {
   suspicionQueue: DocumentFreshnessQueueHealth | null;
   findings: DocumentFreshnessFindingV1[];
   truncated: number;
+  /**
+   * False when a bound left out a document a source reported: the documents past
+   * `MAXIMUM_FINDINGS`, or reference findings the lint report collapsed into one truncation issue.
+   * A finding missing from an incomplete observation may still stand.
+   */
+  complete: boolean;
 }
 
 async function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024): Promise<string> {
@@ -185,6 +191,15 @@ export async function documentFreshnessOwnershipResolver(
  * staleness projection is no longer a source. The drift lint still runs in
  * `evaluate_and_record` mode for its own report, and this adds Git and reference facts.
  */
+/** Whether the reference lint collapsed findings of a source code into one truncation issue. */
+function lintCutFindings(lint: KnowledgeLintResult): boolean {
+  return lint.issues.some(
+    (issue) =>
+      issue.code === "document_reference_findings_truncated" &&
+      (issue.reasons ?? []).some((code) => findingCodes.has(code)),
+  );
+}
+
 export async function observeDocumentFreshnessFindings(input: {
   repositoryRoot: string;
   now: Date;
@@ -202,6 +217,7 @@ export async function observeDocumentFreshnessFindings(input: {
       suspicionQueue: null,
       findings: [],
       truncated: 0,
+      complete: false,
     };
   }
   let lint = input.lint;
@@ -330,5 +346,6 @@ export async function observeDocumentFreshnessFindings(input: {
     suspicionQueue: reading.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
+    complete: !lintCutFindings(lint) && paths.length <= MAXIMUM_FINDINGS,
   };
 }

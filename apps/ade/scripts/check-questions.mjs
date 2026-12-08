@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
 
 const at = process.argv.indexOf("--shots");
@@ -26,6 +26,16 @@ const shots = at === -1 ? null : resolve(process.argv[at + 1] ?? "questions-shot
 if (shots !== null) mkdirSync(shots, { recursive: true });
 
 const CARD = 'section[aria-label^="Questions from"]';
+/**
+ * The card's row buttons, which `Button` marks with `data-row`, and of them the action that goes
+ * forward: Back is the quiet one. The action that sends now takes the accent, `data-variant`
+ * "primary"; class names are the stylesheet's own and say nothing (Bora, 2026-12-07).
+ */
+const ROW_BUTTONS = "button[data-row]";
+const ACTION = `${ROW_BUTTONS}:not([data-variant="quiet"])`;
+/** Whether the card's action is on the accent. */
+const accented = async (page) =>
+  (await card(page).locator(ACTION).getAttribute("data-variant")) === "primary";
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
 
 const settle = (page) => page.waitForTimeout(800);
@@ -80,19 +90,11 @@ async function answerYuna(page, theme) {
     .fill("Sena가 알려 주면 제가 누를게요");
   await shown.getByRole("button", { name: "Next" }).click();
   await settle(page);
-  assert.equal(
-    await shown.locator("button[class*=action]").getAttribute("data-sends"),
-    null,
-    `${theme}: the action took the accent before it could send`,
-  );
+  assert.ok(!(await accented(page)), `${theme}: the action took the accent before it could send`);
   await shown.getByRole("checkbox", { name: "CLI 변경" }).click();
   await shown.getByRole("checkbox", { name: "ADE 변경" }).click();
   assert.equal((await places(page)).sent, 0, `${theme}: a question sent its answer alone`);
-  assert.equal(
-    await shown.locator("button[class*=action]").getAttribute("data-sends"),
-    "",
-    `${theme}: the action that sends now is not on the accent`,
-  );
+  assert.ok(await accented(page), `${theme}: the action that sends now is not on the accent`);
 }
 
 const checks = Object.fromEntries(
@@ -120,10 +122,8 @@ const checks = Object.fromEntries(
         await answerYuna(page, theme);
         await shoot(page, `B-${theme}`);
         // The row's buttons share one least width (ADE craft rules, 5; Orin, pli_5164fc3d).
-        const least = await card(page).evaluate((section) => {
-          const widths = [
-            ...section.querySelectorAll("button[class*=quiet], button[class*=action]"),
-          ]
+        const least = await card(page).evaluate((section, selector) => {
+          const widths = [...section.querySelectorAll(selector)]
             .filter((button) => button.closest("[data-leaving]") === null)
             .map((button) => button.getBoundingClientRect().width);
           const token = Number.parseFloat(
@@ -132,19 +132,20 @@ const checks = Object.fromEntries(
             ),
           );
           return { widths, token };
-        });
+        }, ROW_BUTTONS);
+        assert.equal(
+          least.widths.length,
+          2,
+          `${theme}: the row holds ${least.widths.length} buttons`,
+        );
         assert.ok(
-          least.widths.length === 2 && least.widths.every((width) => width >= least.token - 0.5),
+          least.widths.every((width) => width >= least.token - 0.5),
           `${theme}: the row's buttons are ${least.widths} px, under ${least.token} px`,
         );
         // While the reply card holds text, its send takes the accent; the card's still acts.
         await page.locator("textarea").fill("잠깐만요");
         await page.waitForTimeout(100);
-        assert.equal(
-          await card(page).locator("button[class*=action]").getAttribute("data-sends"),
-          null,
-          `${theme}: two accents while the reply card holds text`,
-        );
+        assert.ok(!(await accented(page)), `${theme}: two accents while the reply card holds text`);
         await shoot(page, `B-writing-${theme}`);
         await page.locator("textarea").fill("");
         await card(page).getByRole("button", { name: "Send answers" }).click();
@@ -174,16 +175,19 @@ const checks = Object.fromEntries(
         for (const ms of [0, 50, 100, 150, 250, 400]) {
           // Each layer the card shows, the leaving one included, holds one agent's tabs over that
           // agent's question; only the arriving layer takes presses.
-          const layers = await card(page).evaluate((section) =>
-            [...section.querySelectorAll('[role="tablist"]')].map((tabs) => {
-              const layer = tabs.parentElement.parentElement;
-              return {
-                leaving: layer.closest("[data-leaving]") !== null,
-                tabs: tabs.textContent,
-                shown: layer.textContent,
-                send: layer.querySelector("button[class*=action]")?.disabled ?? true,
-              };
-            }),
+          const layers = await card(page).evaluate(
+            (section, action) =>
+              [...section.querySelectorAll('[role="tablist"]')].map((tabs) => {
+                const layer = tabs.parentElement.parentElement;
+                return {
+                  leaving: layer.closest("[data-leaving]") !== null,
+                  tabs: tabs.textContent,
+                  shown: layer.textContent,
+                  // `null` when the layer holds no action, which fails below rather than passing.
+                  send: layer.querySelector(action)?.disabled ?? null,
+                };
+              }),
+            ACTION,
           );
           for (const layer of layers)
             assert.equal(
@@ -194,6 +198,11 @@ const checks = Object.fromEntries(
           const live = layers.filter((layer) => !layer.leaving);
           assert.equal(live.length, 1, `${theme}, ${ms} ms: ${live.length} live layers`);
           assert.ok(!live[0].tabs.includes("Yuna"), `${theme}, ${ms} ms: Yuna's tab stayed`);
+          assert.notEqual(
+            live[0].send,
+            null,
+            `${theme}, ${ms} ms: the arriving layer has no action`,
+          );
           if (ms < 250)
             assert.ok(live[0].send, `${theme}, ${ms} ms: the arriving action took presses`);
           await shoot(page, `B-answered-${theme}-${String(ms).padStart(3, "0")}ms`, 0);
@@ -365,7 +374,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
-        await page.goto(site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__questions !== undefined);
         await check(page);
         assert.deepEqual(errors, []);

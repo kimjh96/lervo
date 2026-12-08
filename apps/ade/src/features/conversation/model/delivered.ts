@@ -9,28 +9,18 @@ const TRAILER = "\n\n[Lervo room] ";
 const MAX_FROM = 128;
 /** The closing line that names the conversation a turn crossed from (ADR-0670). */
 const SOURCE_LINE = /^Sent from conversation ([A-Za-z0-9][A-Za-z0-9_-]{0,127})\.$/u;
-/** The closing line before it, which names the relation between one agent's own conversations. */
-const RELATION_GUIDES: readonly (readonly [string, Relation])[] = [
-  ["This work comes from your parent conversation ", "parent"],
-  ["This work comes from your sub-conversation ", "sub"],
-  ["This work comes from ", "own"],
-];
 
 type PeerMessage = Extract<ConversationItem, { kind: "peer_message" }>;
 type Origin = NonNullable<PeerMessage["origin"]>;
-type Relation = NonNullable<Origin["relation"]>;
 
 /**
  * The conversation a delivered turn crossed from, as the core reads it back (`readEnvelope`): only
- * Lervo's last two closing lines count, so the same words inside the message never name one.
+ * Lervo's last closing line counts, so the same words inside the message never name one. Its
+ * relation comes from the conversations' links, which only the core reads (ADR-0763).
  */
 function originOf(closing: string): Origin | undefined {
-  const lines = closing.split(TRAILER);
-  const workspaceId = SOURCE_LINE.exec(lines.at(-1)?.trimEnd() ?? "")?.[1];
-  if (workspaceId === undefined) return undefined;
-  const guide = lines.at(-2) ?? "";
-  const relation = RELATION_GUIDES.find(([prefix]) => guide.startsWith(prefix))?.[1];
-  return relation === undefined ? { workspaceId } : { workspaceId, relation };
+  const workspaceId = SOURCE_LINE.exec(closing.split(TRAILER).at(-1)?.trimEnd() ?? "")?.[1];
+  return workspaceId === undefined ? undefined : { workspaceId };
 }
 
 /**

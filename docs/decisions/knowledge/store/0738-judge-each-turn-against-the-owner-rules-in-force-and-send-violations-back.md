@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: ADR-0744 (repeats), ADR-0745 (unchecked turns), ADR-0747 (promises, open work), ADR-0753 (late violations)
+Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770
 Amends: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
 Related: [ADR-0731](../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
 
@@ -71,7 +71,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 
 ### A violation is sent back in the same turn
 
-- **The first `Stop`.** When the turn holds a confirmed violation, its first `Stop` keeps the turn open once, as the other turn-end checks do. The reason names each broken rule by ID, gives its full text, and quotes what broke it. It asks the agent to put it right before it ends, for example to write the last message again in the conversation's language or to act on the open work.
+- **The first `Stop`.** When the turn holds a confirmed violation, its first `Stop` keeps the turn open once, as the other turn-end checks do. The reason names each broken rule by ID, gives its full text, and quotes what broke it. It asks the agent to act on it before it ends; since ADR-0770 it never asks for a shown message again, and a language break is counted, not held.
 - **Joined with the other checks.** The reason joins the other checks' reasons in one answer.
 - **The second `Stop`.** It lets the turn end, as with every other turn-end check. A violation it still finds is recorded, not held again.
 

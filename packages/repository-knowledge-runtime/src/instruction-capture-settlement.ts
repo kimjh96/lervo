@@ -12,7 +12,7 @@ import {
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
-import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
+import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
@@ -129,7 +129,7 @@ async function materializeInstruction(input: {
     requestDigest: capture.promptDigest,
     resolverResultDigest: sha256(canonicalJson(assessment)),
     instruction: assessment.durableInstruction,
-    ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
+    ...storePlanReaders(store),
   });
   // Restating a dormant, superseded, or retired rule reactivates it, so it is never covered.
   const restated = plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true;
