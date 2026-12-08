@@ -3,7 +3,7 @@
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { abandonTerminalWork } from "./terminal-abandoned-work.js";
-import type { budgetTerminalStages } from "./terminal-hook-budget.js";
+import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { TerminalHookServices } from "./terminal-hook-command.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
@@ -48,7 +48,7 @@ export async function answerFirstStop({
 }: {
   io: CliIo;
   services: TerminalHookServices;
-  timing: ReturnType<typeof budgetTerminalStages>;
+  timing: BudgetedTerminalStages;
   input: Parameters<typeof completeTerminalHookTurn>[0]["input"];
   provider: TerminalIntegrationProvider;
   contractId: "lervo_terminal_hooks_v1" | "lervo_terminal_hooks_v2";
@@ -85,7 +85,9 @@ export async function answerFirstStop({
   const expectation = await timing.measure("turn_expectation", () =>
     preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
   );
-  const blockReason = await timing.measure("stop_decision", () =>
+  // Only timed: the checks keep their own deadlines, and a block reason is never turned into a
+  // failed hook (BudgetedTerminalStages.observe).
+  const blockReason = await timing.observe("stop_decision", () =>
     stopBlockReason(claims, root, provider, input, expectation, io),
   );
   served.finalBlock = judgment.then((held) => joinStopBlocks(blockReason, held));

@@ -64,8 +64,11 @@ export async function withinTerminalDeadline<T>(
   }
 }
 
+/** The catalog 3 `Stop` stages a budget bounds; the other two are only timed (`observe`). */
 const lifecycleStopStages = new Set<ExecutionStageId>(
-  terminalStopStageIds.filter((stage) => stage !== "session_checkpoint"),
+  terminalStopStageIds.filter(
+    (stage) => stage !== "session_checkpoint" && stage !== "stop_decision",
+  ),
 );
 
 function stageFailure(stage: ExecutionStageId): TerminalHookFailureReason {
@@ -81,11 +84,22 @@ function stageFailure(stage: ExecutionStageId): TerminalHookFailureReason {
   return "unexpected_error";
 }
 
+/** A hook's stages under one budget, and the stages it only times. */
+export type BudgetedTerminalStages = TerminalStageObservationPort & {
+  deadlineMs: number;
+  /**
+   * Times `operation` as `stage` and nothing more: no deadline, no cancellation, and its error
+   * passes through unchanged. A `Stop`'s session checkpoint and stop decision ran unmeasured
+   * before catalog 3 named them, and naming a stage must not change what the hook answers.
+   */
+  observe<T>(stage: ExecutionStageId, operation: () => Promise<T>): Promise<T>;
+};
+
 /** Shared absolute deadlines prevent sequential stages from each spending a full hook budget. */
 export function budgetTerminalStages(
   timing: TerminalStageObservationPort,
   startedAt = performance.now(),
-): TerminalStageObservationPort & { deadlineMs: number } {
+): BudgetedTerminalStages {
   const deadlineMs = startedAt + (TERMINAL_HOOK_BUDGET_MS * 2) / 3;
   const snapshotDeadlineMs = startedAt + TERMINAL_HOOK_BUDGET_MS / 2;
   const cancelled = new AbortController();
@@ -144,6 +158,7 @@ export function budgetTerminalStages(
     observationDeadlineMs: startedAt + TERMINAL_HOOK_BUDGET_MS,
     measure: (stage, operation) => measure(stage, operation),
     measureChild: (stage, parent, operation) => measure(stage, operation, parent),
+    observe: (stage, operation) => timing.measure(stage, operation),
     settle: async () => {
       while (pending.size > 0) await Promise.allSettled([...pending]);
     },

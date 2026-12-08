@@ -111,7 +111,7 @@ it("folds catalog 3 into catalog 2 by summed duration and worst outcome", () => 
 });
 
 it("reports a failed Stop operation as a lifecycle inspection failure", async () => {
-  for (const name of ["stop_reconciliation", "stop_decision", "context_outcomes"] as const) {
+  for (const name of ["stop_reconciliation", "turn_expectation", "context_outcomes"] as const) {
     const timing = budgetTerminalStages(createTerminalStageObservation(hash));
     const failure = await timing
       .measure(name, () => Promise.reject(new Error("boom")))
@@ -119,4 +119,29 @@ it("reports a failed Stop operation as a lifecycle inspection failure", async ()
     expect(failure).toBeInstanceOf(TerminalHookFailure);
     expect((failure as TerminalHookFailure).code).toBe("lifecycle_inspection_failed");
   }
+});
+
+it("only times the checkpoint and the stop decision, so a late hook keeps its block reason", async () => {
+  const observation = createTerminalStageObservation(hash);
+  // Past the hook's shared 10 s stage deadline.
+  const timing = budgetTerminalStages(observation, performance.now() - 10_500);
+  const late = await timing
+    .measure("turn_expectation", async () => null)
+    .catch((error: unknown) => error);
+  expect((late as TerminalHookFailure).code).toBe("hook_deadline_exceeded");
+  expect(await timing.observe("session_checkpoint", async () => undefined)).toBeUndefined();
+  expect(await timing.observe("stop_decision", async () => "Lervo holds this turn.")).toBe(
+    "Lervo holds this turn.",
+  );
+  // An error is the operation's own, not a hook failure, and cancels no later stage.
+  const own = new Error("own");
+  await expect(timing.observe("stop_decision", () => Promise.reject(own))).rejects.toBe(own);
+  const result = observation.finalize("tobs_stopcatalog0002", "Stop", "completed")!;
+  const recorded = result.payload.stages.filter((item) =>
+    ["session_checkpoint", "stop_decision"].includes(item.stageId),
+  );
+  expect(recorded.map((item) => item.stageId).sort()).toEqual([
+    "session_checkpoint",
+    "stop_decision",
+  ]);
 });
