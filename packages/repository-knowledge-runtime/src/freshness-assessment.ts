@@ -11,6 +11,7 @@ import {
   readDocumentFreshnessAssessments,
   type DocumentFreshnessAssessmentV1,
   type DocumentFreshnessCandidateV1,
+  type DocumentFreshnessRejection,
 } from "@lervo/repository-knowledge";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import { reviewOverPages } from "./freshness-assessment-review.js";
@@ -91,11 +92,30 @@ export async function settleFreshnessAssessment(input: {
   return next;
 }
 
+/** Settles `candidate` as `state` with `rejection`, stored and recorded as a rejection. */
+async function rejectFreshnessCandidate(
+  context: FreshnessGenerationContext,
+  candidate: DocumentFreshnessCandidateV1,
+  state: "rejected" | "superseded",
+  rejection: DocumentFreshnessRejection,
+): Promise<DocumentFreshnessCandidateV1> {
+  const next = { ...candidate, state, rejection, updatedAt: context.now().toISOString() };
+  await writeFreshnessCandidate(context.storage.paths.repositoryRoot, next);
+  recordFreshnessRejection({
+    storage: context.storage,
+    candidate: next,
+    occurredAt: next.updatedAt,
+  });
+  return next;
+}
+
 /** Resume a no-change proposal through a fresh independent provider process, never an apply. */
 export async function reviewPendingFreshnessAssessment(
   context: FreshnessGenerationContext,
   candidate: DocumentFreshnessCandidateV1,
   maximumTokens = 30_000,
+  /** ADR-0791: the tokens today's budget has left; pages beyond them are reviewed on a later day. */
+  tokensAvailable = Number.POSITIVE_INFINITY,
 ): Promise<{
   candidate: DocumentFreshnessCandidateV1;
   tokensObserved: number;
@@ -162,41 +182,11 @@ export async function reviewPendingFreshnessAssessment(
     !bundle.evidenceTruncated &&
     (await freshnessDependenciesCurrent(root, dependency)) &&
     (await documentCurrent(context, candidate));
-  if (!valid) {
-    const rejected = {
-      ...candidate,
-      state: "rejected" as const,
-      rejection: {
-        reasonCode: "reference_unresolved" as const,
-        rejectorKind: "deterministic" as const,
-        contestedHunkIds: [],
-      },
-      updatedAt: context.now().toISOString(),
-    };
-    await writeFreshnessCandidate(root, rejected);
-    recordFreshnessRejection({
-      storage: context.storage,
-      candidate: rejected,
-      occurredAt: rejected.updatedAt,
-    });
-    return { candidate: rejected, tokensObserved: 0, deferred: null };
-  }
-  if (candidate.tokensObserved >= budget) {
-    const rejected: DocumentFreshnessCandidateV1 = {
-      ...candidate,
-      state: "rejected",
-      rejection: {
-        reasonCode: "freshness_budget_exhausted",
-        rejectorKind: "deterministic",
-        contestedHunkIds: [],
-      },
-      updatedAt: context.now().toISOString(),
-    };
-    await writeFreshnessCandidate(root, rejected);
-    recordFreshnessRejection({
-      storage: context.storage,
-      candidate: rejected,
-      occurredAt: rejected.updatedAt,
+  if (!valid || candidate.tokensObserved >= budget) {
+    const rejected = await rejectFreshnessCandidate(context, candidate, "rejected", {
+      reasonCode: !valid ? "reference_unresolved" : "freshness_budget_exhausted",
+      rejectorKind: "deterministic",
+      contestedHunkIds: [],
     });
     return { candidate: rejected, tokensObserved: 0, deferred: null };
   }
@@ -206,10 +196,32 @@ export async function reviewPendingFreshnessAssessment(
     generationId,
     spent: candidate.tokensObserved,
     budget,
+    maximumTokens,
+    ...(candidate.reviewedPages === undefined ? {} : { reviewed: candidate.reviewedPages }),
+    tokensAvailable,
   });
+  // ADR-0791: pages agreed so far are kept on the candidate, which is charged for them.
+  const progressed = (observed: number, agreed: string[]): DocumentFreshnessCandidateV1 => ({
+    ...candidate,
+    tokensObserved: candidate.tokensObserved + observed,
+    ...(agreed.length === 0 ? {} : { reviewedPages: agreed }),
+  });
+  if ("carried" in reviewed) {
+    const charged = {
+      ...progressed(reviewed.observed, reviewed.agreed),
+      updatedAt: context.now().toISOString(),
+    };
+    await writeFreshnessCandidate(root, charged);
+    return {
+      candidate: charged,
+      tokensObserved: reviewed.observed,
+      deferred: null,
+      ...(reviewed.observed > 0 ? { usageReported: true } : {}),
+    };
+  }
   if ("deferred" in reviewed) {
     // ADR-0587: an abandoned call is charged; pages reviewed before it are charged as observed.
-    const charged = { ...candidate, tokensObserved: candidate.tokensObserved + reviewed.observed };
+    const charged = progressed(reviewed.observed, reviewed.agreed);
     if (reviewed.observed > 0) await writeFreshnessCandidate(root, charged);
     return {
       candidate: charged,
@@ -223,8 +235,7 @@ export async function reviewPendingFreshnessAssessment(
   const unverifiable = answer !== null && answer.agrees && result.usage === null;
   if (answer === null || unverifiable) {
     const charged: DocumentFreshnessCandidateV1 = {
-      ...candidate,
-      tokensObserved: candidate.tokensObserved + observed,
+      ...progressed(observed, reviewed.agreed),
       updatedAt: context.now().toISOString(),
     };
     await writeFreshnessCandidate(root, charged);
@@ -252,13 +263,13 @@ export async function reviewPendingFreshnessAssessment(
       revision: (await freshnessGit(root, ["rev-parse", "HEAD"])).trim(),
       reviewerIdentity: `${result.provider}/no-capability/${generationId}`,
     });
-  else {
-    next = {
-      ...candidate,
-      tokensObserved: candidate.tokensObserved + observed,
-      state: current ? "rejected" : "superseded",
+  else
+    next = await rejectFreshnessCandidate(
+      context,
+      { ...candidate, tokensObserved: candidate.tokensObserved + observed },
+      current ? "rejected" : "superseded",
       // An agreement that came in over budget is unavailable, never a disagreement.
-      rejection: {
+      {
         reasonCode: !current
           ? "source_changed"
           : answer!.agrees
@@ -267,15 +278,7 @@ export async function reviewPendingFreshnessAssessment(
         rejectorKind: !current ? "deterministic" : answer!.agrees ? "budget" : "cross_check",
         contestedHunkIds: [],
       },
-      updatedAt: context.now().toISOString(),
-    };
-    await writeFreshnessCandidate(root, next);
-    recordFreshnessRejection({
-      storage: context.storage,
-      candidate: next,
-      occurredAt: next.updatedAt,
-    });
-  }
+    );
   if (next.state === "verified")
     recordFreshnessCandidateOutcome({
       storage: context.storage,

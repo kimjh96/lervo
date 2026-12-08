@@ -4,17 +4,13 @@ import {
   documentFreshnessFindingsDigest,
   documentFreshnessOwnershipResolver,
   documentFreshnessPolicy,
-  documentFreshnessPriorityClass,
   documentFreshnessHeldStates,
   loadRepositoryKnowledgePolicy,
   observeDocumentFreshnessFindings,
-  orderDocumentFreshnessFindings,
   stableId,
   DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
-  type PrioritizedDocumentFreshnessFinding,
 } from "@lervo/repository-knowledge";
 
-import { committedBlob } from "./freshness-commit.js";
 import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
 import type { FreshnessGenerationContext } from "./freshness-generation.js";
 import {
@@ -147,7 +143,8 @@ export async function runDocumentFreshnessCycle(input: {
     autoApply: input.effects !== "prepare",
   });
   state.budget.verified += crossChecks.verifiedCount;
-  // ADR-0754: a no-change asked over pages is reviewed over as many, one budget each.
+  // ADR-0754: a no-change asked over pages is reviewed over as many, one budget each; ADR-0791:
+  // the pages today's budget cannot pay are reviewed on a later day.
   const pendingAssessment = candidates.find((candidate) =>
     freshnessReviewDue(candidate, state.budget.tokensUsed, policy),
   );
@@ -155,6 +152,7 @@ export async function runDocumentFreshnessCycle(input: {
     const review = await reviewUnlessUsagePaused(context, state, pendingAssessment, {
       now,
       maximumTokens: policy.maximumTokensPerCandidate,
+      tokensAvailable: policy.maximumTokensPerDay - state.budget.tokensUsed,
     });
     state.budget.tokensUsed += review.tokensObserved;
     if (review.candidate.state === "verified") state.budget.verified += 1;
@@ -222,27 +220,13 @@ export async function runDocumentFreshnessCycle(input: {
   }
   if (observation.status !== "observed") return { status: "unavailable" };
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
-  const firstSeen: Record<string, string> = {};
-  const contents = new Map<string, Buffer>();
-  const prioritized: PrioritizedDocumentFreshnessFinding[] = [];
-  for (const finding of observation.findings) {
-    const bytes = await workingBytes(root, finding.documentPath);
-    const committed = await committedBlob(root, finding.documentPath);
-    // Uncommitted edits belong to whoever is editing; the document waits until they settle.
-    if (bytes === null || committed === null || !bytes.equals(committed)) continue;
-    firstSeen[finding.findingDigest] = state.firstSeen[finding.findingDigest] ?? now.toISOString();
-    const timed = { ...finding, detectedAt: firstSeen[finding.findingDigest]! };
-    contents.set(finding.documentPath, bytes);
-    prioritized.push({
-      finding: timed,
-      priorityClass: documentFreshnessPriorityClass({
-        finding: timed,
-        content: bytes.toString("utf8"),
-        policy,
-      }),
-    });
-  }
-  const ordered = orderDocumentFreshnessFindings(prioritized);
+  const { firstSeen, contents, ordered } = await prioritizeCommittedFindings({
+    root,
+    findings: observation.findings,
+    firstSeenBefore: state.firstSeen,
+    policy,
+    now,
+  });
   const admitted = admitDocumentFreshnessFindings({
     ordered: ordered.filter((entry) => {
       const recovery = state.evidenceRecovery?.[freshnessRecoveryKey(entry, policy)];
@@ -301,6 +285,7 @@ export async function runDocumentFreshnessCycle(input: {
     suspicionQueue: observation.suspicionQueue,
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
+    ...activePageAnswers(state.pageAnswers, ordered),
   };
   const payload = {
     cycleId,
@@ -379,12 +364,13 @@ export async function runDocumentFreshnessCycle(input: {
 
 import {
   activeEvidenceRecovery,
+  activePageAnswers,
   deferredWithoutProgress,
   freshnessCycleNewsworthy,
   freshnessDebtSummary,
   freshnessOutcomeDigest,
   observationKey,
-  workingBytes,
+  prioritizeCommittedFindings,
   summarize,
 } from "./freshness-cycle-observation.js";
 
