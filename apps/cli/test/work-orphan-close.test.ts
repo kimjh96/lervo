@@ -1,0 +1,235 @@
+// ADR-0771: the owner's delegate closes a result on the commit its review approved once main holds
+// it, and hands work whose worker is gone to a live agent, with the real command, store, and Git.
+import { execFileSync } from "node:child_process";
+
+import { openProjectStorage } from "@lervo/project-storage";
+import {
+  assignWork,
+  finishWork,
+  OWNER,
+  ownerWrote,
+  retireParty,
+  sha256,
+  type WorkLedger,
+  type WorkMove,
+} from "@lervo/repository-knowledge";
+import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it } from "vitest";
+
+import { runAgentCommand } from "../src/agent-command.js";
+import { runWorkCommand } from "../src/work-command.js";
+import {
+  caller,
+  CONVERSATION,
+  io,
+  launchSession,
+  repository,
+  sessionOf,
+  useSessionFixture,
+} from "./agent-session-fixture.js";
+
+useSessionFixture();
+
+const party = (agentId: string) => ({ kind: "agent" as const, agentId, workspaceId: CONVERSATION });
+const now = () => new Date().toISOString();
+
+async function room() {
+  const { root, juno, orin } = await repository(22);
+  const hire = async (role: string) => {
+    const hired = io(root);
+    expect(
+      await runAgentCommand(["hire", "--role", role, "--write", "--json"], hired.value),
+      hired.stderr.join(""),
+    ).toBe(0);
+    const agentId = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    await launchSession(agentId);
+    return agentId;
+  };
+  const yuna = await hire("product-owner");
+  const haru = await hire("developer");
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args],
+      { encoding: "utf8" },
+    ).trim();
+  const move = async (decide: (ledger: WorkLedger) => WorkMove, by: string) => {
+    const storage = await openProjectStorage(root);
+    try {
+      return moveWork(storage, decide, {
+        now: now(),
+        providerSessionDigest: sha256(`claude\0${sessionOf(by)}`),
+      });
+    } finally {
+      await storage.close();
+    }
+  };
+  const ledger = async () => {
+    const storage = await openProjectStorage(root);
+    try {
+      return readWorkLedger(storage);
+    } finally {
+      await storage.close();
+    }
+  };
+  const gone = (agentId: string) =>
+    move(
+      (current) => retireParty(current, { party: party(agentId), lead: party(agentId) }),
+      agentId,
+    );
+  const run = async (agentId: string, ...args: string[]) => {
+    const session = io(root);
+    const code = await runWorkCommand(args, session.value, caller(agentId));
+    return { code, stdout: session.stdout.join(""), stderr: session.stderr.join("") };
+  };
+  return { juno, orin, yuna, haru, git, move, ledger, gone, run };
+}
+
+type Room = Awaited<ReturnType<typeof room>>;
+
+/**
+ * pli_86a2d925 as it stood: Orin's work for Juno, whose review by Haru approved a fix on a branch,
+ * and whose result names no commit; then Juno and Orin were gone, so the owner holds it.
+ */
+async function orphanedResult(at: Room) {
+  const itemId = `pli_${"c".repeat(24)}`;
+  const review = `pli_${"d".repeat(24)}`;
+  at.git("checkout", "-q", "-b", "fix");
+  at.git("commit", "-q", "--allow-empty", "-m", "fix");
+  const fix = at.git("rev-parse", "HEAD");
+  at.git("checkout", "-q", "main");
+  const assign = (id: string, by: string, to: string, reviews: string | null) =>
+    at.move(
+      (current) =>
+        assignWork(current, {
+          itemId: id,
+          by: party(by),
+          to: party(to),
+          parentId: reviews,
+          title: reviews === null ? "Parser" : "Review",
+          doneWhen: "it is finished",
+          after: [],
+          reviews,
+          now: now(),
+        }),
+      by,
+    );
+  const finish = (id: string, by: string, commit: string | null, approve: boolean) =>
+    at.move(
+      (current) =>
+        finishWork(current, {
+          itemId: id,
+          by: party(by),
+          turnItemId: id,
+          result: {
+            commit,
+            branch: null,
+            verdict: approve ? "approve" : null,
+            messageDigest: null,
+          },
+          now: now(),
+        }),
+      by,
+    );
+  expect((await assign(itemId, at.juno, at.orin, null)).ok).toBe(true);
+  expect((await assign(review, at.orin, at.haru, itemId)).ok).toBe(true);
+  expect((await finish(review, at.haru, fix, true)).ok).toBe(true);
+  expect((await finish(itemId, at.orin, null, false)).ok).toBe(true);
+  expect((await at.gone(at.juno)).ok).toBe(true);
+  expect((await at.gone(at.orin)).ok).toBe(true);
+  const record = (await at.ledger()).records.get(itemId)!;
+  expect(record).toMatchObject({ with: OWNER, state: "open", result: { commit: null } });
+  return { itemId, fix };
+}
+
+const code = (answer: { stdout: string }) =>
+  (JSON.parse(answer.stdout) as { error: { code: string } }).error.code;
+
+describe("lervo work done on an orphaned result (ADR-0771)", () => {
+  it("takes it for the owner on the approved commit only once main holds it", async () => {
+    const at = await room();
+    const { itemId, fix } = await orphanedResult(at);
+    expect(code(await at.run(at.yuna, "done", itemId, "--json"))).toBe("work_not_approved");
+    const early = await at.run(at.yuna, "done", itemId, "--commit", fix, "--learned", "none");
+    expect(early.code).toBe(1);
+    expect(early.stderr).toContain("only once the project's main branch holds that commit");
+    expect((await at.ledger()).records.get(itemId)?.state).toBe("open");
+
+    at.git("merge", "-q", "--ff-only", "fix");
+    const taken = await at.run(at.yuna, "done", itemId, "--commit", fix, "--learned", "none");
+    expect(taken).toMatchObject({ code: 0, stderr: "" });
+    expect(taken.stdout).toContain(`Accepted the result of ${itemId} "Parser" for the owner.`);
+    const record = (await at.ledger()).records.get(itemId)!;
+    expect(record).toMatchObject({ state: "done", result: { commit: fix, branch: "main" } });
+  });
+
+  it("refuses a commit no review approved, even on main", async () => {
+    const at = await room();
+    const { itemId } = await orphanedResult(at);
+    const head = at.git("rev-parse", "main");
+    const answer = await at.run(
+      at.yuna,
+      ...["done", itemId, "--commit", head, "--learned", "none", "--json"],
+    );
+    expect(code(answer)).toBe("work_not_approved");
+  });
+});
+
+describe("lervo work done on an orphaned result through a merge (ADR-0771)", () => {
+  it("takes it on a merge that lands the approved commit", async () => {
+    const at = await room();
+    const { itemId } = await orphanedResult(at);
+    at.git("merge", "-q", "--no-ff", "-m", "merge fix", "fix");
+    const merge = at.git("rev-parse", "HEAD");
+    const taken = await at.run(at.yuna, "done", itemId, "--commit", merge, "--learned", "none");
+    expect(taken).toMatchObject({ code: 0, stderr: "" });
+    expect((await at.ledger()).records.get(itemId)?.result?.commit).toBe(merge);
+  });
+
+  it("names the merge Git cannot merge again, so the refusal says why", async () => {
+    const at = await room();
+    const { itemId } = await orphanedResult(at);
+    at.git("checkout", "-q", "-b", "other", "main");
+    at.git("commit", "-q", "--allow-empty", "-m", "other");
+    at.git("checkout", "-q", "main");
+    at.git("merge", "-q", "--no-ff", "-m", "merge both", "fix", "other");
+    const merge = at.git("rev-parse", "HEAD");
+    const answer = await at.run(
+      at.yuna,
+      ...["done", itemId, "--commit", merge, "--learned", "none", "--json"],
+    );
+    expect(code(answer)).toBe("work_not_approved");
+    const { merges } = (JSON.parse(answer.stdout) as { error: { merges?: unknown[] } }).error;
+    expect(merges).toEqual([{ merge, code: "merge_octopus" }]);
+  });
+});
+
+describe("lervo work assign on orphaned work (ADR-0771)", () => {
+  it("hands it to a live agent for the owner, where sending it back is refused", async () => {
+    const at = await room();
+    const itemId = `pli_${"e".repeat(24)}`;
+    const wrote = await at.move(
+      (current) =>
+        ownerWrote(current, {
+          agent: party(at.juno),
+          itemId,
+          title: "Owner message",
+          startsTurn: true,
+          now: now(),
+        }),
+      at.juno,
+    );
+    expect(wrote.ok).toBe(true);
+    expect((await at.gone(at.juno)).ok).toBe(true);
+    expect((await at.ledger()).records.get(itemId)?.with).toEqual(OWNER);
+
+    expect(code(await at.run(at.yuna, "return", itemId, "--json"))).toBe("work_worker_gone");
+    const other = await at.run(at.orin, "assign", itemId, "--to", at.yuna, "--json");
+    expect(code(other)).toBe("work_not_yours");
+    const handed = await at.run(at.yuna, "assign", itemId, "--to", at.orin, "--json");
+    expect(handed.code, handed.stdout).toBe(0);
+    expect(JSON.parse(handed.stdout)).toMatchObject({ changed: true, forOwner: true });
+    const record = (await at.ledger()).records.get(itemId)!;
+    expect(record).toMatchObject({ with: party(at.orin), worker: party(at.orin) });
+  });
+});

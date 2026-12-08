@@ -132,6 +132,8 @@ export function handWork(
     readonly by: WorkAgent;
     readonly to: WorkAgent;
     readonly changedFiles?: boolean;
+    /** The caller is the owner's delegate (ADR-0765). */
+    readonly ownerDelegate?: boolean;
   },
 ): WorkMove {
   const record = openWork(ledger, input.itemId);
@@ -148,7 +150,10 @@ export function handWork(
   if (reviewed !== undefined && sameAgent(reviewed.worker, input.to))
     return refuseWork("work_own_review", record.itemId);
   const byWorker = sameParty(record.worker, input.by);
-  const byAbove = partiesAbove(ledger, record).some((party) => sameParty(party, input.by));
+  // ADR-0771: the delegate hands what the owner holds on for the owner, as an agent above does.
+  const byAbove =
+    (delegateHolds(record, input.ownerDelegate) && !sameAgent(record.worker, input.by)) ||
+    partiesAbove(ledger, record).some((party) => sameParty(party, input.by));
   if (!byAbove && !(byWorker && sameParty(record.with, input.by)))
     return refuseWork("work_not_yours", record.itemId);
   if (receiverAbove(ledger, record, input)) return refuseWork("work_upward", record.itemId);
@@ -212,6 +217,10 @@ export function heldResult(
  * The requester accepts the result it holds now, as the end of its turn would: `lervo work done`
  * on it. Without this a requester could only leave it, and one that ran `done` and then `return`
  * sent back a result it meant to take. Reviews must approve the commit first, as at a turn's end.
+ *
+ * ADR-0771: a result that names no commit is taken on the commit a review approved, once the
+ * project's main branch holds it. A worker that gave its result before its review approved a fix
+ * left none to match, so no approval ever covered it and nobody could take it (pli_86a2d925).
  */
 function acceptResult(
   ledger: WorkLedger,
@@ -221,16 +230,23 @@ function acceptResult(
     readonly turnItemId: string | null;
     readonly result: WorkResult;
     readonly landed?: WorkLanded;
+    readonly onMain?: boolean;
   },
 ): WorkMove {
-  // Taking says nothing more: a `--problem` meant to send it back, or a commit, is refused rather
-  // than read as acceptance; `lervo work return` sends a result back.
-  if (input.result.verdict !== null || input.result.commit !== null)
+  const given = record.result!;
+  const named = input.result.commit;
+  // Taking says nothing more: a `--problem` meant to send it back, or a commit beside the one the
+  // result names, is refused rather than read as acceptance; `lervo work return` sends it back.
+  if (input.result.verdict !== null || (named !== null && given.commit !== null))
     return refuseWork("work_take_has_no_verdict", record.itemId);
-  const holding = unapprovedWords(ledger, record, record.result!.commit, input.landed);
+  if (named !== null && input.onMain !== true)
+    return refuseWork("work_take_off_main", record.itemId);
+  const holding = unapprovedWords(ledger, record, given.commit ?? named, input.landed);
   if (holding.length > 0) return notApproved(record, holding);
   const draft = new WorkDraft(ledger, input.by);
-  const closed = draft.change(record.itemId, "closed", { state: "done" });
+  const taken =
+    named === null ? {} : { result: { ...given, commit: named, branch: input.result.branch } };
+  const closed = draft.change(record.itemId, "closed", { ...taken, state: "done" });
   callWaiting(draft, closed, { itemId: input.turnItemId, agent: input.by });
   return draft.move(record.itemId);
 }
@@ -247,6 +263,8 @@ export function finishWork(
     readonly landed?: WorkLanded;
     /** The caller is the owner's delegate (ADR-0765). */
     readonly ownerDelegate?: boolean;
+    /** Git says the project's main branch holds `result.commit` (ADR-0771). */
+    readonly onMain?: boolean;
   },
 ): WorkMove {
   const record = openWork(ledger, input.itemId);

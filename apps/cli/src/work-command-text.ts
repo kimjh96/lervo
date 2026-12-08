@@ -133,6 +133,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_verdict_needed: "A review ends with its verdict: add --approve, or --problem <reason>.",
   work_take_has_no_verdict:
     "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
+  work_take_off_main:
+    "This result names no commit, so taking it names the commit its review approved, and only once the project's main branch holds that commit. Merge it, fetch, and run the same command again.",
   work_next_too_many: "Name at most 16 next steps at once; nothing was changed.",
   work_next_not_yours:
     "A next step is a record that brings you back: open work you hold, or work you gave out whose result comes back to you. Record a step of your own with `lervo work assign --to <your agent ID> [--after <item-id>]`; nothing was changed.",

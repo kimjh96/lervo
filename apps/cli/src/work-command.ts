@@ -1,258 +1,33 @@
-import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import {
-  askOwner,
-  askWork,
-  assignWork,
-  dropWork,
-  finishWork,
-  handWork,
-  returnWork,
-  type WorkLedger,
-  type WorkMove,
-} from "@lervo/repository-knowledge";
-import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
+import { openProjectStorage } from "@lervo/project-storage";
+import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
-import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
-import { callerOfWork, type WorkCaller } from "./work-caller.js";
+import { callerOfWork } from "./work-caller.js";
 import {
   checkWorkArguments,
-  ITEM_ID,
-  lineOf,
   nextStepsOf,
   parseWorkArguments,
-  questionOf,
   splitProgram,
-  verdictOf,
   workUsage,
   WorkUsageError,
   type WorkAction,
-  type WorkValues,
 } from "./work-command-arguments.js";
+import { change, itemOf, turnItemOf, type Context, type MoveAction } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
-import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
-import { broughtChanges, sentBackCommit } from "./work-newness.js";
+import { refusalFailure } from "./work-done-landed.js";
 import { checkLearnedFirst, learnedLine } from "./work-learned-command.js";
-import { receiverOf, resultCommit } from "./work-named-inputs.js";
-import {
-  decideWithSteps,
-  nameNextSteps,
-  nextAnswer,
-  type NextStepsCaller,
-} from "./work-next-steps.js";
+import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
-import { delegateToList, ownerDelegateFor } from "./work-owner-delegate.js";
+import { delegateToList } from "./work-owner-delegate.js";
 import { keepProblemReason } from "./work-problem-reason.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
-
-/** How often a change starts over because the record changed while Git was asked. */
-const ATTEMPTS = 5;
-
-/** The record is no longer as it was when Git was asked about it. */
-class WorkChangedMeanwhile extends Error {}
-
-interface Context {
-  readonly storage: ProjectStorage;
-  readonly repositoryRoot: string;
-  readonly caller: WorkCaller;
-  readonly values: WorkValues;
-  readonly item: string | undefined;
-  /** The records named as next steps, `[]` for none, undefined when none were named. */
-  readonly next: readonly string[] | undefined;
-  readonly now: Date;
-  readonly executedBy: string | null;
-  /** The merges Git would not count as carrying an approved commit, kept for a refusal's text. */
-  readonly misses: RefusalMisses;
-}
-
-/** Decides from one copy of the records; what Git says of them is asked before. */
-type Decide = (ledger: WorkLedger) => WorkMove;
-type Action = (context: Context, ledger: WorkLedger) => Promise<Decide>;
-
-const turnItemOf = (context: Context, ledger: WorkLedger): string | null =>
-  ledger.sessions.get(context.caller.sessionDigest)?.itemId ?? null;
-
-function itemOf(context: Context, ledger: WorkLedger): string {
-  const item = context.item ?? turnItemOf(context, ledger);
-  if (item === null)
-    throw new WorkUsageError("This turn is for no work; name the work with <item-id>.");
-  return item;
-}
-
-const assign: Action = async (context, ledger) => {
-  const { values, caller } = context;
-  const to = await receiverOf(context);
-  if (context.item !== undefined) {
-    const extra = (["title", "done-when", "parent", "after", "reviews"] as const).find(
-      (name) => values[name] !== undefined,
-    );
-    if (extra !== undefined)
-      throw new WorkUsageError(`Handing work over changes only its worker; drop --${extra}.`);
-    const itemId = context.item;
-    const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
-    return (latest) => handWork(latest, { itemId, by: caller.agent, to, changedFiles });
-  }
-  const title = lineOf(values.title, "--title");
-  const doneWhen = lineOf(values["done-when"], "--done-when");
-  const named = [values.parent, ...(values.after ?? []), values.reviews].filter(
-    (value) => value !== undefined,
-  );
-  if (!named.every((value) => ITEM_ID.test(value)))
-    throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
-  const itemId = `pli_${randomBytes(12).toString("hex")}`;
-  return (latest) =>
-    assignWork(latest, {
-      itemId,
-      by: caller.agent,
-      to,
-      parentId: values.parent ?? null,
-      title,
-      doneWhen,
-      after: [...new Set(values.after ?? [])],
-      reviews: values.reviews ?? null,
-      now: context.now.toISOString(),
-    });
-};
-
-/** ADR-0765: whether the caller acts for the owner on the record, as the project's agents say. */
-const delegateOf = (context: Context, ledger: WorkLedger, itemId: string) =>
-  ownerDelegateFor(context.repositoryRoot, ledger, itemId, context.caller.agent.agentId);
-
-const done: Action = async (context, ledger) => {
-  const itemId = itemOf(context, ledger);
-  const verdict = verdictOf(context.values);
-  const commit = await resultCommit(context);
-  const reviewed = ledger.records.get(ledger.records.get(itemId)?.reviews ?? "");
-  // An approval holds for one commit, so the reviewer says which it read.
-  if (verdict === "approve" && commit === null && reviewed?.result?.commit != null)
-    throw new WorkUsageError("Name the commit you approve with --commit.");
-  // A merge that lands an approved commit is approved with it, here and in the results under it.
-  const reading = await readDoneLanded(context.repositoryRoot, ledger, itemId, commit);
-  const owner = await delegateOf(context, ledger, itemId);
-  return (latest) => {
-    if (!reading.current(latest) || !owner.current(latest)) throw new WorkChangedMeanwhile();
-    for (const [code, misses] of reading.missesFor(latest, context.caller.agent, owner.delegate))
-      context.misses.set(code, misses);
-    return finishWork(latest, {
-      itemId,
-      by: context.caller.agent,
-      ownerDelegate: owner.delegate,
-      turnItemId: turnItemOf(context, latest),
-      result: { commit, branch: context.values.branch ?? null, verdict, messageDigest: null },
-      now: context.now.toISOString(),
-      landed: reading.landed,
-    });
-  };
-};
-
-const ask: Action = async (context, ledger) => {
-  const { to } = context.values;
-  const named = questionOf(context.values);
-  const itemId = itemOf(context, ledger);
-  const { agent } = context.caller;
-  const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
-  // pli_98646d07: the worker's question for the owner is a record that work can wait for.
-  if (to === "owner") {
-    const question = {
-      itemId,
-      questionId: `pli_${randomBytes(12).toString("hex")}`,
-      by: agent,
-      ...named,
-      now: context.now.toISOString(),
-      changedFiles,
-    };
-    return (latest) => askOwner(latest, question);
-  }
-  // With no --to, `askWork` asks one step up, so the CLI keeps no rule of its own for it.
-  const asked = to === undefined ? {} : { to: { ...agent, agentId: to } };
-  return (latest) => askWork(latest, { itemId, by: agent, ...asked, changedFiles });
-};
-
-function namedItem(context: Context): string {
-  if (context.item === undefined) throw new WorkUsageError("Name the work with <item-id>.");
-  return context.item;
-}
-
-const giveBack: Action = async (context, ledger) => {
-  const itemId = namedItem(context);
-  const record = ledger.records.get(itemId);
-  // A fix the result does not name is named by whoever sends it back. The rules count any other
-  // commit as something new, so only one that is new reaches them.
-  const commit = await sentBackCommit(context, ledger, record, await resultCommit(context));
-  const owner = await delegateOf(context, ledger, itemId);
-  return (latest) => {
-    if (latest.records.get(itemId)?.revision !== record?.revision) throw new WorkChangedMeanwhile();
-    return returnWork(latest, {
-      itemId,
-      by: context.caller.agent,
-      ownerDelegate: owner.delegate,
-      turnItemId: turnItemOf(context, latest),
-      commit,
-    });
-  };
-};
-
-const drop: Action = async (context, ledger) => {
-  const itemId = namedItem(context);
-  const owner = await delegateOf(context, ledger, itemId);
-  return (latest) => {
-    if (!owner.current(latest)) throw new WorkChangedMeanwhile();
-    return dropWork(latest, {
-      itemId,
-      by: context.caller.agent,
-      ownerDelegate: owner.delegate,
-      aside: context.values.aside === true,
-      turnItemId: turnItemOf(context, latest),
-    });
-  };
-};
-
-/** pli_a0cabb24: the records that bring the agent back for the next steps its message states. */
-const stepsCaller = (context: Context): NextStepsCaller => ({
-  agent: context.caller.agent,
-  sessionDigest: context.caller.sessionDigest,
-  turnItem: (ledger) => turnItemOf(context, ledger),
-});
-
-/** The actions that change a record with one move; `wait` may start a runner first. */
-type MoveAction = Exclude<WorkAction, "wait">;
-
-const ACTIONS: Readonly<Record<MoveAction, Action>> = {
-  assign,
-  done,
-  ask,
-  return: giveBack,
-  drop,
-  next: async (context) => nameNextSteps(stepsCaller(context), context.next ?? []),
-};
-
-async function change(context: Context, action: MoveAction): Promise<WorkMove> {
-  for (let attempt = 1; ; attempt += 1) {
-    const decided = await ACTIONS[action](context, readWorkLedger(context.storage));
-    // A move that names its next steps names them in the same write (pli_a0cabb24).
-    const decide = decideWithSteps(action, decided, stepsCaller(context), context.next);
-    try {
-      return moveWork(context.storage, decide, {
-        now: context.now.toISOString(),
-        executedBy: context.executedBy,
-      });
-    } catch (error) {
-      if (!(error instanceof WorkChangedMeanwhile)) throw error;
-      if (attempt === ATTEMPTS)
-        throw new CommandFailure(
-          "work_changed",
-          "The work changed while the command ran. Read it again with `lervo work list`.",
-        );
-    }
-  }
-}
 
 /** Checks the lesson of a `done`, `return`, or `ask` against the record it goes with, first. */
 async function checkLessonOf(
