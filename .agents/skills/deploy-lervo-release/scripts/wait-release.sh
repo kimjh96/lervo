@@ -100,8 +100,15 @@ pr_checks() {
     --jq '.protection.required_status_checks.contexts[]?') || return 3
   required="$required"$'\n'$(gh_query api "repos/{owner}/{repo}/rules/branches/$base" \
     --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context') || return 3
-  # One read decides the round, so the counts and the required checks judge the same moment.
-  checks=$(gh_query --output-decides pr checks "$1" --json name,bucket --jq '.[] | "\(.bucket)\t\(.name)"') || return 3
+  # One read decides the round, so the counts and the required checks judge the same moment. A run
+  # whose own CI verification passed already judged its cancelled jobs, as when a base change
+  # cancelled a pull request run and holds the required check itself (ADR-0783), so those cancels
+  # are left out. A cancel from any other run still fails the head.
+  checks=$(gh_query --output-decides pr checks "$1" --json name,bucket,link --jq '
+    def run: (.link // "") | capture("/actions/runs/(?<id>[0-9]+)").id;
+    [.[] | select(.name == "CI verification (lervo-ci-v1)" and .bucket == "pass") | run] as $judged
+    | .[] | select(.bucket != "cancel" or ([run] as $r | $r == [] or ($r - $judged) != []))
+    | "\(.bucket)\t\(.name)"') || return 3
   last=""
   while IFS=$'\t' read -r bucket name; do
     [ -n "$bucket" ] || continue

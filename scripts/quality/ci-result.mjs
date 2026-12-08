@@ -1,11 +1,33 @@
 import { appendFile } from "node:fs/promises";
 
+import { awaitBaseChangeHold, cancelledBeforeVerdict } from "./lib/ci-base-change-takeover.mjs";
 import { CI_VERIFICATION_CONTRACT } from "./lib/ci-verification-plan.mjs";
 import { aggregateCiVerification } from "./lib/ci-verification-result.mjs";
 
+// The base-change hold waited about three minutes for a runner on 2026-12-06 and 2026-12-08.
+const BASE_CHANGE_HOLD_TIMEOUT_MS = 10 * 60_000;
+const BASE_CHANGE_HOLD_POLL_MS = 20_000;
+
+/** One GitHub REST read with the job's token; a refused or stalled read throws. */
+async function request(path) {
+  const response = await fetch(
+    `${process.env.GITHUB_API_URL ?? "https://api.github.com"}/${path}`,
+    {
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${process.env.GH_TOKEN}`,
+        "x-github-api-version": "2022-11-28",
+      },
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  if (!response.ok) throw new Error(`ci_base_change_read_failed: HTTP ${response.status} ${path}`);
+  return response.json();
+}
+
 const jobs = JSON.parse(process.env.CI_JOBS);
 const plan = jobs.plan.outputs;
-const status = aggregateCiVerification({
+let status = aggregateCiVerification({
   coverage: plan.coverage,
   plan: jobs.plan.result,
   quality: jobs.quality.result,
@@ -19,6 +41,40 @@ const status = aggregateCiVerification({
     jobs.gate?.outputs?.superseded === "true" &&
     ["success", "cancelled"].includes(jobs.supersede?.result),
 });
+let supersededBy = status === "superseded" ? "main_head" : null;
+
+/** Whether a base-change run holds the required check on this head; an unread hold is no hold. */
+async function heldByBaseChange() {
+  try {
+    const hold = await awaitBaseChangeHold({
+      request,
+      repository: process.env.GITHUB_REPOSITORY,
+      runId: process.env.GITHUB_RUN_ID,
+      headSha: process.env.HEAD_SHA,
+      pullRequest: process.env.PULL_REQUEST,
+      timeoutMs: BASE_CHANGE_HOLD_TIMEOUT_MS,
+      pollMs: BASE_CHANGE_HOLD_POLL_MS,
+    });
+    return hold === "held";
+  } catch (error) {
+    console.error(
+      `::warning::The base-change hold could not be read, so this run fails: ${error.message}`,
+    );
+    return false;
+  }
+}
+
+// A base change cancels the pull request run of the same head and holds the required check itself;
+// this run then gives way rather than leave a failure GitHub would require too (ADR-0783).
+if (
+  status === "failed" &&
+  process.env.GITHUB_EVENT_NAME === "pull_request" &&
+  cancelledBeforeVerdict(jobs) &&
+  (await heldByBaseChange())
+) {
+  status = "superseded";
+  supersededBy = "base_change";
+}
 const receipt = {
   schemaVersion: 1,
   verificationContract: CI_VERIFICATION_CONTRACT,
@@ -36,6 +92,9 @@ const receipt = {
   // `refused`: a null above may hide a verified run; `skipped`: no lookup was made (ADR-0718).
   reuseLookup: plan.reuseLookup || "unknown",
   status,
+  // `main_head`: a newer main commit runs the tests; `base_change`: a base-change run holds the
+  // required check on this head.
+  supersededBy,
   jobs: Object.fromEntries(Object.entries(jobs).map(([name, job]) => [name, job.result])),
 };
 await appendFile(
@@ -43,7 +102,11 @@ await appendFile(
   `\`\`\`json\n${JSON.stringify(receipt, null, 2)}\n\`\`\`\n`,
 );
 process.stdout.write(`${JSON.stringify(receipt)}\n`);
-// The next step names a superseded run, so release admission reads it from the run's jobs.
-await appendFile(process.env.GITHUB_OUTPUT, `status=${status}\n`);
-// A superseded run is no verdict, not a failure; the gate's cancellation ends the run.
+// The next steps name a superseded run, so release admission reads it from the run's jobs.
+await appendFile(
+  process.env.GITHUB_OUTPUT,
+  `status=${status}\nsuperseded-by=${supersededBy ?? ""}\n`,
+);
+// A superseded run is no verdict, not a failure; the gate's or the base change's cancellation ends
+// the run.
 if (status === "failed") process.exitCode = 1;
