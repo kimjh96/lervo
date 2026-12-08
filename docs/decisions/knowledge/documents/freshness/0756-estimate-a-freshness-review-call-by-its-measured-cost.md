@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-07
 Amends: [ADR-0557](0557-cross-check-freshness-candidates-in-an-independent-no-capability-session.md) (a cross-check round is estimated at four bytes per token), [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md) (the measured ratio behind its bound)
+Amended by: [ADR-0766](0766-give-a-freshness-candidates-second-cross-check-round-its-own-budget.md) (a second cross-check round brings its own candidate budget)
 Related: [ADR-0604](../../semantics/0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md), [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md)
 
 ## Context

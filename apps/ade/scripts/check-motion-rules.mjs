@@ -20,7 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { buildPage, open, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { againstBaseline, brokenRules, DWELL_MS } from "./motion-rules.mjs";
 import { SCENES } from "./motion-rules-scenes.mjs";
 
@@ -33,7 +33,8 @@ const labelOf = (scene) => scene.label ?? scene.name;
 /**
  * Lets the page run its tasks and two rendering updates, where animation events are sent. The fake
  * clock holds frame callbacks, so a resize observation, which the update sends after animation
- * events, marks each one.
+ * events, marks each one. What an update starts is held where it stands right after it, so the
+ * real time the runner takes until the next frame moves nothing.
  */
 const settle = (page) =>
   page.evaluate(async () => {
@@ -60,9 +61,12 @@ const settle = (page) =>
       });
     await task();
     await update();
+    globalThis.__motion.hold();
     await task();
     await update();
+    globalThis.__motion.hold();
     await task();
+    globalThis.__motion.hold();
   });
 
 /**
@@ -145,7 +149,7 @@ try {
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
         await page.clock.install({ time: 0 });
-        await open(page, site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__motion !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
@@ -176,7 +180,7 @@ try {
           const again = await browser.newPage({ viewport: { width: 1200, height: 800 } });
           try {
             await again.clock.install({ time: 0 });
-            await open(again, site.url);
+            await openServed(again, site);
             await again.waitForFunction(() => globalThis.__motion !== undefined);
             await again.clock.pauseAt(10 * 60 * 1000);
             const late = await play(again, scene, { late: true });

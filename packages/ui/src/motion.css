@@ -63,6 +63,19 @@
   }
 }
 
+/* The same breath as an element's own opacity, for a mark that breathes and never changes state
+   while it does, such as a wait's dot: it runs on the compositor, where a registered number
+   repaints on the main thread each frame (ADE motion, "Performance"). */
+@keyframes lervo-breathe-opacity {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: var(--motion-breathe-min-opacity);
+  }
+}
+
 /* A sweep: a band of light that crosses its words once per period and leaves them (ADE motion,
    "Waiting"). A view paints the band at the middle of a background three times its own width, so
    the band starts and ends just outside it. */

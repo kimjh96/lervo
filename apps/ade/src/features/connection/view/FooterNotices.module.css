@@ -25,8 +25,21 @@
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-.line[data-pressable]:hover {
+/* The line shows the hover and the press of the button that opens its details, which fills all of
+   it but the action. The action is a button of its own and shows its own states, so the pointer on
+   it leaves the line as it is (Bora, 2026-12-07). */
+.line[data-pressable]:has(> .summary:hover) {
   background: var(--color-surface-hover);
+}
+
+/* Held down, the line takes a step of the primary text color over the hover (ADE design system,
+   "States"); the flush button draws nothing itself. */
+.line[data-pressable]:has(> .summary:active) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover)
+  );
 }
 
 /* The part of the line that opens its details: everything but the action. It asks for its whole
@@ -38,32 +51,21 @@
   --first-line: calc(var(--type-meta-size) * var(--type-meta-line-height));
   --first-line-inset: calc((var(--size-control-md) - var(--first-line)) / 2);
 
-  display: flex;
+  display: grid;
   flex: 1 1 auto;
-  gap: var(--space-6);
-  align-items: flex-start;
   align-self: stretch;
-  box-sizing: border-box;
   min-width: 0;
   margin: 0;
+}
+
+.body {
+  display: flex;
+  gap: var(--space-6);
+  align-items: flex-start;
+  box-sizing: border-box;
+  min-width: 0;
   padding: var(--first-line-inset) 0;
   line-height: var(--type-meta-line-height);
-  border: 0;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  background: none;
-}
-
-button.summary {
-  cursor: pointer;
-}
-
-.summary:focus-visible,
-.action:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-  border-radius: var(--radius-sm);
 }
 
 .dot {
@@ -89,12 +91,12 @@ button.summary {
   background: var(--color-accent);
 }
 
-/* A wait's dot breathes on the working ring's wave, from full strength. */
+/* A wait's dot breathes as the working ring does, from full strength, by its own opacity on the
+   compositor: it never changes state while it breathes, so it needs no registered wave. */
 .dot[data-tone="waiting"] {
   background: var(--color-status-working);
-  opacity: calc(1 - (1 - var(--motion-breathe-min-opacity)) * var(--lervo-breath));
-  animation: global(lervo-breathe) var(--motion-duration-breathe) var(--motion-easing-breathe)
-    infinite alternate;
+  animation: global(lervo-breathe-opacity) var(--motion-duration-breathe)
+    var(--motion-easing-breathe) infinite alternate;
 }
 
 /* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps at spaces. A word
@@ -122,27 +124,12 @@ button.summary {
   font-variant-numeric: tabular-nums;
 }
 
+/* The action keeps the line's end, on the sentence's first line. */
 .action {
   display: inline-flex;
   flex: none;
   margin-inline-start: auto;
   align-items: center;
-  height: var(--size-control-sm);
-  padding-inline: var(--space-8);
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--type-meta-size);
-  /* The secondary fill, without an outline (ADE craft rules, 6); the filled tint, as the "+N"
-     beside it takes, shows on the sidebar in light mode too. */
-  background: var(--color-surface-hover-filled);
-  cursor: pointer;
-  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
-}
-
-.action:hover {
-  background: var(--color-surface-selected-filled);
 }
 
 /* The caret marks that the line opens; the whole line is the press target, so its box is only the
@@ -155,14 +142,6 @@ button.summary {
   width: var(--size-icon-sm);
   height: var(--size-icon-sm);
   color: var(--color-text-tertiary);
-}
-
-.caret > svg {
-  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
-}
-
-.caret[data-open] > svg {
-  transform: rotate(180deg);
 }
 
 /* What a line leaves out opens under it, aligned with its sentence. */

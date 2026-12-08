@@ -3,31 +3,81 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import type { ProjectStorage } from "@lervo/project-storage";
+import { observeProcessCost, withProcessCostScope } from "@lervo/repository-knowledge";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import { readAgentMemoryStepFailures } from "../src/agent-memory-step-failures.js";
 import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
 
+/**
+ * Runs a step's own work inside a `<step>.work` scope, so a test sees which scope the work ran in:
+ * a swapped name or work run outside its scope moves the marker.
+ */
+function marked<A extends unknown[], R>(
+  step: string,
+  run: (...args: A) => Promise<R>,
+): (...args: A) => Promise<R> {
+  return (...args) => withProcessCostScope(`${step}.work`, () => run(...args));
+}
+
 const order: string[] = [];
 vi.mock("../src/instruction-capture-stage.js", () => ({
-  runInstructionCaptureCycle: vi.fn(async () => {
-    order.push("capture");
-    return { status: "idle" };
-  }),
+  runInstructionCaptureCycle: vi.fn(
+    marked("instruction_capture", async () => {
+      order.push("capture");
+      return { status: "idle" };
+    }),
+  ),
 }));
 vi.mock("../src/knowledge-rule-scope-cycle.js", () => ({
-  runKnowledgeRuleScopeCycle: vi.fn(async () => {
-    order.push("scope");
-    return { status: "idle" };
-  }),
+  runKnowledgeRuleScopeCycle: vi.fn(
+    marked("rule_scope", async () => {
+      order.push("scope");
+      return { status: "idle" };
+    }),
+  ),
 }));
 vi.mock("../src/agent-memory-cycle.js", () => ({
-  runAgentMemoryCycle: vi.fn(async () => {
-    order.push("memory");
-    return { status: "idle" };
-  }),
+  runAgentMemoryCycle: vi.fn(
+    marked("agent_memory", async () => {
+      order.push("memory");
+      return { status: "idle" };
+    }),
+  ),
 }));
+vi.mock("../src/knowledge-rule-enforcement-cycle.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/knowledge-rule-enforcement-cycle.js")>();
+  return {
+    ...actual,
+    runKnowledgeRuleEnforcementCycle: marked(
+      "rule_enforcement",
+      actual.runKnowledgeRuleEnforcementCycle,
+    ),
+  };
+});
+vi.mock("../src/owner-rule-turn-rejudge-cycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/owner-rule-turn-rejudge-cycle.js")>();
+  return {
+    ...actual,
+    runOwnerRuleTurnRejudgeCycle: marked("turn_judgment", actual.runOwnerRuleTurnRejudgeCycle),
+  };
+});
+vi.mock("../src/owner-rule-day-report.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/owner-rule-day-report.js")>();
+  return {
+    ...actual,
+    runOwnerRuleDayReportCycle: marked("rule_report", actual.runOwnerRuleDayReportCycle),
+  };
+});
+vi.mock("../src/owner-rule-repeat-cycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/owner-rule-repeat-cycle.js")>();
+  return {
+    ...actual,
+    runOwnerRuleRepeatCycle: marked("rule_repeats", actual.runOwnerRuleRepeatCycle),
+  };
+});
 
 const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-work-"));
 afterAll(() => rm(root, { recursive: true, force: true }));
@@ -49,6 +99,30 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       },
     });
     expect(order).toEqual(["capture", "apply", "scope", "memory"]);
+  });
+
+  it("runs each step's own work in its own cost scope, so a host log names the step that spent the CPU", async () => {
+    const steps = [
+      "instruction_capture",
+      "rule_scope",
+      "rule_enforcement",
+      "turn_judgment",
+      "rule_report",
+      "rule_repeats",
+      "agent_memory",
+    ];
+    const observer = observeProcessCost();
+    try {
+      await runOwnerTurnCaptureWork({ ...input, applyOwnerStatedInstructions: async () => {} });
+      const scopes = Object.keys(observer.snapshot().scopes);
+      expect(scopes.filter((name) => !name.includes("/")).sort()).toEqual([...steps].sort());
+      // Each step's work ran directly inside the scope named for it, and in no other.
+      expect(scopes.filter((name) => name.endsWith(".work")).sort()).toEqual(
+        steps.map((step) => `${step}/${step}.work`).sort(),
+      );
+    } finally {
+      observer.close();
+    }
   });
 
   it("still derives scopes when the apply fails, and when no apply is given", async () => {

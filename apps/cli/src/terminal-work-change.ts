@@ -13,6 +13,7 @@ import {
   type WorkReadFrom,
   type WorkAgent,
   type WorkLedger,
+  withProcessCostScope as step,
 } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
@@ -121,17 +122,17 @@ export async function workChangeBeforeTool(input: {
   };
   const digest = providerSessionDigest(input.provider, input.providerSessionId);
   try {
-    const storage = await openReadOnlyProjectStorage(input.evidenceRoot);
-    let ledger: WorkLedger;
-    try {
-      ledger = readWorkLedger(storage);
-    } finally {
-      await storage.close();
-    }
-    const launch = await hostedLaunchOfSession(
-      hostedLaunchRecordsPath(),
-      input.provider,
-      input.providerSessionId,
+    // Named scopes, so a context server that exits while one runs can say which.
+    const ledger = await step("ledger", async (): Promise<WorkLedger> => {
+      const storage = await openReadOnlyProjectStorage(input.evidenceRoot);
+      try {
+        return readWorkLedger(storage);
+      } finally {
+        await storage.close();
+      }
+    });
+    const launch = await step("launch", () =>
+      hostedLaunchOfSession(hostedLaunchRecordsPath(), input.provider, input.providerSessionId),
     );
     const path = input.toldPath ?? workToldPath();
     const launched =
@@ -140,7 +141,7 @@ export async function workChangeBeforeTool(input: {
         : launch.workChanges === undefined
           ? { since: launch.preparedAt }
           : { after: launch.workChanges };
-    return await linesOf(ledger, self, { digest, launched, path });
+    return await step("lines", () => linesOf(ledger, self, { digest, launched, path }));
   } catch {
     return null;
   }

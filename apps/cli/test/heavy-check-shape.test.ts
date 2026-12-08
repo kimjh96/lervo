@@ -65,6 +65,7 @@ describe("heavy check shapes (ADR-0717)", () => {
     "nohup pnpm test",
     "time pnpm test",
     "command pnpm test",
+    "command -p pnpm test",
     "timeout 600 env CI=1 nice pnpm test",
   ])("reads `%s` past its prefix commands", (command) => {
     expect(heavyCheckShape(command)).toBe("package_script");
@@ -113,6 +114,12 @@ describe("heavy check shapes (ADR-0717)", () => {
     "git push",
     "node scripts/quality/pre-push-check.mjs",
     "timeout 5 sleep 1",
+    "command -v vitest",
+    "command -V tsc",
+    "command -pv vitest",
+    "command -vp vitest",
+    "command -p -v vitest",
+    "command -pV tsc",
     "ls node_modules/.bin/tsc",
     "cat <<EOF\npnpm test\nEOF",
     "",

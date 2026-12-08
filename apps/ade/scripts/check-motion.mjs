@@ -7,8 +7,10 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
+import { canonical } from "./css-canonical.mjs";
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
 
 const MOVING = new Set([
   "opacity",
@@ -36,30 +38,15 @@ const BLUR_OWNERS = new Set([
   "packages/ui/src/motion.css",
   "packages/ui/src/Overlay/Overlay.module.css",
 ]);
+/**
+ * A view's stylesheet turns nothing: the one thing in a view that turns is a disclosure's caret,
+ * and `DisclosureCaret` in `@lervo/ui` turns it on the clock of what it opens (ADE motion,
+ * "Disclosure"). On 2026-12-07 seven views each turned their own caret over `change`, ahead of
+ * the space they opened.
+ */
+const VIEW_STYLESHEET = /(?:^|\/)apps\/ade\/src\//u;
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/iu;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/iu;
-
-/**
- * A stylesheet as every check reads it: without comments, and with the names CSS reads in any case
- * written in one. At-rule, property, and function names are lowercase and lose a vendor prefix, so
- * `@-webkit-keyframes`, `OPACITY`, and `BLUR(` are what they draw; custom properties, classes, and
- * keyframe names keep their case, which CSS reads. Each check once matched only the lowercase form
- * and let `@KEYFRAMES` or `ANIMATION:` close a glass by its opacity (Orin, 2026-12-07).
- */
-function canonical(css) {
-  const vendor = String.raw`(?:-(?:webkit|moz|ms|o)-)?`;
-  return css
-    .replace(/\/\*[\s\S]*?\*\//gu, "")
-    .replaceAll(
-      new RegExp(`@${vendor}([a-z][\\w-]*)`, "giu"),
-      (_, name) => `@${name.toLowerCase()}`,
-    )
-    .replaceAll(
-      new RegExp(`([{;]\\s*)${vendor}([a-z][\\w-]*)(?=\\s*:)`, "giu"),
-      (_, before, name) => `${before}${name.toLowerCase()}`,
-    )
-    .replaceAll(/(?<![\w-])([a-z][\w-]*)\(/giu, (_, name) => `${name.toLowerCase()}(`);
-}
 
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
@@ -208,32 +195,6 @@ function glassClosingViolations(source, file, movers) {
   return violations;
 }
 
-/**
- * The registered numbers an opacity is made of, such as a status ring's strength and the shared
- * breath (ADE motion, "Working status"): each is an `@property` of `<number>` syntax that every
- * stylesheet reads only inside an opacity or inside another such number. They move as the opacity
- * they make, so a transition or a keyframe may move them.
- */
-export function opacityParts(sheets) {
-  const sources = sheets.map(canonical);
-  const parts = new Set();
-  for (const source of sources)
-    for (const [, name] of source.matchAll(
-      /@property\s+(--[\w-]+)\s*\{[^}]*syntax\s*:\s*["']<number>["']/gu,
-    ))
-      parts.add(name);
-  // A number read anywhere else, or by a number that is not a part itself, is no part.
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const source of sources)
-      for (const [, property, value] of source.matchAll(/(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+)/gu))
-        if (property !== "opacity" && !parts.has(property))
-          for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
-            changed = parts.delete(name) || changed;
-  }
-  return parts;
-}
-
 /** The surfaces of a stylesheet that are glass: a rule that tints them and blurs their backdrop. */
 function glassSurfaces(source) {
   const surfaces = new Set();
@@ -298,6 +259,8 @@ export function motionViolations(css, file, parts = new Set()) {
         if (name === "none" || name.length === 0) continue;
         if (!MOVING.has(name) && !parts.has(name))
           violations.push(`${file}: transition moves ${name}`);
+        else if (name === "transform" && VIEW_STYLESHEET.test(file))
+          violations.push(`${file}: a view turns its own transform; use DisclosureCaret`);
       }
     }
   }
@@ -367,7 +330,10 @@ export async function checkMotion(root) {
     css.set(path, await readFile(path, "utf8"));
   const parts = opacityParts([...css.values()]);
   for (const [path, source] of css)
-    violations.push(...motionViolations(source, relative(root, path), parts));
+    violations.push(
+      ...motionViolations(source, relative(root, path), parts),
+      ...mainThreadOpacityViolations(source, relative(root, path), parts),
+    );
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)
     if (path.endsWith(".tsx"))

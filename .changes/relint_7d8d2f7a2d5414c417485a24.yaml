@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7d8d2f7a2d5414c417485a24"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Context-server hooks keep the knowledge store's fold and agent memory per store directory across opens, read the session's role without validating the team, and keep checkout coordinate reuse when Git editor or identity variables are set."

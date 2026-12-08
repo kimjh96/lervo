@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { buildPage, open, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 const FRAME_MS = 1000 / 60;
 const VIEWPORT = { width: 960, height: 720 };
@@ -62,7 +62,7 @@ async function withPage(directory, options, use) {
       reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference",
     });
     const page = await context.newPage();
-    await open(page, site.url);
+    await openServed(page, site);
     await page.waitForFunction(() => globalThis.__harness !== undefined);
     await page.waitForSelector('[role="log"]');
     const own = () => webkitProcesses().filter((process) => !before.has(process.pid));

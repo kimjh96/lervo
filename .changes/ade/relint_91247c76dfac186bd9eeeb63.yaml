@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_91247c76dfac186bd9eeeb63"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A line opened at the end of a conversation stays in place as its details open, and every disclosure caret turns with its space instead of ahead of it."

@@ -11,6 +11,7 @@ import {
   MAXIMUM_BACKED_NAMES,
   nextStepsOfTurn,
   ownerStopped,
+  shownNextSteps,
   turnNames,
   withHeldEnd,
   withTurnNames,
@@ -186,7 +187,8 @@ function mention(
 }
 
 /**
- * Tells the conversation which records the ended turn named as its next steps (ADR-0731). A turn
+ * Tells the conversation which records the ended turn named as its next steps (ADR-0731), each
+ * with who gave it, who holds it, and its title, so the line is drawn whole when it arrives. A turn
  * that named none, or whose start or session is not known, tells nothing; a read that fails tells
  * nothing either, since the line only shows what was recorded.
  */
@@ -205,7 +207,7 @@ async function tellNextSteps(
   const ledger = await ports.ledger(root).catch(() => null);
   const next =
     ledger === null ? null : nextStepsOfTurn(ledger, at.providerSessionDigest, since, at.agent);
-  if (next !== null) ports.nextNamed(sessionId, next);
+  if (ledger !== null && next !== null) ports.nextNamed(sessionId, shownNextSteps(ledger, next));
 }
 
 /** The records the saved end changed itself. */

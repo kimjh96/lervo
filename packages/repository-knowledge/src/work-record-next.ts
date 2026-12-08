@@ -12,6 +12,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
+  type WorkParty,
   type WorkWait,
 } from "./work-record.js";
 
@@ -94,6 +95,37 @@ export function nextStepsOfTurn(
     .filter(([, wait]) => handedSince(wait, since, agent))
     .map(([itemId]) => itemId);
   return waits.length === 0 ? null : waits.slice(0, MAXIMUM_NEXT_STEPS);
+}
+
+/**
+ * A named step as a conversation shows it: the record, the party that gave it, the party that holds
+ * it, and its title. Each party keeps its kind, so a surface never reads Lervo as a person.
+ */
+export interface ShownNextStep {
+  readonly itemId: string;
+  readonly requester: WorkParty;
+  readonly holder: WorkParty;
+  readonly title: string;
+}
+
+/**
+ * The named steps as the ledger holds them now, in the order named, so a surface can draw them
+ * whole when the turn ends instead of reading each one after it shows. A record the ledger does not
+ * know is left out.
+ */
+export function shownNextSteps(ledger: WorkLedger, next: readonly string[]): ShownNextStep[] {
+  return next.flatMap((itemId) => {
+    const record = ledger.records.get(itemId);
+    if (record === undefined) return [];
+    return [
+      {
+        itemId,
+        requester: record.requester,
+        holder: record.with,
+        title: record.title,
+      },
+    ];
+  });
 }
 
 /** A named step whose record another agent holds, and the agent that holds it. IDs only. */

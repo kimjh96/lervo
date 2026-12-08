@@ -1,4 +1,5 @@
 import { PLAN_ITEM_ID } from "./plan-ledger.js";
+import { liftsOwnProblem } from "./work-record-closed-review.js";
 
 /**
  * ADR-0700: one record for one piece of work. A change to a record calls an agent; text never does.
@@ -541,7 +542,13 @@ export function foldWorkLedger(
     const current = records.get(record.itemId);
     if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
       continue;
-    if (current !== undefined && current.state !== "open") continue;
+    // A closed record stays as it ended, but for a reviewer's approval after its own problem.
+    if (
+      current !== undefined &&
+      current.state !== "open" &&
+      !liftsOwnProblem(current, record, event.payload.by)
+    )
+      continue;
     records.set(record.itemId, record);
     if (current === undefined && event.payload.cause === "asked") questions.add(record.itemId);
     changes += 1;

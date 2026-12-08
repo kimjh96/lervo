@@ -5,7 +5,9 @@ import {
   partyKey,
   pendingWorkCalls,
   sameParty,
+  type ShownNextStep,
   shownResults,
+  type WorkAgent,
   type WorkCall,
   type WorkLedger,
   type WorkMove,
@@ -34,6 +36,13 @@ import type { TurnWords } from "./work-room-words.js";
 import { problemReasonsFor } from "./work-problem-reason.js";
 import type { WorkExchange } from "./work-words-store.js";
 
+export interface OwnerDelegatePort {
+  /** The owner's delegate and the conversation it works in now; null when there is none. */
+  of(root: string, ledger: WorkLedger): Promise<WorkAgent | null>;
+  /** The delegate could not be read, so what the owner holds called nobody this pass. */
+  unreadable(root: string, error: unknown): void;
+}
+
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
   roots(): Promise<readonly string[]>;
@@ -44,6 +53,11 @@ export interface WorkRoomPorts {
   /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
   stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
   ledger(root: string): Promise<WorkLedger>;
+  /**
+   * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is
+   * called.
+   */
+  ownerDelegate?: OwnerDelegatePort;
   /** The records of a repository could not be read; the owner's list says so. */
   unreadable(root: string, error: unknown): void;
   /** Decides a move from the latest records and writes all of it, or none. */
@@ -88,10 +102,10 @@ export interface WorkRoomPorts {
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
   /**
-   * The records a saved turn's end named as its next steps, empty for `none` (ADR-0731). Not told
-   * of a turn that named none, so the surface shows nothing for it.
+   * The records a saved turn's end named as its next steps, as the ledger holds them, empty for
+   * `none` (ADR-0731). Not told of a turn that named none, so the surface shows nothing for it.
    */
-  nextNamed?(sessionId: string, next: readonly string[]): void;
+  nextNamed?(sessionId: string, next: readonly ShownNextStep[]): void;
   /**
    * A held turn end judged before a call went out could not be saved: its session shows that the
    * end was not recorded, as an end the link could not save does (pli_76a1a262), and the error is
@@ -151,6 +165,24 @@ function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string
   return wait?.on === "run" ? outputPath(handedWaitDirectory(root, itemId, wait.since)) : null;
 }
 
+/**
+ * The owner's delegate, read only while a record the owner holds has a call to make that it did
+ * not judge yet. A registry that does not read makes no call this pass and is reported, never
+ * silent (rule_71ba2fb3); the record stays in the owner's list until a later pass reads it.
+ */
+export async function ownerDelegateOf(
+  ports: Pick<WorkRoomPorts, "ownerDelegate">,
+  root: string,
+  ledger: WorkLedger,
+): Promise<WorkAgent | null> {
+  const port = ports.ownerDelegate;
+  if (port === undefined) return null;
+  return port.of(root, ledger).catch((error: unknown) => {
+    port.unreadable(root, error);
+    return null;
+  });
+}
+
 export class WorkDeliveries {
   /** By delivery: the sender of each turn this process made, the latest {@link SENDERS_KEPT}. */
   private readonly senders = new Map<string, DeliverySender>();
@@ -178,7 +210,8 @@ export class WorkDeliveries {
       await stopUnwaitedRunners(this.ports, root, ledger);
       ledger = await closeLanded(this.ports, root, ledger);
       const taken = new Set<string>();
-      for (const call of pendingWorkCalls(ledger, this.ports.now())) {
+      const delegate = await ownerDelegateOf(this.ports, root, ledger);
+      for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
         const key = partyKey(call.agent);
         if (taken.has(key)) continue;
         const turn = await this.deliveryOf(root, ledger, call);

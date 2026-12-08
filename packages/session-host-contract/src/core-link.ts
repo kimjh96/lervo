@@ -191,7 +191,10 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
  * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
  * numbers may still end the link on these two fields, so each has its own name. `core.work_next`
- * names `turns.watch`'s `nextSteps` (ADR-0731) for the same reason.
+ * names `turns.watch`'s `nextSteps` (ADR-0731) for the same reason. `work.read_people` says
+ * `work.read` takes and answers null for `fromAgentId` and `toAgentId`, the person, and never for
+ * Lervo, which `work_next` names `lervo` (pli_ea026e37): an older core answers `work: null` to such
+ * a request, which an interface would show as a failure.
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
@@ -221,6 +224,7 @@ export const advertisedCoreRequestNames = [
   "core.work_next",
   "message.read",
   "decoder.peer_sender",
+  "work.read_people",
 ] as const;
 
 export const coreLinkRequestSchemas = [

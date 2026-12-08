@@ -1,11 +1,10 @@
 // ADR-0755: an owner turn's assessment, kept while the cross-check that follows it waits. The
-// resident allows one provider call per worker turn (ADR-0752), so an assessment's cross-check
-// always runs in a later turn; without the kept assessment, that turn assessed the owner turn
-// again and deferred the cross-check again, and spent every foreground share doing so.
+// cross-check runs outside the share and the turn's quantum, so it waits only for a provider pause
+// or a call in flight; without the kept assessment, the next cycle would assess the owner turn
+// again and spend another call doing so.
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { providerAdmissionHolds } from "./foreground-share.js";
 import {
   assessInstructionCapture,
   type InstructionCaptureAssessmentCall,
@@ -26,7 +25,6 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { knowledgeProviderAdmissionState } from "./provider-admission.js";
-import { recordForegroundShareWait } from "./provider-admission-database.js";
 
 const KEPT_ASSESSMENT_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/assessed`;
 const KEPT_NAME = /^kcap_[a-f0-9]{24}\.json$/u;
@@ -104,26 +102,22 @@ export async function pruneKeptCaptureAssessments(root: string): Promise<void> {
 
 /**
  * Why the cross-check of a kept assessment would be deferred now, before the cycle reads the
- * catalog to settle it, or null when it may run. A turn the running turn's share holds counts as
- * owner-turn work waiting for it (ADR-0755).
+ * catalog to settle it, or null when it may run. The cross-check is admitted outside the share
+ * and the turn's quantum (ADR-0755), so only a pause or a call already in flight holds it: one at
+ * a time while a turn runs, the host's two otherwise.
  */
 async function crossCheckWait(
   context: InstructionCaptureContext,
 ): Promise<Extract<InstructionCaptureAssessmentCall, { status: "deferred" }>["reason"] | null> {
-  if (context.providerQuantum !== undefined && context.providerQuantum.remaining <= 0)
-    return "knowledge_capacity_unavailable";
-  const directory =
-    context.admissionDirectory === undefined ? {} : { directory: context.admissionDirectory };
   const admission = await knowledgeProviderAdmissionState({
     provider: context.provider,
-    ...directory,
+    ...(context.admissionDirectory === undefined ? {} : { directory: context.admissionDirectory }),
   });
-  const liveWorkPending = await context.liveWorkPending();
-  if (!providerAdmissionHolds(admission, liveWorkPending)) return null;
   if (admission.paused) return "knowledge_provider_paused";
-  if (!liveWorkPending) return "knowledge_capacity_unavailable";
-  await recordForegroundShareWait({ shareClass: "owner_turns", ...directory });
-  return "knowledge_foreground_yield";
+  const liveWorkPending = await context.liveWorkPending();
+  if (liveWorkPending && admission.activeCalls >= 1) return "knowledge_foreground_yield";
+  if (admission.activeCalls >= 2) return "knowledge_capacity_unavailable";
+  return null;
 }
 
 /** One queued turn's call: a fresh assessment, or the kept one whose cross-check waited. */

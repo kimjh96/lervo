@@ -18,6 +18,7 @@ import {
 
 import { knowledgeReviewCallCeiling } from "./change-review-host.js";
 import { acquireKnowledgeProviderAdmission } from "./provider-admission.js";
+import type { OutsideSharePurpose } from "./foreground-share.js";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 export const INSTRUCTION_CAPTURE_STAGE = "instruction_capture";
@@ -121,8 +122,9 @@ interface GovernedCallIdentity {
   stage: string;
   /**
    * A scope call for an owner rule text an applied statement marked and no derivation has
-   * decided (ADR-0733). It does not spend the cycle's provider quantum and is admitted outside
-   * the foreground share's spacing; the caller bounds it to two calls per text.
+   * decided (ADR-0733), or an enforcement call of a text no derivation has run on (ADR-0769). It
+   * does not spend the cycle's provider quantum and is admitted outside the foreground share's
+   * spacing; the caller bounds it to two calls per text.
    */
   placement?: boolean;
   /**
@@ -132,6 +134,21 @@ interface GovernedCallIdentity {
    * calls made one at a time.
    */
   turnRejudge?: boolean;
+  /**
+   * The ADR-0561 cross-check of the owner rule this turn's assessment planned. It is admitted
+   * while a turn runs on a placement call's terms and does not spend the cycle's provider quantum,
+   * so the rule settles in the cycle that assessed it instead of waiting a second share interval
+   * behind which every later owner turn queues (ADR-0755). Each assessment gets at most one.
+   */
+  crossCheck?: boolean;
+}
+
+/** The admission purpose of a call made outside the share, or none for a share call. */
+function outsideSharePurpose(call: GovernedCallIdentity): OutsideSharePurpose | undefined {
+  if (call.placement === true) return "owner_rule_placement";
+  if (call.turnRejudge === true) return "owner_rule_turn_rejudge";
+  if (call.crossCheck === true) return "owner_rule_cross_check";
+  return undefined;
 }
 
 type CatalogEntries = ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
@@ -172,8 +189,8 @@ interface GovernedCall {
 async function runPreparedGovernedCall(
   input: GovernedCall & { prepare(): Promise<GovernedCallInputs> },
 ): Promise<InstructionCaptureAssessmentCall> {
-  const placement = input.call.placement === true;
-  const outsideQuantum = placement || input.call.turnRejudge === true;
+  const purpose = outsideSharePurpose(input.call);
+  const outsideQuantum = purpose !== undefined;
   if (
     !outsideQuantum &&
     input.context.providerQuantum !== undefined &&
@@ -209,11 +226,7 @@ async function runPreparedGovernedCall(
     admission = await acquireKnowledgeProviderAdmission({
       repositoryRoot: context.storage.paths.repositoryRoot,
       provider: context.provider,
-      ...(placement
-        ? { purpose: "owner_rule_placement" as const }
-        : input.call.turnRejudge === true
-          ? { purpose: "owner_rule_turn_rejudge" as const }
-          : {}),
+      ...(purpose === undefined ? {} : { purpose }),
       shareClass: "owner_turns",
       liveWorkPending: () => context.liveWorkPending(),
       ...(context.admissionDirectory === undefined

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_13bc3a04544186a6f4a40160"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A failed agent memory cycle or subject origin backfill is now kept as an agent_memory_step_failed item (cycle, origins) until it next runs through, instead of being dropped."

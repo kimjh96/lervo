@@ -148,7 +148,7 @@
 /* A clause lays out as text while still, so the sentence's ellipsis applies; while the clauses
    move it is a box whose width moves, clipped to it. */
 .clause[data-moving] {
-  display: inline-block;
+  display: inline-flex;
   overflow: clip;
   vertical-align: top;
 }
@@ -157,6 +157,41 @@
    alike with its separator (ADE motion, rule 6). */
 .clause[data-moving][data-open-end] {
   overflow: visible;
+}
+
+/* A place's words while they cross: every words it holds stand over one another at its start edge,
+   the first in flow and the rest laid over it, in a box whose width moves to the new words' width
+   while the old are clipped as they fade (ADE motion, "Working status"). */
+.box {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: clip;
+}
+
+.over {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+/* The separator after a place rides at its end. Where it stays or comes, a place narrower than its
+   words and separator cuts the words, as one that opens does; where it goes, the place cuts the
+   separator before its words (rule 6). */
+.clause[data-moving] > [data-after] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: clip;
+  margin-inline-start: auto;
+}
+
+.clause[data-moving][data-rides] > .box {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.clause[data-moving][data-rides] > [data-after] {
+  flex: none;
 }
 
 .comma {

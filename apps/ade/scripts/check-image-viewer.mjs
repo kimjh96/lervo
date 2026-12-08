@@ -17,7 +17,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildPage, open, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 /** The times of a crossing to read, in milliseconds from the last move. */
 const TIMES = [0, 24, 48, 72, 96, 120, 144, 168, 192, 240];
@@ -120,7 +120,7 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
-        await open(page, site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__viewer !== undefined);
         await check(page);
         assert.deepEqual(errors, []);

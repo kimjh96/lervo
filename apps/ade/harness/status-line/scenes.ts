@@ -2,64 +2,13 @@
 // at each time, from the mockup the owner confirmed (`~/.lervo/mockups/ade-status-line`). They are
 // its everyday changes, the rapid changes it holds the line to, and three stretches of real agent
 // work replayed with their own timing. `main.tsx` shows them on the virtual clock.
-import type { BackgroundLine } from "../../src/features/conversation/model/background-line";
+import { motion } from "@lervo/design-tokens";
+
 import type { LinePause } from "../../src/features/conversation/model/line-content";
-import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import replayPair from "./replay-pair.json";
 import replaySolo from "./replay-solo.json";
 import replayTeam from "./replay-team.json";
-
-export const TEAM = ["Yuna", "Haru", "Eren", "Orin", "Sena", "Noel"] as const;
-type Name = (typeof TEAM)[number];
-
-/** What the line reads at one moment. */
-export interface Records {
-  readonly agents: readonly LineAgent[];
-  readonly background: BackgroundLine | null;
-  readonly pause: LinePause | null;
-}
-
-/** An agent at work, or waiting on the owner with `needs`. */
-function at(name: Name, activity: string, more: { needs?: boolean; retrying?: boolean } = {}) {
-  return {
-    agentId: `agt_${name}`,
-    name,
-    lead: name === "Yuna",
-    needsYou: more.needs === true,
-    retrying: more.retrying === true,
-    activity: more.needs === true ? "Needs you" : activity,
-    startedAtMs: -120_000,
-  } satisfies LineAgent;
-}
-
-/** Work left running after the turns of `names`, one command each. */
-function left(...names: Name[]): BackgroundLine {
-  return {
-    agents: names.map((name) => ({
-      agentId: `agt_${name}`,
-      name,
-      tasks: [
-        { id: `task_${name}`, kind: "command", description: "pnpm test --watch", startedAtMs: -1 },
-      ],
-      unconfirmed: false,
-    })),
-  };
-}
-
-const r = (
-  agents: LineAgent[],
-  background: BackgroundLine | null = null,
-  pause: LinePause | null = null,
-): Records => ({ agents, background, pause });
-export const none = r([]);
-
-/** A scene: the records before, then what changes at each time, and how long to watch. */
-export interface Scene {
-  readonly width: number;
-  readonly before: Records;
-  readonly steps: readonly (readonly [atMs: number, records: Records])[];
-  readonly watchMs: number;
-}
+import { at, left, type Name, none, r, type Scene, TEAM } from "./scene-records";
 
 /**
  * A stretch of real agent work, from session transcripts with their own timing: each step the
@@ -165,6 +114,29 @@ const STRESS: Record<string, Scene> = {
     ],
     watchMs: 1800,
   },
+  // The words that went come back 120 ms into a change, faded below half: turning back to them
+  // then would blink them, so the change shows whole and dwells first (ADE motion, rule 3).
+  "back-faint": {
+    width: 640,
+    before: r([at("Yuna", "Thinking")]),
+    steps: [
+      [0, r([at("Yuna", "Read is running")])],
+      [120, r([at("Yuna", "Thinking")])],
+    ],
+    watchMs: 1600,
+  },
+  // The words come back 40 ms into a change, while still above half: the line turns back to them
+  // at once, so the new words never show whole.
+  "back-quick": {
+    width: 640,
+    before: r([at("Yuna", "Thinking")]),
+    steps: [
+      [0, r([at("Yuna", "Read is running")])],
+      [40, r([at("Yuna", "Thinking")])],
+    ],
+    watchMs: 1600,
+    fleeting: "Yuna · Read is running",
+  },
   // The turn ends 60 ms into a change.
   "stop-mid": {
     width: 640,
@@ -190,6 +162,42 @@ const STRESS: Record<string, Scene> = {
   "replay-team": replayed(replayTeam),
 };
 
+/**
+ * The dot's tone beside the words: someone needs the owner while the words of their work still
+ * dwell, and goes back to work. The dot turns amber only as "Needs you" comes in, and back only as
+ * the work's words do (Mira, pli_00931cd7).
+ */
+const TONES: Record<string, Scene> = {
+  "needs-after-work": {
+    width: 640,
+    before: r([at("Yuna", "Writing a reply")]),
+    steps: [
+      [0, r([at("Yuna", "Thinking")])],
+      [400, r([at("Yuna", "", { needs: true })])],
+    ],
+    watchMs: 1600,
+    tones: {
+      "Yuna · Writing a reply": "working",
+      "Yuna · Thinking": "working",
+      "Yuna · Needs you": "attention",
+    },
+  },
+  "work-after-needs": {
+    width: 640,
+    before: r([at("Yuna", "", { needs: true })]),
+    steps: [
+      [0, r([at("Yuna", "Thinking")])],
+      [400, r([at("Yuna", "Read is running")])],
+    ],
+    watchMs: 1600,
+    tones: {
+      "Yuna · Needs you": "attention",
+      "Yuna · Thinking": "working",
+      "Yuna · Read is running": "working",
+    },
+  },
+};
+
 /** Every scene, with the pause the line shows when agents stopped in a loop. */
 export function scenesOf(paused: LinePause): Record<string, Scene> {
   const SCENES: Record<string, Scene> = {
@@ -203,6 +211,23 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
         [1200, r([at("Yuna", "Writing a reply")])],
       ],
       watchMs: 1760,
+    },
+    // A clause's words change to longer ones and to shorter ones, with a clause after it that
+    // stays: however far the places move, they stop at `enter`, and the separator between the two
+    // rides at the end of the first place (Mira, pli_23951450 and pli_da3097db).
+    "cross-long": {
+      width: 640,
+      before: r([at("Yuna", "Thinking")], left("Haru")),
+      steps: [[0, r([at("Yuna", "Waiting for the release workflow to finish")], left("Haru"))]],
+      watchMs: 760,
+      settlesBy: motion.enterMs,
+    },
+    "cross-short": {
+      width: 640,
+      before: r([at("Yuna", "Thinking")], left("Haru")),
+      steps: [[0, r([at("Yuna", "Waiting")], left("Haru"))]],
+      watchMs: 760,
+      settlesBy: motion.enterMs,
     },
     stop: {
       width: 640,
@@ -322,5 +347,5 @@ export function scenesOf(paused: LinePause): Record<string, Scene> {
     },
   };
 
-  return { ...SCENES, ...STRESS };
+  return { ...SCENES, ...STRESS, ...TONES };
 }

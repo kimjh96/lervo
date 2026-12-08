@@ -188,6 +188,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       since: now,
       agentId: null,
       now: at,
+      countedRules: [],
     });
     expect(report.violations.length).toBeGreaterThan(0);
     expect(report.violations.map((item) => item.correctionUnchecked)).toEqual(
@@ -818,6 +819,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       since: now,
       agentId: null,
       now: later,
+      countedRules: [],
     });
     expect(report.violations.map((item) => item.found)).toContain("after_hold");
   });
@@ -908,6 +910,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       since: now,
       agentId: null,
       now: later,
+      countedRules: [],
     });
     expect(report.violations.map((item) => [item.found, item.held, item.putRight])).toEqual([
       ["first_stop", true, false],

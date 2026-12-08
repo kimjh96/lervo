@@ -16,6 +16,14 @@ async function git(root: string, args: readonly string[]): Promise<string> {
   return stdout;
 }
 
+const MARK = "\x01";
+/**
+ * A commit's header in the log: a mark, then hash, parents, author, committer, and raw committer
+ * date, apart by a second control byte. Git ends it with NUL and opens its paths on a new line.
+ */
+const HEADER =
+  /^\n?\x01([0-9a-f]{40,64})\x02([0-9a-f ]*)\x02([^\x02]*)\x02([^\x02]*)\x02(\d+ [+-]\d{4})$/;
+
 /** A commit Lervo made on the base branch, as a replay needs it. */
 export interface LervoBaseCommit {
   readonly sha: string;
@@ -45,38 +53,54 @@ export async function baseBranchCommits(
   remote: string,
   local: string,
 ): Promise<BaseBranchCommits> {
+  // One read names every commit of the range with the paths it touched, so the paths of the
+  // owner's commits cost no Git process per commit. Renames stay two paths, so both sides compare.
+  // `--root` lists a root commit's paths even where `log.showRoot` is false, so it never looks like
+  // a commit that changes nothing.
   const log = await git(root, [
     "log",
+    "--root",
     "--reverse",
     "--date=raw",
-    "--format=%H%x00%P%x00%ae%x00%ce%x00%cd",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    "--format=%x01%H%x02%P%x02%ae%x02%ce%x02%cd",
     `${remote}..${local}`,
   ]);
   const lervo: LervoBaseCommit[] = [];
   const other: string[] = [];
+  const paths = new Set<string>();
   let merge = false;
-  for (const line of log.split("\n")) {
-    if (line.trim() === "") continue;
-    const [sha, parents, author, committer, committerDate] = line.split("\0");
+  let owners = false;
+  let first = false;
+  for (const token of log.split("\0")) {
+    const header = HEADER.exec(token);
+    if (header === null) {
+      // A token that opens with the mark but is no header is refused, so no commit drops unread.
+      if (token.startsWith(MARK) || token.startsWith(`\n${MARK}`))
+        throw new Error(`Git log header not read: ${JSON.stringify(token.slice(0, 120))}`);
+      // A path the current commit touched; Git opens a commit's paths with one newline.
+      const path = first && token.startsWith("\n") ? token.slice(1) : token;
+      first = false;
+      if (owners && path !== "") paths.add(path);
+      continue;
+    }
+    first = true;
+    const [, sha, parents, author, committer, committerDate] = header;
     const single = parents!.trim().split(" ").length === 1;
     if (!single) merge = true;
-    if (
+    owners = !(
       single &&
       author === KNOWLEDGE_OUTPUT_COMMIT_AUTHOR.email &&
       committer === KNOWLEDGE_OUTPUT_COMMIT_AUTHOR.email
-    )
-      lervo.push({ sha: sha!, committerDate: committerDate ?? "" });
-    else other.push(sha!);
+    );
+    if (owners) other.push(sha!);
+    else lervo.push({ sha: sha!, committerDate: committerDate! });
   }
   if (other.length === 0 || merge) return { lervo, other, landed: [] };
   // A commit of the owner's that a squash or rebase merge already landed differs from the remote's
   // copy by patch and ancestry, but not by content.
-  const paths = new Set<string>();
-  for (const sha of other)
-    for (const path of (
-      await git(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", sha])
-    ).split("\0"))
-      if (path !== "") paths.add(path);
   // Commits that change nothing leave nothing to lose.
   if (paths.size === 0) return { lervo, other: [], landed: other };
   const same = await git(root, ["diff", "--quiet", "--no-renames", remote, local, "--", ...paths])

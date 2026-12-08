@@ -13,7 +13,12 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
-import { recordAndHold, unheldTurns } from "./turn-judgment-hold.js";
+import {
+  languageRules,
+  recordAndHold,
+  unheldCandidates,
+  unheldTurns,
+} from "./turn-judgment-hold.js";
 import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
@@ -274,8 +279,9 @@ export async function judgeWholeTurn(
     )
     .slice(0, EARLIER_TURNS);
   // What no hold reached is held now, with the turn's own and earlier violations (ADR-0753); a
-  // second `Stop` that judges its turn again holds nothing, so it takes none.
-  const unheld = hold ? unheldTurns(recorded, turn, earlier, now) : [];
+  // second `Stop` that judges its turn again holds nothing, so it takes none. Which candidates a
+  // hold may name is known once their rules are read (ADR-0770).
+  const candidates = hold ? unheldCandidates(recorded, turn, earlier, now) : [];
   // Read once: its actions and writes select narrower rules, and the judgment reads its words.
   const reading = ports.reading(input.provider);
   const read =
@@ -300,7 +306,7 @@ export async function judgeWholeTurn(
       }),
       include: [
         ...earlier.flatMap((item) => item.rules.map((rule) => rule.ruleId)),
-        ...unheld.flatMap((item) => [
+        ...candidates.flatMap((item) => [
           ...item.violations.map((violation) => violation.ruleId),
           ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
         ]),
@@ -327,6 +333,8 @@ export async function judgeWholeTurn(
     for (const [ruleId, rule] of chosen?.byId ?? [])
       if (!rules.byId.has(ruleId)) rules.byId.set(ruleId, rule);
   addPromiseRequirement(rules.byId, work);
+  const countedOnly = languageRules(rules.byId);
+  const unheld = unheldTurns(candidates, countedOnly);
   const jobs: TurnJudgmentJob[] = [
     // An earlier turn whose rules cannot be read now stays unchecked for a later judgment.
     ...earlier.flatMap((item, at): TurnJudgmentJob[] => {
@@ -370,6 +378,7 @@ export async function judgeWholeTurn(
     earlier,
     unheld,
     ruleText: rules.byId,
+    countedOnly,
     hold,
   });
 }

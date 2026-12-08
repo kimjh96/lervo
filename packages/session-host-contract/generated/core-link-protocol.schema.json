@@ -1951,10 +1951,24 @@
                   "$ref": "#/$defs/Identifier"
                 },
                 "fromAgentId": {
-                  "$ref": "#/$defs/Identifier"
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "toAgentId": {
-                  "$ref": "#/$defs/Identifier"
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "title": {
                   "type": "string",

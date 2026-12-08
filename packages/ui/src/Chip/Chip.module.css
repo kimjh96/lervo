@@ -1,0 +1,105 @@
+/* A round-ended chip: quiet words, the filled-surface tints under the pointer and while shown, so
+   it shows on a card's glass and in an input's fill in both modes. */
+.chip {
+  display: inline-flex;
+  gap: var(--space-6);
+  align-items: center;
+  border: 0;
+  border-radius: var(--radius-full);
+  font: inherit;
+  background: transparent;
+  cursor: pointer;
+  /* Hover and the shown state change as a control's colors do, never at once. */
+  transition:
+    color var(--motion-duration-color) var(--motion-easing-standard),
+    background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.chip[data-size="md"] {
+  height: var(--size-control-md);
+  padding-inline: var(--space-6) var(--space-10);
+  color: var(--color-text-secondary);
+  font-size: var(--type-meta-size);
+}
+
+/* The first mark sits centered in the chip's round end, so the fill and the mark share one center
+   and one curve (ADE craft rules, 26). */
+.chip[data-size="md"][data-leading-mark] {
+  padding-inline-start: calc((var(--size-control-md) - var(--size-mark-sm)) / 2);
+}
+
+/* An icon's own room already pads the far end, such as a menu chip's chevron. */
+.chip[data-size="md"][data-trailing-icon] {
+  padding-inline-end: var(--space-8);
+}
+
+.chip[data-size="sm"] {
+  gap: var(--space-4);
+  height: var(--size-control-sm);
+  padding-inline: var(--space-8);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+}
+
+.chip:hover:not(:disabled) {
+  color: var(--color-text-primary);
+}
+
+.chip[data-size="md"]:hover:not(:disabled) {
+  background: var(--color-surface-hover-filled);
+}
+
+.chip[data-done] {
+  color: var(--color-text-secondary);
+}
+
+.chip[data-done] svg {
+  color: var(--color-accent);
+}
+
+.chip[data-on] {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover-filled);
+}
+
+.chip[aria-expanded="true"] {
+  background: var(--color-surface-selected-filled);
+}
+
+/* Held down, the chip's fill takes a step of the primary text color over what it shows under the
+   pointer (ADE design system, "States"): nothing for a small chip, the filled hover for a chip
+   that has one or is on, and the selected fill while its menu is open. */
+.chip:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    transparent
+  );
+}
+
+.chip[data-size="md"]:active:not(:disabled),
+.chip[data-on]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-hover-filled)
+  );
+}
+
+.chip[aria-expanded="true"]:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-selected-filled)
+  );
+}
+
+.chip:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.chip:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

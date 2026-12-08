@@ -1,6 +1,6 @@
-// What the interface's WebKit drivers share: building a page of `harness/`, serving it, and
-// starting Playwright's WebKit (ADE performance, "Measurement"). The WebKit is Playwright's build,
-// not the shell's system webview.
+// What the interface's WebKit drivers share: building a page of `harness/`, serving it, opening it,
+// and starting Playwright's WebKit (ADE performance, "Measurement"). The WebKit is Playwright's
+// build, not the shell's system webview.
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -25,7 +25,7 @@ async function buildFolder(folder, directory) {
           find: /^@formatjs\/icu-messageformat-parser$/u,
           replacement: "@formatjs/icu-messageformat-parser/no-parser.js",
         },
-        // The catalog reaches the session host's contract, whose package exports only built
+        // A harness page reaches the session host's contract, whose package exports only built
         // files; the source builds without the package being built first.
         {
           find: /^@lervo\/session-host-contract$/u,
@@ -40,9 +40,6 @@ async function buildFolder(folder, directory) {
 /** Builds the working tree's page of `harness/<name>` into a directory. */
 export const buildPage = (name, directory) => buildFolder(join("harness", name), directory);
 
-/** Builds the working tree's component catalog into a directory. */
-export const buildCatalog = (directory) => buildFolder("catalog", directory);
-
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -52,10 +49,20 @@ const TYPES = {
   ".svg": "image/svg+xml",
 };
 
-/** Serves a built page's directory on a free local port. */
+/**
+ * Serves a built page's directory on a free local port. `pending()` names the requests it is
+ * still answering, neither answered in full nor closed, for `openServed` to report.
+ */
 export function serve(directory) {
   const base = resolve(directory);
+  const answering = new Set();
   const server = createServer((request, response) => {
+    const seen = { path: request.url, since: Date.now(), state: "received" };
+    answering.add(seen);
+    // A response ends once it is answered in full or its connection closes; one cut off midway
+    // waits for nothing more, so a later timeout must not name it.
+    response.on("finish", () => answering.delete(seen));
+    response.on("close", () => answering.delete(seen));
     const path = normalize(decodeURIComponent(new URL(request.url, "http://localhost").pathname));
     const file = join(base, path === "/" ? "index.html" : path);
     if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
@@ -68,37 +75,65 @@ export function serve(directory) {
       "cross-origin-opener-policy": "same-origin",
       "cross-origin-embedder-policy": "require-corp",
     });
+    seen.state = "sending";
     createReadStream(file).pipe(response);
   });
   return new Promise((done) => {
     server.listen(0, "127.0.0.1", () =>
-      done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() }),
+      done({
+        url: `http://127.0.0.1:${server.address().port}/`,
+        pending: () => [...answering],
+        close: () => server.close(),
+      }),
     );
   });
 }
 
 /**
- * Opens a served page and waits for its load. A load that never comes names the requests still
- * unfinished, or none, so a check that times out says what held the page rather than only how long
- * it waited (pli_a7c6bec8).
+ * Opens a page `serve` serves and waits for its load. A load that times out names every request
+ * the page started and never finished, as WebKit and as the server saw it, so a load that hangs on
+ * a runner says which request held it (pli_a7c6bec8).
  */
-export async function open(page, url) {
-  const unfinished = new Set();
-  const start = (request) => unfinished.add(request);
-  const end = (request) => unfinished.delete(request);
-  page.on("request", start);
-  page.on("requestfinished", end);
-  page.on("requestfailed", end);
+export async function openServed(page, site) {
+  const start = Date.now();
+  const started = new Map();
+  const onRequest = (request) =>
+    started.set(request, { url: request.url(), type: request.resourceType(), since: Date.now() });
+  const onResponse = (response) => {
+    const seen = started.get(response.request());
+    if (seen !== undefined) seen.status = response.status();
+  };
+  const onFinished = (request) => started.delete(request);
+  const onFailed = (request) => {
+    const seen = started.get(request);
+    if (seen !== undefined) seen.failure = request.failure()?.errorText ?? "failed";
+  };
+  page.on("request", onRequest);
+  page.on("response", onResponse);
+  page.on("requestfinished", onFinished);
+  page.on("requestfailed", onFailed);
   try {
-    await page.goto(url);
+    await page.goto(site.url);
   } catch (error) {
-    const held = [...unfinished].map((request) => request.url()).join(", ");
-    error.message += `\n  unfinished requests: ${held === "" ? "none" : held}`;
+    if (error?.name !== "TimeoutError") throw error;
+    const at = (since) => `${since - start} ms`;
+    const inPage = [...started.values()].map(
+      (seen) =>
+        `  page: ${seen.type} ${seen.url} from ${at(seen.since)}, ${
+          seen.failure ?? (seen.status === undefined ? "no response" : `status ${seen.status}`)
+        }`,
+    );
+    const onServer = site
+      .pending()
+      .map((seen) => `  server: ${seen.path} from ${at(seen.since)}, ${seen.state}`);
+    const lines = [...inPage, ...onServer];
+    error.message += `\nUnfinished requests:\n${lines.length === 0 ? "  none" : lines.join("\n")}`;
     throw error;
   } finally {
-    page.off("request", start);
-    page.off("requestfinished", end);
-    page.off("requestfailed", end);
+    page.off("request", onRequest);
+    page.off("response", onResponse);
+    page.off("requestfinished", onFinished);
+    page.off("requestfailed", onFailed);
   }
 }
 

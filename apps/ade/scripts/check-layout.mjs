@@ -4,7 +4,8 @@
 // reads as one column, and the row keeps one height. It also opens and folds a message nobody can
 // tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened
 // list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
-// (`layout-tool-lines.mjs`), and keeps one room at every change of speaker (`layout-speakers.mjs`).
+// (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
+// keeps a line the person opens or closes where it stands (`layout-following.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -18,7 +19,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildPage, open, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { footerNoticeChecks } from "./layout-footer-notice.mjs";
+import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
@@ -342,6 +345,8 @@ Object.assign(
   toolLineChecks,
   unsureChecks,
   speakerChecks,
+  footerNoticeChecks,
+  followingChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
@@ -356,7 +361,7 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
-        await open(page, site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__layout !== undefined);
         await check(page);
         assert.deepEqual(errors, []);

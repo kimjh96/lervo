@@ -36,8 +36,11 @@ export * from "./git-ignored-paths.js";
 export {
   measureProcessCost,
   observeProcessCost,
+  openProcessCostScopes,
   recordSynchronousGitProcess,
+  watchOpenProcessCostScopes,
   withProcessCostScope,
+  type OpenProcessCostScope,
   type ProcessCostMeasurement,
   type ProcessCostScope,
   type ProcessCostSnapshot,
@@ -323,6 +326,8 @@ export * from "./knowledge-rule-conflict.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
 export * from "./knowledge-rule-enforcement.js";
+export * from "./knowledge-rule-call-denials.js";
+export * from "./knowledge-rule-move-denials.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
@@ -360,6 +365,7 @@ export * from "./work-record-for-owner.js";
 export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
 export * from "./work-record-lervo.js";
+export * from "./work-record-lift.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-drop.js";
 export * from "./work-record-names.js";

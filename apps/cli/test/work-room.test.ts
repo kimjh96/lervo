@@ -12,6 +12,7 @@ import {
   OWNER,
   MAXIMUM_WAITS,
   ownersWork,
+  type ShownNextStep,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -86,7 +87,7 @@ class Host {
   failing = 0;
   /** What each turn's end said of its names, by session. */
   readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
-  readonly nexts: [string, readonly string[]][] = [];
+  readonly nexts: [string, readonly ShownNextStep[]][] = [];
   readonly unrecorded: string[] = [];
   readonly openings = new Map<string, string>();
   /** The type of every event the room wrote, in order. */
@@ -1498,7 +1499,21 @@ describe("the next steps a turn named (ADR-0731)", () => {
     };
     await name([root]);
     await host.end("juno", "I will finish the store next.");
-    expect(host.nexts).toEqual([[session("juno"), [root]]]);
+    // Each step goes with who gave it, who holds it, and its title, so the line is drawn whole.
+    const record = host.ledger.records.get(root)!;
+    expect(host.nexts).toEqual([
+      [
+        session("juno"),
+        [
+          {
+            itemId: root,
+            requester: record.requester,
+            holder: record.with,
+            title: record.title,
+          },
+        ],
+      ],
+    ]);
   });
 
   it("tells nothing of a turn that named no step", async () => {

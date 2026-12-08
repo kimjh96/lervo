@@ -71,6 +71,8 @@
   font-size: var(--type-list-size);
 }
 
+/* A choice among a sheet's fields, such as a role, until the select field joins the package; a
+   field for words is a `TextField`. */
 .input {
   padding-inline: var(--space-12);
   color: var(--color-text-primary);
@@ -170,13 +172,6 @@
 .secondary:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
-}
-
-/* A description takes a few lines, with the input's surface. */
-.input[data-multiline] {
-  height: auto;
-  padding-block: var(--space-8);
-  resize: none;
 }
 
 /* An action apart from saving, such as removing, sits at the start, away from Cancel and the

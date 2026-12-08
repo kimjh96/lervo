@@ -1,9 +1,11 @@
+import { LERVO, OWNER, type WorkParty } from "@lervo/repository-knowledge";
 import { coreLinkProtocolDocument } from "@lervo/session-host-contract";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 
 import {
   mentionsShown,
+  nextShown,
   NOTICE_VALUE_UNITS,
   noticeValue,
   WorkNotices,
@@ -69,6 +71,36 @@ describe("lines for a conversation (ADR-0700)", () => {
     expect(Object.keys(lines[1]!.parameters)).toEqual(["turn"]);
     expect(Object.keys(lines[2]!.parameters)).toHaveLength(16);
     expect(lines[2]!.parameters).not.toHaveProperty("mention15");
+    for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
+  });
+
+  it("say each named step with who gave it, who holds it, and its title (ADR-0731)", () => {
+    const { made, written, write } = notices();
+    made.sendWith(write);
+    const item = `pli_${"b".repeat(24)}`;
+    const agent = (agentId: string): WorkParty => ({ kind: "agent", agentId, workspaceId: "wsp" });
+    const step = (n: number) => ({
+      itemId: item,
+      requester: n === 0 ? OWNER : n === 3 ? LERVO : agent("agt_eren"),
+      holder: n === 4 ? LERVO : agent("agt_orin"),
+      title: n === 1 ? "x".repeat(400) : `Review #${n}`,
+    });
+    made.add("s1", "work_next", nextShown(Array.from({ length: 20 }, (_, n) => step(n))));
+    // A turn that named `none` says so with no step.
+    made.add("s1", "work_next", nextShown([]));
+    const lines = written.flatMap(({ notices: sent }) => sent as { parameters: object }[]);
+    const [named, none] = lines.map(({ parameters }) => parameters as Record<string, string>);
+    // A person reads `-` and Lervo `lervo`, never a person's `-` (pli_ea026e37); the line holds at
+    // most 16 steps.
+    expect(named!.next0).toBe(`${item} - agt_orin Review #0`);
+    expect(named!.next2).toBe(`${item} agt_eren agt_orin Review #2`);
+    expect(named!.next3).toBe(`${item} lervo agt_orin Review #3`);
+    expect(named!.next4).toBe(`${item} agt_eren lervo Review #4`);
+    expect(Object.keys(named!)).toHaveLength(16);
+    // A long title is cut with an ellipsis where the link would refuse the value.
+    expect(named!.next1).toHaveLength(NOTICE_VALUE_UNITS);
+    expect(named!.next1!.endsWith("…")).toBe(true);
+    expect(none).toEqual({});
     for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
   });
 
