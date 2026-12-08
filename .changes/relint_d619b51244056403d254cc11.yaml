@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d619b51244056403d254cc11"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A line saying a turn end, stop, or message was not saved now waits on disk until an app takes it, so a core exit or a closed link no longer drops it"
