@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d30d42cb546edd12851bace3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "work.read now reads work a person or Lervo gave or holds: such a party is null in the request and the answer, work a person gave reads as the change that created it, and the core advertises work.read_people."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_55bb2c260e729561c1f67993"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The knowledge host's cycle cost line names each owner-turn step in its own scope (instruction capture, rule scope, rule enforcement, turn judgment, rule report, rule repeats, agent memory), so the step that spends host CPU can be found."

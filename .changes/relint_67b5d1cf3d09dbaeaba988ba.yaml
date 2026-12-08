@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_67b5d1cf3d09dbaeaba988ba"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge queries and attention reads resume execution evidence verification after a verified anchor instead of walking the whole event log on every call; the whole log is walked again at least once a day."
