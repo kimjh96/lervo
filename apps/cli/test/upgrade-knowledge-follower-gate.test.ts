@@ -1,6 +1,6 @@
 import { mkdtempSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -239,6 +239,56 @@ describe("upgrade knowledge stages leave their change in the working tree (ADR-0
     expect((await asFollower(() => plan(root))).stages.knowledge).toMatchObject({
       disposition: "lervo_debt",
       reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+  }, 60_000);
+
+  // Orin, #1512: the plan moves an ignored flat manifest to a shard Git does not ignore. Its one
+  // unignored path is the move's destination, so the stage writes the repository and waits.
+  it("holds a stage whose only unignored path is where a move puts an ignored file", async () => {
+    const root = await repository();
+    // Converged in the foreground and committed whole, so only the manifest below is left.
+    await apply(root);
+    const commitAll = async (message: string) => {
+      await execute("git", ["-C", root, "add", "-A"]);
+      await execute("git", ["-C", root, "commit", "-q", "--no-verify", "-m", message], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Developer",
+          GIT_AUTHOR_EMAIL: "dev@example.invalid",
+          GIT_COMMITTER_NAME: "Developer",
+          GIT_COMMITTER_EMAIL: "dev@example.invalid",
+        },
+      });
+    };
+    await commitAll("chore: converge");
+    await appendFile(resolve(root, ".gitignore"), "\n.lervo/generated/semantic-manifests/*.json\n");
+    await commitAll("chore: ignore flat semantic manifests");
+    const flat = `.lervo/generated/semantic-manifests/sem_${"ab".repeat(12)}.json`;
+    await mkdir(resolve(root, ".lervo/generated/semantic-manifests"), { recursive: true });
+    await writeFile(resolve(root, flat), JSON.stringify({ kind: "semantic", outputs: [] }));
+    const status = async () =>
+      (await execute("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"])).stdout;
+    const before = await status();
+    // Git ignores the flat manifest, and nothing is under the shard yet.
+    expect(before).not.toContain("semantic-manifests/");
+    const waiting = await asFollower(() => plan(root));
+    expect(waiting.stages.knowledge).toMatchObject({
+      disposition: "lervo_debt",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+    const receipt = await asFollower(() => apply(root));
+    expect(receipt.skippedStages).toContainEqual({
+      stage: "knowledge",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+    // No untracked shard is left for someone to commit, and the flat manifest stays.
+    expect(await status()).toBe(before);
+    await expect(access(resolve(root, flat))).resolves.toBeUndefined();
+    // A foreground upgrade applies the same plan, so the move it holds is a real one.
+    const foreground = await plan(root);
+    expect(foreground.stages.knowledge).toMatchObject({
+      disposition: "safe_apply",
+      writesRepository: true,
     });
   }, 60_000);
 });
