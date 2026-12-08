@@ -94,6 +94,24 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     }
   });
 
+  it("leaves the end of the core's own wait to the open work under the record", () => {
+    // Only a wait the worker handed Lervo wakes it past open work; the core's own wait for
+    // background work still waits for the step under the record (pli_f0455bad).
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    room.calls();
+    room.apply({
+      ok: true,
+      itemId: work,
+      events: waitForBackground(room.ledger, { itemId: work, agent: haru, now: later(1) }),
+    });
+    room.given(haru, haru, work, "a step of the release");
+    room.calls();
+    room.apply(backgroundWorkEnded(room.ledger, haru, null));
+    expect(room.calls()).toEqual([]);
+  });
+
   it("wakes the worker once at the time it handed", () => {
     const { room, work, until } = handed("time");
     expect(nextWaitEnd(room.ledger)).toBe(until);
