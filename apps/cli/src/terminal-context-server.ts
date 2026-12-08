@@ -81,8 +81,8 @@ export interface TerminalContextRunner {
     kind: TerminalContextKind,
     running: readonly TerminalWorkName[],
   ) => void;
-  /** How long the hook and its drain may take before the process exits. */
-  runLimitMs?: number;
+  /** How long a hook of a kind and its drain may take before the process exits. */
+  runLimitMs?: (kind: TerminalContextKind) => number;
   /**
    * How long the work after the drain may take, timed on its own: its own waits are bounded, and
    * a hook that used most of `runLimitMs` must not be ended for the time alone while it runs.
@@ -163,7 +163,7 @@ export function serveAcceptedTerminalContext(
     // A run that never settles would keep the server busy forever; the caller exits instead.
     let watchdog = setTimeout(
       () => input.onOverrun?.("run_limit", current.kind, running()),
-      input.runLimitMs ?? 30_000,
+      input.runLimitMs?.(current.kind) ?? 30_000,
     );
     void input
       .run(current)

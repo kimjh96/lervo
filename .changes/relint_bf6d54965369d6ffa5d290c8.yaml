@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bf6d54965369d6ffa5d290c8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Give a served Stop 25 seconds, the launcher's answer wait, so its turn judgment is not cut at the 20-second run limit of other hooks."
