@@ -12,6 +12,7 @@ import {
   type Notifier,
   type SessionHost,
 } from "../../../ports";
+import { forgetArrivals, withoutArrivals } from "./arrivals";
 import {
   arrivals,
   type NotificationKind,
@@ -85,6 +86,11 @@ export async function reloadWorkspaces(
       ),
     ),
   });
+  // A row shows its arrival when it mounts, so once that has played the workspace counts as loaded:
+  // switching projects and back mounts its row again without a second arrival.
+  forgetArrivals([...arrived], (done) =>
+    useWorkspaceStore.setState((state) => ({ arrived: withoutArrivals(state.arrived, done) })),
+  );
 }
 
 /**

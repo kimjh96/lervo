@@ -1,15 +1,8 @@
-import {
-  type AnimationEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
+import { OverlayBackdrop, overlayStyles } from "../Overlay";
 import styles from "./Sheet.module.css";
 
 /** The sheet's field, input, and button classes, for the forms it holds. */
@@ -17,11 +10,10 @@ export { styles as sheetStyles };
 
 /**
  * How a sheet closes: Cancel, Escape wherever the focus is in it, a click outside, and a dismissal
- * from outside, such as a change that succeeded, all play its closing, and it unmounts when that
- * ends. Under reduced motion the closing lasts no time (ADE motion, principle 9), so it still ends,
- * at once, through the same path.
+ * from outside, such as a change that succeeded, all play its closing, and it unmounts when the
+ * overlay's closing ends (`OverlayBackdrop`).
  */
-function useClosing(dismissed: boolean, onClose: () => void, onGone: () => void) {
+function useClosing(dismissed: boolean) {
   const [closing, setClosing] = useState(false);
   const leaving = closing || dismissed;
   const close = useCallback(() => setClosing(true), []);
@@ -34,12 +26,7 @@ function useClosing(dismissed: boolean, onClose: () => void, onGone: () => void)
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [close]);
-  const ended = (event: AnimationEvent<HTMLElement>) => {
-    if (!leaving || event.target !== event.currentTarget) return;
-    onClose();
-    onGone();
-  };
-  return { leaving, close, ended };
+  return { leaving, close };
 }
 
 /**
@@ -62,7 +49,8 @@ export function Sheet(props: {
   onGone: () => void;
   children: (close: () => void) => ReactNode;
 }) {
-  const { leaving, close, ended } = useClosing(props.dismissed, props.onClose, props.onGone);
+  const { leaving, close } = useClosing(props.dismissed);
+  const { onClose, onGone } = props;
   const window_ = useRef<HTMLDivElement>(null);
   useFocusReturn(window_);
   useLayoutEffect(() => {
@@ -75,26 +63,29 @@ export function Sheet(props: {
   }, []);
   return createPortal(
     <div
-      className={styles.backdrop}
+      className={overlayStyles.layer}
       // A menu opened inside stacks over this layer (ADE design system, "Layers").
       data-dialog-layer=""
       data-closing={leaving ? "" : undefined}
-      onPointerDown={(event) => {
-        if (!(event.target instanceof Node) || !window_.current?.contains(event.target)) close();
-      }}
     >
-      <div className={styles.blur} />
-      <div className={styles.veil} />
+      <OverlayBackdrop
+        veil="dialog"
+        closing={leaving}
+        onOutside={close}
+        onClosed={() => {
+          onClose();
+          onGone();
+        }}
+      />
       <div
         ref={window_}
         role="dialog"
         aria-modal="true"
         aria-labelledby={props.labelledBy}
         tabIndex={-1}
-        className={styles.sheet}
-        onAnimationEnd={ended}
+        className={`${styles.sheet} ${overlayStyles.glass}`}
       >
-        <div className={styles.content}>{props.children(close)}</div>
+        <div className={`${styles.content} ${overlayStyles.content}`}>{props.children(close)}</div>
       </div>
     </div>,
     document.body,
