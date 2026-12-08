@@ -1,0 +1,143 @@
+// What `code-quality-main-moved.yml` and the verification job decide when `main` changes under an
+// open pull request (ADR-0786). `main` is not strict, so a pass on an older base admits the merge;
+// these decisions hold the required check on the heads a change on `main` can turn red and verify
+// them again on the new `main`, without a push to the head.
+
+/** The check `main` requires, which a hold reopens on the pull request head. */
+export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
+/** The output title that marks a check run as a hold this workflow opened. */
+export const MAIN_MOVED_HOLD_TITLE = "Verification on current main";
+/** GitHub's compare lists at most 300 files; a list that long may be cut off. */
+export const COMPARE_FILE_LIMIT = 300;
+/** GitHub lists at most 3,000 files of a pull request. */
+export const PULL_REQUEST_FILE_LIMIT = 3000;
+
+const revisionPattern = /^[a-f0-9]{40}$/u;
+
+/** Whether `value` is a full commit id. */
+export function isRevision(value) {
+  return revisionPattern.test(value ?? "");
+}
+
+/**
+ * Whether a change to `path` can turn any pull request's verification red, whatever that pull
+ * request changed: a repository root file other than Markdown (package manifests, the lockfile,
+ * lint, format and TypeScript settings), the CI checks in `scripts/quality/`, or a workflow.
+ */
+export function sharedInput(path) {
+  if (!path.includes("/")) return !path.endsWith(".md");
+  return path.startsWith("scripts/quality/") || path.startsWith(".github/workflows/");
+}
+
+/**
+ * The paths a push to `main` changed, from GitHub's compare of the push's `before` and `after`, or
+ * null when they are unknown: a comparison that is not `ahead` or lists as many files as GitHub
+ * shows at most. A renamed file counts under both names.
+ */
+export function changedPaths(comparison) {
+  const files = comparison?.files;
+  if (comparison?.status !== "ahead" || !Array.isArray(files)) return null;
+  if (files.length >= COMPARE_FILE_LIMIT) return null;
+  return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+}
+
+/**
+ * The open pull requests whose merge with the new `main` can differ from the merge they were
+ * verified on: each that shares a changed path with the push, or every one when the push changed a
+ * shared input or its paths are unknown. A pull request whose own paths are unknown (`files` null)
+ * is always included.
+ */
+export function affectedPullRequests({ changed, pullRequests }) {
+  const reason =
+    changed === null ? "changes_unknown" : changed.some(sharedInput) ? "shared_input" : null;
+  const touched = new Set(changed ?? []);
+  const affected = [];
+  for (const pullRequest of pullRequests) {
+    if (reason) affected.push({ ...pullRequest, reason });
+    else if (pullRequest.files === null) affected.push({ ...pullRequest, reason: "files_unknown" });
+    else {
+      const overlap = pullRequest.files.filter((path) => touched.has(path));
+      if (overlap.length > 0) affected.push({ ...pullRequest, reason: "same_path", overlap });
+    }
+  }
+  return affected;
+}
+
+/**
+ * The newest Code quality `pull_request` run of `headSha`, or null when there is none or GitHub
+ * held it for approval (`action_required`), as it does for the release bot's candidate. Without a
+ * run, nothing could settle a hold, so such a head is not held.
+ */
+export function newestPullRequestRun(runs, headSha) {
+  const newest = (runs ?? [])
+    .filter((run) => run.head_sha === headSha && run.event === "pull_request")
+    .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))[0];
+  if (!newest || newest.conclusion === "action_required") return null;
+  return newest;
+}
+
+/** The check runs among `checkRuns` that are holds this workflow opened. */
+export function mainMovedHolds(checkRuns) {
+  return (checkRuns ?? []).filter(
+    (run) => run.name === REQUIRED_CHECK && run.output?.title === MAIN_MOVED_HOLD_TITLE,
+  );
+}
+
+/**
+ * Whether the verification job of `run` may already have read the holds of its head. A hold opened
+ * before that job started is seen by it; otherwise someone must wait for the run to end. A job the
+ * list does not show counts as started, since the list may be cut off.
+ */
+export function verificationMayHaveSettled(run, jobs) {
+  if (run.status === "queued") return false;
+  const verification = (jobs ?? []).find((job) => job.name === REQUIRED_CHECK);
+  return !["queued", "waiting", "requested", "pending"].includes(verification?.status);
+}
+
+/** The verification job's step that settles holds; a rerun keeps the definition its run started with. */
+export const SETTLE_STEP = "Settle the holds a newer main opened on this head";
+
+/**
+ * Whether `run` started from a Code quality definition without `SETTLE_STEP`. GitHub reruns a run
+ * with the definition it started with, so nothing in such a run would settle a hold, and the hold
+ * would block the pull request until a push. A verification job that lists its steps answers it;
+ * otherwise a run created before `settleSince`, when this workflow first existed, predates it. An
+ * unreadable `settleSince` counts as not predating, so the pull request is held.
+ */
+export function runPredatesSettle({ run, jobs, settleSince }) {
+  const steps = (jobs ?? []).find((job) => job.name === REQUIRED_CHECK)?.steps ?? [];
+  if (steps.length > 0) return !steps.some((step) => step.name === SETTLE_STEP);
+  const since = Date.parse(settleSince ?? "");
+  return Number.isFinite(since) && Date.parse(run.created_at) < since;
+}
+
+/**
+ * What a finished verification does with the holds of its head. `covered` maps each hold's id to
+ * whether the tested base contains the `main` commit that hold was opened for, or null when that
+ * could not be read. A hold the tested base does not cover asks for a rerun; an unreadable one
+ * stays open, so the pull request stays blocked rather than passing on an unchecked base.
+ * Otherwise every hold takes this verification's verdict. A run that gave way to another
+ * (`superseded`, ADR-0783) passed without a verdict, so it settles nothing; the run it gave way to
+ * settles the holds itself.
+ */
+export function settleDecision({ holds, covered, verification, superseded = "" }) {
+  if (holds.length === 0) return { action: "none" };
+  if (superseded) return { action: "superseded" };
+  if (holds.some((hold) => covered.get(hold.id) === false)) return { action: "rerun" };
+  if (holds.some((hold) => covered.get(hold.id) !== true)) return { action: "unknown" };
+  const conclusion = verification === "success" ? "success" : "failure";
+  return {
+    action: "settle",
+    conclusion,
+    holds: holds.filter((hold) => hold.status !== "completed" || hold.conclusion !== conclusion),
+  };
+}
+
+/**
+ * Whether a finished run must run again: a hold of its head is still open after its verification
+ * job ended. The verification job settles every hold its tested base covers, so an open one was
+ * opened for a `main` it did not test.
+ */
+export function waitDecision(holds) {
+  return holds.some((hold) => hold.status !== "completed") ? "rerun" : "settled";
+}

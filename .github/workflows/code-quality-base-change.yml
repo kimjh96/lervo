@@ -11,10 +11,12 @@ on:
     types: [edited]
 
 # The ceiling for the called workflow. Its jobs keep their own read-only permissions; the jobs that
-# ask for more run only on schedule or dispatch, never on a pull request.
+# ask for more run only on schedule or dispatch, never on a pull request, except the verification
+# job, which settles the holds a newer main opened on the head (ADR-0786).
 permissions:
   contents: read
   actions: write
+  checks: write
   statuses: write
 
 # A base change joins Code quality's own pull request group, so a push afterwards supersedes it.
@@ -30,7 +32,8 @@ concurrency:
 # `settle` completes on the head commit (pli_574b7c27). A commit status of that name would not do:
 # GitHub then requires both it and the old base's check run, cancelled or failed as it may be.
 # `main` admits a pull request behind its base (strict is off), so an old base's pass admits the
-# merge until `hold` lands. Both jobs therefore check out nothing, wait out a spent Actions token
+# merge until `hold` lands; a later push to `main` holds the head again through
+# `code-quality-main-moved.yml` (ADR-0786). Both jobs therefore check out nothing, wait out a spent Actions token
 # budget instead of giving up, and fail visibly when they cannot publish.
 env:
   REQUIRED_CHECK: CI verification (lervo-ci-v1)

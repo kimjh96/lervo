@@ -838,6 +838,11 @@ jobs:
     runs-on: ubuntu-latest
     # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
     timeout-minutes: 15
+    # Settling a hold `main` opened writes its check run and may dispatch a rerun (ADR-0786).
+    permissions:
+      contents: read
+      actions: write
+      checks: write
     steps:
       - name: Check out repository
         if: always()
@@ -913,6 +918,18 @@ jobs:
         id: outcome
         if: always()
         run: echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"
+      - name: Settle the holds a newer main opened on this head
+        # After the verdict is written, and it never fails, so it cannot change the verdict. A hold
+        # whose main commit the tested base lacks asks for this run again (ADR-0786).
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          VERIFICATION: ${{ steps.outcome.outputs.result }}
+          SUPERSEDED: ${{ steps.disposition.outputs.superseded-by }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/quality/ci-main-moved.mjs settle
 
   dispatched-status:
     name: Report dispatched verification on the commit

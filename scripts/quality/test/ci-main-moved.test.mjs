@@ -1,0 +1,788 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import { describe, it } from "vitest";
+import { parse } from "yaml";
+
+import { hold, settle, wait } from "../ci-main-moved.mjs";
+import { BudgetSpentError, GitHubCallError, githubApi } from "../lib/ci-github-rest.mjs";
+import {
+  COMPARE_FILE_LIMIT,
+  MAIN_MOVED_HOLD_TITLE,
+  REQUIRED_CHECK,
+  SETTLE_STEP,
+  affectedPullRequests,
+  changedPaths,
+  mainMovedHolds,
+  newestPullRequestRun,
+  runPredatesSettle,
+  settleDecision,
+  sharedInput,
+  verificationMayHaveSettled,
+  waitDecision,
+} from "../lib/ci-main-moved.mjs";
+
+const repositoryRoot = resolve(import.meta.dirname, "../../..");
+const repository = "kimjh96/lervo";
+const adr0742 =
+  "docs/decisions/execution/applications/0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md";
+// #1391 changed only ADR-0742; its head 4b5c1db74 passed on a main from 2026-12-07.
+const head1391 = "4b5c1db7470157d6315eef188b5041b13c794734";
+const otherHead = "b".repeat(40);
+const runUrl = "https://github.com/kimjh96/lervo/actions/runs/1";
+const since = "2026-12-08T12:00:00Z";
+
+/**
+ * A GitHub API double: `routes` maps `METHOD path-prefix` to a body or a function of the body.
+ * Every call is recorded, so tests can check what was written and in which order.
+ */
+function fakeApi(routes) {
+  const calls = [];
+  const api = async (path, { method = "GET", body } = {}) => {
+    calls.push({ method, path, body });
+    const key = Object.keys(routes)
+      .filter((route) => `${method} ${path}`.startsWith(route))
+      .sort((left, right) => right.length - left.length)[0];
+    if (key === undefined) throw new GitHubCallError(`no route: ${method} ${path}`, 404);
+    const answer = routes[key];
+    return typeof answer === "function" ? answer({ path, body }) : answer;
+  };
+  return { api, calls };
+}
+
+function prRun(overrides = {}) {
+  return {
+    id: 501,
+    head_sha: head1391,
+    event: "pull_request",
+    status: "completed",
+    conclusion: "success",
+    created_at: "2026-12-08T13:00:00Z",
+    path: ".github/workflows/code-quality.yml",
+    ...overrides,
+  };
+}
+
+const settledJobs = {
+  jobs: [{ name: REQUIRED_CHECK, status: "completed", steps: [{ name: SETTLE_STEP }] }],
+};
+
+function holdRoutes({
+  before,
+  after,
+  compare,
+  open,
+  files = {},
+  run = prRun(),
+  jobs = settledJobs,
+}) {
+  const routes = {
+    [`GET repos/${repository}/compare/${before}...${after}`]: compare,
+    [`GET repos/${repository}/pulls?state=open&base=main`]: open,
+    [`GET repos/${repository}/actions/workflows/code-quality-main-moved.yml`]: {
+      created_at: since,
+    },
+    [`GET repos/${repository}/actions/workflows/code-quality.yml/runs`]: ({ path }) => ({
+      workflow_runs: [{ ...run, head_sha: path.match(/head_sha=([a-f0-9]{40})/u)[1] }],
+    }),
+    [`GET repos/${repository}/actions/runs/${run.id}/jobs`]: jobs,
+    [`GET repos/${repository}/actions/runs/${run.id}`]: run,
+    [`POST repos/${repository}/check-runs`]: { id: 9001 },
+    [`POST repos/${repository}/actions/runs/${run.id}/rerun`]: null,
+    [`POST repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`]: null,
+  };
+  for (const [number, paths] of Object.entries(files))
+    routes[`GET repos/${repository}/pulls/${number}/files`] = paths.map((filename) => ({
+      filename,
+    }));
+  return routes;
+}
+
+const quiet = () => {};
+
+describe("what a push to main changed", () => {
+  it("treats root files other than Markdown, CI checks and workflows as shared inputs", () => {
+    for (const path of [
+      "package.json",
+      "pnpm-lock.yaml",
+      "eslint.config.js",
+      "tsconfig.json",
+      "scripts/quality/check-docs.mjs",
+      ".github/workflows/code-quality.yml",
+    ])
+      assert.equal(sharedInput(path), true, path);
+    for (const path of ["README.md", "AGENTS.md", adr0742, "scripts/release/x.mjs", ".github/x.md"])
+      assert.equal(sharedInput(path), false, path);
+  });
+
+  it("reads changed paths only from a complete forward comparison", () => {
+    assert.deepEqual(
+      changedPaths({
+        status: "ahead",
+        files: [{ filename: "a.md" }, { filename: "b/new.ts", previous_filename: "b/old.ts" }],
+      }),
+      ["a.md", "b/new.ts", "b/old.ts"],
+    );
+    assert.equal(changedPaths({ status: "diverged", files: [] }), null);
+    assert.equal(changedPaths({ status: "ahead" }), null);
+    const full = Array.from({ length: COMPARE_FILE_LIMIT }, (_, index) => ({
+      filename: `docs/${index}.md`,
+    }));
+    assert.equal(changedPaths({ status: "ahead", files: full }), null);
+    assert.equal(changedPaths({ status: "ahead", files: full.slice(1) }).length, 299);
+  });
+
+  it("selects pull requests that share a path, or all of them for a shared or unknown change", () => {
+    const pullRequests = [
+      { number: 1, head: head1391, files: [adr0742] },
+      { number: 2, head: otherHead, files: ["apps/ade/src/x.ts"] },
+      { number: 3, head: otherHead, files: null },
+    ];
+    assert.deepEqual(affectedPullRequests({ changed: [adr0742, "docs/y.md"], pullRequests }), [
+      { ...pullRequests[0], reason: "same_path", overlap: [adr0742] },
+      { ...pullRequests[2], reason: "files_unknown" },
+    ]);
+    assert.deepEqual(
+      affectedPullRequests({ changed: ["package.json"], pullRequests }).map((pr) => pr.reason),
+      ["shared_input", "shared_input", "shared_input"],
+    );
+    assert.deepEqual(
+      affectedPullRequests({ changed: null, pullRequests }).map((pr) => pr.reason),
+      ["changes_unknown", "changes_unknown", "changes_unknown"],
+    );
+    assert.deepEqual(
+      affectedPullRequests({ changed: ["docs/y.md"], pullRequests: [pullRequests[0]] }),
+      [],
+    );
+  });
+});
+
+describe("which run verifies a held head", () => {
+  it("takes the newest pull request run of that head, never one GitHub holds for approval", () => {
+    const runs = [
+      prRun({ id: 1, created_at: "2026-12-08T10:00:00Z" }),
+      prRun({ id: 2, created_at: "2026-12-08T11:00:00Z" }),
+      prRun({ id: 3, created_at: "2026-12-08T12:00:00Z", head_sha: otherHead }),
+      prRun({ id: 4, created_at: "2026-12-08T12:00:00Z", event: "push" }),
+    ];
+    assert.equal(newestPullRequestRun(runs, head1391).id, 2);
+    assert.equal(newestPullRequestRun([prRun({ conclusion: "action_required" })], head1391), null);
+    assert.equal(newestPullRequestRun([], head1391), null);
+  });
+
+  it("knows whether the verification job may already have read the holds", () => {
+    assert.equal(verificationMayHaveSettled({ status: "queued" }, []), false);
+    const job = (status) => [{ name: REQUIRED_CHECK, status }];
+    for (const status of ["queued", "waiting", "requested", "pending"])
+      assert.equal(
+        verificationMayHaveSettled({ status: "in_progress" }, job(status)),
+        false,
+        status,
+      );
+    assert.equal(verificationMayHaveSettled({ status: "in_progress" }, job("in_progress")), true);
+    assert.equal(verificationMayHaveSettled({ status: "in_progress" }, []), true);
+  });
+
+  it("does not hold a head whose run started from a definition without the settle step", () => {
+    const run = prRun({ created_at: "2026-12-08T11:00:00Z" });
+    const withSteps = (names) => [{ name: REQUIRED_CHECK, steps: names.map((name) => ({ name })) }];
+    assert.equal(
+      runPredatesSettle({ run, jobs: withSteps(["Set up Node"]), settleSince: since }),
+      true,
+    );
+    assert.equal(
+      runPredatesSettle({ run, jobs: withSteps([SETTLE_STEP]), settleSince: since }),
+      false,
+    );
+    assert.equal(runPredatesSettle({ run, jobs: [], settleSince: since }), true);
+    assert.equal(
+      runPredatesSettle({
+        run: prRun({ created_at: "2026-12-08T13:00:00Z" }),
+        jobs: [],
+        settleSince: since,
+      }),
+      false,
+    );
+    assert.equal(runPredatesSettle({ run, jobs: [], settleSince: null }), false);
+  });
+});
+
+describe("what a verification does with the holds", () => {
+  const held = [
+    { id: 1, status: "in_progress", external_id: "c".repeat(40) },
+    { id: 2, status: "completed", conclusion: "failure", external_id: "d".repeat(40) },
+  ];
+  const all = (value) => new Map(held.map(({ id }) => [id, value]));
+
+  it("settles every hold the tested base covers with its own verdict", () => {
+    assert.deepEqual(settleDecision({ holds: [], covered: new Map(), verification: "success" }), {
+      action: "none",
+    });
+    assert.deepEqual(settleDecision({ holds: held, covered: all(true), verification: "success" }), {
+      action: "settle",
+      conclusion: "success",
+      holds: held,
+    });
+    // Only the hold whose state differs is written again.
+    assert.deepEqual(settleDecision({ holds: held, covered: all(true), verification: "failure" }), {
+      action: "settle",
+      conclusion: "failure",
+      holds: [held[0]],
+    });
+    assert.equal(
+      settleDecision({ holds: held, covered: all(true), verification: "cancelled" }).conclusion,
+      "failure",
+    );
+  });
+
+  it("asks for a rerun when the tested base lacks a hold's main, and leaves unreadable ones open", () => {
+    const mixed = new Map([
+      [1, true],
+      [2, false],
+    ]);
+    assert.deepEqual(settleDecision({ holds: held, covered: mixed, verification: "success" }), {
+      action: "rerun",
+    });
+    assert.deepEqual(
+      settleDecision({ holds: held, covered: new Map([[1, true]]), verification: "success" }),
+      { action: "unknown" },
+    );
+  });
+
+  it("settles nothing from a run that gave way without a verdict", () => {
+    assert.deepEqual(
+      settleDecision({
+        holds: held,
+        covered: all(true),
+        verification: "success",
+        superseded: "base_change",
+      }),
+      { action: "superseded" },
+    );
+  });
+
+  it("reruns a finished run only while a hold stays open", () => {
+    assert.equal(waitDecision(held), "rerun");
+    assert.equal(waitDecision([held[1]]), "settled");
+    assert.equal(waitDecision([]), "settled");
+  });
+
+  it("tells its holds apart from the base change's", () => {
+    const runs = [
+      { id: 1, name: REQUIRED_CHECK, output: { title: MAIN_MOVED_HOLD_TITLE } },
+      { id: 2, name: REQUIRED_CHECK, output: { title: "Verification on the new base" } },
+      { id: 3, name: REQUIRED_CHECK, output: { title: null } },
+    ];
+    assert.deepEqual(
+      mainMovedHolds(runs).map(({ id }) => id),
+      [1],
+    );
+  });
+});
+
+describe("#1391 replayed on the main that took e6831f286", () => {
+  // #1409 merged e6831f286 into main as aa6efca09 at 06:26Z on 2026-12-08, adding 126 bytes to
+  // ADR-0742. #1391 had passed on a main from 2026-12-07 at 16,372 bytes, merged unchanged at
+  // 10:58Z, and its merge 62e52a1ad left ADR-0742 at 16,498 bytes, over the 16,384-byte limit; main
+  // run 48045163414 failed. `git merge-tree aa6efca09 4b5c1db74` gives the same 16,498 bytes.
+  const fixture = resolve(import.meta.dirname, "fixtures/main-moved-1409-push.json");
+
+  it("holds #1391's head, reruns its run, and its failure keeps the merge refused", async () => {
+    const { push, changed } = JSON.parse(await readFile(fixture, "utf8"));
+    assert.ok(changed.includes(adr0742));
+    const { api, calls } = fakeApi(
+      holdRoutes({
+        before: push.before,
+        after: push.after,
+        compare: { status: "ahead", files: changed.map((filename) => ({ filename })) },
+        open: [{ number: 1391, head: { sha: head1391 } }],
+      }),
+    );
+    const outcomes = await hold({
+      api,
+      repository,
+      before: push.before,
+      after: push.after,
+      runUrl,
+      log: quiet,
+    });
+    // The push also changed eslint.config.js, pnpm-lock.yaml and CI checks, so every pull request
+    // is held, and no pull request file list is read.
+    assert.deepEqual(outcomes, [{ number: 1391, reason: "shared_input", outcome: "rerun" }]);
+    assert.equal(
+      calls.some(({ path }) => path.includes("/files")),
+      false,
+    );
+    const created = calls.find(
+      ({ method, path }) => method === "POST" && path.endsWith("/check-runs"),
+    );
+    assert.deepEqual(
+      { ...created.body, output: { title: created.body.output.title } },
+      {
+        name: REQUIRED_CHECK,
+        head_sha: head1391,
+        status: "in_progress",
+        external_id: push.after,
+        details_url: runUrl,
+        output: { title: MAIN_MOVED_HOLD_TITLE },
+      },
+    );
+    // The hold exists before the run is read again and rerun.
+    const order = calls.map(({ method, path }) => `${method} ${path}`);
+    const holdAt = order.indexOf(`POST repos/${repository}/check-runs`);
+    assert.ok(holdAt < order.indexOf(`GET repos/${repository}/actions/runs/501`));
+    assert.ok(holdAt < order.indexOf(`POST repos/${repository}/actions/runs/501/rerun`));
+
+    // The rerun plans on main at or after aa6efca09; docs:check fails on 16,498 bytes, and the
+    // verification job completes the hold as a failure, so the required check stays red.
+    const settled = fakeApi({
+      [`GET repos/${repository}/commits/${head1391}/check-runs`]: {
+        check_runs: [
+          {
+            id: 9001,
+            name: REQUIRED_CHECK,
+            status: "in_progress",
+            external_id: push.after,
+            output: { title: MAIN_MOVED_HOLD_TITLE },
+          },
+        ],
+      },
+      [`PATCH repos/${repository}/check-runs/9001`]: {},
+    });
+    const action = await settle({
+      api: settled.api,
+      repository,
+      headSha: head1391,
+      testedBase: push.after,
+      verification: "failure",
+      superseded: "",
+      runId: 501,
+      runUrl,
+      log: quiet,
+    });
+    assert.equal(action, "settle");
+    const patch = settled.calls.find(({ method }) => method === "PATCH");
+    assert.equal(patch.body.status, "completed");
+    assert.equal(patch.body.conclusion, "failure");
+  });
+
+  it("holds #1391 for the shared ADR alone, and leaves a pull request elsewhere unheld", async () => {
+    const before = "e".repeat(40);
+    const after = "f".repeat(40);
+    const { api, calls } = fakeApi(
+      holdRoutes({
+        before,
+        after,
+        compare: { status: "ahead", files: [{ filename: adr0742 }] },
+        open: [
+          { number: 1391, head: { sha: head1391 } },
+          { number: 1500, head: { sha: otherHead } },
+        ],
+        files: { 1391: [adr0742], 1500: ["apps/ade/src/x.ts"] },
+      }),
+    );
+    const outcomes = await hold({ api, repository, before, after, runUrl, log: quiet });
+    assert.deepEqual(outcomes, [{ number: 1391, reason: "same_path", outcome: "rerun" }]);
+    const created = calls.filter(
+      ({ method, path }) => method === "POST" && path.endsWith("/check-runs"),
+    );
+    assert.equal(created.length, 1);
+    assert.match(created[0].body.output.summary, /0742-move-the-ade-design-system/u);
+  });
+});
+
+describe("holding on a push", () => {
+  const before = "e".repeat(40);
+  const after = "f".repeat(40);
+  const base = {
+    before,
+    after,
+    compare: { status: "ahead", files: [{ filename: "package.json" }] },
+    open: [{ number: 7, head: { sha: head1391 } }],
+  };
+
+  async function holdWith(overrides) {
+    const { api, calls } = fakeApi({
+      ...holdRoutes({ ...base, ...overrides }),
+      ...overrides.routes,
+    });
+    const outcomes = await hold({ api, repository, before, after, runUrl, log: quiet });
+    return {
+      outcomes,
+      calls,
+      posted: (suffix) =>
+        calls.filter(({ method, path }) => method === "POST" && path.endsWith(suffix)),
+    };
+  }
+
+  it("leaves a running run whose verification has not started to settle the hold itself", async () => {
+    const run = prRun({ status: "in_progress" });
+    const { outcomes, posted } = await holdWith({
+      run,
+      jobs: { jobs: [{ name: REQUIRED_CHECK, status: "queued", steps: [] }] },
+    });
+    assert.equal(outcomes[0].outcome, "pending");
+    assert.equal(posted("/check-runs").length, 1);
+    assert.equal(posted("/dispatches").length, 0);
+    assert.equal(posted("/rerun").length, 0);
+  });
+
+  it("asks the wait to rerun a run whose verification already started", async () => {
+    const run = prRun({ status: "in_progress" });
+    const { outcomes, posted } = await holdWith({
+      run,
+      jobs: {
+        jobs: [{ name: REQUIRED_CHECK, status: "in_progress", steps: [{ name: SETTLE_STEP }] }],
+      },
+    });
+    assert.equal(outcomes[0].outcome, "wait");
+    assert.deepEqual(posted("/dispatches")[0].body, { ref: "main", inputs: { run_id: "501" } });
+  });
+
+  it("waits instead when GitHub refuses the rerun", async () => {
+    const { outcomes, posted } = await holdWith({
+      routes: {
+        [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+          throw new GitHubCallError("HTTP 403", 403);
+        },
+      },
+    });
+    assert.equal(outcomes[0].outcome, "wait");
+    assert.equal(posted("/dispatches").length, 1);
+  });
+
+  it("holds nothing on a head without a run or with a run that cannot settle", async () => {
+    const none = await holdWith({
+      routes: {
+        [`GET repos/${repository}/actions/workflows/code-quality.yml/runs`]: { workflow_runs: [] },
+      },
+    });
+    assert.equal(none.outcomes[0].outcome, "unheld");
+    assert.equal(none.posted("/check-runs").length, 0);
+    const old = await holdWith({
+      jobs: {
+        jobs: [{ name: REQUIRED_CHECK, status: "completed", steps: [{ name: "Set up Node" }] }],
+      },
+    });
+    assert.equal(old.outcomes[0].outcome, "predates");
+    assert.equal(old.posted("/check-runs").length, 0);
+  });
+
+  it("holds every pull request when the push's changes cannot be read", async () => {
+    const { outcomes } = await holdWith({
+      routes: {
+        [`GET repos/${repository}/compare/${before}...${after}`]: () => {
+          throw new GitHubCallError("HTTP 404", 404);
+        },
+      },
+    });
+    assert.equal(outcomes[0].reason, "changes_unknown");
+  });
+
+  it("holds a pull request whose files cannot be read, and stops at the release reserve", async () => {
+    const shared = { status: "ahead", files: [{ filename: "docs/z.md" }] };
+    const unreadable = await holdWith({
+      compare: shared,
+      routes: {
+        [`GET repos/${repository}/pulls/7/files`]: () => {
+          throw new GitHubCallError("HTTP 500", 500);
+        },
+      },
+    });
+    assert.equal(unreadable.outcomes[0].reason, "files_unknown");
+    await assert.rejects(
+      holdWith({
+        compare: shared,
+        routes: {
+          [`GET repos/${repository}/pulls/7/files`]: () => {
+            throw new BudgetSpentError("spent");
+          },
+        },
+      }),
+      BudgetSpentError,
+    );
+  });
+
+  it("refuses an invalid main commit", async () => {
+    await assert.rejects(
+      hold({ api: fakeApi({}).api, repository, before, after: "main", runUrl, log: quiet }),
+      /ci_main_moved_after_invalid/u,
+    );
+  });
+});
+
+describe("settling in the verification job", () => {
+  const mainSha = "c".repeat(40);
+  const testedBase = "d".repeat(40);
+  const holdRun = {
+    id: 31,
+    name: REQUIRED_CHECK,
+    status: "in_progress",
+    external_id: mainSha,
+    output: { title: MAIN_MOVED_HOLD_TITLE },
+  };
+
+  async function settleWith(routes, overrides = {}) {
+    const { api, calls } = fakeApi({
+      [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: [holdRun] },
+      [`PATCH repos/${repository}/check-runs/31`]: {},
+      [`POST repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`]: null,
+      ...routes,
+    });
+    const logs = [];
+    const action = await settle({
+      api,
+      repository,
+      headSha: head1391,
+      testedBase,
+      verification: "success",
+      superseded: "",
+      runId: 77,
+      runUrl,
+      log: (line) => logs.push(line),
+      ...overrides,
+    });
+    return { action, calls, logs };
+  }
+
+  it("settles a hold the tested base contains", async () => {
+    for (const status of ["ahead", "identical"]) {
+      const { action, calls } = await settleWith({
+        [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status },
+      });
+      assert.equal(action, "settle", status);
+      assert.equal(calls.find(({ method }) => method === "PATCH").body.conclusion, "success");
+    }
+  });
+
+  it("asks for this run again when the tested base predates the hold", async () => {
+    const { action, calls } = await settleWith({
+      [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "behind" },
+    });
+    assert.equal(action, "rerun");
+    assert.equal(
+      calls.some(({ method }) => method === "PATCH"),
+      false,
+    );
+    assert.deepEqual(calls.find(({ method }) => method === "POST").body.inputs, { run_id: "77" });
+  });
+
+  it("warns and never throws when it cannot read or write", async () => {
+    const unreadable = await settleWith({
+      [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: () => {
+        throw new GitHubCallError("HTTP 502", 502);
+      },
+    });
+    assert.equal(unreadable.action, "unknown");
+    assert.equal(
+      unreadable.calls.some(({ method }) => method === "PATCH"),
+      false,
+    );
+    const refused = await settleWith({
+      [`GET repos/${repository}/commits/${head1391}/check-runs`]: () => {
+        throw new GitHubCallError("HTTP 403", 403);
+      },
+    });
+    assert.equal(refused.action, "failed");
+    assert.match(refused.logs.at(-1), /^::warning::/u);
+    const invalid = await settleWith({}, { headSha: "" });
+    assert.equal(invalid.action, "failed");
+  });
+
+  it("settles nothing for a run that gave way to a base change", async () => {
+    const { action, calls } = await settleWith(
+      { [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "ahead" } },
+      { superseded: "base_change" },
+    );
+    assert.equal(action, "superseded");
+    assert.equal(
+      calls.some(({ method }) => method !== "GET"),
+      false,
+    );
+  });
+});
+
+describe("waiting for a run to end", () => {
+  function waitWith(states, holds, path = ".github/workflows/code-quality.yml") {
+    let index = 0;
+    const { api, calls } = fakeApi({
+      [`GET repos/${repository}/actions/runs/501`]: () =>
+        prRun({ path, status: states[Math.min(index++, states.length - 1)] }),
+      [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: holds },
+      [`POST repos/${repository}/actions/runs/501/rerun`]: null,
+    });
+    let clock = 0;
+    return {
+      calls,
+      run: (timeoutMs = 60_000) =>
+        wait({
+          api,
+          repository,
+          runId: "501",
+          timeoutMs,
+          pollMs: 30_000,
+          sleep: async (ms) => {
+            clock += ms;
+          },
+          now: () => clock,
+          log: quiet,
+        }),
+    };
+  }
+  const open = [
+    {
+      id: 1,
+      name: REQUIRED_CHECK,
+      status: "in_progress",
+      output: { title: MAIN_MOVED_HOLD_TITLE },
+    },
+  ];
+
+  it("reruns the run once it ends with a hold open", async () => {
+    const waiting = waitWith(["queued", "in_progress", "completed"], open);
+    assert.equal(await waiting.run(), "rerun");
+    assert.equal(waiting.calls.filter(({ method }) => method === "POST").length, 1);
+  });
+
+  it("leaves a settled run alone, and accepts a base-change run", async () => {
+    const settled = waitWith(["completed"], [{ ...open[0], status: "completed" }]);
+    assert.equal(await settled.run(), "settled");
+    assert.equal(
+      settled.calls.some(({ method }) => method === "POST"),
+      false,
+    );
+    const baseChange = waitWith(
+      ["completed"],
+      open,
+      ".github/workflows/code-quality-base-change.yml",
+    );
+    assert.equal(await baseChange.run(), "rerun");
+  });
+
+  it("fails on a run it may not rerun, an invalid id, or a run that never ends", async () => {
+    await assert.rejects(
+      waitWith(["completed"], open, ".github/workflows/release.yml").run(),
+      /ci_main_moved_run_unexpected/u,
+    );
+    await assert.rejects(
+      waitWith(["in_progress"], open).run(60_000),
+      /ci_main_moved_wait_timeout/u,
+    );
+    await assert.rejects(
+      wait({ api: fakeApi({}).api, repository, runId: "0", log: quiet }),
+      /ci_main_moved_run_invalid/u,
+    );
+  });
+});
+
+describe("GitHub calls", () => {
+  it("sends the method and body, reports a refusal, and stops at its limit", async () => {
+    const seen = [];
+    const server = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => (body += chunk));
+      request.on("end", () => {
+        seen.push({
+          method: request.method,
+          url: request.url,
+          body,
+          auth: request.headers.authorization,
+        });
+        if (request.url.startsWith("/refused")) response.writeHead(403).end("{}");
+        else if (request.method === "POST") response.writeHead(204).end();
+        else response.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
+      });
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const api = githubApi({
+        token: "t",
+        baseUrl: `http://127.0.0.1:${server.address().port}`,
+        limit: 3,
+      });
+      assert.deepEqual(await api("read"), { ok: true });
+      assert.equal(await api("write", { method: "POST", body: { a: 1 } }), null);
+      await assert.rejects(
+        api("refused"),
+        (error) => error instanceof GitHubCallError && error.status === 403,
+      );
+      await assert.rejects(api("more"), BudgetSpentError);
+      assert.deepEqual(
+        seen.map(({ method, url, body, auth }) => [method, url, body, auth]),
+        [
+          ["GET", "/read", "", "Bearer t"],
+          ["POST", "/write", '{"a":1}', "Bearer t"],
+          ["GET", "/refused", "", "Bearer t"],
+        ],
+      );
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+});
+
+describe("workflow wiring", () => {
+  const read = async (name) =>
+    parse(await readFile(resolve(repositoryRoot, ".github/workflows", name), "utf8"));
+
+  it("holds on every push to main and waits only when dispatched with a run", async () => {
+    const workflow = await read("code-quality-main-moved.yml");
+    assert.deepEqual(workflow.on.push, { branches: ["main"] });
+    assert.equal(workflow.on.workflow_dispatch.inputs.run_id.required, true);
+    // Each push holds what its own change touches, so no push cancels another.
+    assert.equal(workflow.concurrency, undefined);
+    assert.deepEqual(workflow.permissions, { contents: "read" });
+    const { hold: holdJob, wait: waitJob } = workflow.jobs;
+    assert.equal(holdJob.if, "github.event_name == 'push'");
+    assert.deepEqual(holdJob.permissions, {
+      contents: "read",
+      actions: "write",
+      checks: "write",
+      "pull-requests": "read",
+    });
+    const holdStep = holdJob.steps.at(-1);
+    assert.equal(holdStep.run, "node scripts/quality/ci-main-moved.mjs hold");
+    assert.deepEqual(holdStep.env, {
+      GH_TOKEN: "${{ github.token }}",
+      BEFORE: "${{ github.event.before }}",
+      AFTER: "${{ github.sha }}",
+    });
+    assert.equal(waitJob.if, "github.event_name == 'workflow_dispatch'");
+    assert.deepEqual(waitJob.concurrency, {
+      group: "main-moved-wait-${{ inputs.run_id }}",
+      "cancel-in-progress": false,
+    });
+    assert.equal(waitJob.steps.at(-1).run, "node scripts/quality/ci-main-moved.mjs wait");
+    assert.equal(waitJob.steps.at(-1).env.RUN_ID, "${{ inputs.run_id }}");
+    // The wait may last an hour, inside the job's timeout.
+    assert.ok(waitJob["timeout-minutes"] > 60);
+    for (const job of [holdJob, waitJob])
+      assert.equal(job.steps[0].with["persist-credentials"], false);
+  });
+
+  it("settles in the verification job after its verdict, with what the plan tested", async () => {
+    const { verification } = (await read("code-quality.yml")).jobs;
+    assert.deepEqual(verification.permissions, {
+      contents: "read",
+      actions: "write",
+      checks: "write",
+    });
+    const step = verification.steps.find(({ name }) => name === SETTLE_STEP);
+    assert.equal(step.if, "always() && github.event_name == 'pull_request'");
+    assert.equal(step.run, "node scripts/quality/ci-main-moved.mjs settle");
+    assert.equal(step["continue-on-error"], undefined);
+    assert.deepEqual(
+      [step.env.HEAD_SHA, step.env.TESTED_BASE, step.env.VERIFICATION, step.env.SUPERSEDED],
+      [
+        "${{ github.event.pull_request.head.sha }}",
+        "${{ needs.plan.outputs.testedBase }}",
+        "${{ steps.outcome.outputs.result }}",
+        "${{ steps.disposition.outputs.superseded-by }}",
+      ],
+    );
+    const names = verification.steps.map(({ id, name }) => id ?? name);
+    assert.ok(names.indexOf("outcome") < names.indexOf(SETTLE_STEP));
+  });
+});
