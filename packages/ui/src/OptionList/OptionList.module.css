@@ -119,7 +119,7 @@
 
 /* The person's own words: the choice's mark, then a field that chooses it as they write. The line
    is an option's: the same padding, so its words start at the labels' edge, the same height, and
-   the same fills under the pointer, while its field holds the focus, held down, and once chosen. */
+   the same fills under the pointer, while its field holds the focus, and once chosen. */
 .other {
   display: flex;
   gap: var(--space-10);
@@ -139,8 +139,11 @@
   background: var(--color-surface-selected-filled);
 }
 
-/* A press on the line, its mark included, steps the line's fill as an option's does. */
-.other:active:not(:has(:disabled)) {
+/* A press on the mark or the line's padding steps the line's fill as an option's does. A press or a
+   drag in the field does not: a field shows a press by its focus, and `:active` would otherwise
+   reach the line through it and hold the pressed fill while the person selects words (Mira,
+   #1582). */
+.other:active:not(:has(:disabled, input:active)) {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
@@ -148,7 +151,7 @@
   );
 }
 
-.other[data-checked]:active:not(:has(:disabled)) {
+.other[data-checked]:active:not(:has(:disabled, input:active)) {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),

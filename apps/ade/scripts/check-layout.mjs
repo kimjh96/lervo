@@ -25,6 +25,7 @@ import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { optionChecks } from "./layout-options.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
 import { unsureChecks } from "./layout-unsure.mjs";
@@ -350,6 +351,7 @@ Object.assign(
   footerNoticeChecks,
   followingChecks,
   arrivalChecks,
+  optionChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
