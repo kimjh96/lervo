@@ -99,6 +99,11 @@ const PREFIX_VALUE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   exec: new Set(["-a"]),
 };
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
+/**
+ * A short-option word of `command` that holds `v` or `V`, alone or with others as in `-pv`: the
+ * shells read each letter of the word, so `-pv` looks a command up as `-v` does.
+ */
+const COMMAND_LOOKUP = /^-[A-Za-z]*[vV]/u;
 
 /**
  * The words of the command a statement runs, past `env`, `timeout`, `nice`, `nohup`, `time`,
@@ -113,7 +118,7 @@ function withoutPrefixes(statement: readonly string[]): readonly string[] {
     if (options === undefined) return words;
     let at = firstOperand(words, 1, options);
     // `command -v` and `command -V` only say where a command is; they run nothing.
-    if (name === "command" && words.slice(1, at).some((word) => word === "-v" || word === "-V"))
+    if (name === "command" && words.slice(1, at).some((word) => COMMAND_LOOKUP.test(word)))
       return [];
     if (name === "env") while (at < words.length && ASSIGNMENT.test(words[at]!)) at += 1;
     if (name === "timeout") at += 1;
