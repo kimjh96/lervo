@@ -4,6 +4,8 @@
 // every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
 // ADE motion's audit.
 
+import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
+
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
  * what the page reads, and the rules it holds to.
@@ -353,4 +355,5 @@ export const SCENES = [
     together: ["Ship the release", "lervo"],
     rules: [3],
   },
+  ...RING_SCENES,
 ];
