@@ -67,6 +67,16 @@ describe("the motion check", () => {
     expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
   });
 
+  it("lets only @lervo/ui turn a caret, not a view's stylesheet", () => {
+    const css = `.caret { transition: transform var(--motion-duration-change) var(--motion-easing-standard); }`;
+    const view = "apps/ade/src/features/conversation/view/ToolLine.module.css";
+    expect(motionViolations(css, view)).toEqual([
+      `${view}: a view turns its own transform; use DisclosureCaret`,
+    ]);
+    const caret = "packages/ui/src/DisclosureCaret/DisclosureCaret.module.css";
+    expect(motionViolations(css, caret)).toEqual([]);
+  });
+
   it("lets a registered number move only while every stylesheet reads it inside an opacity", () => {
     const registered = (name: string) =>
       `@property ${name} { syntax: "<number>"; inherits: false; initial-value: 0; }`;

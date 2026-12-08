@@ -43,6 +43,26 @@
   }
 }
 
+/* A breath: a wave from 0 to 1 and back that a status paints as its strength (ADE motion, "Working
+   status"). A status keeps it on and pauses it while still, since WebKit sets an element's opacity
+   at once when an animation is taken off it; a change of state moves what the status makes of the
+   wave instead. */
+@property --lervo-breath {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@keyframes lervo-breathe {
+  from {
+    --lervo-breath: 0;
+  }
+
+  to {
+    --lervo-breath: 1;
+  }
+}
+
 /* A hidden, minimized, or occluded window runs no animation (ADE performance, "Work only for
    what the user sees"); `platform/visibility` sets the attribute. */
 :root[data-visibility="hidden"] *,

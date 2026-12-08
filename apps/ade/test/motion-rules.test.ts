@@ -10,13 +10,14 @@ interface Frame {
   boxes?: Record<string, [number, number, number, number]>;
   changes?: number;
   leaving?: { opacity: number; width: number } | null;
+  loops?: string[];
 }
 
 /** Frames every 16 ms from 0, each from what `at` says about its time. */
 const frames = (until: number, at: (t: number) => Omit<Frame, "t">) =>
   Array.from({ length: until / 16 + 1 }, (_, index) => {
     const t = index * 16;
-    return { values: {}, separators: [], boxes: {}, changes: 0, ...at(t), t };
+    return { values: {}, separators: [], boxes: {}, changes: 0, loops: [], ...at(t), t };
   });
 
 const ramp = (t: number, start: number, length = 200) =>
@@ -66,6 +67,76 @@ describe("the motion rules", () => {
       values: { A: t < 64 ? ramp(t, 0) : 1 - ramp(t, 64) },
     }));
     expect(broken({ rules: [3], interrupted: cut }, flashes)).toEqual([3]);
+  });
+
+  it("rule 3 moves a value at rest one way only, with no endless animation", () => {
+    const rest = { rules: [3], rests: [{ value: "ring", from: 160 }] };
+    const breath = (t: number) => 0.75 + 0.25 * Math.cos(t / 100);
+    // From the breath it reached, the ring goes straight to its still strength.
+    const straight = frames(480, (t) => ({
+      values: { ring: t < 160 ? breath(t) : breath(160) + (0.45 - breath(160)) * ramp(t, 160) },
+      loops: t < 160 ? ["ring"] : [],
+    }));
+    expect(broken(rest, straight)).toEqual([]);
+    // A ring that brightens first on its way down, as one whose two parts multiply did.
+    const swells = frames(480, (t) => ({
+      values: {
+        ring:
+          t < 160
+            ? breath(t)
+            : breath(160) + 0.1 * Math.sin(Math.PI * ramp(t, 160)) - 0.2 * ramp(t, 160),
+      },
+    }));
+    expect(broken(rest, swells)).toEqual([3]);
+    // A breath that keeps running once the ring stopped, even where nothing shows it.
+    const runs = frames(480, (t) => ({
+      values: { ring: t < 160 ? breath(t) : 0 },
+      loops: ["ring"],
+    }));
+    expect(broken(rest, runs)).toEqual([3]);
+    // A ring that brightens by less than a person sees in each frame, and more over many, goes
+    // back against its way all the same (Orin, 2026-12-07).
+    const creeps = frames(480, (t) => ({
+      values: {
+        ring:
+          t < 160
+            ? 0.52
+            : t < 320
+              ? 0.52 + 0.0045 * ((t - 160) / 16)
+              : 0.565 - (0.565 - 0.45) * ramp(t, 320, 160),
+      },
+    }));
+    expect(broken(rest, creeps)).toEqual([3]);
+  });
+
+  it("rule 3 holds a value at rest to the strength and time it names", () => {
+    const rest = { rules: [3], rests: [{ value: "ring", from: 160, to: 0.45, by: 392 }] };
+    const going = (length: number) =>
+      frames(480, (t) => ({ values: { ring: 0.52 + (0.45 - 0.52) * ramp(t, 160, length) } }));
+    expect(broken(rest, going(200))).toEqual([]);
+    // A motion slower than its token still moves one way, but stands short of its strength late.
+    expect(broken(rest, going(1000))).toEqual([3]);
+    // One that ends anywhere else never rests at its strength.
+    const short = frames(480, (t) => ({ values: { ring: 0.52 - 0.04 * ramp(t, 160) } }));
+    expect(broken(rest, short)).toEqual([3]);
+    // A scene read only until before its time tests no rest.
+    expect(broken(rest, going(200).slice(0, 20))).toEqual([3]);
+  });
+
+  it("rule 3 lets a value leave only at the strength it had", () => {
+    const leave = {
+      rules: [3],
+      beside: ["whole"],
+      leavesAs: { value: "ring", as: "whole", from: 160 },
+    };
+    const fade = (t: number) => 1 - ramp(t, 160);
+    const scales = frames(480, (t) => ({ values: { ring: 0.52 * fade(t), whole: fade(t) } }));
+    expect(broken(leave, scales)).toEqual([]);
+    // A ring that moved its strength as it went holds near it and falls late.
+    const holds = frames(480, (t) => ({
+      values: { ring: 0.52 * fade(t) * (1 + 0.5 * ramp(t, 160)), whole: fade(t) },
+    }));
+    expect(broken(leave, holds)).toEqual([3]);
   });
 
   it("rule 3 keeps a place that arrives with its holder on the holder's clock", () => {

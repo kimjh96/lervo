@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4125ff09fd3a0b4f35880a0a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read a linked worktree's freshness status, attention, and acknowledgments from its main checkout's store view, and say debt was not observed before any cycle instead of debt 0."

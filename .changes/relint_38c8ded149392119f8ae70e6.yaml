@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_38c8ded149392119f8ae70e6"
-"package": "@lervo/cli"
-"impact": "major"
-"summary": "lervo work done --problem now takes the reason as its value, and the call to each worker the verdict sends work back to carries that reason, apart from the reviewer's other words; a bare --problem is refused with work_usage."

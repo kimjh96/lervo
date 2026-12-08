@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ca609b764df8a5130b250d94"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A fresh process reads the knowledge store's ledger faster: each event's stored neighbours are read in the ledger page's own query instead of two queries per event."

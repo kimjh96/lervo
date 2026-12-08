@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_639a683a4c761c90f087309a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Reactivate a dormant owner rule when the owner restates it in the same words from the same sources, instead of reading the statement as a retry that is already applied."

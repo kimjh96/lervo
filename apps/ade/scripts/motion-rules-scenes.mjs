@@ -4,6 +4,8 @@
 // every state, so under rule 3 their opacities sum to 1 in every frame. Audit items are the rows of
 // ADE motion's audit.
 
+import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
+
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
  * what the page reads, and the rules it holds to.
@@ -269,14 +271,15 @@ export const SCENES = [
     // Audit 22: an unsure message whose words overflow paints its caret, and the line as the caret's
     // button, from the first paint; a resize observer alone would report only after it. The
     // probes are the caret and the words' paragraph, not the words' lines, which break where the
-    // platform's fonts do. The caret is the hidden mark inside the notice's button; the severity
-    // icon beside its sentence is another `svg`, which a bare `svg` would read instead.
+    // platform's fonts do. The caret is the `DisclosureCaret` inside the notice's button, which
+    // marks where it points while closed; the severity icon beside its sentence is another `svg`,
+    // which a bare `svg` would read instead.
     name: "unsure-first-paint",
     events: [[0, 1]],
     mount: 0,
     until: 400,
     reading: {
-      elements: { caret: "[aria-expanded] > [aria-hidden] svg", message: "p[data-folded]" },
+      elements: { caret: "[aria-expanded] [data-closed] svg", message: "p[data-folded]" },
     },
     probes: ["caret.w", "message.y", "message.h"],
     rules: [5],
@@ -353,4 +356,5 @@ export const SCENES = [
     together: ["Ship the release", "lervo"],
     rules: [3],
   },
+  ...RING_SCENES,
 ];

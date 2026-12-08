@@ -6,7 +6,7 @@ import {
 } from "@lervo/session-host-contract";
 import { Fragment, type KeyboardEvent, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { ChevronDownIcon, MiddleTruncate, Presence, useScrollFocus } from "@lervo/ui";
+import { DisclosureCaret, MiddleTruncate, Presence, useScrollFocus } from "@lervo/ui";
 
 import { commandSummary } from "./command-summary";
 import { LervoSentence } from "./LervoSentence";
@@ -286,9 +286,9 @@ export function ToolLine({ item }: { item: ToolItem }) {
       <SummaryRow opens={opens} opened={opened} toggle={toggle}>
         {/* A call with nothing to show lines up with the others: the caret's place, then its
             name. A call that gains details as it finishes fades its caret in. */}
-        <span className={styles.caret} data-open={opened ? "true" : undefined}>
+        <span className={styles.caret}>
           <Presence as="span" enterOnMount={false}>
-            {opens ? <ChevronDownIcon size="sm" /> : null}
+            {opens ? <DisclosureCaret open={opened} closed="end" /> : null}
           </Presence>
         </span>
         {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
