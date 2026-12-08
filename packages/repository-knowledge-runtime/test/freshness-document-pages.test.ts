@@ -226,6 +226,26 @@ describe("freshness document pages", () => {
     // With a small path the same document pages.
     expect(freshnessRequestPages(bundleOf(text, { "src/a.ts": "+a\n" }), bound)).not.toBeNull();
   });
+
+  it("never splits the sections of a document with unresolved references", () => {
+    const bound = freshnessRequestBytesBound(30_000);
+    const text = `# Large\n\n${sections(150)}`;
+    // Two references far apart: no page of sections could carry both, and an edit must resolve
+    // every reference in the whole document to pass references_resolve.
+    const lines = text.split("\n");
+    const at = (heading: string) => lines.indexOf(heading) + 3;
+    const bundle: FreshnessEvidenceBundleV1 = {
+      ...bundleOf(text, { "src/a.ts": "+a\n" }),
+      unresolvedReferences: [
+        { line: at("## Section 2"), target: "src/gone.ts", symbol: null },
+        { line: at("## Section 140"), target: "src/old.ts", symbol: null },
+      ],
+    };
+    expect(freshnessGenerationRequestBytes(bundle)).toBeGreaterThan(bound);
+    expect(freshnessRequestPages(bundle, bound)).toBeNull();
+    // Without them the same document pages.
+    expect(freshnessRequestPages({ ...bundle, unresolvedReferences: [] }, bound)).not.toBeNull();
+  });
 });
 
 describe("freshness over a document larger than a request", () => {

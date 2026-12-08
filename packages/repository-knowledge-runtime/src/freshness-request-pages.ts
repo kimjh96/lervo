@@ -132,12 +132,17 @@ interface DocumentPage {
  * ADR-0780: pages of the document window's parts. Consecutive parts share a page while it carries
  * every path; a part that cannot carry every path goes with its paths over pages, as ADR-0754
  * splits them. Null when one part with one path is over the bound, or the window has one part.
+ *
+ * Null as well for a bundle with unresolved references: `references_resolve` passes an edit only
+ * when no reference is left in the whole document, and a page that does not carry every referenced
+ * line can neither edit the lines it lacks nor answer no change.
  */
 function documentPages(
   bundle: FreshnessEvidenceBundleV1,
   units: readonly PathUnit[],
   bound: number,
 ): FreshnessEvidenceBundleV1[] | null {
+  if (bundle.unresolvedReferences.length > 0) return null;
   // ADR-0751: the document's share of a request is half of it.
   const parts = freshnessDocumentParts(bundle.document, Math.floor(bound / 2));
   if (parts === null || parts.parts.length < 2) return null;
