@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -242,12 +243,18 @@ describe("what a verification does with the holds", () => {
       [1, true],
       [2, false],
     ]);
+    // Each names the newest hold it leaves open, which the job opens again above its own check run.
     assert.deepEqual(settleDecision({ holds: held, covered: mixed, verification: "success" }), {
       action: "rerun",
+      reopen: held[1],
     });
     assert.deepEqual(
       settleDecision({ holds: held, covered: new Map([[1, true]]), verification: "success" }),
-      { action: "unknown" },
+      { action: "unknown", reopen: held[1] },
+    );
+    assert.equal(
+      settleDecision({ holds: held, covered: all(false), verification: "success" }).reopen,
+      held[1],
     );
   });
 
@@ -329,11 +336,11 @@ describe("#1391 replayed on the main that took e6831f286", () => {
         output: { title: MAIN_MOVED_HOLD_TITLE },
       },
     );
-    // The hold exists before the run is read again and rerun.
+    // The rerun is asked for first and the hold opened last, so no call can fail between a hold
+    // and what settles it.
     const order = calls.map(({ method, path }) => `${method} ${path}`);
-    const holdAt = order.indexOf(`POST repos/${repository}/check-runs`);
-    assert.ok(holdAt < order.indexOf(`GET repos/${repository}/actions/runs/501`));
-    assert.ok(holdAt < order.indexOf(`POST repos/${repository}/actions/runs/501/rerun`));
+    assert.equal(order.at(-1), `POST repos/${repository}/check-runs`);
+    assert.ok(order.indexOf(`POST repos/${repository}/actions/runs/501/rerun`) < order.length - 1);
 
     // The rerun plans on main at or after aa6efca09; docs:check fails on 16,498 bytes, and the
     // verification job completes the hold as a failure, so the required check stays red.
@@ -453,6 +460,32 @@ describe("holding on a push", () => {
     assert.equal(posted("/dispatches").length, 1);
   });
 
+  it("opens the hold only after the rerun or wait is asked for", async () => {
+    // A budget that ends between the two must not leave a hold nothing settles (Orin, #1528).
+    const held = await holdWith({});
+    const order = held.calls
+      .filter(({ method }) => method === "POST")
+      .map(({ path }) => path.split("/").at(-1));
+    assert.deepEqual(order, ["rerun", "check-runs"]);
+  });
+
+  it("opens no hold when the budget ends before the rerun is asked for", async () => {
+    const { api, calls } = fakeApi({
+      ...holdRoutes({ ...base }),
+      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+        throw new BudgetSpentError("spent");
+      },
+    });
+    await assert.rejects(
+      hold({ api, repository, before, after, runUrl, log: quiet }),
+      BudgetSpentError,
+    );
+    assert.equal(
+      calls.some(({ method, path }) => method === "POST" && path.endsWith("/check-runs")),
+      false,
+    );
+  });
+
   it("holds nothing on a head without a run or with a run that cannot settle", async () => {
     const none = await holdWith({
       routes: {
@@ -566,7 +599,31 @@ describe("settling in the verification job", () => {
       calls.some(({ method }) => method === "PATCH"),
       false,
     );
-    assert.deepEqual(calls.find(({ method }) => method === "POST").body.inputs, { run_id: "77" });
+    // The hold opens again before the wait is asked for, newer than this job's own check run.
+    const [reopened, dispatched] = calls.filter(({ method }) => method === "POST");
+    assert.equal(reopened.path, `repos/${repository}/check-runs`);
+    assert.deepEqual(
+      [reopened.body.status, reopened.body.external_id, reopened.body.output.title],
+      ["in_progress", mainSha, MAIN_MOVED_HOLD_TITLE],
+    );
+    assert.deepEqual(dispatched.body.inputs, { run_id: "77" });
+  });
+
+  it("keeps the merge refused when its job was queued after a hold its base lacks", async () => {
+    // Live run 48052782213: plan done 11:45:12Z, verification job not yet listed at 11:52:04Z, so
+    // a hold opened then is older than the job's own check run (Orin, pli_0b5e34dd). GitHub admits
+    // a merge on the newest check run of the name (ADR-0783).
+    const checkRuns = [holdRun, { id: 32, name: REQUIRED_CHECK, status: "in_progress" }];
+    await settleWith({
+      [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: checkRuns },
+      [`GET repos/${repository}/compare/${mainSha}...${testedBase}`]: { status: "behind" },
+      [`POST repos/${repository}/check-runs`]: ({ body }) => {
+        checkRuns.push({ id: 33, name: body.name, status: body.status });
+        return { id: 33 };
+      },
+    });
+    Object.assign(checkRuns[1], { status: "completed", conclusion: "success" }); // the job ends
+    assert.deepEqual(checkRuns.at(-1), { id: 33, name: REQUIRED_CHECK, status: "in_progress" });
   });
 
   it("warns and never throws when it cannot read or write", async () => {
@@ -579,6 +636,11 @@ describe("settling in the verification job", () => {
     assert.equal(
       unreadable.calls.some(({ method }) => method === "PATCH"),
       false,
+    );
+    // An unreadable base opens the hold again too, and asks for no rerun that could loop.
+    assert.deepEqual(
+      unreadable.calls.filter(({ method }) => method === "POST").map(({ path }) => path),
+      [`repos/${repository}/check-runs`],
     );
     const refused = await settleWith({
       [`GET repos/${repository}/commits/${head1391}/check-runs`]: () => {
@@ -605,13 +667,14 @@ describe("settling in the verification job", () => {
 });
 
 describe("waiting for a run to end", () => {
-  function waitWith(states, holds, path = ".github/workflows/code-quality.yml") {
+  function waitWith(states, holds, path = ".github/workflows/code-quality.yml", routes = {}) {
     let index = 0;
     const { api, calls } = fakeApi({
       [`GET repos/${repository}/actions/runs/501`]: () =>
         prRun({ path, status: states[Math.min(index++, states.length - 1)] }),
       [`GET repos/${repository}/commits/${head1391}/check-runs`]: { check_runs: holds },
       [`POST repos/${repository}/actions/runs/501/rerun`]: null,
+      ...routes,
     });
     let clock = 0;
     return {
@@ -659,6 +722,51 @@ describe("waiting for a run to end", () => {
       ".github/workflows/code-quality-base-change.yml",
     );
     assert.equal(await baseChange.run(), "rerun");
+  });
+
+  it("fails the holds of a run GitHub will not run again, so they wait for a push", async () => {
+    // A run older than GitHub's rerun window is refused; an open hold would block forever (Orin).
+    const refused = waitWith(["completed"], open, undefined, {
+      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+        throw new GitHubCallError("HTTP 403", 403);
+      },
+      [`PATCH repos/${repository}/check-runs/1`]: {},
+    });
+    assert.equal(await refused.run(), "refused");
+    const [patched] = refused.calls.filter(({ method }) => method === "PATCH");
+    assert.deepEqual(
+      [patched.body.status, patched.body.conclusion, patched.body.output.title],
+      ["completed", "failure", MAIN_MOVED_HOLD_TITLE],
+    );
+    assert.match(patched.body.output.summary, /Push to this pull request/u);
+  });
+
+  it("keeps waiting when the rerun is refused because the run already runs again", async () => {
+    let refusals = 1;
+    const elsewhere = waitWith(["completed", "in_progress", "completed"], open, undefined, {
+      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+        if (refusals-- > 0) throw new GitHubCallError("HTTP 403", 403);
+        return null;
+      },
+    });
+    assert.equal(await elsewhere.run(), "rerun");
+    assert.equal(
+      elsewhere.calls.some(({ method }) => method === "PATCH"),
+      false,
+    );
+  });
+
+  it("stops at the release reserve instead of failing the holds", async () => {
+    const spent = waitWith(["completed"], open, undefined, {
+      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+        throw new BudgetSpentError("spent");
+      },
+    });
+    await assert.rejects(spent.run(), BudgetSpentError);
+    assert.equal(
+      spent.calls.some(({ method }) => method === "PATCH"),
+      false,
+    );
   });
 
   it("fails on a run it may not rerun, an invalid id, or a run that never ends", async () => {
@@ -718,6 +826,43 @@ describe("GitHub calls", () => {
         ],
       );
     } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  it("makes the dispatched wait stop at the release reserve", async () => {
+    // A wait polls for up to an hour; at the reserve it spends nothing but the budget read (Orin).
+    const seen = [];
+    const server = createServer((request, response) => {
+      seen.push(request.url);
+      response.setHeader("content-type", "application/json");
+      if (request.url.endsWith("/rate_limit"))
+        response.end(JSON.stringify({ resources: { core: { remaining: 250, limit: 1000 } } }));
+      else response.end(JSON.stringify(prRun({ status: "in_progress" })));
+    });
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    let child;
+    try {
+      const script = resolve(import.meta.dirname, "../ci-main-moved.mjs");
+      child = spawn(process.execPath, [script, "wait"], {
+        env: {
+          ...process.env,
+          GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+          GITHUB_REPOSITORY: repository,
+          GH_TOKEN: "t",
+          RUN_ID: "501",
+        },
+        stdio: "ignore",
+      });
+      // A wait that ignores the reserve polls on; it must have ended long before 10 seconds.
+      const code = await new Promise((done) => {
+        child.on("exit", done);
+        setTimeout(() => done("running"), 10_000).unref();
+      });
+      assert.equal(code, 1, `wait made ${seen.length} calls: ${seen.join(", ")}`);
+      assert.deepEqual(seen, ["/rate_limit"]);
+    } finally {
+      child?.kill();
       await new Promise((done) => server.close(done));
     }
   });

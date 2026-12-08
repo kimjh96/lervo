@@ -119,12 +119,20 @@ export function runPredatesSettle({ run, jobs, settleSince }) {
  * Otherwise every hold takes this verification's verdict. A run that gave way to another
  * (`superseded`, ADR-0783) passed without a verdict, so it settles nothing; the run it gave way to
  * settles the holds itself.
+ *
+ * A rerun or unknown decision names in `reopen` the newest hold it left open. This job's own check
+ * run was created when the job was queued, possibly after that hold, and GitHub admits a merge on
+ * the newest check run of the name (ADR-0783). So the job opens that hold again, newer than itself.
  */
 export function settleDecision({ holds, covered, verification, superseded = "" }) {
   if (holds.length === 0) return { action: "none" };
   if (superseded) return { action: "superseded" };
-  if (holds.some((hold) => covered.get(hold.id) === false)) return { action: "rerun" };
-  if (holds.some((hold) => covered.get(hold.id) !== true)) return { action: "unknown" };
+  const newest = (test) =>
+    holds.filter((hold) => test(covered.get(hold.id))).sort((left, right) => right.id - left.id)[0];
+  if (holds.some((hold) => covered.get(hold.id) === false))
+    return { action: "rerun", reopen: newest((value) => value === false) };
+  if (holds.some((hold) => covered.get(hold.id) !== true))
+    return { action: "unknown", reopen: newest((value) => value !== true) };
   const conclusion = verification === "success" ? "success" : "failure";
   return {
     action: "settle",

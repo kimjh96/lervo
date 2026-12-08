@@ -4,23 +4,22 @@
 // 16,372 bytes, e6831f286 then added 126 bytes to the same file on `main`, and the merge left
 // `main` red at 16,498 bytes. Nothing here pushes to a head, so no approval goes stale.
 //
-//   hold    On a push to `main`: opens the required check as in progress on each open pull
-//           request head the push can turn red, then reruns that head's finished Code quality run,
-//           or asks `wait` to rerun one that is still running.
+//   hold    On a push to `main`: reruns the finished Code quality run of each open pull request
+//           head the push can turn red, or asks `wait` to rerun one still running, then opens the
+//           required check on that head as in progress.
 //   settle  In Code quality's verification job: completes the holds the tested base covers with
-//           this run's verdict, or asks `wait` to rerun the run. It never fails the job.
+//           this run's verdict. Otherwise it opens the hold again, newer than the job's own check
+//           run, and asks `wait` to rerun the run when the tested base lacks the hold's `main`.
+//           It never fails the job.
 //   wait    Dispatched with a run id: waits for that run to end, then reruns it when a hold of its
-//           head is still open.
+//           head is still open, or fails the holds when GitHub will not run it again.
 import { appendFileSync } from "node:fs";
 
 import {
-  MAIN_MOVED_HOLD_TITLE,
   PULL_REQUEST_FILE_LIMIT,
-  REQUIRED_CHECK,
   affectedPullRequests,
   changedPaths,
   isRevision,
-  mainMovedHolds,
   newestPullRequestRun,
   runPredatesSettle,
   settleDecision,
@@ -29,14 +28,22 @@ import {
   waitDecision,
 } from "./lib/ci-main-moved.mjs";
 import { BudgetSpentError, allPages, githubApi, readCoreBudget } from "./lib/ci-github-rest.mjs";
+import {
+  completeHold,
+  holdSummary,
+  holdsOf,
+  openHold,
+  refuseHolds,
+} from "./lib/ci-main-moved-holds.mjs";
 import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api-budget.mjs";
 
 const CODE_QUALITY_WORKFLOW = "code-quality.yml";
 const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
 const RERUNNABLE_WORKFLOWS = [CODE_QUALITY_WORKFLOW, "code-quality-base-change.yml"];
 // A Code quality pull request run took 8 to 25 minutes on 2026-12-07, plus its wait for a runner.
+// One read a minute keeps a wait under 65 calls.
 const WAIT_TIMEOUT_MS = 60 * 60_000;
-const WAIT_POLL_MS = 30_000;
+const WAIT_POLL_MS = 60_000;
 
 /** The paths a pull request changes, or null when GitHub may not list them all or a read fails. */
 async function pullRequestFiles(api, repository, number) {
@@ -52,14 +59,6 @@ async function pullRequestFiles(api, repository, number) {
   }
 }
 
-/** The holds on `headSha`, every attempt included. */
-async function holdsOf(api, repository, headSha) {
-  const { check_runs: checkRuns } = await api(
-    `repos/${repository}/commits/${headSha}/check-runs?check_name=${encodeURIComponent(REQUIRED_CHECK)}&filter=all&per_page=100`,
-  );
-  return mainMovedHolds(checkRuns);
-}
-
 async function dispatchWait(api, repository, runId) {
   await api(`repos/${repository}/actions/workflows/${MAIN_MOVED_WORKFLOW}/dispatches`, {
     method: "POST",
@@ -67,73 +66,55 @@ async function dispatchWait(api, repository, runId) {
   });
 }
 
-function holdSummary(pullRequest, after) {
-  // Only a `same_path` pull request carries `overlap`, so each reason builds its own text.
-  const why = {
-    same_path: () =>
-      `This pull request and \`main\` at ${after} both changed:\n\n${pullRequest.overlap
-        .slice(0, 20)
-        .map((path) => `- \`${path}\``)
-        .join("\n")}`,
-    shared_input: () => `\`main\` at ${after} changed a file every verification reads.`,
-    changes_unknown: () => `What \`main\` at ${after} changed could not be read.`,
-    files_unknown: () => "What this pull request changes could not be read.",
-  }[pullRequest.reason]();
-  return `${why}\n\nCode quality verifies this head again on the new \`main\` (ADR-0786).`;
+/** Starts or schedules the verification of `run`; returns who settles the hold. */
+async function verifyAgain({ api, repository, run, jobs, log }) {
+  if (run.status === "completed") {
+    try {
+      await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
+      return "rerun";
+    } catch (error) {
+      if (error instanceof BudgetSpentError) throw error;
+      // Another rerun may have started it already; the wait reruns it once it ends, if needed.
+      log(`rerun of ${run.id} refused (${error.message}); waiting instead`);
+      await dispatchWait(api, repository, run.id);
+      return "wait";
+    }
+  }
+  if (!verificationMayHaveSettled(run, jobs)) return "pending";
+  await dispatchWait(api, repository, run.id);
+  return "wait";
 }
 
-/** Holds one affected pull request head and starts or schedules its verification. */
+/**
+ * Holds one affected pull request head. The rerun or wait is asked for first and the hold opened
+ * last, so a budget or call that ends between them never leaves a hold nothing settles: a rerun
+ * alone still verifies the head on the new `main`. The hold comes milliseconds later, while the
+ * rerun's plan or the running verification job takes minutes to reach the settle step.
+ */
 async function holdOne({ api, repository, after, runUrl, pullRequest, settleSince, log }) {
   const headSha = pullRequest.head;
   const { workflow_runs: runs } = await api(
     `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=pull_request&head_sha=${headSha}&per_page=20`,
   );
-  const newest = newestPullRequestRun(runs, headSha);
-  if (!newest) {
+  const run = newestPullRequestRun(runs, headSha);
+  if (!run) {
     log(`#${pullRequest.number}: no Code quality pull request run to verify ${headSha}; not held`);
     return "unheld";
   }
-  const { jobs: startJobs } = await api(
-    `repos/${repository}/actions/runs/${newest.id}/jobs?per_page=100`,
-  );
-  if (runPredatesSettle({ run: newest, jobs: startJobs, settleSince })) {
-    log(`#${pullRequest.number}: run ${newest.id} predates ADR-0786 and settles nothing; not held`);
+  const { jobs } = await api(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
+  if (runPredatesSettle({ run, jobs, settleSince })) {
+    log(`#${pullRequest.number}: run ${run.id} predates ADR-0786 and settles nothing; not held`);
     return "predates";
   }
-  await api(`repos/${repository}/check-runs`, {
-    method: "POST",
-    body: {
-      name: REQUIRED_CHECK,
-      head_sha: headSha,
-      status: "in_progress",
-      external_id: after,
-      details_url: runUrl,
-      output: { title: MAIN_MOVED_HOLD_TITLE, summary: holdSummary(pullRequest, after) },
-    },
+  const outcome = await verifyAgain({ api, repository, run, jobs, log });
+  await openHold(api, repository, {
+    headSha,
+    mainSha: after,
+    runUrl,
+    summary: holdSummary(pullRequest, after),
   });
-  // Read the run only after the hold exists: a verification job that starts later sees the hold.
-  const run = await api(`repos/${repository}/actions/runs/${newest.id}`);
-  if (run.status === "completed") {
-    try {
-      await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
-      log(`#${pullRequest.number}: held ${headSha} and reran run ${run.id}`);
-      return "rerun";
-    } catch (error) {
-      if (error instanceof BudgetSpentError) throw error;
-      // Another rerun may have started it already; the wait reruns it once it ends, if needed.
-      log(`#${pullRequest.number}: rerun of ${run.id} refused (${error.message}); waiting instead`);
-      await dispatchWait(api, repository, run.id);
-      return "wait";
-    }
-  }
-  const { jobs } = await api(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
-  if (!verificationMayHaveSettled(run, jobs)) {
-    log(`#${pullRequest.number}: held ${headSha}; run ${run.id} settles the hold itself`);
-    return "pending";
-  }
-  await dispatchWait(api, repository, run.id);
-  log(`#${pullRequest.number}: held ${headSha}; waiting for run ${run.id} to end`);
-  return "wait";
+  log(`#${pullRequest.number}: held ${headSha}; run ${run.id}: ${outcome}`);
+  return outcome;
 }
 
 /** The push step: holds every open pull request the push can turn red. */
@@ -221,6 +202,24 @@ export async function settle({
       }
     }
     const decision = settleDecision({ holds, covered, verification, superseded });
+    if (decision.reopen) {
+      // Opened before the wait is asked for: if the dispatch fails, the head stays blocked rather
+      // than admitted on this job's verdict for a base without the hold's `main`.
+      const mainSha = decision.reopen.external_id;
+      try {
+        await openHold(api, repository, {
+          headSha,
+          mainSha,
+          runUrl,
+          summary:
+            decision.action === "rerun"
+              ? `Code quality tested this head on \`main\` at ${testedBase}, which does not contain ${mainSha}, so it runs again (ADR-0786).`
+              : `Whether \`main\` at ${testedBase} contains ${mainSha} could not be read. Run Code quality again to verify this head on current \`main\` (ADR-0786).`,
+        });
+      } catch (error) {
+        log(`::warning::The hold on ${headSha} was not opened again: ${error.message}`);
+      }
+    }
     if (decision.action === "rerun") {
       await dispatchWait(api, repository, runId);
       log(`A hold on ${headSha} is for a newer main than ${testedBase}; this run runs again`);
@@ -230,17 +229,10 @@ export async function settle({
       );
     } else if (decision.action === "settle") {
       for (const hold of decision.holds) {
-        await api(`repos/${repository}/check-runs/${hold.id}`, {
-          method: "PATCH",
-          body: {
-            status: "completed",
-            conclusion: decision.conclusion,
-            details_url: runUrl,
-            output: {
-              title: MAIN_MOVED_HOLD_TITLE,
-              summary: `Code quality verified this head on \`main\` at ${testedBase}, which contains ${hold.external_id}: ${verification}.`,
-            },
-          },
+        await completeHold(api, repository, hold, {
+          conclusion: decision.conclusion,
+          runUrl,
+          summary: `Code quality verified this head on \`main\` at ${testedBase}, which contains ${hold.external_id}: ${verification}.`,
         });
       }
       log(
@@ -276,12 +268,26 @@ export async function wait({
     if (!RERUNNABLE_WORKFLOWS.includes(workflow) || run.event !== "pull_request")
       throw new Error(`ci_main_moved_run_unexpected: ${run.path} ${run.event}`);
     if (run.status === "completed") {
-      const decision = waitDecision(await holdsOf(api, repository, run.head_sha));
-      if (decision === "rerun") {
+      const holds = await holdsOf(api, repository, run.head_sha);
+      if (waitDecision(holds) === "settled") {
+        log(`Run ${runId} settled every hold of ${run.head_sha}`);
+        return "settled";
+      }
+      try {
         await api(`repos/${repository}/actions/runs/${runId}/rerun`, { method: "POST" });
         log(`Run ${runId} ended with a hold of ${run.head_sha} open; reran it`);
-      } else log(`Run ${runId} settled every hold of ${run.head_sha}`);
-      return decision;
+        return "rerun";
+      } catch (error) {
+        if (error instanceof BudgetSpentError) throw error;
+        // A rerun someone else started is refused too; that run settles the holds when it ends.
+        const again = await api(`repos/${repository}/actions/runs/${runId}`);
+        if (again.status === "completed") {
+          await refuseHolds(api, repository, holds, error.message);
+          log(`::warning::Run ${runId} cannot run again (${error.message}); its holds failed`);
+          return "refused";
+        }
+        log(`Run ${runId} runs again elsewhere; waiting for it`);
+      }
     }
     if (now() >= deadline)
       throw new Error(`ci_main_moved_wait_timeout: run ${runId} ${run.status}`);
@@ -306,12 +312,13 @@ async function main() {
     });
     return;
   }
+  // Both stop before the release reserve (ADR-0718); `settle` runs in a pull request's own job.
+  const limit = spendableGitHubApi(await readCoreBudget(githubApi()), GITHUB_API_RELEASE_RESERVE);
   if (mode === "wait") {
-    await wait({ api: githubApi(), repository, runId: process.env.RUN_ID });
+    await wait({ api: githubApi({ limit }), repository, runId: process.env.RUN_ID });
     return;
   }
   if (mode !== "hold") throw new Error("ci_main_moved_mode");
-  const limit = spendableGitHubApi(await readCoreBudget(githubApi()), GITHUB_API_RELEASE_RESERVE);
   const outcomes = await hold({
     api: githubApi({ limit }),
     repository,
