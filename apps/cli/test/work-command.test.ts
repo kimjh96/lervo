@@ -40,7 +40,12 @@ import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-f
 import { runHandedProgram, writeHandedRunEnd } from "../src/work-wait-runner.js";
 import { withLearned } from "./work-learned-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
-import { persistWorkWords, readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
+import {
+  keepWorkWords,
+  persistWorkWords,
+  readWorkWords,
+  workWordsDirectory,
+} from "../src/work-words-store.js";
 import { ownWork } from "../src/work-own-records.js";
 import {
   caller,
@@ -89,6 +94,7 @@ const ROOT = `pli_${"1".repeat(24)}`;
 
 interface Answer {
   code: number;
+  problems?: unknown[];
   record?: WorkRecord;
   changed?: boolean;
   error?: { code: string; message: string; involves?: string[] };
@@ -585,6 +591,84 @@ describe("lervo work (ADR-0700)", () => {
       [reason, true],
       ["#1383 has a new head; I review it when it comes back.", undefined],
     ]);
+  });
+
+  // pli_dddb9e67: only the room's turn call read a kept reason, so after a compaction the worker's
+  // list said its record was its move with no word of the problem that made it so.
+  it("lists each problem standing on the caller's move with its kept reason", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const verdict = ["--title", "Review it", "--done-when", "A verdict", "--parent", ROOT];
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      ...verdict,
+      "--reviews",
+      own.record!.itemId,
+    );
+    expect(review.code, review.text).toBe(0);
+    await at.turn(at.orin, review.record!);
+    const reason = "R4: the parser drops the last line; keep it and add a test.";
+    expect((await at.run(at.orin, "done", "--problem", reason)).code).toBe(0);
+    const directory = workWordsDirectory(caller(at.juno));
+    const ledger = await at.store((storage) => readWorkLedger(storage));
+    const called = ledger.records.get(ROOT)!;
+    // Words kept before the change that called Juno are an older round's, not this problem's.
+    await keepWorkWords(
+      [ROOT],
+      () => ({
+        revision: called.callRevision - 1,
+        cause: "problem",
+        by: party(at.orin),
+        at: new Date().toISOString(),
+        text: "An older round's reason",
+        reason: true,
+      }),
+      directory,
+    );
+    // The list reads the words where the command's own environment keeps them, not the process's.
+    const text = async () => {
+      const session = io(at.root);
+      vi.stubEnv("LERVO_USER_STATE_DIRECTORY", resolve(at.root, "another-host"));
+      try {
+        expect(await runWorkCommand(["list"], session.value, caller(at.juno))).toBe(0);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      return session.stdout.join("");
+    };
+    const found = `${at.orin} found a problem:\n  ${reason}`;
+    expect(await text()).toBe(
+      [
+        "Your move:",
+        `- ${ROOT} "The owner's message": yours to do; ${found}`,
+        `- ${own.record!.itemId} "Write it": yours to do`,
+        `- ${review.record!.itemId} "Review it": a result to take or send back; ${found}`,
+        "",
+      ].join("\n"),
+    );
+    const standing = (itemId: string) => ({
+      itemId,
+      by: null,
+      reasons: [{ by: party(at.orin), text: reason }],
+    });
+    expect(await at.run(at.juno, "list")).toMatchObject({
+      problems: [standing(ROOT), standing(review.record!.itemId)],
+    });
+    // A problem whose reason this host lost says so, instead of passing as a move with none.
+    await rm(resolve(directory, `${ROOT}.json`));
+    expect(await text()).toContain(
+      `- ${ROOT} "The owner's message": yours to do; ${at.orin} found a problem; its reason was not kept on this host\n`,
+    );
+    expect((await at.run(at.juno, "list")).problems).toContainEqual({
+      itemId: ROOT,
+      by: party(at.orin),
+      reasons: [],
+    });
   });
 
   // pli_9d2c82ed: #1112 was approved at its head, took main twice, and landed by a merge commit.
