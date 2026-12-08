@@ -43,6 +43,8 @@ function link(
     cutOffFails?: number;
     /** Settles when the first end may be saved. */
     firstSaved?: Promise<void>;
+    /** What may go out, as the room judges it from which sessions this link counts as running. */
+    dueOf?: (runs: (sessionId: string) => boolean) => RoomDelivery[];
   } = {},
 ) {
   const did: string[] = [];
@@ -57,6 +59,7 @@ function link(
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
   let due = options.due ?? [];
+  const dueNow = () => options.dueOf?.((sessionId) => made.runs(sessionId)) ?? due;
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
     senderOf: () => null,
@@ -103,13 +106,13 @@ function link(
         throw new Error("the records cannot be read");
       }
       did.push(`cutOff ${running.toSorted().join(",")}`);
-      return due;
+      return dueNow();
     },
     reported: async ({ deliveryId, outcome }) => {
       did.push(`reported ${deliveryId} ${outcome}`);
       return deliveryId !== "wrk_9";
     },
-    due: async () => due,
+    due: async () => dueNow(),
     lastWorked: async () => null,
     nextReset: async () => options.resetAt ?? null,
   };
@@ -464,6 +467,22 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     made.exited("noel");
     await made.settled();
     expect(did).toEqual(["cutOff noel"]);
+  });
+
+  it("gives an idle agent a sender's call when the sender's turn ends on the core it replaced (pli_331a52c4)", async () => {
+    // Sena's turn began on the core a CLI upgrade replaced, and she called Orin, who was idle. The
+    // room holds a call while the turn that made it runs, so its last words go with it. The end
+    // reached only the draining core, because the session host then running predated turns.ended:
+    // Orin got the call when Sena's idle session ended, ten minutes later (2026-12-08 05:41:41
+    // to 05:51:56). It goes at the end the session host passes on.
+    const toOrin: RoomDelivery = { ...turn(2), agentId: "agt_orin" };
+    const { made } = link({ dueOf: (runs) => (runs("sena") ? [] : [toOrin]) });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), { running: ["sena"], unknown: [] });
+    await made.settled();
+    expect(sent).toEqual([]);
+    await made.endedElsewhere("sena");
+    expect(sent).toEqual([[toOrin]]);
   });
 
   it("keeps a session running when it was given a turn here, or never was told of (pli_18bc49f9)", async () => {
