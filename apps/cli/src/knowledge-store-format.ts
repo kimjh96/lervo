@@ -109,8 +109,32 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
   return lines.join("\n");
 }
 
+/**
+ * The rules this one took in or left beside it (ADR-0782): the held rules it merged, its sources
+ * (rule lifecycle, "Merging"), and the held rules its last statement left in force, with why.
+ * Empty when it records neither, as a rule written before the record does. `merged` is the
+ * profile's sources this rule still supersedes, so a restored source is not listed.
+ */
+export function formatRuleRelations(
+  profile: StoredKnowledgeRuleProfile,
+  merged: readonly string[],
+): string {
+  const lines: string[] = [];
+  if (merged.length > 0) lines.push(`Merged from: ${merged.join(", ")}`);
+  if ((profile.heldKept ?? []).length > 0)
+    lines.push(
+      `Kept beside it when stated: ${profile.heldKept!.map((kept) => `${kept.ruleId} (${kept.reason})`).join(", ")}; retire one with \`lervo knowledge instruction retire <rule-id>\``,
+    );
+  return lines.length === 0 ? "" : `--- Related rules ---\n${lines.join("\n")}\n`;
+}
+
 export function formatKnowledgeRule(
-  rule: { text: string; pending: string[]; profile?: StoredKnowledgeRuleProfile },
+  rule: {
+    text: string;
+    pending: string[];
+    profile?: StoredKnowledgeRuleProfile;
+    merged?: string[];
+  },
   source: RuleSource | null,
 ): string {
   const text =
@@ -124,7 +148,9 @@ export function formatKnowledgeRule(
           ),
         ].join("\n");
   const scope =
-    rule.profile === undefined ? "" : `${formatRuleScope(rule.profile.ruleId, rule.profile)}\n`;
+    rule.profile === undefined
+      ? ""
+      : `${formatRuleScope(rule.profile.ruleId, rule.profile)}\n${formatRuleRelations(rule.profile, rule.merged ?? [])}`;
   return `${text}\n${scope}${formatRuleSource(source)}`;
 }
 

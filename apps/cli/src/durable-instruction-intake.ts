@@ -283,6 +283,7 @@ export async function intakeDurableInstruction(input: {
         now: input.now,
         instructionCatalogDigest: catalogDigest(catalog),
         checkedSupersedes: held.supersedes,
+        checkedKept: held.kept,
       }),
     });
     await recordRuleSource(input.repositoryRoot, {
@@ -337,7 +338,7 @@ async function applyHere(
       planId: applied.planId,
       replacedPaths: applied.replacedPaths,
       heldReplacementPaths: applied.heldReplacementPaths,
-      heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied.heldReplacementPaths),
+      heldReplacementKept: heldAfterApply(stored.heldReplacementKept, applied),
       commitHash: applied.commitHash,
       scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
       enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),

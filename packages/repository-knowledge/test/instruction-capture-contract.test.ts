@@ -481,6 +481,32 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
       expect(() =>
         validateDurableInstructionCandidate({ ...candidate, checkedSupersedes: invalid }),
       ).toThrow("The durable-instruction candidate record is invalid.");
+
+    // The held rules the check kept, with why, travel with the candidate to its apply.
+    const kept = { ruleId: `rule_${"6".repeat(24)}`, reason: "scope_not_shared" };
+    const keeping = createDurableInstructionCandidate({
+      plan,
+      provider: "claude",
+      sourceSnapshotId: `ksnap_${"3".repeat(24)}`,
+      instruction: rule as GroundedDurableInstruction,
+      now: new Date("2026-12-08T00:00:00.000Z"),
+      checkedSupersedes: [checked as never],
+      checkedKept: [kept as never],
+    });
+    expect(validateDurableInstructionCandidate(keeping).checkedKept).toEqual([kept]);
+    expect(keeping.candidateId).toBe(candidate.candidateId);
+    expect("checkedKept" in candidate).toBe(false);
+    for (const invalid of [
+      [],
+      [kept, kept],
+      [{ ...kept, ruleId: keeping.ruleId }],
+      [{ ...kept, ruleId: checked.ruleId }],
+      [{ ...kept, reason: "superseded" }],
+      [{ ...kept, extra: true }],
+    ])
+      expect(() =>
+        validateDurableInstructionCandidate({ ...keeping, checkedKept: invalid }),
+      ).toThrow("The durable-instruction candidate record is invalid.");
   });
 });
 

@@ -1,15 +1,21 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { listDurableInstructionCandidates, sha256 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { writeKnowledge } from "@lervo/repository-knowledge-runtime";
+import {
+  readKnowledgeRuleProfile,
+  readKnowledgeStore,
+  writeKnowledge,
+} from "@lervo/repository-knowledge-runtime";
 
+import { applyDurableInstructionByRoute } from "../../../packages/repository-knowledge-runtime/src/durable-instruction-store-apply.js";
 import { enqueueInstructionCapture } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
 import { runInstructionCaptureCycle } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-stage.js";
 import { fixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
@@ -32,11 +38,22 @@ const ownerTurn = "From now on resolve Mac and WSL conflicts without restricting
 const statement = "Resolve Mac and WSL conflicts without restricting work to one host.";
 
 const fixtures: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
+// Every fixture shares one project ID, so each test gets its own host store: a rule one test
+// applies must not be current in the next one's.
+const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+let state = "";
+beforeEach(async () => {
+  state = await mkdtemp(resolve(tmpdir(), "lervo-capture-held-state-"));
+  process.env.LERVO_USER_STATE_DIRECTORY = state;
+});
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
+  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
+  await rm(state, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 function io(root: string, stdin = "") {
@@ -215,12 +232,36 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
     expect(usage).toHaveLength(1);
   });
 
-  it("stores the statement with no decision when the check finds the two unrelated", async () => {
+  it("stores the statement with why the check kept the held rule, which its version then records", async () => {
     const f = await storeCaptureFixture();
     expect(await f.capture()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
     const [candidate] = await listDurableInstructionCandidates(f.root);
     expect(candidate).toBeDefined();
     expect(candidate?.checkedSupersedes).toBeUndefined();
+    expect(candidate?.checkedKept).toEqual([{ ruleId: oldRuleId, reason: "unrelated" }]);
+    // The apply the resident runs later records the reason in the statement's own version.
+    const store = await openKnowledgeStoreStorage(f.root);
+    try {
+      const applied = await applyDurableInstructionByRoute({
+        storage: store,
+        repositoryRoot: f.root,
+        candidate: candidate!,
+        now: new Date(),
+      });
+      expect(applied).toMatchObject({
+        status: "applied",
+        heldReplacementKept: [{ ruleId: oldRuleId, reason: "unrelated" }],
+      });
+      const ledger = readKnowledgeStore(store);
+      expect(await readKnowledgeRuleProfile(store, ledger, candidate!.ruleId)).toMatchObject({
+        heldKept: [{ ruleId: oldRuleId, reason: "unrelated" }],
+      });
+      expect(await readKnowledgeRuleProfile(store, ledger, oldRuleId)).toMatchObject({
+        state: "active",
+      });
+    } finally {
+      await store.close();
+    }
   });
 
   it("defers the capture, storing no candidate, when the provider cannot answer the check", async () => {
