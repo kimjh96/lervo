@@ -21,7 +21,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildPage, open, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -212,7 +212,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
-        await open(page, site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__mainArea !== undefined);
         await check(page);
         assert.deepEqual(errors, []);

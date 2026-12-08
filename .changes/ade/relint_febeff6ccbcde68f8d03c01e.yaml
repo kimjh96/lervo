@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_febeff6ccbcde68f8d03c01e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Cross a changing status line clause's old and new words in one place on one clock, so the place never stands empty between them"
