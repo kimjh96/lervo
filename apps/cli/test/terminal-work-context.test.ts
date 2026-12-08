@@ -9,6 +9,7 @@ import {
   dropWork,
   finishWork,
   OWNER,
+  ownerStopped,
   ownerWrote,
   retireParty,
   sha256,
@@ -489,6 +490,50 @@ describe("the work a turn is shown (ADR-0700)", () => {
       expect(
         terminalWorkContextLines(storage, session(orin), undefined, new Map(), true),
       ).not.toContain(`- ${itemId} "Pick a launch date": it asks the owner`);
+    });
+  });
+
+  it("reads no agents for what the owner holds stopped or no longer open (ADR-0768)", async () => {
+    const { root, juno, orin } = await repository(22);
+    await opened(root, async (storage) => {
+      const now = new Date().toISOString();
+      const by: WorkAgent = { kind: "agent", agentId: orin, workspaceId: CONVERSATION };
+      const work = (itemId: string, title: string) => ({
+        itemId,
+        by,
+        to: by,
+        parentId: null,
+        title,
+        doneWhen: "done",
+        after: [],
+        now,
+      });
+      const asked = `pli_${"c".repeat(24)}`;
+      const running = `pli_${"d".repeat(24)}`;
+      moveWork(storage, (ledger) => assignWork(ledger, work(asked, "Ask the owner")), { now });
+      moveWork(storage, (ledger) => assignWork(ledger, work(running, "Run it")), { now });
+      // Orin asks the owner and drops its own question: cancelled, still with the owner.
+      moveWork(storage, (ledger) => askWork(ledger, { itemId: asked, by, to: OWNER }), { now });
+      moveWork(storage, (ledger) => dropWork(ledger, { itemId: asked, by, aside: false }), {
+        now,
+      });
+      // The owner stops Orin: its open record waits for the owner, stopped.
+      moveWork(storage, (ledger) => ownerStopped(ledger, by), { now });
+      const records = readWorkLedger(storage).records;
+      expect(records.get(asked)).toMatchObject({ state: "cancelled", with: OWNER });
+      expect(records.get(running)).toMatchObject({ state: "open", with: OWNER, stopped: by });
+      const reads: string[] = [];
+      const { headline, lines } = await terminalWorkOf(storage, {
+        agent: Promise.resolve(session(juno)),
+        digest: digest(juno),
+        ownerDelegate: (agentId) => {
+          reads.push(agentId);
+          return Promise.reject(new Error("the registry does not read"));
+        },
+      });
+      // Neither is the owner's to take, so no turn reads the agents or says they do not read.
+      expect(headline === null ? [...lines] : [headline, ...lines]).toEqual([]);
+      expect(reads).toEqual([]);
     });
   });
 
