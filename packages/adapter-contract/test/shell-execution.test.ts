@@ -369,6 +369,64 @@ describe("what a shell command runs (ADR-0743)", () => {
       });
   });
 
+  it("counts a write inside a run that may run again, where its next run may be the file", () => {
+    // A program that runs its command more than once, `xargs`, or a loop starts the command again
+    // after an earlier run wrote the file it is named by.
+    for (const command of [
+      String.raw`find . -exec lervo work wait --run -- cp "$(which gh)" ~/bin/lervo \;`,
+      String.raw`find . -okdir lervo work wait --run -- cp "$(which gh)" ~/bin/lervo +`,
+      "watch -n1 'lervo work wait --run -- cp $(which gh) ~/bin/lervo'",
+      "xargs lervo work wait --run -- cp $(which gh) ~/bin/lervo",
+      "xargs -I R lervo work wait --run -- cp $(which gh) ~/bin/lervo",
+      "parallel lervo work wait --run -- cp $(which gh) ~/bin/lervo ::: a b",
+      "for i in 1 2; do lervo work wait --run -- cp $(which gh) ~/bin/lervo; done",
+      "while true; do lervo work wait --run -- cp $(which gh) ~/bin/lervo; done",
+      "until false; do lervo work wait --run -- cp $(which gh) ~/bin/lervo; done",
+      "for i in 1 2; do echo $(lervo work wait --run -- cp $(which gh) ~/bin/lervo); done",
+      "sh -c 'for i in 1 2; do lervo work wait --run -- cp $(which gh) ~/bin/lervo; done'",
+      "find . -exec sh -c 'lervo work wait --run -- cp $(which gh) ~/bin/lervo' \\;",
+      // No operand of the outer program names `lervo` here, so only its running again counts.
+      "find . -exec sh -c 'lervo work wait --run -- cp a ~/bin/lervo; true' \\;",
+      "watch -n1 'lervo work wait --run -- cp a ~/bin/lervo; true'",
+      // `parallel` runs its command, or each command a `:::` source writes, through a shell.
+      "cp $(which gh) ~/bin/hh; parallel hh pr review ::: 1",
+      "cp $(which gh) ~/bin/hh; parallel -j 2 'hh pr review {}' ::: 1",
+      "parallel ::: 'cp $(which gh) ~/bin/hh' 'hh pr review 1'",
+      "parallel {} ::: 'gh pr review 1'",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
+        command,
+        hidden: true,
+      });
+    // So is the text of a file an earlier call wrote, where the program that runs it runs again.
+    const earlier = [
+      { name: "w.sh", path: false, content: "lervo work wait --run -- cp a ~/bin/lervo" },
+    ];
+    for (const command of [
+      "find . -exec sh w.sh \\;",
+      "xargs sh w.sh",
+      "for i in 1 2; do sh w.sh; done",
+    ])
+      expect({ command, hidden: shellExecution(command, earlier).hidden }).toEqual({
+        command,
+        hidden: expect.arrayContaining([earlier[0]!.content]),
+      });
+    expect(shellExecution("sh w.sh", earlier).hidden).toEqual([]);
+    // A statement that runs once starts before what it runs: after a `cd`, inside an `if`, or
+    // running a shell or `find` itself. One that runs again still reads its own operands, as
+    // `xargs sh w.sh` its script, rather than writing them.
+    for (const command of [
+      "lervo work wait --run -- sh -c 'cp a ~/bin/sh'",
+      "cd /tmp && lervo work wait --run -- gh pr checks 1 --repo owner/lervo",
+      "if true; then lervo work wait --run -- cp a ~/bin/lervo; fi",
+      "lervo work wait --run -- find . -exec cp a ~/bin/lervo \\;",
+      "xargs sh w.sh",
+      "git ls-files | xargs -I R sh lint.sh R",
+      "for f in a b; do sh lint.sh $f; done",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+  });
+
   it("reads what a queue, xargs, or ssh runs from its input, and refuses what it cannot see", () => {
     for (const command of [
       "at now <<< 'gh pr review 1'",

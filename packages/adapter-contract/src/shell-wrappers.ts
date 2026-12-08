@@ -143,10 +143,16 @@ function ghOptionsLast(words: readonly string[]): string[] {
   return [words[0]!, ...words.slice(at), ...options];
 }
 
-/** A statement's run: the words it runs, and the assignments a wrapper or a keyword reads past. */
-function readRun(statement: readonly string[]): { words: string[]; assignments: string[] } {
+/**
+ * A statement's run: the words it runs, the assignments a wrapper or a keyword reads past, and
+ * whether a wrapper it is read past runs it once for each batch of its input, as `xargs` does.
+ */
+type Run = { words: string[]; assignments: string[]; repeats: boolean };
+
+function readRun(statement: readonly string[]): Run {
   let words = [...statement];
   const assignments: string[] = [];
+  let repeats = false;
   for (let pass = 0; pass < 32 && words.length > 0; pass += 1) {
     const first = words[0]!;
     // A `(` or `{` that opens a group, as zsh's `{gh pr review 1}` does; `{gh,pr}` is braces,
@@ -166,7 +172,7 @@ function readRun(statement: readonly string[]): { words: string[]; assignments: 
       let at = 1;
       while (at < words.length && words[at]!.startsWith("-")) at += 1;
       if (words.slice(1, at).some((option) => /^-[a-zA-Z]*[vV]/u.test(option)))
-        return { words: [], assignments };
+        return { words: [], assignments, repeats };
       words = words.slice(at);
       continue;
     }
@@ -177,10 +183,25 @@ function readRun(statement: readonly string[]): { words: string[]; assignments: 
             ? ghOptionsLast([program, ...words.slice(1)])
             : [program, ...words.slice(1)],
         assignments,
+        repeats,
       };
+    if (program === "xargs") repeats = true;
     words = afterWrapper(program, words, assignments);
   }
-  return { words, assignments };
+  return { words, assignments, repeats };
+}
+
+/** Words that open a loop, whose body may run more than once: bash's and zsh's. */
+const LOOPS = new Set(["for", "while", "until", "select", "repeat", "foreach"]);
+
+/** Whether a statement opens a loop: its first word past keywords and groups is one that does. */
+export function shellOpensLoop(statement: readonly string[]): boolean {
+  for (const word of statement) {
+    const bare = word.replace(/^[({]+/u, "");
+    if (LOOPS.has(bare)) return true;
+    if (bare !== "" && bare !== "time" && !KEYWORDS.has(bare)) return false;
+  }
+  return false;
 }
 
 /**
@@ -199,4 +220,12 @@ export function shellRunWords(statement: readonly string[]): string[] {
  */
 export function shellRunAssignments(statement: readonly string[]): string[] {
   return readRun(statement).assignments;
+}
+
+/**
+ * Whether a wrapper the command a statement runs is read past may run it more than once: `xargs`
+ * runs it once for each batch of its input.
+ */
+export function shellRunRepeats(statement: readonly string[]): boolean {
+  return readRun(statement).repeats;
 }

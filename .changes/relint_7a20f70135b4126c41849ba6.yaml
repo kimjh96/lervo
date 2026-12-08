@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7a20f70135b4126c41849ba6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The denied-call reading counts a write in a statement that may run more than once, in a loop, under xargs, find -exec, watch, or parallel, since a later run may run that file, and it reads the commands parallel runs."

@@ -21,6 +21,7 @@ import {
   hereStrings,
   interpreterCode,
   interpreterExpansions,
+  parallelCommands,
   queuedCode,
   shellCode,
   textRun,
@@ -45,10 +46,15 @@ import {
 import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
 import { shellEvaluatesValue, shellSubstitutions } from "./shell-substitutions.js";
 import { shellExpansions } from "./shell-word-expansions.js";
-import { shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
+import { shellOpensLoop, shellRunRepeats, shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
 
 /** How deep Lervo follows a script or a command inside another; anything deeper is hidden. */
 const MAXIMUM_DEPTH = 4;
+/**
+ * Programs that run what they are given once, after they start. Any other may run it again, as
+ * `find -exec`, `watch`, or `parallel` do, and a later run may run a file an earlier one wrote.
+ */
+const RUNS_ONCE = new Set([...SHELLS, "eval", "source", ".", "lervo", "ssh", "at", "batch"]);
 
 /** A statement a command runs: the words it runs, program first, and its words as written. */
 export interface ShellRunStatement {
@@ -83,8 +89,11 @@ type Reading = {
   earlier: readonly WrittenFile[];
   /** Those already read, so a file that runs itself is read once. */
   readEarlier: Set<WrittenFile>;
-  /** The files the statement being read runs, whose earlier text is read once it is read. */
-  pending: { run: RunFile; how: RunHow }[];
+  /**
+   * The files the statement being read runs, whose earlier text is read once it is read, as the
+   * statement runs them: more than once or not.
+   */
+  pending: { run: RunFile; how: RunHow; repeats: boolean }[];
   written: WrittenFile[];
   statements: ShellRunStatement[];
   unread: string[];
@@ -94,13 +103,29 @@ type Reading = {
   writes: CommandWrite[];
   /** The files it runs, judged once every write is known. */
   runs: CommandRun[];
-  /** By statement, the index past the last statement its program runs, which start after it. */
+  /**
+   * By statement, the index past the last statement whose writes it does not run: itself, whose
+   * operands it reads, and, where it runs once, those its program runs, which start after it.
+   */
   ends: number[];
+  /**
+   * Whether what is read now may run more than once: in a loop, or run by `xargs` or a program not
+   * in `RUNS_ONCE`.
+   */
+  repeats: boolean;
   /** Whether it has run code written in the call in another language so far. */
   inline: boolean;
   /** Whether the shell may make a text the statement read now runs other than it is written. */
   made: (text: string) => boolean;
 };
+
+/** Reads with `repeats` saying whether what `read` reads may run more than once. */
+function readRepeating(reading: Reading, repeats: boolean, read: () => void): void {
+  const outer = reading.repeats;
+  reading.repeats = repeats;
+  read();
+  reading.repeats = outer;
+}
 
 function readText(text: string, depth: number, reading: Reading): void {
   if (depth > MAXIMUM_DEPTH) {
@@ -108,8 +133,13 @@ function readText(text: string, depth: number, reading: Reading): void {
     reading.hidden.push(text);
     return;
   }
-  for (const statement of shellStatements(text)) readStatement(statement, depth, reading);
-  for (const inner of shellSubstitutions(text)) readText(inner, depth + 1, reading);
+  const statements = shellStatements(text);
+  // A loop may run its statements, and the substitutions in them, more than once.
+  const loops = statements.some((statement) => shellOpensLoop(statement.words));
+  readRepeating(reading, reading.repeats || loops, () => {
+    for (const statement of statements) readStatement(statement, depth, reading);
+    for (const inner of shellSubstitutions(text)) readText(inner, depth + 1, reading);
+  });
   if (shellEvaluatesValue(text)) reading.hidden.push(text);
 }
 
@@ -122,8 +152,8 @@ function readStatement(statement: Words, depth: number, reading: Reading): void 
   readWords(shellCommandWords(statement.words), statement.words, input, depth, reading);
   reading.made = outer;
   // Its own statements come first, so what it runs from an earlier call's file reads after it.
-  for (const { run, how } of reading.pending.splice(0))
-    readEarlierWrites(run, how, depth + 1, reading);
+  for (const { run, how, repeats } of reading.pending.splice(0))
+    readRepeating(reading, repeats, () => readEarlierWrites(run, how, depth + 1, reading));
 }
 
 /**
@@ -142,7 +172,7 @@ function addRun(
   const statement = reading.statements.length - 1;
   if (run === null) return;
   reading.runs.push({ ...run, statement, afterInline: reading.inline });
-  reading.pending.push({ run, how });
+  reading.pending.push({ run, how, repeats: reading.repeats });
 }
 
 /**
@@ -252,7 +282,11 @@ function readProgramCode(
   for (const { name, path } of code.fixed) {
     // A name written as a path only runs a file another statement wrote as a path.
     reading.runs.push({ name, file: !path, text, statement, afterInline: false });
-    reading.pending.push({ run: { name, file: !path, text }, how: "program" });
+    reading.pending.push({
+      run: { name, file: !path, text },
+      how: "program",
+      repeats: reading.repeats,
+    });
   }
   if (code.interpreter !== null) readInterpreter(code.interpreter, [], [], reading);
   for (const value of code.values) readValue(value, text, depth, reading);
@@ -318,12 +352,17 @@ function readWords(
   const statement = reading.statements.length - 1;
   for (const file of shellWrittenFiles(words, written)) reading.writes.push({ ...file, statement });
   reading.written.push(...shellDefiniteWrites(words, written, input));
-  const { commands, interpreters } = readAssignments(written, command, words, input, reading);
-  if (words.length > 0) readProgram(words, written, input, depth, reading);
-  for (const options of interpreters) readInterpreterOptions(options, reading);
-  // A command a variable names runs as the program it is set for runs a value.
-  for (const value of commands) readValue(value, words.join(" "), depth, reading);
-  reading.ends[statement] = reading.statements.length;
+  const repeats = reading.repeats || shellRunRepeats(command);
+  readRepeating(reading, repeats, () => {
+    const { commands, interpreters } = readAssignments(written, command, words, input, reading);
+    if (words.length > 0) readProgram(words, written, input, depth, reading);
+    for (const options of interpreters) readInterpreterOptions(options, reading);
+    // A command a variable names runs as the program it is set for runs a value.
+    for (const value of commands) readValue(value, words.join(" "), depth, reading);
+  });
+  // Its operands are what it reads. Run once, it starts before every statement its program runs,
+  // so none of them wrote what it runs; run again, it may run a file one wrote the time before.
+  reading.ends[statement] = repeats ? statement + 1 : reading.statements.length;
 }
 
 /** What a statement's program runs, read through each way it runs another. */
@@ -337,6 +376,19 @@ function readProgram(
   const program = words[0]!;
   const runAs = written.find((word) => runFile(word, false, "")?.name === program);
   addRun(reading, runAs ?? program, false, words, "self");
+  const repeats = reading.repeats || !RUNS_ONCE.has(program);
+  readRepeating(reading, repeats, () => readProgramRuns(words, written, input, depth, reading));
+}
+
+/** What a program runs besides itself: what it is given, read as the program runs it. */
+function readProgramRuns(
+  words: readonly string[],
+  written: readonly string[],
+  input: readonly string[],
+  depth: number,
+  reading: Reading,
+): void {
+  const program = words[0]!;
   const code = programCode(words);
   if (code !== null) readProgramCode(code, words, depth, reading);
   // A program named by a variable or a substitution, or one the shell makes of a pattern or zsh's
@@ -358,6 +410,10 @@ function readProgram(
     // script named by its path is the file it runs, judged against what the call wrote.
     const command = words.slice(words.indexOf("--") + 1);
     readWords(command, command, [], depth + 1, reading);
+  } else if (program === "parallel" && parallelCommands(words) !== null) {
+    const { texts, files } = parallelCommands(words)!;
+    for (const text of texts) readText(text, depth + 1, reading);
+    for (const file of files) addRun(reading, file, true, words, "shell");
   } else if (textRun(words) !== null) {
     const text = textRun(words)!;
     if (text === "input") readInput(input, written, depth, reading);
@@ -393,6 +449,7 @@ export function shellExecution(
     writes: [],
     runs: [],
     ends: [],
+    repeats: false,
     inline: false,
     made: shellExpansions({ words: [], expanded: [] }),
   };

@@ -98,9 +98,11 @@ export type CommandRun = RunFile & { readonly statement: number; readonly afterI
  * written it. A program run by name is the call's when another statement wrote it as a path, as
  * into `~/bin`; a statement's own operands, such as `bash x.sh`'s script, are what it reads, not
  * what it wrote. Nor is a file a statement the running program runs itself writes, as the command
- * after `lervo … --` or `sh -c`'s script: it runs once that program has started. `ends[i]` is the
- * index past the last statement statement `i`'s program runs; a substitution the shell expands
- * first is not among them.
+ * after `lervo … --` or `sh -c`'s script: it runs once that program has started, unless the
+ * program may run again, in a loop or under `xargs`, `find -exec`, or `watch`, where a later run
+ * may be the file an earlier one wrote. `ends[i]` is the index past the last statement whose
+ * writes statement `i` does not run: itself and, where it runs once, those its program runs; a
+ * substitution the shell expands first is never among them.
  */
 export function callWrittenRuns(
   runs: readonly CommandRun[],

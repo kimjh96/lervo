@@ -1,9 +1,10 @@
 // Where a statement takes the code it runs from (ADR-0743): a shell's `-c` script or script file,
 // a here-document or here-string it feeds in, `git -c` values, `find -exec`, the text `watch` or
-// `ssh` runs, whether a program runs the commands on its standard input, and the code an
-// interpreter's options carry (ADR-0761).
+// `ssh` runs, the commands `parallel` runs, whether a program runs the commands on its standard
+// input, and the code an interpreter's options carry (ADR-0761).
 
 import { patternMakesOption } from "./shell-path-words.js";
+import { XARGS_INPUT } from "./shell-wrappers.js";
 
 /** Shell options whose value is the next word. */
 const SHELL_TAKES_VALUE = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
@@ -261,6 +262,49 @@ export function textRun(words: readonly string[]): string | "input" | null {
     at += runner.takesValue.has(words[at]!) ? 2 : 1;
   const text = words.slice(at + runner.operands).join(" ");
   return text === "" && words[0] === "ssh" ? "input" : text;
+}
+
+/** GNU `parallel`'s options whose value is the next word. */
+const PARALLEL_TAKES_VALUE = new Set(
+  "-j --jobs -P --max-procs -S --sshlogin --slf --sshloginfile -a --arg-file -C --colsep -d --delimiter -E --eof -I --joblog --results --res --tmpdir --delay --timeout --retries -n --max-args -N -L --max-lines -s --max-chars --env --halt --memfree --load --nice --workdir --wd --basefile --bf --return --tagstring --tag-string --rpl --sshdelay --termseq --limit --tf --transferfile".split(
+    " ",
+  ),
+);
+/** A source of `parallel`'s arguments: `:::` writes them, `::::` names files of them. */
+const PARALLEL_SOURCE = /^::::?\+?$/u;
+/** A string `parallel` replaces with an argument: `{}`, `{.}`, `{/}`, `{//}`, `{/.}`, `{#}`, `{%}`. */
+const PARALLEL_REPLACES = /\{(?:\d*(?:\.|\/|\/\/|\/\.)?|#|%)\}/gu;
+
+/**
+ * What GNU `parallel` runs, each through a shell: the text of its words after its options, up to
+ * its first source of arguments, with each argument where a replacement string is, or at the end,
+ * as `XARGS_INPUT`. With no command, its arguments are the commands: those a `:::` source writes,
+ * and the files of those a `::::` source or `-a` names. Null for a `parallel` with none of these,
+ * which runs the lines of its input (`queuedCode`).
+ */
+export function parallelCommands(
+  words: readonly string[],
+): { readonly texts: string[]; readonly files: string[] } | null {
+  const files: string[] = [];
+  let at = 1;
+  while (at < words.length && words[at]!.startsWith("-") && !PARALLEL_SOURCE.test(words[at]!)) {
+    if (words[at] === "-a" || words[at] === "--arg-file") files.push(words[at + 1] ?? "");
+    at += PARALLEL_TAKES_VALUE.has(words[at]!) ? 2 : 1;
+  }
+  const source = words.findIndex((word, index) => index >= at && PARALLEL_SOURCE.test(word));
+  const command = words.slice(at, source === -1 ? undefined : source).join(" ");
+  if (command !== "") {
+    const filled = command.replace(PARALLEL_REPLACES, XARGS_INPUT);
+    return { texts: [filled === command ? `${command} ${XARGS_INPUT}` : filled], files: [] };
+  }
+  if (source === -1 && files.length === 0) return null;
+  const texts: string[] = [];
+  let kind = "";
+  for (const word of source === -1 ? [] : words.slice(source)) {
+    if (PARALLEL_SOURCE.test(word)) kind = word.startsWith("::::") ? "files" : "texts";
+    else (kind === "files" ? files : texts).push(word);
+  }
+  return { texts, files };
 }
 
 /**
