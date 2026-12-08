@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_46c6bd6df7ee07161c5856d7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo still counts an owner's commit on the base branch when it is a root commit and the repository sets log.showRoot to false, instead of treating it as already landed."
