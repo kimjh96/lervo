@@ -40,8 +40,31 @@ const movesOpacity = (animation: Animation) => {
   );
 };
 
-/** The opacities an element's cut-off arrival had reached, which its leaving starts from. */
-const frozen = new WeakMap<Element, readonly (readonly [HTMLElement, number])[]>();
+/** A value a leaving wrote on a target, over the target's own inline value it hides. */
+interface Held {
+  readonly value: string;
+  readonly own: string;
+}
+
+/**
+ * The values an element's leaving holds on each of its targets, by CSS name: the opacities its
+ * cut-off arrival had reached, and every value a restart held on screen. Each is let go when the
+ * element comes back; a restart once held a rising row's transform and let only opacity go, so the
+ * row stayed low (Bora, pli_65b9760e).
+ */
+const frozen = new WeakMap<Element, Map<HTMLElement, Map<string, Held>>>();
+
+/** Writes values on a target as its own inline values, keeping the inline values they hide. */
+function hold(element: Element, target: HTMLElement, values: Readonly<Record<string, string>>) {
+  const targets = frozen.get(element) ?? new Map<HTMLElement, Map<string, Held>>();
+  frozen.set(element, targets);
+  const held = targets.get(target) ?? new Map<string, Held>();
+  targets.set(target, held);
+  for (const [name, value] of Object.entries(values)) {
+    held.set(name, { value, own: held.get(name)?.own ?? target.style.getPropertyValue(name) });
+    target.style.setProperty(name, value);
+  }
+}
 
 /**
  * Marks an element as leaving, from the opacity on screen (ADE motion, rule 3). A leaving keyframe
@@ -55,10 +78,9 @@ export function markLeaving(element: HTMLElement, value = ""): void {
   const values = fades
     .map(targetOf)
     .filter((target) => target !== null)
-    .map((target) => [target, Number(getComputedStyle(target).opacity)] as const)
-    .filter(([, opacity]) => opacity < 1);
-  for (const [target, opacity] of values) target.style.opacity = String(opacity);
-  frozen.set(element, values);
+    .map((target) => [target, getComputedStyle(target).opacity] as const)
+    .filter(([, opacity]) => Number(opacity) < 1);
+  for (const [target, opacity] of values) hold(element, target, { opacity });
   // A fade a script started, such as the turn of content that came back, would keep running over
   // the leaving; the mark ends the stylesheet's own.
   for (const fade of fades) if (!("animationName" in fade) && movesOpacity(fade)) fade.cancel();
@@ -68,23 +90,38 @@ export function markLeaving(element: HTMLElement, value = ""): void {
   element.setAttribute("data-leaving", value);
 }
 
+/** The values on screen of every property a motion moves on its target, by their CSS names. */
+export function valuesOnScreen(animation: Animation): Record<string, string> {
+  const target = targetOf(animation);
+  const effect = animation.effect;
+  if (target === null || effect === null || !("getKeyframes" in effect)) return {};
+  const style = getComputedStyle(target);
+  const values: Record<string, string> = {};
+  for (const frame of (effect as KeyframeEffect).getKeyframes())
+    for (const property of Object.keys(frame))
+      if (!["offset", "computedOffset", "easing", "composite"].includes(property)) {
+        const name = property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`);
+        values[name] = style.getPropertyValue(name);
+      }
+  return values;
+}
+
 /**
- * Starts an element's leaving again from the opacity on screen, when new content arrives in its
+ * Starts an element's leaving again from the values on screen, when new content arrives in its
  * place (ADE motion, rule 3): every layer of the place then runs on the arrival's clock, so the
  * opacities of what leaves and what arrives sum to one in every frame. A fade that runs backward
- * belongs to content that came back, which turns on its own.
+ * belongs to content that came back, which turns on its own. A view's copy passes every motion it
+ * still runs, its glass closing included: a copy left on its own clock ended first, and the place
+ * showed 0.84 of a view as views changed 48 ms apart (pli_ea6b0b25).
  */
-export function restartLeaving(element: HTMLElement): void {
-  const fades = fadesOf(element).filter((fade) => fade.playbackRate > 0 && movesOpacity(fade));
-  const values = fades
-    .map(targetOf)
-    .filter((target) => target !== null)
-    .map((target) => [target, Number(getComputedStyle(target).opacity)] as const);
-  for (const [target, opacity] of values) target.style.opacity = String(opacity);
-  const kept = (frozen.get(element) ?? []).filter(([target]) =>
-    values.every(([restarted]) => restarted !== target),
-  );
-  frozen.set(element, [...kept, ...values]);
+export function restartLeaving(
+  element: HTMLElement,
+  fades = fadesOf(element).filter((fade) => fade.playbackRate > 0 && movesOpacity(fade)),
+): void {
+  const onScreen = fades
+    .map((fade) => [targetOf(fade), valuesOnScreen(fade)] as const)
+    .filter((entry): entry is readonly [HTMLElement, Record<string, string>] => entry[0] !== null);
+  for (const [target, values] of onScreen) hold(element, target, values);
   for (const fade of fades) fade.currentTime = 0;
 }
 
@@ -103,10 +140,13 @@ export function turnAround(element: HTMLElement): Animation | null {
   });
 }
 
-/** Ends an element's leaving mark, and the opacities its leaving started from. */
+/** Ends an element's leaving mark, and gives back the inline values its leaving held. */
 export function unmarkLeaving(element: HTMLElement): void {
   element.removeAttribute("data-leaving");
-  for (const [target] of frozen.get(element) ?? []) target.style.removeProperty("opacity");
+  for (const [target, held] of frozen.get(element) ?? [])
+    for (const [name, { own }] of held)
+      if (own === "") target.style.removeProperty(name);
+      else target.style.setProperty(name, own);
   frozen.delete(element);
 }
 
@@ -130,7 +170,10 @@ export function turnBack(element: HTMLElement): void {
  * arrival that was cut off reached only part of its opacity, which its leaving started from.
  */
 export function fadeOnFromFrozen(element: HTMLElement): void {
-  const values = frozen.get(element) ?? [];
+  const values = [...(frozen.get(element) ?? [])].flatMap(([target, held]) => {
+    const opacity = held.get("opacity");
+    return opacity === undefined ? [] : [[target, Number(opacity.value)] as const];
+  });
   unmarkLeaving(element);
   if (reducedMotion()) return;
   for (const [target, opacity] of values)

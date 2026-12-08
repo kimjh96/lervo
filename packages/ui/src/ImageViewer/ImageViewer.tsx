@@ -88,9 +88,9 @@ export function ImageViewer(props: {
           if (closing && event.target === event.currentTarget) onClose();
         }}
       />
-      {/* Moving between images crossfades in place: the old image fades out over `leave` and the
-          new one fades in halfway through it, so no frame shows both gone or one swapped in at
-          once (ADE motion, "Changing in place"). */}
+      {/* Moving between images crossfades in place: the old image fades out as the new one fades
+          in, on one clock over `enter`, so no frame shows both gone or one swapped in at once (ADE
+          motion, "Changing in place"). */}
       <div className={styles.stage}>
         {[...departed, image].map((shown) => (
           <ShownImage
