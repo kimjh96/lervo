@@ -109,6 +109,16 @@ function entryIdentity(stats: BigIntStats): string {
   return [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].map(String).join(":");
 }
 
+/** Throws the capture's typed deadline error once `deadlineMs` has passed. */
+function checkSnapshotDeadline(deadlineMs: number | undefined): void {
+  if (deadlineMs !== undefined && performance.now() >= deadlineMs)
+    throw new RepositorySnapshotError(
+      "The repository snapshot deadline was exceeded.",
+      undefined,
+      "repository_snapshot_deadline_exceeded",
+    );
+}
+
 /**
  * Whether a capture started with earlier hashes it may reuse (`warm`) or with none, so it hashes
  * every file (`cold`).
@@ -128,14 +138,7 @@ export async function captureRepositorySnapshotWithCache(input: {
   onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void;
 }): Promise<{ snapshot: RepositorySnapshot; state: SnapshotCaptureState }> {
   const resolvedPolicy = resolveRepositorySnapshotPolicy(input.policy);
-  const checkDeadline = () => {
-    if (resolvedPolicy.deadlineMs !== undefined && performance.now() >= resolvedPolicy.deadlineMs)
-      throw new RepositorySnapshotError(
-        "The repository snapshot deadline was exceeded.",
-        undefined,
-        "repository_snapshot_deadline_exceeded",
-      );
-  };
+  const checkDeadline = () => checkSnapshotDeadline(resolvedPolicy.deadlineMs);
   checkDeadline();
   const excludedDirectories = new Set(resolvedPolicy.excludedDirectoryNames);
   const excludedPaths = new Set(resolvedPolicy.excludedPaths);
