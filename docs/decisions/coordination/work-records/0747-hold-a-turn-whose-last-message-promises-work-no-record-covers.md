@@ -99,7 +99,8 @@ No new event and no new provider call per turn are added.
   - A session with no agent, and a repository with no work records, are judged without the requirement.
   - Records that cannot be read leave the turn `unchecked` (`work_unreadable`) with no call.
   - The resident gives the requirement and the agent's open records, makes no call when the records cannot be read, and gives no requirement where there are none.
-  - The resident's records name who has the move. A record closed after a turn ended is read for that turn as closed after it, and not for a turn that ended after it closed.
+  - The resident's records name who has the move. A record closed after a turn ended is read for that turn as open when it ended, and not for a turn that ended after it closed.
+  - A second `Stop` that judges a turn whole again, after its first judgment did not finish, reads a record closed since the turn ended as open when it ended, and the turn's promise is kept.
   - The resident, on a real work ledger, judges a turn whose promise's record closed before it judged the turn, and the turn is kept. A record closed before the turn ended is not given.
   - A `Stop` that judges an earlier unchecked turn with its own reads the records closed since the earlier turn ended for that turn only, and the earlier turn's promise is kept.
 - **Replay.** `scripts/evaluation/run-owner-rule-turn-judge-replay.mjs --promise` replays real turns against the requirement alone, with each agent's open records as they stood at the turn's end. [The replay page](../../../evidence/quality/turn-promise-replay.md) records the 16:41Z turn, the 16:50Z correction, and every team turn from 15:00Z to 18:00Z on 2026-12-06. With the text above, the 16:41Z turn was held in 5 of 5 runs and the correction ended in 3 of 3. The window held 15 of 145 turns: 8 for work an open record covered, 4 for promises with no record, and 3 the labels leave unsure.
