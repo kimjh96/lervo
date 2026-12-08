@@ -19,9 +19,18 @@ import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
+import {
+  hostedLaunchRecordsPath,
+  markHostedWorkspaceRetired,
+  readHostedLaunchRecords,
+  recordHostedLaunch,
+} from "../src/hosted-launch-records.js";
 import { became } from "../src/terminal-work-elsewhere.js";
+import { workCallText } from "../src/work-call-text.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { isOwnerDelegate, ownerDelegateFor } from "../src/work-owner-delegate.js";
+import { ownerDelegateOf } from "../src/work-room-deliveries.js";
+import { ownerDelegateParty } from "../src/work-room-owner-delegate.js";
 import {
   caller,
   CONVERSATION,
@@ -29,6 +38,7 @@ import {
   launchSession,
   repository,
   sessionOf,
+  sessionStateDirectory,
   useSessionFixture,
 } from "./agent-session-fixture.js";
 
@@ -243,5 +253,90 @@ describe("lervo work for the owner (ADR-0765)", () => {
     expect(read.current(held)).toBe(false);
     expect((await ownerDelegateFor(at.root, held, itemId, at.yuna)).delegate).toBe(true);
     expect((await ownerDelegateFor(at.root, held, itemId, at.orin)).delegate).toBe(false);
+  });
+});
+
+describe("the work room calls the owner's delegate (ADR-0768)", () => {
+  const launches = () =>
+    hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: sessionStateDirectory() });
+  /** Yuna's session started again in another conversation, as a later launch records it. */
+  const launchedIn = async (agentId: string, workspaceId: string) => {
+    const last = (await readHostedLaunchRecords(launches())).findLast(
+      (record) => record.agentId === agentId,
+    )!;
+    await recordHostedLaunch(launches(), { ...last, workspaceId });
+  };
+
+  it("calls the delegate in its newest conversation that was not removed", async () => {
+    const at = await room();
+    expect(await ownerDelegateParty(at.root, launches())).toEqual(party(at.yuna));
+    const later = `wsp_${"e".repeat(24)}`;
+    await launchedIn(at.yuna, later);
+    expect(await ownerDelegateParty(at.root, launches())).toEqual({
+      ...party(at.yuna),
+      workspaceId: later,
+    });
+    await markHostedWorkspaceRetired(launches(), later, new Date().toISOString());
+    expect(await ownerDelegateParty(at.root, launches())).toEqual(party(at.yuna));
+    await markHostedWorkspaceRetired(launches(), CONVERSATION, new Date().toISOString());
+    expect(await ownerDelegateParty(at.root, launches())).toBeNull();
+  });
+
+  it("finds none in a project without a delegate, and throws on a registry that does not read", async () => {
+    const { root } = await repository(22);
+    expect(await ownerDelegateParty(root, launches())).toBeNull();
+    await expect(ownerDelegateParty(`${root}-missing`, launches())).rejects.toBeDefined();
+  });
+
+  it("reads the delegate only while what the owner holds has a call to make, and calls it once", async () => {
+    const at = await room();
+    const asked: string[] = [];
+    const ports = {
+      ownerDelegate: async (root: string) => {
+        asked.push(root);
+        return ownerDelegateParty(root, launches());
+      },
+    };
+    expect(await ownerDelegateOf(ports, at.root, await at.ledger())).toBeNull();
+    expect(asked).toEqual([]);
+    const itemId = await at.stoppedAtTop();
+    const ledger = await at.ledger();
+    const delegate = await ownerDelegateOf(ports, at.root, ledger);
+    expect(delegate).toEqual(party(at.yuna));
+    expect(asked).toEqual([at.root]);
+    const calls = pendingWorkCalls(ledger, new Date().toISOString(), delegate);
+    expect(calls).toEqual([
+      { itemId, revision: ledger.records.get(itemId)!.revision, agent: party(at.yuna) },
+    ]);
+    // A registry that does not read makes no call this pass.
+    const failing = { ownerDelegate: () => Promise.reject(new Error("unreadable")) };
+    expect(await ownerDelegateOf(failing, at.root, ledger)).toBeNull();
+    expect(await ownerDelegateOf({}, at.root, ledger)).toBeNull();
+    // Once its call is delivered, it is not read or called again until the record changes.
+    const called = {
+      ...ledger,
+      called: new Map([...ledger.called, [itemId, calls[0]!.revision]]),
+    };
+    expect(await ownerDelegateOf(ports, at.root, called)).toBeNull();
+    expect(pendingWorkCalls(called, new Date().toISOString(), party(at.yuna))).toEqual([]);
+  });
+
+  it("tells the delegate that the owner holds it and what it may do", async () => {
+    const at = await room();
+    const itemId = await at.stoppedAtTop();
+    const ledger = await at.ledger();
+    const text = workCallText({
+      ledger,
+      record: ledger.records.get(itemId)!,
+      shown: [],
+      landed: { landed: new Map(), misses: new Map() },
+      message: { from: null, text: "Lervo calls you on what the owner holds." },
+      nameOf: (who) => (who.kind === "agent" ? who.agentId : who.kind),
+    });
+    expect(text).toContain("The owner holds this work (it stopped), and you act for the owner.");
+    expect(text).toContain(`\`lervo work done ${itemId}\``);
+    expect(text).toContain(`\`lervo work return ${itemId}\``);
+    expect(text).toContain(`\`lervo work drop ${itemId}\``);
+    expect(text).toContain("What you leave stays in the owner's list.");
   });
 });

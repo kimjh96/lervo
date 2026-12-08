@@ -29,6 +29,7 @@ import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
+import { ownerDelegateParty } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
@@ -199,6 +200,7 @@ export function workRoomPorts(
         await storage.close();
       }
     },
+    ownerDelegate: (root) => ownerDelegateParty(root),
     unreadable,
     mentioned,
     ...(nextNamed === undefined ? {} : { nextNamed }),

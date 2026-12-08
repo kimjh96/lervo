@@ -2,10 +2,12 @@
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
   type BackedName,
+  ownerWorkToCall,
   partyKey,
   pendingWorkCalls,
   sameParty,
   shownResults,
+  type WorkAgent,
   type WorkCall,
   type WorkLedger,
   type WorkMove,
@@ -44,6 +46,11 @@ export interface WorkRoomPorts {
   /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
   stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
   ledger(root: string): Promise<WorkLedger>;
+  /**
+   * The owner's delegate and the conversation it works in now, which the records the owner holds
+   * call (ADR-0768); null when there is none. Absent where no agents are read, so nobody is called.
+   */
+  ownerDelegate?(root: string): Promise<WorkAgent | null>;
   /** The records of a repository could not be read; the owner's list says so. */
   unreadable(root: string, error: unknown): void;
   /** Decides a move from the latest records and writes all of it, or none. */
@@ -151,6 +158,20 @@ function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string
   return wait?.on === "run" ? outputPath(handedWaitDirectory(root, itemId, wait.since)) : null;
 }
 
+/**
+ * The owner's delegate, read only while a record the owner holds has a call to make. A registry
+ * that does not read makes no call this pass, and the record stays in the owner's list until a
+ * later pass reads it.
+ */
+export async function ownerDelegateOf(
+  ports: Pick<WorkRoomPorts, "ownerDelegate">,
+  root: string,
+  ledger: WorkLedger,
+): Promise<WorkAgent | null> {
+  if (ports.ownerDelegate === undefined || !ownerWorkToCall(ledger)) return null;
+  return ports.ownerDelegate(root).catch(() => null);
+}
+
 export class WorkDeliveries {
   /** By delivery: the sender of each turn this process made, the latest {@link SENDERS_KEPT}. */
   private readonly senders = new Map<string, DeliverySender>();
@@ -178,7 +199,8 @@ export class WorkDeliveries {
       await stopUnwaitedRunners(this.ports, root, ledger);
       ledger = await closeLanded(this.ports, root, ledger);
       const taken = new Set<string>();
-      for (const call of pendingWorkCalls(ledger, this.ports.now())) {
+      const delegate = await ownerDelegateOf(this.ports, root, ledger);
+      for (const call of pendingWorkCalls(ledger, this.ports.now(), delegate)) {
         const key = partyKey(call.agent);
         if (taken.has(key)) continue;
         const turn = await this.deliveryOf(root, ledger, call);
