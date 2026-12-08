@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WorkMove } from "../src/work-record-draft.js";
 import { workChangedElsewhere, type WorkReadFrom } from "../src/work-record-elsewhere.js";
-import { dropWork } from "../src/work-record-moves.js";
+import { dropWork } from "../src/work-record-drop.js";
 import { ownerStopped } from "../src/work-record-turns.js";
 import { foldWorkLedger, type WorkAgent, type WorkLedger } from "../src/work-record.js";
 import { agent, Room } from "./work-record-fixture.js";

@@ -77,6 +77,31 @@ export function serve(directory) {
   });
 }
 
+/**
+ * Opens a served page and waits for its load. A load that never comes names the requests still
+ * unfinished, or none, so a check that times out says what held the page rather than only how long
+ * it waited (pli_a7c6bec8).
+ */
+export async function open(page, url) {
+  const unfinished = new Set();
+  const start = (request) => unfinished.add(request);
+  const end = (request) => unfinished.delete(request);
+  page.on("request", start);
+  page.on("requestfinished", end);
+  page.on("requestfailed", end);
+  try {
+    await page.goto(url);
+  } catch (error) {
+    const held = [...unfinished].map((request) => request.url()).join(", ");
+    error.message += `\n  unfinished requests: ${held === "" ? "none" : held}`;
+    throw error;
+  } finally {
+    page.off("request", start);
+    page.off("requestfinished", end);
+    page.off("requestfailed", end);
+  }
+}
+
 /** Playwright's WebKit, from this package or from the directory `LERVO_PLAYWRIGHT` names. */
 export async function webkit() {
   const require = createRequire(import.meta.url);

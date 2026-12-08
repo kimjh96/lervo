@@ -1,6 +1,6 @@
 # ADR-0743: Give every owner rule an enforcement point
 
-Status: `proposed`
+Status: `accepted` (2026-12-08)
 Decision date: 2026-12-06
 Amended by: ADR-0757 (daily report)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (which rules the turn judge reads), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (enforcement points)

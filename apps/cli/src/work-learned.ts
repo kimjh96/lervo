@@ -135,6 +135,19 @@ export function chooseLearnedSubject(input: {
     return {
       refusal: `your lesson "${subject}" is a topic you named, so a lesson by its paths alone does not replace it. Give --learned-subject ${subject} to write its whole new text, or --learned-new-subject <name> for another topic.`,
     };
+  // The store keeps one item per subject, so the directory's lesson on other files would lose its
+  // text to this one: a lesson on terminal-context-serve.ts replaced memory_3c6f91c1 ("apps/cli/src",
+  // on work-room*.ts) (pli_c82764ba). Either side's path may hold the other's, as a large change
+  // names directories.
+  if (
+    named !== undefined &&
+    !named.entry.scope.paths.some((entryPath) =>
+      input.paths.some((path) => overlaps(entryPath, path) || overlaps(path, entryPath)),
+    )
+  )
+    return {
+      refusal: `your lesson "${subject}" is on other files (${named.entry.scope.paths.slice(0, 3).join(", ") || "no path"}), so a lesson by its paths alone does not replace it. Give --learned-new-subject <name> for this topic, or --learned-subject ${subject} to write that lesson's whole new text.`,
+    };
   return { subject, joins: bySubject(subject), fromPaths: true };
 }
 

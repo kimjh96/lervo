@@ -18,6 +18,7 @@ import {
 import { MAXIMUM_DOCUMENT_REFERENCES } from "../src/document-references.js";
 import { observeDocumentFreshnessFindings } from "../src/index.js";
 import { sha256 } from "../src/integrity.js";
+import type { KnowledgeLintResult } from "../src/types.js";
 
 const roots: string[] = [];
 
@@ -448,5 +449,52 @@ describe("never-tracked reference targets (ADR-0558)", () => {
     git(root, "commit", "-q", "-m", "drop v2 rule");
     const clean = await observeDocumentFreshnessFindings({ repositoryRoot: root, now: new Date() });
     expect(clean.findings.some((finding) => finding.documentPath === "AGENTS.md")).toBe(false);
+  });
+});
+
+describe("document freshness observation bounds", () => {
+  it("reports an observation a bound cut short as incomplete", async () => {
+    const { root } = await repository();
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_referencehistory" }));
+    const lint = (
+      issues: Array<{ code: string; path: string; reasons?: string[] }>,
+    ): KnowledgeLintResult => ({
+      coverage: "complete",
+      skippedForBudget: { count: 0, bytes: 0, classes: [] },
+      schemaVersion: 1,
+      repositoryRoot: root,
+      valid: true,
+      checkedConcepts: 0,
+      issues: issues.map((issue) => ({ severity: "warning", message: "m", ...issue })),
+    });
+    const links = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        code: "markdown_link_target_missing",
+        path: `docs/${String(index).padStart(3, "0")}.md`,
+      }));
+    const observe = async (issues: Parameters<typeof lint>[0]) =>
+      observeDocumentFreshnessFindings({
+        repositoryRoot: root,
+        now: new Date(),
+        lint: lint(issues),
+      });
+    expect((await observe(links(256))).complete).toBe(true);
+    const past = await observe(links(257));
+    expect([past.complete, past.truncated]).toEqual([false, 1]);
+    const cut = (reasons: string[]) => ({
+      code: "document_reference_findings_truncated",
+      path: ".",
+      reasons,
+    });
+    expect((await observe([...links(64), cut(["markdown_link_target_missing"])])).complete).toBe(
+      false,
+    );
+    expect((await observe([...links(64), cut(["entrypoint_reference_missing"])])).complete).toBe(
+      false,
+    );
+    // A role target is not a finding source, so its cut leaves the findings whole.
+    expect((await observe([...links(64), cut(["document_role_target_missing"])])).complete).toBe(
+      true,
+    );
   });
 });
