@@ -57,12 +57,16 @@ export type KnowledgeRuleEnforcementCycleResult =
       reason: Extract<KnowledgeRuleEnforcementPlacement, { status: "not_placed" }>["reason"];
     };
 
-/** The resident's call: governed by the delegation, the host admission, and the budget. */
+/**
+ * The resident's call: governed by the delegation, the host admission, and the budget. A call
+ * marked `placement` is admitted on intake's terms (ADR-0733, ADR-0769): outside the foreground share's
+ * spacing and the cycle's quantum, one call at a time.
+ */
 function governedAsk(
   context: InstructionCaptureContext,
   rule: KnowledgeRuleProfile,
 ): KnowledgeRuleScopeAsk {
-  return async ({ stage, systemPrompt, request }) => {
+  return async ({ stage, systemPrompt, request, placement }) => {
     const key = sha256(canonicalJson([rule.ruleId, rule.contentHash, "enforcement", stage]));
     const call = await runGovernedCaptureCall({
       context,
@@ -71,6 +75,7 @@ function governedAsk(
         runPrefix: stage === "derive" ? "ruleenforce" : "ruleenforcecheck",
         turnEventPrefix: "kren",
         stage: KNOWLEDGE_RULE_ENFORCEMENT_STAGE,
+        ...(placement === true ? { placement: true } : {}),
       },
       systemPrompt,
       catalogEntries: [],
@@ -92,11 +97,15 @@ interface DueRule {
   held: unknown;
   /** When this text's last derivation placed nothing; null when it never ran. */
   attemptedAt: number | null;
+  /** When a call of this text was last held back before it ran; null when none was. */
+  waitedAt: number | null;
 }
 
 /**
  * The next rule due: in force or dormant, with no profile for its current text, and not derived
- * on that text in the last day without a profile. A kept proposal goes first, then texts never
+ * on that text in the last day without a profile. A rule whose call was held back goes behind
+ * every rule that was not, the one held back longest ago first, so a rule whose calls keep waiting
+ * never holds back the others. Among the rest, a kept proposal goes first, then texts never
  * derived, then the oldest retry, so one rule that keeps failing never starves the others.
  */
 async function nextDueRule(
@@ -118,16 +127,20 @@ async function nextDueRule(
     const held = state.held[rule.ruleId];
     const attempt = state.attempts[rule.ruleId];
     const attemptedAt = attempt?.contentHash === rule.contentHash ? Date.parse(attempt.at) : null;
+    const waited = state.waited[rule.ruleId];
+    const waitedAt = waited?.contentHash === rule.contentHash ? Date.parse(waited.at) : null;
     if (held?.contentHash === rule.contentHash) {
-      due.push({ rule, held: held.value, attemptedAt });
+      due.push({ rule, held: held.value, attemptedAt, waitedAt });
       continue;
     }
     if (attemptedAt !== null && now.getTime() - attemptedAt < RETRY_AFTER_MS) continue;
-    due.push({ rule, held: undefined, attemptedAt });
+    due.push({ rule, held: undefined, attemptedAt, waitedAt });
   }
   const tier = (each: DueRule) => (each.held !== undefined ? 0 : each.attemptedAt === null ? 1 : 2);
+  const waitedOrder = (each: DueRule) => each.waitedAt ?? -1;
   due.sort(
     (left, right) =>
+      waitedOrder(left) - waitedOrder(right) ||
       tier(left) - tier(right) ||
       (left.attemptedAt ?? 0) - (right.attemptedAt ?? 0) ||
       (left.rule.ruleId < right.rule.ruleId ? -1 : 1),
@@ -164,29 +177,50 @@ export async function runKnowledgeRuleEnforcementCycle(
     );
     if (ciChecks === null)
       return { status: "not_placed", ruleId: rule.ruleId, reason: "checks_unreadable" };
-    const step = await deriveKnowledgeRuleEnforcementStep({
-      rule,
-      ciChecks,
-      ask: (options.ask ?? ((each) => governedAsk(context, each)))(rule),
-      now,
-      ...(due.held === undefined ? {} : { heldProposal: due.held }),
-    });
+    const ask = (options.ask ?? ((each) => governedAsk(context, each)))(rule);
+    // ADR-0769: ADR-0733 terms for a text's first derivation, as intake would have run it. Its two
+    // calls are bounded by the text, since a derivation that runs either places a profile or spends
+    // the attempt. A retry after a derivation that placed nothing takes the foreground share.
+    const placement = due.attemptedAt === null;
     const record = (entry: Parameters<typeof writeKnowledgeRuleEnforcementEntry>[2]) =>
       writeKnowledgeRuleEnforcementEntry(root, rule.ruleId, entry, currentOwnerRuleIds(store));
     const attempt = state.attempts[rule.ruleId];
+    const waited = { contentHash: rule.contentHash, at: now.toISOString() };
+    let step: Awaited<ReturnType<typeof deriveKnowledgeRuleEnforcementStep>>;
+    try {
+      step = await deriveKnowledgeRuleEnforcementStep({
+        rule,
+        ciChecks,
+        ask: placement ? (call) => ask({ ...call, placement: true }) : ask,
+        now,
+        ...(due.held === undefined ? {} : { heldProposal: due.held }),
+      });
+    } catch (error) {
+      // A call that threw may have run, so the text waits a day as after any derivation that ran;
+      // otherwise a call that keeps throwing would be a placement every cycle.
+      await record({
+        attempt: { contentHash: rule.contentHash, at: now.toISOString() },
+        held: state.held[rule.ruleId],
+        waited: undefined,
+      }).catch(() => undefined);
+      throw error;
+    }
     switch (step.status) {
       case "waiting":
+        await record({ attempt, held: state.held[rule.ruleId], waited });
         return { status: "waiting", ruleId: rule.ruleId };
       case "held":
         await record({
           attempt,
           held: { contentHash: rule.contentHash, value: step.proposalValue, at: now.toISOString() },
+          waited,
         });
         return { status: "waiting", ruleId: rule.ruleId };
       case "not_placed":
         await record({
           attempt: { contentHash: rule.contentHash, at: now.toISOString() },
           held: undefined,
+          waited: undefined,
         });
         return { status: "not_placed", ruleId: rule.ruleId, reason: step.reason };
       case "kept":
@@ -206,7 +240,7 @@ export async function runKnowledgeRuleEnforcementCycle(
           decider: { by: "lervo", evidenceRefs: enforcement.evidenceRefs },
           now,
         });
-        await record({ attempt: undefined, held: undefined });
+        await record({ attempt: undefined, held: undefined, waited: undefined });
         return written.version === null
           ? { status: "dropped", ruleId: rule.ruleId }
           : { status: "placed", ruleId: rule.ruleId, version: written.version };
