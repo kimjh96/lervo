@@ -32,6 +32,8 @@ At each look, the core asks Git which commits of open results the default branch
 
 Before this, a look skipped such a result and called nobody (pli_78809554). On 2026-12-08 #1465 landed its head `2427e04ac` with `b952d3ae4` while Bora's approval named `655957752`. Only its worker noticed and asked for the reviews again. On the ledger as it stood at 08:34Z, the first look with this rule starts four such reviews: three for Bora and one for Orin.
 
+A look counts an approval as [which approvals count](approvals.md#what-a-merge-lands-pli_9d2c82ed) says, with the approved commits of the results it judges, so an approval of a rebased copy or of a later commit the default branch holds that carries the result starts no review (pli_7b9dc1e7). On 2026-12-08 #1514 landed Orin's approved `13126c77b`, the child of the result `f4b5c5bb0`, and a look gave Orin a review of `13126c77b..f4b5c5bb0`.
+
 A result without a commit has nothing to land. The first `Stop` of a turn that ran a merge holds it once when a record the agent holds, that the turn is for or names, has no result commit, and asks for the merge commit ([ADR-0748](../../../decisions/coordination/work-records/0748-hold-a-turn-that-merged-while-its-record-has-no-result-commit.md), [next steps](next-steps.md#at-the-turns-end)).
 
 ## The owner's list

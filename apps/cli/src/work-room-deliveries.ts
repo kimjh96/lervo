@@ -74,8 +74,10 @@ export interface WorkRoomPorts {
   runs(sessionId: string): boolean;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
-  /** Of each merge commit among these, the commits it lands, as the repository's Git says. */
-  /** What `commits` land, rebased copies of the `approved` commits included. */
+  /**
+   * Of each of `commits`, the commits whose approval covers it, as the repository's Git says: what
+   * a merge lands, and of `approved`, a rebased copy or a later commit main holds that carries it.
+   */
   landed(
     root: string,
     commits: readonly (string | null)[],

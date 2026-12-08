@@ -188,6 +188,27 @@ describe("a merge that lands a rebased copy of an approved commit (pli_2bf49ea0)
   });
 });
 
+// pli_7b9dc1e7: #1514 landed 13126c77b, the approved child of the result f4b5c5bb0.
+describe("an approved later commit that carries the result (pli_7b9dc1e7)", () => {
+  it("counts once main holds it, for a result that is not a merge", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    const child = await commitIn(own, "A\nB\nc\n");
+    const elsewhere = await commitIn(root, "elsewhere", "other.txt");
+    expect((await landedBy(root, [result], [child])).landed.has(result)).toBe(false);
+    await land();
+    const read = await landedBy(root, [result], [child, elsewhere]);
+    expect([...read.landed]).toEqual([[result, [child]]]);
+    expect([...read.misses]).toEqual([]);
+  });
+
+  it("does not count it when the result landed without it", async () => {
+    const result = await commitIn(own, "A\nb\nc\n");
+    await land();
+    const child = await commitIn(own, "A\nB\nc\n");
+    expect((await landedBy(root, [result], [child])).landed.has(result)).toBe(false);
+  });
+});
+
 describe("onDefaultBranch (ADR-0737)", () => {
   it("names the commits main holds, and no other or unreadable one", async () => {
     const work = await commitIn(own, "a\nb\nc\nd\n");
