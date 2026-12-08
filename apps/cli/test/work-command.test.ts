@@ -11,6 +11,7 @@ import {
 } from "@lervo/project-storage";
 import {
   foldWorkLedger,
+  ownChangeKey,
   ownerStopped,
   ownerWrote,
   retireParty,
@@ -40,6 +41,7 @@ import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-f
 import { runHandedProgram, writeHandedRunEnd } from "../src/work-wait-runner.js";
 import { withLearned } from "./work-learned-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
+import { keptWordsFor } from "../src/work-move-words.js";
 import {
   keepWorkWords,
   persistWorkWords,
@@ -616,12 +618,14 @@ describe("lervo work (ADR-0700)", () => {
     expect((await at.run(at.orin, "done", "--problem", reason)).code).toBe(0);
     const directory = workWordsDirectory(caller(at.juno));
     const ledger = await at.store((storage) => readWorkLedger(storage));
-    const called = ledger.records.get(ROOT)!;
-    // Words kept before the change that called Juno are an older round's, not this problem's.
+    const reviewId = review.record!.itemId;
+    const acted = ledger.ownChanged.get(ownChangeKey(reviewId, party(at.juno)));
+    expect(acted).toBe(1);
+    // A reason kept at or before Juno's own last change is an older round's, which Juno acted on.
     await keepWorkWords(
-      [ROOT],
+      [reviewId],
       () => ({
-        revision: called.callRevision - 1,
+        revision: acted!,
         cause: "problem",
         by: party(at.orin),
         at: new Date().toISOString(),
@@ -669,6 +673,51 @@ describe("lervo work (ADR-0700)", () => {
       by: party(at.orin),
       reasons: [],
     });
+  });
+
+  // Orin, #1588: the list's floor was the revision before the last call, so of two problems given
+  // before the worker's next turn it showed only the later one, while the call carried both.
+  it("lists every problem given since the caller last acted on the record, before and after its call", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const review = (name: string) =>
+      at.run(
+        at.juno,
+        "assign",
+        "--to",
+        at.orin,
+        ...["--title", `Review ${name}`, "--done-when", "A verdict", "--parent", ROOT],
+        ...["--reviews", own.record!.itemId],
+      );
+    const first = await review("one");
+    const second = await review("two");
+    expect([first.code, second.code]).toEqual([0, 0]);
+    await at.turn(at.orin, first.record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-A: first defect")).code).toBe(0);
+    await at.turn(at.orin, second.record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-B: second defect")).code).toBe(0);
+    const both = ["REASON-A: first defect", "REASON-B: second defect"];
+    const listed = async () => {
+      const { problems } = await at.run(at.juno, "list");
+      const root = (problems as { itemId: string; reasons: { text: string }[] }[]).find(
+        ({ itemId }) => itemId === ROOT,
+      );
+      return root?.reasons.map(({ text }) => text) ?? null;
+    };
+    // Before the call reaches Juno: the list shows what the call will carry.
+    const ledger = await at.store((storage) => readWorkLedger(storage));
+    const exchanges = await readWorkWords(ROOT, workWordsDirectory(caller(at.juno)));
+    const call = keptWordsFor(exchanges, ledger.called.get(ROOT) ?? 0, party(at.juno));
+    expect(call.map(({ text }) => text)).toEqual(both);
+    expect(await listed()).toEqual(both);
+    // After it reached Juno's session, a session that lost its words still reads both.
+    await at.turn(
+      at.juno,
+      (await at.store((storage) => readWorkLedger(storage))).records.get(ROOT)!,
+    );
+    expect(await listed()).toEqual(both);
   });
 
   // pli_9d2c82ed: #1112 was approved at its head, took main twice, and landed by a merge commit.

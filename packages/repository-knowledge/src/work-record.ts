@@ -311,6 +311,11 @@ export interface WorkLedger {
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
   /**
+   * By `ownChangeKey`: the revision of each party's last change to a record, so a list shows every
+   * problem given since its holder last acted on it (pli_dddb9e67).
+   */
+  readonly ownChanged: ReadonlyMap<string, number>;
+  /**
    * The records whose last change an agent made for the owner (ADR-0765, `changedForOwner`). Item
    * IDs only; read from the record before and after each change, so no event carries it.
    */
@@ -420,6 +425,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  ownChanged: new Map(),
   forOwner: new Set<string>(),
   deliveredFrom: new Map(),
   causes: new Map(),
@@ -441,6 +447,11 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
 
 export function partyKey(party: WorkParty): string {
   return party.kind === "agent" ? `${party.agentId}\0${party.workspaceId}` : party.kind;
+}
+
+/** The key of `party`'s last change to `itemId` in `WorkLedger.ownChanged`. */
+export function ownChangeKey(itemId: string, party: WorkParty): string {
+  return `${itemId}\0${partyKey(party)}`;
 }
 
 export function sameParty(left: WorkParty, right: WorkParty): boolean {
@@ -505,6 +516,7 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const ownChanged = new Map(base.ownChanged);
   const forOwner = new Set(base.forOwner);
   const deliveredFrom = new Map(base.deliveredFrom);
   const causes = new Map(base.causes);
@@ -582,6 +594,7 @@ export function foldWorkLedger(
     if (wait?.ended === null && !withWorker(record, wait.agent))
       waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
+    ownChanged.set(ownChangeKey(record.itemId, event.payload.by), record.revision);
     if (changedForOwner(current, record, event.payload.by)) forOwner.add(record.itemId);
     else forOwner.delete(record.itemId);
     causes.set(record.itemId, event.payload.cause);
@@ -615,6 +628,7 @@ export function foldWorkLedger(
     sessions,
     undelivered,
     causedBy,
+    ownChanged,
     forOwner,
     deliveredFrom,
     causes,
