@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { localProcessIdentity } from "@lervo/project-storage";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   exitPath,
@@ -142,6 +142,28 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     expect(await readFile(outputPath(path), "utf8")).toContain("measured 2h");
     const identity = await readJson<{ identity: { pid: number } }>(runnerPath(path));
     expect(identity?.identity.pid).toBe(process.pid);
+  });
+
+  it("leaves no deadline or stop listener behind once the program has ended", async () => {
+    // The runner's process only sets its exit code, so a deadline left armed would keep it alive
+    // until the wait's time, and then signal a group that ended long before (Orin, #1455). The
+    // deadline's own timer is watched: a count of every timer moves with timers of other work.
+    const hour = 60 * 60_000;
+    const armed = vi.spyOn(globalThis, "setTimeout");
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
+    onTestFinished(() => {
+      armed.mockRestore();
+      cleared.mockRestore();
+    });
+    const { path } = await requested(node("process.exit(0)"), hour);
+    const stops = process.listenerCount("SIGTERM");
+    expect(await runHandedProgram(path, ports().value)).toBe(0);
+    const deadlines = armed.mock.calls
+      .map((call, index) => ({ ms: call[1] ?? 0, timer: armed.mock.results[index]?.value }))
+      .filter(({ ms }) => ms > hour - 60_000);
+    expect(deadlines).toHaveLength(1);
+    expect(cleared).toHaveBeenCalledWith(deadlines[0]!.timer);
+    expect(process.listenerCount("SIGTERM")).toBe(stops);
   });
 
   it("ends the program at the deadline, as a timeout", async () => {
