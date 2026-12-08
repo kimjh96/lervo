@@ -23,20 +23,24 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  * outside the share's spacing but one call at a time (ADR-0733, ADR-0769); and
  * `owner_rule_turn_rejudge` when one ran and the call judges a turn its `Stop` left unchecked,
  * on the same terms (ADR-0745); and `owner_rule_cross_check` when one ran and the call
- * cross-checks the owner rule an owner-turn assessment planned, on the same terms (ADR-0755).
+ * cross-checks the owner rule an owner-turn assessment planned, on the same terms (ADR-0755); and
+ * `owner_turn_assessment` when one ran and the call assesses a queued owner turn, on the same
+ * terms, bounded by capture's own budgets (ADR-0785).
  */
 export type KnowledgeProviderAdmissionMode =
   | "idle"
   | "foreground_share"
   | "owner_rule_placement"
   | "owner_rule_turn_rejudge"
-  | "owner_rule_cross_check";
+  | "owner_rule_cross_check"
+  | "owner_turn_assessment";
 
 /** Purposes a running turn admits outside the share's spacing, one call at a time. */
 export const OUTSIDE_SHARE_PURPOSES = [
   "owner_rule_placement",
   "owner_rule_turn_rejudge",
   "owner_rule_cross_check",
+  "owner_turn_assessment",
 ] as const;
 
 export type OutsideSharePurpose = (typeof OUTSIDE_SHARE_PURPOSES)[number];

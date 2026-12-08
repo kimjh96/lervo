@@ -1275,10 +1275,10 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
   });
 
-  it("reads no catalog for a turn the foreground share defers (pli_97862789)", async () => {
+  it("reads no catalog for a turn the foreground defers (pli_97862789)", async () => {
     const f = await captureFixture();
     await f.plan([]);
-    const cycle = (turnRuns: boolean) =>
+    const cycle = () =>
       measureProcessCost(() =>
         runInstructionCaptureCycle({
           storage: f.storage,
@@ -1286,14 +1286,26 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
           executable: f.executable,
           admissionDirectory: f.admissionDirectory,
           signal: new AbortController().signal,
-          liveWorkPending: async () => turnRuns,
+          liveWorkPending: async () => true,
           now: () => new Date(),
         }),
       );
     await f.enqueue({ ownerTurn: ENGLISH_RULE });
-    // While a turn runs, the provider probe takes the share's one call, so the assessment yields
-    // and reads nothing for the turn it defers.
-    const yielded = await cycle(true);
+    // While a turn runs, another repository's call is in flight, so the assessment, which runs one
+    // call at a time, yields and reads nothing for the turn it defers.
+    const held = await acquireKnowledgeProviderAdmission({
+      repositoryRoot: "/repo/other",
+      provider: "claude",
+      liveWorkPending: async () => false,
+      directory: f.admissionDirectory,
+    });
+    expect(held).not.toBeNull();
+    let yielded;
+    try {
+      yielded = await cycle();
+    } finally {
+      await held?.release();
+    }
     expect(yielded.value).toMatchObject({
       status: "completed",
       assessedCount: 0,
@@ -1302,8 +1314,8 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(yielded.cost.scopes.scan).toBeUndefined();
     expect(await f.calls()).toEqual([]);
     expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
-    // Once no turn runs, the call is admitted and the same turn reads the catalog to be assessed.
-    const admitted = await cycle(false);
+    // Once that call ends, the call is admitted and the same turn reads the catalog to be assessed.
+    const admitted = await cycle();
     expect(admitted.value).toMatchObject({ status: "completed", assessedCount: 1, deferred: null });
     expect(admitted.cost.scopes.scan?.calls).toBeGreaterThan(0);
     expect(await f.calls()).toHaveLength(1);
@@ -1342,7 +1354,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
   const tasksOf = async (f: Awaited<ReturnType<typeof captureFixture>>) =>
     (await f.calls()).map((call) => call.task);
 
-  it("cross-checks a rule in the turn that assessed it, outside the share and the quantum (ADR-0755)", async () => {
+  it("assesses a turn and cross-checks its rule while another repository holds the share, outside the quantum (ADR-0755)", async () => {
     const f = await captureFixture();
     await f.plan([rulePlan(ENGLISH_RULE, "agree")]);
     await f.enqueue({ ownerTurn: ENGLISH_RULE });
@@ -1354,11 +1366,26 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       admissionDirectory: f.admissionDirectory,
       liveWorkPending: async () => false,
     });
+    // While a turn runs, another repository's owner-turn work just took the host's one share, as
+    // the Mac's other repositories did for six hours on 2026-12-08.
+    const share = await acquireKnowledgeProviderAdmission({
+      repositoryRoot: "/repo/other",
+      provider: "claude",
+      shareClass: "owner_turns",
+      liveWorkPending: async () => true,
+      directory: f.admissionDirectory,
+    });
+    await share?.release();
+    expect(share).not.toBeNull();
+    const granted = await knowledgeProviderAdmissionState({
+      provider: "claude",
+      directory: f.admissionDirectory,
+    });
+    expect(granted.foregroundShareNextAt).not.toBeNull();
     const quantum = { remaining: 1 };
-    // A foreground turn runs, so the assessment takes the share's one call and the turn's one call.
     const result = await workerTurn(f, quantum)(true);
-    // Its cross-check still runs now, instead of a share interval later with every later owner
-    // turn queued behind it.
+    // The assessment and its cross-check run now, instead of waiting for a share every repository
+    // and every class split.
     expect(result).toMatchObject({ instructionCandidateCount: 1, deferred: null });
     expect(await tasksOf(f)).toEqual([
       "instruction_capture_assessment",
@@ -1366,13 +1393,13 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ]);
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     expect(await readdir(resolve(f.root, KEPT_ROOT)).catch(() => [])).toEqual([]);
-    // Only the assessment spent the turn's call and took the share.
-    expect(quantum.remaining).toBe(0);
+    // Neither spent the worker turn's call or took the share: convergence keeps both.
+    expect(quantum.remaining).toBe(1);
     const state = await knowledgeProviderAdmissionState({
       provider: "claude",
       directory: f.admissionDirectory,
     });
-    expect(state.foregroundShareNextAt).not.toBeNull();
+    expect(state.foregroundShareNextAt).toBe(granted.foregroundShareNextAt);
     expect((await readInstructionCaptureState(f.root)).budget.assessmentsToday).toBe(1);
   });
 
