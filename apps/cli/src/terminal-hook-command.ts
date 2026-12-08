@@ -130,6 +130,22 @@ export function runTerminalHookCommand(
   );
 }
 
+/** Records the prompt's stages and blocks it: its workspace attach broke assignment isolation. */
+async function refuseIsolatedWorkspace(
+  error: TerminalWorkspaceIsolationError,
+  io: CliIo,
+  observation: Parameters<typeof recordTerminalStageObservation>[0],
+): Promise<number> {
+  await recordTerminalStageObservation(observation);
+  io.stdout(
+    `${JSON.stringify({
+      decision: "block",
+      reason: `Lervo blocked terminal workspace attachment.\n${error.code}: run lervo workspace inspect --json and recover only this assignment workspace.`,
+    })}\n`,
+  );
+  return 0;
+}
+
 async function executeTerminalHookCommand(
   args: string[],
   io: CliIo,
@@ -146,7 +162,10 @@ async function executeTerminalHookCommand(
     if (isTurnlessInput(input))
       return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt);
     // ADR-0726 decision 0: every Stop leaves where the session stands, held turn or not.
-    if (input.event === "Stop") await takeSessionCheckpoint(io, provider, input, "stop", startedAt);
+    if (input.event === "Stop")
+      await timing.observe("session_checkpoint", () =>
+        takeSessionCheckpoint(io, provider, input, "stop", startedAt),
+      );
     if (input.event === "Stop" && input.stopHookActive)
       return answerReenteredStop(input, provider, io, startedAt, services.openTurnJudgmentAsk);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
@@ -186,7 +205,7 @@ async function executeTerminalHookCommand(
           );
         } catch (error) {
           if (!(error instanceof TerminalWorkspaceIsolationError)) throw error;
-          await recordTerminalStageObservation({
+          return refuseIsolatedWorkspace(error, io, {
             root,
             coordinates,
             observationId,
@@ -195,13 +214,6 @@ async function executeTerminalHookCommand(
             outcome: "completed",
             policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
           });
-          io.stdout(
-            `${JSON.stringify({
-              decision: "block",
-              reason: `Lervo blocked terminal workspace attachment.\n${error.code}: run lervo workspace inspect --json and recover only this assignment workspace.`,
-            })}\n`,
-          );
-          return 0;
         }
         // ADR-0636: a served prompt is answered once its context is prepared and recorded after.
         const answer = io.answer;

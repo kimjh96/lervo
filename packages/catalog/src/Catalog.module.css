@@ -184,13 +184,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .movingRow[data-arrived="true"] {
-    animation: none;
-  }
-
   .movingRow[data-leaving] {
     visibility: hidden;
-    animation: none;
   }
 }
 

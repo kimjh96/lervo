@@ -302,12 +302,14 @@ describe("freshness request bound", () => {
   }
 
   it(
-    "defers a large document whose finding names no line, without a call, and keeps the reason",
+    "defers a finding whose one changed path is over a request alone, without a call, and keeps the reason",
     { timeout: 120_000 },
     async () => {
       const f = await freshnessFixture();
       fixtures.push(f);
       // Neither the changed path nor a directory of it is written, and the suspicion is elsewhere.
+      // The 330 changed lines' whole diff is over a request with no document line beside it, so
+      // no page of whole paths (ADR-0754) or of sections (ADR-0780) fits.
       await largeDocument(f, { opening: "The flag equals 1.", changedValues: 330 });
       await f.cycle();
       await f.cycle(new Date(testNow() + 60 * 60_000));

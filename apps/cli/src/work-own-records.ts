@@ -13,6 +13,7 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
+import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
 import { handedWaitHint } from "./work-wait-text.js";
 
 export interface OwnWork {
@@ -96,9 +97,14 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
   };
 }
 
-/** What the agent does with a record that is its move. */
-export function moveHint(record: WorkRecord): string {
+/**
+ * What the agent does with a record that is its move. A record whose question another agent just
+ * ended says that answer, with its words (pli_d1c21572).
+ */
+export function moveHint(record: WorkRecord, answers: readonly QuestionEnded[] = []): string {
   if (record.result !== null) return "a result to take or send back";
+  const answer = answers.find(({ itemId }) => itemId === record.itemId);
+  if (answer !== undefined) return questionEndedText(answer);
   if (record.question) return "a question to answer";
   return sameParty(record.with, record.worker) ? "yours to do" : "stopped, yours to decide";
 }

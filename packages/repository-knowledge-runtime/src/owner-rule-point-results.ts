@@ -1,8 +1,9 @@
 // ADR-0743, "A daily report per rule": what an enforcement point other than the turn judge did
-// for a rule, kept host-private so the day's report counts it. One file per UTC day under the main
-// checkout's Lervo state, which every linked worktree shares; each result is one appended line,
-// so two writers in the same instant both keep theirs. A day's file is created by its first
-// result, and creating it removes the files past the retention.
+// for a rule, kept host-private so the day's report counts it: a refusal, an action a denial let
+// pass, a review verdict that names the rule, or a CI job a `ci` point names. One file per UTC day
+// under the main checkout's Lervo state, which every linked worktree shares; each result is one
+// appended line, so two writers in the same instant both keep theirs. A day's file is created by
+// its first result, and creating it removes the files past the retention.
 import { appendFile, chmod, lstat, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -22,22 +23,41 @@ const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/u;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * One result of a point for one rule. `refused`: the point stopped the action before it ran. It
- * holds no command text, title, or path; the provider session only as its sha256.
+ * What a point did for a rule: `refused`, it stopped the action before it ran; `kept`, it checked
+ * the action and let it pass; `violated`, it found the rule broken, as a `problem` verdict that
+ * names the rule or a failed CI job does.
+ */
+export const OWNER_RULE_POINT_OUTCOMES = ["refused", "kept", "violated"] as const;
+export type OwnerRulePointOutcome = (typeof OWNER_RULE_POINT_OUTCOMES)[number];
+
+/** The longest subject a result keeps. */
+const MAXIMUM_SUBJECT_CHARACTERS = 200;
+
+/**
+ * One result of a point for one rule. It holds no command text, title, or path; the provider
+ * session only as its sha256. A result Lervo reads from outside a session, such as a CI job, has
+ * an empty provider and session.
  */
 export interface OwnerRulePointResult {
   at: string;
   ruleId: string;
   point: Exclude<KnowledgeRuleEnforcementPointKind, "turn_words">;
-  outcome: "refused";
+  outcome: OwnerRulePointOutcome;
   /** The exact check text of the profile point that decided it. */
   check: string;
   provider: string;
   sessionDigest: string;
   agentId: string | null;
+  /**
+   * What was checked, when the same thing can be read twice: `work:<item ID>@<commit or none>`
+   * for a review verdict, `ci:<run ID>/<job ID>` for a CI job. A reader counts one result per rule, point, and
+   * subject, the last one written.
+   */
+  subject?: string;
 }
 
 const POINTS = new Set<string>(KNOWLEDGE_RULE_ENFORCEMENT_POINTS.filter((p) => p !== "turn_words"));
+const OUTCOMES = new Set<string>(OWNER_RULE_POINT_OUTCOMES);
 
 function result(value: unknown): OwnerRulePointResult | null {
   const entry = value as Record<string, unknown> | null;
@@ -47,11 +67,15 @@ function result(value: unknown): OwnerRulePointResult | null {
     typeof entry.ruleId !== "string" ||
     typeof entry.point !== "string" ||
     !POINTS.has(entry.point) ||
-    entry.outcome !== "refused" ||
+    !OUTCOMES.has(entry.outcome as string) ||
     typeof entry.check !== "string" ||
     typeof entry.provider !== "string" ||
     typeof entry.sessionDigest !== "string" ||
-    (entry.agentId !== null && typeof entry.agentId !== "string")
+    (entry.agentId !== null && typeof entry.agentId !== "string") ||
+    (entry.subject !== undefined &&
+      (typeof entry.subject !== "string" ||
+        entry.subject === "" ||
+        entry.subject.length > MAXIMUM_SUBJECT_CHARACTERS))
   )
     return null;
   return entry as unknown as OwnerRulePointResult;
@@ -97,6 +121,23 @@ export async function recordOwnerRulePointResult(
 }
 
 /**
+ * The results with one per rule, point, and subject, the last written, in the order written. A
+ * changed verdict on the same work, or a CI job read again by a later cycle, counts once.
+ */
+function lastPerSubject(results: readonly OwnerRulePointResult[]): OwnerRulePointResult[] {
+  const last = new Map<string, number>();
+  results.forEach((entry, index) => {
+    if (entry.subject !== undefined)
+      last.set(JSON.stringify([entry.ruleId, entry.point, entry.subject]), index);
+  });
+  return results.filter(
+    (entry, index) =>
+      entry.subject === undefined ||
+      last.get(JSON.stringify([entry.ruleId, entry.point, entry.subject])) === index,
+  );
+}
+
+/**
  * A UTC day's results, or `unreadable` when the day's file exists and cannot be read whole, so a
  * report never shows a count it did not see. A line that does not read is skipped and counted.
  */
@@ -127,5 +168,5 @@ export async function readOwnerRulePointResults(
     if (parsed === null || parsed.at.slice(0, 10) !== day) skipped += 1;
     else results.push(parsed);
   }
-  return { results, skipped };
+  return { results: lastPerSubject(results), skipped };
 }

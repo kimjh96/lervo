@@ -34,6 +34,12 @@ import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { decideWithSteps, nameNextSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownerDelegateFor } from "./work-owner-delegate.js";
 import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
+import {
+  addCheckedMove,
+  clearRulePoints,
+  reviewRuleResults,
+  type RulePointsPending,
+} from "./work-rule-point-results.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
 const ATTEMPTS = 5;
@@ -53,6 +59,8 @@ export interface Context {
   readonly executedBy: string | null;
   /** The merges Git would not count as carrying an approved commit, kept for a refusal's text. */
   readonly misses: RefusalMisses;
+  /** ADR-0743: the owner rule results the move records once it is written. */
+  readonly rulePoints: RulePointsPending;
 }
 
 /** Decides from one copy of the records; what Git says of them is asked before. */
@@ -86,9 +94,12 @@ const assign: Action = async (context, ledger) => {
     const handed = ledger.records.get(itemId);
     // A record that is not there is refused by the move itself, which says why.
     if (handed !== undefined)
-      await refuseRuleDeniedMove(context, to.agentId, "hand", handed.reviews !== null, {
-        workspaceId: to.workspaceId,
-      });
+      addCheckedMove(
+        context.rulePoints,
+        await refuseRuleDeniedMove(context, to.agentId, "hand", handed.reviews !== null, {
+          workspaceId: to.workspaceId,
+        }),
+      );
     const changedFiles = await broughtChanges(context, handed);
     const owner = await delegateOf(context, ledger, itemId);
     return (latest) => {
@@ -104,9 +115,12 @@ const assign: Action = async (context, ledger) => {
   );
   if (!named.every((value) => ITEM_ID.test(value)))
     throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
-  await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined, {
-    workspaceId: to.workspaceId,
-  });
+  addCheckedMove(
+    context.rulePoints,
+    await refuseRuleDeniedMove(context, to.agentId, "assign", values.reviews !== undefined, {
+      workspaceId: to.workspaceId,
+    }),
+  );
   const itemId = `pli_${randomBytes(12).toString("hex")}`;
   return (latest) =>
     assignWork(latest, {
@@ -131,6 +145,9 @@ const done: Action = async (context, ledger) => {
   // An approval holds for one commit, so the reviewer says which it read.
   if (verdict === "approve" && commit === null && reviewed?.result?.commit != null)
     throw new WorkUsageError("Name the commit you approve with --commit.");
+  context.rulePoints.results.push(
+    ...(await reviewRuleResults(context, context.values, { verdict, itemId, commit })),
+  );
   // A merge that lands an approved commit is approved with it, here and in the results under it.
   const reading = await readDoneLanded(context.repositoryRoot, ledger, itemId, commit);
   // ADR-0771: a result that names no commit is taken on one main holds, and a reviewer approves on
@@ -240,13 +257,29 @@ const ACTIONS: Readonly<Record<MoveAction, Action>> = {
   next: async (context) => nameNextSteps(stepsCaller(context), context.next ?? []),
 };
 
-export async function change(context: Context, action: MoveAction): Promise<WorkMove> {
+/**
+ * What a command keeps beside the records before its move is written, such as an answer's words
+ * (pli_d1c21572): it runs on the move decided from the latest read, so what it keeps is in place
+ * before any reader sees the move.
+ */
+export type BeforeMove = (move: Extract<WorkMove, { ok: true }>) => Promise<void>;
+
+export async function change(
+  context: Context,
+  action: MoveAction,
+  before?: BeforeMove,
+): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
-    const decided = await ACTIONS[action](context, readWorkLedger(context.storage));
+    // A move that starts over decides its rule results again from the records it reads.
+    clearRulePoints(context.rulePoints);
+    const ledger = readWorkLedger(context.storage);
+    const decided = await ACTIONS[action](context, ledger);
     // A move that names its next steps names them in the same write (pli_a0cabb24).
     const decide = decideWithSteps(action, decided, stepsCaller(context), context.next);
+    const planned = before === undefined ? null : decide(ledger);
+    if (planned?.ok === true && planned.events.length > 0) await before!(planned);
     try {
-      return moveWork(context.storage, decide, {
+      return moveWork(context.storage, planned === null ? decide : asPlanned(decide, planned), {
         now: context.now.toISOString(),
         executedBy: context.executedBy,
       });
@@ -260,3 +293,27 @@ export async function change(context: Context, action: MoveAction): Promise<Work
     }
   }
 }
+
+/**
+ * The move only as `before` saw it: one that changes other records, or leaves them at other
+ * revisions, starts over, so nothing is written beside a revision the move did not write.
+ */
+function asPlanned(decide: Decide, planned: WorkMove): Decide {
+  return (latest) => {
+    const move = decide(latest);
+    if (changedTo(move) !== changedTo(planned)) throw new WorkChangedMeanwhile();
+    return move;
+  };
+}
+
+/** Each record a move changes, at the revision it leaves it; a refusal by its code. */
+const changedTo = (move: WorkMove): string =>
+  move.ok
+    ? move.events
+        .flatMap((event) =>
+          event.type === "plan.work.changed"
+            ? [`${event.payload.record.itemId}@${event.payload.record.revision}`]
+            : [],
+        )
+        .join(" ")
+    : `refused ${move.code}`;

@@ -1,10 +1,28 @@
 import type { GroundedDurableInstruction, DurableInstructionPlan } from "./durable-instruction.js";
 import { sha256, stableId } from "./integrity.js";
+import {
+  validKnowledgeRuleHeldKept,
+  type KnowledgeRuleHeldKept,
+} from "./knowledge-rule-held-kept.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /** Where an owner rule entered intake: the explicit command, a terminal prompt, or a conversation. */
 export type DurableInstructionCaptureSource =
   "explicit_intake" | "terminal_prompt" | "conversation";
+
+/**
+ * A rule the statement's classifier listed but did not name, which the conflict check found the
+ * statement supersedes (rule lifecycle, "The later statement"). The apply supersedes it in the
+ * rule's version only while the rule still has the text the check judged.
+ */
+export interface DurableInstructionCheckedSupersede {
+  ruleId: string;
+  /** The sha256 digest of the older rule's text the check judged. */
+  olderContentHash: string;
+  reason: "newer_statement" | "merged";
+  /** The check's reference and the digests of the sentences it cited, never the sentences. */
+  evidenceRefs: string[];
+}
 
 export interface DurableInstructionCandidate {
   schemaVersion: 1;
@@ -27,6 +45,12 @@ export interface DurableInstructionCandidate {
   captureSource?: DurableInstructionCaptureSource;
   /** The ADR-0467 capture record that produced this candidate, when it was captured. */
   captureId?: string;
+  checkedSupersedes?: DurableInstructionCheckedSupersede[];
+  /**
+   * The held rules the conflict check kept in force, with why (ADR-0782). The apply records them
+   * in the rule's profile, in the statement's version.
+   */
+  checkedKept?: KnowledgeRuleHeldKept[];
 }
 
 export interface DurableInstructionCandidateInspection extends DurableInstructionCandidate {
@@ -43,7 +67,14 @@ const PLAN_ID = /^kinstructionplan_[a-f0-9]{24}$/u;
 const REASON_ID = /^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$/u;
 
 const CAPTURE_ID = /^kcap_[a-f0-9]{24}$/u;
-const optionalCandidateKeys = ["instructionCatalogDigest", "captureSource", "captureId"] as const;
+const EVIDENCE_REF = /^(?:evt_[A-Za-z0-9_]{1,64}|sha256:[a-f0-9]{64})$/u;
+const optionalCandidateKeys = [
+  "instructionCatalogDigest",
+  "captureSource",
+  "captureId",
+  "checkedSupersedes",
+  "checkedKept",
+] as const;
 
 function exactKeys(
   value: object,
@@ -57,8 +88,47 @@ function exactKeys(
   );
 }
 
+function validCheckedSupersedes(candidate: DurableInstructionCandidate): boolean {
+  const entries = candidate.checkedSupersedes;
+  if (entries === undefined) return true;
+  return (
+    Array.isArray(entries) &&
+    entries.length > 0 &&
+    entries.length <= 16 &&
+    new Set(entries.map((entry) => entry?.ruleId)).size === entries.length &&
+    entries.every(
+      (entry) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        exactKeys(entry, ["ruleId", "olderContentHash", "reason", "evidenceRefs"]) &&
+        RULE_ID.test(entry.ruleId) &&
+        entry.ruleId !== candidate.ruleId &&
+        HASH.test(entry.olderContentHash) &&
+        (entry.reason === "newer_statement" || entry.reason === "merged") &&
+        Array.isArray(entry.evidenceRefs) &&
+        entry.evidenceRefs.length > 0 &&
+        entry.evidenceRefs.length <= 16 &&
+        entry.evidenceRefs.every((ref) => typeof ref === "string" && EVIDENCE_REF.test(ref)),
+    )
+  );
+}
+
+/** A kept list is never empty, and names no rule the check also found superseded. */
+function validCheckedKept(candidate: DurableInstructionCandidate): boolean {
+  const kept = candidate.checkedKept;
+  if (kept === undefined) return true;
+  const superseded = new Set((candidate.checkedSupersedes ?? []).map((entry) => entry.ruleId));
+  return (
+    validKnowledgeRuleHeldKept(kept, candidate.ruleId) &&
+    kept.length > 0 &&
+    kept.every((entry) => !superseded.has(entry.ruleId))
+  );
+}
+
 function validOptionalCandidateFields(candidate: DurableInstructionCandidate): boolean {
   return (
+    validCheckedSupersedes(candidate) &&
+    validCheckedKept(candidate) &&
     (candidate.instructionCatalogDigest === undefined ||
       HASH.test(candidate.instructionCatalogDigest)) &&
     (candidate.captureSource === undefined ||
@@ -221,6 +291,8 @@ export function createDurableInstructionCandidate(input: {
   now: Date;
   instructionCatalogDigest?: string;
   capture?: { source: "terminal_prompt" | "conversation"; captureId: string };
+  checkedSupersedes?: readonly DurableInstructionCheckedSupersede[];
+  checkedKept?: readonly KnowledgeRuleHeldKept[];
 }): DurableInstructionCandidate {
   const operation = input.plan.operations[0];
   if (
@@ -265,5 +337,12 @@ export function createDurableInstructionCandidate(input: {
     ...(input.capture === undefined
       ? {}
       : { captureSource: input.capture.source, captureId: input.capture.captureId }),
+    ...(input.checkedSupersedes === undefined || input.checkedSupersedes.length === 0
+      ? {}
+      : { checkedSupersedes: input.checkedSupersedes.map((entry) => ({ ...entry })) }),
+    // Empty lists are left out, so a candidate without them keeps its shape and ID.
+    ...(input.checkedKept === undefined || input.checkedKept.length === 0
+      ? {}
+      : { checkedKept: input.checkedKept.map((entry) => ({ ...entry })) }),
   };
 }

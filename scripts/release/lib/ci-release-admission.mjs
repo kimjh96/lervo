@@ -106,3 +106,24 @@ export function evaluateReleaseCi({
     runId: run.id,
   };
 }
+
+// Main's own head needs a passed push run before a dispatch admits it. On a main that merges every
+// few minutes that run is usually cancelled as superseded, so the dispatch names the way that works.
+const busyMainReasons = new Set(["release_exact_ci_not_found", "release_tests_superseded"]);
+
+/**
+ * What a blocked source admission shows (ADR-0781). A dispatched preparation was asked for, so a
+ * block fails its run with the reason; after a main check the block is routine and only warns.
+ */
+export function blockedPreparationNotice({ result, revision, eventName }) {
+  if (result.status === "ready") return { annotation: "", failed: false };
+  const dispatched = eventName === "workflow_dispatch";
+  const hint =
+    dispatched && busyMainReasons.has(result.reason)
+      ? "; a dispatch prepares only from main's head once its push Code quality run passed. Close a stale lervo/release-cli candidate instead: the next passed main check prepares from its own commit"
+      : "";
+  return {
+    annotation: `::${dispatched ? "error" : "warning"} title=Release preparation blocked::${result.reason} for ${revision}; nothing was prepared${hint}\n`,
+    failed: dispatched,
+  };
+}

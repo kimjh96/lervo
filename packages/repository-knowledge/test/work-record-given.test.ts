@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { foldWorkLedger } from "../src/work-record.js";
+import { foldWorkLedger, LERVO, OWNER } from "../src/work-record.js";
 import { ownerMessageUnsure, ownerTookBack, ownerWrote } from "../src/work-record-turns.js";
 import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
@@ -77,8 +77,17 @@ describe("a message no agent is known to have got (pli_9f7f2dc2)", () => {
   it("marks the revision a later message joined, and calls nobody for it", () => {
     const room = new Room();
     const first = room.owner(juno);
-    unsure(room, first);
+    const marked = ownerMessageUnsure(room.ledger, first);
+    room.apply(marked);
     expect(room.ledger.undelivered.get(first)).toMatchObject({ revision: 1, final: true });
+    // The mark is the move's only event and names no party, so no change of the record is said to
+    // be the owner's (pli_28645ebe). A move that also changed the record would fail here first.
+    expect(marked).toMatchObject({
+      ok: true,
+      events: [
+        { type: "plan.work.undelivered", payload: { itemId: first, revision: 1, code: "unknown" } },
+      ],
+    });
     // The owner's next message joins the record without a turn, and is unsure as well.
     const second = room.newId();
     wrote(room, second, { startsTurn: false });
@@ -152,6 +161,32 @@ describe("a call no agent got (ADR-0700)", () => {
       revision: again!.revision,
       code: "unknown",
     });
+  });
+});
+
+describe("who made the change (pli_28645ebe)", () => {
+  it("is the owner for the owner's message and stop", () => {
+    const room = new Room();
+    const message = room.owner(juno);
+    expect(room.ledger.causedBy.get(message)).toEqual(OWNER);
+    room.stop(juno);
+    expect(room.record(message).stopped).toEqual(juno);
+    expect(room.ledger.causedBy.get(message)).toEqual(OWNER);
+  });
+
+  it("is Lervo for a message it takes back and for records a retirement moves", () => {
+    const room = new Room();
+    const message = room.owner(juno);
+    back(room, message);
+    expect(room.record(message).state).toBe("cancelled");
+    expect(room.ledger.causedBy.get(message)).toEqual(LERVO);
+    const moved = new Room();
+    const root = moved.owner(yuna);
+    const work = moved.given(yuna, juno, root);
+    moved.gone(juno, yuna);
+    expect(moved.record(work).with).toEqual(yuna);
+    // Lervo picked Yuna by the rules; no owner's message called her.
+    expect(moved.ledger.causedBy.get(work)).toEqual(LERVO);
   });
 });
 

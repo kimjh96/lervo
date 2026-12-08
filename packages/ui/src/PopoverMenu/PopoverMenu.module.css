@@ -106,7 +106,7 @@
 /* What the menu holds fades as one, its rows and any caption over a group of them, while its glass
    closes. */
 .menu[data-closing] > * {
-  animation: menu-fade var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
 .item[data-active] {
@@ -128,18 +128,17 @@
   color: var(--color-text-tertiary);
 }
 
-/* A toggled choice's check, at the item's end; an unchosen item keeps its place. */
+/* A toggled choice's check, at the item's end; an unchosen item keeps its place. The check is the
+   item's state, so it changes in one frame and never fades (ADE motion, "A control's state"). */
 .check {
   display: grid;
   flex: none;
   place-items: center;
   color: var(--color-accent);
-  transition: opacity var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 .check:not([data-checked]) {
   opacity: 0;
-  transition-duration: var(--motion-duration-leave);
 }
 
 .leading {
@@ -170,21 +169,4 @@
   line-height: var(--type-meta-line-height);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-@keyframes menu-fade {
-  to {
-    opacity: 0;
-  }
-}
-
-/* Under reduced motion the menu opens and closes at once; script unmounts it without waiting. */
-@media (prefers-reduced-motion: reduce) {
-  .menu,
-  .menu[data-closing],
-  .heading,
-  .item,
-  .menu[data-closing] > * {
-    animation: none;
-  }
 }

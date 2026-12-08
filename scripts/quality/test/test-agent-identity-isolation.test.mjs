@@ -11,6 +11,7 @@ const NAMES = [
   "LERVO_SESSION_LABEL",
   "LERVO_USER_STATE_DIRECTORY",
   "LERVO_USER_CAPABILITY_ROOT",
+  "LERVO_CI_TEST_PROFILE",
 ];
 
 /** This process's environment without the setup's own markers, plus what a session brings. */
@@ -42,6 +43,9 @@ const SESSION = {
   LERVO_USER_CAPABILITY_ROOT: "/Users/owner/.lervo/capabilities",
 };
 
+// What a CI shard brings: the measured profile its plan handed it (ADR-0779).
+const SHARD = { LERVO_CI_TEST_PROFILE: '{"schemaVersion":2,"defaultWeight":700,"weights":{}}' };
+
 it("runs tests as no agent, even from an agent's own session", () => {
   const left = afterSetup(SESSION);
   expect([left.LERVO_AGENT_ID, left.LERVO_CONVERSATION_ID, left.LERVO_SESSION_LABEL]).toEqual([
@@ -67,4 +71,8 @@ it("keeps the directory it made for every test file of one process", () => {
   );
   expect(first).toMatch(/\/lervo-test-user-state-[^/]+$/u);
   expect(second).toBe(first);
+});
+
+it("places by the committed profile in a test, not by the profile a shard was handed", () => {
+  expect(afterSetup(SHARD).LERVO_CI_TEST_PROFILE).toBeNull();
 });

@@ -5,11 +5,16 @@
 // "Verification"; ADE craft rules, 19). It also reads the components, so glass drawn inside a view
 // carries the mark the view's crossing keeps whole.
 import { readFile } from "node:fs/promises";
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
+import {
+  SHARED_MOTION,
+  sharedKeyframeCopies,
+  sharedKeyframes,
+} from "./motion-shared-keyframes.mjs";
 import { classesOf, splitOutside, subjectOf } from "./selectors.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
 
@@ -59,9 +64,10 @@ const CLOSING = /\[(?:(?:[\w-]+|\*)?\|)?data-(?:closing|leaving)(?:[~|^$*]?=[^\]
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
  * and every leaving over `leave`, all on the fade easing, which starts and ends slowly, so no fade
- * pops in during its first frames or drops out in its last. `ViewPresence` still fades a view that
- * another replaces over `change` until it crosses on one clock (rule 3; pli_ea6b0b25), so a leaving
- * may run over `change` too.
+ * pops in during its first frames or drops out in its last. Old content that new content replaces
+ * in one place leaves over `enter`, on the new content's clock (rule 3), as the launch mark does
+ * under the frame. `ViewPresence` still fades a view that another replaces over `change` until it
+ * crosses on one clock (pli_ea6b0b25), so a leaving may run over `change` too.
  */
 const ARRIVALS = /\blervo-(?:appear|arrive|glass-open)\b/u;
 const LEAVINGS = /\blervo-(?:leave|glass-close)\b/u;
@@ -71,9 +77,11 @@ function fadeViolations(property, value, file) {
   const easing = value.includes("--motion-easing-fade");
   if (ARRIVALS.test(value) && (!value.includes("--motion-duration-enter") || !easing))
     return [`${file}: an arrival runs over something other than enter on the fade easing`];
-  const over = ["--motion-duration-leave", "--motion-duration-change"];
+  const over = ["--motion-duration-leave", "--motion-duration-enter", "--motion-duration-change"];
   if (LEAVINGS.test(value) && (!over.some((token) => value.includes(token)) || !easing))
-    return [`${file}: a leaving runs over something other than leave or change on the fade easing`];
+    return [
+      `${file}: a leaving runs over something other than leave, enter, or change on the fade easing`,
+    ];
   return [];
 }
 
@@ -337,10 +345,12 @@ export async function checkMotion(root) {
   for await (const path of interfaceFiles(root, /\.css$/u))
     css.set(path, await readFile(path, "utf8"));
   const parts = opacityParts([...css.values()]);
+  const shared = sharedKeyframes(css.get(join(root, SHARED_MOTION)) ?? "");
   for (const [path, source] of css)
     violations.push(
       ...motionViolations(source, relative(root, path), parts),
       ...mainThreadOpacityViolations(source, relative(root, path), parts),
+      ...sharedKeyframeCopies(source, relative(root, path), shared),
     );
   const { sources, sourceOf } = await interfaceModules(root);
   for (const [path, source] of sources)

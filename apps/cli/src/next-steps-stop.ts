@@ -67,7 +67,7 @@ export function unreachedNextStepsMessage(steps: readonly UnreachedStep[]): stri
   const listed = steps.map(({ itemId, agentId }) => `${itemId} (with ${agentId})`).join(", ");
   return [
     `Lervo kept this turn open once: you named ${listed} as next steps, but nothing this turn changed reached the agent holding them, so that agent got nothing new from this turn.`,
-    "If your last message asks that agent for something new, give it on a record: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, or `lervo work return <item-id>` for an answer; then name that record with `lervo work next`. If you only wait for that work as it stands, record nothing and end.",
+    "If your last message asks that agent for something new, give it on a record: `lervo work assign --to <agent-id> --title <text> --done-when <text>` for new work, or `lervo work return <item-id> --answer <text>` for an answer; then name that record with `lervo work next`. If you only wait for that work as it stands, record nothing and end.",
   ].join("\n");
 }
 

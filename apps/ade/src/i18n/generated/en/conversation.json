@@ -650,10 +650,30 @@
       "value": "title"
     }
   ],
+  "conversation.next.lervo": [
+    {
+      "type": 0,
+      "value": "Lervo · "
+    },
+    {
+      "type": 1,
+      "value": "title"
+    }
+  ],
   "conversation.next.word": [
     {
       "type": 0,
       "value": "Next"
+    }
+  ],
+  "conversation.next.yours": [
+    {
+      "type": 0,
+      "value": "You · "
+    },
+    {
+      "type": 1,
+      "value": "title"
     }
   ],
   "conversation.opening": [
@@ -2562,6 +2582,12 @@
       "value": "agent"
     }
   ],
+  "conversation.work.status.openYou": [
+    {
+      "type": 0,
+      "value": "Open · with you"
+    }
+  ],
   "conversation.work.status.sent_back": [
     {
       "type": 0,
@@ -2582,6 +2608,12 @@
     {
       "type": 1,
       "value": "agent"
+    }
+  ],
+  "conversation.work.status.waitsYou": [
+    {
+      "type": 0,
+      "value": "Waits for you"
     }
   ],
   "conversation.work.unreadable": [
@@ -2610,6 +2642,12 @@
     {
       "type": 1,
       "value": "commit"
+    }
+  ],
+  "conversation.work.you": [
+    {
+      "type": 0,
+      "value": "You"
     }
   ],
   "conversation.working.agent": [

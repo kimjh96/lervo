@@ -7,7 +7,9 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { turnAuthoredFiles } from "../src/terminal-turn-authored-files.js";
+import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
+
+import { reflogCreated, turnAuthoredFiles } from "../src/terminal-turn-authored-files.js";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -132,6 +134,29 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     // The rebased commit carries its old author date as its commit date; the reflog does not.
     await git(repo.root, ["rebase", "-q", "--committer-date-is-author-date", "other"]);
     expect(await authored(repo, repo.preparedHead)).toEqual(["b.ts"]);
+  });
+
+  it("stops at its deadline instead of binding every change as unreadable history", async () => {
+    const repo = await repository();
+    await writeFile(join(repo.root, "b.ts"), "export const b = 2;\n");
+    await expect(
+      turnAuthoredFiles({
+        root: repo.root,
+        preparedHead: repo.preparedHead,
+        turnStartedAt: repo.turnStartedAt,
+        beforeFiles: repo.beforeFiles,
+        afterFiles: await files(repo.root),
+        deadlineAt: performance.now() - 1,
+      }),
+    ).rejects.toBeInstanceOf(WorkDeadlineExceededError);
+  });
+
+  it("reports its deadline, not unreadable history, when the reflog read is past it", async () => {
+    const repo = await repository();
+    await expect(reflogCreated(repo.root, 0, performance.now() - 1)).rejects.toBeInstanceOf(
+      WorkDeadlineExceededError,
+    );
+    expect(await reflogCreated(repo.root, 0)).toBeInstanceOf(Set);
   });
 
   it("binds every change, as before, when the checkout had no Git head", async () => {
