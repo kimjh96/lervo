@@ -36,7 +36,15 @@ export function pushTarget(
   return (record.result?.commit ?? null) === null ? record : null;
 }
 
-/** The events that keep a turn's pushed heads with its record; each head the record has is kept once. */
+function sameHead(first: WorkPushedHead, second: WorkPushedHead): boolean {
+  return first.commit === second.commit && first.ref === second.ref;
+}
+
+/**
+ * The events that keep a turn's pushed heads with its record, newest last. Each head is kept once,
+ * at its latest push, so a branch pushed back to an earlier head names that head as the newest; a
+ * turn whose heads are already the record's newest adds nothing.
+ */
 export function pushedHeadEvents(
   ledger: WorkLedger,
   input: {
@@ -46,15 +54,15 @@ export function pushedHeadEvents(
   },
 ): WorkLedgerEvent[] {
   const record = pushTarget(ledger, input.itemId, input.agent);
-  if (record === null) return [];
+  if (record === null || input.heads.length === 0) return [];
   const known = ledger.pushed.get(record.itemId)?.heads ?? [];
-  const added = input.heads.filter(
-    (head, index) =>
-      !known.some((kept) => kept.commit === head.commit && kept.ref === head.ref) &&
-      input.heads.findIndex((other) => other.commit === head.commit && other.ref === head.ref) ===
-        index,
+  const latest = input.heads.filter(
+    (head, index) => !input.heads.slice(index + 1).some((later) => sameHead(later, head)),
   );
-  return added.slice(-MAXIMUM_PUSHED_HEADS).map((head) => ({
+  const newest = known.slice(-latest.length);
+  if (newest.length === latest.length && newest.every((kept, at) => sameHead(kept, latest[at]!)))
+    return [];
+  return latest.slice(-MAXIMUM_PUSHED_HEADS).map((head) => ({
     type: "plan.work.pushed",
     payload: {
       itemId: record.itemId,

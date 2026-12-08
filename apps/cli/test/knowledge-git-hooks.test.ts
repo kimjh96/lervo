@@ -225,8 +225,8 @@ describe("the repository's own hook after Lervo's gate", () => {
     const git = (await execute("sh", ["-c", "command -v git"])).stdout.trim();
     const env = { PATH: [bin, dirname(git), "/usr/bin", "/bin"].join(":"), HOME: root };
     const identity = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
-    const run = (args: string[]) =>
-      execute("git", ["-C", root, ...identity, ...args], { env }).then(
+    const run = (args: string[], cwd: string = root) =>
+      execute("git", ["-C", cwd, ...identity, ...args], { env }).then(
         () => ({ ran: true, stderr: "" }),
         (error: { stderr: string }) => ({ ran: false, stderr: error.stderr }),
       );
@@ -330,6 +330,21 @@ describe("the repository's own hook after Lervo's gate", () => {
     await again.release();
     expect((await claimPushedHeads(root))!.heads).toEqual([]);
   });
+
+  it("leaves a linked worktree's push to that worktree's end, as every Lervo workspace is one", async () => {
+    const { root, remote, run, marker } = await pushing("exit 0", "#!/bin/sh\ncat >/dev/null\n");
+    const linked = resolve(await temporary("lervo-git-hooks-linked-"), "work");
+    expect((await run(["worktree", "add", "-q", linked, "-b", "work"])).ran).toBe(true);
+    expect((await run(["commit", "-q", "--allow-empty", "-m", "w"], linked)).ran).toBe(true);
+    expect((await run(["push", "-q", remote, "work"], linked)).ran).toBe(true);
+    const head = (await execute("git", ["-C", linked, "rev-parse", "HEAD"])).stdout.trim();
+    // The checkout the worktree was added from sees none of it.
+    expect(await marker()).toBeNull();
+    expect((await claimPushedHeads(root))!.heads).toEqual([]);
+    expect((await claimPushedHeads(linked))!.heads).toEqual([
+      { commit: head, ref: "refs/heads/work" },
+    ]);
+  }, 30_000);
 
   it("names nothing for a push the repository hook or the gate refuses, a tag, or a deletion", async () => {
     const refused = await pushing("exit 0", "#!/bin/sh\nexit 1\n");

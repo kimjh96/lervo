@@ -36,25 +36,20 @@ export async function gitMarkerPath(directory: string, name: string): Promise<st
 /**
  * The marker files named `name` in `directory` to read, each claimed first: the marker itself is
  * renamed to a name of this reader's own, `<name>.<pid>.<16 hex>`. A claimed file a stopped reader
- * left behind is read as it is.
+ * left behind is read as it is, before the marker, whose lines it was renamed before.
  */
 export async function claimMarkerFiles(directory: string, name: string): Promise<string[]> {
-  const pattern = new RegExp(`^${name}(?:\\.\\d+\\.[a-f0-9]{16})?$`, "u");
+  const pattern = new RegExp(`^${name}\\.\\d+\\.[a-f0-9]{16}$`, "u");
   const names = await readdir(directory).catch(() => [] as string[]);
-  const claimed: string[] = [];
-  for (const entry of names.filter((found) => pattern.test(found)).sort()) {
-    if (entry !== name) {
-      claimed.push(resolve(directory, entry));
-      continue;
-    }
-    const own = resolve(directory, `${name}.${process.pid}.${randomBytes(8).toString("hex")}`);
-    if (
-      await rename(resolve(directory, entry), own).then(
-        () => true,
-        () => false,
-      )
-    )
-      claimed.push(own);
-  }
-  return claimed;
+  const claimed = names
+    .filter((found) => pattern.test(found))
+    .sort()
+    .map((found) => resolve(directory, found));
+  if (!names.includes(name)) return claimed;
+  const own = resolve(directory, `${name}.${process.pid}.${randomBytes(8).toString("hex")}`);
+  const renamed = await rename(resolve(directory, name), own).then(
+    () => true,
+    () => false,
+  );
+  return renamed ? [...claimed, own] : claimed;
 }

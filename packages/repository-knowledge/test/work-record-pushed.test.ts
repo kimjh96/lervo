@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { landingCommits, resultsLanded } from "../src/work-record-landed.js";
 import { landedPushOf, pushedHeadEvents, pushTarget } from "../src/work-record-pushed.js";
 import type { WorkPushedHead } from "../src/work-record.js";
-import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
+import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const head = (commit: string, branch = "juno/work"): WorkPushedHead => ({
   commit: commit.repeat(40),
@@ -83,5 +83,48 @@ describe("a record that lands by its pushed heads (ADR-0789)", () => {
     expect(stopped.room.record(stopped.work).stopped).not.toBeNull();
     const look = resultsLanded(stopped.room.ledger, new Set([head("1").commit]), { now: at });
     expect(look.events).toEqual([]);
+  });
+});
+
+describe("which pushed heads a record keeps and names (ADR-0789)", () => {
+  it("keeps the newest 8, a head pushed again at its latest push", () => {
+    const { room, work } = given();
+    const nine = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((name) => head(name));
+    for (const one of nine) pushed(room, work, [one]);
+    expect(room.ledger.pushed.get(work)?.heads).toEqual(nine.slice(1));
+    // The branch went back to an earlier head: that head is now the newest.
+    expect(pushed(room, work, [nine[3]!, nine[3]!])).toHaveLength(1);
+    expect(room.ledger.pushed.get(work)?.heads.at(-1)).toEqual(nine[3]);
+    expect(pushed(room, work, [nine[3]!])).toEqual([]);
+    // One turn pushed 6, then 7, then 6 again: 6 is the newest.
+    pushed(room, work, [nine[5]!, nine[6]!, nine[5]!]);
+    expect(room.ledger.pushed.get(work)?.heads.slice(-2)).toEqual([nine[6], nine[5]]);
+  });
+
+  it("names the newest head when several landed, and keeps that call through a later push", () => {
+    const { room, work } = given();
+    const [older, newer] = [head("a"), head("b")];
+    pushed(room, work, [older, newer]);
+    // Merging `newer` puts `older`, its ancestor, on the default branch too.
+    room.apply(resultsLanded(room.ledger, new Set([older.commit, newer.commit]), { now: at }));
+    expect(landedPushOf(room.ledger, room.record(work))).toEqual(newer);
+    pushed(room, work, [head("c")]);
+    expect(landedPushOf(room.ledger, room.record(work))).toEqual(newer);
+  });
+
+  it("keeps nothing with a review that a review of a review is for", () => {
+    const { room, work } = given();
+    const first = room.review(juno, orin, work, work);
+    const second = room.review(orin, haru, first, first);
+    expect(pushTarget(room.ledger, second, orin)).toBeNull();
+  });
+
+  it("calls nobody for a closed record whose worker still holds it", () => {
+    const room = new Room();
+    const work = room.owner(juno);
+    pushed(room, work, [head("a")]);
+    expect(room.done(juno, work).ok).toBe(true);
+    expect(room.record(work)).toMatchObject({ state: "done", with: { agentId: juno.agentId } });
+    expect(resultsLanded(room.ledger, new Set([head("a").commit]), { now: at }).events).toEqual([]);
   });
 });

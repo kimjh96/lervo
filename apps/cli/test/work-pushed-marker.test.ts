@@ -19,6 +19,8 @@ import { saveTurnEnd, type TurnAt } from "../src/work-room-turn-end.js";
 // ADR-0789: the heads Lervo's pre-push hook names are claimed by the turn's end in that checkout,
 // kept with the record the turn was for, and removed only once that is written.
 const at = "2026-12-08T12:00:00.000Z";
+/** The time the hook writes, in whole UTC seconds. */
+const pushedAt = "2026-12-08T12:00:00Z";
 const party = (agentId: string): WorkAgent => ({ kind: "agent", agentId, workspaceId: "wsp_room" });
 const yuna = party("agt_yuna");
 const juno = party("agt_juno");
@@ -44,12 +46,12 @@ async function checkout(lines: readonly string[]) {
 describe("the pushed-heads marker (ADR-0789)", () => {
   it("reads each branch head once and leaves a line appended after the claim", async () => {
     const { top, lervo } = await checkout([
-      `${a} refs/heads/juno/work ${at}`,
-      `${a} refs/heads/juno/work ${at}`,
-      `${b} refs/tags/v1.0.0 ${at}`,
-      `${"0".repeat(39)} refs/heads/short ${at}`,
+      `${a} refs/heads/juno/work ${pushedAt}`,
+      `${a} refs/heads/juno/work ${pushedAt}`,
+      `${b} refs/tags/v1.0.0 ${pushedAt}`,
+      `${"0".repeat(39)} refs/heads/short ${pushedAt}`,
       "not a head",
-      `${b} refs/heads/juno/other ${at}`,
+      `${b} refs/heads/juno/other ${pushedAt}`,
     ]);
     const claimed = await claimPushedHeads(top);
     expect(claimed?.heads).toEqual([
@@ -57,7 +59,7 @@ describe("the pushed-heads marker (ADR-0789)", () => {
       { commit: b, ref: "refs/heads/juno/other" },
     ]);
     // The hook appends while the turn's end writes: that line starts a new marker.
-    await appendFile(join(lervo, "pushed"), `${b} refs/heads/juno/later ${at}\n`);
+    await appendFile(join(lervo, "pushed"), `${b} refs/heads/juno/later ${pushedAt}\n`);
     await claimed?.release();
     expect(await readdir(lervo)).toEqual(["pushed"]);
     expect((await claimPushedHeads(top))?.heads).toEqual([
@@ -65,11 +67,48 @@ describe("the pushed-heads marker (ADR-0789)", () => {
     ]);
   });
 
+  it("orders heads by the time they were pushed, not by the file that holds them", async () => {
+    const ref = "refs/heads/juno/work";
+    const [c, d] = ["c".repeat(40), "d".repeat(40)];
+    // A later push started the marker after an earlier end claimed `a` and `b` and stopped; a
+    // second stopped end left `c`, pushed between them, in a claim whose name sorts first.
+    const { top, lervo } = await checkout([
+      `${d} ${ref} 2026-12-08T13:00:00Z`,
+      `${a} ${ref} 2026-12-08T13:00:00Z`,
+    ]);
+    await writeFile(
+      join(lervo, `pushed.9.${"f".repeat(16)}`),
+      `${a} ${ref} 2026-12-08T10:00:00Z\n${b} ${ref} 2026-12-08T11:00:00Z\n`,
+    );
+    await writeFile(
+      join(lervo, `pushed.1.${"0".repeat(16)}`),
+      `${c} ${ref} 2026-12-08T12:00:00Z\n`,
+    );
+    await writeFile(join(lervo, "pushed.lock"), `${c} ${ref} 2026-12-08T14:00:00Z\n`);
+    const claimed = await claimPushedHeads(top);
+    // `a`, pushed again with `d`, counts at that latest push; a file not of the marker is not read.
+    expect(claimed?.heads.map(({ commit }) => commit)).toEqual([b, c, d, a]);
+    await claimed?.release();
+    expect(await readdir(lervo)).toEqual(["pushed.lock"]);
+  });
+
+  it("reads a claim an earlier end left before the marker within the same second", async () => {
+    const ref = "refs/heads/juno/work";
+    const { top, lervo } = await checkout([`${b} ${ref} ${pushedAt}`]);
+    await writeFile(join(lervo, `pushed.9.${"f".repeat(16)}`), `${a} ${ref} ${pushedAt}\n`);
+    expect((await claimPushedHeads(top))?.heads.map(({ commit }) => commit)).toEqual([a, b]);
+  });
+
+  it("skips a line whose time is not the hook's", async () => {
+    const { top } = await checkout([`${a} refs/heads/juno/work ${at}`]);
+    expect((await claimPushedHeads(top))?.heads).toEqual([]);
+  });
+
   it("is nothing outside Git and keeps nothing from an oversized marker", async () => {
     const outside = await mkdtemp(join(tmpdir(), "lervo-pushed-none-"));
     checkouts.push(outside);
     expect(await claimPushedHeads(outside)).toBeNull();
-    const { top } = await checkout([`${a} refs/heads/big ${at}`.padEnd(70 * 1024, " ")]);
+    const { top } = await checkout([`${a} refs/heads/big ${pushedAt}`.padEnd(70 * 1024, " ")]);
     expect((await claimPushedHeads(top))?.heads).toEqual([]);
   });
 });
@@ -125,7 +164,7 @@ const ended = { end: { kind: "normal" as const }, text: null, said: [] };
 
 describe("a turn's end that keeps its pushed heads (ADR-0789)", () => {
   it("keeps them with the record the turn was for and removes the marker", async () => {
-    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${at}`]);
+    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
     const { ports, turnAt, ledger } = room(top);
     await saveTurnEnd(ports, turnAt, ended, "whole");
     expect(ledger().pushed.get(itemId)?.heads).toEqual([
@@ -135,7 +174,7 @@ describe("a turn's end that keeps its pushed heads (ADR-0789)", () => {
   });
 
   it("leaves the marker to the held part when only the names are saved", async () => {
-    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${at}`]);
+    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
     const { ports, turnAt, claims, ledger } = room(top);
     await saveTurnEnd(ports, turnAt, ended, "names");
     expect(claims).toEqual([]);
@@ -146,7 +185,7 @@ describe("a turn's end that keeps its pushed heads (ADR-0789)", () => {
   });
 
   it("keeps the marker for the next end when the end is not written", async () => {
-    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${at}`]);
+    const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
     const { ports, turnAt } = room(top, true);
     await saveTurnEnd(ports, turnAt, ended, "whole");
     const left = await readdir(lervo);
