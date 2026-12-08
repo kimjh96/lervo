@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_801af6e3a6093503d5ad2b3f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A merge whose landed head its reviews did not approve now gives each holding reviewer a review of what landed, or asks the worker once to find another reviewer, instead of calling nobody."
