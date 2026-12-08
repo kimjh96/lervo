@@ -13,7 +13,7 @@ ADR-0754 charges a paged finding one candidate budget per page and checks the wh
 
 1. **Admission.** A paged finding is admitted when today's budget has one candidate budget left for it, whatever its page count. It is skipped and counted in `skippedForBudget` otherwise, as before. `freshness_request_over_budget` no longer comes from the page count.
 2. **Asking across days.** Before each page, the generation checks that the tokens spent on the finding today plus one candidate budget fit what today has left for it. When they do not, the call stops. The no-change answers its pages gave so far are kept in the cycle record as `pageAnswers[findingDigest]`, with the stored bundle's hash and the tokens observed. The finding is counted in `skippedForBudget` and today's spend is charged to the day.
-3. **Resuming.** A later cycle on the same finding reuses those answers only when the stored bundle has the same hash. It asks the pages with no answer, and always asks the last page, whose answer is the candidate's. The candidate's `tokensObserved` is the sum over every day. The entry is dropped when a candidate is built, and when a cycle no longer observes the finding.
+3. **Resuming.** A later cycle on the same finding reuses those answers only when the stored bundle has the same hash. The finding digest alone does not name the evidence: a changed path's `afterHash` is fixed at the suspicion's head revision, while the bundle reads each diff at `HEAD`. A commit no suspicion records, such as a human commit in a repository whose user-owned git hook keeps Lervo's hook out, changes the bundle under the same digest. The bundle hash check is what keeps answers about the old bytes from judging the new ones. The new bundle's answers replace the old entry, and the tokens spent on the old bundle stay charged to the days that spent them, not to the new candidate. The cycle asks the pages with no answer, and always asks the last page, whose answer is the candidate's. The candidate's `tokensObserved` is the sum over every day. The entry is dropped when a candidate is built, and when a cycle no longer observes the finding.
 4. **Reviewing across days.** The stage opens the review of a no-change while today's budget pays one candidate budget. The review stops before a page that today's remaining budget cannot pay. The pages that agreed with known usage are kept on the candidate as `reviewedPages`, the sha256 of each page's bundle bytes, and the candidate is charged for the tokens observed. A later review skips those pages, except the last, whose answer is the review's. The review's total budget is still `maximumTokensPerCandidate × requestPages`, shared with the generation.
 5. **Recovery key.** The recovery key gains `lervo.document-freshness.pages-across-days.v1`, so a finding whose recovery is exhausted is admitted once more.
 
@@ -32,7 +32,7 @@ ADR-0754 charges a paged finding one candidate budget per page and checks the wh
 
 ## Limits
 
-- The bundle hash check is defensive. A finding whose stored bundle changes is a new observation with a new bundle; a case where only the dependency witness changes and the bundle stays has no test.
+- The bundle hash check is required, not defensive (decision 3). A case where only the dependency witness changes and the bundle stays has no test.
 - Always asking the last page again is defensive: a run that answered the last page has built the candidate and dropped the entry.
 - When the provider defers a generation call, the answers given that day are not carried. The finding is asked from its first page on the next cycle.
 
@@ -44,4 +44,9 @@ ADR-0754 charges a paged finding one candidate budget per page and checks the wh
 - The review opens with a no-change of eight pages at 120,000 tokens used and stays closed at 120,001.
 - A finding today's budget cannot pay one page for is skipped and asked once a budget can.
 
-Each of these mutations fails a test: ignoring the carried answers; reviewing the pages already agreed again; and not stopping the review before a page today's budget cannot pay.
+`freshness-page-carry.test.ts` covers the carried entry:
+
+- After a first day asks pages 1 and 2, a commit no suspicion records changes page 1's path again. The second day keeps the finding digest, asks from page 1 again, and keeps an entry with the new bundle's hash, its own two answers, and 18,600 tokens.
+- At a day's budget of 35,000, one page a day is asked. The carried tokens are 9,300, 18,600, and 27,900 on the first three days, and the fourth day builds a `generated` candidate of four pages with `tokensObserved` 37,200.
+
+Each of these mutations fails a test: ignoring the carried answers; reusing the carried answers of another bundle; leaving the earlier days' tokens out of a carried entry; reviewing the pages already agreed again; and not stopping the review before a page today's budget cannot pay.

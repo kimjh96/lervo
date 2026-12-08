@@ -160,6 +160,8 @@ export async function proposeOverPages(input: {
   tokensAvailable?: number;
 }) {
   const { context, findingDigest, attempt, pages } = input;
+  // The digest is fixed at the suspicion's head and the bundle reads HEAD, so an unrecorded commit
+  // can change the bundle under the same digest: only answers about these bytes are reused.
   const earlier = input.carried?.bundleHash === input.bundleHash ? input.carried : undefined;
   const answered = new Map(earlier?.answers.map((item) => [item.requestHash, item.explanation]));
   const answers: FreshnessPageAnswers["answers"] = [];
