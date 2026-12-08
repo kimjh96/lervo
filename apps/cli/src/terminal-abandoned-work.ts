@@ -33,6 +33,7 @@ export type TerminalWorkName =
   | "proposal_check"
   | "push_refusal_record"
   | "release_hold"
+  | "review_hold"
   | "room_block"
   | "rule_call_refusal_record"
   | "session_agent"

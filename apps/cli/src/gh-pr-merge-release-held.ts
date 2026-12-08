@@ -9,14 +9,16 @@ import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { partyName, sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { readCheckoutMergeRefusal, type MergeRefusal } from "./checkout-merge-hold.js";
+import { readMergeReviewRefusal } from "./checkout-merge-review.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { holdingText } from "./work-holding-text.js";
 
 const execute = promisify(execFile);
 
@@ -33,12 +35,25 @@ const RECORD_BUDGET_MS = 1000;
 const REMOTE = "origin";
 
 export type GhPrMergeReleaseHeldReason =
-  "release_in_flight" | "release_unreadable" | "release_pr_behind" | "release_merge_window";
+  | "release_in_flight"
+  | "release_unreadable"
+  | "release_pr_behind"
+  | "release_merge_window"
+  // ADR-0777: a review of the work the pull request carries does not approve its head.
+  | "review_unapproved"
+  | "review_unreadable";
 const REASONS: readonly string[] = [
   "release_in_flight",
   "release_unreadable",
   "release_pr_behind",
   "release_merge_window",
+  "review_unapproved",
+  "review_unreadable",
+];
+/** The reasons whose check could not read what it needed. */
+export const UNREADABLE_REASONS: readonly GhPrMergeReleaseHeldReason[] = [
+  "release_unreadable",
+  "review_unreadable",
 ];
 
 /**
@@ -158,8 +173,10 @@ export async function recordGhPrMergeReleaseHeld(
 }
 
 /**
- * The refusal for a tool call whose merges into the checkout's repository must wait for a release,
- * recorded, or null when they may run. Only a call that merges reads the signals.
+ * The refusal for a tool call whose merges into the checkout's repository must wait for a review of
+ * their head (ADR-0777) or for a release, recorded, or null when they may run. Only a call that
+ * merges reads the signals. The review is read first: it changes nothing, while a release refusal
+ * may open a merge window that holds other agents' merges.
  */
 export async function refuseHeldMerge(input: {
   calls: readonly TerminalKnowledgeCall[];
@@ -171,6 +188,8 @@ export async function refuseHeldMerge(input: {
 }): Promise<string | null> {
   const merges = await checkoutMerges(input.calls, input.workingDirectory);
   if (merges.length === 0) return null;
+  const review = await readMergeReviewRefusal(input.workingDirectory, merges);
+  if (review !== null) return refuseGhPrMergeReleaseHeld({ ...input, refusal: review });
   const agentId = await sessionAgentId(input.provider, input.providerSessionId, input.environment);
   const refusal = await readCheckoutMergeRefusal(
     input.workingDirectory,
@@ -239,13 +258,41 @@ export async function refuseGhPrMergeReleaseHeld(input: {
   ].join(" ");
 }
 
-const named = (pullRequest: number | null) =>
-  pullRequest === null ? "the release pull request" : `release pull request #${pullRequest}`;
+const named = (pullRequest: number | null, kind = "release ") =>
+  pullRequest === null ? `the ${kind}pull request` : `${kind}pull request #${pullRequest}`;
+
+/**
+ * The carried work whose reviews hold a merge's head, each with its reviewers' last words in the
+ * words `lervo work done` uses for a result, where "this commit" is the head.
+ */
+function heldText(refusal: MergeRefusal): string {
+  return (refusal.review?.held ?? [])
+    .map(({ itemId, holding }) => `work ${itemId}: ${holdingText(holding, partyName).join("; ")}`)
+    .join(". ");
+}
 
 /** Why the merge waits and what makes it run, for each reason. */
 function refusalText(refusal: MergeRefusal): string[] {
   const until = refusal.window === undefined ? null : refusal.window.expiresAt;
   switch (refusal.reason) {
+    case "review_unapproved":
+      return [
+        `Lervo refused this merge: the reviews of the work ${named(refusal.pullRequest, "")} ` +
+          `carries do not approve its head ${refusal.review?.head ?? "(unknown)"} (ADR-0777): ` +
+          `${heldText(refusal)}.`,
+        "An approval of an earlier commit, including one before a merge of the base, does not " +
+          "approve the head. Ask each named review's reviewer to approve this exact head with " +
+          "`lervo work done --commit <head>`, then merge with `--match-head-commit <head>`.",
+      ];
+    case "review_unreadable":
+      return [
+        "Lervo refused this merge: it could not read whether the reviews of the work the pull " +
+          "request carries approve its head, and a merge cannot be undone (ADR-0777).",
+        "Try again; check the network, the `origin` remote, the repository's Lervo store, and " +
+          "the pull request's number or branch if it keeps failing. A merge whose pull request " +
+          "the command does not name, such as a GraphQL one, cannot be read; name it with " +
+          "`gh pr merge <number>`.",
+      ];
     case "release_in_flight":
       return [
         "Lervo refused this merge: a CLI release merged into the base and has no tag yet, and " +

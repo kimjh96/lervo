@@ -354,6 +354,7 @@ export * from "./work-record.js";
 export * from "./work-record-adoption.js";
 export * from "./work-record-answers.js";
 export * from "./work-record-approval.js";
+export * from "./work-record-merge-approval.js";
 export * from "./work-record-calls.js";
 export * from "./work-record-circle.js";
 export * from "./work-record-draft.js";

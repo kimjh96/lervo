@@ -9,8 +9,18 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 
-import { sha256 } from "@lervo/repository-knowledge";
+import { sha256, type UnapprovedHead } from "@lervo/repository-knowledge";
 
+import {
+  deleteRefs,
+  fetchRefs,
+  gitOutput,
+  HEAD_REFS,
+  mergedHead,
+  type MergeCall,
+  REMOTE,
+  remoteBase,
+} from "./checkout-merge-refs.js";
 import type { GhPrMergeReleaseHeldReason } from "./gh-pr-merge-release-held.js";
 import {
   readReleaseMergeHold,
@@ -29,25 +39,13 @@ import {
   type ReleaseMergeWindow,
 } from "./release-merge-window.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
-import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 
 const execute = promisify(execFile);
 
 /** How long reading the signals may take; one that does not answer refuses the merge. */
 export const RELEASE_HOLD_BUDGET_MS = 5000;
-/** The remote whose base the signals read, as the release tooling pushes to it. */
-const REMOTE = "origin";
 /** The main guard's red marker (ADR-0725, decision 2). */
 const MAIN_RED_REF = "refs/lervo/main-red";
-/**
- * Where one check fetches each merged pull request's head and merge ref for reading. Every check
- * takes its own namespace under it and deletes it when done: all worktrees of a clone share these
- * refs, so two agents' checks writing one name failed with "cannot lock ref" and refused as
- * unreadable, or read the other's pull request (pli_cd1c5b60).
- */
-const HEAD_REFS = "refs/lervo/merge-check";
-
-type MergeCall = Extract<TerminalKnowledgeCall, { kind: "action" }>;
 
 export interface MergeRefusal {
   readonly reason: GhPrMergeReleaseHeldReason;
@@ -58,6 +56,8 @@ export interface MergeRefusal {
   readonly windowRecorded?: boolean;
   /** True when the preparation already held merges for three hours, so no window opened. */
   readonly windowCapped?: boolean;
+  /** For `review_unapproved`: the head the merge names and the carried work its reviews hold. */
+  readonly review?: { readonly head: string; readonly held: readonly UnapprovedHead[] };
 }
 
 /** Who asks, for the window record; it holds the session only as a digest. */
@@ -76,37 +76,6 @@ export function mergeRefusal(
 ): { reason: GhPrMergeReleaseHeldReason; pullRequest: number | null } | null {
   if (merges.length === 0 || hold === "clear") return null;
   return { reason: hold, pullRequest: merges[0]!.pullRequest ?? null };
-}
-
-async function gitOutput(directory: string, args: string[]): Promise<string | null> {
-  return execute("git", args, { cwd: directory, timeout: 1000 }).then(
-    ({ stdout }) => stdout.trim(),
-    () => null,
-  );
-}
-
-/** The base the signals read: the remote's default branch, or `main` when none is set. */
-async function remoteBase(directory: string): Promise<string> {
-  const name = await gitOutput(directory, [
-    "symbolic-ref",
-    "--quiet",
-    "--short",
-    `refs/remotes/${REMOTE}/HEAD`,
-  ]);
-  return name?.startsWith(`${REMOTE}/`) ? name.slice(REMOTE.length + 1) : "main";
-}
-
-/**
- * The remote ref of the head a merge names: its pull request, its branch, or the current one. A
- * merge whose target the command does not tell, such as a GraphQL one, has no ref.
- */
-async function mergedHead(directory: string, merge: MergeCall): Promise<string | null> {
-  if (merge.targetUnknown === true) return null;
-  if (merge.pullRequest !== undefined) return `refs/pull/${merge.pullRequest}/head`;
-  const branch = merge.branch ?? (await gitOutput(directory, ["symbolic-ref", "--short", "HEAD"]));
-  if (branch === null || branch === "") return null;
-  const valid = await gitOutput(directory, ["check-ref-format", "--branch", branch]);
-  return valid === null ? null : `refs/heads/${valid}`;
 }
 
 /**
@@ -251,39 +220,6 @@ async function windowHold(
     };
   }
   return null;
-}
-
-/**
- * Fetches into the checkout within the deadline; false when the fetch fails or times out. Another
- * worktree's check that fetches the same base at the same moment holds its ref lock, so Git waits
- * up to a second for it (`core.filesRefLockTimeout`). When that fetch moved the ref first, Git
- * refuses with "cannot lock ref ... is at"; one retry within the deadline then reads it.
- */
-async function fetchRefs(
-  directory: string,
-  refspecs: string[],
-  deadline: number,
-): Promise<boolean> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const failure = await execute(
-      "git",
-      ["-c", "core.filesRefLockTimeout=1000", "fetch", "--quiet", "--no-tags", REMOTE, ...refspecs],
-      { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
-    ).then(
-      () => null,
-      (error: { stderr?: string }) => error.stderr ?? "",
-    );
-    if (failure === null) return true;
-    if (!/cannot lock ref/iu.test(failure) || performance.now() >= deadline) return false;
-  }
-  return false;
-}
-
-/** Deletes the refs one check fetched; a ref left behind is only an unread name. */
-async function deleteRefs(directory: string, refs: string): Promise<void> {
-  const names = await gitOutput(directory, ["for-each-ref", "--format=%(refname)", refs]);
-  for (const name of names?.split("\n").filter((line) => line !== "") ?? [])
-    await gitOutput(directory, ["update-ref", "-d", name]);
 }
 
 /**

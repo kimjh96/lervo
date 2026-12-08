@@ -247,6 +247,19 @@ Where the fetched base carries the release workflows, the same hook also reads e
 
 - **Failure meaning.** A merge whose head cannot be fetched or named, a GraphQL merge, a Git read that fails, or a window record that exists but cannot be read or is not one Lervo wrote, is refused with `release_unreadable`; only a missing record means no window. A window that cannot be written is named in the refusal, and the release pull request is refused either way. The window and the refusal record hold no command text, title, or branch.
 
+### A merge whose head the reviews do not approve
+
+Before the release checks, the same hooks refuse an agent's merge whose head a review of the work it carries does not approve ([ADR-0777](../../../decisions/coordination/work-records/0777-merge-only-a-head-the-reviews-of-its-work-approve.md)). `apps/cli/src/checkout-merge-review.ts` reads it; the release checks run only when it lets the merge through, since it changes nothing and a release refusal may open a window.
+
+- **Which merges.** The same calls as above. A merge whose head the command does not name, such as a GraphQL one, is refused as unreadable.
+- **Commits.** The hook fetches the remote's default branch into its remote-tracking ref and the merged head into `refs/lervo/merge-check/<check>/review-<n>`, deleted when the check ends. The pull request's commits are those the head holds beyond the fetched base; a stale base would count commits `main` has merged since.
+- **Carried work.** A work record whose `result` or `sentBack` commit is one of them, or whose review has a verdict commit among them, and that has a review.
+- **Judgment.** The rule of [approvals](../work-records/approvals.md) for the head, with nothing landed: a merge of the base after the approval needs a new approval of the head. The refusal, `review_unapproved`, names the head and each holding word as `lervo work done` names it, and asks for `lervo work done --commit <head>` from each named reviewer, then `--match-head-commit <head>`.
+- **What holds nothing.** A checkout that no `.lervo/project.yaml` contains, a project without an event store, and a ledger with no review record. These fetch nothing.
+- **Unreadable.** A store that does not read, a missing `origin`, a fetch or Git read that fails, or 5 seconds passing refuses the merge with `review_unreadable`.
+- **The record and attention.** The same record and `gh_pr_merge_release_held` item as above; `unreadable` counts both unreadable reasons.
+- **What it cannot see.** Work tied to the pull request only by an open review with no verdict commit, and work without a review record, as well as the paths above.
+
 ### Lervo Git hooks
 
 - `lervo upgrade --apply` installs `pre-commit` and `pre-push` in the checkout's Git hooks directory (`git rev-parse --git-path hooks`). That directory is not repository content, and every worktree of the repository shares it. Each install is reported after the fact with its undo.

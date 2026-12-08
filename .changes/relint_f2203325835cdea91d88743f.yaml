@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f2203325835cdea91d88743f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent's merge is refused while a review of the work its pull request carries does not approve the head it would merge, naming each review that holds it."
