@@ -7,6 +7,7 @@ export {
   markLeaving,
   restartLeaving,
   turnAround,
+  valuesOnScreen,
 } from "./leaving";
 export { useMoved, usePlaceKeys } from "./moving";
 export { enteringMs, leavingMs, reducedMotion } from "./reduced-motion";

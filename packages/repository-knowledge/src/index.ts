@@ -330,6 +330,7 @@ export * from "./knowledge-rule-profile.js";
 export * from "./knowledge-rule-enforcement.js";
 export * from "./knowledge-rule-call-denials.js";
 export * from "./knowledge-rule-move-denials.js";
+export * from "./knowledge-rule-enforcement-change.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-held-kept.js";

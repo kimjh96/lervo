@@ -27,7 +27,8 @@ vi.mock("../src/terminal-hook-command.js", () => ({
 }));
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
-const { TERMINAL_CONTEXT_RUN_LIMIT_MS } = await import("../src/terminal-hook-budget.js");
+const { TERMINAL_CONTEXT_RUN_LIMIT_MS, TERMINAL_STOP_RUN_LIMIT_MS } =
+  await import("../src/terminal-hook-budget.js");
 
 /**
  * Work that ends six seconds after its deadline, as a delivery and a Stop's freshness check did on
@@ -43,9 +44,9 @@ async function drainedAfter(drain: Promise<boolean>, milliseconds: number) {
   return drained;
 }
 
-const request = (elapsed: number) => ({
+const request = (elapsed: number, kind: "prompt" | "stop" = "prompt") => ({
   version: 1 as const,
-  kind: "prompt" as const,
+  kind,
   runtime: `sha256:${"a".repeat(64)}`,
   cwd: "/work",
   args: ["--provider", "claude", "--contract", "2"],
@@ -100,6 +101,23 @@ it("exits when work a deadline abandoned still runs at the run limit, naming it"
     expect(await drainedAfter(drain, 1_000)).toBe(false);
     // The exit line names the work, so each replacement can be traced to what was still running.
     expect(answer.running?.()).toEqual(["knowledge_delivery"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("drains a Stop's abandoned work up to the Stop's own run limit (ADR-0784)", async () => {
+  // The watchdog counts from the commit, the drain from the answer: a Stop that answered at once
+  // and drained to the prompt's limit would end before its watchdog, and so before its judgment.
+  vi.useFakeTimers();
+  try {
+    mode = "abandon_forever";
+    const answering = runServedTerminalHook(request(5, "stop"));
+    await vi.advanceTimersByTimeAsync(20);
+    const answer = await answering;
+    const drain = answer.drain!();
+    expect(await drainedAfter(drain, TERMINAL_STOP_RUN_LIMIT_MS - 1_000)).toBeUndefined();
+    expect(await drainedAfter(drain, 1_000)).toBe(false);
   } finally {
     vi.useRealTimers();
   }

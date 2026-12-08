@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A violation is sent back in the same turn"), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (which violations the next `Stop` takes, and Visible), [ADR-0747](../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) ("The turn is held once"), [ADR-0731](../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md) ("Amendment: a held turn does not write its message again"), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [next steps](../../../specifications/knowledge/work-records/next-steps.md), [names](../../../specifications/knowledge/work-records/names.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md) (`owner_rule_violated`)
+Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A violation is sent back in the same turn"), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (which violations the next `Stop` takes, and Visible), [ADR-0747](../../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) ("The turn is held once"), [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md) ("Amendment: a held turn does not write its message again"), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md), [next steps](../../../../specifications/knowledge/work-records/next-steps.md), [names](../../../../specifications/knowledge/work-records/names.md), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md) (`owner_rule_violated`)
 Related: pli_958c364791589567f660e58c, pli_6319f80412670bce663a0ef2, pli_bc479ac6c76fb5d5cb92d161
 
 ## Context
@@ -60,6 +60,6 @@ A rule placed in `every_reply` that fixes the conversation language (`fixedLangu
 ## Consequences
 
 - A held turn never shows the same message twice in the conversation.
-- About 85% of the last day's holds for owner rules came from language breaks. Those turns now end without a hold, and their breaks reach the agent through the repeat line from the second turn and `owner_rule_repeated` from the third ([ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)), which already count every confirmed violation.
+- About 85% of the last day's holds for owner rules came from language breaks. Those turns now end without a hold, and their breaks reach the agent through the repeat line from the second turn and `owner_rule_repeated` from the third ([ADR-0744](../0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)), which already count every confirmed violation.
 - A language break no longer gets a correction to judge, so `putRight` never reads for it. Whether the next turns keep the language is read from the counts.
 - A future hold kind that asks for a message again fails the contract test before it ships.

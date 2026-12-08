@@ -115,6 +115,23 @@ describe("the pressed control check", () => {
     ]);
   });
 
+  it("reads a press or a hover written nested, as CSS resolves it", () => {
+    const css = `
+      .row {
+        cursor: pointer;
+        &:active { background: color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%), transparent); }
+      }
+      .bare { &:hover { background: var(--color-surface-hover); } }
+    `;
+    expect(pressedViolations(css, "x.css")).toEqual([violation(".bare")]);
+  });
+
+  it("names a stylesheet it cannot read rather than passing it", () => {
+    expect(pressedViolations(".a { cursor: pointer", "x.css")).toEqual([
+      "x.css: cannot read the stylesheet: Unclosed block",
+    ]);
+  });
+
   it("weighs a selector as the cascade does", () => {
     expect(specificity('.segment:hover:not(:disabled, [aria-pressed="true"])')).toEqual([0, 3, 0]);
     expect(specificity(".chip select:hover")).toEqual([0, 2, 1]);

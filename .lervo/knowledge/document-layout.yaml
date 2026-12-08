@@ -33,6 +33,10 @@ routes:
     path: knowledge/store
     priority: 98
     description: "Where Lervo knowledge lives outside the repository: the Lervo store, its single writer and versions, delivery of changes to working agents, and migration out of repositories."
+  - id: knowledge.store.turn-judgment
+    path: knowledge/store/turn-judgment
+    priority: 97
+    description: "How each agent turn is judged against the owner rules in force: when the judgment runs, what it holds at Stop, its record, and how unchecked turns are judged later."
   - id: knowledge.maintenance.publication
     path: knowledge/maintenance/publication
     priority: 98

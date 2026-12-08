@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amended by: [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md) (one cycle judges every due turn and correction)
-Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("The second `Stop`"), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (what the resident judges), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (the entries a hold named), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Sent back once, Unfinished), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md) (`correctionsUnchecked`)
+Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("The second `Stop`"), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (what the resident judges), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (the entries a hold named), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Sent back once, Unfinished), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md) (`correctionsUnchecked`)
 
 ## Context
 

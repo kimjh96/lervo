@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) ("A daily report per rule"), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (refusing a denied move, the daily report), [work commands](../../../specifications/knowledge/work-records/commands.md) (`lervo work done`)
-Related: [ADR-0757](0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md), owner rule `rule_71ba2fb394f82b0827829cd2`, [owner rule turn judge coverage](../../../evidence/quality/owner-rule-turn-judge-coverage.md)
+Related: [ADR-0757](turn-judgment/0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md), owner rule `rule_71ba2fb394f82b0827829cd2`, [owner rule turn judge coverage](../../../evidence/quality/owner-rule-turn-judge-coverage.md)
 
 ## Context
 
@@ -49,7 +49,7 @@ The read is all or nothing. It is `unreadable` with a reason when any of these h
 - a workflow has more than 1000 runs in the range;
 - a result cannot be recorded.
 
-The report then shows each `ci` count as unknown and gives the reason, never zero. A check that names no workflow job, such as a test file, shows that Lervo reads no result for it. The read happens only when the judgment record reads ([ADR-0757](0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md)), and only for the rules in force. A read that throws is `unreadable` with "the CI read failed".
+The report then shows each `ci` count as unknown and gives the reason, never zero. A check that names no workflow job, such as a test file, shows that Lervo reads no result for it. The read happens only when the judgment record reads ([ADR-0757](turn-judgment/0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md)), and only for the rules in force. A read that throws is `unreadable` with "the CI read failed".
 
 A named job the repository's workflows no longer run, because it was renamed or removed after the point was placed, has no name to match on the forge, so none of its results is read. The read lists it as unresolved, and each `ci` point that names it shows unknown counts with "CI jobs not read: the repository's workflows no longer run <reference>", never zero. A point that names one such job and one job still run is unknown as a whole, since a partial count would read as the whole. The jobs still run are read as before for the other points.
 
