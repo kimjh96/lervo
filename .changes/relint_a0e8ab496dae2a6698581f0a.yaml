@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a0e8ab496dae2a6698581f0a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep project capability packages out of Git: Lervo creates .lervo/capabilities/.gitignore before installing a project package, so a skill edit no longer leaves untracked package versions."
