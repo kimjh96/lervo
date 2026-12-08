@@ -101,12 +101,14 @@ export function formatRepositoryHealth(
     lines.push(
       `Lervo health: notice, ${missing.length} credential${missing.length === 1 ? "" : "s"} missing: ${singleLine(missing[0]!.recommendation)} (${missing[0]!.inspectCommand}); Lervo continues without ${missing.length === 1 ? "it" : "them"}.`,
     );
+  // The sources clear differently: Lervo retries a held effect, but a captured decision waits for an
+  // agent to record or dismiss it, so the line claims no retry and points at each item's own step.
   if (debt !== null && debt.count > 0)
     lines.push(
       `Lervo health: Lervo debt (no owner action): ${debt.count} held, oldest ${duration(debt.oldestAgeMilliseconds)}${debt.topReason === null ? "" : `, top reason ${debt.topReason}`} (${debt.sources
         .slice(0, 3)
         .map((item) => `${item.source} ${item.count}`)
-        .join(", ")}); Lervo retries each; details: lervo application attention --json.`,
+        .join(", ")}); what clears each: lervo application attention --json.`,
     );
   const stopLine = convergenceStopLine(projection, now);
   const convergenceGap = stopLine !== null;
