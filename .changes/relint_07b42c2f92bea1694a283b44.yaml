@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_07b42c2f92bea1694a283b44"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Join a lesson to a path only when the path is the lesson's own path or lies under it as a directory, not when it merely shares a name prefix."

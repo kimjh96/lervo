@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -5,7 +6,11 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import { evaluateReleaseCi, supersededStep } from "../lib/ci-release-admission.mjs";
-import { mainContains, observeReleaseCi } from "../lib/ci-release-observation.mjs";
+import {
+  mainContains,
+  observeReleaseCi,
+  pullRequestPinned,
+} from "../lib/ci-release-observation.mjs";
 import { renderReleasePrBody } from "../lib/release-pr-body.mjs";
 
 const revision = "a".repeat(40);
@@ -167,7 +172,12 @@ describe("release effect CI admission", () => {
   });
 
   it("admits a dispatched preparation run only for the tag of a contained preparation", () => {
-    const dispatched = { ...run, head_branch: "lervo/release-cli", event: "workflow_dispatch" };
+    const dispatched = {
+      ...run,
+      head_branch: "lervo/release-cli",
+      event: "workflow_dispatch",
+      actor: { login: "github-actions[bot]" },
+    };
     expect(evaluateReleaseCi({ ...input, run: dispatched, prepared: true })).toMatchObject({
       status: "ready",
       reason: "exact_preparation_ci_passed",
@@ -177,6 +187,12 @@ describe("release effect CI admission", () => {
     expect(
       evaluateReleaseCi({ ...input, run: dispatched, prepared: true, requireFull: false }).status,
     ).toBe("blocked");
+    // ADR-0767: only the run release preparation dispatched with the Actions token admits. A run a
+    // person dispatched, on a branch whose commit names the bot as its author, never does.
+    for (const actor of [{ login: "kimjh96" }, { login: "lervo-release[bot]" }, undefined])
+      expect(
+        evaluateReleaseCi({ ...input, run: { ...dispatched, actor }, prepared: true }).status,
+      ).toBe("blocked");
     // A push run on another branch never admits, prepared or not.
     expect(
       evaluateReleaseCi({ ...input, run: { ...run, head_branch: "feature" }, prepared: true })
@@ -241,6 +257,69 @@ describe("release effect CI admission", () => {
     ]);
     expect(mainContains(revision, { git: git(1) })).toBe(false);
     expect(() => mainContains(revision, { git: git(128) })).toThrow("git failed");
+  });
+
+  it("refuses a pin for anything but a full prepared tag admission before any read", () => {
+    // The source admission and a tag without full coverage never accept a pull request's head.
+    const command = resolve(import.meta.dirname, "../commands/check-release-ci.mjs");
+    for (const flags of [[], ["--plan"], ["--prepared"], ["--full"]]) {
+      const result = spawnSync(process.execPath, [command, ...flags], {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_REPOSITORY: repository,
+          RELEASE_SOURCE_SHA: revision,
+          RELEASE_PINNED_PULL_REQUEST: "1416",
+          RELEASE_PINNED_HEAD: revision,
+          // Any read would fail here, so only the refusal can be what ended the run.
+          GH_TOKEN: "",
+          GITHUB_OUTPUT: "/dev/null",
+        },
+      });
+      expect(result.status, flags.join(" ")).not.toBe(0);
+      expect(result.stderr, flags.join(" ")).toContain("release_pin_needs_prepared_tag");
+      expect(result.stdout).toBe("");
+    }
+  });
+
+  it("admits a pinned pull request only at the exact head its review approved", () => {
+    // ADR-0767: a preparation is tagged from its open release pull request before it merges, and
+    // only when it is the head the dispatch names, as `gh pr merge --match-head-commit` does.
+    const open = {
+      state: "open",
+      base: { ref: "main", repo: { full_name: repository } },
+      head: { sha: revision, repo: { full_name: repository } },
+    };
+    const calls = [];
+    const read = (pull) => (path) => {
+      calls.push(path);
+      return pull;
+    };
+    const ask = (pull, { number = 1416, head = revision, at = revision } = {}) =>
+      pullRequestPinned(at, { repository, number, head, request: read(pull) });
+    expect(ask(open)).toBe(true);
+    expect(calls).toEqual([`repos/${repository}/pulls/1416`]);
+    // A commit under the approved head, or a head pushed after the approval, is never tagged.
+    calls.length = 0;
+    expect(ask(open, { at: "b".repeat(40) })).toBe(false);
+    expect(calls).toEqual([]);
+    expect(ask({ ...open, head: { ...open.head, sha: "c".repeat(40) } })).toBe(false);
+    // A closed or merged pull, another base, or a fork's head never admits.
+    for (const pull of [
+      { ...open, state: "closed" },
+      { ...open, base: { ...open.base, ref: "release" } },
+      { ...open, base: { ref: "main", repo: { full_name: "fork/repo" } } },
+      { ...open, head: { ...open.head, repo: { full_name: "fork/repo" } } },
+      null,
+    ])
+      expect(ask(pull)).toBe(false);
+    // A value that is not a pull request number or a full commit SHA is refused before any read.
+    calls.length = 0;
+    for (const number of ["0", "1;true", "../1", "1234567890"])
+      expect(() => ask(open, { number })).toThrow("release_pull_request_invalid");
+    for (const head of ["", "a".repeat(39), "A".repeat(40), `${revision}\n`])
+      expect(() => ask(open, { head })).toThrow("release_pinned_head_invalid");
+    expect(calls).toEqual([]);
   });
 });
 

@@ -83,3 +83,18 @@ Haru's turn ran from 14:36:20 to 14:54:50 with 28 messages and 80 tool calls. It
 ## Holds that named an earlier turn
 
 Entries marked `held` without an `afterHold`: Mira's turn of 14:04:40 and Eren's turns of 14:08:07 and 14:14:06. Each was quoted by the hold of a later turn of the same session (Mira at 14:12:35, Eren at 14:22:22). Every other `held` entry in the copy has an `afterHold`.
+
+## Profiles stored for the 23 rules
+
+On 2026-12-07 at 21:12 UTC, one `lervo knowledge rules enforcement set --from` call stored the profiles of ADR-0743's table for all 23 rules at knowledge version 1494. Lervo recorded them as `lervo`, with the ADR's content hash at that time as evidence (`sha256:5f193cee2b1108968bf1f7dd4e82f54196fb4f43798db62ee6b58cd4e0d3bcb1`). `lervo knowledge rules enforcement --json` then listed a profile for each of the 23.
+
+Each `ci` point names its check as `<workflow path>#<job id>`:
+
+- `045d`: `.github/workflows/commit-convention.yml#commitlint`, the "Validate pull request title" step.
+- `6300`: `.github/workflows/code-quality.yml#quality`, which runs ESLint with `lervo-ade-motion/declared-motion`.
+- `6342` and `8180`: `.github/workflows/ade.yml#check` (`pnpm ade:check`) and `.github/workflows/ade-review.yml#answers` (`scripts/quality/check-ade-review.mjs`).
+- `9e87`: the test file `apps/cli/test/knowledge-git-hooks.test.ts`.
+
+`53ad`, `2996`, `5185`, and `73eb` list `ci` as `no_mechanism`, because the table found no test for them.
+
+Two rules in force had no profile after that write: `efd6` and `f4d0`. The owner stated them after 2026-12-06, before intake placed profiles. The resident's cycle places a profile for a rule in force that has none. That cycle is in no release tagged on 2026-12-08 (v0.93.0 is the latest), so the two rules stay `no_profile` until a release with it is installed.

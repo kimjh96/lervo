@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4218531f2cc3039e4874b490"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "lervo upgrade activates event schema 24, the newest schema the release reads, once every configured reader reads it, so turn rule checks, launch deliveries, and memory measures are recorded; the rollback floor is 0.93.0."
