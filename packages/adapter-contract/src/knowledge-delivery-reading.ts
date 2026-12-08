@@ -69,6 +69,27 @@ export type KnowledgeTurnEntry =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "tool"; readonly toolName: string; readonly input: unknown };
 
+/**
+ * One tool call of a turn with the result the provider recorded for it, as the after-the-fact audit
+ * of denied effects reads them (ADR-0761). A call with no recorded result is not one.
+ */
+export interface KnowledgeTurnToolResult {
+  readonly toolName: string;
+  readonly input: unknown;
+  /** The directory the call ran in, as the transcript records it, or null when it does not. */
+  readonly workingDirectory: string | null;
+  /** The text the tool returned to the model, its parts joined by newlines. */
+  readonly output: string;
+  /**
+   * False when the provider recorded that the call never ran: a hook or a permission refused it.
+   * A call that ran and failed still ran.
+   */
+  readonly ran: boolean;
+  /** When the call was recorded as made and as answered, as ISO times, or null when not recorded. */
+  readonly calledAt: string | null;
+  readonly answeredAt: string | null;
+}
+
 /** How a provider session can lose what it was told earlier. */
 export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
 
@@ -103,6 +124,12 @@ export interface KnowledgeDeliveryReading {
    */
   githubUnread(toolName: string, input: unknown): string | null;
   /**
+   * Whether one tool call only reads GitHub: every statement it runs is a `gh` read, such as
+   * `gh pr view` or a `GET` with `gh api`, or a text filter of one's output, and Lervo reads all of
+   * it (ADR-0761). The audit of denied effects counts no URL such a call printed as posted.
+   */
+  githubReadsOnly(toolName: string, input: unknown): boolean;
+  /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
    * rule found here reached the model whole (`provider_transcript_match`). Absent for a provider
@@ -116,6 +143,13 @@ export interface KnowledgeDeliveryReading {
    * read: its turns are judged on their last message alone.
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
+  /**
+   * The agent's own tool calls in `transcriptLines` that have a recorded result, in the order the
+   * calls were made, each with its result (ADR-0761). A subagent's calls are not the agent's.
+   * Absent for a provider whose transcript records no tool output Lervo can read: its denied
+   * effects are never audited, and the audit says so.
+   */
+  turnToolResults?(transcriptLines: readonly string[]): KnowledgeTurnToolResult[];
   /**
    * The provider's ID of the prompt that `transcriptLine` records as starting a turn, or null for
    * any other line: the agent's words, a tool result, a hook's feedback, a compaction summary, or

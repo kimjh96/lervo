@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_30a3dc4947480098391c3ecd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record a provider CLI identity check that did not finish after an admission probe as identity_check_unfinished, readable from event schema 26, instead of identity_changed."

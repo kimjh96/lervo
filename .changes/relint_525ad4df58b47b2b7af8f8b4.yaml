@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_525ad4df58b47b2b7af8f8b4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo application attention reads the knowledge lifecycle recorded for its revision instead of walking the whole event log on every call, so a repeated call takes seconds instead of a minute."

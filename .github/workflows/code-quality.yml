@@ -503,12 +503,12 @@ jobs:
     name: Skip the tests of a superseded main push
     # ADR-0741, decision 1: a full main push that is no longer main's head skips its test
     # shards and its distribution checks, but only when the newer head's own change runs at least
-    # the same checks, so a documentation-only push never leaves the code before it untested. Since
-    # the merge window, a release takes main's head (ADR-0725), so a verdict on an older commit
-    # serves only the main guard, which searches superseded commits itself when the head fails. The
-    # gate reads the head with Git, which costs no API request, as soon as the build is shared; a
-    # read that fails runs the tests. Dispatched and scheduled runs never reach it, and a push that
-    # brings a release preparation always runs its tests.
+    # the same checks, so a documentation-only push never leaves the code before it untested. No
+    # release waits for main's head: it is tagged at its approved head (ADR-0767, ADR-0788), so a
+    # verdict on an older commit serves only the main guard, which searches superseded commits
+    # itself when the head fails. The gate reads the head with Git, which costs no API request, as
+    # soon as the build is shared; a read that fails runs the tests. Dispatched and scheduled runs
+    # never reach it, and a push that brings a release preparation always runs its tests.
     needs: [plan, release-artifacts]
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' }}
     runs-on: ubuntu-latest
@@ -834,10 +834,17 @@ jobs:
     needs: [plan, quality, release-artifacts, gate, supersede, test, distribution]
     if: ${{ always() }}
     outputs:
-      result: ${{ steps.outcome.outputs.result }}
+      # The base-change caller publishes it as the required check, so a settle step that failed or
+      # left a hold open turns a pass into `failure` or `held` (ADR-0786).
+      result: ${{ (steps.settle.outcome == 'failure' && 'failure') || (steps.settle.outputs.hold-open == 'true' && 'held') || steps.outcome.outputs.result }}
     runs-on: ubuntu-latest
     # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
     timeout-minutes: 15
+    # Settling a hold `main` opened writes its check run and may dispatch a rerun (ADR-0786).
+    permissions:
+      contents: read
+      actions: write
+      checks: write
     steps:
       - name: Check out repository
         if: always()
@@ -913,6 +920,20 @@ jobs:
         id: outcome
         if: always()
         run: echo "result=${{ job.status }}" >>"${GITHUB_OUTPUT}"
+      - name: Settle the holds a newer main opened on this head
+        # After the verdict is written. A hold whose main commit the tested base lacks asks for this
+        # run again. A GitHub call that still fails after its retries fails the job, so its own
+        # check run refuses the merge instead of admitting an unsettled head (ADR-0786).
+        id: settle
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          VERIFICATION: ${{ steps.outcome.outputs.result }}
+          SUPERSEDED: ${{ steps.disposition.outputs.superseded-by }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/quality/ci-main-moved.mjs settle
 
   dispatched-status:
     name: Report dispatched verification on the commit

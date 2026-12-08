@@ -18,7 +18,12 @@ export type ProviderCliProbeResult =
   | { admitted: true; probeResultHash: string }
   | {
       admitted: false;
-      reason: "capabilities_exposed" | "probe_failed" | "probe_timed_out" | "identity_changed";
+      reason:
+        | "capabilities_exposed"
+        | "probe_failed"
+        | "probe_timed_out"
+        | "identity_changed"
+        | "identity_check_unfinished";
       exposedTools: string[];
     };
 

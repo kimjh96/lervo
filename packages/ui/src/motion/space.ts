@@ -1,7 +1,8 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
 
-import { markLeaving, turnBack } from "./leaving";
+import { fadeItem } from "./item-fade";
+import { markLeaving, unmarkLeaving } from "./leaving";
 import { reducedMotion } from "./reduced-motion";
 
 /** Which size of an element its space is: its height, or its width inside a line of controls. */
@@ -171,11 +172,13 @@ export function holdSpace(element: HTMLElement, axis: SpaceAxis, size: number): 
 }
 
 /**
- * The space of one list item that arrives while the person watches or leaves the list: it opens
- * from nothing when the item mounts as an arrival and closes to nothing when it starts leaving,
- * with the item's own fade (ADE motion, "Space"). It marks the item `data-leaving` itself, from the
- * opacity on screen, so an item must not render the mark (rule 3). An item that comes back while
- * it leaves opens again from the size it had closed to and fades back in from where its fade was.
+ * The space and the fade of one list item that arrives while the person watches or leaves the
+ * list: it opens from nothing and fades in when the item mounts as an arrival, and fades out and
+ * closes to nothing when it starts leaving, both on one clock (ADE motion, "Space"), so no list's
+ * stylesheet writes the fade again. Its opening space is its movement, so it fades without the rise
+ * of a message. It marks the item `data-leaving` itself, from the opacity on screen, so an item
+ * must not render the mark (rule 3). An item that comes back while it leaves opens again from the
+ * size it had closed to and fades back in from where its fade was.
  * Its closed space was held until the item unmounted, so one that came back kept no width or
  * height for as long as it stayed: a working agent's mark left its row's ring around the marks
  * beside it, and a quick fold and unfold left the sub-conversations' rows shut (owner,
@@ -189,6 +192,7 @@ export function useItemSpace<T extends HTMLElement>(
 ): RefObject<T | null> {
   const element = useRef<T>(null);
   const animation = useRef<Animation | null>(null);
+  const fade = useRef<Animation | null>(null);
   // Whether the item's space is open: null until an item that mounts as an arrival has opened it.
   // Only such an item opens; one that was already listed stays still.
   const open = useRef<boolean | null>(arrived ? null : true);
@@ -203,8 +207,13 @@ export function useItemSpace<T extends HTMLElement>(
     const from = arriving ? 0 : sizeOf(item, axis);
     const closed = closedMargins(item, axis);
     const margins = arriving ? closed : marginsOf(item, axis);
+    // The opacity on screen, read while the running fade still applies: a leaving or a return
+    // starts from it, so a cut-off fade never flashes whole (rule 3).
+    const shown = Number(getComputedStyle(item).opacity);
     if (leaving) markLeaving(item);
-    else if (item.hasAttribute("data-leaving")) turnBack(item);
+    else if (item.hasAttribute("data-leaving")) unmarkLeaving(item);
+    fade.current?.cancel();
+    fade.current = fadeItem(item, arriving ? "arrive" : leaving ? "leave" : "return", shown);
     animation.current?.cancel();
     // With the closing move cancelled, an item that came back lays out at the size it opens to.
     animation.current = moveSpace(item, {

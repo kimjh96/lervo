@@ -11,20 +11,10 @@ export function hookStep(
     OperatingAttentionItemV1,
     {
       kind:
-        | "git_hook_skipped_user_owned"
-        | "git_push_verify_skipped"
-        | "gh_pr_merge_release_held"
-        | "repository_rule_set_missed";
+        "git_hook_skipped_user_owned" | "git_push_verify_skipped" | "repository_rule_set_missed";
     }
   >,
 ) {
-  // ADR-0712: the provider hook refused each merge before it ran; only who tried is shown.
-  if (item.kind === "gh_pr_merge_release_held")
-    return {
-      actor: "provider hook",
-      waitingSince: item.since,
-      recommendation: "None: merge again once the release is tagged",
-    };
   // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
   if (item.kind === "repository_rule_set_missed")
     return {

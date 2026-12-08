@@ -6,9 +6,7 @@
 
 import { HELD_SCENES } from "./motion-rules-held-scenes.mjs";
 import { RING_SCENES } from "./motion-rules-ring-scenes.mjs";
-
-/** Each mark's place in a group of marks: the ring holds the group, which holds the places. */
-const GROUP_MARKS = "[data-tone] > span > span";
+import { ROW_SCENES } from "./motion-rules-row-scenes.mjs";
 
 /**
  * The scenes, each with the state it settles in, its changes as `[ms, state]`, how long it plays,
@@ -157,75 +155,6 @@ export const SCENES = [
     rules: [1, 3],
   },
   {
-    // Audit 7: the signs' gap opens in one frame when a row's first agent starts working.
-    name: "sidebar-marks",
-    events: [[0, 1]],
-    until: 400,
-    probes: ["signs.w", "pin.x"],
-    rules: [4],
-  },
-  {
-    // Audit 7: the gap closes in one frame when the row's last agent stops.
-    name: "sidebar-marks",
-    label: "sidebar-marks-leave",
-    start: 1,
-    events: [[0, 0]],
-    until: 400,
-    probes: ["signs.w", "pin.x"],
-    rules: [4],
-  },
-  {
-    // Audit 7: the row's last agent stops and starts again while the marks' space closes; the
-    // space and the gap beside it open again from where they are.
-    name: "sidebar-marks",
-    label: "sidebar-marks-return",
-    start: 1,
-    events: [
-      [0, 0],
-      [96, 1],
-    ],
-    until: 600,
-    probes: ["signs.w", "pin.x"],
-    rules: [4],
-  },
-  {
-    // A third agent joins a group of two marks: the cut in the second mark, where the third
-    // overlaps it, opened in one frame (pli_5b07fe70). It opens as the third mark fades in.
-    name: "mark-group",
-    label: "mark-group-join",
-    events: [[0, 1]],
-    until: 400,
-    reading: { cuts: { cut: GROUP_MARKS } },
-    probes: ["cut1.w", "group.w"],
-    rules: [4],
-  },
-  {
-    // The third agent leaves: the cut closes as its mark fades out.
-    name: "mark-group",
-    label: "mark-group-leave",
-    start: 1,
-    events: [[0, 0]],
-    until: 400,
-    reading: { cuts: { cut: GROUP_MARKS } },
-    probes: ["cut1.w", "group.w"],
-    rules: [4],
-  },
-  {
-    // The third agent leaves and joins again while its mark fades out: the cut opens again from
-    // where it is.
-    name: "mark-group",
-    label: "mark-group-return",
-    start: 1,
-    events: [
-      [0, 0],
-      [96, 1],
-    ],
-    until: 600,
-    reading: { cuts: { cut: GROUP_MARKS } },
-    probes: ["cut1.w", "group.w"],
-    rules: [4],
-  },
-  {
     // Audit 8: the card's top padding jumps when its first attachment arrives.
     name: "first-attachment",
     events: [[0, 1]],
@@ -352,29 +281,6 @@ export const SCENES = [
     rules: [3, 4],
   },
   {
-    // Audit 11: a second agent joins the working line's opened list, and the divider between the
-    // lead and the rest comes with it; the list grows instead of jumping.
-    name: "agent-list",
-    events: [[0, 1]],
-    until: 400,
-    reading: { elements: { list: "[role=region]" } },
-    probes: ["list.h"],
-    once: true,
-    rules: [4],
-  },
-  {
-    // Audit 11: the agent leaves, and the divider with it; the list shrinks instead of jumping.
-    name: "agent-list",
-    label: "agent-list-leave",
-    start: 1,
-    events: [[0, 0]],
-    until: 400,
-    reading: { elements: { list: "[role=region]" } },
-    probes: ["list.h"],
-    once: true,
-    rules: [4],
-  },
-  {
     // The launch mark crosses with the frame that replaces it, on one clock over enter. The mark
     // once left over leave while the frame waited half of that to arrive, so the window sank to
     // 0.315 between them (Orin, pli_31daa156).
@@ -385,6 +291,7 @@ export const SCENES = [
     crosses: true,
     rules: [3],
   },
+  ...ROW_SCENES,
   ...RING_SCENES,
   ...HELD_SCENES,
 ];

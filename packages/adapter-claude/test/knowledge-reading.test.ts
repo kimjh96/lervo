@@ -200,6 +200,16 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
     expect(claudeKnowledge.githubUnread("Bash", { command: "gh pr view 1" })).toBeNull();
     expect(claudeKnowledge.githubUnread("Write", { file_path: "gh", content: "gh" })).toBeNull();
   });
+
+  it("reads a Bash call that only reads GitHub as one, and nothing else (ADR-0761)", () => {
+    const read = { command: "gh pr view 7 --json comments --jq '.comments[-1].url'" };
+    expect(claudeKnowledge.githubReadsOnly("Bash", read)).toBe(true);
+    expect(claudeKnowledge.githubReadsOnly("Bash", { command: "bash ./post.sh" })).toBe(false);
+    expect(claudeKnowledge.githubReadsOnly("Bash", {})).toBe(false);
+    expect(
+      claudeKnowledge.githubReadsOnly("Write", { file_path: "x", content: "gh pr view" }),
+    ).toBe(false);
+  });
 });
 
 describe("Claude Code shell rewrite (ADR-0717)", () => {

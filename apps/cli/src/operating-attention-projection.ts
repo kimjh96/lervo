@@ -1,4 +1,5 @@
 import type { OwnerRuleTurnAttentionItem } from "./turn-judgment-attention.js";
+import type { DenialEffectAttentionItem } from "./denial-effect-attention.js";
 import {
   skippedGitHookAttentionItems,
   type SkippedKnowledgeGitHook,
@@ -38,8 +39,6 @@ import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
-import { ghPrMergeReleaseHeldAttentionItems } from "./gh-pr-merge-release-held-attention.js";
-import type { GhPrMergeReleaseHeldAttempt } from "./gh-pr-merge-release-held.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
 import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
 import { sessionBlockAttentionItems } from "./session-block-attention.js";
@@ -224,8 +223,6 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   structuralConceptsNearBound?: readonly StructuralConceptNearBound[] | null;
   /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
-  /** ADR-0712: agents' merges the provider hook refused during a CLI release in the last day. */
-  ghPrMergeReleaseHeld?: readonly GhPrMergeReleaseHeldAttempt[] | null;
   /** ADR-0719: hooks that found the built set of the rules for every action unusable. */
   repositoryRuleSetMisses?: readonly RepositoryRuleSetMiss[] | null;
   /** ADR-0728: the newest hosted launch's session block measure and provider support. */
@@ -241,6 +238,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   ownerRuleTurns?: readonly OwnerRuleTurnAttentionItem[] | null;
   /** ADR-0743: owner rules in force that no machine point checks; null when the store is unread. */
   ownerRuleUnenforced?: readonly OwnerRuleUnenforcedAttentionItemV1[] | null;
+  /** ADR-0761: effects the hook missed, and agent turns not audited whole; null when unread. */
+  denialEffects?: readonly DenialEffectAttentionItem[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** Memory upkeep steps whose latest run failed; null when the record did not read. */
@@ -295,12 +294,12 @@ export function createOperatingAttentionReport(
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
-        ...ghPrMergeReleaseHeldAttentionItems(input.ghPrMergeReleaseHeld),
         ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),
         ...sessionBlockAttentionItems(input.sessionBlock),
         ...(input.everyReply ?? []),
         ...(input.ownerRuleTurns ?? []),
         ...(input.ownerRuleUnenforced ?? []),
+        ...(input.denialEffects ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
         ...conversationCleanupAttentionItems(

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7ba4a23ba71a58852c3cf3d5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Document freshness now judges a stale document of any size: a request the document keeps over its token budget is split into pages of the document's sections, each with the changed paths whose evidence fits beside it, instead of being deferred as over budget in every cycle."

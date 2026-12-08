@@ -1,3 +1,4 @@
+import { identityCheckUnfinishedEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import {
@@ -8,14 +9,21 @@ import {
 import type { ProviderCliIdentity } from "./provider-cli-identity.js";
 import type { ProviderCliCache } from "./provider-cli-store.js";
 
-/** Events are replayable per project even when this host's private admission cache is shared. */
+/**
+ * Events are replayable per project even when this host's private admission cache is shared.
+ * An unfinished identity check has no reason below schema 26, so a writer below it records none
+ * rather than misnaming it; the private cache and projection still carry it.
+ */
 export function recordProviderCliAdmission(
   storage: ProjectStorage,
   entry: ProviderCliCache["entries"][number] & { identity: ProviderCliIdentity },
   hostLabel: string,
 ): void {
-  if ((storage.writableEventSchemaVersion ?? 1) < 4) return;
+  const writer = storage.writableEventSchemaVersion ?? 1;
+  if (writer < 4) return;
   const { identity, result, probedAt } = entry;
+  const unfinished = !result.admitted && result.reason === "identity_check_unfinished";
+  if (unfinished && writer < identityCheckUnfinishedEventSchemaVersion) return;
   const common = {
     provider: identity.provider,
     version: identity.version,
@@ -49,7 +57,7 @@ export function recordProviderCliAdmission(
     sessionId: "ses_provider_cli_admission",
     occurredAt: probedAt,
     actor: { kind: "system" },
-    schemaVersion: 4,
+    schemaVersion: unfinished ? identityCheckUnfinishedEventSchemaVersion : 4,
     policyVersion: sha256("lervo.provider-cli-admission.adr-0536.v1"),
     type: result.admitted ? "provider.cli.admitted" : "provider.cli.rejected",
     payload,

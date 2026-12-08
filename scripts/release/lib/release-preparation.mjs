@@ -57,7 +57,7 @@ async function currentRevision(repositoryRoot) {
   return result.stdout.trim();
 }
 
-function compareVersions(left, right) {
+export function compareVersions(left, right) {
   const [a, b] = [parseVersion(left), parseVersion(right)];
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }

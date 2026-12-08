@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c98f28b637e9b208e5271ade"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The Lervo debt health line no longer claims Lervo retries every held item; a captured decision waits for an agent, so the line names lervo application attention --json for what clears each"

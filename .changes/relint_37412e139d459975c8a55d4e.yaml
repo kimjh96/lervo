@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_37412e139d459975c8a55d4e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": 'An owner rule stored beside an older rule it did not name now records why each one stayed, shown in the learned notice as "kept rule_x (reason)", and lists an older rule it repeats as a source in lervo knowledge rules show.'

@@ -35,12 +35,7 @@ export function MarkStack(props: { agents: readonly StackedAgent[] }) {
 function StackedMark(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
   const space = useItemSpace<HTMLSpanElement>(props.arrived, props.leaving, "inline");
   return (
-    <span
-      ref={space}
-      className={styles.mark}
-      data-arrived={props.arrived ? "" : undefined}
-      aria-hidden={props.leaving ? true : undefined}
-    >
+    <span ref={space} className={styles.mark} aria-hidden={props.leaving ? true : undefined}>
       {props.children}
     </span>
   );

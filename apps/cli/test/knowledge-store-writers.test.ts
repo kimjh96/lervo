@@ -737,6 +737,112 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
     });
   });
 
+  it("reports, for a statement already current, the reason the store recorded when it was stated", async () => {
+    const root = await clone();
+    await migrate(root);
+    const first = await intakeReplacing(root, "unrelated");
+    expect(first.result.status).toBe("applied");
+    // The same words again: the rule is current, so no check runs and the store's record answers.
+    const { result, conflictRequests } = await intakeReplacing(root, "contradict");
+    expect(result.status).toBe("current");
+    expect(conflictRequests).toEqual([]);
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "unrelated" }]);
+  });
+
+  it("reports rule_changed for a statement already current whose held rule's text changed since it was stated", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { result: first } = await intakeReplacing(root, "unrelated");
+    expect(first.status).toBe("applied");
+    // The held rule gets new text, as `rules restore --text-from-backup` writes: no check saw it.
+    // Then the stated rule goes dormant and is restored, which republishes its profile, with the
+    // recorded reasons, in a version newer than that text: the reasons still date from the statement.
+    await withStore(root, async (storage) => {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_old_rewritten_after",
+        ruleId: oldRuleId,
+        text: oldRule.replace(
+          "Mac only.",
+          "Mac only. Move every project under ~/orca to the Lervo location today.",
+        ),
+        supersedes: [],
+      });
+      for (const request of [
+        {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+        { kind: "state", toState: "active", reason: "restored", by: "owner", evidenceRefs: [] },
+      ] as const)
+        await changeKnowledgeRule(storage, { ruleId: first.ruleId, request });
+      expect(
+        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), first.ruleId),
+      ).toMatchObject({ state: "active", heldKept: [{ ruleId: oldRuleId, reason: "unrelated" }] });
+    });
+    const { result, conflictRequests } = await intakeReplacing(root, "unrelated");
+    expect(result.status).toBe("current");
+    expect(conflictRequests).toEqual([]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "rule_changed" }]);
+    expect(formatIntake(result as never, null)).toContain(
+      `kept, not named as replaced: ${oldPath} (conflict check: ${oldRuleId} rule_changed)`,
+    );
+  });
+
+  it("keeps the recorded reason for a statement already current whose held rule changed only its profile", async () => {
+    const root = await clone();
+    await migrate(root);
+    expect((await intakeReplacing(root, "unrelated")).result.status).toBe("applied");
+    // A newer store version that leaves the held rule's text as the check saw it.
+    await withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId: oldRuleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      }),
+    );
+    const { result } = await intakeReplacing(root, "contradict");
+    expect(result.status).toBe("current");
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "unrelated" }]);
+  });
+
+  it("reports check_not_run for a statement already current whose stated version recorded no reason", async () => {
+    const stated = await clone();
+    await migrate(stated);
+    const { result: first } = await intakeReplacing(stated, "unrelated");
+    const text = await withStore(stated, async (storage) =>
+      readKnowledgeContent(
+        storage,
+        readKnowledgeStore(storage).items.get(first.ruleId)!.contentHash,
+      ),
+    );
+    // The same rule written before the store recorded what a statement kept (ADR-0782).
+    const root = await clone();
+    await migrate(root);
+    await withStore(root, async (storage) => {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_before_held_kept",
+        ruleId: first.ruleId,
+        text: new TextDecoder().decode(text),
+        supersedes: [],
+      });
+    });
+    const { result, conflictRequests } = await intakeReplacing(root, "unrelated");
+    expect(result.status).toBe("current");
+    expect(conflictRequests).toEqual([]);
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "check_not_run" }]);
+  });
+
   it("reports a rule the check found reversed but the store kept, because its text changed, as kept with why", async () => {
     const root = await clone();
     await migrate(root);

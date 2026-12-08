@@ -1,6 +1,41 @@
-<!-- lervo-release package="@lervo/cli" version="0.95.1" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.96.0" schema="1" -->
 
 ## What's changed
 
-- An owner rule captured while turns run is cross-checked in the cycle that assessed it, outside the foreground share spacing, so it no longer waits a second share with later owner messages queued behind it.
-- Derive the enforcement profile of a newly stated owner rule while team turns run, and stop one rule whose calls keep waiting from holding back the others.
+- A command -v or command -V lookup of a heavy tool, such as command -v vitest or command -pv vitest, no longer waits for a host check slot.
+- A context server that exits for an overrun now names, in its host log line, the scopes its abandoned work still waits in, such as knowledge_delivery/rules, with each scope's open count and age.
+- A conversation's next steps name Lervo as lervo instead of a person's -, and work.read takes null only as the person, so work one of Lervo's checks gave or holds never reads as waiting for or open with the person.
+- A failed terminal hook's stage record keeps its closed failure reason; the event allowlist dropped it, so no failed hook recorded why it failed.
+- A forge denial now refuses pwsh -EncodedCommand in every form PowerShell accepts (-e, -enc, -ec, any case, an en or em dash, /), and reads -Command by any prefix down to -c, as PowerShell's parser does.
+- A heavy check whose host check slot step fails for any reason but a give-up or a signal, such as a runtime an upgrade pruned, now runs with a line saying it has no slot instead of not running.
+- A merge whose landed head its reviews did not approve now gives each holding reviewer a review of what landed, or asks the worker once to find another reviewer, instead of calling nobody.
+- A newer owner rule now takes an older rule it reverses out of force when the conflict check verifies the contradiction from both texts, even though the owner's words name no rule ID; the older rule stays in force with a named reason otherwise.
+- A reviewer whose review closed with its problem can approve a fix on that review once main holds the commit, so the reviewed work can close.
+- A Stop hold no longer asks to write a shown message again: every hold asks only for actions the turn left undone, and a break of the conversation-language rule is counted, never held, in the hold, the violations report, and the attention item.
+- A turn-end document freshness check that passes its 2.5-second bound stops before its next Git command, web build, or write, so a Stop hook no longer leaves it running past the context server run limit.
+- An answer to another agent's question is given with `lervo work return --answer <text>`, and the asker reads it at once, also in a turn that runs before the call: at its next tool call, in `lervo work list`, its turn context, and the call.
+- An owner rule stored beside an older rule it did not name now records why each one stayed, shown in the learned notice as "kept rule_x (reason)", and lists an older rule it repeats as a source in lervo knowledge rules show.
+- An owner turn captured while turns run is assessed outside the host's foreground share, bounded by capture's own budgets, so the capture queue no longer grows faster than the share drains it.
+- Document freshness now judges a stale document of any size: a request the document keeps over its token budget is split into pages of the document's sections, each with the changed paths whose evidence fits beside it, instead of being deferred as over budget in every cycle.
+- Give a freshness candidate's second cross-check round its own budget, so a two-round edit at the generation bound gets both rounds
+- Give a served Stop 25 seconds, the launcher's answer wait, so its turn judgment is not cut at the 20-second run limit of other hooks.
+- Keep project capability packages out of Git: Lervo creates .lervo/capabilities/.gitignore before installing a project package, and lervo upgrade also marks a checkout that installed packages earlier, so no untracked package versions remain.
+- Knowledge queries and attention reads resume execution evidence verification after a verified anchor instead of walking the whole event log on every call; the whole log is walked again at least once a day.
+- lervo application attention reads the knowledge lifecycle recorded for its revision instead of walking the whole event log on every call, so a repeated call takes seconds instead of a minute.
+- Lervo still counts an owner's commit on the base branch when it is a root commit and the repository sets log.showRoot to false, instead of treating it as already landed.
+- lervo work and workspace start refuse work other than a review where it runs on Codex (a codex agent, or a conversation whose lead runs on Codex or cannot be read) when an owner rule's work_record point is deny codex_implementation, and record the refusal
+- Lervo's Git hooks no longer print a Terminated line after a knowledge gate that finished in time, which read as a gate the watchdog had stopped.
+- Setting a rule enforcement profile now refuses a tool_call point with no check, a work_record point with no denial, and a profile that leaves out a denial the rule holds unless --drop-denial (dropDenials in a file) says so.
+- Show the owner's delegate what the owner holds in every terminal turn, with the commands that act on it.
+- Tell a conversation who gave, who holds, and the title of each record a turn named as its next steps, so the ADE draws the line whole when the turn ends
+- The daily owner rule report now counts review, ci, and work_record results beside turn_words: verdicts name rules with --rule-kept and --rule-violated, passed checked moves count as kept, and the resident records named CI jobs, or shows why it could not.
+- The host follower applies a knowledge stage that changes only paths Git ignores instead of holding it as needs_foreground_upgrade, and the AGENTS.md route block keeps the blank lines Prettier puts next to its markers.
+- The knowledge host's cycle cost line names each owner-turn step in its own scope (instruction capture, rule scope, rule enforcement, turn judgment, rule report, rule repeats, agent memory), so the step that spends host CPU can be found.
+- The knowledge resident judges every due unchecked turn in one cycle and asks again after 20 seconds when another call holds the slot, so unchecked turns no longer pile up while the team works.
+- The knowledge worker reads a base branch's commits and the paths they touched with one git log instead of one git diff-tree per commit, so a checkout hundreds of commits ahead of its remote no longer costs seconds of Git processes every cycle
+- The Lervo debt health line no longer claims Lervo retries every held item; a captured decision waits for an agent, so the line names lervo application attention --json for what clears each
+- The owner's delegate can close a result that names no commit on the commit its review approved, once main holds that commit, and can hand work whose worker is gone to a live agent.
+- The work records and owner's delegate unreadable lines in the core's error log now name the error and up to three causes by name and code, never by message.
+- Time each operation of a terminal Stop under its own stage with stage catalog 3 and event schema 25, and raise the event writer target to 25.
+- Work changes Lervo makes by its own rules (landed closes and calls, taking back an owner message, moving a retired agent's work) are now recorded by Lervo, not the owner, so an heir called by a retire no longer reads as started by an owner's message.
+- work.read now reads work a person or Lervo gave or holds: such a party is null in the request and the answer, work a person gave reads as the change that created it, and the core advertises work.read_people.

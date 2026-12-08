@@ -172,21 +172,10 @@
   background: var(--color-accent);
 }
 
-/* The moving-row demo's rows arrive and leave as the workspace list's rows do (ADE motion,
-   "Moving a row"). */
-.movingRow[data-arrived="true"] {
-  animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
+/* The moving-row demo's rows arrive and leave as the workspace list's rows do, and `useItemSpace`
+   fades them (ADE motion, "Moving a row"). */
 .movingRow[data-leaving] {
   pointer-events: none;
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .movingRow[data-leaving] {
-    visibility: hidden;
-  }
 }
 
 /* A name, and the field it turns into, as a conversation's title and its field are. */
