@@ -70,7 +70,7 @@ When what a session started ends, every wait of that agent in that conversation 
 | The runner ended the program at the deadline                                         | `timeout` | It did not end within the time given, and Lervo ended it        |
 | The runner is gone without `exit.json`, or a minute past the deadline it is not done | `lost`    | Lervo could not see how it ended; check what it did             |
 
-Each call is once, and `again` does not change, so the wake is no step of rule 2. The core reads `exit.json` and the runner's liveness for each run wait at every look at the records, and arms its one timer for a time wait's time and a run wait's deadline plus a minute. Only `exit.json` or the time itself makes a wait `met` (rule_71ba2fb3).
+Each call is once, and `again` does not change, so the wake is no step of rule 2. The call comes even while work under the record is still open, because the worker asked for it; after that call, the open work holds the record as before (pli_d9c61bb4: on 2026-12-07 four such ends woke nobody). The core reads `exit.json` and the runner's liveness for each run wait at every look at the records, and arms its one timer for a time wait's time and a run wait's deadline plus a minute. Only `exit.json` or the time itself makes a wait `met` (rule_71ba2fb3).
 
 ## The event
 

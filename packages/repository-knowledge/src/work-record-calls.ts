@@ -23,6 +23,12 @@ export function holdInForce(hold: WorkHold | undefined, now: string): boolean {
   return hold.until === null || Date.parse(now) < Date.parse(hold.until);
 }
 
+/** Whether the record's pending call is the end of a wait its worker handed Lervo (ADR-0730). */
+function handedWaitCall(ledger: WorkLedger, record: WorkRecord): boolean {
+  const wait = ledger.waits.get(record.itemId);
+  return wait !== undefined && wait.on !== null && wait.endedAt === record.callRevision;
+}
+
 function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.state !== "open" || record.with.kind !== "agent") return false;
   const missed = ledger.undelivered.get(record.itemId);
@@ -37,6 +43,9 @@ function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.callRevision <= (ledger.called.get(record.itemId) ?? 0)) return false;
   // Only its worker waits for what is under it; whoever it went up to decides now.
   if (!sameParty(record.with, record.worker) || record.urgent) return true;
+  // The worker asked to be woken when the wait it handed Lervo ended, whatever else is open
+  // (pli_d9c61bb4: four ends on 2026-12-07 woke nobody while a step under the record was open).
+  if (handedWaitCall(ledger, record)) return true;
   return waitingFor(ledger, record).length === 0;
 }
 
