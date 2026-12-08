@@ -1,7 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { computeEventHash } from "@lervo/event-contract";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { ListEventsOptions } from "@lervo/storage-contract";
@@ -13,6 +15,7 @@ import {
 } from "../src/execution-evidence-anchor.js";
 import { collectExecutionEventSourcePages } from "../src/paged-execution-event-source.js";
 import { collectRecentExecutionEventSources } from "../src/recent-execution-event-source.js";
+import { EXECUTION_EVIDENCE_WINDOW_PATH } from "../src/execution-evidence-window.js";
 import { collectVerifiedExecutionWindow } from "../src/verified-execution-window.js";
 
 const invalid = expect.objectContaining({ code: "knowledge_evidence_source_invalid" });
@@ -254,5 +257,168 @@ describe("execution evidence resumed from a verified anchor (ADR-0778)", () => {
     });
     expect(events.reads.forward).toBe(12);
     expect(pages).toEqual(collectExecutionEventSourcePages({ events: counted(rows), limits }));
+  });
+});
+
+describe("the verified window carried forward with the anchor (ADR-0794)", () => {
+  const windowFile = () => resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH);
+
+  it.each([
+    { label: "count-bound", maximumEvents: 25, maximumBytes: 64 * 1024 * 1024, appended: 40 },
+    { label: "byte-bound", maximumEvents: 10_000, maximumBytes: 30_000, appended: 40 },
+    { label: "unbounded", maximumEvents: 10_000, maximumBytes: 64 * 1024 * 1024, appended: 40 },
+    { label: "replaced", maximumEvents: 25, maximumBytes: 64 * 1024 * 1024, appended: 90 },
+  ])(
+    "reads no window newest first and returns the full walk's $label window",
+    ({ maximumEvents, maximumBytes, appended }) => {
+      const rows = append([], 3_000);
+      const bounds = { maximumEvents, maximumBytes };
+      collectVerifiedExecutionWindow({
+        events: counted(rows),
+        ...bounds,
+        anchorRoot: root,
+        now: audited,
+      });
+      for (const hour of [1, 2]) {
+        append(rows, appended);
+        const events = counted(rows);
+        const carried = collectVerifiedExecutionWindow({
+          events,
+          ...bounds,
+          anchorRoot: root,
+          now: hours(hour),
+        });
+        expect(events.reads.newest).toBe(0);
+        expect(events.reads.forward).toBe(appended);
+        expect(carried).toEqual(
+          collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }),
+        );
+        // The database holds the window alone: members that left it are deleted.
+        const db = new DatabaseSync(windowFile(), { readOnly: true });
+        const held = db.prepare("SELECT event_id FROM members ORDER BY position").all();
+        db.close();
+        expect(held.map((row) => `@event/${String(row.event_id)}`)).toEqual(
+          carried.map((source) => source.path),
+        );
+      }
+    },
+  );
+
+  it("carries an event too large for the window like the full walk", () => {
+    const rows = append([], 60, () => ({ documentBytes: 10 }));
+    const bounds = { maximumEvents: 1_000, maximumBytes: 6_000 };
+    collectVerifiedExecutionWindow({
+      events: counted(rows),
+      ...bounds,
+      anchorRoot: root,
+      now: audited,
+    });
+    append(rows, 8, (seq) => ({ documentBytes: seq === 64 ? 7_000 : 10 }));
+    const events = counted(rows);
+    const carried = collectVerifiedExecutionWindow({
+      events,
+      ...bounds,
+      anchorRoot: root,
+      now: hours(1),
+    });
+    expect(events.reads.newest).toBe(0);
+    expect(carried).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+    expect(carried[0]!.path).toBe("@event/evt_anchor00000065");
+  });
+
+  it("serves a smaller window from a larger one and keeps the larger one", () => {
+    const rows = append([], 600);
+    const pages = { maxFiles: 200, maxTotalBytes: 64 * 1024 * 1024 };
+    collectExecutionEventSourcePages({
+      events: counted(rows),
+      limits: pages,
+      anchorRoot: root,
+      now: audited,
+    });
+    append(rows, 9);
+    const recent = counted(rows);
+    expect(
+      collectRecentExecutionEventSources({
+        events: recent,
+        maximumEvents: 30,
+        anchorRoot: root,
+        now: hours(1),
+      }),
+    ).toEqual(collectRecentExecutionEventSources({ events: counted(rows), maximumEvents: 30 }));
+    expect(recent.reads.newest).toBe(0);
+
+    append(rows, 9);
+    const paged = counted(rows);
+    expect(
+      collectExecutionEventSourcePages({
+        events: paged,
+        limits: pages,
+        anchorRoot: root,
+        now: hours(2),
+      }),
+    ).toEqual(collectExecutionEventSourcePages({ events: counted(rows), limits: pages }));
+    expect(paged.reads.newest).toBe(0);
+  });
+
+  it("reads the window newest first again when the carried window does not hold", () => {
+    const rows = append([], 300);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    const collect = (hour: number) => {
+      const events = counted(rows);
+      const sources = collectVerifiedExecutionWindow({
+        events,
+        ...bounds,
+        anchorRoot: root,
+        now: hours(hour),
+      });
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+      return events.reads.newest;
+    };
+    const edit = (statement: (db: DatabaseSync) => void) => () => {
+      const db = new DatabaseSync(windowFile());
+      try {
+        statement(db);
+      } finally {
+        db.close();
+      }
+    };
+    const sql = (text: string) => edit((db) => db.exec(text));
+    collect(0);
+    const edits: (() => void)[] = [
+      sql(`UPDATE header SET through_hash = 'sha256:${"f".repeat(64)}'`),
+      sql("UPDATE header SET project_id = 'prj_otherfixture'"),
+      sql("UPDATE header SET maximum_events = 10"),
+      // A changed member its hash does not match.
+      sql(
+        "UPDATE members SET content = content || ' ' WHERE position = (SELECT MIN(position) FROM members)",
+      ),
+      // A member missing from the middle.
+      sql("DELETE FROM members WHERE position = (SELECT MIN(position) FROM members) + 1"),
+      // A newest member the store does not hold, under a hash that matches it.
+      edit((db) => {
+        const newest = db
+          .prepare("SELECT position, content FROM members ORDER BY position DESC LIMIT 1")
+          .get() as { position: number; content: string };
+        const content = ` ${newest.content}`;
+        db.prepare("UPDATE members SET content = ?, content_hash = ? WHERE position = ?").run(
+          content,
+          createHash("sha256").update(content).digest("hex"),
+          newest.position,
+        );
+      }),
+      () => {
+        for (const suffix of ["", "-wal", "-shm"])
+          rmSync(`${windowFile()}${suffix}`, { force: true });
+        writeFileSync(windowFile(), "not a database, but long enough to look like a header.");
+      },
+    ];
+    for (const [index, change] of edits.entries()) {
+      change();
+      append(rows, 3);
+      expect(collect(index + 1)).toBeGreaterThan(0);
+      // The newest-first read records the window again, so the next collection carries it.
+      append(rows, 3);
+      expect(collect(index + 1)).toBe(0);
+    }
   });
 });
