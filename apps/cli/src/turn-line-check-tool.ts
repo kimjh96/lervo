@@ -168,7 +168,7 @@ async function checkBeforeTool(
       if (waiting()) return turnLineCheckDenial(denied.flatMap((check) => check.violations));
       // The hook stopped waiting while the mark was written, so the call runs undenied and the
       // next one owes the denial (pli_7730261268d655cce8d80761).
-      await unmarkDenied(input.evidenceRoot, ports, denied, at, now);
+      await unmarkDenied(input.evidenceRoot, ports, denied, now);
       return null;
     }
   }
@@ -176,12 +176,15 @@ async function checkBeforeTool(
   return null;
 }
 
-/** Takes back the marks `at` wrote on `denied`, leaving any later mark of another hook. */
+/**
+ * Takes back the marks this hook wrote on `denied`, and only those: another hook's mark on another
+ * finding stays, even one written at the same instant. No other hook marks a finding already
+ * marked, and only this takes a mark back, so each of `denied` still holds this hook's mark.
+ */
 async function unmarkDenied(
   evidenceRoot: string,
   ports: TurnLineCheckToolPorts,
   denied: readonly TurnLineCheck[],
-  at: string,
   now: Date,
 ): Promise<void> {
   const ids = new Set(denied.map((check) => check.checkId));
@@ -189,7 +192,7 @@ async function unmarkDenied(
     evidenceRoot,
     (checks) => ({
       checks: checks.map((check) => {
-        if (!ids.has(check.checkId) || check.deniedAt !== at) return check;
+        if (!ids.has(check.checkId)) return check;
         const { deniedAt: _taken, ...unmarked } = check;
         return unmarked;
       }),

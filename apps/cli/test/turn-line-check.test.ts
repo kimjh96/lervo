@@ -363,6 +363,29 @@ describe("the line check at the next tool call (ADR-0744)", () => {
     expect((await test.checks())[0]!.deniedAt).toBe(now.toISOString());
   });
 
+  it("keeps another session's mark of the same instant when it takes back its own", async () => {
+    const test = await lineCheck({ lines: [] });
+    await test.add(found("lck_found"));
+    // Another session's hook denied its call for its own finding in the same millisecond.
+    await test.add({
+      ...found("lck_other", { sessionDigest: sha256("session-2") }),
+      deniedAt: now.toISOString(),
+    });
+    let waiting = true;
+    const update = test.tool.update;
+    let writes = 0;
+    test.tool.update = (async (...args: Parameters<typeof update>) => {
+      const result = await update(...args);
+      writes += 1;
+      if (writes === 1) waiting = false;
+      return result;
+    }) as typeof update;
+    expect((await test.call(() => waiting)).denial).toBeNull();
+    const byId = new Map((await test.checks()).map((check) => [check.checkId, check]));
+    expect(byId.get("lck_found")!.deniedAt).toBeUndefined();
+    expect(byId.get("lck_other")!.deniedAt).toBe(now.toISOString());
+  });
+
   it("denies nothing for a finding another hook marked between its read and its write", async () => {
     const test = await lineCheck({ lines: [] });
     await test.add(found("lck_found"));
