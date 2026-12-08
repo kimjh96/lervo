@@ -1,30 +1,25 @@
-<!-- lervo-release package="@lervo/cli" version="0.94.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.95.0" schema="1" -->
 
 ## What's changed
 
-- A --learned-path that is a directory in the checkout names that directory as the lesson's subject, with or without a trailing slash, instead of its parent.
-- A lesson kept with --learned and paths alone joins only a lesson whose subject Lervo named from its paths, now recorded on each lesson and backfilled once for older ones, and never replaces a topic the agent named.
-- A lesson kept with --learned on root files or .changes alone is refused before the work changes, naming --learned-new-subject; a release intent beside a package's files no longer names the subject.
-- A rule violation recorded after its turn's Stop, or written by a held turn after its hold, is sent back at the session's next Stop, and lervo knowledge rules violations shows it as not held yet until then.
-- Agent memory lessons now record whether the agent or Lervo named their subject, so another checkout's backfill never marks a subject the agent named as one paths can join.
-- An agent can give or hand a step of its own record to its own sub-conversation without work_upward, and work moved up under a closed record, by a hand-back, a repeated question, or a removed conversation, goes to the owner instead of that record's requester.
-- Background knowledge maintenance recovers when the owner deletes the verification suite its delegation binds: the delegation rebinds to the suite seeding selects now, or to Lervo's default suite, and a missing suite directory is reported as a missing suite.
-- Background verification and provider discovery now use the PATH of the owner's interactive login shell, so tools added only in ~/.zshrc, such as bunx, resolve
-- Document freshness asks a finding whose changed-path diffs are over the request bound page by page, each page with whole diffs, so it can settle no_change_needed or propose an edit instead of being deferred.
-- Estimate a document freshness cross-check round and an assessment without usage at the measured per-call cost, 7,500 tokens plus 0.375 per request byte, instead of four bytes per token.
-- Join a lesson to a path only when the path is the lesson's own path or lies under it as a directory, not when it merely shares a name prefix.
-- Judge a turn answered without its context from the prompt that started it, so its second Stop and a later rejudgment find it.
-- Keep a turn judgment record that cannot be read: Lervo never writes over it, reads it as empty, or writes one too large to read, and the attention report asks first for lervo host upgrade --follow --apply --once when a newer CLI may have written it (turn_judgments_unreadable).
-- lervo upgrade --knowledge-store resumes a local knowledge store move whose cleanup commit was held, such as by a stale Git index lock, instead of reporting the verified move as current; unasked, the stage reports knowledge_store_cleanup_pending.
-- lervo upgrade activates event schema 24, the newest schema the release reads, once every configured reader reads it, so turn rule checks, launch deliveries, and memory measures are recorded; the rollback floor is 0.93.0.
-- Name a crossed peer message's parent or sub relation from the conversation links again, live and when a transcript is read back.
-- Name an agent's memory as growing only when four back-to-back weekly rises each pass every earlier week, judged once an earlier week has been dropped, so neither a level memory whose lessons are rewritten nor a new agent's first weeks trigger the growth notice.
-- Owner-rule intake now derives the new rule's enforcement profile with a proposal and an independent check, stores it in the same knowledge version as the rule, and prints an enforcement line; a profile it could not derive leaves the rule visible as no_profile.
-- Owner-turn capture keeps an assessment whose cross-check waits instead of assessing the turn again, and while turns run the foreground share alternates between capture and knowledge convergence, so convergence no longer waits behind capture indefinitely.
-- Owner-turn capture reads the instruction catalog and practice state only after its provider call is admitted, so a cycle deferred while a turn runs no longer scans the repository.
-- Refusals and calls for an unapproved result name each reviewer's word that holds it, including a problem kept through a handed-on review
-- State that a tool hook's memory selection time rides the first delivery recorded after its calls chose, and pin that a served hook never starts beside warming.
-- The knowledge resident now derives and stores the enforcement profile of an owner rule in force that has none for its current text, one rule per cycle, so a rule intake could not place does not stay no_profile until the owner sets one.
-- The operating attention contract no longer promises a lervo upgrade blocker for a stale Git index lock; the attention item is where it shows, and the unused fixed-text form of its instruction is removed.
-- When an agent's memory grows four weeks running, Lervo opens one work record for the maintainer of the ways out, sends back a result that did not stop the growth, and closes the record once a week ends without growing.
-- Write one not-given mark per revision for an owner's message a restarted core still finds unsure.
+- A denied call's reading hides a command when zsh evaluates a value again, as ${(e)x} or $~x, or makes its program, as =gh, {gh,pr}, or g?; reads every glob qualifier group in a word; and reads [ -f x ] as the program [.
+- A denied call's reading treats another language's code that a shell expansion makes, such as python3 -c "$CODE", as code Lervo cannot see, and reads single-quoted code such as perl -e '$x=1' as written.
+- A failed agent memory cycle or subject origin backfill is now kept as an agent_memory_step_failed item (cycle, origins) until it next runs through, instead of being dropped.
+- A fresh process reads the knowledge store's ledger faster: each event's stored neighbours are read in the ledger page's own query instead of two queries per event.
+- A run or time wait an agent hands Lervo answers the call its own last change made before it, so the agent is not woken as its turn ends; the wait's end calls it. Calls by others, calls that bring another agent's result, and calls after the wait are delivered as before.
+- Call the owner's delegate once on each record the owner holds and did not stop, so no such record waits unseen.
+- Check the names and the merge of a turn whose prompt opened no turn marker, such as one answered from the cached base, from the line of that prompt, instead of reading only its last message and never asking about its merge.
+- Context-server hooks keep the knowledge store's fold and agent memory per store directory across opens, read the session's role without validating the team, and keep checkout coordinate reuse when Git editor or identity variables are set.
+- Document freshness keeps a standing finding, its debt, and its revert hold across unrelated commits instead of paying to check it again, drops debt only when a complete cycle no longer reports the finding, and keeps it when a bound cut the observation short.
+- Judge a held turn's correction again in the knowledge resident when its second Stop left it unchecked, and record the stretch that Stop read.
+- lervo work done --problem now takes the reason as its value, and the call to each worker the verdict sends work back to carries that reason, apart from the reviewer's other words; a bare --problem is refused with work_usage.
+- Let the product owner the owner hired take, send back, or drop work that waits for the owner, and say in each answer that it acted for the owner.
+- Reactivate a dormant owner rule when the owner restates it in the same words from the same sources, instead of reading the statement as a retry that is already applied.
+- Read a linked worktree's freshness status, attention, and acknowledgments from its main checkout's store view, and say debt was not observed before any cycle instead of debt 0.
+- Read a repository without a coordination home as having no agents when listing them read-only, so the memory rise no longer fails there.
+- Refuse a --learned lesson by paths alone whose directory's lesson is on other files, naming --learned-new-subject or --learned-subject, instead of replacing that lesson.
+- Show a failed step of the knowledge resident's memory upkeep as an agent_memory_step_failed attention item until the step succeeds again, and keep later steps running after it.
+- The merge hook lets a CLI release whose head already carries its v-tag merge behind main and opens no release merge window for it, so a release is tagged before it merges and never holds main
+- The pre-tool hook refuses an agent's call that an owner rule's tool_call point denies: a GitHub review or comment, a pull request title that is not a Conventional Commits header, or a path under a named directory. The daily rule report counts each rule's refusals.
+- The runner of a handed run wait arms its deadline through a port, so its tests fire the deadline only once the program has started; the deadline still ends the program's whole group as before.
+- Wake an agent when a wait it handed Lervo ends, even while work under its record is still open.

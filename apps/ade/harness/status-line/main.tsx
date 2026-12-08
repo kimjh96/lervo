@@ -240,7 +240,8 @@ function stalledOf(place: Element): string[] {
 /** What the line shows in this frame: each text and dot, how visible, and overlapping layers. */
 function read() {
   const place = document.querySelector("[data-place]")!;
-  const texts: { text: string; opacity: number; left: number }[] = [];
+  // `clause` names the clause whose place holds the words, or is null beside the sentence.
+  const texts: { text: string; opacity: number; left: number; clause: string | null }[] = [];
   let ink = 0;
   for (const element of place.querySelectorAll("*")) {
     const own = [...element.childNodes]
@@ -258,7 +259,14 @@ function read() {
     if (shownWidth(element, box, place) <= 1) continue;
     const opacity = seen(element);
     ink = Math.max(ink, opacity);
-    if (own !== "") texts.push({ text: own, opacity, left: Math.round(box.left) });
+    if (own !== "")
+      texts.push({
+        text: own,
+        opacity,
+        left: Math.round(box.left),
+        clause:
+          element.closest('[data-place]:not([data-place=""])')?.getAttribute("data-place") ?? null,
+      });
   }
   // Two contents of one place on screen at once.
   let overlap = 0;
@@ -303,14 +311,28 @@ function read() {
       ];
       return `${name}:${moves.join("+")}`;
     });
-  return { ink, texts, overlap, stalled: stalledOf(place), held, dot: dotOf(place) };
+  // The clauses' places open on the line, more than a pixel wide, with words in them or not.
+  const places = [...place.querySelectorAll('[data-place]:not([data-place=""])')].flatMap(
+    (clause) => {
+      const box = clause.getBoundingClientRect();
+      if (getComputedStyle(clause).visibility === "hidden" || box.height <= 1) return [];
+      if (shownWidth(clause, box, place) <= 1) return [];
+      return [clause.getAttribute("data-place") ?? ""];
+    },
+  );
+  return { ink, texts, places, overlap, stalled: stalledOf(place), held, dot: dotOf(place) };
 }
 
 (globalThis as { __line?: unknown }).__line = {
   scenes: Object.fromEntries(
     Object.entries(SCENES).map(([name, scene]) => [
       name,
-      { steps: scene.steps.map(([ms]) => ms), watchMs: scene.watchMs },
+      {
+        steps: scene.steps.map(([ms]) => ms),
+        watchMs: scene.watchMs,
+        settlesBy: scene.settlesBy,
+        fleeting: scene.fleeting,
+      },
     ]),
   ),
   show,

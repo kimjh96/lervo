@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_464138d7fa577b0cf4f8ccbc"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A denied call's reading hides a command when zsh evaluates a value again, as ${(e)x} or $~x, or makes its program, as =gh, {gh,pr}, or g?; reads every glob qualifier group in a word; and reads [ -f x ] as the program [."

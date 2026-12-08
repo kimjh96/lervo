@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4aac3b471b46e1a4042af9fd"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "The merge hook lets a CLI release whose head already carries its v-tag merge behind main and opens no release merge window for it, so a release is tagged before it merges and never holds main"
