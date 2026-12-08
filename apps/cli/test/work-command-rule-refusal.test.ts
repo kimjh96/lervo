@@ -153,7 +153,7 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
   it("gives Codex work while no rule names the denial, then refuses it once one does", async () => {
     const at = await setup();
     // A rule with no move denial refuses nothing, and nothing is recorded.
-    await at.deny("tool_call");
+    await at.deny("tool_call=a call that gives Codex work");
     const before = await at.run(at.juno, "assign", "--to", at.codex, ...work("Write the parser"));
     expect(before.code, before.text).toBe(0);
 
