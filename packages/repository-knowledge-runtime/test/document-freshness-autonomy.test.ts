@@ -11,6 +11,7 @@ import {
   type FreshnessFixture,
   type FreshnessPlanEntry,
 } from "./freshness-fixture.js";
+import { testNow } from "./utc-day-clock.js";
 
 /** AGENTS.md invariant 5: documents a test treats as Lervo-managed; every other one is user-owned. */
 const ownership = vi.hoisted(() => ({ managed: new Set<string>() }));
@@ -95,7 +96,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
       ]);
       expect(await f.read("README.md")).toBe(README);
       // The suggestion is shown, never as owner work and never as an apply.
-      const attention = await documentFreshnessAttentionSources(f.root, new Date());
+      const attention = await documentFreshnessAttentionSources(f.root, new Date(testNow()));
       expect(attention.applied).toEqual([]);
       expect(attention.held.map((item) => item.candidateId)).toEqual([candidate!.candidateId]);
     },
@@ -113,7 +114,9 @@ describe("document freshness without the owner (ADR-0561)", () => {
         state: "rejected",
         rejection: { reasonCode: "cross_check_disagreement", rejectorKind: "cross_check" },
       });
-      expect((await documentFreshnessAttentionSources(f.root, new Date())).debt).toEqual([]);
+      expect((await documentFreshnessAttentionSources(f.root, new Date(testNow()))).debt).toEqual(
+        [],
+      );
 
       await f.cycle(minutes(2));
       const calls = await f.providerCalls();
@@ -124,7 +127,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
         ["document_freshness_candidate", "cross_check_disagreement"],
         ["document_freshness_cross_check", null],
       ]);
-      const debt = (await documentFreshnessAttentionSources(f.root, new Date())).debt;
+      const debt = (await documentFreshnessAttentionSources(f.root, new Date(testNow()))).debt;
       expect(debt).toEqual([
         expect.objectContaining({
           documentPath: "README.md",
