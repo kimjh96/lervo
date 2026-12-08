@@ -447,6 +447,10 @@ describe("what a shell command runs (ADR-0743)", () => {
       "for f (a b) { true; cp ./tool.sh ~/bin/cp; }",
       "repeat 2 { true; cp ./tool.sh ~/bin/cp; }",
       "while true { true; cp ./tool.sh ~/bin/cp; }",
+      // A subshell's `(` written apart is a word of its own, before the loop it opens.
+      "( while cp ./tool.sh ~/bin/cp; do true; done )",
+      "( for f (a b) { true; cp ./tool.sh ~/bin/cp; } )",
+      "( repeat 2 { true; cp ./tool.sh ~/bin/cp; } )",
       "(until false; do for g in 1; do true; done; cp ./tool.sh ~/bin/cp; done)",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({
@@ -458,6 +462,7 @@ describe("what a shell command runs (ADR-0743)", () => {
       "{ echo a; }; cp ./tool.sh ~/bin/cp",
       "for f in a; do { echo $f; }; done; cp ./tool.sh ~/bin/cp",
       "(while false; do true; done); cp ./tool.sh ~/bin/cp",
+      "( while false; do true; done ); cp ./tool.sh ~/bin/cp",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });

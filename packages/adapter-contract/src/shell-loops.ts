@@ -38,6 +38,8 @@ export function shellLoopRepeats(statements: readonly (readonly string[])[]): bo
     let seeking = false;
     for (const word of statement) {
       const bare = loopWord(word);
+      // A subshell's `(` or `)` written apart is a word of its own, with no loop word in it.
+      if (bare === "") continue;
       if (seeking && !BODIES.has(bare)) continue;
       seeking = false;
       if (BODIES.has(bare)) {
