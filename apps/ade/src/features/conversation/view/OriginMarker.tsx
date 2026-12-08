@@ -109,8 +109,7 @@ export function OriginMarkerView(props: {
         popover={popover}
         opener={marker}
         onDismiss={close}
-        // The popover hangs where the marker was; once the conversation scrolls, it is elsewhere.
-        onScrollAway={close}
+        onAway={close}
         id={id}
         role="dialog"
         label={intl.formatMessage({ id: "conversation.origin.title" })}

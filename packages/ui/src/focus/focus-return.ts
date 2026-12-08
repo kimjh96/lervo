@@ -22,7 +22,9 @@ function currentOpener(): HTMLElement | null {
  * Gives focus back to the control that opened `overlay` when the overlay closes (ADE design
  * patterns, "Keyboard"). The opener is read while the overlay first renders, before any field in it
  * takes focus. Focus returns only while it is still in the overlay or nowhere, so an overlay that
- * closes because the person moved on never pulls the focus back.
+ * closes because the person moved on never pulls the focus back. It returns without scrolling: a
+ * menu that closed because the person scrolled its control away leaves the view where they put it,
+ * and the next key goes on from the control.
  */
 export function useFocusReturn(overlay: RefObject<HTMLElement | null>): void {
   const [opener] = useState(currentOpener);
@@ -34,7 +36,7 @@ export function useFocusReturn(overlay: RefObject<HTMLElement | null>): void {
       openers.delete(element);
       const focused = document.activeElement;
       const lost = focused === null || focused === document.body || element.contains(focused);
-      if (lost && opener.isConnected) opener.focus();
+      if (lost && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, [overlay, opener]);
 }

@@ -5,7 +5,7 @@ import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowled
 import { watchAbandonedTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { openTurnJudgmentAsk } from "./turn-judgment-ask.js";
-import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
+import { terminalContextRunLimitMs } from "./terminal-hook-budget.js";
 import type { TerminalContextAnswer, TerminalContextRequest } from "./terminal-context-request.js";
 import { applyTerminalContextSessionEnvironment } from "./terminal-context-session.js";
 import type { TerminalHookDelivery } from "./terminal-hook-delivery.js";
@@ -14,14 +14,6 @@ import {
   type CreateTerminalStageObservation,
   type TerminalStageObservationPort,
 } from "./terminal-stage-observation.js";
-
-/**
- * How long the process waits, after a hook, for work it left running before it exits instead: up
- * to the run limit, which the server's watchdog also enforces. Waiting holds this process busy
- * while a lane takes the next hooks; exiting replaces it with a cold process. A fixed two seconds
- * replaced it whenever the host stalled and abandoned work ended a few seconds late (ADR-0734).
- */
-const DRAIN_MILLISECONDS = TERMINAL_CONTEXT_RUN_LIMIT_MS;
 
 /**
  * The stage observation the in-process hook uses, also collecting each stage's own work and every
@@ -167,7 +159,11 @@ export async function runServedTerminalHook(
   // it: a slow hook whose work all finished left nothing behind.
   const drainStages = async () => {
     try {
-      return await observation.drain(DRAIN_MILLISECONDS);
+      // Up to the hook's run limit, which the server's watchdog also enforces. Waiting holds this
+      // process busy while a lane takes the next hooks; exiting replaces it with a cold process. A
+      // fixed two seconds replaced it whenever the host stalled and abandoned work ended a few
+      // seconds late (ADR-0734).
+      return await observation.drain(terminalContextRunLimitMs(request.kind));
     } finally {
       settle();
     }

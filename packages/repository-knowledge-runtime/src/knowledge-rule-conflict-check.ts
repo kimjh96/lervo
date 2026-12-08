@@ -13,14 +13,17 @@ import {
   sha256,
   type DurableInstructionCheckedSupersede,
   type KnowledgeRuleConflictVerdict,
+  type KnowledgeRuleHeldKeptReason,
 } from "@lervo/repository-knowledge";
 
 import { generatedRuleIdOf } from "./instruction-store-planning.js";
 import type { KnowledgeRuleScopeAsk } from "./knowledge-rule-scope-derive.js";
 
-/** Why a held rule stays in force beside the statement. */
-export type HeldReplacementKeptReason =
-  "unrelated" | "scope_not_shared" | "citation_unverified" | "check_failed" | "rule_absent";
+/** Why the check left a held rule in force beside the statement; see `KnowledgeRuleHeldKeptReason`. */
+export type HeldReplacementKeptReason = Extract<
+  KnowledgeRuleHeldKeptReason,
+  "unrelated" | "scope_not_shared" | "citation_unverified" | "check_failed" | "rule_absent"
+>;
 
 export type HeldReplacementCheck =
   | {

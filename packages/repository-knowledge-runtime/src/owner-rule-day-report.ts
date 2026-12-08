@@ -1,28 +1,27 @@
 // ADR-0743, "A daily report per rule": one row per owner rule for a UTC day, with its enforcement
 // points and what each point recorded. The turn judge's counts come from the host-private judgment
-// record, and a `tool_call` or `work_record` denial's refusals from the point result record; a
-// point whose results Lervo does not record shows that it does not, never a count it did not see.
-// The knowledge resident writes the previous day's report once.
+// record, and every other point's from the point result record (owner-rule-day-report-points.ts);
+// a point whose results Lervo does not record shows that it does not, never a count it did not
+// see. The knowledge resident reads the day's CI jobs, then writes the previous day's report once.
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeRuleCallDenial,
-  knowledgeRuleMoveDenial,
   knowledgeRuleUnenforced,
-  type KnowledgeRuleEnforcement,
   type KnowledgeRuleEnforcementPointKind,
   type KnowledgeRuleProfile,
   type KnowledgeRuleUnenforcedReason,
 } from "@lervo/repository-knowledge";
 
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
+import type { OwnerRuleCiRead } from "./owner-rule-ci-results.js";
 import {
-  readOwnerRulePointResults,
-  type OwnerRulePointResult,
-} from "./owner-rule-point-results.js";
+  ownerRuleDayReportPoints,
+  type OwnerRuleDayReportPoint,
+} from "./owner-rule-day-report-points.js";
+import { readOwnerRulePointResults } from "./owner-rule-point-results.js";
 import { ownerRuleEscalations, type OwnerRuleEscalation } from "./owner-rule-repeats.js";
 import { readTurnJudgmentRecord, type TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
@@ -43,23 +42,6 @@ export interface OwnerRuleTurnJudgeCounts {
   cleared: number;
   not_judgeable: number;
   unchecked: number;
-}
-
-export interface OwnerRuleDayReportPoint {
-  point: KnowledgeRuleEnforcementPointKind;
-  check: string;
-  /**
-   * Whether the row's `turnJudge` counts are this point's: true for `turn_words`. Every other
-   * point's results are not in a record Lervo keeps yet, and `note` says so.
-   */
-  counted: boolean;
-  /**
-   * The calls a `tool_call` denial, or the moves a `work_record` denial, refused that day; null
-   * when the day's point result record could not be read, and absent when the point is not a
-   * denial or in a report written before it.
-   */
-  refused?: number | null;
-  note: string | null;
 }
 
 /** The day's point result record as a report read it: how many lines it skipped, or unreadable. */
@@ -99,14 +81,12 @@ export interface OwnerRuleDayReport {
   escalation: OwnerRuleEscalation[] | null;
   /** The point result record the counts came from; absent in a report written before it. */
   pointResults?: OwnerRuleDayReportPointResults;
+  /**
+   * How the resident read the day's CI jobs before it wrote the report; absent in a report read on
+   * demand, and in one written before Lervo read them.
+   */
+  ci?: OwnerRuleCiRead;
 }
-
-const NOTES: Record<Exclude<KnowledgeRuleEnforcementPointKind, "turn_words">, string> = {
-  tool_call: "delivers the rule at the call; no call is refused",
-  work_record: "names no move denial; no move is refused",
-  review: "review verdicts are not recorded by Lervo yet",
-  ci: "not recorded by Lervo",
-};
 
 /** The UTC day `value` names, or the day before `now` when it names none. */
 export function ownerRuleReportDay(value: string | undefined, now: Date): string {
@@ -126,30 +106,7 @@ const emptyCounts = (): OwnerRuleTurnJudgeCounts => ({
   unchecked: 0,
 });
 
-function pointsOf(
-  ruleId: string,
-  enforcement: KnowledgeRuleEnforcement,
-  results: readonly OwnerRulePointResult[] | "unreadable",
-): OwnerRuleDayReportPoint[] {
-  return enforcement.points.map(({ point, check }): OwnerRuleDayReportPoint => {
-    if (point === "turn_words") return { point, check, counted: true, note: null };
-    const denial =
-      point === "tool_call"
-        ? knowledgeRuleCallDenial(check)
-        : point === "work_record"
-          ? knowledgeRuleMoveDenial(check)
-          : null;
-    if (denial === null || denial === "invalid")
-      return { point, check, counted: false, note: NOTES[point] };
-    if (results === "unreadable")
-      return { point, check, counted: false, refused: null, note: "refusals could not be read" };
-    const refused = results.filter(
-      (result) => result.ruleId === ruleId && result.point === point && result.check === check,
-    ).length;
-    const allowed = point === "tool_call" ? "allowed calls" : "allowed moves";
-    return { point, check, counted: false, refused, note: `${allowed} are not counted` };
-  });
-}
+export type { OwnerRuleDayReportPoint };
 
 export type ReportedRule = Pick<KnowledgeRuleProfile, "ruleId" | "title" | "state" | "enforcement">;
 
@@ -186,6 +143,8 @@ export function ownerRuleDayReport(input: {
   unreadable: readonly string[];
   /** The day's point results, from `readOwnerRulePointResults`. */
   pointResults: Awaited<ReturnType<typeof readOwnerRulePointResults>>;
+  /** How the resident read the day's CI jobs; absent for a report read on demand. */
+  ci?: OwnerRuleCiRead | undefined;
   now: Date;
 }): OwnerRuleDayReport {
   const results = input.pointResults === "unreadable" ? "unreadable" : input.pointResults.results;
@@ -215,7 +174,10 @@ export function ownerRuleDayReport(input: {
         ruleId: rule.ruleId,
         title: rule.title,
         inForce: true,
-        points: enforcement === null ? null : pointsOf(rule.ruleId, enforcement, results),
+        points:
+          enforcement === null
+            ? null
+            : ownerRuleDayReportPoints(rule.ruleId, enforcement, { results, ci: input.ci }),
         none: enforcement?.none ?? null,
         noMechanism: enforcement?.noMechanism ?? [],
         unenforced: knowledgeRuleUnenforced(enforcement),
@@ -249,6 +211,7 @@ export function ownerRuleDayReport(input: {
       input.pointResults === "unreadable"
         ? { status: "unreadable" }
         : { status: "read", skipped: input.pointResults.skipped },
+    ...(input.ci === undefined ? {} : { ci: input.ci }),
   };
 }
 
@@ -330,19 +293,35 @@ export async function runOwnerRuleDayReportCycle(input: {
   root: string;
   now: Date;
   rules: () => Promise<ReportedRules>;
+  /** Records the day's CI results of the rules in force and says how they were read. */
+  ci?: (day: string, rules: readonly ReportedRule[]) => Promise<OwnerRuleCiRead>;
 }): Promise<OwnerRuleDayReportCycleResult> {
   const day = ownerRuleReportDay(undefined, input.now);
   if ((await lstat(ownerRuleDayReportPath(input.root, day)).catch(() => null)) !== null)
     return { status: "present", day };
-  const [record, rules, pointResults] = await Promise.all([
+  const [record, rules] = await Promise.all([
     readTurnJudgmentRecord(input.root, input.now),
     input.rules(),
-    readOwnerRulePointResults(input.root, day),
   ]);
   if (record.status === "unreadable") return { status: "judgments_unreadable", day };
+  // The CI results go into the day's point results before they are read for the report.
+  const ci =
+    input.ci === undefined
+      ? undefined
+      : await input
+          .ci(day, rules.rules.filter(reportedRuleInForce))
+          .catch((): OwnerRuleCiRead => ({ status: "unreadable", reason: "the CI read failed" }));
+  const pointResults = await readOwnerRulePointResults(input.root, day);
   await writeReport(
     input.root,
-    ownerRuleDayReport({ day, entries: record.entries, ...rules, pointResults, now: input.now }),
+    ownerRuleDayReport({
+      day,
+      entries: record.entries,
+      ...rules,
+      pointResults,
+      ci,
+      now: input.now,
+    }),
   );
   return { status: "written", day, pruned: await pruneReports(input.root, day) };
 }

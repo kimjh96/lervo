@@ -12,7 +12,13 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
 import { CheckIcon } from "../icons";
-import { keepInView, type MenuAnchor, menuOrigin, menuPlacement } from "../placement";
+import {
+  keepInView,
+  type MenuAnchor,
+  menuOrigin,
+  menuPlacement,
+  useOpenerAway,
+} from "../placement";
 import styles from "./PopoverMenu.module.css";
 import { scrollEdgesClass, useScrollEdges } from "../scroll";
 
@@ -64,10 +70,12 @@ const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
  * motion, "Overlays: command palette, menus, popovers"). Its opening and closing motion stay
  * visible, where the system menu freezes the window for a moment after it closes. Up and Down
  * move between items, Home and End go to the first and last, Return chooses, and Escape or a click
- * outside closes it. As in a macOS menu, no item is chosen until the pointer or a key chooses one,
- * except that a menu a key opened starts on its first item. The menu keeps the focus and names its
- * chosen item as its active descendant, so a screen reader reads the item the keys move to, and
- * focus returns to the control that opened it when it closes.
+ * outside closes it, as does its control moving under a scroll, going inert, or leaving
+ * (`useOpenerAway`): a menu never hangs from where its control was. As in a macOS menu, no item is
+ * chosen until the pointer or a key chooses one, except that a menu a key opened starts on its
+ * first item. The menu keeps the focus and names its chosen item as its active descendant, so a
+ * screen reader reads the item the keys move to, and focus returns to the control that opened it
+ * when it closes.
  *
  * It stays in the window (`menuPlacement`): its height stops `space.8` short of the window's edge
  * and its rows scroll inside it, the edge that hides rows fading them; it opens above its control
@@ -75,8 +83,8 @@ const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
  * half a row to spare, so the next row shows under the fade.
  */
 export function PopoverMenu(props: {
-  /** The bounds of the control that opened the menu, in window coordinates. */
-  anchor: MenuAnchor;
+  /** The control that opened the menu; the menu hangs from its bounds as it opens. */
+  control: Element;
   label: string;
   /** The items, with captions over their groups. */
   items: readonly PopoverMenuEntry[];
@@ -92,7 +100,9 @@ export function PopoverMenu(props: {
   const [active, setActive] = useState(props.openedByKey === true ? 0 : -1);
   const items = props.items.filter(isItem);
   const rows = useScrollEdges<HTMLDivElement>();
-  const menu = useMenuPlace(rows, props.anchor);
+  // Measured once: the menu closes rather than follows when its control moves.
+  const [anchor] = useState<MenuAnchor>(() => props.control.getBoundingClientRect());
+  const menu = useMenuPlace(rows, anchor);
   // Only a key scrolls the chosen row into view; the pointer chooses what it already shows.
   const byKey = useRef(props.openedByKey === true);
   const menuId = useId();
@@ -113,6 +123,11 @@ export function PopoverMenu(props: {
   useEffect(() => {
     closeRef.current = close;
   });
+  useOpenerAway(
+    () => props.control,
+    !closing,
+    () => closeRef.current(),
+  );
 
   useEffect(() => {
     const list = rows.current;
@@ -139,7 +154,7 @@ export function PopoverMenu(props: {
       className={styles.menu}
       data-closing={closing ? "" : undefined}
       data-wide={props.wide === true ? "" : undefined}
-      style={{ width: props.anchor.width }}
+      style={{ width: anchor.width }}
       // Only the menu's own closing ends it: an item's fade that ends meanwhile, as when the menu
       // closes while it still opens, bubbles here too and cut the closing short.
       onAnimationEnd={(event) => {

@@ -190,8 +190,10 @@ function readInterpreter(
   if (!inline && operand !== -1) addRun(reading, words[operand], true, words);
   if (inline || options.decoded.length > 0) reading.inline = true;
   // An option an expansion makes may load or run code, `node $(echo -r ./h.js) a.js`, and code an
-  // expansion makes is code Lervo cannot see: `python3 -c "$CODE"`, `python3 <<<"$CODE"`.
+  // expansion makes or no word shows is code Lervo cannot see: `python3 -c "$CODE"`,
+  // `python3 <<<"$CODE"`, `pwsh -enc <base64>`.
   if (
+    options.hidden ||
     interpreterExpansions(words, loads.values, reading.made).length > 0 ||
     input.some(reading.made)
   )

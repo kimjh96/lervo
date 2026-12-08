@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-07
 Amended: 2026-12-08 (the cross-check runs outside the share, `pli_08f5e775`)
+Amended by: [ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md) (the assessment runs outside the share too)
 Amends: [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (who gets an open share)
 Related: [ADR-0467](../../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md), [ADR-0733](../../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0745](../../store/0745-judge-unchecked-turns-while-turns-run.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md), `pli_741cfffd`
 
@@ -54,7 +55,7 @@ The first cross-check disagreement still regenerates the turn (ADR-0561). That p
 
 Every foreground-share request names a class:
 
-- `owner_turns`: capture assessments. A cross-check does not take the share (see the amendment below).
+- `owner_turns`: owner-turn work such as agent memory, rule scope, and held review. Neither a capture's assessment ([ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md)) nor its cross-check (see the amendment below) takes the share.
 - `convergence`: convergence stage calls and background normalization.
 - `maintenance`: everything else, and any call that names no class.
 
@@ -115,14 +116,14 @@ The kept assessment remains for the cross-check a pause or a call in flight defe
 
 - A capture whose cross-check waits costs one assessment in total, not one per share.
 - After the amendment, a rule the owner stated settles in the worker turn that assessed it, and while turns run each share starts one new owner-turn assessment. A worker turn whose assessment plans a rule makes two provider calls, the same as a placement.
-- While turns run, the shares alternate between capture and convergence whenever both wait. With the 15-minute spacing, each gets a call at least every 30 minutes.
+- While turns run, the shares alternate between the classes that wait. With the 15-minute spacing and three classes, each gets a call at least every 45 minutes, for every repository on the host together.
 - Change review stays in `maintenance`. It records a wait only when admission actually refuses it, because it has no cheap check for pending work and a recorded wait without work would hold the share for nothing. Within two intervals it still gets a share when it asks at an open one.
-- A queue with many owner turns now drains at half the rate while convergence also waits. After the amendment, that rate is one exchange per `owner_turns` share, and a rule no longer takes a second share. A turn still never expires while deferred (`pli_7f93d728`).
+- A queue with many owner turns now drains at half the rate while convergence also waits. After the amendment, that rate is one exchange per `owner_turns` share, and a rule no longer takes a second share. That rate stayed below the owner turns' arrival, so ADR-0787 takes the assessment out of the share as well. A turn still never expires while deferred (`pli_7f93d728`).
 
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts`:
-  - "cross-checks a rule in the turn that assessed it, outside the share and the quantum": with one call per worker turn and a turn running, one cycle makes the assessment and its cross-check, stores the rule, empties the queue, and keeps no file. Only the assessment spends the quantum and takes the share. Without `crossCheck: true` on the cross-check call, the test fails, which is the observed wait.
+  - "assesses a turn and cross-checks its rule while another repository holds the share, outside the quantum": one cycle makes the assessment and its cross-check, stores the rule, empties the queue, and keeps no file. Without `crossCheck: true` on the cross-check call, the test fails, which is the observed wait. ADR-0787 extends this test to the assessment.
   - "settles a turn whose cross-check waited from its kept assessment while the share is spent": a cross-check the provider's usage limit deferred keeps one file. After the pause clears, the next cycle makes only the cross-check while another class holds the share, stores the rule, and removes the file. The assessment counts once.
   - "keeps the assessment while another background call is in flight": while a turn runs and another call holds the slot, the kept cross-check defers with `knowledge_foreground_yield` and records no catalog scan. Once the slot frees, it settles and records one, so the scan is observable.
   - "keeps the assessment without reading the catalog while the provider is paused" and "... while the host's two calls run": the kept cross-check defers with `knowledge_provider_paused` or `knowledge_capacity_unavailable`, records no catalog scan, and keeps its file.
