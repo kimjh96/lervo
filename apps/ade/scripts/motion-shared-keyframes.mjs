@@ -1,5 +1,5 @@
 // The keyframes the shared motion stylesheet defines once, and the stylesheets that copy one.
-import { canonical } from "./css-canonical.mjs";
+import { readSheet } from "./stylesheet-read.mjs";
 
 /** The stylesheet that defines the shared keyframes (ADE motion, "Performance"). */
 export const SHARED_MOTION = "packages/ui/src/motion.css";
@@ -24,7 +24,7 @@ function drawn(body) {
 /** The shared keyframes by what they draw. */
 export function sharedKeyframes(motionCss) {
   const shared = new Map();
-  for (const [, name, body] of canonical(motionCss).matchAll(KEYFRAMES))
+  for (const [, name, body] of readSheet(motionCss).source.matchAll(KEYFRAMES))
     shared.set(drawn(body), name);
   return shared;
 }
@@ -37,7 +37,7 @@ export function sharedKeyframes(motionCss) {
 export function sharedKeyframeCopies(css, file, shared) {
   if (file === SHARED_MOTION) return [];
   const copies = [];
-  for (const [, name, body] of canonical(css).matchAll(KEYFRAMES)) {
+  for (const [, name, body] of readSheet(css).source.matchAll(KEYFRAMES)) {
     const original = shared.get(drawn(body));
     if (original)
       copies.push(
