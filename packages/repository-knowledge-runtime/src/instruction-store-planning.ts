@@ -41,8 +41,9 @@ export interface StoreInstructionPlanning {
   /** The rules in force, active or dormant, by their former paths: what capture compares with. */
   rules: ReadonlyArray<{ path: string; content: string; version: number }>;
   /**
-   * The held rules each rule's last statement left in force, with why, by rule ID, as its profile
-   * records them (ADR-0782); absent for a rule whose profile records none.
+   * The held rules each rule's statement left in force, with why, by rule ID, as its profile records
+   * them (ADR-0782), except that a held rule whose text changed since is `rule_changed`: the
+   * recorded reason judged text the rule no longer has. Absent for a rule whose profile records none.
    */
   heldKept: ReadonlyMap<string, readonly KnowledgeRuleHeldKept[]>;
 }
@@ -66,6 +67,30 @@ async function planningProfile(
   }
   const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
   return { state: profile?.state ?? "active", heldKept: profile?.heldKept ?? [] };
+}
+
+/** The version an item's content last changed in, or 0 for one never written. */
+function contentVersion(ledger: KnowledgeStoreLedger, itemId: string): number {
+  return ledger.history.get(itemId)?.at(-1)?.version ?? 0;
+}
+
+/**
+ * The recorded reasons that still describe each held rule's text: one whose text changed after the
+ * rule's text was stated is `rule_changed`, since no check saw its new text (ADR-0782). The owner
+ * writer is the only writer of a rule's text and records `heldKept` anew with each text, so the
+ * profile's list dates from the rule's last content version.
+ */
+function keptForCurrentText(
+  ledger: KnowledgeStoreLedger,
+  ruleId: string,
+  kept: readonly KnowledgeRuleHeldKept[],
+): KnowledgeRuleHeldKept[] {
+  const stated = contentVersion(ledger, ruleId);
+  return kept.map((entry) =>
+    contentVersion(ledger, entry.ruleId) > stated
+      ? { ruleId: entry.ruleId, reason: "rule_changed" }
+      : entry,
+  );
 }
 
 /**
@@ -116,7 +141,7 @@ export async function storeInstructionPlanning(
       new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash)),
     );
     if (state === "active") active.add(item.itemId);
-    if (kept.length > 0) heldKept.set(item.itemId, kept);
+    if (kept.length > 0) heldKept.set(item.itemId, keptForCurrentText(ledger, item.itemId, kept));
   }
   const read = (path: string) => {
     const ruleId = generatedRuleIdOf(path);
@@ -132,7 +157,7 @@ export async function storeInstructionPlanning(
       path: `docs/instructions/generated/${ruleId}.md`,
       content,
       // The version its text became current in, so the catalog quotes the newest rules first.
-      version: ledger.history.get(ruleId)?.at(-1)?.version ?? 0,
+      version: contentVersion(ledger, ruleId),
     })),
     heldKept,
   };
