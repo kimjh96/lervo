@@ -229,6 +229,40 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
     });
   });
 
+  it("reads no record closed since an unheld earlier turn when the first Stop judges its own", async () => {
+    // ADR-0747 as amended by ADR-0796: a first Stop judges only its own turn, against the records
+    // open now. Yuna's 16:41Z turn is an unheld candidate; the concurrent-write record closed after
+    // it, and her next turn promises the check again with only that closed record behind it.
+    const earlier = await yunaTurn({});
+    await judgeWholeTurn(earlier.input, earlier.ports, false);
+    const closedAt = new Date(now.getTime() + 30_000).toISOString();
+    const reads: (string | null)[] = [];
+    const calls: { stage: string; request: unknown }[] = [];
+    const next = await setUp({
+      lines: [assistant("m4", LAST_MESSAGE)],
+      lastAssistantMessage: LAST_MESSAGE,
+      ask: promiseJudge(calls),
+      openWork: async (_root, _agent, since) => {
+        reads.push(since);
+        return since === null
+          ? [MEMORY_WORK]
+          : [
+              MEMORY_WORK,
+              { ...CONCURRENT_WRITE_WORK, state: "open when the turn ended", closedAt },
+            ];
+      },
+      contextEventId: "evt_turn000002",
+    });
+    const later = new Date(now.getTime() + 60_000);
+    next.ports.now = () => later;
+    const input = { ...next.input, evidenceRoot: earlier.root };
+    const reason = await turnJudgmentAtStop(input, next.ports);
+    expect(reads).toEqual([null]);
+    const judged = calls.find((call) => call.stage === "judge")!.request as JudgmentRequest;
+    expect(judged.untrustedTurn.openWork).toEqual([MEMORY_WORK]);
+    expect(reason).toContain(`In your message 1 of this turn: "${PROMISE}"`);
+  });
+
   it("judges a turn whole again at its second Stop against the records open when it ended", async () => {
     // Yuna's 16:41Z turn with the promise's record open, whose first judgment did not finish. The
     // record closes before the second Stop judges the turn whole, because the promised check was
