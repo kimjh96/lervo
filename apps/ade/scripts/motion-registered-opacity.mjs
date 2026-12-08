@@ -40,10 +40,14 @@ export const MAIN_THREAD_OPACITY = new Set([
   "apps/ade/src/features/conversation/view/StatusLine.module.css",
 ]);
 
-/** An opacity in `file` made of a registered number, outside the stylesheets allowed one. */
+/**
+ * An opacity in `file` made of a registered number, outside the stylesheets allowed one. It reads
+ * the stylesheet as `opacityParts` does, so `OPACITY:` or `VAR(` is the opacity CSS draws: reading
+ * the source as written let an uppercase opacity breathe on the main thread (Bora on #1428).
+ */
 export function mainThreadOpacityViolations(css, file, parts) {
   if (MAIN_THREAD_OPACITY.has(file)) return [];
-  const source = css.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const source = canonical(css);
   const violations = [];
   for (const [, value] of source.matchAll(/(?:^|[;{\s])opacity\s*:\s*([^;}]+)/gmu))
     for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/gu))
