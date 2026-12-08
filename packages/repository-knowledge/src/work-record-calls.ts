@@ -51,17 +51,24 @@ function callable(ledger: WorkLedger, record: WorkRecord): boolean {
 }
 
 /**
- * Whether the owner's delegate is called on a record the owner holds (ADR-0768). Whoever moved it
- * there, rule 2, a removed conversation, or an agent that asked the owner, it is called once at each
- * revision. Work of the delegate's own is left out: it never takes or sends back its own result,
- * and its turns already went by before the work came up.
+ * Whether a record the owner holds has a call to make on the owner's delegate, whoever that is
+ * (ADR-0768). Whoever moved it there, rule 2, a removed conversation, or an agent that asked the
+ * owner, it is called once at each revision.
  */
-function callsDelegate(ledger: WorkLedger, record: WorkRecord, delegate: WorkAgent): boolean {
+function ownerHoldsCall(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.state !== "open" || !delegateHolds(record, true)) return false;
-  if (record.worker.agentId === delegate.agentId) return false;
   const missed = ledger.undelivered.get(record.itemId);
   if (missed?.final === true && missed.revision === record.revision) return false;
   return record.revision > (ledger.called.get(record.itemId) ?? 0);
+}
+
+/**
+ * Whether the delegate is called on a record the owner holds. Work of the delegate's own is left
+ * out: it never takes or sends back its own result, and its turns already went by before the work
+ * came up.
+ */
+function callsDelegate(ledger: WorkLedger, record: WorkRecord, delegate: WorkAgent): boolean {
+  return record.worker.agentId !== delegate.agentId && ownerHoldsCall(ledger, record);
 }
 
 /**
@@ -102,12 +109,13 @@ export function pendingWorkCalls(
     .map(({ record, agent }) => ({ itemId: record.itemId, revision: record.revision, agent }));
 }
 
-/** Whether a record the owner holds may call the owner's delegate, so the CLI reads who that is. */
-export function ownerWorkToCall(ledger: WorkLedger): boolean {
-  return [...ledger.records.values()].some(
-    (record) =>
-      record.state === "open" &&
-      delegateHolds(record, true) &&
-      record.revision > (ledger.called.get(record.itemId) ?? 0),
-  );
+/**
+ * Each record the owner holds that may call the owner's delegate, as `<item ID>@<revision>`, so the
+ * CLI reads who that is only when one it has not judged yet comes. Its key changes with each change
+ * of the record; work of the delegate's own keeps its key, so it never asks for the read again.
+ */
+export function ownerCallKeys(ledger: WorkLedger): string[] {
+  return [...ledger.records.values()]
+    .filter((record) => ownerHoldsCall(ledger, record))
+    .map((record) => `${record.itemId}@${record.revision}`);
 }

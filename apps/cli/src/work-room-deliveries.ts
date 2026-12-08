@@ -2,7 +2,6 @@
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
   type BackedName,
-  ownerWorkToCall,
   partyKey,
   pendingWorkCalls,
   sameParty,
@@ -36,6 +35,13 @@ import type { TurnWords } from "./work-room-words.js";
 import { problemReasonsFor } from "./work-problem-reason.js";
 import type { WorkExchange } from "./work-words-store.js";
 
+export interface OwnerDelegatePort {
+  /** The owner's delegate and the conversation it works in now; null when there is none. */
+  of(root: string, ledger: WorkLedger): Promise<WorkAgent | null>;
+  /** The delegate could not be read, so what the owner holds called nobody this pass. */
+  unreadable(root: string, error: unknown): void;
+}
+
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
   roots(): Promise<readonly string[]>;
@@ -47,10 +53,10 @@ export interface WorkRoomPorts {
   stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
   ledger(root: string): Promise<WorkLedger>;
   /**
-   * The owner's delegate and the conversation it works in now, which the records the owner holds
-   * call (ADR-0768); null when there is none. Absent where no agents are read, so nobody is called.
+   * Who the records the owner holds call (ADR-0768). Absent where no agents are read, so nobody is
+   * called.
    */
-  ownerDelegate?(root: string): Promise<WorkAgent | null>;
+  ownerDelegate?: OwnerDelegatePort;
   /** The records of a repository could not be read; the owner's list says so. */
   unreadable(root: string, error: unknown): void;
   /** Decides a move from the latest records and writes all of it, or none. */
@@ -159,17 +165,21 @@ function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string
 }
 
 /**
- * The owner's delegate, read only while a record the owner holds has a call to make. A registry
- * that does not read makes no call this pass, and the record stays in the owner's list until a
- * later pass reads it.
+ * The owner's delegate, read only while a record the owner holds has a call to make that it did
+ * not judge yet. A registry that does not read makes no call this pass and is reported, never
+ * silent (rule_71ba2fb3); the record stays in the owner's list until a later pass reads it.
  */
 export async function ownerDelegateOf(
   ports: Pick<WorkRoomPorts, "ownerDelegate">,
   root: string,
   ledger: WorkLedger,
 ): Promise<WorkAgent | null> {
-  if (ports.ownerDelegate === undefined || !ownerWorkToCall(ledger)) return null;
-  return ports.ownerDelegate(root).catch(() => null);
+  const port = ports.ownerDelegate;
+  if (port === undefined) return null;
+  return port.of(root, ledger).catch((error: unknown) => {
+    port.unreadable(root, error);
+    return null;
+  });
 }
 
 export class WorkDeliveries {

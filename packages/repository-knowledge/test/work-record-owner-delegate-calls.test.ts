@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { ownerWorkToCall, pendingWorkCalls } from "../src/work-record-calls.js";
-import { OWNER, type WorkAgent } from "../src/work-record.js";
+import { ownerCallKeys, pendingWorkCalls } from "../src/work-record-calls.js";
+import { dropWork } from "../src/work-record-drop.js";
+import { foldWorkLedger, OWNER, type WorkAgent } from "../src/work-record.js";
 import { at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /** Yuna as the owner's delegate, reached in the conversation where it last started a session. */
@@ -33,9 +34,10 @@ describe("calls the owner's delegate on what the owner holds (ADR-0768)", () => 
     // pli_487feac0: on 2026-12-08, 39 records sat with the owner, and no one was called on them.
     const { room, root } = removedWithoutLead();
     expect(room.pending()).toEqual([]);
-    expect(ownerWorkToCall(room.ledger)).toBe(true);
+    const revision = room.record(root).revision;
+    expect(ownerCallKeys(room.ledger)).toEqual([`${root}@${revision}`]);
     expect(callsWith(room)).toEqual([`yuna@wsp_delegate:${root}`]);
-    expect(ownerWorkToCall(room.ledger)).toBe(false);
+    expect(ownerCallKeys(room.ledger)).toEqual([]);
     expect(callsWith(room)).toEqual([]);
     // The delegate's turn on it ends without a move: rule 2 judges only the record's own holder.
     const before = room.record(root);
@@ -80,7 +82,7 @@ describe("calls the owner's delegate on what the owner holds (ADR-0768)", () => 
     expect(stopped.record(root)).toMatchObject({ with: OWNER });
     expect(stopped.record(root).stopped).not.toBeNull();
     expect(callsWith(stopped)).toEqual([]);
-    expect(ownerWorkToCall(stopped.ledger)).toBe(false);
+    expect(ownerCallKeys(stopped.ledger)).toEqual([]);
     // Work the delegate did itself, which went up to the owner, is not sent back to it.
     const own = new Room();
     const mine = own.owner(yuna);
@@ -89,6 +91,47 @@ describe("calls the owner's delegate on what the owner holds (ADR-0768)", () => 
     own.end(yuna, mine);
     expect(own.record(mine)).toMatchObject({ with: OWNER, worker: yuna });
     expect(callsWith(own)).toEqual([]);
+    // pli_5858e4bf: its key stays the same from pass to pass, so the CLI reads the registry for it
+    // once, not on every pass, as pli_792894af would have made it on 2026-12-08.
+    const key = [`${mine}@${own.record(mine).revision}`];
+    expect(ownerCallKeys(own.ledger)).toEqual(key);
+    callsWith(own);
+    expect(ownerCallKeys(own.ledger)).toEqual(key);
+  });
+
+  it("does not call it on what the owner holds that is closed", () => {
+    // pli_5858e4bf: 106 closed records the owner held on 2026-12-08 must call nobody.
+    for (const aside of [false, true]) {
+      const { room, root } = removedWithoutLead();
+      const move = room.apply(
+        dropWork(room.ledger, { itemId: root, by: delegate, aside, ownerDelegate: true }),
+      );
+      expect(move.ok).toBe(true);
+      expect(room.record(root)).toMatchObject({
+        with: OWNER,
+        state: aside ? "aside" : "cancelled",
+      });
+      expect(ownerCallKeys(room.ledger)).toEqual([]);
+      expect(callsWith(room)).toEqual([]);
+    }
+  });
+
+  it("does not offer it again a call that missed for the last time at this revision", () => {
+    const { room, root } = removedWithoutLead();
+    const { revision } = room.record(root);
+    for (let miss = 0; miss < 2; miss += 1)
+      room.ledger = foldWorkLedger(
+        [
+          {
+            type: "plan.work.undelivered",
+            payload: { itemId: root, revision, code: "session_failed" },
+          },
+        ],
+        room.ledger,
+      );
+    expect(room.ledger.undelivered.get(root)).toMatchObject({ revision, final: true });
+    expect(ownerCallKeys(room.ledger)).toEqual([]);
+    expect(callsWith(room)).toEqual([]);
   });
 
   it("calls the delegate on its own work first, so the owner's list never starves it", () => {

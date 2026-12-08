@@ -12,6 +12,7 @@ import {
   sha256,
   returnWork,
   shownResults,
+  type WorkAgent,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
@@ -30,7 +31,11 @@ import { workCallText } from "../src/work-call-text.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { isOwnerDelegate, ownerDelegateFor } from "../src/work-owner-delegate.js";
 import { ownerDelegateOf } from "../src/work-room-deliveries.js";
-import { ownerDelegateParty } from "../src/work-room-owner-delegate.js";
+import {
+  launchRecordsStamp,
+  OwnerDelegates,
+  ownerDelegateParty,
+} from "../src/work-room-owner-delegate.js";
 import {
   caller,
   CONVERSATION,
@@ -288,37 +293,67 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     await expect(ownerDelegateParty(`${root}-missing`, launches())).rejects.toBeDefined();
   });
 
-  it("reads the delegate only while what the owner holds has a call to make, and calls it once", async () => {
+  it("reads the delegate once for a call it has not judged, and again only when a record or a conversation changes", async () => {
     const at = await room();
     const asked: string[] = [];
-    const ports = {
-      ownerDelegate: async (root: string) => {
-        asked.push(root);
-        return ownerDelegateParty(root, launches());
-      },
+    const reported: unknown[] = [];
+    const portOf = (read: (root: string) => Promise<WorkAgent | null>) => {
+      const delegates = new OwnerDelegates(read, () => launchRecordsStamp(launches()));
+      return {
+        ownerDelegate: {
+          of: (root: string, ledger: WorkLedger) => delegates.of(root, ledger),
+          unreadable: (_root: string, error: unknown) => reported.push(error),
+        },
+      };
     };
+    const ports = portOf(async (root) => {
+      asked.push(root);
+      return ownerDelegateParty(root, launches());
+    });
     expect(await ownerDelegateOf(ports, at.root, await at.ledger())).toBeNull();
     expect(asked).toEqual([]);
     const itemId = await at.stoppedAtTop();
     const ledger = await at.ledger();
-    const delegate = await ownerDelegateOf(ports, at.root, ledger);
-    expect(delegate).toEqual(party(at.yuna));
+    expect(await ownerDelegateOf(ports, at.root, ledger)).toEqual(party(at.yuna));
     expect(asked).toEqual([at.root]);
-    const calls = pendingWorkCalls(ledger, new Date().toISOString(), delegate);
+    // pli_5858e4bf: a call it judged is not read for again, as the delegate's own work that went up
+    // would have been on every pass.
+    expect(await ownerDelegateOf(ports, at.root, ledger)).toEqual(party(at.yuna));
+    expect(asked).toHaveLength(1);
+    const calls = pendingWorkCalls(ledger, new Date().toISOString(), party(at.yuna));
     expect(calls).toEqual([
       { itemId, revision: ledger.records.get(itemId)!.revision, agent: party(at.yuna) },
     ]);
-    // A registry that does not read makes no call this pass.
-    const failing = { ownerDelegate: () => Promise.reject(new Error("unreadable")) };
-    expect(await ownerDelegateOf(failing, at.root, ledger)).toBeNull();
-    expect(await ownerDelegateOf({}, at.root, ledger)).toBeNull();
+    // A conversation that starts may be the delegate's newest, so it is read again.
+    const later = `wsp_${"e".repeat(24)}`;
+    await launchedIn(at.yuna, later);
+    expect(await ownerDelegateOf(ports, at.root, ledger)).toEqual({
+      ...party(at.yuna),
+      workspaceId: later,
+    });
+    expect(asked).toHaveLength(2);
+    // A record that changes may be called anew, so it is read again, with the same conversations.
+    const record = ledger.records.get(itemId)!;
+    const changed = {
+      ...ledger,
+      records: new Map([...ledger.records, [itemId, { ...record, revision: record.revision + 1 }]]),
+    };
+    expect(await ownerDelegateOf(ports, at.root, changed)).not.toBeNull();
+    expect(asked).toHaveLength(3);
     // Once its call is delivered, it is not read or called again until the record changes.
     const called = {
       ...ledger,
       called: new Map([...ledger.called, [itemId, calls[0]!.revision]]),
     };
     expect(await ownerDelegateOf(ports, at.root, called)).toBeNull();
+    expect(asked).toHaveLength(3);
     expect(pendingWorkCalls(called, new Date().toISOString(), party(at.yuna))).toEqual([]);
+    // A registry that does not read makes no call this pass, says so, and is read again next pass.
+    const failing = portOf(() => Promise.reject(new Error("unreadable")));
+    expect(await ownerDelegateOf(failing, at.root, ledger)).toBeNull();
+    expect(await ownerDelegateOf(failing, at.root, ledger)).toBeNull();
+    expect(reported).toEqual([new Error("unreadable"), new Error("unreadable")]);
+    expect(await ownerDelegateOf({}, at.root, ledger)).toBeNull();
   });
 
   it("tells the delegate that the owner holds it and what it may do", async () => {

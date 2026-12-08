@@ -28,6 +28,7 @@ A record the owner holds and did not stop calls the owner's delegate, the agent 
 
 A record is not called to the delegate when:
 
+- it is closed, even though the owner held it when it closed;
 - the owner stopped it (only the owner's own words start it again);
 - the delegate is its worker (a worker never takes its own result, so the delegate's own work that went up waits for the owner);
 - its final call was already missed at this revision, as for any other call;
@@ -37,7 +38,9 @@ A record is not called to the delegate when:
 
 The work room reads the project's agents and finds the delegate as `lervo work` does. The call goes to the conversation of the delegate's newest hosted launch that was not retired. When the project has no delegate, or the delegate has no such conversation, nobody is called, as before.
 
-The registry is read only while a record the owner holds has a call to make. A registry that does not read makes no call in that pass. The record stays in the owner's list, and a later pass reads the registry again.
+The registry is read only when a record the owner holds has a revision with a call to make that the last read did not judge, or when a conversation started or was removed since, as the launch records' size and modification time show. A record that calls nobody at its revision, such as the delegate's own work or any record in a project without a delegate, keeps its revision, so it is judged once and not on every pass. Before review (pli_5858e4bf), such a record made every pass read the registry; on 2026-12-08, pli_792894af, Yuna's own work held by the owner, would have done so.
+
+A registry that does not read makes no call in that pass and is reported as `owner_delegate_unreadable` (rule_71ba2fb3). The report carries only its code; the error stays out of it, as for `work_records_unreadable`. It means that nobody was called on what the owner holds in that pass. The failed read is not kept, so the next pass reads the registry again, and the record stays in the owner's list meanwhile.
 
 ### 3. The order of calls
 
@@ -58,5 +61,5 @@ The delegate's turn on such a record moves nothing when it ends. Rule 2 judges o
 
 ## Verification
 
-- `packages/repository-knowledge/test/work-record-owner-delegate-calls.test.ts`: a conversation removed after its lead calls the delegate once, and its turn's end moves nothing. A record that changes again calls it again. Work that went up and a question to the owner call it. A stopped record, the delegate's own work, a missing delegate, and a held delegate call nobody. The delegate's own work is called first.
-- `apps/cli/test/work-owner-delegate.test.ts`: with the real store, registry, and launch records, the delegate's newest conversation that was not retired is found. The registry is read only while a call is due. A registry that does not read makes no call. The call's text names the three commands.
+- `packages/repository-knowledge/test/work-record-owner-delegate-calls.test.ts`: a conversation removed after its lead calls the delegate once, and its turn's end moves nothing. A record that changes again calls it again. Work that went up and a question to the owner call it. A stopped record, a closed record, a final missed call, the delegate's own work, a missing delegate, and a held delegate call nobody. The delegate's own work keeps its key from pass to pass. The delegate's own work is called first.
+- `apps/cli/test/work-owner-delegate.test.ts`: with the real store, registry, and launch records, the delegate's newest conversation that was not retired is found. The registry is read once for each revision it did not judge, and again after a record or the launch records change. A registry that does not read makes no call, is reported, and is read again on the next pass. The call's text names the three commands.
