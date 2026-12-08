@@ -14,6 +14,7 @@ import {
   skippedGitHookAttentionItems,
 } from "../src/knowledge-git-hook-attention.js";
 import { installKnowledgeGitHooks } from "../src/upgrade-knowledge-git-hooks.js";
+import { claimPushedHeads } from "../src/work-pushed-marker.js";
 import {
   applyKnowledgeGitHooks,
   inspectKnowledgeGitHooks,
@@ -293,4 +294,59 @@ describe("the repository's own hook after Lervo's gate", () => {
       `${remote} ${remote}\nrefs/heads/main ${head} refs/heads/main ${"0".repeat(40)}\n`,
     );
   });
+
+  /** A checkout whose first commit is in, with a bare remote and its pushed-heads marker (ADR-0789). */
+  async function pushing(gate: string, prePush: string) {
+    const remote = await temporary("lervo-git-hooks-remote-");
+    await execute("git", ["-C", remote, "init", "-q", "--bare"]);
+    const checkout = await withRepositoryHooks(gate, { "pre-push": prePush });
+    expect((await checkout.commit()).ran).toBe(true);
+    const head = (await execute("git", ["-C", checkout.root, "rev-parse", "HEAD"])).stdout.trim();
+    const marker = () =>
+      readFile(resolve(checkout.root, ".git/lervo/pushed"), "utf8").catch(() => null);
+    return { ...checkout, remote, head, marker };
+  }
+
+  it("names each branch head a push sends, and the turn's end claims it until released", async () => {
+    const { root, remote, head, run, marker } = await pushing(
+      "exit 0",
+      "#!/bin/sh\ncat >/dev/null\n",
+    );
+    expect((await run(["push", "-q", remote, "main", "main:refs/heads/work"])).ran).toBe(true);
+    const lines = (await marker())!.trimEnd().split("\n");
+    expect(lines.map((line) => line.split(" ").slice(0, 2).join(" "))).toEqual([
+      `${head} refs/heads/main`,
+      `${head} refs/heads/work`,
+    ]);
+    const heads = [
+      { commit: head, ref: "refs/heads/main" },
+      { commit: head, ref: "refs/heads/work" },
+    ];
+    expect((await claimPushedHeads(root))!.heads).toEqual(heads);
+    expect(await marker()).toBeNull();
+    // A claim that was not released is read again by the next end.
+    const again = (await claimPushedHeads(root))!;
+    expect(again.heads).toEqual(heads);
+    await again.release();
+    expect((await claimPushedHeads(root))!.heads).toEqual([]);
+  });
+
+  it("names nothing for a push the repository hook or the gate refuses, a tag, or a deletion", async () => {
+    const refused = await pushing("exit 0", "#!/bin/sh\nexit 1\n");
+    expect((await refused.run(["push", "-q", refused.remote, "main"])).ran).toBe(false);
+    expect(await refused.marker()).toBeNull();
+    const held = await pushing(
+      `[ "$4" = push ] && { echo 'Held' >&2; exit 3; }; exit 0`,
+      "#!/bin/sh\nexit 0\n",
+    );
+    expect((await held.run(["push", "-q", held.remote, "main"])).ran).toBe(false);
+    expect(await held.marker()).toBeNull();
+    const other = await pushing("exit 0", "#!/bin/sh\nexit 0\n");
+    expect((await other.run(["push", "-q", other.remote, "main:refs/heads/gone"])).ran).toBe(true);
+    await (await claimPushedHeads(other.root))!.release();
+    await execute("git", ["-C", other.root, "tag", "v1"]);
+    const tagAndDelete = ["push", "-q", other.remote, "v1", ":refs/heads/gone"];
+    expect((await other.run(tagAndDelete)).ran).toBe(true);
+    expect((await claimPushedHeads(other.root))!.heads).toEqual([]);
+  }, 30_000);
 });

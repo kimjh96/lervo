@@ -291,7 +291,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 [ADR-0788](../../decisions/operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) tags the ADE release at its approved head before it merges, as ADR-0767 does for the CLI, and removes the provider hooks that read a `gh pr merge` command. It replaces the two hook items under ADR-0712 and ADR-0725 above:
 
 - [ ] `ade-release.yml` takes a pinned dispatch, ADE preparation refuses a tagged version, the release wait judges the bot's ADE preparation as it is, and the release-held, release-behind, and merge window hooks and their attention are removed (Haru, `pli_74f5686d`). Done when the pull request merges and Orin reviewed it.
-- [ ] The merge-result turn hold of ADR-0748 is replaced by landing read from the commits that reach `main` (Haru, `pli_74f5686d`). Done when no hook in `apps/cli/src` matches a merge command and a test shows a web or `gh api` merge lands the record.
+- [x] The merge-result turn hold of ADR-0748 is replaced by landing read from the heads an agent pushed that reach `main` ([ADR-0789](../../decisions/coordination/work-records/0789-land-a-record-by-the-heads-its-agent-pushed.md); Haru, `pli_74f5686d`). No hook in `apps/cli/src` matches a merge command, and `work-record-pushed.test.ts` shows a web or `gh api` merge landing the record.
 
 ## Related contracts
 

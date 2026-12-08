@@ -1,7 +1,8 @@
 # ADR-0748: Hold a turn that merged while its record has no result commit
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-07
+Superseded by: [ADR-0789](0789-land-a-record-by-the-heads-its-agent-pushed.md) (a record lands by the heads its agent pushed, whichever way the merge happened; this hold and its code are removed)
 Amends: [ADR-0737](0737-judge-work-records-by-what-they-wait-for.md) (section 4, landing)
 Related: [ADR-0731](0731-name-the-record-behind-every-next-step-at-turn-end.md) (the turn-end hold), [ADR-0738](../../knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (reading a turn's tool calls), [ADR-0700](0700-call-agents-only-when-work-changes.md) (Lervo calls no forge), [what a record waits for](../../../specifications/knowledge/work-records/observed-waits.md), [next steps](../../../specifications/knowledge/work-records/next-steps.md), pli_dd0467c9
 

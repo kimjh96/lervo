@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:32f610c614160bf51707f4cbf3c88d8258bd933cf98d5dec745dae586b26442b",
+      "contentHash": "sha256:01c30d7d80acaa5bbae107643672fa94a6995ab195125d9d4ba50ace22480759",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
@@ -235,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:a45f137e20e5b1f3aa911a3fa11a9dee70fc383f1423dc7e023d3d04d4617e8c",
+      "contentHash": "sha256:bc5fa61f1d2ed0ce4bf3e3e2649f51d09ac2c7293b8e72516aaef81f3bf0b410",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, plan-ledger, hosted-session, room, coordination, knowledge store, work record, and turn rule check ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
@@ -245,6 +245,13 @@
       "contentHash": "sha256:99d30acfb1f343023fc330e302816cde1cf1938074e2cb1a9e9e95719983aead",
       "responsibility": "Declarative terminal observation event schemas",
       "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, and paired counts are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, persistence, privacy enforcement, and reporting remain separate.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/schemas/src/work-record-event.ts",
+      "contentHash": "sha256:e453dd53a7e32eecedec9ca20200eb70b392c1dfb19d481266d191359f6b60ee",
+      "responsibility": "Declarative work record event payload schemas",
+      "rationale": "The module declares the payload schema of each plan.work event type, one constant per type, over shared field fragments such as item, agent, revision, and commit. A new event type, such as plan.work.pushed (ADR-0789), adds one constant beside the others. Folding, deciding, persistence, and catalog registration remain in repository-knowledge and schema-catalog.ts.",
       "disposition": "cohesive"
     },
     {

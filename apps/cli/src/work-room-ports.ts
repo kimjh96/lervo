@@ -32,6 +32,7 @@ import type { WorkArrival } from "./work-arrivals.js";
 import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
+import { claimPushedHeads } from "./work-pushed-marker.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
@@ -221,6 +222,10 @@ export function workRoomPorts(
     },
     landed: landedBy,
     onMain: onDefaultBranch,
+    pushed: async (sessionId) => {
+      const worktree = await worktreeOf(sessionId).catch(() => null);
+      return worktree === null ? null : claimPushedHeads(worktree);
+    },
     lastMessage: async (sessionId, since, addressed) => {
       const transcript = await sessionTranscript(sessionId).catch(() => null);
       const sinceMs = since === null || Number.isNaN(Date.parse(since)) ? null : Date.parse(since);

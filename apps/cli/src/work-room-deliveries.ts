@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { JoinFailure } from "./room-join-failures.js";
+import type { ClaimedPushes } from "./work-pushed-marker.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 import { lastWorked, readable, resultCommits } from "./work-room-records.js";
 
@@ -86,6 +87,11 @@ export interface WorkRoomPorts {
    * has the landing wait and none closes by landing.
    */
   onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
+   * The heads the session's checkout pushed since its last turn end read them, claimed (ADR-0789);
+   * absent, or null, where no hook names them, so no record lands by a push.
+   */
+  pushed?(sessionId: string): Promise<ClaimedPushes | null>;
   /**
    * The last message of the session's agent, from its transcript: the words of the turn that ran at
    * `since`, with the earlier messages `named` accepts, or of its last turn when `since` is null.

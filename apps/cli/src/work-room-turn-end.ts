@@ -11,6 +11,7 @@ import {
   MAXIMUM_BACKED_NAMES,
   nextStepsOfTurn,
   ownerStopped,
+  pushedHeadEvents,
   shownNextSteps,
   turnNames,
   withHeldEnd,
@@ -20,6 +21,7 @@ import {
   type NamedInTurn,
   type WorkLedger,
   type WorkMove,
+  type WorkPushedHead,
   type WorkTurnEnd,
   type WorkTurnEnding,
   type OnMain,
@@ -63,6 +65,8 @@ export interface TurnEndInput {
   readonly namesSaved: boolean;
   /** The session's provider, whose account a usage limit is: its normal answer ends all of them. */
   readonly provider?: string;
+  /** What the turn's checkout pushed (ADR-0789); a whole or held end keeps it with its record. */
+  readonly pushed?: readonly WorkPushedHead[];
 }
 
 /**
@@ -122,13 +126,26 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
         ? ownerStopped(base, agent)
         : nothing;
   const named = namedIn(input);
-  if (part === "held") return withHeldEnd(judged, base, named, input.namesSaved);
+  if (part === "held")
+    return withPushes(withHeldEnd(judged, base, named, input.namesSaved), base, input);
   const whole = withTurnNames(judged, base, named);
-  if (part === "whole" || !whole.ok) return whole;
+  if (part === "whole") return withPushes(whole, base, input);
+  if (!whole.ok) return whole;
   return {
     ...whole,
     events: [...wait, ...whole.events.filter(({ type }) => NAME_EVENTS.has(type))],
   };
+}
+
+/** A turn end's move with the events that keep the turn's pushed heads with its record (ADR-0789). */
+function withPushes(move: WorkMove, base: WorkLedger, input: TurnEndInput): WorkMove {
+  if (!move.ok || input.pushed === undefined || input.pushed.length === 0) return move;
+  const pushed = pushedHeadEvents(base, {
+    agent: input.agent,
+    itemId: input.turn?.itemId ?? null,
+    heads: input.pushed,
+  });
+  return pushed.length === 0 ? move : { ...move, events: [...pushed, ...move.events] };
 }
 
 type TurnEndPorts = Pick<
@@ -140,6 +157,7 @@ type TurnEndPorts = Pick<
   | "nextNamed"
   | "move"
   | "onMain"
+  | "pushed"
   | "sessionDigest"
 >;
 
@@ -243,6 +261,9 @@ export async function saveTurnEnd(
   const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
   const landed = await landedOf(ports, root, shown);
   const onMain = await onMainOf(ports, root, shown);
+  // A names part keeps no heads: its held part, which ends the turn, reads them.
+  const pushes =
+    part === "names" ? null : ((await ports.pushed?.(sessionId).catch(() => null)) ?? null);
   const saved = await ports.move(root, (ledger) =>
     turnEndMove(ledger, {
       agent,
@@ -259,9 +280,12 @@ export async function saveTurnEnd(
       part,
       heldSince: held.since,
       namesSaved: held.earlier !== undefined,
+      ...(pushes === null ? {} : { pushed: pushes.heads }),
       ...(provider === undefined ? {} : { provider }),
     }),
   );
+  // A marker whose heads were not written stays for the next end.
+  if (saved.ok) await pushes?.release().catch(() => undefined);
   const shownNames = mention(ports, sessionId, saved, part, held.earlier);
   if (part !== "held")
     await tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest });

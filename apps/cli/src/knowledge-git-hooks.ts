@@ -6,6 +6,8 @@
 // `core.hooksPath` Lervo did not set, such as husky's, gets nothing either. A repository keeps its own
 // check in the tracked `.lervo/hooks/<hook>`, which Lervo's hook runs once the gate lets the action
 // run, in a checkout that opted in (ADR-0704), so it needs no file of its own in the hooks directory.
+// The `pre-push` hook also names each head a push sends, which the turn's end keeps with its work
+// record so the record lands by it, whichever way the merge happens (ADR-0789).
 import { execFile } from "node:child_process";
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -32,38 +34,75 @@ const REPOSITORY_GIT_HOOK_DIRECTORY = ".lervo/hooks";
 export const REPOSITORY_GIT_HOOKS_CONFIG = "lervo.repositoryHooks";
 
 /**
+ * Git's `pre-push` input, kept in a file so the repository's hook reads it after the hook has. Where
+ * no file can be made, the repository's hook reads Git's input itself and no head is kept.
+ */
+const PUSH_INPUT = `input=$(mktemp "\${TMPDIR:-/tmp}/lervo-push.XXXXXX") || input=
+[ -z "$input" ] || cat >"$input" || { rm -f "$input"; input=; }`;
+
+/**
+ * Appends \`<commit> <remote ref> <time>\` for each head the push sends, a deletion's zero commit
+ * aside, to \`lervo/pushed\` under the Git directory (ADR-0789). A failure keeps no head and never
+ * refuses the push.
+ */
+const PUSHED_MARKER = `lervo_pushed() {
+  marker=$(git rev-parse --git-path lervo/pushed 2>/dev/null) || return 0
+  mkdir -p "$(dirname "$marker")" 2>/dev/null || return 0
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$local_sha" in
+      *[!0]*) printf '%s %s %s\\n' "$local_sha" "$remote_ref" "$at" >>"$marker" 2>/dev/null ;;
+    esac
+  done
+  return 0
+}
+`;
+
+/**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
  * failed-open marker, which the next Lervo call in the checkout records. A gate that finished in time
  * stops and reaps the watchdog, so the hook prints nothing about it. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
  * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
- * is there but cannot run refuses the action with the reason.
+ * is there but cannot run refuses the action with the reason. A `pre-push` keeps Git's input in a
+ * file first, and once the push is let run, appends each branch head it sends to the pushed-heads
+ * marker, which the turn's end in the checkout keeps with its work record (ADR-0789).
  */
 export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
+  const push = hook === "pre-push";
   return `#!/bin/sh
-${KNOWLEDGE_GIT_HOOK_MARKER} v2 (${hook}). Lervo replaces this file on upgrade.
+${KNOWLEDGE_GIT_HOOK_MARKER} v3 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
 # Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
 action=${action}
+${push ? PUSH_INPUT : "input="}
 lervo_failed_open() {
   marker=$(git rev-parse --git-path lervo/failed-open 2>/dev/null) || return 0
   mkdir -p "$(dirname "$marker")" 2>/dev/null || return 0
   printf '%s git_hook %s\\n' "$action" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$marker" 2>/dev/null
   return 0
 }
-repository_hook() {
-  [ "$(git config --bool --get ${REPOSITORY_GIT_HOOKS_CONFIG} 2>/dev/null)" = true ] || exit 0
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
-  own="$top/${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook}"
-  [ -e "$own" ] || exit 0
-  if [ ! -f "$own" ] || [ ! -x "$own" ]; then
-    echo "lervo: $own is not an executable file, so the ${action} is refused." >&2
-    exit 1
+${push ? PUSHED_MARKER : ""}repository_hook() {
+  status=0
+  if [ "$(git config --bool --get ${REPOSITORY_GIT_HOOKS_CONFIG} 2>/dev/null)" = true ] &&
+    top=$(git rev-parse --show-toplevel 2>/dev/null) &&
+    own="$top/${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook}" && [ -e "$own" ]; then
+    if [ ! -f "$own" ] || [ ! -x "$own" ]; then
+      echo "lervo: $own is not an executable file, so the ${action} is refused." >&2
+      status=1
+    elif [ -n "$input" ]; then
+      "$own" "$@" <"$input"
+      status=$?
+    else
+      "$own" "$@"
+      status=$?
+    fi
   fi
-  exec "$own" "$@"
+  ${push ? '[ "$status" -ne 0 ] || [ -z "$input" ] || lervo_pushed <"$input"\n  ' : ""}[ -z "$input" ] || rm -f "$input"
+  exit "$status"
 }
 command -v lervo >/dev/null 2>&1 || { lervo_failed_open; repository_hook "$@"; }
 # The gate writes to a file, not to Git's output, so nothing it leaves running keeps Git waiting.
@@ -81,6 +120,7 @@ wait "$watchdog" 2>/dev/null
 if [ "$status" -eq ${HELD_STATUS} ]; then
   cat "$output" >&2
   rm -f "$output"
+  [ -z "$input" ] || rm -f "$input"
   exit 1
 fi
 rm -f "$output"
