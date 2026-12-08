@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { freshnessDiffPieces } from "../src/freshness-diff-pieces.js";
@@ -9,38 +14,79 @@ const HEADER = [
   "+++ b/src/a.ts",
 ];
 
-/** The lines of a text, one-based, as a diff numbers them. */
-const linesOf = (text: string) => text.split("\n").slice(0, -1);
+/** The lines of a text, one-based, as a diff numbers them; a last line may lack its newline. */
+const linesOf = (text: string) =>
+  text === "" ? [] : (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
+
+interface PieceHunk {
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+  body: string[];
+}
+
+/** The hunks of `piece` after `header`; git omits a count of one. */
+function hunksOf(piece: string, header: readonly string[]): PieceHunk[] {
+  const lines = linesOf(piece);
+  expect(lines.slice(0, header.length)).toEqual(header);
+  const hunks: PieceHunk[] = [];
+  for (const line of lines.slice(header.length)) {
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(line);
+    if (match !== null) {
+      const [, oldStart, oldCount, newStart, newCount] = match;
+      hunks.push({
+        oldStart: Number(oldStart),
+        oldCount: Number(oldCount ?? 1),
+        newStart: Number(newStart),
+        newCount: Number(newCount ?? 1),
+        body: [],
+      });
+      continue;
+    }
+    expect(hunks.length, piece).toBeGreaterThan(0);
+    // A no-newline marker never starts a hunk: it belongs to the line before it.
+    if (line.startsWith("\\")) expect(hunks.at(-1)!.body.length, piece).toBeGreaterThan(0);
+    hunks.at(-1)!.body.push(line);
+  }
+  return hunks;
+}
+
+/** The zero-based index a side starts at: git names the line before a side that covers none. */
+const startIndex = (start: number, count: number) => (count === 0 ? start : start - 1);
 
 /**
- * Applies the pieces in order to `old`, the way `git apply` reads each hunk: its old side must
- * match the text at its old line as earlier pieces left it, numbered by its new side.
+ * ADR-0790: each piece is the file header and hunks that keep the whole diff's line numbers. Every
+ * hunk's old side is the old file's lines at its old start and its new side the new file's lines at
+ * its new start, and together the pieces carry every line of the whole diff once, in order. The
+ * pieces are not patches applied one after another: a later piece's old side does not count what an
+ * earlier piece added or removed.
  */
-function apply(old: string, pieces: readonly string[]): string {
-  let text = linesOf(old);
-  for (const piece of pieces) {
-    expect(piece.startsWith(`${HEADER.join("\n")}\n@@ `)).toBe(true);
-    const lines = linesOf(piece).slice(HEADER.length);
-    for (let index = 0; index < lines.length;) {
-      const [, oldStart, oldCount, newStart, newCount] = /^@@ -(\d+),(\d+) \+(\d+),(\d+) @@/u
-        .exec(lines[index]!)!
-        .map(Number);
-      const body: string[] = [];
-      for (index += 1; index < lines.length && !lines[index]!.startsWith("@@ "); index += 1)
-        body.push(lines[index]!);
+function expectPieces(old: string, next: string, diff: string, pieces: readonly string[]): void {
+  const diffLines = linesOf(diff);
+  const header = diffLines.slice(
+    0,
+    diffLines.findIndex((line) => line.startsWith("@@ ")),
+  );
+  const [oldLines, newLines] = [linesOf(old), linesOf(next)];
+  const carried: string[] = [];
+  for (const piece of pieces)
+    for (const hunk of hunksOf(piece, header)) {
+      const body = hunk.body.filter((line) => !line.startsWith("\\"));
       const before = body.filter((line) => !line.startsWith("+")).map((line) => line.slice(1));
       const after = body.filter((line) => !line.startsWith("-")).map((line) => line.slice(1));
-      expect([before.length, after.length]).toEqual([oldCount, newCount]);
-      // Earlier pieces already applied, so a hunk's new side is where its lines now start.
-      const at = (newCount === 0 ? newStart! + 1 : newStart!) - 1;
-      expect(at).toBe(
-        (oldCount === 0 ? oldStart! + 1 : oldStart!) - 1 + text.length - linesOf(old).length,
-      );
-      expect(text.slice(at, at + before.length)).toEqual(before);
-      text = [...text.slice(0, at), ...after, ...text.slice(at + before.length)];
+      expect([before.length, after.length], piece).toEqual([hunk.oldCount, hunk.newCount]);
+      const oldAt = startIndex(hunk.oldStart, hunk.oldCount);
+      const newAt = startIndex(hunk.newStart, hunk.newCount);
+      expect(oldLines.slice(oldAt, oldAt + hunk.oldCount), piece).toEqual(before);
+      expect(newLines.slice(newAt, newAt + hunk.newCount), piece).toEqual(after);
+      carried.push(...hunk.body);
     }
-  }
-  return `${text.join("\n")}\n`;
+  const whole = hunksOf(diff, header).flatMap((hunk) => hunk.body);
+  for (const kind of ["-", "+", " ", "\\"])
+    expect(carried.filter((line) => line.startsWith(kind))).toEqual(
+      whole.filter((line) => line.startsWith(kind)),
+    );
 }
 
 const values = (count: number, changed: (index: number) => boolean) =>
@@ -94,7 +140,7 @@ describe("freshness diff pieces", () => {
     // Room for two hunks beside the header, not three.
     const pieces = freshnessDiffPieces(diff, within(diff.length - 100))!;
     expect(pieces.map((piece) => piece.match(/^@@ /gmu)!.length)).toEqual([2, 1]);
-    expect(apply(old, pieces)).toBe(next);
+    expectPieces(old, next, diff, pieces);
   });
 
   it("cuts a hunk over the bound between rows, each removal beside its addition", () => {
@@ -110,7 +156,7 @@ describe("freshness diff pieces", () => {
       const added = piece.split("\n").filter((line) => /^\+const/u.test(line));
       expect(added.map((line) => `-${line.slice(1).replace("= 2", "= 1")}`)).toEqual(removed);
     }
-    expect(apply(old, pieces)).toBe(next);
+    expectPieces(old, next, diff, pieces);
   });
 
   it("cuts a change of unequal sides, and keeps a no-newline marker with its line", () => {
@@ -131,25 +177,35 @@ describe("freshness diff pieces", () => {
     const pieces = freshnessDiffPieces(`${diff}\n`, within(HEADER.join("\n").length + 60))!;
     expect(pieces.length).toBeGreaterThanOrEqual(2);
     expect(pieces.join("")).toContain("+y\n\\ No newline at end of file\n");
-    // The marker never starts a piece's body, and the pieces rebuild the new text.
+    // The marker never starts a piece's body, and each hunk sits at its lines of either file.
     for (const piece of pieces) expect(piece).not.toMatch(/@@\n\\/u);
-    expect(
-      apply(
-        old,
-        pieces.map((piece) => piece.replace("\\ No newline at end of file\n", "")),
-      ),
-    ).toBe("x\ne\ny\n");
+    expectPieces(old, "x\ne\ny", `${diff}\n`, pieces);
   });
 
   it("writes a side that covers no line at the line before it, as git does", () => {
     const added = [...HEADER, "@@ -0,0 +1,4 @@", "+a", "+b", "+c", "+d"].join("\n");
     // Room for two added lines beside the header, not four.
     const pieces = freshnessDiffPieces(`${added}\n`, within(HEADER.join("\n").length + 24))!;
+    // Both pieces count the old side from the old file, which is empty: they are not applied in
+    // order, and the second names the new lines 3 and 4 where the whole diff has them.
     expect(pieces.map((piece) => piece.split("\n")[HEADER.length])).toEqual([
       "@@ -0,0 +1,2 @@",
       "@@ -0,0 +3,2 @@",
     ]);
-    expect(apply("", pieces)).toBe("a\nb\nc\nd\n");
+    expectPieces("", "a\nb\nc\nd\n", `${added}\n`, pieces);
+  });
+
+  it("keeps what follows a hunk header on every piece cut from that hunk", () => {
+    const old = values(40, () => false);
+    const next = values(40, (i) => i >= 5 && i < 35);
+    const diff = unified(old, next).replace(/^(@@ [^@]+ @@)$/mu, "$1 function values() {");
+    const pieces = freshnessDiffPieces(diff, within(600))!;
+    expect(pieces.length).toBeGreaterThanOrEqual(3);
+    for (const piece of pieces)
+      expect(piece.split("\n")[HEADER.length]).toMatch(
+        /^@@ -\d+,\d+ \+\d+,\d+ @@ function values\(\) \{$/u,
+      );
+    expectPieces(old, next, diff, pieces);
   });
 
   it("returns null for a diff without hunks, and for a row that does not fit alone", () => {
@@ -162,4 +218,70 @@ describe("freshness diff pieces", () => {
     );
     expect(freshnessDiffPieces(diff, within(HEADER.join("\n").length + 10))).toBeNull();
   });
+});
+
+describe("freshness diff pieces of real git diffs", () => {
+  /** A fixed linear congruential sequence, so a failure names its round. */
+  let seed = 1552;
+  const random = () => {
+    seed = (seed * 1_103_515_245 + 12_345) & 0x7f_ff_ff_ff;
+    return seed / 0x7f_ff_ff_ff;
+  };
+  const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
+  const WORDS = ["alpha", "function f() {", "}", "", "  return x;", "-- dash", "++ plus", "\\ x"];
+  const textOf = (lines: readonly string[], newline: boolean) =>
+    lines.length === 0 ? "" : `${lines.join("\n")}${newline ? "\n" : ""}`;
+  /** `old` with lines removed, changed, and inserted at random. */
+  function edited(old: readonly string[]): string[] {
+    const next: string[] = random() < 0.15 ? ["head line"] : [];
+    for (const line of old) {
+      const roll = random();
+      if (roll >= 0.1) next.push(roll < 0.2 ? `${line} changed` : line);
+      if (random() < 0.08)
+        for (let count = Math.ceil(random() * 4), j = 0; j < count; j += 1)
+          next.push(`${pick(WORDS)} new${j}`);
+    }
+    return next;
+  }
+
+  it(
+    "keeps every hunk of every piece at its lines of the old and new file",
+    { timeout: 60_000 },
+    () => {
+      const directory = mkdtempSync(join(tmpdir(), "lervo-diff-pieces-"));
+      const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+      let cut = 0;
+      try {
+        for (let round = 0; round < 400; round += 1) {
+          const oldLines = Array.from(
+            { length: Math.floor(random() * 60) },
+            (_, i) => `${pick(WORDS)} ${i}`,
+          );
+          const old = textOf(oldLines, random() < 0.85);
+          const next = textOf(edited(oldLines), random() < 0.85);
+          if (old === next) continue;
+          writeFileSync(join(directory, "a"), old);
+          writeFileSync(join(directory, "b"), next);
+          const context = pick([0, 1, 3]);
+          const git = spawnSync(
+            "git",
+            ["diff", "--no-index", "--no-color", "--no-ext-diff", `-U${context}`, "--", "a", "b"],
+            { cwd: directory, encoding: "utf8", env },
+          );
+          expect(git.status, git.stderr).toBe(1);
+          const diff = git.stdout;
+          const bound = Math.floor(diff.indexOf("\n@@ ") + 30 + random() * diff.length);
+          const pieces = freshnessDiffPieces(diff, within(bound));
+          if (pieces === null) continue;
+          if (pieces.length > 1) cut += 1;
+          for (const piece of pieces) expect(Buffer.byteLength(piece)).toBeLessThanOrEqual(bound);
+          expectPieces(old, next, diff, pieces);
+        }
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+      // Most rounds cut the diff, so the oracle reads pieces, not whole diffs.
+      expect(cut).toBeGreaterThan(200);
+    },
+  );
 });

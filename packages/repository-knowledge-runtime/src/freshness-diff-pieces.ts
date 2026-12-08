@@ -1,7 +1,9 @@
-// ADR-0790: one changed path's unified diff, cut into pieces that are each a valid diff of the same
-// files. Pieces are whole hunks while they fit; a hunk over the bound alone is cut between rows,
-// where a row is a context line or the k-th removed line of a change with its k-th added line, so
-// a removal never goes to a page without the line that replaced it.
+// ADR-0790: one changed path's unified diff, cut into pieces that each repeat the file header and
+// keep the whole diff's line numbers: a hunk's old side counts lines of the old file and its new side
+// lines of the new file. Pieces are evidence a reader reads, not patches applied one after another.
+// Pieces are whole hunks while they fit; a hunk over the bound alone is cut between rows, where a
+// row is a context line or the k-th removed line of a change with its k-th added line, so a removal
+// never goes to a page without the line that replaced it.
 
 /** A context line, or the removed and added lines that one position of a change replaces. */
 type Row =
