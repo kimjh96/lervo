@@ -295,9 +295,11 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
         );
         // The database holds the window alone: members that left it are deleted.
         const db = new DatabaseSync(windowFile(), { readOnly: true });
-        const held = db.prepare("SELECT event_id FROM members ORDER BY position").all();
+        const held = db.prepare("SELECT event_id FROM members ORDER BY position").all() as {
+          event_id: string;
+        }[];
         db.close();
-        expect(held.map((row) => `@event/${String(row.event_id)}`)).toEqual(
+        expect(held.map((row) => `@event/${row.event_id}`)).toEqual(
           carried.map((source) => source.path),
         );
       }
