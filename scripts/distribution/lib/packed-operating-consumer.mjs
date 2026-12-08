@@ -255,7 +255,7 @@ async function verifyPackedAttention(runCli, workstreamId, candidateId) {
   const attention = parsed(await runCli(["application", "attention", "--json"]));
   assert.equal(attention.schemaVersion, 1);
   assert.equal(attention.kind, "operating_attention.report");
-  assert.equal(attention.workstreamId, workstreamId);
+  assert.equal(attention.workstream.workstreamId, workstreamId);
   assert.equal(attention.coverage.workstream, "current");
   assert.equal(attention.coverage.canonicalization, "complete");
   // ADR-0776: attention reads the lifecycle recorded for this revision ("cached") and inspects it
