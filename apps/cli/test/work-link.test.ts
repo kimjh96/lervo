@@ -257,6 +257,27 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(made.runs("orin", "2026-12-02T10:05:00.000Z")).toBe(false);
   });
 
+  it("dates a turn by when a message was first given, though the same number is given again", () => {
+    const { made, setNow } = link();
+    made.sent("juno", CALL, false);
+    setNow("2026-12-02T10:05:00.000Z");
+    made.sent("juno", CALL, false);
+    // A change at 10:01 may be the turn's own, which began with the call at 10:00.
+    expect(made.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(true);
+  });
+
+  it("still knows when a turn the owner stopped began", async () => {
+    const { made, setNow } = link();
+    setNow("2026-12-02T10:00:00.000Z");
+    made.sent("juno", CALL, false);
+    await made.stop("juno");
+    // Its end is still to come, so it runs; a change written before it began is not its own.
+    expect(made.runs("juno")).toBe(true);
+    expect(made.runs("juno", "2026-12-02T09:59:00.000Z")).toBe(false);
+    expect(made.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(true);
+    await made.settled();
+  });
+
   it("takes a turn whose process ended for a cut off one, and a session without a turn for nothing", async () => {
     const { made, did } = link();
     made.sent("juno", CALL, false);
