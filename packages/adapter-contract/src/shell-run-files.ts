@@ -1,8 +1,11 @@
 // The files one shell command writes and the files it runs (ADR-0743, ADR-0761). A file the
 // repository holds is repository code, which a denial does not read; a file the same command
 // writes and then runs is the call's own code, hidden in a file: `printf '…' > x.sh && sh x.sh`,
-// or `cp "$(which gh)" ./hh && ./hh pr review 1`.
+// or `cp "$(which gh)" ./hh && ./hh pr review 1`. So is a file an earlier call of the same turn
+// surely wrote: its text, where the call shows it, is read where a later call runs the file.
 import { basename } from "node:path";
+
+import { SHELLS } from "./shell-program-kinds.js";
 
 /**
  * Programs whose operands are never files they write, so a word after one is not a file the
@@ -112,4 +115,119 @@ export function callWrittenRuns(
         ),
     )
     .map((run) => run.text);
+}
+
+/**
+ * A file a call surely writes, with the text it writes when the call shows it, for a later call
+ * that runs the file (ADR-0761); null when the call does not show it, as for a copy or a download.
+ */
+export type WrittenFile = NamedFile & { readonly content: string | null };
+
+/** `word` as a file a call writes with `content`, or null for an empty word. */
+export function writtenFile(word: string | undefined, content: string | null): WrittenFile | null {
+  const named = namedFile(word);
+  return named === null ? null : { ...named, content };
+}
+
+/** What runs a file: a shell reads it, it runs itself (`./x`), or another program runs it. */
+export type RunHow = "shell" | "self" | "program";
+
+/** The files an earlier call wrote that a run is: by name, as `callWrittenRuns` matches them. */
+export function earlierWritesRun(run: RunFile, earlier: readonly WrittenFile[]): WrittenFile[] {
+  return earlier.filter((write) => write.name === run.name && (run.file || write.path));
+}
+
+/**
+ * Whether a shell reads `content` as `how` runs it. A file that runs itself is read by the
+ * program its `#!` line names, through `env` too, and by a shell when it has no such line.
+ */
+export function readsAsShell(how: RunHow, content: string): boolean {
+  if (how !== "self") return how === "shell";
+  const line = /^#!\s*(\S+)(?:\s+(?:-S\s+)?(\S+))?/u.exec(content);
+  if (line === null) return true;
+  const program = fileName(line[1]!);
+  return SHELLS.has(program === "env" ? fileName(line[2] ?? "") : program);
+}
+
+/** Programs that copy, move, or link a file to their last operand. */
+const COPIES = new Set(["cp", "mv", "ln", "install", "rsync", "scp"]);
+/** An option whose value names the file a program writes: `-o out`, `--output=out`, `-O out`. */
+const OUTPUT = /^(?:-o|-O|--output|--output-document)(?:=(.*))?$|^-o(.+)$/u;
+
+/**
+ * The text a statement writes on its output: an `echo`'s or a `printf`'s words, with `\n` and
+ * `\t` read as they write them, or what `tee`, `cat` with no file, or no program passes on from a
+ * here-document or a here-string. Null where the statement does not show it: a `printf` format
+ * it fills, a file `cat` reads, or input from a pipe.
+ */
+function outputText(words: readonly string[], input: readonly string[]): string | null {
+  const [program, ...rest] = words;
+  if (program === "echo" || program === "printf") {
+    const text = program === "echo" && /^-[neE]+$/u.test(rest[0] ?? "") ? rest.slice(1) : rest;
+    if (program === "printf" && (text[0] ?? "").replaceAll("%%", "").includes("%")) return null;
+    return text.join(" ").replaceAll("\\n", "\n").replaceAll("\\t", "\t");
+  }
+  const passes =
+    program === undefined || program === "tee" || (program === "cat" && rest.length === 0);
+  return passes && input.length > 0 ? input.join("\n") : null;
+}
+
+/**
+ * The files `sed -i` or `perl -i` edits in place: its operands other than its script, which is
+ * the first operand unless an option gives it, as `sed -e …`, `sed -f …`, or `perl -pe …` do.
+ */
+function editedFiles(program: "sed" | "perl", words: readonly string[]): string[] {
+  const script =
+    program === "sed" ? /^-[a-zA-Z]*[ef]$|^--(?:expression|file)$/u : /^-[a-zA-Z]*[eE]$/u;
+  const operands: string[] = [];
+  let given = false;
+  for (let at = 1; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (script.test(word)) {
+      given = true;
+      at += 1;
+    } else if (/^--?(?:expression|file)=/u.test(word)) given = true;
+    else if (!word.startsWith("-")) operands.push(word);
+  }
+  return given ? operands : operands.slice(1);
+}
+
+/**
+ * The files a statement surely writes, unlike `shellWrittenFiles`, which takes any operand as a
+ * file it may write: a file it redirects its output to, other than a descriptor or a device, a
+ * file `tee` writes, the target of a copy, a program's output option, and `sed -i`'s or
+ * `perl -i`'s files. Running the same script twice is not running a file one of them wrote.
+ */
+export function shellDefiniteWrites(
+  words: readonly string[],
+  written: readonly string[],
+  input: readonly string[],
+): WrittenFile[] {
+  const files: WrittenFile[] = [];
+  const add = (target: string | undefined, content: string | null) => {
+    const file = writtenFile(target, content);
+    if (file !== null) files.push(file);
+  };
+  written.forEach((word, at) => {
+    const redirect = WRITES.exec(word);
+    if (redirect === null) return;
+    const target = redirect[1] !== "" ? redirect[1]! : written[at + 1];
+    if (target !== undefined && !target.startsWith("&") && !target.startsWith("/dev/"))
+      add(target, outputText(words, input));
+  });
+  const program = words[0] ?? "";
+  const operands = words.slice(1).filter((word) => !word.startsWith("-"));
+  if (program === "tee") for (const file of operands) add(file, outputText(words, input));
+  if (COPIES.has(program)) add(operands.at(-1), null);
+  if (
+    (program === "sed" || program === "perl") &&
+    words.some((word) => /^-[a-zA-Z]*i|^--in-place/u.test(word))
+  )
+    for (const file of editedFiles(program, words)) add(file, null);
+  if (!READ_ONLY.has(program))
+    words.forEach((word, at) => {
+      const option = OUTPUT.exec(word);
+      if (option !== null) add(option[1] ?? option[2] ?? words[at + 1], null);
+    });
+  return files;
 }
