@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
+import { nextUtcDayAt } from "../src/practice-schedule.js";
 import { RETENTION_START_DELAY_MILLISECONDS } from "../src/resident-retention.js";
 import { residentCycleSkippable } from "../src/resident-cycle.js";
 import { writeResidentCycleState } from "../src/resident-cycle-state.js";
@@ -32,6 +33,14 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
+/**
+ * The fence holds the day, shifted by the wake offset, and the resident wakes when it rolls over.
+ * The test starts the clock this long after the next roll, half a day from either roll, so the few
+ * minutes of fake time it advances never cross one, whatever time of day it runs. Started on the
+ * real clock, it failed when CI ran it shortly before a roll (2026-12-08, 00:06 UTC).
+ */
+const AFTER_DAY_ROLL_MILLISECONDS = 12 * 60 * 60_000;
+
 /** Lets real file, process and database I/O finish; only timers and the clock are faked. */
 async function settle(rounds = 200) {
   for (let index = 0; index < rounds; index++)
@@ -44,6 +53,11 @@ it(
   async () => {
     const f = await fixture(true);
     fixtures.push(f);
+    const wakeOffsetMilliseconds = residentWakeOffset(f.storage.manifest.projectId);
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      now: nextUtcDayAt(Date.now(), wakeOffsetMilliseconds) + AFTER_DAY_ROLL_MILLISECONDS,
+    });
     const state = resolve(f.root, ".lervo/state/knowledge");
     await mkdir(state, { recursive: true });
     // The observation 0.69.0 left: older than the cadence, with no `remaining`.
@@ -62,7 +76,7 @@ it(
     const fence = residentFingerprint({
       repositoryRoot: f.root,
       events: f.storage.events,
-      wakeOffsetMilliseconds: residentWakeOffset(f.storage.manifest.projectId),
+      wakeOffsetMilliseconds,
       owner: null,
     });
     const previous = {
@@ -80,9 +94,6 @@ it(
     const observationPath = resolve(state, "cas-retention-observation.json");
     const recorded = async () =>
       JSON.parse(await readFile(observationPath, "utf8")) as Record<string, unknown>;
-    vi.useFakeTimers({
-      toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
-    });
     const stop = startAutonomousKnowledgeWorker({
       storage: f.storage,
       workerId: "resident",
