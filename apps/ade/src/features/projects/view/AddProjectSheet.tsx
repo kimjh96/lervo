@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
-  ChevronDownIcon,
+  ChooserField,
   FolderIcon,
   InlineAlert,
   Presence,
@@ -26,7 +26,6 @@ import { closeProjectSheet } from "../model/controller";
 import { useAddDependencies } from "../model/hooks";
 import { folderNameFor, linkName, projectSourceOf } from "../model/sources";
 import { useProjectStore } from "../model/store";
-import styles from "./AddProjectSheet.module.css";
 
 /** A path as the window shows it: under the home folder, it starts with `~`. */
 export function shortPath(path: string): string {
@@ -198,22 +197,19 @@ function LocationField(props: { location: string; destination: string | null; di
     // A group, not a label: the location's control is a button.
     <div className={sheetStyles.label}>
       <FormattedMessage id="projects.sheet.location" />
-      <button
-        type="button"
-        className={styles.where}
+      <ChooserField
+        icon={<FolderIcon size="md" />}
         title={props.destination === null ? undefined : shortPath(props.destination)}
         disabled={props.disabled}
-        onClick={() =>
+        onChoose={() =>
           void chooseLocation(
             dependencies,
             intl.formatMessage({ id: "projects.sheet.location.title" }),
           )
         }
       >
-        <FolderIcon size="md" />
-        <span className={styles.whereName}>{folderOf(props.location)}</span>
-        <ChevronDownIcon size="sm" />
-      </button>
+        {folderOf(props.location)}
+      </ChooserField>
     </div>
   );
 }
