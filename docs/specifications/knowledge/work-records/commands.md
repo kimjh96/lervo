@@ -56,4 +56,6 @@ A terminal turn of an agent's session is always told how much of its own work it
 
 A turn the owner's message started is also told what waits for the owner that the agent may take up again. The records say so: the core wrote the owner's message and the session before it gave the message to the agent. No text is read for it.
 
+The owner's delegate of [ADR-0765](../../../decisions/coordination/work-records/0765-let-the-owners-delegate-act-on-what-the-owner-holds.md) is also told what the owner holds and did not stop, with the three commands that act on it ([ADR-0768](../../../decisions/coordination/work-records/0768-call-the-owners-delegate-on-what-the-owner-holds.md)). The project's agents are read only while the owner holds such a record; a registry that does not read gives one line with `owner_delegate_unreadable`.
+
 A session that is no agent's is told none. Records that cannot be read give one line with `work_unchecked`, never an empty list. A turn whose context could not be made says that no work is shown, and names `lervo work list`.
