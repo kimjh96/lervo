@@ -8,14 +8,19 @@ import { assignCiTestShards } from "./ci-test-shards.mjs";
 const profileUrl = new URL("../ci-test-durations.json", import.meta.url);
 
 /**
- * Places files by the committed profile's weights, which are test plus collection time once the
- * profile comes from test ledgers (ADR-0565); selection and isolation stay Vitest's own.
+ * Places files by profile weights, which are test plus collection time once the profile comes from
+ * test ledgers (ADR-0565); selection and isolation stay Vitest's own. The plan hands every shard of
+ * a run the same profile measured on recent main runs in `LERVO_CI_TEST_PROFILE` (ADR-0779); a run
+ * without one, and a local run, places by the committed profile.
  */
 export default class CiTestSequencer extends BaseSequencer {
   #profile;
 
   profile() {
-    this.#profile ??= readCiTestDurationProfile(JSON.parse(readFileSync(profileUrl, "utf8")));
+    const measured = process.env.LERVO_CI_TEST_PROFILE;
+    this.#profile ??= readCiTestDurationProfile(
+      JSON.parse(measured ? measured : readFileSync(profileUrl, "utf8")),
+    );
     return this.#profile;
   }
 

@@ -42,6 +42,12 @@ const STATUSES: Readonly<Record<BackedWork["status"], { id: string }>> = {
   answered: { id: "conversation.work.status.answered" },
 };
 
+/** How a status that names who has the move reads when that is the person in the conversation. */
+const STATUSES_FOR_YOU: Readonly<Partial<Record<BackedWork["status"], { id: string }>>> = {
+  open: { id: "conversation.work.status.openYou" },
+  waits: { id: "conversation.work.status.waitsYou" },
+};
+
 /**
  * A team agent's @Name in an agent's message that a work record backs (Mira's mockup,
  * pli_9c40afe0): today's mention pill, pressable. Pressing it, or resting on it a moment, reads
@@ -183,16 +189,20 @@ function WithCommit(props: { commit: string | null; children: ReactNode }) {
 
 /**
  * The work as the popover shows it: who gave it to whom, what it was, and how it stands now. Work an
- * agent gave itself names it once.
+ * agent gave itself names it once. A null party is the person in the conversation, which only a
+ * next step a person gave or holds reads (`work.read_people`): it reads as "You", with no mark.
  */
-function WorkCard(props: { work: BackedWork }) {
+export function WorkCard(props: { work: BackedWork }) {
   const { work } = props;
   const intl = useIntl();
   const agents = useAgentStore((store) => store.agents);
   const agentOf = (agentId: string | null) =>
     agents.find((agent) => agent.agentId === agentId) ?? null;
   const nameOf = (agentId: string | null) =>
-    agentOf(agentId)?.displayName ?? intl.formatMessage({ id: "conversation.mention.someAgent" });
+    agentId === null
+      ? intl.formatMessage({ id: "conversation.work.you" })
+      : (agentOf(agentId)?.displayName ??
+        intl.formatMessage({ id: "conversation.mention.someAgent" }));
   const party = (agentId: string | null) => {
     const agent = agentOf(agentId);
     return (
@@ -238,7 +248,8 @@ function WorkCard(props: { work: BackedWork }) {
         <span>
           <WithCommit commit={statusCommit}>
             <FormattedMessage
-              {...STATUSES[work.status]}
+              {...((work.statusAgentId === null ? STATUSES_FOR_YOU[work.status] : undefined) ??
+                STATUSES[work.status])}
               values={{ agent: nameOf(work.statusAgentId) }}
             />
           </WithCommit>

@@ -136,3 +136,17 @@ it("refuses a path that opens like a commit header instead of reading the range 
   await commit(root, { "\u0001odd.md": "odd\n" });
   await expect(baseBranchCommits(root, REMOTE, "main")).rejects.toThrow(/header not read/);
 });
+
+it("keeps an owner's root commit the remote lacks, whatever the repository sets log.showRoot to", async () => {
+  const root = await checkout();
+  // Without its paths, a root commit would look like one that changes nothing and count as landed.
+  git(root, ["config", "log.showRoot", "false"]);
+  git(root, ["checkout", "--quiet", "--orphan", "fresh"]);
+  git(root, ["rm", "--quiet", "-r", "--cached", "."]);
+  const fresh = await commit(root, { "z.md": "z\n" });
+  expect(await baseBranchCommits(root, REMOTE, "fresh")).toEqual({
+    lervo: [],
+    other: [fresh],
+    landed: [],
+  });
+});

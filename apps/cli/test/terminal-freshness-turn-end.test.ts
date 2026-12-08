@@ -7,6 +7,7 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
+import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
 import {
   freshnessBlockAtStop,
@@ -88,6 +89,18 @@ describe("ADR-0716 turn change at Stop", () => {
     });
     expect(change?.createdCommits).toContain(code);
     expect(change?.authoredPaths).not.toContain("other/elsewhere.txt");
+  });
+
+  it("reads no more of the turn's change once its deadline passed (pli_0112a7d7)", async () => {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-q", "-m", "change the runtime");
+    const prepared = await readPreparedRepositorySnapshot(repo.root, turn.observationId);
+    await expect(
+      freshnessTurnChange(repo.root, turn.turnStartedAt, prepared!, performance.now() - 1),
+    ).rejects.toBeInstanceOf(WorkDeadlineExceededError);
   });
 
   it("names the living documents the turn leaves suspect for the declaration, writing nothing", async () => {

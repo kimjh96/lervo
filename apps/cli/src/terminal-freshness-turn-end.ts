@@ -2,10 +2,8 @@
 // once when the turn's own change left living documents suspect, joined to the reconciliation
 // block in one message; the second lets the turn end and leaves them `unresolved`. The
 // declaration refuses `canonical_sources_current` while the turn has open suspicions.
-import { execFile } from "node:child_process";
 import { lstat, readFile, readlink } from "node:fs/promises";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import {
   checkDocumentFreshnessAtTurnEnd,
@@ -16,6 +14,8 @@ import {
   recordDocumentFreshnessUncheckedChange,
   settleDocumentFreshnessTurnEndUnresolved,
   sha256,
+  stopPastDeadline,
+  WorkDeadlineExceededError,
   type DocumentFreshnessTurnChange,
   type DocumentFreshnessTurnEnd,
 } from "@lervo/repository-knowledge";
@@ -26,15 +26,10 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
-import { reflogCreated, turnAuthoredFiles } from "./terminal-turn-authored-files.js";
+import { reflogCreated, turnAuthoredFiles, turnGit } from "./terminal-turn-authored-files.js";
 
-const run = promisify(execFile);
 /** The turn end's own bound inside the `Stop` hook's budget. */
 const TURN_END_FRESHNESS_MS = 3_000;
-
-async function git(root: string, args: string[]): Promise<string> {
-  return (await run("git", ["-C", root, ...args], { maxBuffer: 32 * 1024 * 1024 })).stdout;
-}
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
 
@@ -55,20 +50,30 @@ async function currentHash(root: string, path: string): Promise<string | null> {
  * use (`turnAuthoredFiles`): a path is the turn's only when its bytes differ from the prepared
  * snapshot, so changes an earlier turn or another session left uncommitted are not this turn's,
  * and a merge of other work adds none. The base is the parent of the turn's oldest commit, or HEAD
- * when it made none.
+ * when it made none. Past `deadlineAt` (`performance.now()`), it runs no further Git command or read
+ * and throws `WorkDeadlineExceededError`.
  */
 export async function freshnessTurnChange(
   executionRoot: string,
   turnStartedAt: Date,
   prepared: Pick<PreparedRepositorySnapshot, "files" | "commits">,
+  deadlineAt?: number,
 ): Promise<DocumentFreshnessTurnChange | null> {
-  const head = (await git(executionRoot, ["rev-parse", "--verify", "HEAD"]).catch(() => "")).trim();
+  const git = (args: string[]) => turnGit(executionRoot, args, deadlineAt);
+  const head = (
+    await git(["rev-parse", "--verify", "HEAD"]).catch((error: unknown) => {
+      if (error instanceof WorkDeadlineExceededError) throw error;
+      return "";
+    })
+  ).trim();
   if (head === "") return null;
-  const created = await reflogCreated(executionRoot, Math.floor(turnStartedAt.getTime() / 1000));
+  const created = await reflogCreated(
+    executionRoot,
+    Math.floor(turnStartedAt.getTime() / 1000),
+    deadlineAt,
+  );
   // Oldest first, so the base is the first created commit's parent.
-  const commits = (
-    await git(executionRoot, ["rev-list", "--reverse", "--parents", head, "-n", "512"])
-  )
+  const commits = (await git(["rev-list", "--reverse", "--parents", head, "-n", "512"]))
     .split("\n")
     .filter(Boolean)
     .map((line) => line.split(" "))
@@ -77,17 +82,18 @@ export async function freshnessTurnChange(
   for (const [commit, ...parents] of commits) {
     if (parents.length !== 1) continue;
     for (const path of nulList(
-      await git(executionRoot, ["diff", "-z", "--name-only", "--no-renames", parents[0]!, commit!]),
+      await git(["diff", "-z", "--name-only", "--no-renames", parents[0]!, commit!]),
     ))
       candidates.add(path);
   }
   for (const path of [
-    ...nulList(await git(executionRoot, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
-    ...nulList(await git(executionRoot, ["ls-files", "-z", "--others", "--exclude-standard"])),
+    ...nulList(await git(["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
+    ...nulList(await git(["ls-files", "-z", "--others", "--exclude-standard"])),
   ])
     candidates.add(path);
   const afterFiles: Record<string, string> = { ...prepared.files };
   for (const path of candidates) {
+    stopPastDeadline(deadlineAt);
     const hash = await currentHash(executionRoot, path);
     if (hash === null) delete afterFiles[path];
     else afterFiles[path] = hash;
@@ -98,6 +104,7 @@ export async function freshnessTurnChange(
     turnStartedAt,
     beforeFiles: prepared.files,
     afterFiles,
+    ...(deadlineAt === undefined ? {} : { deadlineAt }),
   });
   const authored = [...candidates].filter((path) => turnFiles[path] !== prepared.files[path]);
   return {
@@ -108,7 +115,10 @@ export async function freshnessTurnChange(
   };
 }
 
-/** The core turn end's own bound; the hook's deadline above it is the backstop. */
+/**
+ * The recording turn end's own bound, from reading the turn's change to the last write; the hook's
+ * deadline above it is the backstop. Each step stops at it, so abandoned work ends within one step.
+ */
 const TURN_END_CORE_MS = 2_500;
 
 async function checkTurn(input: {
@@ -121,6 +131,8 @@ async function checkTurn(input: {
   now: Date;
   record: boolean;
 }): Promise<DocumentFreshnessTurnEnd | null> {
+  // The declaration check records nothing and waits for its answer, so only a recording one is bound.
+  const deadlineAt = input.record ? performance.now() + TURN_END_CORE_MS : undefined;
   let roots: Awaited<ReturnType<typeof resolveTerminalRoots>>;
   try {
     roots = await resolveTerminalRoots(input.workingDirectory);
@@ -133,7 +145,19 @@ async function checkTurn(input: {
   ).catch(() => null);
   // Without the prepared bytes, the turn's own paths cannot be told from earlier ones.
   if (prepared === null) return unchecked(roots, input, "store_unavailable");
-  const change = await freshnessTurnChange(roots.executionRoot, input.turnStartedAt, prepared);
+  let change: DocumentFreshnessTurnChange | null;
+  try {
+    change = await freshnessTurnChange(
+      roots.executionRoot,
+      input.turnStartedAt,
+      prepared,
+      deadlineAt,
+    );
+  } catch (error) {
+    if (error instanceof WorkDeadlineExceededError)
+      return unchecked(roots, input, "deadline_exceeded");
+    throw error;
+  }
   if (change === null || (change.authoredPaths.length === 0 && change.createdCommits.length === 0))
     return null;
   return checkDocumentFreshnessAtTurnEnd({
@@ -146,7 +170,7 @@ async function checkTurn(input: {
     workId: null,
     now: input.now,
     record: input.record,
-    deadlineAt: performance.now() + TURN_END_CORE_MS,
+    ...(deadlineAt === undefined ? {} : { deadlineAt }),
   });
 }
 

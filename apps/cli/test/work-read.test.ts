@@ -4,6 +4,8 @@ import {
   EMPTY_WORK_LEDGER,
   finishWork,
   foldWorkLedger,
+  LERVO,
+  lervoAsks,
   OWNER,
   ownerWrote,
   returnWork,
@@ -274,6 +276,88 @@ describe("the work a backed name went with (work.read)", () => {
     expect(store.ledger.records.get(id(1))).toMatchObject({ state: "open", with: agent("eren") });
     expect(workOf(store as never, result)).toMatchObject({
       kind: "done",
+      status: "taken",
+      statusAgentId: null,
+    });
+  });
+
+  it("never reads work one of Lervo's checks gave or holds as the person's (pli_ea026e37)", () => {
+    const store = new Store();
+    store.apply(
+      lervoAsks(store.ledger, {
+        itemId: id(1),
+        to: agent("orin"),
+        title: "Fix the way out that let memory grow",
+        doneWhen: "The next week does not grow",
+        now: "2026-12-08T10:00:00.000Z",
+        since: "2026-12-08T00:00:00.000Z",
+      }),
+      "2026-12-08T10:00:00.000Z",
+    );
+    // Lervo, not the person, made the record: a read for the person names no change of it.
+    expect(
+      workOf(store as never, {
+        itemId: id(1),
+        from: null,
+        to: "agt_orin",
+        at: "2026-12-08T10:01:00.000Z",
+      }),
+    ).toMatchObject({ kind: "other", doneWhen: null, status: "waits", statusAgentId: "agt_orin" });
+    // Orin's result waits for Lervo's check, which is not the person's move.
+    store.apply(
+      finishWork(store.ledger, {
+        itemId: id(1),
+        by: agent("orin"),
+        turnItemId: id(1),
+        result: { commit: "e9048110a", branch: null, verdict: null, messageDigest: null },
+        now: "2026-12-08T10:10:00.000Z",
+      }),
+      "2026-12-08T10:10:00.000Z",
+    );
+    expect(store.ledger.records.get(id(1))).toMatchObject({ state: "open", with: LERVO });
+    expect(
+      workOf(store as never, {
+        itemId: id(1),
+        from: "agt_orin",
+        to: null,
+        at: "2026-12-08T10:11:00.000Z",
+      }),
+    ).toMatchObject({ kind: "done", status: "taken", statusAgentId: null });
+  });
+
+  it("reads work an agent gave as taken, not open with the person, once a question took it to Lervo", () => {
+    const store = new Store();
+    store.apply(
+      lervoAsks(store.ledger, {
+        itemId: id(1),
+        to: agent("orin"),
+        title: "Fix the way out that let memory grow",
+        doneWhen: "The next week does not grow",
+        now: "2026-12-08T10:00:00.000Z",
+        since: "2026-12-08T00:00:00.000Z",
+      }),
+      "2026-12-08T10:00:00.000Z",
+    );
+    store.apply(
+      assignWork(store.ledger, {
+        itemId: id(2),
+        by: agent("orin"),
+        to: agent("eren"),
+        parentId: id(1),
+        title: "Work 2",
+        doneWhen: "it is finished",
+        after: [],
+        now: "2026-12-08T10:05:00.000Z",
+      }),
+      "2026-12-08T10:05:00.000Z",
+    );
+    store.apply(
+      askWork(store.ledger, { itemId: id(2), by: agent("eren"), to: LERVO }),
+      "2026-12-08T10:10:00.000Z",
+    );
+    expect(store.ledger.records.get(id(2))?.with).toEqual(LERVO);
+    expect(read(store, 2, "orin", "eren", "2026-12-08T10:11:00.000Z")).toMatchObject({
+      kind: "new_work",
       status: "taken",
       statusAgentId: null,
     });

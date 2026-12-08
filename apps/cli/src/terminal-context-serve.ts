@@ -6,6 +6,8 @@ import { writeSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { watchOpenProcessCostScopes } from "@lervo/repository-knowledge";
+
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import { TERMINAL_CONTEXT_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import {
@@ -31,6 +33,7 @@ import {
   TERMINAL_CONTEXT_LANE_COUNT,
   TERMINAL_CONTEXT_LANE_FLAG,
 } from "./terminal-context-lanes.js";
+import { terminalContextExitLine } from "./terminal-context-exit-line.js";
 import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
@@ -88,9 +91,9 @@ export function servedTerminalContextRun(
 
 /**
  * Exits so a fresh process takes the next hook: abandoned work must not reach it. First it writes
- * one line to the host's log naming the lane, the reason, the hook's kind, and the work it left
- * running, and nothing of the session, so a replacement can be explained later
- * (resident-context-socket.md).
+ * one line to the host's log naming the lane, the reason, the hook's kind, the work it left
+ * running, and the scopes that work still waits in, and nothing of the session, so a replacement
+ * can be explained later (resident-context-socket.md).
  */
 function exitAfterOverrun(
   lane: number,
@@ -98,10 +101,7 @@ function exitAfterOverrun(
   kind: TerminalContextKind,
   running: readonly TerminalWorkName[],
 ): never {
-  const line = {
-    at: new Date().toISOString(),
-    contextServerExit: { lane, reason, kind, running },
-  };
+  const line = terminalContextExitLine(lane, reason, kind, running);
   try {
     writeSync(2, `${JSON.stringify(line)}\n`);
   } catch {
@@ -150,6 +150,8 @@ function enterStore(entry: string): string {
  */
 export async function serveTerminalContext(entry: string): Promise<void> {
   const store = enterStore(entry);
+  // For the process's life: an overrun's line names the scopes its work still waits in.
+  watchOpenProcessCostScopes();
   // A lane starts while this process may hold a session's values; it gets the server's own.
   const ownEnvironment = { ...process.env };
   let release = () => undefined as void;
@@ -220,6 +222,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
 export async function serveTerminalContextLaneProcess(entry: string, lane: number): Promise<void> {
   if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
   const store = enterStore(entry);
+  watchOpenProcessCostScopes();
   let served: TerminalContextLane | null = null;
   let stopping = false;
   // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.

@@ -3,7 +3,7 @@
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { abandonTerminalWork } from "./terminal-abandoned-work.js";
-import type { budgetTerminalStages } from "./terminal-hook-budget.js";
+import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { TerminalHookServices } from "./terminal-hook-command.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
@@ -48,7 +48,7 @@ export async function answerFirstStop({
 }: {
   io: CliIo;
   services: TerminalHookServices;
-  timing: ReturnType<typeof budgetTerminalStages>;
+  timing: BudgetedTerminalStages;
   input: Parameters<typeof completeTerminalHookTurn>[0]["input"];
   provider: TerminalIntegrationProvider;
   contractId: "lervo_terminal_hooks_v1" | "lervo_terminal_hooks_v2";
@@ -79,13 +79,17 @@ export async function answerFirstStop({
   // A served process waits for it before the next hook, even when this hook fails before it.
   abandonTerminalWork(judgment, "turn_judgment");
   // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
-  const claims = await timing.measure("lifecycle_inspection", () =>
+  const claims = await timing.measure("stop_reconciliation", () =>
     reconcileStop(input, provider, io.cwd, startedAt, false),
   );
-  const expectation = await timing.measure("lifecycle_inspection", () =>
+  const expectation = await timing.measure("turn_expectation", () =>
     preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
   );
-  const blockReason = await stopBlockReason(claims, root, provider, input, expectation, io);
+  // Only timed: the checks keep their own deadlines, and a block reason is never turned into a
+  // failed hook (BudgetedTerminalStages.observe).
+  const blockReason = await timing.observe("stop_decision", () =>
+    stopBlockReason(claims, root, provider, input, expectation, io),
+  );
   served.finalBlock = judgment.then((held) => joinStopBlocks(blockReason, held));
   if (expectation === null)
     return answerStopWithoutContext(timing, io, served.finalBlock, {
