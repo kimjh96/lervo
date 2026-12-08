@@ -299,9 +299,8 @@ export async function runMeasurement(scenario: string, host: HostMessages): Prom
   } catch (error) {
     report = { error: error instanceof Error ? error.message : "measure_failed" };
   }
-  // The store the shell keeps the page's state in tells a capture that this window is apart from
-  // the user's (`measure.rs`).
-  const { store } =
-    (globalThis as { __LERVO_MEASURE__?: { store?: string } }).__LERVO_MEASURE__ ?? {};
+  // The store the webview keeps the page's state in, as the shell reads it from the webview, tells
+  // a capture whether this window is apart from the user's (`measure.rs`).
+  const store = await invoke<string>("measure_store").catch(() => "unread");
   await invoke("measure_report", { report: JSON.stringify({ scenario, store, ...report }) });
 }

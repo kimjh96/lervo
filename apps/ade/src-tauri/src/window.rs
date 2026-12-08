@@ -176,23 +176,52 @@ fn clicked_just_now() -> bool {
 
 #[cfg(test)]
 mod tests {
-    /// A platform's configuration replaces the whole window list, so each file that lists the
-    /// window must leave it to `open`, or the configured window takes the label `open` needs.
+    /// The windows a configuration's source lists, or none when it lists no window.
+    fn windows(name: &str, source: &str) -> Vec<serde_json::Value> {
+        let config: serde_json::Value = serde_json::from_str(source).expect(name);
+        config["app"]["windows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The windows among `windows` that Tauri would create before `open` does.
+    fn created(windows: &[serde_json::Value]) -> usize {
+        windows.iter().filter(|w| w["create"] != false).count()
+    }
+
+    /// A platform's or the bundle's configuration replaces the whole window list, so each file
+    /// that lists a window must leave it to `open`, or the configured window takes the label `open`
+    /// needs. The bundle's applies only to a release build, where a second window would stop the
+    /// start.
     #[test]
     fn every_configuration_leaves_the_window_to_the_shell() {
-        for (name, source) in [
-            ("tauri.conf.json", include_str!("../tauri.conf.json")),
+        for (name, source, lists) in [
+            ("tauri.conf.json", include_str!("../tauri.conf.json"), true),
             (
                 "tauri.macos.conf.json",
                 include_str!("../tauri.macos.conf.json"),
+                true,
+            ),
+            (
+                "tauri.bundle.conf.json",
+                include_str!("../tauri.bundle.conf.json"),
+                false,
             ),
         ] {
-            let config: serde_json::Value = serde_json::from_str(source).expect(name);
-            let windows = config["app"]["windows"].as_array().expect(name);
-            assert!(!windows.is_empty(), "{name} lists no window");
-            for window in windows {
-                assert_eq!(window["create"], false, "{name} creates its window");
-            }
+            let listed = windows(name, source);
+            assert!(!lists || !listed.is_empty(), "{name} lists no window");
+            assert_eq!(created(&listed), 0, "{name} creates its window");
         }
+    }
+
+    #[test]
+    fn a_window_without_create_counts_as_created() {
+        let listed = windows(
+            "bundle",
+            r#"{ "app": { "windows": [{ "label": "main" }, { "label": "b", "create": false }] } }"#,
+        );
+        assert_eq!(created(&listed), 1);
+        assert_eq!(created(&windows("none", "{}")), 0);
     }
 }

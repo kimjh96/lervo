@@ -56,6 +56,7 @@ fn main() -> ExitCode {
             measure::measure_report,
             measure::measure_hide,
             measure::measure_opaque,
+            measure::measure_store,
             notifications::notify,
             files::pasted_files,
             files::describe_files,

@@ -25,7 +25,7 @@ import { rerunHolding } from "./target-lock.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALLED = "/Applications/Lervo.app/Contents/MacOS/Lervo";
-/** What a shell that keeps a measured page's state apart tells the page (`measure.rs`). */
+/** What the shell reports when it reads the page's WebKit store in memory only (`measure.rs`). */
 const PRIVATE_STORE = "lervo-measure-private-store";
 const THEMES = ["light", "dark"];
 // The window turns opaque once its page reports a frame, or after 600 ms (`window.rs`).
@@ -112,7 +112,12 @@ try {
   await waitForFile(reportPath, 90_000);
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   if (report.error !== undefined) throw new Error(`the scene failed: ${report.error}`);
-  if (report.store !== PRIVATE_STORE) throw new Error("the page was not kept apart");
+  // The shell reads the store from the webview itself (`measure_store`), so a window opened in the
+  // user's store is refused here even when the shell carries the mark.
+  if (report.store !== PRIVATE_STORE)
+    throw new Error(
+      `the page keeps its state in a ${report.store ?? "unnamed"} store, not its own`,
+    );
   if (report.appearance !== options.theme)
     throw new Error(`the window shows ${report.appearance}, not ${options.theme}`);
   await sleep(SETTLE_MS);

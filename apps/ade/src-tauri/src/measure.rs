@@ -64,9 +64,9 @@ impl Measurement {
     }
 }
 
-/// What a shell that shapes its measured window apart tells the page as `__LERVO_MEASURE__.store`.
+/// What `measure_store` answers when the page's WebKit store lives only in memory.
 /// `scripts/capture-window.mjs` finds it in a shell before it opens one, because an older shell
-/// measured in the user's own WebKit store.
+/// measured in the user's own WebKit store, and keeps a frame only when the page reports it.
 const PRIVATE_STORE: &str = "lervo-measure-private-store";
 
 /// The plugin that tells the page its scenario, before any page script runs.
@@ -75,12 +75,67 @@ pub fn plugin<R: Runtime>(measurement: Option<&Measurement>) -> TauriPlugin<R> {
     match measurement {
         Some(measurement) => builder
             .js_init_script(format!(
-                "globalThis.__LERVO_MEASURE__ = {{ scenario: \"{}\", mainEpochMs: {}, store: \"{}\" }};",
-                measurement.scenario, measurement.main_epoch_ms, PRIVATE_STORE
+                "globalThis.__LERVO_MEASURE__ = {{ scenario: \"{}\", mainEpochMs: {} }};",
+                measurement.scenario, measurement.main_epoch_ms
             ))
             .build(),
         None => builder.build(),
     }
+}
+
+/// Names the WebKit store the page keeps its state in, as the webview itself reports it:
+/// `PRIVATE_STORE` for one that lives only in memory, `persistent` for one on disk, which is the
+/// user's. A capture keeps a frame only for the first, so a window that stops being shaped apart
+/// fails instead of passing on a mark.
+/// It runs on the main thread, where AppKit and WebKit must be read.
+#[tauri::command]
+pub fn measure_store(
+    state: tauri::State<'_, Option<Measurement>>,
+    window: WebviewWindow,
+) -> Result<&'static str, String> {
+    state.inner().as_ref().ok_or("measurement_off")?;
+    match persistent(&window) {
+        Some(false) => Ok(PRIVATE_STORE),
+        Some(true) => Ok("persistent"),
+        None => Err("measure_store_unread".to_owned()),
+    }
+}
+
+/// Whether the window's webview keeps its website data on disk. The shell finds its `NSWindow`
+/// among the application's windows by pointer and its `WKWebView` among that window's views, and
+/// reads `configuration.websiteDataStore.persistent` by key, so it dereferences no raw pointer.
+#[cfg(target_os = "macos")]
+fn persistent(window: &WebviewWindow) -> Option<bool> {
+    use objc2::runtime::{AnyClass, NSObjectProtocol};
+    use objc2_foundation::{NSNumber, NSObjectNSKeyValueCoding, ns_string};
+
+    let main_thread = objc2::MainThreadMarker::new()?;
+    let pointer = window.ns_window().ok()?;
+    let ns_window = objc2_app_kit::NSApplication::sharedApplication(main_thread)
+        .windows()
+        .iter()
+        .find(|ns_window| {
+            objc2::rc::Retained::as_ptr(ns_window).cast::<std::ffi::c_void>()
+                == pointer.cast_const()
+        })?;
+    let web_view = AnyClass::get(c"WKWebView")?;
+    let mut views = vec![ns_window.contentView()?];
+    while let Some(view) = views.pop() {
+        if view.isKindOfClass(web_view) {
+            return view
+                .valueForKeyPath(ns_string!("configuration.websiteDataStore.persistent"))?
+                .downcast::<NSNumber>()
+                .ok()
+                .map(|persistent| persistent.boolValue());
+        }
+        views.extend(view.subviews().iter());
+    }
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn persistent(_window: &WebviewWindow) -> Option<bool> {
+    None
 }
 
 /// Writes the page's report, a JSON document of at most 1 MiB, where the harness reads it.
