@@ -6,6 +6,7 @@ import {
   foldWorkLedger,
   OWNER,
   ownerWrote,
+  returnWork,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -237,6 +238,45 @@ describe("the work a backed name went with (work.read)", () => {
         at: "2026-12-08T10:11:00.000Z",
       }),
     ).toMatchObject({ kind: "question", status: "waits", statusAgentId: null });
+  });
+
+  it("names a result the owner held as taken once the owner's delegate sent it back", () => {
+    // Mira sent Eren's result back twice with nothing new, so it went up to the owner (ADR-0765);
+    // then Yuna, for the owner, returned it to Eren.
+    const store = new Store();
+    assigned(store, "mira", "eren", 1, "2026-12-08T10:00:00.000Z");
+    for (const minute of [10, 30]) {
+      const at = `2026-12-08T10:${minute}:00.000Z`;
+      store.apply(
+        finishWork(store.ledger, {
+          itemId: id(1),
+          by: agent("eren"),
+          turnItemId: id(1),
+          result: { commit: "e9048110a", branch: null, verdict: null, messageDigest: null },
+          now: at,
+        }),
+        at,
+      );
+      store.apply(returnWork(store.ledger, { itemId: id(1), by: agent("mira") }), at);
+    }
+    expect(store.ledger.records.get(id(1))?.with).toEqual(OWNER);
+    const result = { itemId: id(1), from: "agt_eren", to: null, at: "2026-12-08T10:30:00.000Z" };
+    expect(workOf(store as never, result)).toMatchObject({
+      kind: "done",
+      status: "waits",
+      statusAgentId: null,
+    });
+    store.apply(
+      returnWork(store.ledger, { itemId: id(1), by: agent("yuna"), ownerDelegate: true }),
+      "2026-12-08T10:40:00.000Z",
+    );
+    // Open again, with Eren: the owner no longer holds the result, so it is not waiting for them.
+    expect(store.ledger.records.get(id(1))).toMatchObject({ state: "open", with: agent("eren") });
+    expect(workOf(store as never, result)).toMatchObject({
+      kind: "done",
+      status: "taken",
+      statusAgentId: null,
+    });
   });
 
   it("takes null as a person in the arguments, and never a missing or unknown party", () => {
