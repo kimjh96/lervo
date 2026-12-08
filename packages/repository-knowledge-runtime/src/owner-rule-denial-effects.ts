@@ -232,9 +232,10 @@ async function walkDirectories(
   const since = now.getTime() - DENIAL_EFFECTS_RETENTION_MS;
   for (const under of directories) {
     const written = under === "~" ? home : under.replace(/^~(?=\/)/u, home);
-    const walked = await walk(followedPath(written), since).catch(
-      (): DeniedDirectoryChanges => ({ changes: [], complete: false }),
-    );
+    const walked = await walk(followedPath(written), since).catch((): DeniedDirectoryChanges => ({
+      changes: [],
+      complete: false,
+    }));
     changes.set(under, walked.changes);
     if (!walked.complete) partial.add(under);
   }
