@@ -6,7 +6,8 @@ export const TURN_ENDED = "turn_ended";
 
 /**
  * Codes that show nothing: a record of the core's, one that only takes another line back, the
- * backed names of the agent message before it (rule_5a63f674), which its mentions show, where a
+ * backed names of the agent message before it (rule_5a63f674), which its mentions show, the
+ * records its turn named as next steps, which the line under that message shows (ADR-0731), where a
  * turn ended, and a handoff between conversations, which the @mention in the message that made it
  * shows, and whose delivered message carries its origin (Lervo ADE rooms, "No handoff lines").
  */
@@ -14,6 +15,7 @@ const SILENT: ReadonlySet<string> = new Set([
   "context_compacted",
   "turns_waiting_over",
   "work_mentions",
+  "work_next",
   TURN_ENDED,
   "work_sent",
   "work_sent_from",
