@@ -279,6 +279,13 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] The workflow runs six shards, and the reuse receipt, the shadow, the ledger readers, the main guard, and release admission read shard jobs of any count (Sena). Done when its pull request merges.
 - [ ] A day of `main` push runs after the merge is reported on `pli_0acad109` with median and p90 wall time, test span, and shard queue time (Sena). Done when the test span is under 9 minutes against the 12.7-minute median.
 
+### Measured shard placement (2026-12-08)
+
+[ADR-0779](../../decisions/operations/services/continuous-integration/0779-place-test-shards-by-the-times-recent-main-runs-measured.md) places test shards by the times recent `main` runs measured, so a new slow file no longer waits for a manual profile refresh:
+
+- [ ] Main runs store their test times in the Actions cache, the plan hands the rebuilt profile to every shard, and the record job names files of at least 30 seconds that the committed profile lacks (Sena, `pli_a4147b5c`). Done when its pull request merges.
+- [ ] The second `main` run after the merge reports the profile it placed by in its plan summary, and `pli_bb2b33fa` reports its test span (Sena). Done when that span is under 9 minutes.
+
 ## Related contracts
 
 - [Code convention](../../foundation/code-convention.md) and [repository script architecture](../../architecture/repository-scripts.md).
