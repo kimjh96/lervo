@@ -220,6 +220,16 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads past an escaped quote in a value to the declarations after it", () => {
+    const css = `
+      .x { content: "\\""; backdrop-filter: blur(var(--glass-overlay-blur)); animation: x var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes x { from { opacity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: .x fades in an element with a backdrop blur",
+    ]);
+  });
+
   it("reads keyframe stops as numbers, so a start or middle written another way still fades in", () => {
     const css = `
       .a { backdrop-filter: blur(var(--glass-overlay-blur)); animation: a var(--motion-duration-enter) var(--motion-easing-fade); }
@@ -526,6 +536,14 @@ describe("the motion check", () => {
       "packages/ui/src/Sheet/Sheet.module.css: @keyframes blur-in keys a blur; overlays and glass open and close by the shared motion",
     ]);
     expect(motionViolations(css, OVERLAY)).toEqual([]);
+    const escaped = `
+      .blur { backdrop-filter: blur(var(--glass-backdrop-blur)); animation: blur-in var(--motion-duration-enter) var(--motion-easing-fade); }
+      @keyframes blur-in { from { content: "\\""; backdrop-filter: blur(0); } }
+    `;
+    expect(motionViolations(escaped, "packages/ui/src/Sheet/Sheet.module.css")).toEqual([
+      "packages/ui/src/Sheet/Sheet.module.css: @keyframes blur-in keys a blur; overlays and glass open and close by the shared motion",
+      "packages/ui/src/Sheet/Sheet.module.css: @keyframes blur-in animates content",
+    ]);
   });
 
   it("rejects glass drawn in a view without the mark its crossing keeps whole", () => {

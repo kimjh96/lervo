@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error The pressed check is a plain build script without type declarations.
 import { checkPressed, elementOf, pressedViolations } from "../scripts/check-pressed.mjs";
 // @ts-expect-error The selector reader is a plain build script without type declarations.
-import { specificity, splitOutside } from "../scripts/selectors.mjs";
+import { specificity, splitOutside, topLevel } from "../scripts/selectors.mjs";
 
 const violation = (name: string) =>
   `x.css: ${name} answers the pointer but shows no press from opacity.tint.pressed, and only an image control darkens by filter.imagePressed`;
@@ -154,5 +154,15 @@ describe("the pressed control check", () => {
       '.a[x="p q"]',
       ".b:not(.c .d)",
     ]);
+  });
+
+  it("reads a backslash as escaping the character after it", () => {
+    expect(splitOutside('content: "\\";"; color: red', /;/u)).toEqual([
+      'content: "\\";"',
+      "color: red",
+    ]);
+    expect(splitOutside(".a\\(b, .c", /,/u)).toEqual([".a\\(b", ".c"]);
+    expect(topLevel('.a[x="\\"]"] .b')).toBe('.a[__"___"] .b');
+    expect(topLevel(".a\\(b .c")).toBe(".a\\(b .c");
   });
 });

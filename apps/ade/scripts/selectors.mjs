@@ -3,13 +3,21 @@
 // brackets, parentheses, and quotes, naming its simple selectors and the classes of its subject, and
 // weighing it as the cascade does.
 
-/** `text` with what brackets, parentheses, and quotes hold blanked, so a pattern sees only the top level. */
+/**
+ * `text` with what brackets, parentheses, and quotes hold blanked, so a pattern sees only the top
+ * level. A backslash escapes the character after it, as in `"\""` or `.a\:b`, so that character
+ * opens or closes nothing.
+ */
 export function topLevel(text) {
   let depth = 0;
   let quote;
+  let escaped = false;
   let out = "";
   for (const char of text) {
-    if (quote !== undefined) {
+    if (escaped || char === "\\") {
+      escaped = !escaped;
+      out += quote !== undefined || depth > 0 ? "_" : char;
+    } else if (quote !== undefined) {
       if (char === quote) quote = undefined;
       out += quote === undefined ? char : "_";
     } else if (char === '"' || char === "'") {
@@ -26,14 +34,17 @@ export function topLevel(text) {
 
 /**
  * `text` split where `separator` matches a character outside brackets, parentheses, and quotes,
- * so `:not(:disabled, [aria-pressed="true"])` stays whole.
+ * so `:not(:disabled, [aria-pressed="true"])` stays whole. A backslash escapes the character after
+ * it, so `content: "\""` ends where its own quote does.
  */
 export function splitOutside(text, separator) {
   const parts = [""];
   let depth = 0;
   let quote = null;
+  let escaped = false;
   for (const character of text) {
-    if (quote !== null) {
+    if (escaped || character === "\\") escaped = !escaped;
+    else if (quote !== null) {
       if (character === quote) quote = null;
     } else if (character === '"' || character === "'") quote = character;
     else if (character === "(" || character === "[") depth += 1;
