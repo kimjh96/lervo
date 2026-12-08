@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ff0ed15f729f4a351a24dbf3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Work changes Lervo makes by its own rules (landed closes and calls, taking back an owner message, moving a retired agent's work) are now recorded by Lervo, not the owner, so an heir called by a retire no longer reads as started by an owner's message."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7da731e4be0ed9cfc15188ef"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The work records and owner's delegate unreadable lines in the core's error log now name the error and up to three causes by name and code, never by message."

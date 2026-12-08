@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dd0f4d69c61cb0285de7a0af"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn-end document freshness check that passes its 2.5-second bound stops before its next Git command, web build, or write, so a Stop hook no longer leaves it running past the context server run limit."
