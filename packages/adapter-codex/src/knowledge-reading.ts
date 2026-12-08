@@ -7,13 +7,18 @@
 // `consequential_action_only` (Orin's condition 2).
 import { isAbsolute, resolve } from "node:path";
 
-import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
+import type {
+  KnowledgeDeliveryReading,
+  KnowledgeToolCall,
+  KnowledgeWrittenFile,
+} from "@lervo/adapter-contract";
 import {
   shellConsequentialActions,
   shellExecution,
   shellGitHubReadsOnly,
   shellGitHubUnread,
   shellNamedPaths,
+  writtenFile,
 } from "@lervo/adapter-contract/shell";
 
 /**
@@ -70,6 +75,7 @@ export function codexKnowledgeToolCalls(
   toolName: string,
   input: unknown,
   workingDirectory: string,
+  written: readonly KnowledgeWrittenFile[] = [],
 ): KnowledgeToolCall[] {
   if (toolName === "apply_patch") {
     const paths = patchedPaths(input, workingDirectory);
@@ -78,9 +84,37 @@ export function codexKnowledgeToolCalls(
   if (toolName !== "Bash") return [];
   const command = shellCommand(input);
   if (command === null) return [];
-  return shellExecution(command).statements.flatMap(({ words }) =>
+  return shellExecution(command, written).statements.flatMap(({ words }) =>
     shellConsequentialActions(words),
   );
+}
+
+/** A patch's file header, or where it moves the file it updates. */
+const PATCH_HEADER = /^\*\*\* (Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$/u;
+
+/**
+ * The files a Codex tool call surely writes (ADR-0761): each file a patch adds or updates, with
+ * the lines it adds, and the files a shell command writes, with the text where it shows it.
+ */
+export function codexWrittenFiles(toolName: string, input: unknown): KnowledgeWrittenFile[] {
+  if (toolName === "Bash") {
+    const command = shellCommand(input);
+    return command === null ? [] : [...shellExecution(command).written];
+  }
+  if (toolName !== "apply_patch") return [];
+  const files: { target: string; lines: string[] }[] = [];
+  for (const text of strings(input)) {
+    let file: { target: string; lines: string[] } | null = null;
+    for (const line of text.split("\n")) {
+      const header = PATCH_HEADER.exec(line);
+      if (header?.[3] !== undefined && file !== null) file.target = header[3].trim();
+      else if (header !== null) {
+        file = header[1] === "Delete" ? null : { target: header[2]!.trim(), lines: [] };
+        if (file !== null) files.push(file);
+      } else if (file !== null && line.startsWith("+")) file.lines.push(line.slice(1));
+    }
+  }
+  return files.flatMap(({ target, lines }) => writtenFile(target, lines.join("\n")) ?? []);
 }
 
 /**
@@ -116,9 +150,10 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   contextResetSources: "each_prompt",
   toolCalls: codexKnowledgeToolCalls,
   namedPaths: codexNamedPaths,
-  githubUnread: (toolName, input) => {
+  writtenFiles: codexWrittenFiles,
+  githubUnread: (toolName, input, written = []) => {
     const command = toolName === "Bash" ? shellCommand(input) : null;
-    return command === null ? null : shellGitHubUnread(command);
+    return command === null ? null : shellGitHubUnread(command, written);
   },
   githubReadsOnly: (toolName, input) => {
     const command = toolName === "Bash" ? shellCommand(input) : null;

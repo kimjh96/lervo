@@ -6,11 +6,10 @@
 // variable. A rule that denies a call reads all three: a statement it can read is judged, text it
 // cannot read is refused when it could be doing what the rule denies, and code it cannot see is
 // refused. A script file, a Makefile, or a package script is repository code, not the call's,
-// unless the same call writes the file and runs it (ADR-0761). What a program runs through an
-// option or a fixed file is in `shell-program-code.ts`; what a variable it is given runs is in
-// `shell-assignments.ts`.
+// unless the same call writes the file and runs it, or an earlier call the reader names wrote it
+// (ADR-0761). What a program runs through an option or a fixed file is in `shell-program-code.ts`;
+// what a variable it is given runs is in `shell-assignments.ts`.
 import {
-  ASSIGNMENT,
   EXPANSION,
   interpreterLoads,
   NAMES_GH,
@@ -26,16 +25,22 @@ import {
   shellCode,
   textRun,
 } from "./shell-code-sources.js";
-import { ghUnreadable } from "./shell-github.js";
 import { gitExtCommand } from "./shell-git-code.js";
 import { programCode, type ProgramCode } from "./shell-program-code.js";
+import { INTERPRETER, programUnread, SHELLS, STARTS_PROCESS } from "./shell-program-kinds.js";
 import {
   callWrittenRuns,
+  earlierWritesRun,
   inputFile,
+  readsAsShell,
   runFile,
+  shellDefiniteWrites,
   shellWrittenFiles,
   type CommandRun,
   type CommandWrite,
+  type RunFile,
+  type RunHow,
+  type WrittenFile,
 } from "./shell-run-files.js";
 import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
 import { shellEvaluatesValue, shellSubstitutions } from "./shell-substitutions.js";
@@ -44,32 +49,6 @@ import { shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
 
 /** How deep Lervo follows a script inside a script; text deeper than this is unread. */
 const MAXIMUM_DEPTH = 4;
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "fish"]);
-/** Programs that run code in a language other than the shell's. */
-const INTERPRETER =
-  /^(?:python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|perl[\d.]*|ruby|php|osascript|pwsh|powershell|tsx|ts-node|lua|Rscript|awk|gawk|swift)$/u;
-/** `curl` and `wget` options that send a body or a method other than `GET`. */
-const SENDS =
-  /^(?:-X|--request|-d|--data(?:-\w+)?|-F|--form(?:-string)?|--json|-T|--upload-file|--post-data|--post-file|--method|--body-data|--body-file)(?:=.*)?$|^-(?:X|d|F|T).+$/u;
-/**
- * Words in another language's code that start a process, whose command Lervo cannot read from the
- * code: `node -e "execSync('g' + 'h pr review')"` runs `gh` without the word, and Perl's and
- * Ruby's `system q{g}.q{h}`, `exec "…"`, and `qx{…}` need no parentheses.
- */
-const STARTS_PROCESS =
-  /child_process|subprocess|popen|os\.system|\bsystem\s*\(|\bspawn|execSync|execFile|\bexec[lv]p?e?\s*\(|\b(?:system|exec)\s+(?:q[qw]?\s*[^\w\s]|["'$@])|\bqx\s*[^\w\s]|do shell script|Deno\.(?:run|Command)|Bun\.spawn|ProcessBuilder|Runtime\.getRuntime|Process\.run/u;
-/**
- * Programs whose operands are never commands, so a `gh` among them is only a word. A program not
- * here and not read above may run them: `vim -c '!gh …'`, `tmux new 'gh …'`,
- * `sqlite3 db '.shell gh …'`, or a tool that takes `--runner=gh`. What one of these runs through
- * an option, a subcommand, a variable, or a fixed file is read all the same: `git rebase -x`,
- * `man -P`, `GIT_EDITOR=…`, a git hook (`programCode`, `shellAssignmentCode`).
- */
-const NEVER_RUNS = new Set(
-  "echo printf which type whereis man grep egrep fgrep rg ag ack git lervo brew test [ cat head tail wc ls jq cut tr uniq diff cmp mkdir rmdir rm cp mv ln touch chmod chown stat file basename dirname realpath readlink tee true false cd pushd popd pwd export unset read sleep date shasum gzip gunzip".split(
-    " ",
-  ),
-);
 
 /** A statement a command runs: the words it runs, program first, and its words as written. */
 export interface ShellRunStatement {
@@ -95,9 +74,18 @@ export interface ShellExecution {
    * process. Each is the whole command, or the words that run it.
    */
   readonly hidden: readonly string[];
+  /** The files it surely writes, for a later call that runs one (`shellDefiniteWrites`). */
+  readonly written: readonly WrittenFile[];
 }
 
 type Reading = {
+  /** The files earlier calls wrote: a file the command runs among them is read as its code. */
+  earlier: readonly WrittenFile[];
+  /** Those already read, so a file that runs itself is read once. */
+  readEarlier: Set<WrittenFile>;
+  /** The files the statement being read runs, whose earlier text is read once it is read. */
+  pending: { run: RunFile; how: RunHow }[];
+  written: WrittenFile[];
   statements: ShellRunStatement[];
   unread: string[];
   hidden: string[];
@@ -111,11 +99,6 @@ type Reading = {
   /** Whether the shell may make a text the statement read now runs other than it is written. */
   made: (text: string) => boolean;
 };
-
-/** Whether `text` names GitHub: the word `gh`, as a word or a path's file name, or `github`. */
-export function shellNamesGitHub(text: string): boolean {
-  return /(?<![\w.-])gh(?![\w.-])|github/iu.test(text);
-}
 
 function readText(text: string, depth: number, reading: Reading): void {
   if (depth > MAXIMUM_DEPTH) {
@@ -136,18 +119,43 @@ function readStatement(statement: Words, depth: number, reading: Reading): void 
   reading.made = (text) => text.includes(XARGS_INPUT) || made(text);
   readWords(shellCommandWords(statement.words), statement.words, input, depth, reading);
   reading.made = outer;
+  // Its own statements come first, so what it runs from an earlier call's file reads after it.
+  for (const { run, how } of reading.pending.splice(0))
+    readEarlierWrites(run, how, depth + 1, reading);
 }
 
-/** Notes a file the command runs, a script or a program, to be judged against what it writes. */
+/**
+ * Notes a file the command runs, a script or a program, to be judged against what it writes and
+ * against what earlier calls wrote. `how` says what runs it: a shell, the file itself, or another
+ * program, such as an interpreter its script.
+ */
 function addRun(
   reading: Reading,
   word: string | undefined,
   script: boolean,
   text: readonly string[],
+  how: RunHow = "program",
 ): void {
   const run = runFile(word, script, text.join(" "));
   const statement = reading.statements.length - 1;
-  if (run !== null) reading.runs.push({ ...run, statement, afterInline: reading.inline });
+  if (run === null) return;
+  reading.runs.push({ ...run, statement, afterInline: reading.inline });
+  reading.pending.push({ run, how });
+}
+
+/**
+ * The text an earlier call wrote to a file the command runs is the command's own code (ADR-0761):
+ * read as shell statements where a shell reads it, else as another language's code. A file whose
+ * text no earlier call shows, such as a copy or a compiler's output, is code Lervo cannot see.
+ */
+function readEarlierWrites(run: RunFile, how: RunHow, depth: number, reading: Reading): void {
+  for (const file of earlierWritesRun(run, reading.earlier)) {
+    if (reading.readEarlier.has(file)) continue;
+    reading.readEarlier.add(file);
+    if (file.content === null) reading.hidden.push(run.text);
+    else if (readsAsShell(how, file.content)) readText(file.content, depth, reading);
+    else readCode(file.content, reading);
+  }
 }
 
 /**
@@ -164,7 +172,7 @@ function readInput(
   else {
     const file = inputFile(written);
     if (file === undefined) reading.hidden.push(reading.command);
-    else addRun(reading, file, true, written);
+    else addRun(reading, file, true, written, "shell");
   }
 }
 
@@ -234,11 +242,16 @@ function readProgramCode(
   const statement = reading.statements.length - 1;
   const text = words.join(" ");
   if (code.hidden.length > 0) reading.hidden.push(text);
-  for (const name of code.writes) reading.writes.push({ name, path: false, statement });
+  for (const name of code.writes) {
+    reading.writes.push({ name, path: false, statement });
+    reading.written.push({ name, path: false, content: null });
+  }
   for (const file of code.files) addRun(reading, file, true, words);
-  for (const { name, path } of code.fixed)
+  for (const { name, path } of code.fixed) {
     // A name written as a path only runs a file another statement wrote as a path.
     reading.runs.push({ name, file: !path, text, statement, afterInline: false });
+    reading.pending.push({ run: { name, file: !path, text }, how: "program" });
+  }
   if (code.interpreter !== null) readInterpreter(code.interpreter, [], [], reading);
   for (const value of code.values) readValue(value, text, depth, reading);
   for (const script of code.scripts) readText(script, depth + 1, reading);
@@ -296,6 +309,7 @@ function readWords(
   reading.statements.push({ words, written });
   const statement = reading.statements.length - 1;
   for (const file of shellWrittenFiles(words, written)) reading.writes.push({ ...file, statement });
+  reading.written.push(...shellDefiniteWrites(words, written, input));
   const { commands, interpreters } = readAssignments(written, command, words, input, reading);
   if (words.length > 0) readProgram(words, written, input, depth, reading);
   for (const options of interpreters) readInterpreterOptions(options, reading);
@@ -313,7 +327,7 @@ function readProgram(
 ): void {
   const program = words[0]!;
   const runAs = written.find((word) => runFile(word, false, "")?.name === program);
-  addRun(reading, runAs ?? program, false, words);
+  addRun(reading, runAs ?? program, false, words, "self");
   const code = programCode(words);
   if (code !== null) readProgramCode(code, words, depth, reading);
   // A program named by a variable or a substitution, or one the shell makes of a pattern or zsh's
@@ -324,8 +338,9 @@ function readProgram(
     const code = shellCode(words);
     if (code === "input") readInput(input, written, depth, reading);
     else if ("script" in code) readText(code.script, depth + 1, reading);
-    else addRun(reading, code.file, true, words);
-  } else if (program === "source" || program === ".") addRun(reading, words[1], true, words);
+    else addRun(reading, code.file, true, words, "shell");
+  } else if (program === "source" || program === ".")
+    addRun(reading, words[1], true, words, "shell");
   else if (program === "eval") readText(words.slice(1).join(" "), depth + 1, reading);
   else if (program === "find")
     for (const run of findCommands(words)) readWords(run, run, [], depth + 1, reading);
@@ -339,32 +354,27 @@ function readProgram(
   } else if (queuedCode(words) !== null) {
     const code = queuedCode(words)!;
     if (code === "input") readInput(input, written, depth, reading);
-    else addRun(reading, code.file, true, words);
+    else addRun(reading, code.file, true, words, "shell");
   } else if (INTERPRETER.test(program)) readInterpreter(words, written, input, reading);
-  else if (program === "curl" || program === "wget") {
-    // With no URL written out, a target set by an expansion could be anywhere, GitHub included.
-    if (words.some((word) => SENDS.test(word)))
-      (!words.some((word) => /^https?:\/\/[^$`]*$/u.test(word)) &&
-      words.some((word) => EXPANSION.test(word))
-        ? reading.hidden
-        : reading.unread
-      ).push(words.join(" "));
-  } else if (program === "gh") {
-    const unreadable = ghUnreadable(words);
-    if (unreadable !== null) reading[unreadable].push(words.join(" "));
-  } else if (
-    !NEVER_RUNS.has(program) &&
-    [...words.slice(1), ...written.filter((word) => ASSIGNMENT.test(word)), ...input].some((text) =>
-      NAMES_GH.test(text),
-    )
-  )
-    // A program Lervo does not read may run what its words or input name: `vim -c '!gh …'`.
-    reading.unread.push([...written, ...input].join(" "));
+  else {
+    const unread = programUnread(words, written, input);
+    if (unread !== null) reading[unread.into].push(unread.text);
+  }
 }
 
-/** What `command` runs, as far as Lervo can read it. */
-export function shellExecution(command: string): ShellExecution {
+/**
+ * What `command` runs, as far as Lervo can read it; `earlier` are the files earlier calls of the
+ * same turn wrote, whose text is the command's code where it runs one (ADR-0761).
+ */
+export function shellExecution(
+  command: string,
+  earlier: readonly WrittenFile[] = [],
+): ShellExecution {
   const reading: Reading = {
+    earlier,
+    readEarlier: new Set(),
+    pending: [],
+    written: [],
     statements: [],
     unread: [],
     hidden: [],
@@ -375,20 +385,11 @@ export function shellExecution(command: string): ShellExecution {
     made: shellExpansions({ words: [], expanded: [] }),
   };
   readText(command, 0, reading);
-  const { statements, unread, hidden } = reading;
+  const { statements, unread, hidden, written } = reading;
   return {
     statements,
     unread,
     hidden: [...hidden, ...callWrittenRuns(reading.runs, reading.writes)],
+    written,
   };
-}
-
-/**
- * The first code `command` runs that Lervo cannot see, else the first text it cannot read as
- * statements that names GitHub, or null: a rule that denies a GitHub effect cannot tell such a
- * command stays clear of it.
- */
-export function shellGitHubUnread(command: string): string | null {
-  const { hidden, unread } = shellExecution(command);
-  return hidden[0] ?? unread.find(shellNamesGitHub) ?? null;
 }

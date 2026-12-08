@@ -90,6 +90,16 @@ export interface KnowledgeTurnToolResult {
   readonly answeredAt: string | null;
 }
 
+/**
+ * A file one tool call surely wrote (ADR-0761): its file name, whether the call named it as a
+ * path, and the text it wrote where the call shows it, else null.
+ */
+export type KnowledgeWrittenFile = {
+  readonly name: string;
+  readonly path: boolean;
+  readonly content: string | null;
+};
+
 /** How a provider session can lose what it was told earlier. */
 export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
 
@@ -108,8 +118,25 @@ export interface KnowledgeDeliveryReading {
    * provider with no observable signal: the set empties at every prompt and every start.
    */
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
-  /** What one tool call does, in order; empty for a call delivery has nothing to say about. */
-  toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /**
+   * What one tool call does, in order; empty for a call delivery has nothing to say about.
+   * `written` are the files earlier calls of the same turn surely wrote, which the call's reading
+   * reads where it runs one (ADR-0761); the pre-tool hook gives none.
+   */
+  toolCalls(
+    toolName: string,
+    input: unknown,
+    workingDirectory: string,
+    written?: readonly KnowledgeWrittenFile[],
+  ): KnowledgeToolCall[];
+  /**
+   * The files one tool call surely writes, by file name, with the text it writes where the call
+   * shows it whole, as a file tool's content or a shell `printf … > file`, else null (ADR-0761).
+   * A file a later call of the same turn runs is read as that call's code. An edit that shows only
+   * part of the file, such as a replaced string, gives that part: what runs is not wholly read,
+   * but a `gh` the edit adds is.
+   */
+  writtenFiles(toolName: string, input: unknown): KnowledgeWrittenFile[];
   /**
    * Every absolute path one tool call reaches, inside the checkout or not: the directory it runs
    * in, the paths its tool fields name, and the absolute or home paths of its shell words, with
@@ -120,9 +147,14 @@ export interface KnowledgeDeliveryReading {
    * The first code one tool call runs that Lervo cannot see, such as code fed to a shell on a
    * pipe, else the first text it cannot read as statements that names GitHub, such as Python code
    * that runs `gh`, or null (ADR-0743). A rule that denies a GitHub effect refuses such a call,
-   * since it cannot tell the call stays clear of it.
+   * since it cannot tell the call stays clear of it. `written` is as for `toolCalls`: a file an
+   * earlier call wrote whose text it did not show is code Lervo cannot see.
    */
-  githubUnread(toolName: string, input: unknown): string | null;
+  githubUnread(
+    toolName: string,
+    input: unknown,
+    written?: readonly KnowledgeWrittenFile[],
+  ): string | null;
   /**
    * Whether one tool call only reads GitHub: every statement it runs is a `gh` read, such as
    * `gh pr view` or a `GET` with `gh api`, or a text filter of one's output, and Lervo reads all of
