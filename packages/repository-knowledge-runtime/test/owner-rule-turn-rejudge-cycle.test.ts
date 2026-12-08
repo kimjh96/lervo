@@ -502,6 +502,18 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       });
     });
 
+    it("names why the host held it back, so a drain waits before it asks again (ADR-0773)", async () => {
+      const { idle, read } = await heldCorrection();
+      const before = await read("t9");
+      expect(
+        await runOwnerRuleTurnRejudgeCycle(idle, {
+          ask: async () => ({ status: "deferred", hold: "knowledge_foreground_yield" }),
+          rules: async () => rules,
+        }),
+      ).toEqual({ status: "deferred", turnKey: "t9", hold: "knowledge_foreground_yield" });
+      expect(await read("t9")).toEqual(before);
+    });
+
     it("leaves it unchecked, visibly, after two judgments that failed", async () => {
       // The second Stop finished t1's rules, and not the turn's own.
       const t1Judged = { status: "judged" as const, violations: [], by: "t9" };

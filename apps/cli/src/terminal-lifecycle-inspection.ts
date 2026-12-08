@@ -20,7 +20,10 @@ import type {
   PreparedTerminalTurnExpectation,
   TerminalLifecycleInspection,
 } from "./terminal-hook-contract.js";
-import { inspectTerminalRepositoryKnowledge } from "./terminal-knowledge-lifecycle-inspection.js";
+import {
+  inspectTerminalRepositoryKnowledge,
+  readRecordedTerminalRepositoryKnowledge,
+} from "./terminal-knowledge-lifecycle-inspection.js";
 import { inspectTerminalRepositoryReplicaService } from "./terminal-repository-replica-service-inspection.js";
 import {
   latestTerminalTurnDeclaration,
@@ -40,9 +43,35 @@ export async function terminalTurnDeclarationRequired(root: string): Promise<boo
 }
 
 /**
+ * The checkout's knowledge lifecycle. `as_recorded` takes the entry the last complete inspection
+ * recorded for this revision, whatever execution events it read, and inspects completely only when
+ * there is none (ADR-0776): collecting those events walks the whole event log.
+ */
+async function inspectLifecycleKnowledge(
+  coordinates: Omit<
+    Parameters<typeof inspectTerminalRepositoryKnowledge>[0],
+    "supplementalSources"
+  >,
+  knowledgeEvidence: "collected" | "as_recorded",
+) {
+  const recorded =
+    knowledgeEvidence === "as_recorded"
+      ? await readRecordedTerminalRepositoryKnowledge(coordinates)
+      : null;
+  if (recorded !== null) return { ...recorded, recorded: true };
+  const inspected = await inspectTerminalRepositoryKnowledge({
+    ...coordinates,
+    supplementalSources: await collectLocalKnowledgeSources(coordinates.root),
+  });
+  return { ...inspected, recorded: false };
+}
+
+/**
  * Inspects a turn's lifecycle. `root` holds the turn's store, workstream events, and activation
  * receipts; `checkoutRoot`, a linked worktree when it differs, holds the files, branch, and
- * integration the turn worked on.
+ * integration the turn worked on. `knowledgeEvidence: "as_recorded"` takes the knowledge lifecycle
+ * the last complete inspection recorded for this revision, whatever execution events it read, and
+ * inspects completely only when there is none (ADR-0776); a turn's gates keep the exact match.
  */
 export async function inspectTerminalLifecycle(
   root: string,
@@ -51,6 +80,7 @@ export async function inspectTerminalLifecycle(
   checkoutRoot: string = root,
   /** Called once the repository is captured, after which the turn's bytes are fixed. */
   onRepositoryCaptured?: () => void,
+  knowledgeEvidence: "collected" | "as_recorded" = "collected",
 ): Promise<TerminalLifecycleInspection> {
   // Execution-evidence sources scan the whole event log; only knowledge inspection needs them.
   const currentRepository = await captureTerminalRepositorySnapshot(checkoutRoot);
@@ -196,17 +226,14 @@ export async function inspectTerminalLifecycle(
           : "terminal_integration_stale",
       command: "lervo migrate knowledge",
     });
-  let knowledgeAdvisories: TerminalLifecycleInspection["issues"] = [];
-  if ((expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired) {
-    const knowledge = await inspectTerminalRepositoryKnowledge({
-      root: checkoutRoot,
-      repositoryRevision: currentRepository.revision,
-      supplementalSources: await collectLocalKnowledgeSources(checkoutRoot),
-      materialization,
-    });
-    issues.push(...knowledge.issues);
-    knowledgeAdvisories = knowledge.advisories;
-  }
+  const knowledge =
+    (expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired
+      ? await inspectLifecycleKnowledge(
+          { root: checkoutRoot, repositoryRevision: currentRepository.revision, materialization },
+          knowledgeEvidence,
+        )
+      : null;
+  issues.push(...(knowledge?.issues ?? []));
   const activation = await readTerminalActivationReceipts(root);
   const runtimeActivation = await inspectTerminalRuntimeActivation(root, activation);
   return remember({
@@ -214,7 +241,8 @@ export async function inspectTerminalLifecycle(
     status: issues.length === 0 ? "current" : "action_required",
     repositoryRoot: root,
     issues,
-    knowledgeAdvisories,
+    knowledgeAdvisories: knowledge?.advisories ?? [],
+    ...(knowledge?.recorded === true ? { knowledgeRecorded: true as const } : {}),
     serviceAdvisories: replicaService.advisories,
     activation,
     runtimeActivation,

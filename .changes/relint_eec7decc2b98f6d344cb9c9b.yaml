@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eec7decc2b98f6d344cb9c9b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A reviewer whose review closed with its problem can approve a fix on that review once main holds the commit, so the reviewed work can close."

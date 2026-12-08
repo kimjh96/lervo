@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a09546d96906ca051204535a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo's Git hooks no longer print a Terminated line after a knowledge gate that finished in time, which read as a gate the watchdog had stopped."

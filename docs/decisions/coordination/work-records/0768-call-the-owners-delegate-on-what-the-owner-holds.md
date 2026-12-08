@@ -52,6 +52,8 @@ The call says that the owner holds the work, and why: it stopped, it asks the ow
 
 The delegate's turn on such a record moves nothing when it ends. Rule 2 judges only the record's own holder, and the record is with the owner. So a delegate that leaves a record is not called on it again until the record changes. Nothing goes up or loops.
 
+Every terminal turn of the delegate also lists what the owner holds, after its own work and under the three commands, as `lervo work list` does. The turn reads the project's agents only when the owner holds an open record it did not stop. A registry that does not read gives the line `owner_delegate_unreadable` instead of the list, never an agent that is not the delegate. Another agent's turn shows none of it.
+
 ## Consequences
 
 - The 39 records are called once each when this ships. They need no migration, because the rule reads records as they are.
@@ -63,3 +65,4 @@ The delegate's turn on such a record moves nothing when it ends. Rule 2 judges o
 
 - `packages/repository-knowledge/test/work-record-owner-delegate-calls.test.ts`: a conversation removed after its lead calls the delegate once, and its turn's end moves nothing. A record that changes again calls it again. Work that went up and a question to the owner call it. A stopped record, a closed record, a final missed call, the delegate's own work, a missing delegate, and a held delegate call nobody. The delegate's own work keeps its key from pass to pass. The delegate's own work is called first.
 - `apps/cli/test/work-owner-delegate.test.ts`: with the real store, registry, and launch records, the delegate's newest conversation that was not retired is found. The registry is read once for each revision it did not judge, and again after a record, the launch records, or the registry change. A delegate suspended or retired after a read is read again and not called; one made active again is called again. A registry that does not read makes no call, is reported, and is read again on the next pass. The resident's ports report it as `owner_delegate_unreadable`, by its code alone. The call's text names the three commands.
+- `apps/cli/test/terminal-work-context.test.ts`: the delegate's turn lists a question to the owner under the three commands and counts it as held by the owner. With nothing the owner holds, the agents are not read. A turn that is not the delegate's shows none of it, and a registry that does not read gives `owner_delegate_unreadable`.

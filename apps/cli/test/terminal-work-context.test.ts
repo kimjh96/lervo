@@ -9,6 +9,7 @@ import {
   dropWork,
   finishWork,
   OWNER,
+  ownerStopped,
   ownerWrote,
   retireParty,
   sha256,
@@ -27,15 +28,16 @@ import { describe, expect, it } from "vitest";
 
 import { OWNER_RULE_REPEATS_UNREAD } from "../src/owner-rule-repeat-attention.js";
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
-import { terminalWorkContext } from "../src/terminal-work-context.js";
+import { terminalWorkContext, terminalWorkOf } from "../src/terminal-work-context.js";
 import { CONVERSATION, repository, sessionOf, useSessionFixture } from "./agent-session-fixture.js";
 
 useSessionFixture();
 
-async function opened<T>(root: string, read: (storage: ProjectStorage) => T): Promise<T> {
+async function opened<T>(root: string, read: (storage: ProjectStorage) => T): Promise<Awaited<T>> {
   const storage = await openProjectStorage(root);
   try {
-    return read(storage);
+    // Awaited, so storage stays open until an asynchronous read settles.
+    return await read(storage);
   } finally {
     await storage.close();
   }
@@ -435,6 +437,104 @@ describe("the work a turn is shown (ADR-0700)", () => {
       expect(text).not.toContain("Lervo work:");
       expect(text).not.toContain("Lervo plan:");
     }
+  });
+
+  it("shows the owner's delegate what the owner holds, and reads the agents only then (ADR-0768)", async () => {
+    const { root, juno, orin } = await repository(22);
+    await opened(root, async (storage) => {
+      const now = new Date().toISOString();
+      const by: WorkAgent = { kind: "agent", agentId: orin, workspaceId: CONVERSATION };
+      const itemId = `pli_${"b".repeat(24)}`;
+      const work = {
+        itemId,
+        by,
+        to: by,
+        parentId: null,
+        title: "Pick a launch date",
+        doneWhen: "picked",
+      };
+      const reads: string[] = [];
+      const shown = async (answer: () => Promise<boolean>) => {
+        const { headline, lines } = await terminalWorkOf(storage, {
+          agent: Promise.resolve(session(juno)),
+          digest: digest(juno),
+          ownerDelegate: (agentId) => {
+            reads.push(agentId);
+            return answer();
+          },
+        });
+        return headline === null ? [...lines] : [headline, ...lines];
+      };
+      moveWork(storage, (ledger) => assignWork(ledger, { ...work, after: [], now }), { now });
+      // Nothing the owner holds: the agents are not read, and nothing is shown.
+      expect(await shown(async () => true)).toEqual([]);
+      expect(reads).toEqual([]);
+      moveWork(storage, (ledger) => askWork(ledger, { itemId, by, to: OWNER }), { now });
+      expect(await shown(async () => true)).toEqual([
+        "Lervo work: 1 held by the owner (`lervo work list`).",
+        "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return`, or `lervo work drop`:",
+        `- ${itemId} "Pick a launch date": it asks the owner`,
+      ]);
+      expect(reads).toEqual([juno]);
+      // An agent that is not the delegate is shown none of it.
+      expect(await shown(async () => false)).toEqual([]);
+      // Agents that do not read are said, never taken for an agent that is not the delegate.
+      expect(
+        await shown(async () => {
+          throw new Error("the registry does not read");
+        }),
+      ).toEqual([
+        "Lervo could not read the project's agents, so what the owner holds is not shown (owner_delegate_unreadable). `lervo work list` tries again.",
+      ]);
+      // The asker itself sees it as its own question, never as what the owner holds for a delegate.
+      expect(
+        terminalWorkContextLines(storage, session(orin), undefined, new Map(), true),
+      ).not.toContain(`- ${itemId} "Pick a launch date": it asks the owner`);
+    });
+  });
+
+  it("reads no agents for what the owner holds stopped or no longer open (ADR-0768)", async () => {
+    const { root, juno, orin } = await repository(22);
+    await opened(root, async (storage) => {
+      const now = new Date().toISOString();
+      const by: WorkAgent = { kind: "agent", agentId: orin, workspaceId: CONVERSATION };
+      const work = (itemId: string, title: string) => ({
+        itemId,
+        by,
+        to: by,
+        parentId: null,
+        title,
+        doneWhen: "done",
+        after: [],
+        now,
+      });
+      const asked = `pli_${"c".repeat(24)}`;
+      const running = `pli_${"d".repeat(24)}`;
+      moveWork(storage, (ledger) => assignWork(ledger, work(asked, "Ask the owner")), { now });
+      moveWork(storage, (ledger) => assignWork(ledger, work(running, "Run it")), { now });
+      // Orin asks the owner and drops its own question: cancelled, still with the owner.
+      moveWork(storage, (ledger) => askWork(ledger, { itemId: asked, by, to: OWNER }), { now });
+      moveWork(storage, (ledger) => dropWork(ledger, { itemId: asked, by, aside: false }), {
+        now,
+      });
+      // The owner stops Orin: its open record waits for the owner, stopped.
+      moveWork(storage, (ledger) => ownerStopped(ledger, by), { now });
+      const records = readWorkLedger(storage).records;
+      expect(records.get(asked)).toMatchObject({ state: "cancelled", with: OWNER });
+      expect(records.get(running)).toMatchObject({ state: "open", with: OWNER, stopped: by });
+      const reads: string[] = [];
+      const { headline, lines } = await terminalWorkOf(storage, {
+        agent: Promise.resolve(session(juno)),
+        digest: digest(juno),
+        ownerDelegate: (agentId) => {
+          reads.push(agentId);
+          return Promise.reject(new Error("the registry does not read"));
+        },
+      });
+      // Neither is the owner's to take, so no turn reads the agents or says they do not read.
+      expect(headline === null ? [...lines] : [headline, ...lines]).toEqual([]);
+      expect(reads).toEqual([]);
+    });
   });
 
   it("is nothing for a session that is no agent's", async () => {

@@ -11,6 +11,8 @@ const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
 export const DESIGN_PACKAGES = new Map([
   ["@lervo/design-tokens", "design-tokens"],
   ["@lervo/ui", "ui"],
+  // The catalog is reached the same way: the site imports its entries by the package root (ADR-0760).
+  ["@lervo/catalog", "catalog"],
 ]);
 
 /** The subpaths each package's `exports` map lists, read from its manifest, `.` as `""`. */

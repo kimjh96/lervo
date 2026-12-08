@@ -51,7 +51,7 @@ ESLint enforces the TypeScript side of these rules through `scripts/quality/lib/
 ## Use by the site and documentation
 
 - The introduction site depends on both packages through the workspace and imports them by their roots. When it starts, `@lervo/design-tokens` adds the output the site reads, such as resolved values per mode as JSON, beside the CSS the ADE reads.
-- If the site renders components, it renders those of `@lervo/ui`, and its live examples come from the catalog's entries in `apps/ade/catalog/`.
+- If the site renders components, it renders those of `@lervo/ui`, and its live examples come from the `entries` that `@lervo/catalog` exports ([ADR-0760](../../decisions/execution/applications/0760-move-the-design-system-catalog-into-its-own-package.md)).
 - The documentation describes components from the specification and links the catalog. It never copies a value.
 
 ## Adding a component
@@ -61,7 +61,7 @@ ESLint enforces the TypeScript side of these rules through `scripts/quality/lib/
 3. Take every design value from a token; the [specification](../../specifications/execution/product-surfaces/ade-design-system.md#rules-for-values) lists the few values allowed without one. A value the token file lacks is a token change, decided by the Experience Designer.
 4. Reach other components and helpers through their folders' `index.ts`. Place a helper only it uses beside its `.tsx`.
 5. Add its export to `packages/ui/src/index.ts`.
-6. Add its catalog entry under `apps/ade/catalog/` for each state, so the coverage test and the accessibility pass see it.
+6. Add its catalog entry under `packages/catalog/src/` for each state, so the coverage test and the accessibility pass see it.
 7. If an ADE check must treat it by name, as the elevation check treats a window, add its path to the check and a test that fails when the path is gone.
-8. Run the touched tests, the literal-value and motion checks, the accessibility pass, and the catalog comparison with `main`, in which every existing entry is unchanged and only the new component's entries are new; record both of the last two in the pull request with an ADE release intent.
+8. Run the touched tests, the literal-value and motion checks, the accessibility pass (`pnpm --filter @lervo/catalog test:accessibility`), and the catalog comparison with `main` (`pnpm --filter @lervo/catalog compare`), in which every existing entry is unchanged and only the new component's entries are new; record both of the last two in the pull request with an ADE release intent.
 9. The Experience Designer reviews the new catalog entries in light and dark and approves the component's design before the pull request merges.
