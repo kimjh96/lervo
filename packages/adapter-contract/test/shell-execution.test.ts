@@ -429,6 +429,9 @@ describe("what a shell command runs (ADR-0743)", () => {
       "while false; do true; done && lervo work wait --run -- cp a ~/bin/lervo",
       "while false { true; }; lervo work wait --run -- cp a ~/bin/lervo",
       "foreach f (a b); true; end; lervo work wait --run -- cp a ~/bin/lervo",
+      // A header whose own statement holds its body repeats nothing after it.
+      "repeat 2 true; lervo work wait --run -- cp a ~/bin/lervo",
+      "for f (a b) true; lervo work wait --run -- cp a ~/bin/lervo",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });
@@ -461,11 +464,36 @@ describe("what a shell command runs (ADR-0743)", () => {
       "repeat 2 true | cp ./tool.sh ~/bin/cp",
       "foreach f (a b); true; cp ./tool.sh ~/bin/cp; end",
       "foreach f (a b)\ntrue\ncp ./tool.sh ~/bin/cp\nend",
+      "for f (a b); cp ./tool.sh ~/bin/cp",
+      "repeat 2; cp ./tool.sh ~/bin/cp",
+      "for f (a b) true && cp ./tool.sh ~/bin/cp",
+      // A short form's body that is a compound command repeats up to the word that closes it,
+      // and a pipeline joined to that word.
+      "for f in a b; ( true; cp ./tool.sh ~/bin/cp; true )",
+      "for f in a b; (true; cp ./tool.sh ~/bin/cp; true)",
+      "for f in a b; ( echo ')'; cp ./tool.sh ~/bin/cp; true )",
+      "repeat 2 ( true; cp ./tool.sh ~/bin/cp; true )",
+      "for f (a b) (true; cp ./tool.sh ~/bin/cp; true)",
+      "for ((i = 0; i < 2; i++)) (true; cp ./tool.sh ~/bin/cp; true)",
+      "if for f in a b; cp ./tool.sh ~/bin/cp; then true; fi",
+      "for f in a b; if true; then cp ./tool.sh ~/bin/cp; fi",
+      "repeat 2 if true; then cp ./tool.sh ~/bin/cp; fi",
+      "for f in a b; case $f in a) true; cp ./tool.sh ~/bin/cp;; esac",
+      "for f in a b; if true; then true; fi && cp ./tool.sh ~/bin/cp",
+      "for f in a b; ( true ) | cp ./tool.sh ~/bin/cp",
+      "for f in a b; ( true; true ) | cp ./tool.sh ~/bin/cp",
+      "for f in a b; while false; do true; done && cp ./tool.sh ~/bin/cp",
+      "for f in a b; while false || true; do cp ./tool.sh ~/bin/cp; done",
+      "for f in a b; ( case $f in a) true;; esac; cp ./tool.sh ~/bin/cp; true )",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({
         command,
         hidden: ["cp ./tool.sh ~/bin/cp"],
       });
+    // The statement a subshell's `)` ends is hidden as it is written, `)` and all.
+    expect(shellExecution("for f in a b; ( true; cp ./tool.sh ~/bin/cp )").hidden).toEqual([
+      "cp ./tool.sh ~/bin/cp )",
+    ]);
     // A group or a loop before it ends: the statement runs once.
     for (const command of [
       "{ echo a; }; cp ./tool.sh ~/bin/cp",
@@ -475,7 +503,14 @@ describe("what a shell command runs (ADR-0743)", () => {
       // A short form's sublist ends at `;` or a line end, and a loop's `done` joins no sublist.
       "for f in a b; true; cp ./tool.sh ~/bin/cp",
       "for f in a b; do true; done && cp ./tool.sh ~/bin/cp",
+      "repeat 2 { true; } && cp ./tool.sh ~/bin/cp",
       "foreach f (a b); true; end; cp ./tool.sh ~/bin/cp",
+      "repeat 2 true; cp ./tool.sh ~/bin/cp",
+      "for f in a b; ( true; true ); cp ./tool.sh ~/bin/cp",
+      "for f in a b; if true; then true; fi; cp ./tool.sh ~/bin/cp",
+      "for f in a b; case $f in a) true;; esac; cp ./tool.sh ~/bin/cp",
+      "for f in a b; while false; do true; done; cp ./tool.sh ~/bin/cp",
+      "( if true; then true; fi ); cp ./tool.sh ~/bin/cp",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });

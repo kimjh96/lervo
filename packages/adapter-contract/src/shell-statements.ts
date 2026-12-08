@@ -29,6 +29,13 @@ export type Words = {
    * line end end it.
    */
   readonly chained?: true;
+  /**
+   * By the place of the word each is in, the `(`s that open a subshell and the `)`s outside quotes
+   * that close one or end a `case` pattern: where a compound command written with parentheses
+   * opens and closes, in order with the reserved words that open and close the others.
+   */
+  readonly opens?: readonly number[];
+  readonly closes?: readonly number[];
 };
 
 /** A statement as it is read, with whether each word holds a quote or a `\`. */
@@ -150,12 +157,32 @@ function startsExpansion(command: string, at: number): boolean {
 const LEADS_COMMAND = /^(?:!|time|-p|if|then|else|elif|do|while|until|\{|\(+)$/u;
 
 /**
+ * How many words at `at` make a zsh loop header whose own statement holds its body, and so keep
+ * the next word in a command's place: `repeat` and its count, `for` or `select`, a name, and a
+ * `(…)` list, or `for` and an arithmetic `((…))`. Zero when no such header starts there.
+ */
+function shortHeader(words: readonly string[], at: number): number {
+  const [head, second, third] = words.slice(at, at + 3);
+  if (head === "repeat" && second !== undefined) return 2;
+  if (head === "for" && second?.startsWith("((")) return 2;
+  if ((head === "for" || head === "select") && third?.startsWith("(")) return 3;
+  return 0;
+}
+
+/**
  * Whether a `(` after `words`, and after `word` when one has started, opens a subshell: in a
  * command's place, after nothing or only words that keep it, and with no word started but `(`s.
  * Anywhere else zsh reads it as a glob's group, whose `|` is a choice, not a pipe.
  */
 function commandPosition(words: readonly string[], word: string | null): boolean {
-  return (word === null || /^\(*$/u.test(word)) && words.every((each) => LEADS_COMMAND.test(each));
+  if (word !== null && !/^\(*$/u.test(word)) return false;
+  for (let at = 0; at < words.length;) {
+    const header = shortHeader(words, at);
+    if (header > 0) at += header;
+    else if (LEADS_COMMAND.test(words[at]!)) at += 1;
+    else return false;
+  }
+  return true;
 }
 
 /**
@@ -182,6 +209,8 @@ export function shellStatements(command: string): Words[] {
   let quotes = false;
   let quote: "'" | '"' | null = null;
   let started = false;
+  let opens: number[] = [];
+  let closes: number[] = [];
   const endWord = () => {
     if (started) {
       words.push(word);
@@ -196,10 +225,20 @@ export function shellStatements(command: string): Words[] {
   };
   const endStatement = (chained = false) => {
     endWord();
-    if (words.length > 0) all.push({ words, expanded, quoted, ...(chained && { chained }) });
+    if (words.length > 0)
+      all.push({
+        words,
+        expanded,
+        quoted,
+        ...(chained && { chained }),
+        ...(opens.length > 0 && { opens }),
+        ...(closes.length > 0 && { closes }),
+      });
     words = [];
     expanded = [];
     quoted = [];
+    opens = [];
+    closes = [];
   };
   for (let at = 0; at < command.length; at += 1) {
     const char = command[at]!;
@@ -274,6 +313,9 @@ export function shellStatements(command: string): Words[] {
       word += char;
       // A `(` here is a subshell's, in a command's place, never a glob's group.
       bare += char === "(" ? "_" : char;
+      // The word the parenthesis is in is the next a statement records.
+      if (char === "(") opens.push(words.length);
+      else if (char === ")") closes.push(words.length);
       started = true;
     }
   }
