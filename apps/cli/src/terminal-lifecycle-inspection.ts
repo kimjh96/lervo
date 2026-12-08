@@ -43,6 +43,30 @@ export async function terminalTurnDeclarationRequired(root: string): Promise<boo
 }
 
 /**
+ * The checkout's knowledge lifecycle. `as_recorded` takes the entry the last complete inspection
+ * recorded for this revision, whatever execution events it read, and inspects completely only when
+ * there is none (ADR-0771): collecting those events walks the whole event log.
+ */
+async function inspectLifecycleKnowledge(
+  coordinates: Omit<
+    Parameters<typeof inspectTerminalRepositoryKnowledge>[0],
+    "supplementalSources"
+  >,
+  knowledgeEvidence: "collected" | "as_recorded",
+) {
+  const recorded =
+    knowledgeEvidence === "as_recorded"
+      ? await readRecordedTerminalRepositoryKnowledge(coordinates)
+      : null;
+  if (recorded !== null) return { ...recorded, recorded: true };
+  const inspected = await inspectTerminalRepositoryKnowledge({
+    ...coordinates,
+    supplementalSources: await collectLocalKnowledgeSources(coordinates.root),
+  });
+  return { ...inspected, recorded: false };
+}
+
+/**
  * Inspects a turn's lifecycle. `root` holds the turn's store, workstream events, and activation
  * receipts; `checkoutRoot`, a linked worktree when it differs, holds the files, branch, and
  * integration the turn worked on. `knowledgeEvidence: "as_recorded"` takes the knowledge lifecycle
@@ -202,28 +226,14 @@ export async function inspectTerminalLifecycle(
           : "terminal_integration_stale",
       command: "lervo migrate knowledge",
     });
-  let knowledgeAdvisories: TerminalLifecycleInspection["issues"] = [];
-  let knowledgeRecorded = false;
-  if ((expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired) {
-    const coordinates = {
-      root: checkoutRoot,
-      repositoryRevision: currentRepository.revision,
-      materialization,
-    };
-    const recorded =
-      knowledgeEvidence === "as_recorded"
-        ? await readRecordedTerminalRepositoryKnowledge(coordinates)
-        : null;
-    const knowledge =
-      recorded ??
-      (await inspectTerminalRepositoryKnowledge({
-        ...coordinates,
-        supplementalSources: await collectLocalKnowledgeSources(checkoutRoot),
-      }));
-    issues.push(...knowledge.issues);
-    knowledgeAdvisories = knowledge.advisories;
-    knowledgeRecorded = recorded !== null;
-  }
+  const knowledge =
+    (expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired
+      ? await inspectLifecycleKnowledge(
+          { root: checkoutRoot, repositoryRevision: currentRepository.revision, materialization },
+          knowledgeEvidence,
+        )
+      : null;
+  issues.push(...(knowledge?.issues ?? []));
   const activation = await readTerminalActivationReceipts(root);
   const runtimeActivation = await inspectTerminalRuntimeActivation(root, activation);
   return remember({
@@ -231,8 +241,8 @@ export async function inspectTerminalLifecycle(
     status: issues.length === 0 ? "current" : "action_required",
     repositoryRoot: root,
     issues,
-    knowledgeAdvisories,
-    ...(knowledgeRecorded ? { knowledgeRecorded: true as const } : {}),
+    knowledgeAdvisories: knowledge?.advisories ?? [],
+    ...(knowledge?.recorded === true ? { knowledgeRecorded: true as const } : {}),
     serviceAdvisories: replicaService.advisories,
     activation,
     runtimeActivation,
