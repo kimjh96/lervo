@@ -1,7 +1,8 @@
 // `lervo knowledge rules violations [--agent <agent-id>] [--since <time>]` (ADR-0738, "The audit
 // view"): the turn judgments this host kept, per rule and per confirmed violation. A rule that is
 // never judgeable shows as one that reviews must keep; unchecked turns are counted, never kept,
-// and a turn sent back whose correction no judgment reached is named with the reason.
+// and a turn sent back whose correction no judgment reached is named with the reason. A break of
+// the conversation language is counted and never awaits a hold (ADR-0770).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -21,6 +22,7 @@ import {
   uncheckedCorrections,
 } from "./turn-judgment-correction.js";
 import { UNHELD_WITHIN_MS } from "./turn-judgment-hold.js";
+import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 import type { CliIo } from "./types.js";
 
 const RESULTS = ["kept", "violated", "cleared", "not_judgeable", "unchecked"] as const;
@@ -41,6 +43,11 @@ export interface RuleViolationsReport {
   schemaVersion: 1;
   since: string;
   agentId: string | null;
+  /**
+   * The rules whose violations are counted and never held (ADR-0770); null when the rules could
+   * not be read, and then no violation is reported as counted.
+   */
+  countedRules: string[] | null;
   turns: Record<TurnJudgmentEntry["status"], number> & { unrecorded: number };
   rules: Record<string, Record<(typeof RESULTS)[number], number>>;
   violations: {
@@ -53,8 +60,10 @@ export interface RuleViolationsReport {
     /** `first_stop` for what the first `Stop` judged; `after_hold` for what the turn wrote after. */
     found: "first_stop" | "after_hold";
     held: boolean;
+    /** Its rule is counted and never held, so no hold awaits it (ADR-0770). */
+    counted: boolean;
     /**
-     * Not held, and no later turn of the session began since the entry was last written, so the
+     * Not held, counted only by no rule, and no later turn of the session began since the entry was last written, so the
      * session's next first `Stop` holds it (ADR-0753); false once one began or the entry is a day old.
      */
     holdAwaited: boolean;
@@ -71,7 +80,9 @@ export function ruleViolationsReport(input: {
   since: Date;
   agentId: string | null;
   now: Date;
+  countedRules: readonly string[] | null;
 }): RuleViolationsReport {
+  const counted = new Set(input.countedRules ?? []);
   // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
   // every agent's and every time's entries.
   const unjudgedCorrections = uncheckedCorrections(input.entries, input.now);
@@ -106,7 +117,8 @@ export function ruleViolationsReport(input: {
         quote: violation.quote,
         found: "first_stop",
         held: entry.held === true,
-        holdAwaited: entry.held !== true && awaited(entry),
+        counted: counted.has(violation.ruleId),
+        holdAwaited: entry.held !== true && !counted.has(violation.ruleId) && awaited(entry),
         putRight:
           entry.held !== true || correction?.status !== "judged"
             ? null
@@ -124,7 +136,9 @@ export function ruleViolationsReport(input: {
         quote: violation.quote,
         found: "after_hold",
         held: afterHold!.heldBy !== undefined,
-        holdAwaited: afterHold!.heldBy === undefined && awaited(entry),
+        counted: counted.has(violation.ruleId),
+        holdAwaited:
+          afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),
         putRight: null,
         correctionUnchecked: null,
       });
@@ -133,6 +147,7 @@ export function ruleViolationsReport(input: {
     schemaVersion: 1,
     since: input.since.toISOString(),
     agentId: input.agentId,
+    countedRules: input.countedRules === null ? null : [...input.countedRules].sort(),
     turns,
     rules: Object.fromEntries(
       Object.entries(rules).sort(([left], [right]) => (left < right ? -1 : 1)),
@@ -146,6 +161,10 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
   const lines = [
     `Turn judgments since ${report.since}${report.agentId === null ? "" : ` for ${report.agentId}`}: ${turns.judged} judged, ${turns.unchecked} unchecked, ${turns.unjudged} unjudged, ${turns.pending} pending, ${turns.unrecorded} not recorded.`,
   ];
+  if (report.countedRules === null)
+    lines.push(
+      "The rules could not be read, so no violation is shown as counted only; a language break may show as awaiting a hold that never comes.",
+    );
   const rules = Object.entries(report.rules);
   if (rules.length > 0) {
     lines.push("Per rule (kept · violated · cleared · not judgeable · unchecked):");
@@ -162,9 +181,11 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
         item.found === "after_hold"
           ? item.held
             ? "after the turn was held; held at a later turn"
-            : item.holdAwaited
-              ? "after the turn was held; not held yet"
-              : "after the turn was held; not held"
+            : item.counted
+              ? "after the turn was held; counted, not held"
+              : item.holdAwaited
+                ? "after the turn was held; not held yet"
+                : "after the turn was held; not held"
           : item.held
             ? item.putRight === true
               ? "held, put right"
@@ -173,9 +194,11 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
                 : item.correctionUnchecked !== null
                   ? `held, correction not judged: ${item.correctionUnchecked}`
                   : "held"
-            : item.holdAwaited
-              ? "not held yet"
-              : "not held";
+            : item.counted
+              ? "counted, not held"
+              : item.holdAwaited
+                ? "not held yet"
+                : "not held";
       lines.push(
         `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome})`,
       );
@@ -203,9 +226,14 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
     const since = violationsSince(values.since, now);
     // The record is the host's: a linked worktree reads the registered checkout's.
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-    const [entries, unrecorded] = await Promise.all([
+    const [entries, unrecorded, countedRules] = await Promise.all([
       readTurnJudgments(roots.evidenceRoot, now),
       readUnrecordedTurnJudgments(roots.evidenceRoot, now, now.getTime() - since.getTime()),
+      countedOnlyRuleIds({
+        evidenceRoot: roots.evidenceRoot,
+        executionRoot: roots.executionRoot,
+        now,
+      }),
     ]);
     const agentId = values.agent ?? null;
     const report = ruleViolationsReport({
@@ -214,6 +242,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       since,
       agentId,
       now,
+      countedRules,
     });
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;

@@ -10,7 +10,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
-import { unheldTurns } from "../src/turn-judgment-hold.js";
+import { unheldCandidates, unheldTurns } from "../src/turn-judgment-hold.js";
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
 import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
 import {
@@ -20,6 +20,7 @@ import {
 
 import {
   assistant,
+  LANGUAGE,
   now,
   OTHER,
   record,
@@ -70,10 +71,15 @@ function judged(key: string, quote: string | null, extra: Partial<TurnJudgmentEn
 }
 
 /** The record holds `entries`, then the session's next turn, clean, reaches its first `Stop`. */
-async function nextStop(entries: TurnJudgmentEntry[], ask?: Parameters<typeof setUp>[0]["ask"]) {
+async function nextStop(
+  entries: TurnJudgmentEntry[],
+  ask?: Parameters<typeof setUp>[0]["ask"],
+  rules?: Parameters<typeof setUp>[0]["rules"],
+) {
   const turn = await setUp({
     lines: [assistant("m1", "다음 턴이에요.")],
     ...(ask === undefined ? {} : { ask }),
+    ...(rules === undefined ? {} : { rules }),
   });
   await writeTurnJudgments(turn.root, entries, { now, waitMs: 1_000 });
   const reason = await turnJudgmentAtStop(turn.input, turn.ports);
@@ -90,6 +96,7 @@ const report = (entries: readonly TurnJudgmentEntry[], at: Date) =>
     since: new Date(at.getTime() - 86_400_000),
     agentId: null,
     now: at,
+    countedRules: [],
   });
 
 describe("a violation no hold reached (ADR-0753)", () => {
@@ -186,9 +193,11 @@ describe("a violation no hold reached (ADR-0753)", () => {
     expect(shown.map((item) => [item.quote, item.holdAwaited])).toEqual([["Third unheld.", true]]);
     expect(formatRuleViolations(report(written, now))).toContain("(not held yet)");
     const later = { turnKey: "turn-later", sessionDigest: own.sessionDigest };
-    expect(unheldTurns(written, later, [], now).map((entry) => entry.turnKey)).toEqual([
-      third.turnKey,
-    ]);
+    expect(
+      unheldTurns(unheldCandidates(written, later, [], now), () => false).map(
+        (entry) => entry.turnKey,
+      ),
+    ).toEqual([third.turnKey]);
     expect(
       ruleViolationsReport({
         entries: [old],
@@ -196,6 +205,7 @@ describe("a violation no hold reached (ADR-0753)", () => {
         since: new Date(now.getTime() - 2 * 86_400_000),
         agentId: null,
         now,
+        countedRules: [],
       }).violations.map((item) => [item.held, item.holdAwaited]),
     ).toEqual([[false, false]]);
   });
@@ -219,15 +229,18 @@ describe("a violation no hold reached (ADR-0753)", () => {
     });
     const later = { turnKey: "turn-later", sessionDigest: rewritten.sessionDigest };
     const entries = [rewritten, afterHeld, fresh];
-    expect(unheldTurns(entries, later, [], now).map((entry) => entry.turnKey)).toEqual([
-      fresh.turnKey,
-    ]);
+    expect(
+      unheldTurns(unheldCandidates(entries, later, [], now), () => false).map(
+        (entry) => entry.turnKey,
+      ),
+    ).toEqual([fresh.turnKey]);
     const shown = ruleViolationsReport({
       entries,
       unrecorded: 0,
       since: new Date(now.getTime() - 2 * 86_400_000),
       agentId: null,
       now,
+      countedRules: [],
     }).violations;
     expect(shown.map((item) => [item.quote, item.found, item.holdAwaited])).toEqual([
       ["Rewritten an hour ago.", "first_stop", false],
@@ -377,5 +390,92 @@ describe("what a turn wrote after it was held, and an entry its own second Stop 
       report(entries, now).violations.filter((item) => item.found === "first_stop"),
     ).toMatchObject([{ quote: "Found at the second Stop.", held: true, putRight: false }]);
     expect(ownerRuleViolatedItems(entries, now)).toMatchObject([{ sentBack: 1, putRight: 0 }]);
+  });
+});
+
+describe("a break of the conversation language, counted and never held (ADR-0770)", () => {
+  const counted = (entries: readonly TurnJudgmentEntry[]) =>
+    ruleViolationsReport({
+      entries,
+      unrecorded: 0,
+      since: new Date(now.getTime() - 86_400_000),
+      agentId: null,
+      now,
+      countedRules: [LANGUAGE.ruleId],
+    });
+
+  it("records the turn's own break with no hold and no mark, and shows it counted", async () => {
+    const turn = await setUp({
+      lines: [assistant("m1", "This is English.")],
+      ask: twoRuleJudge(),
+      rules: [LANGUAGE],
+    });
+    expect(await turnJudgmentAtStop(turn.input, turn.ports)).toBeNull();
+    const [own] = await record(turn.root);
+    expect(own!.violations.map((item) => item.ruleId)).toEqual([LANGUAGE.ruleId]);
+    expect(own!.held).toBeUndefined();
+    const shown = counted([own!]);
+    expect(shown.violations).toMatchObject([{ counted: true, held: false, holdAwaited: false }]);
+    expect(formatRuleViolations(shown)).toContain("(counted, not held)");
+    // The session's next first Stop takes nothing from it either.
+    const { reason, byKey } = await nextStop([own!], undefined, [LANGUAGE]);
+    expect(reason).toBeNull();
+    expect(byKey(own!.turnKey).held).toBeUndefined();
+  });
+
+  it("still holds another rule the same turn broke, naming only that rule", async () => {
+    const turn = await setUp({
+      lines: [assistant("m1", "TODO in English.")],
+      ask: twoRuleJudge(),
+      rules: [LANGUAGE, OTHER],
+    });
+    const reason = await turnJudgmentAtStop(turn.input, turn.ports);
+    expect(reason).toContain(OTHER.text);
+    expect(reason).not.toContain(LANGUAGE.text);
+    const [own] = await record(turn.root);
+    expect(own!.violations.map((item) => item.ruleId).sort()).toEqual(
+      [LANGUAGE.ruleId, OTHER.ruleId].sort(),
+    );
+    expect(own!.held).toBe(true);
+  });
+
+  it("leaves an unheld language break to the count, and never lets it take a hold's place", async () => {
+    // Two older turns broke only the language rule; the newest broke another rule. Before
+    // ADR-0770 the two oldest took the hold and the other rule waited.
+    const first = judged("turn-first", "First English.", { at: minutesBefore(30) });
+    const second = judged("turn-second", "Second English.", { at: minutesBefore(20) });
+    const todo = judged("turn-todo", null, {
+      at: minutesBefore(10),
+      violations: [violation("TODO here.", OTHER.ruleId), violation("And English.")],
+    });
+    const later = { turnKey: "turn-later", sessionDigest: first.sessionDigest };
+    const entries = [first, second, todo];
+    expect(
+      unheldTurns(
+        unheldCandidates(entries, later, [], now),
+        (ruleId) => ruleId === LANGUAGE.ruleId,
+      ).map((entry) => entry.turnKey),
+    ).toEqual([todo.turnKey]);
+    const { reason, byKey } = await nextStop(entries, undefined, [LANGUAGE]);
+    expect(reason).toContain('"TODO here."');
+    expect(reason).not.toContain("English.");
+    expect(byKey(first.turnKey).held).toBeUndefined();
+    expect(byKey(second.turnKey).held).toBeUndefined();
+    expect(byKey(todo.turnKey)).toMatchObject({ held: true });
+    expect(counted([first]).violations).toMatchObject([{ counted: true, holdAwaited: false }]);
+  });
+
+  it("never counts a language break as sent back on the attention line", () => {
+    const held = judged("turn-held", null, {
+      held: true,
+      violations: [violation("TODO here.", OTHER.ruleId), violation("And English.")],
+    });
+    const items = ownerRuleViolatedItems([held], now, [LANGUAGE.ruleId]);
+    expect(items.map((item) => [item.ruleId, item.sentBack, item.counted])).toEqual(
+      [
+        [LANGUAGE.ruleId, 0, true],
+        [OTHER.ruleId, 1, undefined],
+      ].sort(([left], [right]) => String(left).localeCompare(String(right))),
+    );
   });
 });
