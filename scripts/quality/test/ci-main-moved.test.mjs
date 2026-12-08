@@ -535,6 +535,24 @@ describe("holding on a push", () => {
     assert.equal(old.posted("/check-runs").length, 0);
   });
 
+  it("neither reruns nor holds a head its pull request left after it was listed (Orin, #1577)", async () => {
+    // The list showed #7 at head1391; a push then moved #7 to otherHead before its runs were read.
+    // A rerun of head1391's run would join #7's Code quality group and cancel otherHead's run.
+    const moved = await holdWith({
+      run: prRun({ pull_requests: [{ number: 7, head: { sha: otherHead } }] }),
+    });
+    assert.equal(moved.outcomes[0].outcome, "superseded");
+    assert.equal(
+      moved.calls.some(({ method }) => method !== "GET"),
+      false,
+    );
+    const current = await holdWith({
+      run: prRun({ pull_requests: [{ number: 7, head: { sha: head1391 } }] }),
+    });
+    assert.equal(current.outcomes[0].outcome, "rerun");
+    assert.equal(current.posted("/check-runs").length, 1);
+  });
+
   it("holds every pull request when the push's changes cannot be read", async () => {
     const { outcomes } = await holdWith({
       routes: {
@@ -906,7 +924,10 @@ describe("waiting for a run to end", () => {
       moved.calls.some(({ method }) => method !== "GET"),
       false,
     );
-    for (const pullRequests of [pullRequest(current), []]) {
+    // A run can list more than one pull request, such as one from a fork with the same branch
+    // name; it is current while any of them is at its head.
+    const another = [{ number: 1499, head: { sha: otherHead } }, ...pullRequest(current)];
+    for (const pullRequests of [pullRequest(current), another, []]) {
       const kept = waitWith(["completed"], open, undefined, runOf(current, pullRequests));
       assert.equal(await kept.run(), "rerun");
     }

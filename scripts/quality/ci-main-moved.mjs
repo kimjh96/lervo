@@ -6,7 +6,8 @@
 //
 //   hold    On a push to `main`: reruns the finished Code quality run of each open pull request
 //           head the push can turn red, or asks `wait` to rerun one still running, then opens the
-//           required check on that head as in progress.
+//           required check on that head as in progress. A head its pull request has left since
+//           it was listed is neither rerun nor held.
 //   settle  In Code quality's verification job: completes the holds the tested base covers with
 //           this run's verdict. Otherwise it opens the hold again, newer than the job's own check
 //           run, and asks `wait` to rerun the run when the tested base lacks the hold's `main`.
@@ -111,6 +112,12 @@ async function holdOne({ api, repository, after, runUrl, pullRequest, settleSinc
   if (!run) {
     log(`#${pullRequest.number}: no Code quality pull request run to verify ${headSha}; not held`);
     return "unheld";
+  }
+  // A push moved the pull request after it was listed. Its new head's own run started after this
+  // push to `main`, so it tests the new `main`; a rerun here would cancel that run.
+  if (headSuperseded(run)) {
+    log(`#${pullRequest.number}: moved past ${headSha} since it was listed; not held`);
+    return "superseded";
   }
   const { jobs } = await api(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
   if (runPredatesSettle({ run, jobs, settleSince })) {
