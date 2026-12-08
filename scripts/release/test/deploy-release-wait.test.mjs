@@ -184,6 +184,13 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.equal(passed.status, 0, passed.stdout);
     assert.doesNotMatch(passed.trace, /cli-release-matrix/u);
     assert.doesNotMatch(passed.trace, /pr checks/u);
+    // ADR-0788: it is tagged at its approved head before it merges, as the CLI's is.
+    assert.match(
+      passed.stdout,
+      /gh workflow run ade-release\.yml --ref main -f pull_request=7 -f head=b{40}/u,
+    );
+    assert.match(passed.stdout, /gh pr merge 7 --merge --match-head-commit b{40}/u);
+    assert.doesNotMatch(passed.stdout, /release-preparation\.yml/u);
     assert.equal((await wait({ ...ade, FAKE_DISPATCH: "11 completed failure" })).status, 1);
     // Like any head without a CLI preparation, it waits for main's CLI release tag.
     const untagged = await wait(
@@ -194,7 +201,7 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.match(untagged.stdout, /waiting for v1\.2\.3/u);
   });
 
-  it("waits for or fails on the ADE preparation run and names it for a stale head", async () => {
+  it("waits for or fails on the ADE preparation run and judges its stale bot tip as it is", async () => {
     const ade = { FAKE_AUTHOR: "lervo-release[bot]|chore(ade): prepare release" };
     const running = await wait({ ...ade, FAKE_ADE_PREPARATION: "in_progress/" }, "0");
     assert.equal(running.status, 2);
@@ -210,14 +217,17 @@ describe("deploy-lervo-release pull-request wait", () => {
     );
     assert.equal(both.status, 2);
     assert.match(both.stdout, /release preparation queued\//u);
+    // ADR-0788: the bot's ADE preparation is tagged before it merges and main checks no ADE
+    // metadata exactly, so a tip behind main is judged as it is, like the CLI's (ADR-0767).
     const stale = await wait({
       ...ade,
       FAKE_COMPARE: "behind 1",
       FAKE_ADE_PREPARATION: "completed/success",
+      FAKE_DISPATCH: "11 completed success",
     });
-    assert.equal(stale.status, 3);
-    assert.match(stale.stdout, /ade-release-pull-request\.yml -f pull_request=7/u);
-    assert.doesNotMatch(stale.stdout, /update-branch/u);
+    assert.equal(stale.status, 0, stale.stdout);
+    assert.match(stale.stdout, /gh workflow run ade-release\.yml --ref main -f pull_request=7/u);
+    assert.doesNotMatch(stale.stdout, /update-branch|ade-release-pull-request/u);
     // A preparation committed by hand has no bot tip for the workflow to replace and its intent is
     // already consumed, so only updating the branch refreshes it.
     const byHand = await wait({
@@ -236,16 +246,17 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.equal(reviewFix.status, 3);
     assert.match(reviewFix.stdout, /gh pr update-branch 7/u);
     assert.doesNotMatch(reviewFix.stdout, /gh workflow run/u);
-    // A tip that could not be read is read again, so a bot ADE tip behind one failed read still
-    // gets its own workflow, never update-branch, which would bury the preparation.
+    // A tip that could not be read is read again, so a bot ADE tip behind one failed read is still
+    // judged as it is, never sent to update-branch, which would bury the preparation.
     const readAgain = await wait({
       ...ade,
       FAKE_COMPARE: "behind 1",
       FAKE_ADE_PREPARATION: "completed/success",
+      FAKE_DISPATCH: "11 completed success",
       FAKE_COMMITS_FAILURES: "1",
     });
-    assert.equal(readAgain.status, 3);
-    assert.match(readAgain.stdout, /ade-release-pull-request\.yml -f pull_request=7/u);
+    assert.equal(readAgain.status, 0, readAgain.stdout);
+    assert.match(readAgain.stdout, /gh workflow run ade-release\.yml/u);
     assert.doesNotMatch(readAgain.stdout, /update-branch/u);
     // A tip that stays unreadable keeps the wait going and names no way back it did not read.
     const unread = await wait({ FAKE_COMMITS_FAILURES: "99", FAKE_COMPARE: "behind 1" }, "0");

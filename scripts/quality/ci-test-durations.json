@@ -49,7 +49,6 @@
     "apps/cli/test/managed-deliberation.test.ts": 9760,
     "apps/cli/test/managed-run.test.ts": 7998,
     "apps/cli/test/memory-six-month-simulation.test.ts": 277660,
-    "apps/cli/test/release-merge-window.test.ts": 13079,
     "apps/cli/test/repository-layout-migration.test.ts": 8976,
     "apps/cli/test/terminal-freshness-turn-end.test.ts": 8753,
     "apps/cli/test/terminal-instruction-capture.test.ts": 9325,

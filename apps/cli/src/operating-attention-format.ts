@@ -58,8 +58,6 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.hook} · ${item.reason} · ${item.path} · a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} go unrecorded`,
   structural_concept_near_bound: (item) =>
     `${item.conceptId}${item.documentPath === null ? "" : ` · ${item.documentPath}`} · ${item.bytes} of ${item.boundBytes} bytes · written and read until the bound`,
-  gh_pr_merge_release_held: (item) =>
-    `${item.count} refused${item.unreadable === 0 ? "" : ` (${item.unreadable} unreadable)`} · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
   repository_rule_set_missed: (item) =>
     `${item.count} missed · ${Object.entries(item.reasons)
       .map(([reason, count]) => `${reason} ${count}`)
