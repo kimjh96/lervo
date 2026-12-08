@@ -6,6 +6,7 @@ import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
+import type { EventStore } from "@lervo/storage-contract";
 
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { readWorkContext } from "./work-context.js";
@@ -26,6 +27,33 @@ function schedule(run: () => void, delayMs: number): () => void {
   return () => clearTimeout(timer);
 }
 
+/**
+ * What a repository's event head wakes: `changed` when a work event came since the last look, and
+ * nothing for other events. A read that throws is logged once until one reads again, and the look
+ * starts from the same place, so what it missed wakes the next one. The wake runs in a timer, where
+ * an uncaught throw ends the process: on 2026-12-08 at 15:32:59Z the core of 0.95.1 met an event of
+ * schema 25 that 0.96.0 had written, and that throw ended it (pli_873e1cb3).
+ */
+export function recordsWake(
+  events: Pick<EventStore, "latest" | "list">,
+  changed: () => void,
+  report: (message: string) => void,
+): () => void {
+  let seen = events.latest()?.seq ?? 0;
+  let failing = false;
+  return () => {
+    try {
+      const [first] = events.list({ afterSeq: seen, limit: 1, types: WORK_LEDGER_EVENT_TYPES });
+      seen = events.latest()?.seq ?? seen;
+      failing = false;
+      if (first !== undefined) changed();
+    } catch (error) {
+      if (!failing) report(readFailureLine("work_records_unreadable", error));
+      failing = true;
+    }
+  };
+}
+
 /** Tells `changed` when a repository's work records changed, and not for its other events. */
 async function watchRecords(
   changed: () => void,
@@ -38,21 +66,12 @@ async function watchRecords(
     try {
       const storage = await openProjectStorage(repositoryRoot);
       const { events } = storage;
-      let seen = events.latest()?.seq ?? 0;
       const stop = watchProjectEventChanges(
         {
           path: storage.paths.eventDatabase,
           latest: () => events.latest(),
         },
-        () => {
-          const [first] = events.list({
-            afterSeq: seen,
-            limit: 1,
-            types: WORK_LEDGER_EVENT_TYPES,
-          });
-          seen = events.latest()?.seq ?? seen;
-          if (first !== undefined) changed();
-        },
+        recordsWake(events, changed, report),
       );
       stops.push(() => {
         stop();
