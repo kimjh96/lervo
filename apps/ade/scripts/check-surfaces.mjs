@@ -36,7 +36,7 @@ const holdsFloatingMaterial = (body) =>
  * The rings drawn on purpose, each with why: a radio option's ring is the glyph of a choice not yet
  * made, the size of an icon, and parts nothing from the window.
  */
-const GLYPHS = new Set(["apps/ade/src/features/conversation/view/QuestionCard.module.css .mark"]);
+const GLYPHS = new Set(["packages/ui/src/OptionList/OptionList.module.css .mark"]);
 
 /** A mark's colors: a line in one shows focus, a choice, a drop, or a state, not a box. */
 const MARK = /--color-(?:accent|status-|diff-|mark-|text-link|text-highlight)/u;

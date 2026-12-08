@@ -414,15 +414,11 @@ export default defineConfig(
     files: [
       // A select field with a visible label.
       "apps/ade/src/features/agents/view/RoleFields.tsx",
-      // A question's option rows.
-      "apps/ade/src/features/conversation/view/QuestionOptions.tsx",
       // The disclosure row (pli_a62f7f35).
       "apps/ade/src/features/conversation/view/StatusLine.tsx",
       "apps/ade/src/features/conversation/view/ToolLine.tsx",
       // A location chooser that opens the system folder panel.
       "apps/ade/src/features/projects/view/AddProjectSheet.tsx",
-      // A choice card.
-      "apps/ade/src/features/start/view/FirstRunWelcome.tsx",
     ],
     rules: { "lervo-design-system/no-raw-control": "off" },
   },

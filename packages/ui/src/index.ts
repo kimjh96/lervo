@@ -1,6 +1,7 @@
 export * from "./AttachmentTray";
 export * from "./Button";
 export * from "./Chip";
+export * from "./ChoiceCard";
 export * from "./DisclosureCaret";
 export * from "./FileChip";
 export * from "./FloatingButton";
@@ -22,6 +23,7 @@ export * from "./MarkButton";
 export * from "./Mention";
 export * from "./MiddleTruncate";
 export * from "./NameField";
+export * from "./OptionList";
 export * from "./PaneHeader";
 export * from "./Popover";
 export * from "./PopoverMenu";

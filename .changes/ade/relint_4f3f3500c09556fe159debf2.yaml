@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4f3f3500c09556fe159debf2"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A question's options and the first run's ways to add a project come from @lervo/ui and step their fill when held down"

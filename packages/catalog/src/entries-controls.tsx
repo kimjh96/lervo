@@ -6,14 +6,41 @@ import {
   CheckIcon,
   ChevronDownIcon,
   Chip,
+  ChoiceCard,
+  CloneIcon,
   FloatingButton,
+  FolderIcon,
   IconButton,
+  PlusIcon,
   StopIcon,
   TrashIcon,
 } from "@lervo/ui";
 
 import { SegmentedDemo, SelectDemo } from "./demos";
 import type { Entry } from "./entries";
+import { OptionListDemo } from "./OptionListDemo";
+
+/** The first run's three ways to add a project, as the choice card shows them. */
+const WAYS = [
+  {
+    key: "folder",
+    icon: <FolderIcon size="md" />,
+    title: "Open Folder",
+    detail: "A project on this Mac",
+  },
+  {
+    key: "clone",
+    icon: <CloneIcon size="md" />,
+    title: "Clone Repository",
+    detail: "From a Git URL",
+  },
+  {
+    key: "new",
+    icon: <PlusIcon size="md" />,
+    title: "New Project",
+    detail: "An empty folder with Git",
+  },
+].map((way) => ({ ...way, onChoose: () => undefined }));
 
 export const controlEntries: readonly Entry[] = [
   {
@@ -191,6 +218,50 @@ export const controlEntries: readonly Entry[] = [
     variants: [
       { name: "Default", render: () => <SegmentedDemo /> },
       { name: "Disabled while switching", render: () => <SegmentedDemo disabled /> },
+    ],
+  },
+  {
+    module: "OptionList",
+    name: "Option list",
+    purpose:
+      "A question's choices as lines, one or many, each a ring or a square before its words, with the person's own words last.",
+    use: [
+      "The options of an agent's question, where one or several may be chosen",
+      "A last line where the person writes their own answer, which writing chooses",
+    ],
+    avoid: [
+      "A setting in a form, which is a select field",
+      "Choices that act at once, which are buttons or a menu",
+    ],
+    variants: [
+      { name: "One choice", render: () => <OptionListDemo /> },
+      { name: "Many choices", render: () => <OptionListDemo multi /> },
+      { name: "While the answer sends", render: () => <OptionListDemo sending /> },
+    ],
+  },
+  {
+    module: "ChoiceCard",
+    name: "Choice card",
+    purpose:
+      "The few ways to start something, as the rows of one card on the window's glass, each with an icon, a name, a line on what it does, and an arrow.",
+    use: [
+      "The first run's ways to add a project, as a macOS welcome window offers them",
+      "A screen whose only job is to choose how to begin",
+    ],
+    avoid: [
+      "A list that grows with the person's things, which is a list of rows",
+      "More than a few ways",
+    ],
+    variants: [
+      { name: "Default", render: () => <ChoiceCard label="Welcome to Lervo" choices={WAYS} /> },
+      {
+        name: "A folder held over the window",
+        render: () => <ChoiceCard label="Welcome to Lervo" choices={WAYS} lit />,
+      },
+      {
+        name: "While a way runs",
+        render: () => <ChoiceCard label="Welcome to Lervo" choices={WAYS} disabled />,
+      },
     ],
   },
 ];

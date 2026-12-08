@@ -1,6 +1,6 @@
 import { FormattedMessage, useIntl } from "react-intl";
 import {
-  ChevronRightIcon,
+  ChoiceCard,
   CloneIcon,
   FolderIcon,
   InlineAlert,
@@ -42,25 +42,25 @@ export function FirstRunWelcome() {
       icon: <FolderIcon size="md" />,
       title: intl.formatMessage({ id: "start.firstRun.folder.title" }),
       detail: intl.formatMessage({ id: "start.firstRun.folder.detail" }),
-      run: add.openFolder,
+      onChoose: add.openFolder,
     },
     {
       key: "clone",
       icon: <CloneIcon size="md" />,
       title: intl.formatMessage({ id: "start.firstRun.clone.title" }),
       detail: intl.formatMessage({ id: "start.firstRun.clone.detail" }),
-      run: add.cloneRepository,
+      onChoose: add.cloneRepository,
     },
     {
       key: "new",
       icon: <PlusIcon size="md" />,
       title: intl.formatMessage({ id: "start.firstRun.new.title" }),
       detail: intl.formatMessage({ id: "start.firstRun.new.detail" }),
-      run: add.newProject,
+      onChoose: add.newProject,
     },
   ];
   return (
-    <div className={styles.welcome} data-dropping={dragging ? "" : undefined}>
+    <div className={styles.welcome}>
       <LervoMark size="welcome" />
       <h1 className={styles.title}>
         <FormattedMessage id="start.firstRun.title" />
@@ -81,30 +81,12 @@ export function FirstRunWelcome() {
           <FormattedMessage id="start.firstRun.subtitle" />
         )}
       </Presence>
-      <div
-        className={styles.choices}
-        role="group"
-        aria-label={intl.formatMessage({ id: "start.firstRun.title" })}
-      >
-        {choices.map((choice) => (
-          <button
-            key={choice.key}
-            type="button"
-            className={styles.choice}
-            disabled={adding !== null}
-            onClick={choice.run}
-          >
-            <span className={styles.icon}>{choice.icon}</span>
-            <span className={styles.text}>
-              <span className={styles.choiceTitle}>{choice.title}</span>
-              <span className={styles.detail}>{choice.detail}</span>
-            </span>
-            <span className={styles.chevron}>
-              <ChevronRightIcon size="sm" />
-            </span>
-          </button>
-        ))}
-      </div>
+      <ChoiceCard
+        label={intl.formatMessage({ id: "start.firstRun.title" })}
+        choices={choices}
+        disabled={adding !== null}
+        lit={dragging}
+      />
       <Presence dwell={false} className={styles.below}>
         {/* motion: Inline errors */}
         {failure === null ? null : (
