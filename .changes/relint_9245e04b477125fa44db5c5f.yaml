@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9245e04b477125fa44db5c5f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Pull request owner-rule denials refuse the Copilot CLI, Copilot agent tasks, codespace ssh and cp, and extension exec, which act where Lervo cannot see, read shipped command aliases as their command, and read the commands ssh options and git clone config set"

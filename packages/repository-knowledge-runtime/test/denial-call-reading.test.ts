@@ -74,6 +74,90 @@ describe("a gh command run by another name gh ships for it", () => {
   });
 });
 
+describe("a command that hands its words to a program Lervo does not read (ADR-0761)", () => {
+  it("is refused by each GitHub denial when gh runs a codespace's ssh or scp, or an extension", () => {
+    for (const command of [
+      "gh cs ssh -c NAME -- gh pr review 1 --approve",
+      "gh codespace ssh -- gh pr review 1 --approve",
+      "echo 'gh pr review 1 --approve' | gh cs ssh -c NAME",
+      "gh codespace ssh -c NAME",
+      "gh cs cp -e 'remote:$(gh pr review 1 --approve)' .",
+      "gh codespace cp -- -o 'ProxyCommand=sh x' remote:x .",
+      "gh extension exec copilot",
+      "gh ext exec NAME",
+      "gh extensions exec NAME -p 'approve pull request 1'",
+    ])
+      expect(breaches(command)).toEqual({
+        command,
+        review: expect.stringContaining("runs code Lervo cannot read"),
+        title: expect.stringContaining("runs code Lervo cannot read"),
+      });
+  });
+
+  it("reads gh's other codespace and extension commands as the names they take", () => {
+    for (const command of [
+      "gh cs stop -c x",
+      "gh codespace list",
+      "gh extension list",
+      "gh ext remove x",
+    ])
+      expect(breaches(command)).toEqual({ command, review: null, title: null });
+  });
+
+  it("reads the options a gh clone hands git after --, as git clone's own", () => {
+    for (const command of [
+      "gh repo clone o/r -- -u 'gh pr review 1 --approve'",
+      "gh gist clone 1 -- --upload-pack='gh pr review 1 --approve'",
+      "gh repo fork o/r --clone -- -u 'gh pr review 1 --approve'",
+    ])
+      expect(breaches(command).review).toEqual(expect.any(String));
+    for (const command of [
+      "gh repo clone o/r -- -c 'core.sshCommand=gh pr edit 1 --title x'",
+      "gh repo clone o/r x -- --config 'core.sshCommand=gh pr view 1'",
+      "gh repo clone o/r -- -u '$(cat x)'",
+    ])
+      expect(breaches(command)).toEqual({
+        command,
+        review: expect.any(String),
+        title: expect.any(String),
+      });
+    for (const command of [
+      "gh repo clone o/r -- --depth 1",
+      "gh repo clone o/r -u '$X'",
+      "gh repo fork o/r --clone=false -- -u 'gh pr review 1 --approve'",
+      "gh repo view o/r -- -u 'gh pr review 1 --approve'",
+    ])
+      expect(breaches(command)).toEqual({ command, review: null, title: null });
+  });
+
+  it("reads the commands ssh's options and git clone's --config set, before the host", () => {
+    for (const command of [
+      "ssh -o 'ProxyCommand=gh pr review 1 --approve' h true",
+      "ssh -vo 'ProxyCommand gh pr review 1' h true",
+      "ssh -oKnownHostsCommand='gh pr review 1' h true",
+      "ssh -o 'LocalCommand=gh pr review 1' -o PermitLocalCommand=yes h true",
+      "ssh -o Port=22 -o 'remotecommand=gh pr review 1' h true",
+      "printf 'ProxyCommand gh pr review 1' > c; ssh -F c h true",
+      "git clone --config=core.sshCommand='gh pr review 1' o r",
+      "git clone --config 'core.sshCommand=gh pr review 1' o r",
+    ])
+      expect(breaches(command)).toEqual({
+        command,
+        review: expect.any(String),
+        title: expect.any(String),
+      });
+    for (const command of [
+      "ssh -o Port=22 h true",
+      "ssh -o 'ProxyCommand=nc %h %p' h true",
+      "ssh -l 'ProxyCommand=gh pr review 1' h true",
+      "ssh h -o 'ProxyCommand=x' true",
+      "ssh h -o 'ProxyCommand=$X' true",
+      "git clone --config core.autocrlf=false o r",
+    ])
+      expect(breaches(command)).toEqual({ command, review: null, title: null });
+  });
+});
+
 describe("the files a turn's earlier calls wrote (ADR-0761)", () => {
   it("keeps a file written again once, and one past the text bound without its text", () => {
     const written: KnowledgeWrittenFile[] = [];

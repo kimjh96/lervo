@@ -1,11 +1,13 @@
 // The code a program runs though its operands are never commands (ADR-0761): what an option, a
 // subcommand, or a configured value hands a shell, as `git rebase -x`, `git bisect run`, a
-// `git config` alias, `man -P`, and `rg --pre` do; and the files it runs by a fixed name, such as
+// `git config` alias, `man -P`, `rg --pre`, `ssh -o ProxyCommand`, and the git options a
+// `gh repo clone` hands `git clone` after `--` do; and the files it runs by a fixed name, such as
 // a Makefile, a git hook, or a package's scripts, which are the call's own code when the call
 // writes them. What git runs is in `shell-git-code.ts`, and what a package manager's own words set
 // or write is in `shell-package-configuration.ts`.
-import { optionValues } from "./shell-code-sources.js";
+import { optionValues, sshOptionCode } from "./shell-code-sources.js";
 import { gitCode } from "./shell-git-code.js";
+import { ghCloneFlags } from "./shell-github.js";
 import { packageConfiguration } from "./shell-package-configuration.js";
 
 /** What a program runs besides its operands. Every list may be empty. */
@@ -151,6 +153,11 @@ function packageRun(
 export function programCode(words: readonly string[]): ProgramCode | null {
   const program = words[0];
   if (program === "git") return gitCode(words);
+  if (program === "gh") {
+    const flags = ghCloneFlags(words);
+    return flags === null ? null : gitCode(["git", "clone", ...flags]);
+  }
+  if (program === "ssh") return { ...NONE, ...sshOptionCode(words) };
   if (program === "brew") return brewCode(words);
   if (program === "git-filter-repo") {
     const callbacks = optionValues(words, FILTER_REPO_CALLBACKS);

@@ -33,6 +33,31 @@ function ghCommand(words: readonly string[]): string {
 /** The `gh agent-task` subcommands that only read; another one starts an agent. */
 const AGENT_TASK_READS = new Set(["list", "view"]);
 
+/**
+ * The `gh` subcommands that hand their words to a program Lervo does not read: `codespace ssh`
+ * and `codespace cp` pass them to `ssh` and `scp`, whose options such as `-o ProxyCommand=` run
+ * local commands and whose remote shell runs a command or, with `cp -e`, expands a path; and
+ * `extension exec` runs an extension, as `gh <extension>` does.
+ */
+const GH_RUNS_UNREAD: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["codespace", new Set(["ssh", "cp"])],
+  ["extension", new Set(["exec"])],
+]);
+
+/**
+ * The `gh` subcommands that pass the words after `--` to `git clone` as its options: `repo
+ * clone`, `gist clone`, and `repo fork` when it clones.
+ */
+export function ghCloneFlags(words: readonly string[]): string[] | null {
+  const command = ghCommand(words);
+  const clones =
+    (command === "repo" && words[2] === "clone") ||
+    (command === "gist" && words[2] === "clone") ||
+    (command === "repo" && words[2] === "fork" && repoClones(words));
+  const end = words.indexOf("--");
+  return clones && end !== -1 ? words.slice(end + 1) : null;
+}
+
 /** `gh api`'s options whose value is the next word. */
 const API_TAKES_VALUE = new Set([
   "-X",
@@ -205,7 +230,8 @@ export function ghReads(words: readonly string[]): boolean {
  * files, as `git checkout` does, under a branch they name. The ones left out write files their
  * operands may name: `repo clone`; `repo fork` and `repo create` when they clone
  * (`repoClones`); `gist clone`; `release`, `run`, and `attestation` `download`; `codespace cp`;
- * and `extension` `create`, `install`, and `upgrade`.
+ * `extension` `create`, `install`, and `upgrade`; and what runs a program Lervo does not read
+ * (`GH_RUNS_UNREAD`): `codespace ssh`, whose `ssh -E` writes a log file, and `extension exec`.
  */
 const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
   [
@@ -216,8 +242,8 @@ const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
   ["release", "create delete delete-asset edit list upload verify verify-asset view"],
   ["run", "cancel delete list rerun view watch"],
   ["attestation", "trusted-root verify"],
-  ["codespace", "code create delete edit jupyter list logs ports rebuild ssh stop view"],
-  ["extension", "browse exec list remove search"],
+  ["codespace", "code create delete edit jupyter list logs ports rebuild stop view"],
+  ["extension", "browse list remove search"],
   [
     "pr",
     "checkout checks close comment create diff edit list lock merge ready reopen review revert status unlock update-branch view",
@@ -338,7 +364,8 @@ export function pullRequestTitle(words: readonly string[]): string | null {
  * be `pr review`, or a `gh api` call whose target it cannot see, is hidden; an alias or an
  * extension is unread, and so is a command that hands an agent work in words, which then runs
  * what Lervo never sees: `gh copilot`, which runs the Copilot CLI agent, and an `agent-task`
- * other than a read, which starts the Copilot coding agent on a pull request it titles. Null for
+ * other than a read, which starts the Copilot coding agent on a pull request it titles; and so is
+ * a subcommand that hands its words to a program Lervo does not read (`GH_RUNS_UNREAD`). Null for
  * a `gh` command the actions read.
  */
 export function ghUnreadable(words: readonly string[]): "hidden" | "unread" | null {
@@ -348,5 +375,6 @@ export function ghUnreadable(words: readonly string[]): "hidden" | "unread" | nu
   const command = ghCommand(words);
   if (command === "copilot") return "unread";
   if (command === "agent-task" && !AGENT_TASK_READS.has(words[2] ?? "")) return "unread";
+  if (GH_RUNS_UNREAD.get(command)?.has(words[2] ?? "") === true) return "unread";
   return /^[a-z]/u.test(command) && !GH_COMMANDS.has(command) ? "unread" : null;
 }

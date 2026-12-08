@@ -76,14 +76,18 @@ export function hereStrings(written: readonly string[]): string[] {
 }
 
 /**
- * The values of a `git -c name=value`: an alias whose value starts with `!` is shell code `git`
- * runs when the alias is its command; another value, such as `core.pager`, may name a program.
+ * The values of a `git -c name=value`, or of a `git clone --config name=value`, which sets the
+ * same value: an alias whose value starts with `!` is shell code `git` runs when the alias is its
+ * command; another value, such as `core.sshCommand`, may name a program.
  */
 export function gitConfigValues(words: readonly string[]): { code: string[]; values: string[] } {
   const code: string[] = [];
   const values: string[] = [];
   words.forEach((word, at) => {
-    const value = word === "-c" ? words[at + 1] : /^-c(.+=.*)$/su.exec(word)?.[1];
+    const value =
+      word === "-c" || word === "--config"
+        ? words[at + 1]
+        : /^(?:-c|--config=)(.+=.*)$/su.exec(word)?.[1];
     if (value === undefined) return;
     const alias = /^alias\.[^=]+=!(.*)$/su.exec(value)?.[1];
     if (alias === undefined) values.push(value);
@@ -261,6 +265,36 @@ export function textRun(words: readonly string[]): string | "input" | null {
     at += runner.takesValue.has(words[at]!) ? 2 : 1;
   const text = words.slice(at + runner.operands).join(" ");
   return text === "" && words[0] === "ssh" ? "input" : text;
+}
+
+/** The `ssh` configuration keys whose value is a command it runs, in lower case. */
+const SSH_COMMAND_KEYS = new Set([
+  "proxycommand",
+  "localcommand",
+  "knownhostscommand",
+  "remotecommand",
+]);
+
+/**
+ * What `ssh`'s own options hand a shell: the command an `-o Key=value` or `-o "Key value"` sets
+ * for a key in `SSH_COMMAND_KEYS`, and the configuration file `-F` names, as getopt reads them
+ * before the host: `-vo` takes the next word, and `-oKey=value` joins it.
+ */
+export function sshOptionCode(words: readonly string[]): { values: string[]; files: string[] } {
+  const takesValue = TEXT_RUNNERS.ssh!.takesValue;
+  const values: string[] = [];
+  const files: string[] = [];
+  for (let at = 1; at < words.length && /^-./u.test(words[at]!); at += 1) {
+    const word = words[at]!;
+    const char = [...word.slice(1)].findIndex((flag) => takesValue.has(`-${flag}`)) + 1;
+    if (char === 0) continue;
+    const value = char + 1 < word.length ? word.slice(char + 1) : (words[(at += 1)] ?? "");
+    const setting = /^\s*(\w+)\s*(?:=\s*|\s+)(.*)$/su.exec(value);
+    if (word[char] === "F") files.push(value);
+    else if (word[char] === "o" && SSH_COMMAND_KEYS.has(setting?.[1]?.toLowerCase() ?? ""))
+      values.push(setting![2]!);
+  }
+  return { values, files };
 }
 
 /**

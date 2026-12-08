@@ -5,6 +5,7 @@ import {
   apiMerge,
   apiPostsReview,
   apiPullRequestTitle,
+  ghWritesOperands,
   pullRequestTitle,
 } from "../src/shell-github.js";
 import { shellCommandWords, shellStatements } from "../src/shell.js";
@@ -122,5 +123,14 @@ describe("what a gh command sends to GitHub (ADR-0743)", () => {
     expect(calls("gh api -X PATCH repos/o/r/pulls/1 -f title=x")).toEqual([
       { kind: "action", action: "pull_request", title: "x" },
     ]);
+  });
+});
+
+describe("the files a gh command's operands may name (ADR-0761)", () => {
+  it("counts what a codespace's ssh or an extension may write, and no other of their commands", () => {
+    for (const command of ["gh cs ssh -c x -- -E log", "gh ext exec n x", "gh codespace cp a b"])
+      expect([command, ghWritesOperands(words(command))]).toEqual([command, true]);
+    for (const command of ["gh cs stop -c x", "gh extension list", "gh codespace view -c x"])
+      expect([command, ghWritesOperands(words(command))]).toEqual([command, false]);
   });
 });
