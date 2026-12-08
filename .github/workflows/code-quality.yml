@@ -836,7 +836,8 @@ jobs:
     outputs:
       result: ${{ steps.outcome.outputs.result }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A pull request run that a base change cancelled waits up to 10 minutes for that run's hold.
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         if: always()
@@ -863,12 +864,20 @@ jobs:
         if: always()
         env:
           CI_JOBS: ${{ toJSON(needs) }}
+          # A cancelled pull request run reads whether a base change holds the required check on
+          # this head; nothing else here calls the API (ADR-0783).
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: node scripts/quality/ci-result.mjs
       # Release admission reads this step's name from the run's jobs and refuses the run with
       # `release_tests_superseded` (ADR-0741, decision 2).
       - name: "Superseded: a newer main commit runs the tests"
-        if: always() && steps.disposition.outputs.status == 'superseded'
+        if: always() && steps.disposition.outputs.superseded-by == 'main_head'
         run: echo "A newer main commit runs the tests; this cancelled run is no verdict (ADR-0741)."
+      - name: "Superseded: a base change verifies this head"
+        if: always() && steps.disposition.outputs.superseded-by == 'base_change'
+        run: echo "A base-change run holds the required check on this head; this cancelled run is no verdict (ADR-0783)."
       - name: Record receipts for components this run executed
         env:
           CI_JOBS: ${{ toJSON(needs) }}
