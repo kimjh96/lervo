@@ -99,9 +99,16 @@ describe("the pushed-heads marker (ADR-0789)", () => {
     expect((await claimPushedHeads(top))?.heads.map(({ commit }) => commit)).toEqual([a, b]);
   });
 
-  it("skips a line whose time is not the hook's", async () => {
+  it("skips a line whose time is not the hook's, or that has no time", async () => {
     const { top } = await checkout([`${a} refs/heads/juno/work ${at}`]);
     expect((await claimPushedHeads(top))?.heads).toEqual([]);
+    const timed = await checkout([
+      `${a} refs/heads/juno/one`,
+      `${b} refs/heads/juno/two ${pushedAt}`,
+    ]);
+    expect((await claimPushedHeads(timed.top))?.heads).toEqual([
+      { commit: b, ref: "refs/heads/juno/two" },
+    ]);
   });
 
   it("is nothing outside Git and keeps nothing from an oversized marker", async () => {

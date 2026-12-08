@@ -101,6 +101,40 @@ describe("which pushed heads a record keeps and names (ADR-0789)", () => {
     expect(room.ledger.pushed.get(work)?.heads.slice(-2)).toEqual([nine[6], nine[5]]);
   });
 
+  it("makes the head pushed last the newest when a turn pushes the newest heads in another order", () => {
+    const { room, work } = given();
+    const [a, b] = [head("a", "juno/one"), head("b", "juno/two")];
+    pushed(room, work, [a, b]);
+    expect(pushed(room, work, [b, a])).toHaveLength(2);
+    expect(room.ledger.pushed.get(work)?.heads).toEqual([b, a]);
+    // At the bound too: 8 and 7 pushed again in that order keep 7, so its landing still calls.
+    const eight = ["1", "2", "3", "4", "5", "6", "7", "8"].map((name) =>
+      head(name, `juno/${name}`),
+    );
+    const full = given();
+    for (const one of eight) pushed(full.room, full.work, [one]);
+    pushed(full.room, full.work, [eight[7]!, eight[6]!]);
+    for (const name of ["c", "d", "e", "f", "9", "x", "y"])
+      pushed(full.room, full.work, [head(name, `juno/${name}`)]);
+    full.room.apply(resultsLanded(full.room.ledger, new Set([eight[6]!.commit]), { now: at }));
+    expect(landedPushOf(full.room.ledger, full.room.record(full.work))).toEqual(eight[6]);
+  });
+
+  it("keeps 8 different heads when a turn pushes a kept head again, so an older one still lands", () => {
+    const { room, work } = given();
+    const eight = ["1", "2", "3", "4", "5", "6", "7", "8"].map((name) =>
+      head(name, `juno/${name}`),
+    );
+    for (const one of eight) pushed(room, work, [one]);
+    pushed(room, work, [eight[3]!]);
+    pushed(room, work, [head("x", "juno/x")]);
+    const heads = room.ledger.pushed.get(work)?.heads ?? [];
+    expect(heads).toHaveLength(8);
+    expect(new Set(heads.map(({ commit }) => commit)).size).toBe(8);
+    room.apply(resultsLanded(room.ledger, new Set([eight[1]!.commit]), { now: at }));
+    expect(landedPushOf(room.ledger, room.record(work))).toEqual(eight[1]);
+  });
+
   it("names the newest head when several landed, and keeps that call through a later push", () => {
     const { room, work } = given();
     const [older, newer] = [head("a"), head("b")];
