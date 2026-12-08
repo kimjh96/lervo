@@ -30,6 +30,7 @@ const FRAME_MS = 16;
 /** How long the cleared line and then a scene's first records settle, in virtual milliseconds. */
 const CLEAR_MS = 1200;
 const SETTLE_MS = 2000;
+const SETTLE_STEP_MS = 4 * FRAME_MS;
 /**
  * Each pass: a color scheme, and how many frames late the line hears that a move ended. Timing does
  * not depend on the scheme, so one late pass covers both. Three frames put a move's end after the
@@ -50,16 +51,20 @@ if (options.shots?.startsWith("-") === true)
   throw new Error(`--shots needs a directory, not ${options.shots}`);
 const shots = options.shots === undefined ? null : resolve(options.shots);
 
-/** Plays one scene on a page and returns its frames, each at its time from the first change. */
+/**
+ * Plays one scene on a page and returns its frames, each at its time from the first change. The
+ * cleared line and the scene's first records settle in steps of four frames, since nothing reads
+ * them; each watched frame then costs one move of the fake clock and one call to the page.
+ */
 async function play(page, name, scene, pass) {
   let now = 0;
-  const step = async () => {
-    await page.clock.runFor(FRAME_MS);
-    now += FRAME_MS;
-    await page.evaluate((at) => globalThis.__line.tick(at), now);
-  };
   const settle = async (ms) => {
-    for (let t = 0; t < ms; t += FRAME_MS) await step();
+    for (let t = 0; t < ms; t += SETTLE_STEP_MS) {
+      const span = Math.min(SETTLE_STEP_MS, ms - t);
+      await page.clock.runFor(span);
+      now += span;
+      await page.evaluate((at) => globalThis.__line.tick(at), now);
+    }
   };
   await page.evaluate(() => globalThis.__line.clear());
   await settle(CLEAR_MS);
@@ -68,12 +73,13 @@ async function play(page, name, scene, pass) {
   const frames = [];
   let next = 0;
   for (let t = 0; t <= scene.watchMs; t += FRAME_MS) {
-    while (next < scene.steps.length && scene.steps[next] <= t) {
-      await page.evaluate(([shown, index]) => globalThis.__line.show(shown, index), [name, next]);
-      next += 1;
-    }
-    await page.evaluate((at) => globalThis.__line.tick(at), now);
-    frames.push({ t, ...(await page.evaluate(() => globalThis.__line.read())) });
+    const due = [];
+    for (; next < scene.steps.length && scene.steps[next] <= t; next += 1) due.push(next);
+    const read = await page.evaluate(
+      ([shown, steps, at, moved]) => globalThis.__line.frame(shown, steps, at, moved),
+      [name, due, now, t > 0],
+    );
+    frames.push({ t, ...read });
     if (shots !== null) {
       const folder = join(shots, name);
       mkdirSync(folder, { recursive: true });
@@ -83,7 +89,8 @@ async function play(page, name, scene, pass) {
         path: join(folder, `${pass}-${String(t).padStart(4, "0")}.png`),
       });
     }
-    await step();
+    await page.clock.runFor(FRAME_MS);
+    now += FRAME_MS;
   }
   return frames;
 }
