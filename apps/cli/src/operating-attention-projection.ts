@@ -1,4 +1,5 @@
 import type { OwnerRuleTurnAttentionItem } from "./turn-judgment-attention.js";
+import type { DenialEffectAttentionItem } from "./denial-effect-attention.js";
 import {
   skippedGitHookAttentionItems,
   type SkippedKnowledgeGitHook,
@@ -241,6 +242,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   ownerRuleTurns?: readonly OwnerRuleTurnAttentionItem[] | null;
   /** ADR-0743: owner rules in force that no machine point checks; null when the store is unread. */
   ownerRuleUnenforced?: readonly OwnerRuleUnenforcedAttentionItemV1[] | null;
+  /** ADR-0761: effects the hook missed, and agent turns not audited whole; null when unread. */
+  denialEffects?: readonly DenialEffectAttentionItem[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** Memory upkeep steps whose latest run failed; null when the record did not read. */
@@ -301,6 +304,7 @@ export function createOperatingAttentionReport(
         ...(input.everyReply ?? []),
         ...(input.ownerRuleTurns ?? []),
         ...(input.ownerRuleUnenforced ?? []),
+        ...(input.denialEffects ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
         ...conversationCleanupAttentionItems(

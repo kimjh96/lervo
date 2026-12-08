@@ -20,6 +20,10 @@ import type {
   TurnJudgmentsUnreadableAttentionItemV1,
 } from "./owner-rule-turn-attention.js";
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
+import type {
+  DenialEffectsUnauditedAttentionItemV1,
+  OwnerRuleDenialMissedAttentionItemV1,
+} from "./owner-rule-denial-effect-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type { GhPrMergeReleaseHeldAttentionItemV1 } from "./merge-release-attention.js";
 import type {
@@ -500,6 +504,8 @@ export type OperatingAttentionItemV1 =
   | RuleComplianceUncheckedAttentionItemV1
   | TurnJudgmentsUnreadableAttentionItemV1
   | OwnerRuleUnenforcedAttentionItemV1
+  | OwnerRuleDenialMissedAttentionItemV1
+  | DenialEffectsUnauditedAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1

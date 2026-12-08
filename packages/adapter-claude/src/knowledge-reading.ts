@@ -16,6 +16,7 @@ import {
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
+import { claudeTurnToolResults } from "./transcript-tool-results.js";
 import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
 
 /**
@@ -189,6 +190,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   },
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
+  turnToolResults: claudeTurnToolResults,
   turnPrompt: claudeTurnPrompt,
   contextAnswer: (context) =>
     `${JSON.stringify({

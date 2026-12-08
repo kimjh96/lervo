@@ -377,6 +377,35 @@ describe("attention authority at consequential effects", () => {
       ],
       unreadableStore: null,
     },
+    owner_rule_denial_missed: {
+      ...base,
+      actionOwner: "agent",
+      kind: "owner_rule_denial_missed",
+      state: "observed",
+      itemId: "owner_rule_denial_missed:sha256:s:rule_a",
+      agentId: "agt_a",
+      sessionDigest: "sha256:s",
+      provider: "claude",
+      ruleId: "rule_a",
+      title: "A product rule",
+      check: "deny github_review",
+      count: 1,
+      firstAt: healthNow.toISOString(),
+      firstEffect: "posted https://github.com/o/r/pull/1#issuecomment-2",
+    },
+    denial_effects_unaudited: {
+      ...base,
+      actionOwner: "user",
+      requiresUserAction: false,
+      kind: "denial_effects_unaudited",
+      state: "observed",
+      itemId: "denial_effects_unaudited",
+      provider: 1,
+      transcript: 0,
+      tail: 0,
+      since: healthNow.toISOString(),
+      unreadableRecord: null,
+    },
     repository_rule_set_missed: {
       ...base,
       actionOwner: "agent",
@@ -631,6 +660,9 @@ describe("attention authority at consequential effects", () => {
     ["rule_compliance_unchecked", "working agent", false],
     // ADR-0743: the owner reads which rules no point checks; nothing waits on an answer.
     ["owner_rule_unenforced", "owner", false],
+    // ADR-0761: the agent undoes what the hook missed; the owner reads turns not audited.
+    ["owner_rule_denial_missed", "working agent", false],
+    ["denial_effects_unaudited", "owner", false],
     // ADR-0744: the owner reads a third repeat; nothing waits on an answer.
     ["owner_rule_repeated", "owner", false],
     // ADR-0757: Lervo writes nothing over a record it could not read, so the owner repairs it.
