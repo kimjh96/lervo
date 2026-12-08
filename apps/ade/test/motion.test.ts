@@ -364,6 +364,8 @@ describe("the motion check", () => {
       .i { ${surface} } .i[*|data-closing] { ${glassClose} }
       .j { ${surface} } .j[DATA-CLOSING] { ${glassClose} }
       .k { ${surface} } .k[data-open="x,y"] { animation: grow var(--motion-duration-enter) var(--motion-easing-fade); }
+      .l { ${glass} } .l[data-closing="a] b"] { ${fade} }
+      .m { ${glass} } .m[data-closing='a] b'] { ${fade} }
       @keyframes grow { from { transform: scale(var(--motion-scale)); } }
     `;
     expect(motionViolations(css, "x.css")).toEqual([
@@ -373,6 +375,8 @@ describe("the motion check", () => {
       "x.css: .d[data-closing] closes a glass surface by its opacity",
       'x.css: .e[data-closing="x,y"] closes a glass surface by its opacity',
       "x.css: :is(.f, .g)[data-closing] closes a glass surface by its opacity",
+      'x.css: .l[data-closing="a] b"] closes a glass surface by its opacity',
+      "x.css: .m[data-closing='a] b'] closes a glass surface by its opacity",
       'x.css: .k[data-open="x,y"] opens a glass surface by something other than its glass',
     ]);
   });
@@ -398,12 +402,14 @@ describe("the motion check", () => {
       .custom[data-closing] { animation: ${out}; --menu-animation: none; }
       .property { ${surface} }
       .property[data-closing] { ${close} --panel-animation: ${out}; }
+      .still { ${glass} background-color: var(--glass-tint); }
+      .still { animation: none !important; }
       .tinted { --panel-backdrop-filter: blur(var(--glass-overlay-blur)); animation: in var(--motion-duration-enter) var(--motion-easing-fade); }
       @keyframes in { from { opacity: 0; } }
       @keyframes out { to { opacity: 0; } }
     `;
     // A custom property whose name ends in "animation" or "backdrop-filter" sets nothing (Bora,
-    // pli_cb5beead).
+    // pli_cb5beead), and "none !important" runs no animation (Orin, pli_cb33fefb).
     expect(motionViolations(css, "x.css")).toEqual([
       "x.css: .blur fades in an element with a backdrop blur",
       "x.css: .named[data-closing] closes a glass surface by its opacity",
