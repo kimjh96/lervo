@@ -97,4 +97,4 @@ Each `ci` point names its check as `<workflow path>#<job id>`:
 
 `53ad`, `2996`, `5185`, and `73eb` list `ci` as `no_mechanism`, because the table found no test for them.
 
-Two rules in force had no profile after that write: `efd6` and `f4d0`. The owner stated them after 2026-12-06, before intake placed profiles. The resident's cycle places a profile for a rule in force that has none. That cycle is in no release tagged on 2026-12-08 (v0.93.0 is the latest), so the two rules stay `no_profile` until a release with it is installed.
+Two rules in force had no profile after that write: `efd6` and `f4d0`. The owner stated them after 2026-12-06, before intake placed profiles. The resident's cycle places a profile for a rule in force that has none. That cycle (a20943e4e) shipped in v0.94.0, tagged 2026-12-07T20:09Z, about an hour before this line was first written; the first version of this line wrongly said no release had it. On the installed 0.95.1, `lervo knowledge rules show` on 2026-12-08 gives both rules `Enforced at: turn_words (decided by Lervo, 2026-12-08 03:58Z)`, and neither is `no_profile`.
