@@ -1,12 +1,38 @@
 // ADE release preparation (ADR-0615): one version for the interface, the shell, and the session
 // host, the ADE's intents in `.changes/ade/`, and release notes that name the Lervo CLI the
 // release needs. It reads and writes only ADE files, so no CLI release ever sees it.
+import { execFile as execFileCallback } from "node:child_process";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { loadReleaseIntents, ReleaseIntentError } from "./release-intent.mjs";
 import { renderChangeList } from "./release-notes.mjs";
-import { nextCliVersion as nextVersion } from "./release-preparation.mjs";
+import { compareVersions, nextCliVersion as nextVersion } from "./release-preparation.mjs";
+
+const execFile = promisify(execFileCallback);
+const adeTagReference = /^[a-f0-9]+\trefs\/tags\/ade-v(\d+\.\d+\.\d+)$/u;
+
+/** The ADE versions in `git ls-remote --tags --refs` output; CLI tags (`v<version>`) are not. */
+export function adeTaggedVersions(lsRemoteOutput) {
+  return lsRemoteOutput.split("\n").flatMap((line) => {
+    const match = adeTagReference.exec(line);
+    return match === null ? [] : [match[1]];
+  });
+}
+
+/**
+ * The ADE versions the remote has tagged. A release can be tagged at its approved head before it
+ * merges (ADR-0788), so main can name a version below a published tag. Any failure throws, so an
+ * unread remote never passes.
+ */
+export async function remoteAdeTaggedVersions(root) {
+  const result = await execFile("git", ["ls-remote", "--tags", "--refs", "origin"], {
+    cwd: root,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return adeTaggedVersions(result.stdout);
+}
 
 export const adeReleaseNotesPath = ".changes/ade/current-release.md";
 const packagePath = "apps/ade/package.json";
@@ -87,8 +113,12 @@ export function renderAdeReleaseNotes(version, minimumCli, intents) {
 
 const impactOrder = { patch: 0, minor: 1, major: 2 };
 
-/** The next ADE release from the pending ADE intents, or null when none is pending. */
-export async function planAdeRelease(root) {
+/**
+ * The next ADE release from the pending ADE intents, or null when none is pending. A tagged version
+ * is never prepared again (ADR-0788, as ADR-0767 decision 1a for the CLI): the next version must be
+ * above every `ade-v` tag, or a release tagged before its merge would be prepared a second time.
+ */
+export async function planAdeRelease(root, { taggedVersions = remoteAdeTaggedVersions } = {}) {
   const intents = await loadReleaseIntents(root, "ade");
   if (intents.length === 0) return null;
   const versions = await readAdeVersions(root);
@@ -109,6 +139,16 @@ export async function planAdeRelease(root) {
     "patch",
   );
   const version = nextVersion(versions.package, impact);
+  const highestTagged = (await taggedVersions(root)).reduce(
+    (highest, tagged) =>
+      highest === null || compareVersions(tagged, highest) > 0 ? tagged : highest,
+    null,
+  );
+  if (highestTagged !== null && compareVersions(version, highestTagged) <= 0)
+    throw new ReleaseIntentError(
+      "ade_version_already_tagged",
+      `ADE tag ade-v${highestTagged} already exists and ${version} is not above it; merge the pull request that carries ade-v${highestTagged} before preparing again.`,
+    );
   return {
     current: versions.package,
     version,

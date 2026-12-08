@@ -1,9 +1,7 @@
 /* A menu the interface draws, as glass: the floating tint over the blurred window, with no drawn
    edge and a menu's close shadow (`shadow.menu`), hung directly below the control that
-   opened it and as wide as it. It opens as ADE motion's overlays do: its closing played backwards,
-   so its tint, its blur's radius, and its shadow rise from nothing as it scales from 0.98 and its
-   items fade in, on one clock. WebKit draws no backdrop blur on an element whose opacity animates,
-   so the menu never fades by its opacity. */
+   opened it and as wide as it. It opens and closes by the one overlay motion (`Overlay`, ADE
+   motion, "Overlays"): its glass rises and sinks, and its rows fade as one. */
 .menu {
   position: fixed;
   z-index: var(--stack-overlay);
@@ -22,7 +20,6 @@
   /* It scales from the control it hangs from (ADE motion, principle 13); placing it sets the origin
      at the control's leading edge, also when the menu moves inward. */
   transform-origin: top left;
-  animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 /* A menu opened from inside a dialog comes after the dialog's layer in the window's body, and
@@ -59,28 +56,18 @@
   gap: 1px;
 }
 
-/* A caption over a group of items, such as "On the team"; it scrolls with the rows, and fades in
-   with them. */
+/* A caption over a group of items, such as "On the team"; it scrolls with the rows. */
 .heading {
   padding-block: var(--space-6) var(--space-4);
   padding-inline: var(--space-10);
   color: var(--color-text-tertiary);
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 .menu[data-wide] {
   min-width: var(--layout-menu-wide-width);
   max-width: var(--layout-menu-wide-width);
-}
-
-/* Closing, the menu leaves by its glass over leave on the fade easing, never by its own opacity,
-   and its items fade (ADE motion, principle 13). */
-.menu[data-closing] {
-  pointer-events: none;
-  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
-    forwards;
 }
 
 .item {
@@ -100,13 +87,6 @@
   text-align: start;
   background: transparent;
   cursor: default;
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-/* What the menu holds fades as one, its rows and any caption over a group of them, while its glass
-   closes. */
-.menu[data-closing] > * {
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
 .item[data-active] {

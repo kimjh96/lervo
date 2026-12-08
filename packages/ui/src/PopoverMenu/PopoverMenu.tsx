@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
 import { CheckIcon } from "../icons";
+import { overlayStyles } from "../Overlay";
 import {
   keepInView,
   type MenuAnchor,
@@ -151,7 +152,7 @@ export function PopoverMenu(props: {
       aria-label={props.label}
       aria-activedescendant={active >= 0 ? itemId(active) : undefined}
       tabIndex={-1}
-      className={styles.menu}
+      className={`${styles.menu} ${overlayStyles.glass}`}
       data-closing={closing ? "" : undefined}
       data-wide={props.wide === true ? "" : undefined}
       style={{ width: anchor.width }}
@@ -177,7 +178,7 @@ export function PopoverMenu(props: {
         event.preventDefault();
       }}
     >
-      <div ref={rows} className={`${styles.rows} ${scrollEdgesClass}`}>
+      <div ref={rows} className={`${styles.rows} ${overlayStyles.content} ${scrollEdgesClass}`}>
         {groupsOf(props.items).map((group) => {
           const rows = group.items.map((entry) => (
             <MenuRow

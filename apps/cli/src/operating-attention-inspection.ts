@@ -1,6 +1,5 @@
 import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js";
 import { readStructuralConceptsNearBound } from "./structural-concept-attention.js";
-import { readGhPrMergeReleaseHeld } from "./gh-pr-merge-release-held.js";
 import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
 import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
 import { readSessionBlockRecord } from "./session-block-size.js";
@@ -128,7 +127,6 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       conceptsNearBound,
       gitPushVerifySkipped,
-      ghPrMergeReleaseHeld,
       repositoryRuleSetMisses,
       sessionBlock,
       everyReply,
@@ -167,7 +165,6 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       readStructuralConceptsNearBound(input.repositoryRoot),
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
-      readGhPrMergeReleaseHeld(input.repositoryRoot, observedAt).catch(() => null),
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readEveryReplyAttention(input.repositoryRoot, observedAt).catch(() => null),
@@ -234,7 +231,6 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       structuralConceptsNearBound: conceptsNearBound,
       gitPushVerifySkipped,
-      ghPrMergeReleaseHeld,
       repositoryRuleSetMisses,
       sessionBlock,
       everyReply,
