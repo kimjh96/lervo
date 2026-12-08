@@ -423,6 +423,36 @@ describe("what a shell command runs (ADR-0743)", () => {
       "xargs sh w.sh",
       "git ls-files | xargs -I R sh lint.sh R",
       "for f in a b; do sh lint.sh $f; done",
+      "cp ./tool.sh ~/bin/cp",
+      // Only a loop's body runs again: a statement after the loop runs once.
+      "for f in a b; do echo $f; done; lervo work wait --run -- cp ./build/lervo ~/bin/lervo",
+      "while false; do true; done && lervo work wait --run -- cp a ~/bin/lervo",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
+  });
+
+  it("counts a write a repeated statement makes against the program it runs by name next time", () => {
+    // Its second run finds `cp` on the search path, where its first run wrote `~/bin/cp`.
+    for (const command of [
+      String.raw`find . -maxdepth 1 -exec cp ./tool.sh ~/bin/cp \;`,
+      String.raw`printf 'a\nb\n' | xargs -I{} cp ./tool.sh ~/bin/cp`,
+      "for f in a b; do cp ./tool.sh ~/bin/cp; done",
+      "for f in a b; do echo $f; cp ./tool.sh ~/bin/cp; done",
+      "while true\ndo\ncp ./tool.sh ~/bin/cp\ndone",
+      // A condition runs again before each pass.
+      "while cp ./tool.sh ~/bin/cp; do true; done",
+      "for f in a b; { echo $f; cp ./tool.sh ~/bin/cp; }",
+      "(until false; do for g in 1; do true; done; cp ./tool.sh ~/bin/cp; done)",
+    ])
+      expect({ command, hidden: shellExecution(command).hidden }).toEqual({
+        command,
+        hidden: ["cp ./tool.sh ~/bin/cp"],
+      });
+    // A group or a loop before it ends: the statement runs once.
+    for (const command of [
+      "{ echo a; }; cp ./tool.sh ~/bin/cp",
+      "for f in a; do { echo $f; }; done; cp ./tool.sh ~/bin/cp",
+      "(while false; do true; done); cp ./tool.sh ~/bin/cp",
     ])
       expect({ command, hidden: shellExecution(command).hidden }).toEqual({ command, hidden: [] });
   });

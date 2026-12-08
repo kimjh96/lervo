@@ -43,10 +43,11 @@ import {
   type RunHow,
   type WrittenFile,
 } from "./shell-run-files.js";
+import { shellLoopRepeats } from "./shell-loops.js";
 import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
 import { shellEvaluatesValue, shellSubstitutions } from "./shell-substitutions.js";
 import { shellExpansions } from "./shell-word-expansions.js";
-import { shellOpensLoop, shellRunRepeats, shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
+import { shellRunRepeats, shellRunWords, XARGS_INPUT } from "./shell-wrappers.js";
 
 /** How deep Lervo follows a script or a command inside another; anything deeper is hidden. */
 const MAXIMUM_DEPTH = 4;
@@ -104,8 +105,8 @@ type Reading = {
   /** The files it runs, judged once every write is known. */
   runs: CommandRun[];
   /**
-   * By statement, the index past the last statement whose writes it does not run: itself, whose
-   * operands it reads, and, where it runs once, those its program runs, which start after it.
+   * By statement, the index past the last statement whose writes it does not run: where it runs
+   * once, itself and those its program runs, which start after it; where it may run again, none.
    */
   ends: number[];
   /**
@@ -134,10 +135,15 @@ function readText(text: string, depth: number, reading: Reading): void {
     return;
   }
   const statements = shellStatements(text);
-  // A loop may run its statements, and the substitutions in them, more than once.
-  const loops = statements.some((statement) => shellOpensLoop(statement.words));
-  readRepeating(reading, reading.repeats || loops, () => {
-    for (const statement of statements) readStatement(statement, depth, reading);
+  // A loop may run the statements of its body, and the substitutions in them, more than once.
+  const loops = shellLoopRepeats(statements.map((statement) => statement.words));
+  statements.forEach((statement, at) =>
+    readRepeating(reading, reading.repeats || loops[at]!, () =>
+      readStatement(statement, depth, reading),
+    ),
+  );
+  // Which statement a substitution is in is not kept, so a loop anywhere in the text repeats it.
+  readRepeating(reading, reading.repeats || loops.includes(true), () => {
     for (const inner of shellSubstitutions(text)) readText(inner, depth + 1, reading);
   });
   if (shellEvaluatesValue(text)) reading.hidden.push(text);
@@ -360,9 +366,9 @@ function readWords(
     // A command a variable names runs as the program it is set for runs a value.
     for (const value of commands) readValue(value, words.join(" "), depth, reading);
   });
-  // Its operands are what it reads. Run once, it starts before every statement its program runs,
-  // so none of them wrote what it runs; run again, it may run a file one wrote the time before.
-  reading.ends[statement] = repeats ? statement + 1 : reading.statements.length;
+  // Run once, it starts before every statement its program runs, so neither it nor they wrote what
+  // it runs; run again, it may run a file it or one of them wrote the time before.
+  reading.ends[statement] = repeats ? statement : reading.statements.length;
 }
 
 /** What a statement's program runs, read through each way it runs another. */

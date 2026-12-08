@@ -191,19 +191,6 @@ function readRun(statement: readonly string[]): Run {
   return { words, assignments, repeats };
 }
 
-/** Words that open a loop, whose body may run more than once: bash's and zsh's. */
-const LOOPS = new Set(["for", "while", "until", "select", "repeat", "foreach"]);
-
-/** Whether a statement opens a loop: its first word past keywords and groups is one that does. */
-export function shellOpensLoop(statement: readonly string[]): boolean {
-  for (const word of statement) {
-    const bare = word.replace(/^[({]+/u, "");
-    if (LOOPS.has(bare)) return true;
-    if (bare !== "" && bare !== "time" && !KEYWORDS.has(bare)) return false;
-  }
-  return false;
-}
-
 /**
  * The words of the command a statement runs, its program by file name; empty when it runs none,
  * such as `command -v gh`, which only says where `gh` is. Leading assignments and redirections
