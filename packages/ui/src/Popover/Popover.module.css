@@ -9,8 +9,8 @@
 }
 
 /* Glass, as a menu is: the floating tint over the overlay blur and a menu's close shadow, with no
-   drawn edge, from the first frame (ADE craft rules, 1). Its words fade in on their own, so the
-   glass keeps its blur (`Presence`, `rise`). */
+   drawn edge (ADE craft rules, 1). Its glass rises from nothing as its words fade in on their own,
+   never by its own opacity, so it keeps its blur (`Presence`, `rise`). */
 .surface {
   box-sizing: border-box;
   border-radius: var(--radius-md);
