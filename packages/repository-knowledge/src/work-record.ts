@@ -387,13 +387,15 @@ export interface WorkPushedHead {
 
 /**
  * The heads pushed for a record while it had no result commit, newest last, at most
- * {@link MAXIMUM_PUSHED_HEADS}; the head whose landing last called its holder, with the revision of
- * that call; and the commits landings cleared, newest last, at most {@link MAXIMUM_CLEARED_HEADS}.
- * A landing clears the heads and remembers them, so each push calls once, even when a turn's end
- * reads the claim that named it again (ADR-0795).
+ * {@link MAXIMUM_PUSHED_HEADS}; the commits of older heads that bound dropped since the last landing;
+ * the head whose landing last called its holder, with the revision of that call; and the commits
+ * landings cleared, newest last. A landing clears the heads and the dropped commits and remembers
+ * them, so each push calls once, even when a turn's end reads the claim that named it again
+ * (ADR-0795). Dropped and cleared commits are each at most {@link MAXIMUM_CLEARED_HEADS}.
  */
 export interface WorkPushed {
   readonly heads: readonly WorkPushedHead[];
+  readonly dropped: readonly string[];
   readonly landed: (WorkPushedHead & { readonly revision: number }) | null;
   readonly cleared: readonly string[];
 }
@@ -672,9 +674,16 @@ function foldUndelivered(
   if (called.get(itemId) === revision) called.set(itemId, revision - 1);
 }
 
+/** The commits, each once at its last place, newest last, at most {@link MAXIMUM_CLEARED_HEADS}. */
+function rememberedCommits(commits: readonly string[]): string[] {
+  const once = commits.filter((one, index, all) => all.indexOf(one, index + 1) === -1);
+  return once.slice(-MAXIMUM_CLEARED_HEADS);
+}
+
 /**
- * A push adds its head once, newest last; a landing clears the heads, names the one it saw, and
- * remembers the commits of all it cleared, each once.
+ * A push adds its head once, newest last, and remembers the commit of a head the bound drops; a
+ * landing clears the heads and those dropped, names the one it saw, and remembers the commits of all
+ * it cleared, each once.
  */
 function foldPushed(
   pushed: Map<string, WorkPushed>,
@@ -683,21 +692,25 @@ function foldPushed(
   const { itemId, commit, ref, landedRevision } = payload;
   const before = pushed.get(itemId);
   const cleared = before?.cleared ?? [];
+  const dropped = before?.dropped ?? [];
   if (landedRevision !== null) {
-    const landing = [...(before?.heads ?? []).map((head) => head.commit), commit];
-    const commits = [...cleared, ...landing].filter(
-      (one, index, all) => all.indexOf(one, index + 1) === -1,
-    );
+    const landing = [...dropped, ...(before?.heads ?? []).map((head) => head.commit), commit];
     pushed.set(itemId, {
       heads: [],
+      dropped: [],
       landed: { commit, ref, revision: landedRevision },
-      cleared: commits.slice(-MAXIMUM_CLEARED_HEADS),
+      cleared: rememberedCommits([...cleared, ...landing]),
     });
     return;
   }
   const others = (before?.heads ?? []).filter((head) => head.commit !== commit || head.ref !== ref);
+  const heads = [...others, { commit, ref }];
+  const kept = heads.slice(-MAXIMUM_PUSHED_HEADS);
+  // A head pushed again is kept, not dropped; one the bound drops still lands with the rest.
+  const gone = heads.slice(0, -MAXIMUM_PUSHED_HEADS).map((head) => head.commit);
   pushed.set(itemId, {
-    heads: [...others, { commit, ref }].slice(-MAXIMUM_PUSHED_HEADS),
+    heads: kept,
+    dropped: rememberedCommits([...dropped.filter((one) => one !== commit), ...gone]),
     landed: before?.landed ?? null,
     cleared,
   });

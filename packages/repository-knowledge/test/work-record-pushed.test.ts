@@ -44,6 +44,7 @@ describe("a record that lands by its pushed heads (ADR-0789)", () => {
     expect(landedPushOf(room.ledger, record)).toEqual(second);
     expect(room.ledger.pushed.get(work)).toEqual({
       heads: [],
+      dropped: [],
       landed: { ...second, revision: record.revision },
       // Every commit the landing cleared, each once, the one it named among them.
       cleared: [first.commit, second.commit],
@@ -187,6 +188,88 @@ describe("which pushed heads a record keeps and names (ADR-0789)", () => {
     expect(pushed(room, work, [a, b])).toEqual([]);
     expect(resultsLanded(room.ledger, main, { now: at }).events).toEqual([]);
     expect(room.record(work).revision).toBe(called);
+  });
+
+  it("calls once for a landing whose claim of more than 8 heads is read again (ADR-0795)", () => {
+    const { room, work } = given();
+    const ten = "0123456789".split("").map((name) => head(name));
+    // One turn pushed ten heads on one branch; its end kept the newest 8, and the release did not run.
+    expect(pushed(room, work, ten)).toEqual(
+      ten.slice(2).map(({ commit, ref }) => ({
+        type: "plan.work.pushed",
+        payload: { itemId: work, commit, ref, landedRevision: null },
+      })),
+    );
+    // Read again before the landing, the claim adds nothing.
+    expect(pushed(room, work, ten)).toEqual([]);
+    const main = new Set(ten.map(({ commit }) => commit));
+    room.apply(resultsLanded(room.ledger, main, { now: at }));
+    const called = room.record(work).revision;
+    // Read again after it, the claim keeps neither its newest 8 nor the 2 before them.
+    expect(pushed(room, work, ten)).toEqual([]);
+    expect(resultsLanded(room.ledger, main, { now: at }).events).toEqual([]);
+    expect(room.record(work).revision).toBe(called);
+  });
+
+  it("clears the heads the bound dropped with the landing, so an earlier turn's claim calls once", () => {
+    const { room, work } = given();
+    const ten = "0123456789".split("").map((name) => head(name));
+    // Two turns pushed six and then four heads; the record keeps 2 to 9 and remembers 0 and 1.
+    pushed(room, work, ten.slice(0, 6));
+    pushed(room, work, ten.slice(6));
+    expect(room.ledger.pushed.get(work)).toMatchObject({
+      heads: ten.slice(2),
+      dropped: [ten[0]!.commit, ten[1]!.commit],
+    });
+    const main = new Set(ten.map(({ commit }) => commit));
+    room.apply(resultsLanded(room.ledger, main, { now: at }));
+    const called = room.record(work).revision;
+    expect(room.ledger.pushed.get(work)).toMatchObject({
+      dropped: [],
+      cleared: ten.map(({ commit }) => commit),
+    });
+    // The first turn's claim, read again, names 0 and 1 too: neither is kept.
+    expect(pushed(room, work, ten.slice(0, 6))).toEqual([]);
+    expect(resultsLanded(room.ledger, main, { now: at }).events).toEqual([]);
+    expect(room.record(work).revision).toBe(called);
+  });
+
+  it("keeps a dropped head pushed again, and remembers each dropped commit once", () => {
+    const { room, work } = given();
+    const nine = "123456789".split("").map((name) => head(name));
+    for (const one of nine) pushed(room, work, [one]);
+    expect(room.ledger.pushed.get(work)?.dropped).toEqual([nine[0]!.commit]);
+    // The branch went back to the dropped head: it is kept as the newest and no longer dropped.
+    expect(pushed(room, work, [nine[0]!])).toHaveLength(1);
+    expect(room.ledger.pushed.get(work)).toMatchObject({
+      heads: [...nine.slice(2), nine[0]],
+      dropped: [nine[1]!.commit],
+    });
+    // Dropped again by later pushes, it is remembered once, at its last place.
+    for (const name of ["a", "b", "c", "d", "e", "f", "g", "h"]) pushed(room, work, [head(name)]);
+    const dropped = room.ledger.pushed.get(work)?.dropped ?? [];
+    expect(dropped).toEqual([...nine.slice(1), nine[0]!].map(({ commit }) => commit));
+  });
+
+  it("remembers the newest 32 dropped commits before a landing, and no more", () => {
+    const { room, work } = given();
+    const many = Array.from({ length: 41 }, (_, index) => ({
+      commit: index.toString(16).padStart(40, "0"),
+      ref: "refs/heads/juno/work",
+    }));
+    for (const one of many) pushed(room, work, [one]);
+    // 41 pushes keep 8 and drop 33, of which the newest 32 are remembered.
+    expect(room.ledger.pushed.get(work)?.dropped).toEqual(
+      many.slice(1, 33).map(({ commit }) => commit),
+    );
+    const main = new Set(many.map(({ commit }) => commit));
+    room.apply(resultsLanded(room.ledger, main, { now: at }));
+    // The landing remembers the newest 32 of all it cleared: the first 9 are forgotten.
+    expect(room.ledger.pushed.get(work)?.cleared).toEqual(
+      many.slice(9).map(({ commit }) => commit),
+    );
+    expect(pushed(room, work, [many[8]!])).toHaveLength(1);
+    expect(pushed(room, work, [many[9]!])).toEqual([]);
   });
 
   it("remembers the commits of the last landings, each once, and no more", () => {
