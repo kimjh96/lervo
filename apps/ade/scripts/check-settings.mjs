@@ -215,6 +215,9 @@ function colorDurationProperties(rule, all) {
  * Reduced motion (ADE motion, principle 9): every duration that moves something is one the tokens
  * make instant; the color duration moves only color properties and opacity, a control's or a
  * status's; and a loop, whose duration stays, is stopped by its own selector under reduced motion.
+ * A reduced-motion block stops only loops: stopping a transition or an animation that ends repeats
+ * the tokens, or takes away the color change's time that reduced motion keeps; such copies
+ * outlived the token fallback in a caret, a field, and the status line until 2026-12-09.
  */
 export function motionSettingViolations(css, file, instant) {
   const violations = [];
@@ -234,6 +237,21 @@ export function motionSettingViolations(css, file, instant) {
     ...transitionLists(rule.body),
     order,
   }));
+  const loops = (selector) =>
+    all.some(
+      (rule) =>
+        /\binfinite\b/u.test(rule.body) &&
+        rule.selectors.some((other) => sameElement(selector, other)),
+    );
+  for (const { selectors, body } of bodies.flatMap(rules)) {
+    const where = `${file}: ${selectors.join(", ")}`;
+    if (/transition(?:-duration)?\s*:\s*(?:none|0m?s)\s*(?:;|$)/u.test(body))
+      violations.push(`${where} stops a transition under reduced motion, which the tokens own`);
+    if (/animation(?:-name)?\s*:\s*none/u.test(body) && !selectors.every(loops))
+      violations.push(
+        `${where} stops an animation that ends under reduced motion, which the tokens own`,
+      );
+  }
   for (const rule of all) {
     const { selectors, body } = rule;
     const where = `${file}: ${selectors.join(", ")}`;
