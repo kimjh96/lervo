@@ -1,7 +1,7 @@
 // ADR-0737, section 4: what a look does once Git says a result's approved commit is on the default
 // branch. A result the owner holds closes; one an agent holds calls that agent once, which judges
 // the record's done-when itself. The core reads Git; this decides from what it read.
-import { OWNER, sameParty, type WorkLedger } from "./work-record.js";
+import { LERVO, sameParty, type WorkLedger } from "./work-record.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
@@ -18,13 +18,15 @@ export function landingCommits(ledger: WorkLedger): string[] {
  * reviews approve it, with cause `landed`, and calls the agent that holds such a result once, when
  * its holder was last shown it waiting for that landing. A result the owner stopped stays: only the
  * owner's word ends it. `landed` is what merge commits given as results land, for approvals.
+ * Lervo makes these changes from what Git says, so they are by Lervo, never by the owner
+ * (pli_28645ebe).
  */
 export function resultsLanded(
   ledger: WorkLedger,
   onMain: ReadonlySet<string>,
   landed?: WorkLanded,
 ): Extract<WorkMove, { readonly ok: true }> {
-  const draft = new WorkDraft(ledger, OWNER);
+  const draft = new WorkDraft(ledger, LERVO);
   const ended: string[] = [];
   for (const record of ledger.records.values()) {
     const commit = record.result?.commit;
