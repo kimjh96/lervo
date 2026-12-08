@@ -25,9 +25,9 @@ import {
   type OwnerRuleRepeatCycleResult,
 } from "./owner-rule-repeat-cycle.js";
 import {
-  runOwnerRuleTurnRejudgeCycle,
-  type OwnerRuleTurnRejudgeResult,
-} from "./owner-rule-turn-rejudge-cycle.js";
+  drainOwnerRuleTurnRejudges,
+  type OwnerRuleTurnRejudgeDrainResult,
+} from "./owner-rule-turn-rejudge-drain.js";
 
 export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
@@ -38,8 +38,11 @@ export interface OwnerTurnCaptureWorkResult {
    * owner rules writes it; another host's cycle says so.
    */
   ruleEnforcement: KnowledgeRuleEnforcementCycleResult | { status: "not_rule_writer" };
-  /** ADR-0738, ADR-0745: a turn its `Stop` left unchecked, judged while turns run too. */
-  turnJudgment: OwnerRuleTurnRejudgeResult;
+  /**
+   * ADR-0738, ADR-0745, ADR-0773: the turns `Stop` left unchecked, judged while turns run too,
+   * until none is due or the cycle's time is spent.
+   */
+  turnJudgment: OwnerRuleTurnRejudgeDrainResult | { status: "unavailable" };
   /** ADR-0743: the previous UTC day's rule report, written once. */
   ruleReport: OwnerRuleDayReportCycleResult | { status: "unavailable" };
   /**
@@ -110,10 +113,11 @@ export async function runOwnerTurnCaptureWork(input: {
       : await step("rule_enforcement", () => runKnowledgeRuleEnforcementCycle(context)).catch(
           (): KnowledgeRuleEnforcementCycleResult => ({ status: "unavailable" }),
         );
-  // ADR-0745: admitted while a turn runs, one call at a time, never spending the share.
-  const turnJudgment = await step("turn_judgment", () =>
-    runOwnerRuleTurnRejudgeCycle(context),
-  ).catch((): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }));
+  // ADR-0745: admitted while a turn runs, one call at a time, never spending the share. ADR-0773:
+  // every due turn in the cycle, so the judged keep pace with the turns a team ends.
+  const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context)).catch(
+    (): OwnerTurnCaptureWorkResult["turnJudgment"] => ({ status: "unavailable" }),
+  );
   // ADR-0743: no provider call, so it runs whether or not a turn runs.
   const ruleReport = await step("rule_report", () => {
     const root = input.storage.paths.repositoryRoot;
