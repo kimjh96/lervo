@@ -3,6 +3,7 @@
 // waited never hides that the work has moved on since.
 import {
   approvalsBeside,
+  landedPushOf,
   leavingTakes,
   unapprovedWords,
   type WorkLedger,
@@ -81,6 +82,10 @@ function why(
     return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return`.";
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return --answer <text>\`; they read it with the record at once.`;
+  // ADR-0789: a push of this work reached the default branch, and the record names no result.
+  const pushed = landedPushOf(ledger, record);
+  if (pushed !== null)
+    return `Your push of ${pushed.ref} at ${pushed.commit} is on the default branch now, and this record has no result commit. If it carried this work and the done-when is met, take it with \`lervo work done ${record.itemId} --commit ${pushed.commit} --branch main --learned <lesson>\`; if more remains, go on; if it carried other work, end.`;
   const wait = waitEnded(ledger, record);
   // A wait the agent handed Lervo ended (ADR-0730): it says how.
   const handed = wait?.on == null ? null : handedWaitWhy(wait, waitOutput);

@@ -148,3 +148,34 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
     expect(kept.at(-1)!.revision).toBe(5);
   });
 });
+
+describe("the agents whose turn changed a record (pli_da69b098)", () => {
+  it("dates each writer by its latest change of the record, so a turn that ran then is waited for", () => {
+    // One writer reached three agents with the same record; its latest change, neither its first nor
+    // its last listed, is the one a turn still running may have made.
+    const ledger = {
+      reached: new Map([
+        [
+          "agt_yuna\0wsp_room",
+          [
+            { agentId: "agt_bora", itemId: item, at: "2026-12-02T10:01:00.000Z" },
+            { agentId: "agt_eren", itemId: item, at: "2026-12-02T10:04:00.000Z" },
+            { agentId: "agt_haru", itemId: item, at: "2026-12-02T10:02:00.000Z" },
+            { agentId: "agt_bora", itemId: "pli_other", at: "2026-12-02T10:09:00.000Z" },
+          ],
+        ],
+        [
+          "agt_noel\0wsp_room",
+          [{ agentId: "agt_bora", itemId: item, at: "2026-12-02T10:02:00.000Z" }],
+        ],
+      ]),
+    } as unknown as WorkLedger;
+    const noel: WorkAgent = { kind: "agent", agentId: "agt_noel", workspaceId: "wsp_room" };
+    expect(new TurnWords().writers(ledger, item, noel)).toEqual([
+      {
+        writer: { kind: "agent", agentId: "agt_yuna", workspaceId: "wsp_room" },
+        at: "2026-12-02T10:04:00.000Z",
+      },
+    ]);
+  });
+});

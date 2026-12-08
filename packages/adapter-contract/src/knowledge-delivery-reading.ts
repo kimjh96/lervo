@@ -69,6 +69,37 @@ export type KnowledgeTurnEntry =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "tool"; readonly toolName: string; readonly input: unknown };
 
+/**
+ * One tool call of a turn with the result the provider recorded for it, as the after-the-fact audit
+ * of denied effects reads them (ADR-0761). A call with no recorded result is not one.
+ */
+export interface KnowledgeTurnToolResult {
+  readonly toolName: string;
+  readonly input: unknown;
+  /** The directory the call ran in, as the transcript records it, or null when it does not. */
+  readonly workingDirectory: string | null;
+  /** The text the tool returned to the model, its parts joined by newlines. */
+  readonly output: string;
+  /**
+   * False when the provider recorded that the call never ran: a hook or a permission refused it.
+   * A call that ran and failed still ran.
+   */
+  readonly ran: boolean;
+  /** When the call was recorded as made and as answered, as ISO times, or null when not recorded. */
+  readonly calledAt: string | null;
+  readonly answeredAt: string | null;
+}
+
+/**
+ * A file one tool call surely wrote (ADR-0761): its file name, whether the call named it as a
+ * path, and the text it wrote where the call shows it, else null.
+ */
+export type KnowledgeWrittenFile = {
+  readonly name: string;
+  readonly path: boolean;
+  readonly content: string | null;
+};
+
 /** How a provider session can lose what it was told earlier. */
 export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
 
@@ -87,8 +118,31 @@ export interface KnowledgeDeliveryReading {
    * provider with no observable signal: the set empties at every prompt and every start.
    */
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
-  /** What one tool call does, in order; empty for a call delivery has nothing to say about. */
-  toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /**
+   * What one tool call does, in order; empty for a call delivery has nothing to say about.
+   * `written` are the files earlier calls of the same turn surely wrote, which the call's reading
+   * reads where it runs one (ADR-0761); the pre-tool hook gives none.
+   */
+  toolCalls(
+    toolName: string,
+    input: unknown,
+    workingDirectory: string,
+    written?: readonly KnowledgeWrittenFile[],
+  ): KnowledgeToolCall[];
+  /**
+   * The files one tool call surely writes, by file name, with the text it writes where the call
+   * shows it whole, as a file tool's content or a shell `printf … > file`, else null (ADR-0761).
+   * A file a later call of the same turn runs is read as that call's code. An edit that shows only
+   * part of the file, such as a replaced string, gives that part: what runs is not wholly read,
+   * but a `gh` the edit adds is. `earlier`, the files the turn's earlier calls wrote, are read
+   * where the call runs one, so a file a script an earlier call wrote writes when it runs is one
+   * this call writes too.
+   */
+  writtenFiles(
+    toolName: string,
+    input: unknown,
+    earlier?: readonly KnowledgeWrittenFile[],
+  ): KnowledgeWrittenFile[];
   /**
    * Every absolute path one tool call reaches, inside the checkout or not: the directory it runs
    * in, the paths its tool fields name, and the absolute or home paths of its shell words, with
@@ -99,9 +153,20 @@ export interface KnowledgeDeliveryReading {
    * The first code one tool call runs that Lervo cannot see, such as code fed to a shell on a
    * pipe, else the first text it cannot read as statements that names GitHub, such as Python code
    * that runs `gh`, or null (ADR-0743). A rule that denies a GitHub effect refuses such a call,
-   * since it cannot tell the call stays clear of it.
+   * since it cannot tell the call stays clear of it. `written` is as for `toolCalls`: a file an
+   * earlier call wrote whose text it did not show is code Lervo cannot see.
    */
-  githubUnread(toolName: string, input: unknown): string | null;
+  githubUnread(
+    toolName: string,
+    input: unknown,
+    written?: readonly KnowledgeWrittenFile[],
+  ): string | null;
+  /**
+   * Whether one tool call only reads GitHub: every statement it runs is a `gh` read, such as
+   * `gh pr view` or a `GET` with `gh api`, or a text filter of one's output, and Lervo reads all of
+   * it (ADR-0761). The audit of denied effects counts no URL such a call printed as posted.
+   */
+  githubReadsOnly(toolName: string, input: unknown): boolean;
   /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
@@ -116,6 +181,13 @@ export interface KnowledgeDeliveryReading {
    * read: its turns are judged on their last message alone.
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
+  /**
+   * The agent's own tool calls in `transcriptLines` that have a recorded result, in the order the
+   * calls were made, each with its result (ADR-0761). A subagent's calls are not the agent's.
+   * Absent for a provider whose transcript records no tool output Lervo can read: its denied
+   * effects are never audited, and the audit says so.
+   */
+  turnToolResults?(transcriptLines: readonly string[]): KnowledgeTurnToolResult[];
   /**
    * The provider's ID of the prompt that `transcriptLine` records as starting a turn, or null for
    * any other line: the agent's words, a tool result, a hook's feedback, a compaction summary, or

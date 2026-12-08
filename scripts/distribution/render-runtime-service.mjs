@@ -225,14 +225,16 @@ function title(input) {
 }
 
 /**
- * ADR-0577: the launchd process type of each runtime. Residents yield to the owner's work, so
- * they run as `Background`, and launchd keeps their CPU and I/O below interactive work. The
- * follower runs `lervo upgrade`, which holds the host-wide upgrade exclusion and stops every
- * resident until it ends; its children inherit its process type, so it runs as `Standard`.
- * systemd units set no priority for any runtime, so systemd needs no counterpart.
+ * The launchd process type of each runtime. Residents yield to the owner's work, so they run as
+ * `Background`, and launchd keeps their CPU and I/O below interactive work (ADR-0577). The
+ * follower supervises the context server that answers the hooks a provider waits on, and it runs
+ * `lervo upgrade`, which stops every resident until it ends. Its children inherit its clamp and
+ * cannot rise above it, and `Standard` runs them at utility priority, so it runs as
+ * `Interactive`, the priority of the provider that waits on them (ADR-0792). systemd units set
+ * no priority for any runtime, so systemd needs no counterpart.
  */
 function launchdProcessType(runtime) {
-  return runtime === "host-follow" ? "Standard" : "Background";
+  return runtime === "host-follow" ? "Interactive" : "Background";
 }
 
 function systemd(input) {

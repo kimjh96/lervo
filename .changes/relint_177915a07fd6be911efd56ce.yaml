@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_177915a07fd6be911efd56ce"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A Stop hold no longer asks to write a shown message again: every hold asks only for actions the turn left undone, and a break of the conversation-language rule is counted, never held, in the hold, the violations report, and the attention item."

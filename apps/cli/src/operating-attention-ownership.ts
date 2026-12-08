@@ -9,6 +9,7 @@ import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { everyReplyStep } from "./every-reply-attention.js";
 import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
 import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
+import { denialEffectStep } from "./denial-effect-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
@@ -19,7 +20,10 @@ import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
 /** Kinds the owner reads without being asked to act: `actionOwner` is the user, and nothing waits. */
-const OWNER_READS = new Set<OperatingAttentionItemV1["kind"]>(["owner_rule_unenforced"]);
+const OWNER_READS = new Set<OperatingAttentionItemV1["kind"]>([
+  "owner_rule_unenforced",
+  "denial_effects_unaudited",
+]);
 
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
 export function attributeOperatingAttention(
@@ -98,6 +102,12 @@ export function attributeOperatingAttention(
     // ADR-0743: the owner reads which rules no point checks; nothing waits on an answer.
     case "owner_rule_unenforced":
       ({ actor, waitingSince, recommendation, inspectCommand } = ownerRuleUnenforcedStep(item));
+      break;
+    // ADR-0761: the agent undoes an effect the hook missed; the owner reads turns not audited.
+    case "owner_rule_denial_missed":
+    case "denial_effects_unaudited":
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
+        denialEffectStep(item));
       break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));

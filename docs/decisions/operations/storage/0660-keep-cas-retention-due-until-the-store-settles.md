@@ -59,7 +59,7 @@ The first design made remaining retention a due time in the change fence. Review
    - A slice that does advance ends any stall, including an `inventory_changed` or `event_head_changed` stall at its bound. A pass whose inventory or head keeps moving rereads only changed files, and their new identities count as no progress, so such a stall still reaches its bound.
    - An unchanged file resumes from its saved offset or SQLite cursor across slices, as before. A file that changes between slices restarts, and the stall names it in `stallReference`, relative to the repository. At the bound, `remaining` turns false, and attention reports `cas_retention_stalled` with the path.
 
-6. **The exception to ADR-0602's idle timers.** ADR-0602 lets an idle resident arm a timer only for a known deadline. ADR-0660 adds one such deadline, `retention`. It is armed at start, for a due rescan or idle recheck, after a failure, or while work is left. It is never a poll or an interval: each firing decides and arms at most the next known moment.
+6. **The exception to ADR-0602's idle timers.** ADR-0602 lets an idle resident arm a timer only for a known deadline. ADR-0660 adds one such deadline, `retention`. It is armed at start, for a due rescan or idle recheck, after a failure, or while work is left. It is never a poll or an interval: each firing decides and arms at most the next known moment. A full cycle arms it only if no slice runs or started while the cycle worked out its answer. That slice arms from what it found, and the older answer could name the moment that started it, which ADR-0602 refuses as a spin.
 
 ## Consequences
 

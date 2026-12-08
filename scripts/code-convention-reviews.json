@@ -66,10 +66,17 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/adapter-contract/src/shell-execution.ts",
+      "contentHash": "sha256:c29821165635d1160d22ba3b6013f52e53b81c1f858e5a0eb801333eea493f85",
+      "responsibility": "Recursive reading of what one shell command runs",
+      "rationale": "The read functions call each other through every way one command runs another and share one Reading state and one depth bound, so splitting them would make modules import each other. Options, fixed files, assignments, wrappers, statements, substitutions, GitHub commands, program kinds, and written files are in the shell-* modules; this one keeps the recursive dispatch, the interpreter reading, and the reading of a file an earlier call wrote, which add to the same state.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:f99dbbddb098f75c7e8be862a015c5ba46678dd6d9318ffc4d3c1856e324d65d",
+      "contentHash": "sha256:28c01e2f993cec6bcf1ff7999fed7cd81d914ae0def9ce539e975645c8a322f8",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), and owner_rule_unenforced (ADR-0743), and the agent memory items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, sent work's, the turn judgment's (ADR-0738, ADR-0757), owner_rule_unenforced (ADR-0743), the denial effect audit's (ADR-0761), and the agent memory items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -116,7 +123,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
-      "contentHash": "sha256:35410553e04761404ac1b0df6ce56600283b5227b4dfda0e251077ba86556a02",
+      "contentHash": "sha256:5327b0c476b40c4a759a9ab8cba2109f003e4109aef74febeb37deda6b5e0b73",
       "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
       "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"
@@ -186,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:32f610c614160bf51707f4cbf3c88d8258bd933cf98d5dec745dae586b26442b",
+      "contentHash": "sha256:01c30d7d80acaa5bbae107643672fa94a6995ab195125d9d4ba50ace22480759",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties (an agent, the owner, or Lervo), the ledger events and state, and the fold that applies events; each ledger map, set, or count changes with the fold. It decides nothing: turn ends, moves, answers, calls, names, waits (ADR-0737), and the one change a closed review takes (ADR-0771) are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
@@ -235,7 +242,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:a45f137e20e5b1f3aa911a3fa11a9dee70fc383f1423dc7e023d3d04d4617e8c",
+      "contentHash": "sha256:bc5fa61f1d2ed0ce4bf3e3e2649f51d09ac2c7293b8e72516aaef81f3bf0b410",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, plan-ledger, hosted-session, room, coordination, knowledge store, work record, and turn rule check ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
@@ -245,6 +252,13 @@
       "contentHash": "sha256:99d30acfb1f343023fc330e302816cde1cf1938074e2cb1a9e9e95719983aead",
       "responsibility": "Declarative terminal observation event schemas",
       "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, and paired counts are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, persistence, privacy enforcement, and reporting remain separate.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/schemas/src/work-record-event.ts",
+      "contentHash": "sha256:e453dd53a7e32eecedec9ca20200eb70b392c1dfb19d481266d191359f6b60ee",
+      "responsibility": "Declarative work record event payload schemas",
+      "rationale": "The module declares the payload schema of each plan.work event type, one constant per type, over shared field fragments such as item, agent, revision, and commit. A new event type, such as plan.work.pushed (ADR-0789), adds one constant beside the others. Folding, deciding, persistence, and catalog registration remain in repository-knowledge and schema-catalog.ts.",
       "disposition": "cohesive"
     },
     {

@@ -83,6 +83,7 @@ export const UNWORKED_EVENT_TYPES: readonly string[] = Object.freeze([
   "plan.work.next",
   "plan.work.waiting",
   "plan.work.shown",
+  "plan.work.pushed",
 ]);
 
 /** The one work-record event that changes a record's state or joins a message to it (ADR-0702). */

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_131c52600d7ca81399754f40"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "The daily owner rule report now counts review, ci, and work_record results beside turn_words: verdicts name rules with --rule-kept and --rule-violated, passed checked moves count as kept, and the resident records named CI jobs, or shows why it could not."

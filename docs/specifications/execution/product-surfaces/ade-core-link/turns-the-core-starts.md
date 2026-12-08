@@ -64,6 +64,7 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
     - When the turn's end was decoded on a process other than the one that sends turns, or is asked to, the session host sends that process `turns.ended`, only when it advertises the request.
     - It sends it after the session stopped counting the turn as running, and queues it under the lock `turns.watch` is made under. A watch made later does not name the turn, and one made earlier reaches the process first.
     - The core then stops counting the turn it was only told of. What it gave that session itself stays, since it follows that turn's end on its own. It does not judge the ended turn, which the process that decoded the end judged, and it gives what is due. It answers `core.result`.
+    - Only a session host built with this rule sends `turns.ended`, and the core cannot ask the session host for it. On 2026-12-08 the session host running was one ADE 0.26.2 started before this rule existed, and no ADE release carried the rule yet. Calls from Sena and Haru waited about ten minutes after their turns ended on the replaced core (pli_331a52c4). The fix takes effect once an ADE release with this rule is installed and the owner restarts the session host.
 
 ## In the session host
 
