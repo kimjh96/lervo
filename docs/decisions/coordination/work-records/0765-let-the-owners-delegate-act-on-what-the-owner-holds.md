@@ -70,7 +70,7 @@ The mark shows in four places:
 
 - The product owner can close the 39 records. Each change says it was made for the owner, so the owner can see later what was decided in their place.
 - A project without an active product-owner agent the owner hired behaves as before.
-- Out of scope: when rule 2 sends a record to the owner, nobody is called yet. The delegate sees the record in `lervo work list`, not in a turn of its own. A follow-up record covers calling it.
+- Out of scope: when rule 2 sends a record to the owner, nobody is called yet. The delegate sees the record in `lervo work list`, not in a turn of its own. [ADR-0768](0768-call-the-owners-delegate-on-what-the-owner-holds.md) now calls the delegate on it.
 
 ## Verification
 

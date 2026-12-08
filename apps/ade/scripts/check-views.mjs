@@ -19,7 +19,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildPage, open, serve, webkit } from "./harness-page.mjs";
+import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { readTokensSync } from "./token-file.mjs";
 
@@ -250,7 +250,7 @@ try {
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
-        await open(page, site.url);
+        await openServed(page, site);
         await page.waitForFunction(() => globalThis.__views !== undefined);
         await check(page);
         assert.deepEqual(errors, []);
