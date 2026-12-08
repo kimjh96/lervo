@@ -1,60 +1,6 @@
 /* A small glass window in the middle of Lervo, over the window blurred behind it, as the image
-   viewer blurs it (ADE motion, "Overlays"), with labeled fields and its actions. The project, hire,
-   and role sheets use it.
-
-   Nothing here fades as a whole: WebKit draws no backdrop blur under or on an element whose
-   opacity animates. The backdrop's blur eases in by its own radius and its veil fades; the window
-   opens as it closes, played backwards: its tint, its blur's radius, and its shadow rise from
-   nothing as it rises from 0.98, and its content fades in, on one clock (ADE motion, principle
-   13). Closing, all of it fades and the blur eases out. */
-.backdrop {
-  position: fixed;
-  z-index: var(--stack-dialog);
-  inset: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: var(--space-48);
-}
-
-.blur {
-  position: absolute;
-  inset: 0;
-  backdrop-filter: blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-saturate));
-  animation: sheet-blur-in var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-.veil {
-  position: absolute;
-  inset: 0;
-  background-color: color-mix(
-    in srgb,
-    var(--glass-tint-color) calc(var(--glass-veil-dialog) * 100%),
-    transparent
-  );
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-.backdrop[data-closing] {
-  pointer-events: none;
-}
-
-.backdrop[data-closing] .blur {
-  animation: sheet-blur-out var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-.backdrop[data-closing] .veil,
-.backdrop[data-closing] .content {
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-/* The window leaves by its glass, never by its own opacity, so it keeps its blur to its last
-   frame while its content fades (ADE motion, principle 13). */
-.backdrop[data-closing] .sheet {
-  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
-    forwards;
-}
-
+   viewer blurs it, with labeled fields and its actions. The project, hire, and role sheets use it.
+   It opens and closes by the one overlay motion (`Overlay`, ADE motion, "Overlays"). */
 /* The window is glass: the floating tint over the blurred window, with no drawn edge, and the
    window's shadow, which gives it its shape (ADE craft rules, 1). */
 .sheet {
@@ -65,7 +11,6 @@
   background: var(--color-surface-floating);
   box-shadow: var(--shadow-window);
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
-  animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 /* A sheet without a field takes the focus itself as it opens; the window is not a control, so it
@@ -79,7 +24,6 @@
   flex-direction: column;
   gap: var(--space-16);
   padding: var(--space-20);
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 .heading {
@@ -253,16 +197,4 @@
 
 .failure:empty {
   display: none;
-}
-
-@keyframes sheet-blur-in {
-  from {
-    backdrop-filter: blur(0) saturate(1);
-  }
-}
-
-@keyframes sheet-blur-out {
-  to {
-    backdrop-filter: blur(0) saturate(1);
-  }
 }

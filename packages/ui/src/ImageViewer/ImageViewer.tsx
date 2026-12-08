@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useDeparting } from "../motion";
@@ -6,10 +6,8 @@ import { useFocusReturn } from "../focus";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "../icons";
 import styles from "./ImageViewer.module.css";
 import { markLeaving } from "../motion";
+import { OverlayBackdrop, overlayStyles } from "../Overlay";
 import { Presence } from "../Presence";
-
-/** Longer than the closing motion: a window that runs no animation closes after it. */
-const CLOSE_FALLBACK_MS = 400;
 
 export interface ViewedImage {
   readonly src: string;
@@ -20,8 +18,9 @@ export interface ViewedImage {
  * An image at full size over the blurred window, with only a close button and, for several
  * images, their count and arrows (Lervo ADE sessions, "Images in a message"). Escape or a click
  * outside the image closes it, and the arrow keys move between images. It takes the focus when it
- * opens and gives it back when it closes. It renders into the document's body and plays its own
- * closing, the blur easing out, and calls `onClose` once that ends.
+ * opens and gives it back when it closes. It renders into the document's body, opens and closes by
+ * the one overlay motion (`Overlay`, ADE motion, "Overlays"), and calls `onClose` once its closing
+ * ends.
  */
 export function ImageViewer(props: {
   images: readonly ViewedImage[];
@@ -37,16 +36,10 @@ export function ImageViewer(props: {
   const departed = useDeparting(image === undefined ? [] : [image], srcOf);
   const [closing, setClosing] = useState(false);
   const requestClose = () => {
-    // Without motion, or once already closing, it closes at once.
-    if (closing || window.matchMedia("(prefers-reduced-motion: reduce)").matches) onClose();
+    // Asked again while it closes, it closes at once.
+    if (closing) onClose();
     else setClosing(true);
   };
-  // A window that runs no animation, such as a hidden one, still closes.
-  useEffect(() => {
-    if (!closing) return;
-    const timer = window.setTimeout(onClose, CLOSE_FALLBACK_MS);
-    return () => window.clearTimeout(timer);
-  }, [closing, onClose]);
   const viewer = useRef<HTMLDivElement>(null);
   useFocusReturn(viewer);
   useEffect(() => {
@@ -68,7 +61,7 @@ export function ImageViewer(props: {
   return createPortal(
     <div
       ref={viewer}
-      className={styles.viewer}
+      className={overlayStyles.layer}
       // A menu opened inside stacks over this layer (ADE design system, "Layers").
       data-dialog-layer=""
       role="dialog"
@@ -76,71 +69,54 @@ export function ImageViewer(props: {
       aria-label={props.labels.dialog}
       data-closing={closing ? "" : undefined}
     >
-      <div className={styles.blur} />
-      {/* A click on the blurred window outside the image closes it, as Escape does. */}
-      <button
-        type="button"
-        className={styles.veil}
-        tabIndex={-1}
-        aria-hidden="true"
-        onClick={requestClose}
-        onAnimationEnd={(event) => {
-          if (closing && event.target === event.currentTarget) onClose();
-        }}
-      />
-      {/* Moving between images crossfades in place: the old image fades out over `leave` and the
-          new one fades in halfway through it, so no frame shows both gone or one swapped in at
-          once (ADE motion, "Changing in place"). */}
+      {/* A press on the blurred window outside the image closes it, as Escape does. */}
+      <OverlayBackdrop veil="image" closing={closing} onOutside={requestClose} onClosed={onClose} />
+      {/* Moving between images crosses them in place, on one clock over `enter` (ADE motion,
+          rule 3). */}
       <div className={styles.stage}>
         {[...departed, image].map((shown) => (
           <ShownImage
             key={shown.src}
             image={shown}
             leaving={shown !== image}
-            after={shown === image && departed.length > 0}
+            crossing={shown === image && departed.length > 0}
           />
         ))}
       </div>
-      <button
-        ref={close}
-        type="button"
-        className={styles.close}
-        aria-label={props.labels.close}
-        onClick={requestClose}
-      >
-        <CloseIcon size="lg" />
-      </button>
-      {/* The images a viewer shows never change while it is open. */}
-      {/* motion: Fixed parts */}
-      {several ? (
-        <>
-          <button
-            type="button"
-            className={styles.arrow}
-            data-side="previous"
-            aria-label={props.labels.previous}
-            disabled={index === 0}
-            onClick={() => onIndex(index - 1)}
-          >
-            <ChevronLeftIcon size="lg" />
-          </button>
-          <button
-            type="button"
-            className={styles.arrow}
-            data-side="next"
-            aria-label={props.labels.next}
-            disabled={index === images.length - 1}
-            onClick={() => onIndex(index + 1)}
-          >
-            <ChevronRightIcon size="lg" />
-          </button>
-          <p className={styles.count}>
-            <Presence dwell={false} as="span" contentKey={props.labels.count}>
-              {props.labels.count}
-            </Presence>
-          </p>
-        </>
-      ) : null}
+      <div className={`${styles.controls} ${overlayStyles.content}`}>
+        <button
+          ref={close}
+          type="button"
+          className={styles.close}
+          aria-label={props.labels.close}
+          onClick={requestClose}
+        >
+          <CloseIcon size="lg" />
+        </button>
+        {/* The images a viewer shows never change while it is open. */}
+        {/* motion: Fixed parts */}
+        {several ? (
+          <>
+            <Arrow
+              side="previous"
+              label={props.labels.previous}
+              shown={index > 0}
+              onGo={() => onIndex(index - 1)}
+            />
+            <Arrow
+              side="next"
+              label={props.labels.next}
+              shown={index < images.length - 1}
+              onGo={() => onIndex(index + 1)}
+            />
+            <p className={styles.count}>
+              <Presence dwell={false} as="span" contentKey={props.labels.count}>
+                {props.labels.count}
+              </Presence>
+            </p>
+          </>
+        ) : null}
+      </div>
     </div>,
     document.body,
   );
@@ -149,11 +125,45 @@ export function ImageViewer(props: {
 const srcOf = (image: ViewedImage): string => image.src;
 
 /**
+ * An arrow to the previous or next image. At the first or last image it fades out in its held
+ * place, and back in when there is one to go to (ADE motion, "Coming and going").
+ */
+function Arrow(props: {
+  side: "previous" | "next";
+  label: string;
+  shown: boolean;
+  onGo: () => void;
+}) {
+  const icon: ReactNode =
+    props.side === "previous" ? <ChevronLeftIcon size="lg" /> : <ChevronRightIcon size="lg" />;
+  return (
+    <Presence
+      held
+      dwell={false}
+      enterOnMount={false}
+      as="span"
+      className={`${styles.arrowPlace} ${styles[props.side]}`}
+    >
+      {props.shown ? (
+        <button
+          type="button"
+          className={styles.arrow}
+          aria-label={props.label}
+          onClick={props.onGo}
+        >
+          {icon}
+        </button>
+      ) : null}
+    </Presence>
+  );
+}
+
+/**
  * One image on the viewer's stage. Whether it arrived while another left is kept from its first
  * render, so its fade keeps its start when the old image is gone.
  */
-function ShownImage(props: { image: ViewedImage; leaving: boolean; after: boolean }) {
-  const [after] = useState(props.after);
+function ShownImage(props: { image: ViewedImage; leaving: boolean; crossing: boolean }) {
+  const [crossing] = useState(props.crossing);
   const image = useRef<HTMLImageElement>(null);
   // The leaving mark starts from the opacity on screen, so an image cut off as it arrived never
   // flashes whole (ADE motion, rule 3).
@@ -163,8 +173,8 @@ function ShownImage(props: { image: ViewedImage; leaving: boolean; after: boolea
   return (
     <img
       ref={image}
-      className={styles.image}
-      data-after={after ? "" : undefined}
+      className={`${styles.image} ${overlayStyles.picture}`}
+      data-crossing={crossing ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       src={props.image.src}
       alt={props.leaving ? "" : props.image.alt}

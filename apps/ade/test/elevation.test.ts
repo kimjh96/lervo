@@ -126,11 +126,11 @@ describe("the elevation check", () => {
     expect(
       elevationViolations(
         ".backdrop { position: fixed; inset: 0; }\n.dock { position: absolute; z-index: 5; }",
-        "packages/ui/src/Sheet/Sheet.module.css",
+        "packages/ui/src/Overlay/Overlay.module.css",
       ),
     ).toEqual([
-      "packages/ui/src/Sheet/Sheet.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
-      "packages/ui/src/Sheet/Sheet.module.css: .dock stacks by 5, not a stacking token",
+      "packages/ui/src/Overlay/Overlay.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
+      "packages/ui/src/Overlay/Overlay.module.css: .dock stacks by 5, not a stacking token",
     ]);
     expect(
       elevationViolations(

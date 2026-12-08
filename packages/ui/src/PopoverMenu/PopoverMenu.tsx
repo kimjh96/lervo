@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
 import { CheckIcon } from "../icons";
+import { overlayStyles } from "../Overlay";
 import { keepInView, type MenuAnchor, menuOrigin, menuPlacement } from "../placement";
 import styles from "./PopoverMenu.module.css";
 import { scrollEdgesClass, useScrollEdges } from "../scroll";
@@ -136,12 +137,12 @@ export function PopoverMenu(props: {
       aria-label={props.label}
       aria-activedescendant={active >= 0 ? itemId(active) : undefined}
       tabIndex={-1}
-      className={styles.menu}
+      className={`${styles.menu} ${overlayStyles.glass}`}
       data-closing={closing ? "" : undefined}
       data-wide={props.wide === true ? "" : undefined}
       style={{ width: props.anchor.width }}
-      // Only the menu's own closing ends it: an item's fade that ends meanwhile, as when the menu
-      // closes while it still opens, bubbles here too and cut the closing short.
+      // Only the menu's own closing ends it: its rows' fade that ends meanwhile bubbles here too and
+      // would cut the closing short.
       onAnimationEnd={(event) => {
         if (closing && event.target === event.currentTarget) onClose();
       }}
@@ -162,7 +163,7 @@ export function PopoverMenu(props: {
         event.preventDefault();
       }}
     >
-      <div ref={rows} className={`${styles.rows} ${scrollEdgesClass}`}>
+      <div ref={rows} className={`${styles.rows} ${overlayStyles.content} ${scrollEdgesClass}`}>
         {groupsOf(props.items).map((group) => {
           const rows = group.items.map((entry) => (
             <MenuRow

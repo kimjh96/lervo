@@ -23,13 +23,19 @@ const MOVING = new Set([
   "--scroll-edge-bottom",
 ]);
 // The working line's highlight moves across its text with `background-position`; it repaints
-// only that line while an agent works (ADE motion, "Working status"). The image viewer's blur
-// eases in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity
-// animates and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
+// only that line while an agent works (ADE motion, "Working status"). An overlay's blur eases in
+// and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity animates
+// and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
 const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backdrop-filter"]);
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
 // opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
 const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
+// The stylesheets that may key a blur: the shared glass keyframes and the one overlay motion, so the
+// sheet, the image viewer, and a menu never again open by copies that drift apart (pli_003f024e).
+const BLUR_OWNERS = new Set([
+  "packages/ui/src/motion.css",
+  "packages/ui/src/Overlay/Overlay.module.css",
+]);
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/u;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/u;
 
@@ -272,6 +278,10 @@ export function motionViolations(css, file, parts = new Set()) {
   )) {
     const [, name, body] = match;
     const glass = /backdrop-filter\s*:/u.test(body);
+    if (glass && !BLUR_OWNERS.has(file))
+      violations.push(
+        `${file}: @keyframes ${name} keys a blur; overlays and glass open and close by the shared motion`,
+      );
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
       const animated = declaration[1];
       if (KEYFRAMED.has(animated) || parts.has(animated)) continue;

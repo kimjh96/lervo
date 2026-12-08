@@ -71,6 +71,7 @@ describe("a file an ADE check names", () => {
       gone("packages/ui/src/ImageViewer/ImageViewer.module.css", "elevation"),
       gone("packages/ui/src/InputCard/InputCard.module.css", "elevation"),
       gone("packages/ui/src/FloatingCard/FloatingCard.module.css", "elevation"),
+      gone("packages/ui/src/Overlay/Overlay.module.css", "elevation"),
       gone("apps/ade/src/app/launch.css", "elevation"),
     ]);
   });

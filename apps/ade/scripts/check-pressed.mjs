@@ -12,10 +12,10 @@ import { filesOfClasses, missingFiles } from "./named-files.mjs";
 import { argumentsOf, outranks, simplesOf, specificity, splitOutside } from "./selectors.mjs";
 
 /**
- * Pressable places that show a press another way, each with why: the image viewer's backdrop
- * closes the viewer on a press, so the press is shown by the viewer leaving.
+ * Pressable places that show a press another way, each with why: an overlay's veil closes the
+ * overlay on a press, so the press is shown by the overlay leaving.
  */
-const SHOWN_OTHERWISE = new Set(["packages/ui/src/ImageViewer/ImageViewer.module.css .veil"]);
+const SHOWN_OTHERWISE = new Set(["packages/ui/src/Overlay/Overlay.module.css .veil"]);
 
 /**
  * The controls that are an image, each with why, and the only ones whose press may darken by

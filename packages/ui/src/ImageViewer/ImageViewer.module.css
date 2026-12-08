@@ -1,62 +1,8 @@
-/* An image at full size over the blurred window, opening and closing as overlays do (ADE motion,
-   "Overlays"). It renders into the document's body, so no clipped ancestor holds it in the main
-   area, and it is a flex box of the window's size, so the image's percentage bounds resolve and a
-   tall image fits the window instead of running past it.
+/* An image at full size over the blurred window. It opens and closes by the one overlay motion
+   (`Overlay`, ADE motion, "Overlays"), whose layer is the window's size, so the image's percentage
+   bounds resolve and a tall image fits the window instead of running past it.
 
-   The viewer itself never fades: WebKit draws no backdrop blur under or on an element whose
-   opacity animates, and switches it on at the end, so the blur snapped in, the sidebar most of
-   all. The blur eases in and out by its own radius, and the tint, image, and controls fade. */
-.viewer {
-  position: fixed;
-  z-index: var(--stack-dialog);
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-48);
-}
-
-/* A blur shows most in its first pixels of radius, so it eases in and out slowly at both ends,
-   over the time of an arrival and a leaving. */
-.blur {
-  position: absolute;
-  inset: 0;
-  backdrop-filter: blur(var(--glass-backdrop-blur)) saturate(var(--glass-overlay-saturate));
-  pointer-events: none;
-  animation: blur-in var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-@keyframes blur-in {
-  from {
-    backdrop-filter: blur(0) saturate(1);
-  }
-}
-
-.viewer[data-closing] .blur {
-  animation: blur-out var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-}
-
-@keyframes blur-out {
-  to {
-    backdrop-filter: blur(0) saturate(1);
-  }
-}
-
-.veil {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  background-color: color-mix(
-    in srgb,
-    var(--glass-tint-color) calc(var(--glass-veil-image) * 100%),
-    transparent
-  );
-  cursor: zoom-out;
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-/* The images share one cell the size of the viewer's content box, so their percentage bounds
+   The images share one cell the size of the viewer's content box, so their percentage bounds
    resolve and an old image fades out exactly where the new one fades in. Clicks pass through to the
    veil around them. */
 .stage {
@@ -77,32 +23,22 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-window);
   object-fit: contain;
-  animation:
-    global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade),
-    grow var(--motion-duration-change) var(--motion-easing-standard);
 }
 
-/* An image that replaces another fades in once the old one has left, without growing, so two
-   images never show at once (ADE motion, rule 3). */
-.image[data-after] {
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade)
-    var(--motion-duration-change) backwards;
+/* The controls fade in and out together, with what the viewer holds, over the window's whole size;
+   presses between them pass through to the veil. */
+.controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
-/* The old image leaves over `change`, from the opacity on screen (rule 3). */
-.image[data-leaving] {
-  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
-}
-
-@keyframes grow {
-  from {
-    transform: scale(var(--motion-scale));
-  }
+.controls > * {
+  pointer-events: auto;
 }
 
 .close,
 .arrow {
-  position: absolute;
   display: grid;
   place-items: center;
   padding: 0;
@@ -110,19 +46,10 @@
   color: var(--color-text-secondary);
   background: transparent;
   cursor: pointer;
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-.viewer[data-closing] .veil,
-.viewer[data-closing] .image,
-.viewer[data-closing] .close,
-.viewer[data-closing] .arrow,
-.viewer[data-closing] .count {
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
-  font-variant-numeric: tabular-nums;
 }
 
 .close {
+  position: absolute;
   top: var(--space-14);
   inset-inline-end: var(--space-14);
   width: var(--size-control-md);
@@ -131,35 +58,29 @@
 }
 
 .arrow {
-  top: 50%;
   width: var(--size-control-lg);
   height: var(--size-control-lg);
   border-radius: var(--radius-full);
   background: var(--color-surface-hover-filled);
+}
+
+/* An arrow's place stays where it is whether or not the arrow shows. */
+.arrowPlace {
+  position: absolute;
+  top: 50%;
   transform: translateY(-50%);
 }
 
-.arrow[data-side="previous"] {
+.previous {
   inset-inline-start: var(--space-16);
 }
 
-.arrow[data-side="next"] {
+.next {
   inset-inline-end: var(--space-16);
 }
 
-/* At the first or last image its arrow fades out, and back in when there is one to go to. */
-.arrow {
-  transition: opacity var(--motion-duration-enter) var(--motion-easing-fade);
-}
-
-.arrow:disabled {
-  opacity: 0;
-  pointer-events: none;
-  transition-duration: var(--motion-duration-leave);
-}
-
 .close:hover,
-.arrow:hover:not(:disabled) {
+.arrow:hover {
   color: var(--color-text-primary);
 }
 
@@ -173,7 +94,7 @@
   );
 }
 
-.arrow:active:not(:disabled) {
+.arrow:active {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
@@ -187,11 +108,14 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+/* The count sits centered under the image; the controls are no flex box that would center it. */
 .count {
   position: absolute;
   bottom: var(--space-16);
+  left: 50%;
   margin: 0;
+  transform: translateX(-50%);
   color: var(--color-text-secondary);
   font-size: var(--type-meta-size);
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+  font-variant-numeric: tabular-nums;
 }
