@@ -220,14 +220,14 @@ async function readUse(root: string) {
  * In the resident's anchor step: records each agent's live memory for the week, and names an agent
  * whose memory grew four weeks in a row in the after-the-fact notice, once a week, with its largest
  * subjects and why none of the ways out took them. A week counts as told only once the journal
- * holds its notice; until then `unsent` says why, and the next step tries again.
+ * holds its notice; until then `unsent` names why for each agent, and the next step tries again.
  */
 export async function checkMemoryGrowth(input: {
   readonly root: string;
   readonly store: KnowledgeStoreStorage;
   readonly now: Date;
   readonly work?: GrowthWorkStep;
-}): Promise<{ told: string[]; unsent: string[]; work: Record<string, object> }> {
+}): Promise<{ told: string[]; unsent: Record<string, string>; work: Record<string, object> }> {
   const state = await readState(input.root);
   const week = weekOf(input.now);
   const all = (await readAgentMemory(input.store, null)).entries.filter(({ entry }) => live(entry));
@@ -245,7 +245,7 @@ export async function checkMemoryGrowth(input: {
   const reports: Record<string, GrowthState["reports"][string]> = {};
   const unsent: Record<string, GrowthState["unsent"][string]> = {};
   const use = await readUse(input.root);
-  const result = { told: [] as string[], unsent: [] as string[], work: {} };
+  const result = { told: [] as string[], unsent: {} as Record<string, string>, work: {} };
   const judged = { week, growing: [] as string[], level: [] as string[] };
   for (const [agentId, entries] of byAgent) {
     const bytes = entries.reduce(
@@ -291,7 +291,7 @@ export async function checkMemoryGrowth(input: {
       result.told.push(agentId);
     } else {
       unsent[agentId] = { week, code: failure };
-      result.unsent.push(agentId);
+      result.unsent[agentId] = failure;
     }
   }
   // The notice comes first: work is opened only for growth the journal already holds.

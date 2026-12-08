@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ae0643f972c1ebe011f67b73"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner-turn capture keeps an assessment whose cross-check waits instead of assessing the turn again, and while turns run the foreground share alternates between capture and knowledge convergence, so convergence no longer waits behind capture indefinitely."
