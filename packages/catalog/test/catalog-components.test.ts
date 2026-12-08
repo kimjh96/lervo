@@ -5,12 +5,12 @@ import { createElement, Fragment } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { entries } from "../catalog/entries";
+import { entries } from "../src";
 
 describe("the design system catalog", () => {
   it("shows every shared component", async () => {
     // Each component sits in its own folder of `@lervo/ui`, beside the helpers only it uses.
-    const ui = join(import.meta.dirname, "../../../packages/ui/src");
+    const ui = join(import.meta.dirname, "../../ui/src");
     const modules = (await readdir(ui, { recursive: true }))
       .map(String)
       .filter((path) => path.endsWith(".tsx") && !/\.test\.tsx$/u.test(path))

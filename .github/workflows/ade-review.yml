@@ -8,9 +8,9 @@ on:
     types: [opened, synchronize, reopened, edited]
     paths:
       - "apps/ade/src/**"
-      - "apps/ade/catalog/**"
       - "packages/design-tokens/**"
       - "packages/ui/**"
+      - "packages/catalog/**"
       - "docs/specifications/execution/product-surfaces/ade-review-checklist.md"
       - "scripts/quality/check-ade-review.mjs"
       - "scripts/quality/lib/ade-review.mjs"

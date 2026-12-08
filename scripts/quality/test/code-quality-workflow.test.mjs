@@ -26,14 +26,15 @@ describe("code-quality workflow", () => {
     );
   });
 
-  it("runs the ADE accessibility pass in the layout job after WebKit installs", async () => {
-    // Twelve accessibility findings reached main while the pass ran only locally (ADR-0742).
+  it("runs the catalog's accessibility pass in the ADE layout job after WebKit installs", async () => {
+    // Twelve accessibility findings reached main while the pass ran only locally (ADR-0742); the
+    // pass runs from the catalog's package (ADR-0760).
     const workflow = parse(
       await readFile(resolve(repositoryRoot, ".github/workflows/ade.yml"), "utf8"),
     );
     const commands = workflow.jobs.layout.steps.map((step) => step.run ?? "");
     const webkit = commands.findIndex((command) => command.includes("install --with-deps webkit"));
-    const accessibility = commands.indexOf("pnpm --filter @lervo/ade run test:accessibility");
+    const accessibility = commands.indexOf("pnpm --filter @lervo/catalog run test:accessibility");
     assert.ok(webkit >= 0, "the layout job installs WebKit");
     assert.ok(accessibility > webkit, "the accessibility pass runs after WebKit installs");
   });
