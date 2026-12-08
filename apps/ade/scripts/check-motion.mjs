@@ -157,15 +157,19 @@ function fadeInKeyframes(source, movers) {
  * the later declaration wins and the shorthand sets the name too, unless an earlier one is
  * `!important`. Reading the first let a later `animation-name: out` close glass by its opacity,
  * and a flattened body joins the declarations on both sides of a nested rule; a later
- * `--menu-animation: none` hid the closing that ran (Bora, pli_cb5beead).
+ * `--menu-animation: none` hid the closing that ran (Bora, pli_cb5beead). It reads the rule's
+ * declarations, so a custom property whose value holds `animation: out` runs nothing.
  */
 function animationOf(body) {
-  const values = [...body.matchAll(/(?<![\w-])animation(?:-name)?\s*:\s*([^;]+)/gu)].map(
-    ([, value]) => value.trim(),
+  const values = declarations(body).filter(
+    ([property]) => property === "animation" || property === "animation-name",
   );
-  const important = values.filter((value) => /!\s*important$/iu.test(value));
-  return (important.length > 0 ? important : values).at(-1)?.replace(/\s*!\s*important$/iu, "");
+  const important = values.filter(([, , marked]) => marked);
+  return (important.length > 0 ? important : values).at(-1)?.[1];
 }
+
+/** A transition or animation property, the shorthand or one of its longhands. */
+const MOTION_PROPERTY = /^(?:transition|animation)(?:-[a-z]+)?$/u;
 
 /**
  * An element with a backdrop blur never fades in (ADE craft rules, 14): WebKit draws no backdrop
@@ -270,10 +274,12 @@ function glassOpeningViolations(source, file) {
 export function motionViolations(css, file, parts = new Set()) {
   const { source, unread } = readSheet(css);
   const violations = unread.map((reason) => `${file}: cannot read the stylesheet: ${reason}`);
-  for (const match of source.matchAll(
-    /(?:^|[;{\s])(transition(?:-[a-z]+)?|animation(?:-[a-z]+)?)\s*:\s*([^;}]+)/gmu,
-  )) {
-    const [, property, value] = match;
+  // Every rule body and keyframe stop stands flat in braces (`readSheet`), and only its own
+  // declarations move anything: a custom property's value is a value, never a declaration.
+  const moving = [...source.matchAll(/\{([^{}]*)\}/gu)]
+    .flatMap(([, body]) => declarations(body))
+    .filter(([property]) => MOTION_PROPERTY.test(property));
+  for (const [property, value] of moving) {
     violations.push(...fadeViolations(property, value, file));
     const plain = value.replaceAll(/var\([^)]*\)/gu, "");
     if (LITERAL_TIME.test(plain))

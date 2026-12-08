@@ -462,6 +462,29 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("runs no animation or transition that only a custom property's value names", () => {
+    // The animation and transition reads matched the property's name anywhere in a rule's text, so
+    // a custom property whose value held "animation: out" read as closing glass by its opacity, one
+    // holding "animation: none" hid the closing that ran, and one holding a transition read as
+    // moving a layout property (pli_c35e3ea0).
+    const surface =
+      "background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);";
+    const close =
+      "animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards;";
+    const out = "out var(--motion-duration-leave) var(--motion-easing-fade) forwards";
+    const css = `
+      .held { ${surface} }
+      .held[data-closing] { ${close} --x: animation: ${out}; }
+      .kept { ${surface} }
+      .kept[data-closing] { animation: ${out}; --x: animation: none; }
+      .slid { --x: transition: width 200ms ease; color: var(--color-text-primary); }
+      @keyframes out { to { opacity: 0; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: .kept[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
   it("reads backdrop-filter and background only where a rule declares them, in any case", () => {
     // The glass reads matched a property's name anywhere in a rule's text and in lower case only, so
     // a custom property's value made glass, upper case hid it, and "none" counted (pli_34a1e1b5).

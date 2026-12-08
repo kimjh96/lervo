@@ -6,17 +6,21 @@
 import { splitOutside } from "./selectors.mjs";
 
 /**
- * A rule body's declarations as `[property, value]`. A standard property is read in lower case, a
- * custom one as written, since its name is case-sensitive. A declaration marked `!important` sets
- * the same value, so the mark is read off the value.
+ * A rule body's declarations as `[property, value, important]`. A standard property is read in
+ * lower case, a custom one as written, since its name is case-sensitive. A declaration marked
+ * `!important` sets the same value, so the mark is read off the value; `important` keeps it for a
+ * check that asks which of several declarations wins.
  */
 export const declarations = (body) =>
   splitOutside(body, /;/u)
-    .map((declaration) => /^([\w-]+)\s*:\s*([\s\S]*?)\s*(?:!\s*important\s*)?$/iu.exec(declaration))
+    .map((declaration) =>
+      /^([\w-]+)\s*:\s*([\s\S]*?)\s*(!\s*important\s*)?$/iu.exec(declaration.trim()),
+    )
     .filter((match) => match !== null)
-    .map(([, property, value]) => [
+    .map(([, property, value, important]) => [
       property.startsWith("--") ? property : property.toLowerCase(),
       value,
+      important !== undefined,
     ]);
 
 /** The values a rule body declares for one property, in their order. */
