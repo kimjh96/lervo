@@ -11,6 +11,7 @@ import {
   parseKnowledgeRuleProfile,
   scanConfiguredRepositoryKnowledge,
   type DurableInstructionCatalogInspection,
+  type KnowledgeRuleHeldKept,
   type KnowledgeStoreLedger,
   type RepositoryKnowledgePolicy,
   type RepositoryKnowledgeScan,
@@ -39,24 +40,32 @@ export interface StoreInstructionPlanning {
   readTargetState(path: string): Promise<string | null>;
   /** The rules in force, active or dormant, by their former paths: what capture compares with. */
   rules: ReadonlyArray<{ path: string; content: string; version: number }>;
+  /**
+   * The held rules each rule's last statement left in force, with why, by rule ID, as its profile
+   * records them (ADR-0782); absent for a rule whose profile records none.
+   */
+  heldKept: ReadonlyMap<string, readonly KnowledgeRuleHeldKept[]>;
 }
 
-/** The rule's state, or `unreadable` for a stored profile that cannot be read. */
-async function planningState(
+/**
+ * The rule's state, or `unreadable` for a stored profile that cannot be read, with the held rules
+ * its profile records as kept.
+ */
+async function planningProfile(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
   ruleId: string,
-): Promise<string> {
+): Promise<{ state: string; heldKept: readonly KnowledgeRuleHeldKept[] }> {
   const item = ledger.items.get(knowledgeRuleProfileItemId(ruleId));
   if (item !== undefined) {
     const stored = await readKnowledgeContent(storage, item.contentHash).then(
       parseKnowledgeRuleProfile,
       () => null,
     );
-    if (stored === null) return "unreadable";
+    if (stored === null) return { state: "unreadable", heldKept: [] };
   }
   const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
-  return profile?.state ?? "active";
+  return { state: profile?.state ?? "active", heldKept: profile?.heldKept ?? [] };
 }
 
 /**
@@ -90,9 +99,10 @@ export async function storeInstructionPlanning(
   const replaceable = new Map<string, string>();
   const active = new Set<string>();
   const outOfForce = new Map<string, string>();
+  const heldKept = new Map<string, readonly KnowledgeRuleHeldKept[]>();
   for (const item of ledger.items.values()) {
     if (item.kind !== "owner_rule") continue;
-    const state = await planningState(storage, ledger, item.itemId);
+    const { state, heldKept: kept } = await planningProfile(storage, ledger, item.itemId);
     if (state !== "active") {
       const profileItemId = knowledgeRuleProfileItemId(item.itemId);
       outOfForce.set(
@@ -106,6 +116,7 @@ export async function storeInstructionPlanning(
       new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash)),
     );
     if (state === "active") active.add(item.itemId);
+    if (kept.length > 0) heldKept.set(item.itemId, kept);
   }
   const read = (path: string) => {
     const ruleId = generatedRuleIdOf(path);
@@ -123,6 +134,7 @@ export async function storeInstructionPlanning(
       // The version its text became current in, so the catalog quotes the newest rules first.
       version: ledger.history.get(ruleId)?.at(-1)?.version ?? 0,
     })),
+    heldKept,
   };
 }
 

@@ -76,7 +76,7 @@ The candidate carries the check's reasons to the apply as `checkedKept: [{ruleId
 
 - **Learned notice**: under the store, a stated rule whose version's profile lists `heldKept` reads `stored owner rule … (kept rule_x (reason), not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)`. A restored rule shows no kept list, since no statement made one.
 - **`lervo knowledge rules show <rule-id>`**: a `Related rules` section shows `Merged from: …`, each listed source that is still `superseded` with `supersededBy` this rule, and `Kept beside it when stated: rule_x (reason)`.
-- **Intake**: `heldReplacementKept` now comes from the writer's list. The repository route records no list, so it shows the check's reasons, and `check_not_run` where no check ran. Before this amendment it showed `rule_changed` for any rule the check never judged.
+- **Intake**: `heldReplacementKept` now comes from the writer's list. The repository route records no list, so it shows the check's reasons, and `check_not_run` where no check ran. Before this amendment it showed `rule_changed` for any rule the check never judged. A statement the store already holds as current runs no check and writes no version. Intake reports each held rule with the reason the rule's profile recorded when that text was stated, and `check_not_run` for a held rule the profile does not list. Before pli_36d3643c, intake returned the held paths with no `heldReplacementKept`.
 
 ### Rejected alternatives
 
@@ -91,7 +91,7 @@ Failure meaning across versions: an older binary refuses a candidate that carrie
 - `packages/repository-knowledge/test/knowledge-rule-conflict-contract.test.ts`: the request carries no rule ID; the parser maps citations to IDs and digests the answer; answers out of contract throw.
 - `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: `checkedSupersedes` round-trips, leaves the candidate ID unchanged when empty, and refuses each malformed entry.
 - `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the replay of rule_105c over rule_7f11 supersedes rule_7f11 by Lervo in rule_105c's version with three evidence references; a rule rewritten after the check stays in force; a write without evidence supersedes nothing; each kept reason; a repeat as `merged`; an absent rule asks nothing.
-- `apps/cli/test/knowledge-store-writers.test.ts`: intake supersedes the held rule on a contradiction, in the version of the owner's statement, and keeps it as `unrelated` otherwise.
+- `apps/cli/test/knowledge-store-writers.test.ts`: intake supersedes the held rule on a contradiction, in the version of the owner's statement, and keeps it as `unrelated` otherwise. A statement already current reports the reason its stated version recorded, and `check_not_run` when that version recorded none.
 - `apps/cli/test/instruction-capture-held-check.test.ts`: capture's candidate carries the supersession, no rule ID reaches the provider, and the call records usage at `owner_rule_conflict_check`.
 
 For the amendment:

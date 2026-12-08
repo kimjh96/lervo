@@ -737,6 +737,47 @@ describe("intake judges a rule the owner's words reverse without naming it (ADR-
     });
   });
 
+  it("reports, for a statement already current, the reason the store recorded when it was stated", async () => {
+    const root = await clone();
+    await migrate(root);
+    const first = await intakeReplacing(root, "unrelated");
+    expect(first.result.status).toBe("applied");
+    // The same words again: the rule is current, so no check runs and the store's record answers.
+    const { result, conflictRequests } = await intakeReplacing(root, "contradict");
+    expect(result.status).toBe("current");
+    expect(conflictRequests).toEqual([]);
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "unrelated" }]);
+  });
+
+  it("reports check_not_run for a statement already current whose stated version recorded no reason", async () => {
+    const stated = await clone();
+    await migrate(stated);
+    const { result: first } = await intakeReplacing(stated, "unrelated");
+    const text = await withStore(stated, async (storage) =>
+      readKnowledgeContent(
+        storage,
+        readKnowledgeStore(storage).items.get(first.ruleId)!.contentHash,
+      ),
+    );
+    // The same rule written before the store recorded what a statement kept (ADR-0782).
+    const root = await clone();
+    await migrate(root);
+    await withStore(root, async (storage) => {
+      await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_before_held_kept",
+        ruleId: first.ruleId,
+        text: new TextDecoder().decode(text),
+        supersedes: [],
+      });
+    });
+    const { result, conflictRequests } = await intakeReplacing(root, "unrelated");
+    expect(result.status).toBe("current");
+    expect(conflictRequests).toEqual([]);
+    expect(result.heldReplacementPaths).toEqual([oldPath]);
+    expect(result.heldReplacementKept).toEqual([{ ruleId: oldRuleId, reason: "check_not_run" }]);
+  });
+
   it("reports a rule the check found reversed but the store kept, because its text changed, as kept with why", async () => {
     const root = await clone();
     await migrate(root);
