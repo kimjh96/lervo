@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2d9253349b527b71e9b08447"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Repository health refuses freshness from a knowledge store view not synced to the checkout's current HEAD and reports freshness_view_behind_head instead of an older revision's counts."

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_51b23f676627c6600a6cf76c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Repository health reads document freshness from the knowledge store view under store authority and judges it by the view's HEAD, so the freshness line reports the cycle's counts instead of staying unknown."

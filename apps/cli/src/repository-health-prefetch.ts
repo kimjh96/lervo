@@ -6,6 +6,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   inspectKnowledgeResidentHealth,
+  knowledgeStoreViewInspection,
   readConvergenceContinuityState,
   readConvergenceOwnerFence,
 } from "@lervo/repository-knowledge-runtime";
@@ -53,6 +54,36 @@ async function state<T>(root: string, path: string): Promise<T | null> {
 }
 
 /**
+ * Where health reads the freshness sources and the HEAD it judges them by. Under store authority
+ * the freshness cycle runs in the knowledge store view, so its report, cycle, and lifecycle are read
+ * there against the view's HEAD, the base commit the cycle evaluated; the checkout's own copies stop
+ * at the move to store and never age out. That base is a child of the checkout's HEAD at the view's
+ * last sync, and the view moves only when convergence syncs it, so a view whose base parent is not
+ * the checkout's HEAD now is behind: what it evaluated is an older revision (`pli_c55b8f9a`).
+ */
+async function observeFreshnessSource(
+  root: string,
+  now: Date,
+): Promise<{ root: string; head: string | null; viewBehind: boolean }> {
+  const inspection = await knowledgeStoreViewInspection(root).catch(() => null);
+  if (inspection === null || inspection.stateRoot === root) {
+    const head = await observeRepositoryHead(root, now);
+    return { root, head: head?.commit ?? null, viewBehind: false };
+  }
+  const [head, base, checkout] = await Promise.all([
+    observeRepositoryHead(inspection.stateRoot, now),
+    observeRepositoryHead(inspection.stateRoot, now, "HEAD^"),
+    observeRepositoryHead(inspection.checkoutRoot, now),
+  ]);
+  return {
+    root: inspection.stateRoot,
+    head: head?.commit ?? null,
+    // A parent or checkout HEAD Git cannot read proves nothing current, so it counts as behind.
+    viewBehind: base === null || checkout === null || base.commit !== checkout.commit,
+  };
+}
+
+/**
  * Called only by detached prefetch or after a resident cycle. No provider, lint or mutation
  * authority. Returns the repository revision it captured, so a caller reuses that one walk.
  */
@@ -70,8 +101,9 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
   }
   const storage = await openReadOnlyProjectStorage(root);
   try {
+    const freshnessSource = await observeFreshnessSource(root, now);
+    const freshnessRoot = freshnessSource.root;
     const [
-      head,
       resident,
       maintenance,
       continuity,
@@ -88,7 +120,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       nodeHealth,
       lifecycle,
     ] = await Promise.all([
-      observeRepositoryHead(root, now),
       inspectKnowledgeResidentHealth(root, now).catch(() => null),
       state<NonNullable<HealthProjectionSources["maintenance"]>>(
         root,
@@ -106,9 +137,9 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
               },
         )
         .catch(() => null),
-      readRecordedDocumentStalenessReport(root).catch(() => null),
+      readRecordedDocumentStalenessReport(freshnessRoot).catch(() => null),
       state<NonNullable<HealthProjectionSources["freshnessCycle"]>>(
-        root,
+        freshnessRoot,
         ".lervo/state/knowledge/freshness-cycle.json",
       ),
       state<{ lastCycleAt: string | null }>(
@@ -128,7 +159,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
         ".lervo/state/node-runtime-health.json",
       ),
       // ADR-0562: health reads the recorded shadow lifecycle and never evaluates it.
-      readRecordedDocumentLifecycleSummary(root).catch(() => null),
+      readRecordedDocumentLifecycleSummary(freshnessRoot).catch(() => null),
     ]);
     let history: HealthProjectionSources["history"] = null;
     try {
@@ -139,7 +170,8 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
     const projection = projectRepositoryHealth({
       now,
       repositoryRevision: snapshot.revision,
-      headRevision: head?.commit ?? null,
+      headRevision: freshnessSource.head,
+      freshnessViewBehind: freshnessSource.viewBehind,
       resident,
       maintenance,
       continuity,
