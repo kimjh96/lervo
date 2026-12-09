@@ -4,8 +4,9 @@
 //   `:active` reached the line through the field, so the line held its pressed fill while the
 //   person selected their own words.
 // - A chosen line keeps its selected fill under the pointer, and a chosen "Other" line keeps it
-//   while its field holds the focus; a press steps from that fill. The hover and focus rules
-//   outranked the selected one, so a chosen line paled to the hover fill (Bora, #1582).
+//   while its field holds the focus; a press steps from that fill, so a chosen line's press differs
+//   from an unchosen one's. The hover and focus rules outranked the selected one, so a chosen line
+//   paled to the hover fill (Bora, #1582).
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -115,17 +116,36 @@ async function chosenOption(page) {
   assert.notEqual(onChosen.held, unchosen.held, "a chosen option presses from the hover fill");
 }
 
+/** Lays the question out again with `chosen` chosen, keeping the scheme and the transitions off. */
+const choose = (page, chosen) => page.evaluate((line) => globalThis.__layout.options(line), chosen);
+
 async function chosenOther(page) {
+  const padding = async () => {
+    const line = await box(page, OTHER);
+    return press(page, [line.x + 2, line.y + line.height / 2]);
+  };
+  await choose(page, undefined);
+  const unchosen = await padding();
+  await choose(page, "other");
   await rest(page);
   const chosen = await fill(page);
-  const line = await box(page, OTHER);
-  const onPadding = await press(page, [line.x + 2, line.y + line.height / 2]);
+  assert.notEqual(
+    chosen,
+    unchosen.hovered,
+    "the selected fill is the hover fill, so it tests nothing",
+  );
+  const onPadding = await padding();
   assert.equal(
     onPadding.hovered,
     chosen,
     "a chosen Other line pales to the hover fill under the pointer",
   );
   assert.notEqual(onPadding.held, chosen, "a press on a chosen Other line shows no press");
+  assert.notEqual(
+    onPadding.held,
+    unchosen.held,
+    "a chosen Other line presses from the hover fill, not its selected one",
+  );
   await rest(page);
   await page.focus(FIELD);
   assert.equal(
