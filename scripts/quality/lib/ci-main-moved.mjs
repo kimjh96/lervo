@@ -102,7 +102,7 @@ export function verificationJob(jobs) {
 
 /**
  * Whether the verification job of `run` may already have read the holds of its head. A hold opened
- * before that job started is seen by it; otherwise someone must wait for the run to end. GitHub
+ * before that job started is seen by it; otherwise a sweep must rerun the run once it ends. GitHub
  * lists a job only once the jobs it needs have ended, so a list of all `totalCount` jobs without it
  * means it has not started. A missing job counts as started only when the list may be cut off.
  */
@@ -177,13 +177,56 @@ export function settleDecision({
   };
 }
 
+/** The line of a hold's `output.text` that names the run the sweep reruns for it. */
+const HOLD_RUN_LINE = "Run that verifies this head again: ";
+/** The `output.text` of a hold that nothing reruns on its own, such as one opened as unknown. */
+export const HOLD_STAYS_TEXT =
+  "Nothing reruns this hold on its own; push or run Code quality again.";
+
 /**
- * Whether a finished run must run again: a hold of its head is still open after its verification
- * job ended. The verification job settles every hold its tested base covers, so an open one was
- * opened for a `main` it did not test.
+ * The `output.text` of a hold: the run the sweep reruns once it ends with this hold open, or
+ * `HOLD_STAYS_TEXT` when `runId` is not a run id.
  */
-export function waitDecision(holds) {
-  return holds.some((hold) => hold.status !== "completed") ? "rerun" : "settled";
+export function holdText(runId) {
+  return /^[1-9][0-9]*$/u.test(String(runId ?? "")) ? `${HOLD_RUN_LINE}${runId}` : HOLD_STAYS_TEXT;
+}
+
+/**
+ * What `hold`'s `output.text` asks of the sweep: `{ runId }` for the run it names, `{ stays: true }`
+ * for a hold nothing reruns, or `{ legacy: true }` for a hold opened before holds named their run.
+ */
+export function holdRequest(hold) {
+  const text = hold?.output?.text;
+  if (typeof text !== "string" || text === "") return { legacy: true };
+  const line = text.split("\n").find((value) => value.startsWith(HOLD_RUN_LINE));
+  const runId = line?.slice(HOLD_RUN_LINE.length);
+  return /^[1-9][0-9]*$/u.test(runId ?? "") ? { runId: Number(runId) } : { stays: true };
+}
+
+/** The newest hold among `holds` that is still open, or undefined. */
+export function newestOpenHold(holds) {
+  return (holds ?? [])
+    .filter((hold) => hold.status !== "completed")
+    .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at))[0];
+}
+
+/**
+ * What the sweep does for a head with `holds` and `run`, the run its newest open hold names. A run
+ * that ends with a hold open settled nothing for it, so the sweep reruns it, but only when the hold
+ * is newer than the run's latest attempt: an attempt that started after the hold and still left it
+ * open would leave it open again, so that hold `stays` for a push or a person instead of looping.
+ */
+export function sweepDecision({ holds, run, headSha }) {
+  const newest = newestOpenHold(holds);
+  if (!newest) return "settled";
+  if (holdRequest(newest).stays) return "stays";
+  if (!run || run.head_sha !== headSha) return "no_run";
+  if (run.status !== "completed") return "running";
+  if (headSuperseded(run)) return "superseded";
+  const attempt = Date.parse(run.run_started_at ?? run.created_at);
+  const opened = Date.parse(newest.started_at);
+  if (!Number.isFinite(attempt) || !Number.isFinite(opened)) return "stays";
+  return opened >= attempt ? "rerun" : "stays";
 }
 
 /**

@@ -2,6 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-08
+Amended by: [ADR-0802](0802-let-a-hold-name-its-run-and-sweep-ended-runs-instead-of-waiting-on-a-runner.md) (decisions 3, 4, and 6: a hold names its run, and a sweep reruns ended runs instead of a `wait` on a runner)
 Amends: [Code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), "The base change's verdict is the required check"; [ADR-0746](0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md), Consequences
 Related: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), [ADR-0783](0783-let-a-pull-request-run-a-base-change-cancelled-give-way-to-its-hold.md), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md), [ADR-0741](0741-run-main-checks-within-the-runner-cap.md), [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md), `pli_e13b06e0f9a818ce2dde0125`
 
