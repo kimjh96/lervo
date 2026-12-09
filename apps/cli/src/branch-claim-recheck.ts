@@ -13,7 +13,7 @@ import {
 } from "./branch-claim-message.js";
 import { trackingTip } from "./branch-claim-snapshot.js";
 import { landedPush } from "./branch-push-reflog.js";
-import { baseBranches, type BranchClaimant } from "./branch-claim.js";
+import { baseBranches, workspaceWriter, type BranchClaimant } from "./branch-claim.js";
 import { foreignDroppedCommits, worktreeThatMade } from "./branch-dropped-commits.js";
 import { findBranchHolders, liveConversationWorktrees } from "./branch-holders.js";
 import type { ClaimBranch, ClaimHolder } from "./claim-contract.js";
@@ -145,12 +145,12 @@ async function judge(
   if (bases.has(name)) return { kind: "checked", finding: null };
   try {
     const workspaces = await listWorkspaces(claimant.repositoryRoot);
-    const holderOf = async (agentId: string, conversationId: string, worktree: string) =>
+    const holderOf = async (agentId: string, workspaceId: string, worktree: string) =>
       ({
         ...(await describeHolder({
           repositoryRoot: claimant.repositoryRoot,
           agentId,
-          workspaceId: conversationId,
+          workspaceId: (await workspaceWriter(workspaceId)).conversationId,
           workspaces,
         })),
         kind: "branch",
