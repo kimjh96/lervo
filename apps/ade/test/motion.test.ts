@@ -485,6 +485,30 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("reads a rule's body whole when a custom property's value holds braces", () => {
+    // postcss keeps a custom property's balanced braces as its value, and the stylesheet was written
+    // with them raw, so the inner braces read as the rule's body: a transition inside one ran, a
+    // transition beside one was lost, and a closing beside one was missed (pli_de1dcdb3).
+    const surface =
+      "background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade);";
+    const inside = `.slid { --x: { transition: width 200ms ease; }; color: var(--color-text-primary); }`;
+    const beside = `.s { --x: {}; transition: width 200ms ease; }`;
+    const closing = `
+      .kept { ${surface} }
+      .kept[data-closing] { --x: {}; animation: out var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes out { to { opacity: 0; } }
+    `;
+    expect(motionViolations(inside, "x.css")).toEqual([]);
+    expect(motionViolations(beside, "x.css")).toEqual([
+      "x.css: transition uses a duration that is not a motion token",
+      "x.css: transition uses an easing that is not a motion token",
+      "x.css: transition moves width",
+    ]);
+    expect(motionViolations(closing, "x.css")).toEqual([
+      "x.css: .kept[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
+
   it("reads backdrop-filter and background only where a rule declares them, in any case", () => {
     // The glass reads matched a property's name anywhere in a rule's text and in lower case only, so
     // a custom property's value made glass, upper case hid it, and "none" counted (pli_34a1e1b5).

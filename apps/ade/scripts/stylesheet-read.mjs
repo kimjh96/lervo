@@ -50,9 +50,23 @@ const resolve = (parents, own) =>
 /** Keyframes hold stops, not rules nested in a selector. */
 const KEYFRAMES = /keyframes$/iu;
 
-/** A declaration as one line, its escapes read. */
-const declaration = (node) =>
-  `${unescaped(node.prop)}: ${unescaped(node.value)}${node.important ? " !important" : ""};`;
+/** A character a value may hold that would open or close a block, or end a declaration, as an escape. */
+const SEPARATOR_ESCAPE = { "{": "\\7b ", "}": "\\7d ", ";": "\\3b " };
+
+/**
+ * A declaration as one line, its escapes read. postcss keeps a custom property's balanced braces,
+ * semicolons included, as its value, so a value's braces and a custom property's semicolons are
+ * written as escapes: no check reads them as a rule's body or a declaration's end (pli_de1dcdb3).
+ */
+const declaration = (node) => {
+  const property = unescaped(node.prop);
+  const separators = property.startsWith("--") ? /[{};]/gu : /[{}]/gu;
+  const value = unescaped(node.value).replaceAll(
+    separators,
+    (separator) => SEPARATOR_ESCAPE[separator],
+  );
+  return `${property}: ${value}${node.important ? " !important" : ""};`;
+};
 
 /** An at-rule as one line, its body flat; a keyframe name written as a string reads as a name. */
 function atRule(node, selectors) {
