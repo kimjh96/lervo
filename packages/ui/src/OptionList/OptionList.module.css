@@ -24,31 +24,14 @@
 }
 
 /* The list sits on glass, so hover and choice use the filled tints, which show in both modes. Only a
-   line not chosen takes the hover fill: a chosen line keeps its selected fill under the pointer. */
+   line not chosen takes the hover fill: a chosen line keeps its selected fill under the pointer.
+   Held down, a line keeps the fill it shows under the pointer (ADE design system, "States"). */
 .option:hover:not(:disabled, [aria-checked="true"]) {
   background: var(--color-surface-hover-filled);
 }
 
 .option[aria-checked="true"] {
   background: var(--color-surface-selected-filled);
-}
-
-/* Held down, a line's fill takes a step of the primary text color over what it shows under the
-   pointer (ADE design system, "States"): the filled hover, or the selected fill once chosen. */
-.option:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover-filled)
-  );
-}
-
-.option[aria-checked="true"]:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-selected-filled)
-  );
 }
 
 .option:disabled,
@@ -140,26 +123,6 @@
 
 .other[data-checked] {
   background: var(--color-surface-selected-filled);
-}
-
-/* A press on the mark or the line's padding steps the line's fill as an option's does. A press or a
-   drag in the field does not: a field shows a press by its focus, and `:active` would otherwise
-   reach the line through it and hold the pressed fill while the person selects words (Mira,
-   #1582). */
-.other:active:not(:has(:disabled, input:active)) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover-filled)
-  );
-}
-
-.other[data-checked]:active:not(:has(:disabled, input:active)) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-selected-filled)
-  );
 }
 
 .otherChoice {

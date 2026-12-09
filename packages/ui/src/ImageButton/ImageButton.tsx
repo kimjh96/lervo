@@ -5,8 +5,8 @@ import styles from "./ImageButton.module.css";
 /**
  * An image that opens at full size when pressed: a thumbnail in an input card's tray, or an image
  * in a message (Lervo ADE sessions, "Images in a message"). The image is the whole button, with
- * the card's corners. Under the pointer it brightens a step, held down it darkens one, as a photo
- * does, and the keyboard's focus rings it. Until `src` is read, a quiet fill holds its place, and
+ * the card's corners. Under the pointer it brightens a step and stays so while held, and the
+ * keyboard's focus rings it. Until `src` is read, a quiet fill holds its place, and
  * the button already carries the image's text, so it is named while the image loads.
  */
 export function ImageButton(props: {

@@ -35,19 +35,10 @@
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
-/* The card is filled, so the hover darkens in light mode where a lighter fill would not show. */
+/* The card is filled, so the hover darkens in light mode where a lighter fill would not show. Held
+   down, a row keeps that fill (ADE design system, "States"). */
 .choice:hover:not(:disabled) {
   background: var(--color-surface-hover-filled);
-}
-
-/* Held down, a row's fill takes a step of the primary text color over its hover (ADE design
-   system, "States"). */
-.choice:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover-filled)
-  );
 }
 
 .choice:disabled {

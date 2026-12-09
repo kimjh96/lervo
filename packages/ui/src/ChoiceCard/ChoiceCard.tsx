@@ -17,7 +17,7 @@ export interface Choice {
  * welcome window (Lervo ADE projects, "The first run"): one surface with the input fill, a faint
  * inner edge, and the raised shadow. Each row is a button with its icon, its name over a line on
  * what it does, and an arrow that says it goes on. Space alone parts the rows, so no line appears
- * or vanishes as the pointer moves over them. The pointer fills a row, a press steps the fill, and
+ * or vanishes as the pointer moves over them. The pointer fills a row, a press keeps that fill, and
  * the keyboard's ring sits inside the row's corners.
  */
 export function ChoiceCard(props: {

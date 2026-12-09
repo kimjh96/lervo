@@ -29,7 +29,7 @@ export interface OptionOther {
 /**
  * A question's choices, one or many (Lervo ADE sessions, "Questions"): lines, not boxes, each a
  * radio's ring or a checkbox's square before its words, with the person's own words as an optional
- * last line. The pointer fills a line, a press steps the fill, and a chosen line keeps the selected
+ * last line. The pointer fills a line, a press keeps that fill, and a chosen line keeps the selected
  * fill. The list takes Tab once, at its chosen or first line, and the arrow keys move between
  * lines, as a radio group does. Each line carries `data-option`, so what holds the list can move
  * the focus back to the line that takes Tab.

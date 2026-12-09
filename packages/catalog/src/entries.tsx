@@ -192,7 +192,7 @@ export const entries: readonly Entry[] = [
     module: "ImageButton",
     name: "Image button",
     purpose:
-      "An image that opens at full size when pressed: it brightens under the pointer, darkens a step held down, and holds its place with a quiet fill until the image is read.",
+      "An image that opens at full size when pressed: it brightens under the pointer and while held, and holds its place with a quiet fill until the image is read.",
     use: [
       "An image a message carries, in its own shape or as a square tile",
       "A thumbnail waiting in an input card's tray",

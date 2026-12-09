@@ -13,14 +13,10 @@
   cursor: zoom-in;
 }
 
-/* Under the pointer the image brightens a step; held down it darkens one, as a photo does when
-   pressed, and the press wins over the hover (ADE design system, "States"). */
+/* Under the pointer the image brightens a step, and held down it stays so (ADE design system,
+   "States"). */
 .button:hover:not(:disabled) {
   filter: brightness(var(--filter-image-hover));
-}
-
-.button:active:not(:disabled) {
-  filter: brightness(var(--filter-image-pressed));
 }
 
 .button:disabled {

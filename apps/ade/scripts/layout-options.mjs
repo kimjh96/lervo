@@ -1,12 +1,11 @@
 // The layout check's lines of a question (ADE design system, "States"):
-// - A press on the "Other" line's mark or its padding steps the line's fill, as an option's press
-//   does, and a press or a drag that selects words in its field does not. Until #1582's fix
-//   `:active` reached the line through the field, so the line held its pressed fill while the
-//   person selected their own words.
-// - A chosen line keeps its selected fill under the pointer, and a chosen "Other" line keeps it
-//   while its field holds the focus; a press steps from that fill, so a chosen line's press differs
-//   from an unchosen one's. The hover and focus rules outranked the selected one, so a chosen line
-//   paled to the hover fill (Bora, #1582).
+// - Held down, a line keeps the fill it shows under the pointer: the "Other" line on its mark, its
+//   padding, and in its field, where a drag that selects words keeps the line's fill too. Until
+//   pli_f72d03f2 a press stepped the fill, which the color transition faded in, so a press read as
+//   a flicker (Mira); before #1582's fix that step also reached the line through the field.
+// - A chosen line keeps its selected fill under the pointer and while held, and a chosen "Other"
+//   line keeps it while its field holds the focus. The hover and focus rules outranked the selected
+//   one, so a chosen line paled to the hover fill (Bora, #1582).
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -65,7 +64,7 @@ async function show(page, scheme, chosen) {
   await page.addStyleTag({ content: "* { transition: none !important; }" });
 }
 
-async function otherPress(page) {
+async function otherHeld(page) {
   const line = await box(page, OTHER);
   const mark = await box(page, OTHER_MARK);
   const field = await box(page, FIELD);
@@ -74,17 +73,17 @@ async function otherPress(page) {
 
   const onMark = await press(page, middle(mark));
   assert.notEqual(onMark.hovered, atRest, "the line shows no hover under the pointer");
-  assert.notEqual(onMark.held, onMark.hovered, "a press on the mark shows no press");
+  assert.equal(onMark.held, onMark.hovered, "held on the mark, the line leaves its hover");
 
   const onPadding = await press(page, [line.x + 2, line.y + line.height / 2]);
-  assert.notEqual(onPadding.held, onPadding.hovered, "a press on the padding shows no press");
-  assert.equal(onPadding.held, onMark.held, "the padding's press differs from the mark's");
+  assert.equal(onPadding.held, onPadding.hovered, "held on the padding, the line leaves its hover");
+  assert.equal(onPadding.held, onMark.held, "the padding's held fill differs from the mark's");
 
   const [fieldX, fieldY] = [field.x + 4, field.y + field.height / 2];
   const inField = await press(page, [fieldX, fieldY], {
     drag: [field.x + field.width - 4, fieldY],
   });
-  assert.notEqual(inField.held, onMark.held, "a drag in the field shows the line's press");
+  assert.equal(inField.held, onMark.held, "a drag in the field leaves the line's hover");
   assert.equal(
     inField.held,
     inField.released,
@@ -106,14 +105,14 @@ async function chosenOption(page) {
     unchosen.hovered,
     "the selected fill is the hover fill, so it tests nothing",
   );
+  assert.equal(unchosen.held, unchosen.hovered, "held, an option leaves its hover");
   const onChosen = await press(page, middle(await box(page, FIRST)), { line: FIRST });
   assert.equal(
     onChosen.hovered,
     chosen,
     "a chosen option pales to the hover fill under the pointer",
   );
-  assert.notEqual(onChosen.held, chosen, "a press on a chosen option shows no press");
-  assert.notEqual(onChosen.held, unchosen.held, "a chosen option presses from the hover fill");
+  assert.equal(onChosen.held, chosen, "held, a chosen option leaves its selected fill");
 }
 
 /** Lays the question out again with `chosen` chosen, keeping the scheme and the transitions off. */
@@ -140,12 +139,7 @@ async function chosenOther(page) {
     chosen,
     "a chosen Other line pales to the hover fill under the pointer",
   );
-  assert.notEqual(onPadding.held, chosen, "a press on a chosen Other line shows no press");
-  assert.notEqual(
-    onPadding.held,
-    unchosen.held,
-    "a chosen Other line presses from the hover fill, not its selected one",
-  );
+  assert.equal(onPadding.held, chosen, "held, a chosen Other line leaves its selected fill");
   await rest(page);
   await page.focus(FIELD);
   assert.equal(
@@ -157,17 +151,17 @@ async function chosenOther(page) {
 
 const SCENES = [
   [
-    `the "Other" line shows a press on its mark and padding, never in its field`,
+    `the "Other" line keeps its hover held on its mark, its padding, and in its field`,
     undefined,
-    otherPress,
+    otherHeld,
   ],
   [
-    "a chosen option keeps its selected fill under the pointer and presses from it",
+    "a chosen option keeps its selected fill under the pointer and while held",
     "option",
     chosenOption,
   ],
   [
-    `a chosen "Other" line keeps its selected fill under the pointer and while its field is focused`,
+    `a chosen "Other" line keeps its selected fill under the pointer, while held, and while its field is focused`,
     "other",
     chosenOther,
   ],
