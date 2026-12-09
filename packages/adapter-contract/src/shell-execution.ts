@@ -42,6 +42,7 @@ import {
   type RunHow,
   type WrittenFile,
 } from "./shell-run-files.js";
+import { configuredCode, sftpReadsInput, type ConfigHow } from "./shell-ssh.js";
 import { shellCommandWords, shellStatements, type Words } from "./shell-statements.js";
 import { shellEvaluatesValue, shellSubstitutions } from "./shell-substitutions.js";
 import { shellExpansions } from "./shell-word-expansions.js";
@@ -119,9 +120,10 @@ function readStatement(statement: Words, depth: number, reading: Reading): void 
   reading.made = (text) => text.includes(XARGS_INPUT) || made(text);
   readWords(shellCommandWords(statement.words), statement.words, input, depth, reading);
   reading.made = outer;
-  // Its own statements come first, so what it runs from an earlier call's file reads after it.
-  for (const { run, how } of reading.pending.splice(0))
-    readEarlierWrites(run, how, depth + 1, reading);
+  // Its own statements come first, so what it runs from an earlier call's file reads after it,
+  // and then what that file includes, as an ssh configuration's `Include`.
+  for (let next = reading.pending.shift(); next !== undefined; next = reading.pending.shift())
+    readEarlierWrites(next.run, next.how, depth + 1, reading);
 }
 
 /**
@@ -153,9 +155,28 @@ function readEarlierWrites(run: RunFile, how: RunHow, depth: number, reading: Re
     if (reading.readEarlier.has(file)) continue;
     reading.readEarlier.add(file);
     if (file.content === null) reading.hidden.push(run.text);
+    else if (how === "ssh-config" || how === "sftp-batch")
+      readConfigured(file.content, how, run.text, depth, reading);
     else if (readsAsShell(how, file.content)) readText(file.content, depth, reading);
     else readCode(file.content, reading);
   }
+}
+
+/**
+ * A text a program reads as its configuration or as its own commands (`ConfigHow`): each command
+ * in it is read as a configured value is, and each file it includes as the same kind of text. A
+ * command is set by its own line, not by the statement, which need not show it: `ssh h true`.
+ */
+function readConfigured(
+  content: string,
+  how: ConfigHow,
+  text: string,
+  depth: number,
+  reading: Reading,
+): void {
+  const { values, includes } = configuredCode(how, content);
+  for (const value of values) readValue(value, value, depth, reading);
+  for (const file of includes) addRun(reading, file, true, [text], how);
 }
 
 /**
@@ -167,13 +188,15 @@ function readInput(
   written: readonly string[],
   depth: number,
   reading: Reading,
+  how: "shell" | ConfigHow = "shell",
 ): void {
-  if (input.length > 0) for (const text of input) readText(text, depth + 1, reading);
-  else {
-    const file = inputFile(written);
-    if (file === undefined) reading.hidden.push(reading.command);
-    else addRun(reading, file, true, written, "shell");
-  }
+  for (const text of input)
+    if (how === "shell") readText(text, depth + 1, reading);
+    else readConfigured(text, how, written.join(" "), depth, reading);
+  if (input.length > 0) return;
+  const file = inputFile(written);
+  if (file === undefined) reading.hidden.push(reading.command);
+  else addRun(reading, file, true, written, how);
 }
 
 /** Another language's code a statement runs, read as text, or hidden where Lervo cannot see it. */
@@ -247,10 +270,11 @@ function readProgramCode(
     reading.written.push({ name, path: false, content: null });
   }
   for (const file of code.files) addRun(reading, file, true, words);
-  for (const { name, path } of code.fixed) {
+  for (const { file, how } of code.configs) addRun(reading, file, true, words, how);
+  for (const { name, path, how = "program" } of code.fixed) {
     // A name written as a path only runs a file another statement wrote as a path.
     reading.runs.push({ name, file: !path, text, statement, afterInline: false });
-    reading.pending.push({ run: { name, file: !path, text }, how: "program" });
+    reading.pending.push({ run: { name, file: !path, text }, how });
   }
   if (code.interpreter !== null) readInterpreter(code.interpreter, [], [], reading);
   for (const value of code.values) readValue(value, text, depth, reading);
@@ -359,7 +383,8 @@ function readProgram(
     const text = textRun(words)!;
     if (text === "input") readInput(input, written, depth, reading);
     else readText(text, depth + 1, reading);
-  } else if (queuedCode(words) !== null) {
+  } else if (sftpReadsInput(words)) readInput(input, written, depth, reading, "sftp-batch");
+  else if (queuedCode(words) !== null) {
     const code = queuedCode(words)!;
     if (code === "input") readInput(input, written, depth, reading);
     else addRun(reading, code.file, true, words, "shell");

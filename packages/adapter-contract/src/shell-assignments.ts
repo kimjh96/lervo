@@ -21,11 +21,12 @@ const DECLARES = new Set(["export", "declare", "typeset", "local", "readonly"]);
 /** Builtins that set a variable from their input or operands: `read X <<< 'gh …'`. */
 const SETS_FROM_TEXT = new Set(["read", "mapfile", "readarray"]);
 /**
- * Variables a program runs as a command: editors, pagers, a remote shell, a helper, and a value
- * git's configuration takes from the environment, as `GIT_CONFIG_VALUE_0` for `core.editor`.
+ * Variables a program runs as a command: editors, pagers, a remote shell (`GIT_SSH`, rsync's
+ * `RSYNC_RSH`), a helper, and a value git's configuration takes from the environment, as
+ * `GIT_CONFIG_VALUE_0` for `core.editor`.
  */
 const NAMES_COMMAND =
-  /(?:EDITOR|VISUAL|PAGER|SHELL|COMMAND|CMD|SSH|ASKPASS|BROWSER|DIFF|PROGRAM|EXEC|EXEC_PATH|LESSOPEN|LESSCLOSE)$|^PROMPT_COMMAND$|^GIT_CONFIG_VALUE_\d+$/u;
+  /(?:EDITOR|VISUAL|PAGER|SHELL|COMMAND|CMD|SSH|RSH|ASKPASS|BROWSER|DIFF|PROGRAM|EXEC|EXEC_PATH|LESSOPEN|LESSCLOSE)$|^PROMPT_COMMAND$|^GIT_CONFIG_VALUE_\d+$/u;
 /**
  * Variables a program reads as a file of code: configuration, a startup file, a preload,
  * ripgrep's options (`--pre`), or a Brewfile.

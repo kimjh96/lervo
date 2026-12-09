@@ -154,6 +154,7 @@ export function gitCode(words: readonly string[]): ProgramCode {
     fills: [],
     values,
     files,
+    configs: [],
     fixed: GIT_FIXED,
     writes: [],
     hidden: [],

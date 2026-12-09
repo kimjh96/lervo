@@ -7,6 +7,7 @@ import { basename } from "node:path";
 
 import { ghWritesOperands } from "./shell-github.js";
 import { SHELLS } from "./shell-program-kinds.js";
+import type { ConfigHow } from "./shell-ssh.js";
 
 /**
  * Programs whose operands are never files they write, so a word after one is not a file the
@@ -147,8 +148,11 @@ export function writtenFile(word: string | undefined, content: string | null): W
   return named === null ? null : { ...named, content };
 }
 
-/** What runs a file: a shell reads it, it runs itself (`./x`), or another program runs it. */
-export type RunHow = "shell" | "self" | "program";
+/**
+ * What runs a file: a shell reads it, it runs itself (`./x`), another program runs it, or a
+ * program reads it as its configuration or its own commands (`ConfigHow`), as ssh reads `-F c`.
+ */
+export type RunHow = "shell" | "self" | "program" | ConfigHow;
 
 /** The files an earlier call wrote that a run is: by name, as `callWrittenRuns` matches them. */
 export function earlierWritesRun(run: RunFile, earlier: readonly WrittenFile[]): WrittenFile[] {

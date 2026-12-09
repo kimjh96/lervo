@@ -3,12 +3,14 @@
 // `git config` alias, `man -P`, `rg --pre`, `ssh -o ProxyCommand`, and the git options a
 // `gh repo clone` hands `git clone` after `--` do; and the files it runs by a fixed name, such as
 // a Makefile, a git hook, or a package's scripts, which are the call's own code when the call
-// writes them. What git runs is in `shell-git-code.ts`, and what a package manager's own words set
-// or write is in `shell-package-configuration.ts`.
-import { optionValues, sshOptionCode } from "./shell-code-sources.js";
+// writes them. What git runs is in `shell-git-code.ts`, what ssh and the programs that run it run
+// is in `shell-ssh.ts`, and what a package manager's own words set or write is in
+// `shell-package-configuration.ts`.
+import { optionValues } from "./shell-code-sources.js";
 import { gitCode } from "./shell-git-code.js";
 import { ghCloneFlags } from "./shell-github.js";
 import { packageConfiguration } from "./shell-package-configuration.js";
+import { sshFamilyCode, type ConfigHow } from "./shell-ssh.js";
 
 /** What a program runs besides its operands. Every list may be empty. */
 export interface ProgramCode {
@@ -25,11 +27,18 @@ export interface ProgramCode {
   readonly values: readonly string[];
   /** Files an option names that it runs as scripts: `make -f x.mk`. */
   readonly files: readonly string[];
+  /** Files an option names that it reads as configuration or as its own commands: `ssh -F c`. */
+  readonly configs: readonly { readonly file: string; readonly how: ConfigHow }[];
   /**
    * Files it runs by a fixed name, wherever the call writes one: a Makefile, a git hook. `path`
-   * holds only for a write named by a path, as `.git/config` is.
+   * holds only for a write named by a path, as `.git/config` is; `how`, for one it reads as
+   * configuration, as ssh reads `~/.ssh/config`.
    */
-  readonly fixed: readonly { readonly name: string; readonly path: boolean }[];
+  readonly fixed: readonly {
+    readonly name: string;
+    readonly path: boolean;
+    readonly how?: ConfigHow;
+  }[];
   /** Files it writes by a fixed name though no word names them: `npm pkg set` writes package.json. */
   readonly writes: readonly string[];
   /**
@@ -47,6 +56,7 @@ const NONE: ProgramCode = {
   fills: [],
   values: [],
   files: [],
+  configs: [],
   fixed: [],
   writes: [],
   hidden: [],
@@ -157,7 +167,8 @@ export function programCode(words: readonly string[]): ProgramCode | null {
     const flags = ghCloneFlags(words);
     return flags === null ? null : gitCode(["git", "clone", ...flags]);
   }
-  if (program === "ssh") return { ...NONE, ...sshOptionCode(words) };
+  const ssh = sshFamilyCode(words);
+  if (ssh !== null) return { ...NONE, ...ssh };
   if (program === "brew") return brewCode(words);
   if (program === "git-filter-repo") {
     const callbacks = optionValues(words, FILTER_REPO_CALLBACKS);

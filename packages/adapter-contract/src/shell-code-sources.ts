@@ -4,6 +4,7 @@
 // interpreter's options carry (ADR-0761).
 
 import { patternMakesOption } from "./shell-path-words.js";
+import { sshText } from "./shell-ssh.js";
 
 /** Shell options whose value is the next word. */
 const SHELL_TAKES_VALUE = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
@@ -51,18 +52,8 @@ const INLINE_CODE: readonly (readonly [program: RegExp, option: RegExp])[] = [
 /** Perl's `-M` or `-m` with more than a module and its imports, which Perl runs as `use <text>;`. */
 const PERL_USE_CODE = /^-[Mm]-?(?![\w:]+(?:=.*)?$)/su;
 
-/** `watch`'s and `ssh`'s options whose value is the next word, and the operands before the command. */
-const TEXT_RUNNERS: Readonly<
-  Record<string, { takesValue: ReadonlySet<string>; operands: number }>
-> = {
-  watch: { takesValue: new Set(["-n", "--interval", "-d", "--differences"]), operands: 0 },
-  ssh: {
-    takesValue: new Set(
-      "-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w".split(" "),
-    ),
-    operands: 1,
-  },
-};
+/** `watch`'s options whose value is the next word. */
+const WATCH_TAKES_VALUE = new Set(["-n", "--interval", "-d", "--differences"]);
 
 /** The here-strings a statement feeds in: `<<<word` or `<<< word`. */
 export function hereStrings(written: readonly string[]): string[] {
@@ -256,46 +247,15 @@ export function findCommands(words: readonly string[]): string[][] {
  * The command text `watch` or `ssh` runs: its words after its options and operands, joined;
  * `input` for an `ssh` given a host and no command, which runs what its standard input says; null
  * for another program. An `ssh` given no host, such as `ssh -V` or `ssh -Q kex`, connects nowhere
- * and runs nothing.
+ * and runs nothing; where ssh reads its options is in `shell-ssh.ts`.
  */
 export function textRun(words: readonly string[]): string | "input" | null {
-  const runner = TEXT_RUNNERS[words[0]!];
-  if (runner === undefined) return null;
+  if (words[0] === "ssh") return sshText(words);
+  if (words[0] !== "watch") return null;
   let at = 1;
   while (at < words.length && words[at]!.startsWith("-"))
-    at += runner.takesValue.has(words[at]!) ? 2 : 1;
-  const text = words.slice(at + runner.operands).join(" ");
-  return text === "" && words[0] === "ssh" && at < words.length ? "input" : text;
-}
-
-/** The `ssh` configuration keys whose value is a command it runs, in lower case. */
-const SSH_COMMAND_KEYS = new Set([
-  "proxycommand",
-  "localcommand",
-  "knownhostscommand",
-  "remotecommand",
-]);
-
-/**
- * What `ssh`'s own options hand a shell: the command an `-o Key=value` or `-o "Key value"` sets
- * for a key in `SSH_COMMAND_KEYS`, and the configuration file `-F` names, as getopt reads them
- * before the host: `-vo` takes the next word, and `-oKey=value` joins it.
- */
-export function sshOptionCode(words: readonly string[]): { values: string[]; files: string[] } {
-  const takesValue = TEXT_RUNNERS.ssh!.takesValue;
-  const values: string[] = [];
-  const files: string[] = [];
-  for (let at = 1; at < words.length && /^-./u.test(words[at]!); at += 1) {
-    const word = words[at]!;
-    const char = [...word.slice(1)].findIndex((flag) => takesValue.has(`-${flag}`)) + 1;
-    if (char === 0) continue;
-    const value = char + 1 < word.length ? word.slice(char + 1) : (words[(at += 1)] ?? "");
-    const setting = /^\s*(\w+)\s*(?:=\s*|\s+)(.*)$/su.exec(value);
-    if (word[char] === "F") files.push(value);
-    else if (word[char] === "o" && SSH_COMMAND_KEYS.has(setting?.[1]?.toLowerCase() ?? ""))
-      values.push(setting![2]!);
-  }
-  return { values, files };
+    at += WATCH_TAKES_VALUE.has(words[at]!) ? 2 : 1;
+  return words.slice(at).join(" ");
 }
 
 /**

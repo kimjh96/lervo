@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6aa7a8ab4fd2c12bf1c79af8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The denial reading now reads ssh options written after the host and what scp, sftp, and rsync hand ssh, including ssh configurations and sftp batch files an earlier call wrote, and refuses where the shell may make an option Lervo does not see."
