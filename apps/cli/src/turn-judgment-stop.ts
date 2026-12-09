@@ -9,7 +9,7 @@ import { SQLITE_FILE_LOCK_WAIT_MS } from "@lervo/sqlite-connection";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   judgedTurnEntry,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -251,11 +251,7 @@ export async function judgeWholeTurn(
   const [rules, work] = await Promise.all([
     ports.rules({
       ...selection,
-      triggers: turnJudgmentTriggers({
-        reading,
-        transcript: read,
-        executionRoot: input.executionRoot,
-      }),
+      ...turnJudgmentScope({ reading, transcript: read, executionRoot: input.executionRoot }),
       include: candidates.flatMap((item) => [
         ...item.violations.map((violation) => violation.ruleId),
         ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),

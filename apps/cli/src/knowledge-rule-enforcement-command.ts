@@ -42,7 +42,7 @@ export { parseEnforcementPoint } from "./knowledge-rule-enforcement-input.js";
 export const knowledgeRuleEnforcementUsage = [
   "  lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--drop-denial] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   '  lervo knowledge rules enforcement set --from <file> [--evidence <evt_…|sha256:…>...] [--root <path>] [--json]   (file: { "rules": [{ "ruleId", "points": ["<point>[=<check>]"], "noMechanism": ["<point>"], "none": "<reason>", "dropDenials": true }] }, stored as one version)',
-  "    A tool_call point names its check: a denial (deny github_review, deny pull_request_title, deny path <path>) or what the turn judge reads; a work_record point names its denial (deny codex_implementation). A denial the profile holds is left out only with --drop-denial (dropDenials in a file).",
+  "    A tool_call point names its check: a denial (deny path <path>) or what the turn judge reads; a work_record point names its denial (deny codex_implementation). A denial the profile holds is left out only with --drop-denial (dropDenials in a file).",
   "  lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]",
 ].join("\n");
 
