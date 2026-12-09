@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dfb9afb918f27752a8606a74"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record what held the resident context server and each lane when it declines a hook as busy, in context-stats.json busyDeclines."

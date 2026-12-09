@@ -18,11 +18,11 @@ import {
   type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
+import { startTerminalContextServer } from "./terminal-context-server.js";
 import {
-  startTerminalContextServer,
   TerminalContextRunBlocked,
   type TerminalContextOverrunReason,
-} from "./terminal-context-server.js";
+} from "./terminal-context-serving.js";
 import {
   serveTerminalContextLane,
   type TerminalContextLane,
@@ -196,6 +196,12 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     },
     onTimed: timed,
     now: Date.now,
+    // The server counts as lane 1 in the stats, as it does for the hooks it serves.
+    onBusyDecline: (kind, own, laneSlots) =>
+      stats.busyDecline(kind, [
+        own === null ? { lane: 1, state: "free" } : { lane: 1, state: "holding", holding: own },
+        ...laneSlots,
+      ]),
     run: servedTerminalContextRun(store, warmth),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the

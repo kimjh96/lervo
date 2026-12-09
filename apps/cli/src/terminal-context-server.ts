@@ -11,23 +11,24 @@ import {
   parseTerminalContextRequest,
   TERMINAL_CONTEXT_ENVIRONMENT,
   terminalContextEnvironment,
-  type TerminalContextAnswer,
   type TerminalContextDecline,
   type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
-import type { TerminalWorkName } from "./terminal-abandoned-work.js";
-import { answerLater, failedRunAnswer } from "./terminal-context-answers.js";
-import { holdEventLoopWatch } from "./terminal-event-loop-stalls.js";
+import type {
+  TerminalContextHolding,
+  TerminalContextLaneSlot,
+} from "./terminal-context-holding.js";
+import {
+  serveAcceptedTerminalContext,
+  type TerminalContextRunner,
+  type TerminalContextServing,
+} from "./terminal-context-serving.js";
 import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
-/**
- * Generous on purpose: a client that leaves closes the socket anyway, and a stalled event loop
- * must not drop a `G` that already arrived, which would lose a committed prompt.
- */
-const COMMIT_WAIT_MILLISECONDS = 10_000;
+
 export interface TerminalContextServer {
   readonly ready: Promise<void>;
   close(): Promise<void>;
@@ -42,60 +43,17 @@ export interface TerminalContextServer {
   /** Whether a request holds the server itself now, from its acceptance until it drained. */
   busy(): boolean;
 }
-/**
- * Why a process exits after a served hook instead of serving the next: work the hook left running,
- * its stages' own or work a deadline abandoned, did not settle within the drain wait
- * (`undrained`), the work after it drained left work running (`left_running`), it failed
- * (`failed`), or it did not settle within the run limit (`run_limit`).
- */
-export type TerminalContextOverrunReason = "undrained" | "left_running" | "failed" | "run_limit";
 
 /**
- * A run that could not start because work already running in the process, named in `running`,
- * did not end in time. The hook fails, and the process exits naming that work.
+ * Notes a `busy` decline of a hook of `kind` with what held each slot (ADR-0816): the server's
+ * own request, taken at the decline, and each lane's, which arrives once every busy lane answered
+ * or its wait ended.
  */
-export class TerminalContextRunBlocked extends Error {
-  constructor(readonly running: readonly TerminalWorkName[]) {
-    super(`The hook waited for ${running.join(", ")} that did not end in time.`);
-  }
-}
-
-/** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
-export interface TerminalContextRunner {
-  run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
-  /** The wall clock in epoch milliseconds, which a request's `startedAt` is read against. */
-  now: () => number;
-  /**
-   * The process must exit, for `reason`, after the hook of `kind`, which left the work named in
-   * `running` still running: `hook` while the hook itself or its records still ran, none after
-   * work after the drain, and, after a failed hook, only the work that kept it from starting.
-   */
-  onOverrun?: (
-    reason: TerminalContextOverrunReason,
-    kind: TerminalContextKind,
-    running: readonly TerminalWorkName[],
-  ) => void;
-  /** How long a hook of a kind and its drain may take before the process exits. */
-  runLimitMs?: (kind: TerminalContextKind) => number;
-  /**
-   * How long the work after the drain may take, timed on its own: its own waits are bounded, and
-   * a hook that used most of `runLimitMs` must not be ended for the time alone while it runs.
-   */
-  afterDrainLimitMs?: number;
-  /**
-   * Notes, once for each request this process took, how long the provider waited for it: from the
-   * client's start until its first answer left, a failed run's included, or until its connection
-   * closed unanswered; the records after an early answer are excluded (ADR-0636). Null when the
-   * whole time is unknown: the client left before committing and ran the hook itself, it sent no
-   * start, or the clock ran back past it.
-   */
-  onTimed?: (kind: TerminalContextKind, milliseconds: number | null) => void;
-  /** Notes each request's outcome, so a canary can read whether prompts were served. */
-  onOutcome?: (
-    outcome: "served" | TerminalContextDecline,
-    request?: Pick<TerminalContextRequest, "kind" | "launcher">,
-  ) => void;
-}
+export type TerminalContextBusyDeclineListener = (
+  kind: TerminalContextKind,
+  server: TerminalContextHolding | null,
+  lanes: readonly TerminalContextLaneSlot[],
+) => void;
 
 /**
  * Lanes take the requests that arrive while the server itself serves one (ADR-0677). Each lane is
@@ -106,148 +64,10 @@ export interface TerminalContextLanes {
   /** Hands the connection and the bytes after its request line on; false when no lane is free. */
   hand(socket: Socket, request: TerminalContextRequest, rest: Buffer): boolean;
   busy(): boolean;
+  /** Each lane's state now; a busy lane's phase and work once it answered or its wait ended. */
+  slots(): Promise<TerminalContextLaneSlot[]>;
   /** Lets every lane finish the hook it holds, then resolves once they all exited. */
   finish(): Promise<void>;
-}
-
-/**
- * Serves a request that passed every check: answers `A`, runs the hook once the client commits
- * with `G`, answers, and drains. `settled` runs once, when nothing of the request remains: after
- * a client that left before committing, or once the run drained. It says whether the process must
- * exit, in which case `onOverrun` follows at once. After a run that left work running past its
- * drain, failed, or has not settled within `runLimitMs`, `onOverrun` lets the caller exit, so
- * abandoned work never runs into the next request.
- */
-export function serveAcceptedTerminalContext(
-  socket: Socket,
-  request: TerminalContextRequest,
-  rest: Buffer,
-  input: TerminalContextRunner,
-  settled: (overran: boolean) => void,
-): void {
-  let committed = false;
-  let done = false;
-  let timed = false;
-  const settle = (overran = false) => {
-    if (done) return;
-    done = true;
-    settled(overran);
-  };
-  // The provider waited from the client's start until now; unknown when the client ran the hook
-  // itself instead, or when the clock gives no time since its start.
-  const time = (served: boolean) => {
-    if (timed) return;
-    timed = true;
-    const whole = request.startedAt === undefined ? -1 : input.now() - request.startedAt;
-    input.onTimed?.(request.kind, served && whole >= 0 ? whole : null);
-  };
-  // A lane gets the connection a moment after the server accepted it; a client that left
-  // meanwhile abandoned its request, and its close will not be seen again.
-  if (socket.destroyed) {
-    time(false);
-    return settle();
-  }
-  const commitTimer = setTimeout(() => socket.destroy(), COMMIT_WAIT_MILLISECONDS);
-  socket.on("error", () => undefined);
-  socket.on("close", () => {
-    clearTimeout(commitTimer);
-    // A committed client waited until its connection closed unanswered; one that left before
-    // committing ran the hook itself.
-    time(committed);
-    // A client that left before committing abandons its request: nothing ran for it.
-    if (!committed) settle();
-  });
-  socket.on("data", (chunk: Buffer) => {
-    if (!committed) commit(chunk);
-  });
-  socket.write("A");
-  if (rest.length > 0) commit(rest);
-
-  function commit(chunk: Buffer) {
-    if (chunk[0] !== 0x47 /* G */) return socket.destroy();
-    committed = true;
-    clearTimeout(commitTimer);
-    input.onOutcome?.("served", request);
-    const committedAt = performance.now();
-    const current = request;
-    // The stall watch looks while this request runs or drains, and an overrun's exit line below
-    // reads it; an idle process arms no timer (ADR-0602).
-    const releaseWatch = holdEventLoopWatch();
-    // What the run left running, once it answered; until then, the hook itself.
-    let running = (): readonly TerminalWorkName[] => ["hook"];
-    // The caller exits at an overrun, which closes a connection still unanswered without a `close`
-    // this process sees: the client waited until now, so the request is timed here.
-    const overrun = (reason: TerminalContextOverrunReason, work: readonly TerminalWorkName[]) => {
-      time(true);
-      input.onOverrun?.(reason, current.kind, work);
-    };
-    // A run that never settles would keep the server busy forever; the caller exits instead.
-    let watchdog = setTimeout(
-      () => overrun("run_limit", running()),
-      input.runLimitMs?.(current.kind) ?? 30_000,
-    );
-    void input
-      .run(current)
-      .then(
-        async (answer) => {
-          running = answer.running ?? (() => []);
-          const relayed = answer.pending === true && current.relay === true;
-          const respond = (stdout: string) => {
-            const line = `${JSON.stringify({
-              ok: true,
-              stdout,
-              stderr: answer.stderr,
-              exitCode: answer.exitCode,
-              launches: answer.launches ?? [],
-              ...(relayed ? { pending: true } : {}),
-            })}\n`;
-            if (!socket.destroyed) {
-              if (relayed) socket.write(line);
-              else socket.end(line);
-            }
-            time(true);
-          };
-          if (answer.later === undefined) respond(answer.stdout);
-          else
-            answerLater(
-              socket,
-              current,
-              answer.later,
-              respond,
-              committedAt + (input.runLimitMs?.(current.kind) ?? 30_000),
-            );
-          const drained = (await answer.drain?.()) ?? true;
-          // The relay that holds the connection now starts what the records asked for.
-          if (relayed && !socket.destroyed)
-            socket.end(`${JSON.stringify({ launches: answer.laterLaunches?.() ?? [] })}\n`);
-          if (!drained) return "undrained" as const;
-          if (answer.afterDrain === undefined) return null;
-          clearTimeout(watchdog);
-          running = () => [];
-          watchdog = setTimeout(
-            () => overrun("run_limit", running()),
-            input.afterDrainLimitMs ?? 10_000,
-          );
-          return (await answer.afterDrain().catch(() => true)) === false
-            ? ("left_running" as const)
-            : null;
-        },
-        (error: unknown) => {
-          if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
-          // The provider waited for this answer too, as long as for a hook that ran.
-          time(true);
-          const blocked = error instanceof TerminalContextRunBlocked ? error.running : [];
-          running = () => blocked;
-          return "failed" as const;
-        },
-      )
-      .then((reason) => {
-        clearTimeout(watchdog);
-        settle(reason !== null);
-        if (reason !== null) overrun(reason, reason === "left_running" ? [] : running());
-        releaseWatch();
-      });
-  }
 }
 
 /**
@@ -261,11 +81,14 @@ export function startTerminalContextServer(
     runtimeHash: string;
     environment: NodeJS.ProcessEnv;
     lanes?: TerminalContextLanes;
+    onBusyDecline?: TerminalContextBusyDeclineListener;
   } & TerminalContextRunner,
 ): TerminalContextServer {
   let bound: { dev: number; ino: number } | null = null;
   const own = effectiveTerminalContextEnvironment(terminalContextEnvironment(input.environment));
   let busy = false;
+  /** The request the server itself serves, while `busy`. */
+  let serving: TerminalContextServing | null = null;
   let idle: (() => void) | null = null;
   const connections = new Set<Socket>();
   /** Connections the server answered with `A`: their client may already count as committed. */
@@ -284,19 +107,31 @@ export function startTerminalContextServer(
     socket.end(`${JSON.stringify({ declined: reason })}\n`);
   }
 
+  /** Declines a hook no slot could take, and notes what held each slot (ADR-0816). */
+  function declineBusy(socket: Socket, kind: TerminalContextKind) {
+    decline(socket, "busy");
+    const listener = input.onBusyDecline;
+    if (listener === undefined) return;
+    const server = serving?.holding() ?? null;
+    void (input.lanes?.slots() ?? Promise.resolve([])).then((lanes) =>
+      listener(kind, server, lanes),
+    );
+  }
+
   function accept(socket: Socket, request: TerminalContextRequest, rest: Buffer) {
     if (busy) {
-      if (input.lanes === undefined) return decline(socket, "busy");
+      if (input.lanes === undefined) return declineBusy(socket, request.kind);
       // A lane owns the connection from here; this process keeps no copy of it.
       connections.delete(socket);
       if (input.lanes.hand(socket, request, rest)) return;
       connections.add(socket);
-      return decline(socket, "busy");
+      return declineBusy(socket, request.kind);
     }
     busy = true;
     acceptedConnections.add(socket);
-    serveAcceptedTerminalContext(socket, request, rest, input, () => {
+    serving = serveAcceptedTerminalContext(socket, request, rest, input, () => {
       busy = false;
+      serving = null;
       idle?.();
     });
   }
