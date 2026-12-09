@@ -141,15 +141,9 @@ preparation_run() {
 }
 
 pr_preparation() {
-  # The CLI and the ADE prepare inside the PR with separate workflows (ADR-0749). A running one is
-  # reported first, then a failed one; otherwise both passed or never ran for this PR.
-  local cli ade
-  cli=$(preparation_run release-pull-request.yml "Prepare release in PR #$1") || return 1
-  ade=$(preparation_run ade-release-pull-request.yml "Prepare ADE release in PR #$1") || return 1
-  case "$cli" in completed/*|none) ;; *) echo "$cli"; return 0;; esac
-  case "$ade" in completed/*|none) ;; *) echo "ADE $ade"; return 0;; esac
-  case "$cli" in completed/success|none) ;; *) echo "$cli"; return 0;; esac
-  case "$ade" in completed/success|none) echo "$cli";; *) echo "ADE $ade";; esac
+  # Only the CLI prepares inside a pull request. The ADE prepares on its own lervo/release-ade
+  # branch from main, so no workflow prepares it in this PR (ADR-0803).
+  preparation_run release-pull-request.yml "Prepare release in PR #$1"
 }
 
 pr_fresh() {
@@ -180,7 +174,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/wait-release-candidate.sh" || { echo "can
 
 pr_prepared() {
   # A release-in-pull-request workflow's own commit; its verification is a dispatched run. 0 the CLI
-  # preparation, 4 the ADE preparation (ADR-0749), 1 neither, 3 unknown.
+  # preparation, 4 the ADE preparation (ADR-0803), 1 neither, 3 unknown.
   local who; who=$(gh_query api "repos/{owner}/{repo}/commits/$1" \
     --jq '"\(.commit.author.name)|\(.commit.message | split("\n")[0])"') || return 3
   case "$who" in
@@ -204,7 +198,7 @@ stale_instruction() {
   # A stale head's tip is neither bot preparation, which is judged as it is: a preparation committed
   # by hand or a review fix pushed on the bot's preparation sits on an intent already consumed, so
   # a preparation workflow would stop on the missing intent and only updating the branch refreshes
-  # it (ADR-0749).
+  # it (ADR-0803).
   echo "run 'gh pr update-branch $1', since its tip is no release preparation of the bot"
 }
 
@@ -270,7 +264,7 @@ pr_verified() {
   # A dispatch for the exact head decides; a prepared head waits for one, and a CLI-prepared head also
   # for its release matrix; otherwise PR checks decide. A passed head without a CLI preparation also
   # waits for main's release tag. The ADE preparation publishes no CLI release subjects, so it needs
-  # no matrix (ADR-0749).
+  # no matrix (ADR-0803).
   local head="$2" code matrix
   pinned=""
   pr_dispatched "$head"; code=$?
@@ -308,7 +302,7 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
       prep=$(pr_preparation "$target") || prep="unknown"
       case "$prep" in
         completed/success|none) ;;
-        completed/*|"ADE completed/"*) finish "PR #$target release preparation failed: $prep" 1;;
+        completed/*) finish "PR #$target release preparation failed: $prep" 1;;
         *) last="release preparation ${prep:-unknown}"; pause; continue;;
       esac
       head=$(gh_query pr view "$target" --json headRefOid --jq .headRefOid)

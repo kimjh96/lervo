@@ -58,7 +58,7 @@ jobs:
           [[ "${PR_NUMBER}" =~ ^[1-9][0-9]{0,8}$ ]] || { echo 'release_pull_request_invalid' >&2; exit 1; }
           target="$(gh pr view "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" \
             --json state,baseRefName,headRefName,headRefOid,isCrossRepository \
-            --jq 'select(.state == "OPEN" and .baseRefName == "main" and .isCrossRepository == false and (.headRefName | IN("main", "lervo/release-cli") | not)) | "\(.headRefOid) \(.headRefName)"')"
+            --jq 'select(.state == "OPEN" and .baseRefName == "main" and .isCrossRepository == false and (.headRefName | IN("main", "lervo/release-cli", "lervo/release-ade") | not)) | "\(.headRefOid) \(.headRefName)"')"
           [ -n "${target}" ] || { echo 'release_pull_request_ineligible' >&2; exit 1; }
           echo "head_sha=${target%% *}" >>"${GITHUB_OUTPUT}"
           echo "head_ref=${target#* }" >>"${GITHUB_OUTPUT}"
@@ -158,9 +158,9 @@ jobs:
     # image and Xcode that CI's native-runtime job uses (ADR-0581). Linux ignores the variable and
     # restores the verified build that the route job found instead (ADR-0593).
     runs-on: ${{ needs.route.outputs.runner || 'macos-15' }}
-    # One group per pull request for the CLI and the ADE preparation jobs (ADR-0749), so their pushes
-    # to the same head branch run one after the other. A label run that skips this job never enters
-    # the group, so it can neither replace a waiting preparation nor end as cancelled.
+    # One group per pull request, so two preparations of one head (a label and a dispatch) push one
+    # after the other. A label run that skips this job never enters the group, so it can neither
+    # replace a waiting preparation nor end as cancelled.
     concurrency:
       group: release-pull-request-${{ github.event.pull_request.number || inputs.pull_request }}
       cancel-in-progress: false
@@ -175,7 +175,7 @@ jobs:
           [[ "${PR_NUMBER}" =~ ^[1-9][0-9]{0,8}$ ]] || { echo 'release_pull_request_invalid' >&2; exit 1; }
           target="$(gh pr view "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" \
             --json state,baseRefName,headRefName,headRefOid,isCrossRepository \
-            --jq 'select(.state == "OPEN" and .baseRefName == "main" and .isCrossRepository == false and (.headRefName | IN("main", "lervo/release-cli") | not)) | "\(.headRefOid) \(.headRefName)"')"
+            --jq 'select(.state == "OPEN" and .baseRefName == "main" and .isCrossRepository == false and (.headRefName | IN("main", "lervo/release-cli", "lervo/release-ade") | not)) | "\(.headRefOid) \(.headRefName)"')"
           [ -n "${target}" ] || { echo 'release_pull_request_ineligible' >&2; exit 1; }
           echo "head_sha=${target%% *}" >>"${GITHUB_OUTPUT}"
           echo "head_ref=${target#* }" >>"${GITHUB_OUTPUT}"
