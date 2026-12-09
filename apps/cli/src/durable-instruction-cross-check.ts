@@ -2,6 +2,7 @@ import {
   durableInstructionCrossCheckInstruction,
   durableInstructionCrossCheckRequest,
   parseDurableInstructionCrossCheckResponse,
+  type CitedSectionText,
   type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
   type ReplacedRuleText,
@@ -33,6 +34,8 @@ export async function crossCheckDurableInstruction(input: {
   ownerTextOmitted?: boolean;
   replaces?: readonly ReplacedRuleText[];
   laterRules?: readonly ReplacedRuleText[];
+  /** ADR-0809: canonical document sections the owner's words adopt, as the repository holds them. */
+  citedSections?: readonly CitedSectionText[];
   instruction: GroundedDurableInstruction;
   readSelection?: ReadModelSelection;
 }): Promise<DurableInstructionCrossCheckVerdict> {
@@ -52,6 +55,7 @@ export async function crossCheckDurableInstruction(input: {
         ownerTextOmitted: input.ownerTextOmitted ?? false,
         replaces: input.replaces ?? [],
         ...(input.laterRules === undefined ? {} : { laterRules: input.laterRules }),
+        ...(input.citedSections === undefined ? {} : { citedSections: input.citedSections }),
         instruction: input.instruction,
       }),
     ),

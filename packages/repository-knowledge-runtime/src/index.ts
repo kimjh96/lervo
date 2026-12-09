@@ -326,6 +326,13 @@ export {
   type UnreadTerminalTexts,
 } from "./instruction-capture-terminal.js";
 export {
+  countLongOwnerTurn,
+  readLongOwnerTurns,
+  type LongOwnerTurnCount,
+  type LongOwnerTurnKind,
+  type LongOwnerTurns,
+} from "./instruction-capture-long-turns.js";
+export {
   clearHeldOwnerRule,
   dismissHeldCapture,
   heldOwnerRuleClosure,
@@ -340,10 +347,12 @@ export {
 export {
   findOwnerTurnByDigest,
   findOwnerTurns,
+  MAXIMUM_OWNER_TURN_RECORD_BYTES,
   recordOwnerTurn,
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
 export {
+  citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
@@ -351,10 +360,21 @@ export {
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
+  writeRuleSourceCitations,
   type RuleSentenceLabel,
   type RuleSource,
+  type RuleSourceCitedSection,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
+export {
+  CITED_SECTION_MISSING,
+  citedRuleJudgmentDue,
+  divergedCitedRules,
+  MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE,
+  rejudgeCitedRules,
+  type CitedRuleJudgment,
+  type CitedRuleOutcome,
+} from "./instruction-capture-cited-rejudge.js";
 export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,

@@ -123,9 +123,8 @@ async function queue(messageId: string, path: string): Promise<void> {
     saidAt: new Date(said ?? keptAt),
     now: new Date(),
   });
-  // Words the queue turns away, as too large, taught no rule: the owner's list counts them.
-  const lost = queued.status === "skipped" && queued.reason !== "empty_turn";
-  await forgetOwnerWords(path, messageId, lost ? new Date() : undefined);
+  // Words the queue turns away as too large are counted there, once, where the owner sees them.
+  await forgetOwnerWords(path, messageId);
   if (queued.status === "queued")
     await requestKnowledgeResidentCycle(repositoryRoot).catch(() => undefined);
 }

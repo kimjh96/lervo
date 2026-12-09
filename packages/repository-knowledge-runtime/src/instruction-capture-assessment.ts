@@ -202,15 +202,15 @@ export async function runGovernedCaptureCall(
 
 /**
  * The governed call for inputs that cost a repository read and name the call: `prepare` runs only
- * once the call is admitted, so a deferred call reads nothing. It returns null when what it read
- * needs no call; the admission is then released and nothing is sent (pli_d7c085ae).
+ * once the call is admitted, so a deferred call reads nothing. A `prepare` that may return null,
+ * when what it read needs no call, releases the admission and sends nothing (pli_d7c085ae).
  */
-export function runGovernedCaptureCallOnAdmission(
+export function runGovernedCaptureCallOnAdmission<Unneeded extends null = never>(
   input: Omit<GovernedCall, "call"> & {
     call: GovernedCallTerms;
-    prepare(): Promise<PreparedCallInputs | null>;
+    prepare(): Promise<PreparedCallInputs | Unneeded>;
   },
-): Promise<InstructionCaptureAssessmentCall | null> {
+): Promise<InstructionCaptureAssessmentCall | Unneeded> {
   return runPreparedGovernedCall(input);
 }
 

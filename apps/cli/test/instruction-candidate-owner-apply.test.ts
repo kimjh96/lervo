@@ -32,9 +32,9 @@ import { applyStoredInstructionCandidates } from "../src/durable-instruction-aut
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
 import {
   instructionCaptureAttentionItems,
-  readInstructionCaptureAttention,
   instructionCaptureCompactLines,
 } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { formatLearnedNotice } from "../src/learned-notice-format.js";
 import { projectLearnedNotice } from "../src/learned-notice-projection.js";
 import { runCli } from "../src/main.js";

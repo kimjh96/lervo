@@ -136,6 +136,22 @@ describe("attention authority at consequential effects", () => {
       title: "Settled",
       capturedAt: healthNow.toISOString(),
     },
+    cited_section_diverged: {
+      ...base,
+      kind: "cited_section_diverged",
+      state: "lervo_debt",
+      itemId: "cited_section_diverged_rule_0123456789abcdef01234567",
+      ruleId: "rule_0123456789abcdef01234567",
+      title: "Follow the code convention",
+      sections: [
+        {
+          path: "docs/foundation/code-convention.md",
+          heading: "Module split",
+          reasonIds: ["cited_section_obligation_added"],
+        },
+      ],
+      divergedAt: healthNow.toISOString(),
+    },
     instruction_capture_blocked: {
       ...base,
       kind: "instruction_capture_blocked",
@@ -460,6 +476,15 @@ describe("attention authority at consequential effects", () => {
       count: 3,
       since: healthNow.toISOString(),
     },
+    owner_turns_too_long: {
+      ...base,
+      kind: "owner_turns_too_long",
+      state: "informational",
+      itemId: "owner_turns_too_long",
+      unkept: { count: 1, largestBytes: 300 * 1024 },
+      unassessed: { count: 2, largestBytes: 20 * 1024 },
+      since: healthNow.toISOString(),
+    },
     work_for_owner: {
       ...base,
       kind: "work_for_owner",
@@ -617,6 +642,8 @@ describe("attention authority at consequential effects", () => {
     ["durable_instruction_candidate", "knowledge resident", false],
     ["captured_decision", "knowledge resident", false],
     ["instruction_capture_blocked", "knowledge resident", false],
+    // ADR-0809: the rule stays in force; an agent restates it from the changed section.
+    ["cited_section_diverged", "agent", false],
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
@@ -667,6 +694,7 @@ describe("attention authority at consequential effects", () => {
     ["conversation_cleanup_degraded", "owner", true],
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
+    ["owner_turns_too_long", "knowledge resident", false],
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],
@@ -694,6 +722,11 @@ describe("attention authority at consequential effects", () => {
       attribution({ ...items.captured_decision, heldKind: "cross_check_disagreement" }),
     ).toMatchObject({
       recommendation: "Keep the rejected rule as debt until the owner states it again",
+    });
+    expect(attribution(items.cited_section_diverged)).toMatchObject({
+      waitingSince: healthNow.toISOString(),
+      recommendation: "Restate the rule from the owner's words and the changed sections",
+      inspectCommand: "lervo knowledge rules show rule_0123456789abcdef01234567",
     });
     expect(attribution(items.instruction_capture_blocked)).toMatchObject({
       waitingSince: healthNow.toISOString(),
