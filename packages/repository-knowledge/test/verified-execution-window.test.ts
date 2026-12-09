@@ -409,6 +409,145 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     }
   });
 
+  it.each([
+    { label: "ahead of", anchorSeq: (window: number) => window + 6 },
+    { label: "behind", anchorSeq: (window: number) => window - 6 },
+  ])(
+    "extends the window from its own head when a collection left the anchor $label it",
+    ({ anchorSeq }) => {
+      const rows = append([], 300);
+      const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+      collectVerifiedExecutionWindow({
+        events: counted(rows),
+        ...bounds,
+        anchorRoot: root,
+        now: audited,
+      });
+      append(rows, 12);
+      // A collection that wrote only the anchor: one that lost the window to a racing one, or a
+      // build that keeps no window. The window still runs through 300.
+      const moved = rows[anchorSeq(300) - 1]!;
+      writeFileSync(
+        anchorFile(),
+        `${JSON.stringify({ ...anchor(), seq: moved.seq, eventId: moved.eventId, eventHash: moved.eventHash })}\n`,
+      );
+      append(rows, 6);
+      const events = counted(rows);
+      const sources = collectVerifiedExecutionWindow({
+        events,
+        ...bounds,
+        anchorRoot: root,
+        now: hours(1),
+      });
+      expect(events.reads.newest).toBe(0);
+      expect(events.reads.forwardFrom).toEqual([300]);
+      expect(new Set(sources.map((source) => source.path)).size).toBe(sources.length);
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+      expect(anchor()).toMatchObject({ seq: 318, auditedAt: audited.toISOString() });
+
+      append(rows, 3);
+      const next = counted(rows);
+      collectVerifiedExecutionWindow({ events: next, ...bounds, anchorRoot: root, now: hours(2) });
+      expect(next.reads.newest).toBe(0);
+      expect(next.reads.forwardFrom).toEqual([318]);
+    },
+  );
+
+  it("writes nothing when another collection that read the same window moved it first", () => {
+    const rows = append([], 300);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    collectVerifiedExecutionWindow({
+      events: counted(rows),
+      ...bounds,
+      anchorRoot: root,
+      now: audited,
+    });
+    const through310 = append(rows, 10).slice();
+    append(rows, 2);
+    const exec = DatabaseSync.prototype.exec;
+    let raced = false;
+    const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      if (!raced && sql === "BEGIN IMMEDIATE") {
+        raced = true;
+        // This collection read the window through 300; before it writes, another one that read
+        // the same window writes it through 312.
+        collectVerifiedExecutionWindow({
+          events: counted(rows),
+          ...bounds,
+          anchorRoot: root,
+          now: hours(1),
+        });
+      }
+      return exec.call(this, sql);
+    });
+    try {
+      const sources = collectVerifiedExecutionWindow({
+        events: counted(through310),
+        ...bounds,
+        anchorRoot: root,
+        now: hours(1),
+      });
+      expect(raced).toBe(true);
+      expect(sources).toEqual(
+        collectVerifiedExecutionWindow({ events: counted(through310), ...bounds }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const db = new DatabaseSync(windowFile(), { readOnly: true });
+    const header = db.prepare("SELECT through_seq FROM header").get() as { through_seq: number };
+    const held = db.prepare("SELECT event_id FROM members ORDER BY position").all() as {
+      event_id: string;
+    }[];
+    db.close();
+    expect(header.through_seq).toBe(312);
+    expect(new Set(held.map((row) => row.event_id)).size).toBe(held.length);
+    expect(held.map((row) => `@event/${row.event_id}`)).toEqual(
+      collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }).map(
+        (source) => source.path,
+      ),
+    );
+  });
+
+  it("reads the window newest first when it runs through an event after the observed head", () => {
+    const rows = append([], 300);
+    const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+    collectVerifiedExecutionWindow({
+      events: counted(rows),
+      ...bounds,
+      anchorRoot: root,
+      now: audited,
+    });
+    append(rows, 12);
+    collectVerifiedExecutionWindow({
+      events: counted(rows),
+      ...bounds,
+      anchorRoot: root,
+      now: hours(1),
+    });
+    // This collection observed the head at 306; the window was written through 312 since, and
+    // the store already holds its events. The anchor is one this collection can use.
+    const observed = rows[305]!;
+    writeFileSync(
+      anchorFile(),
+      `${JSON.stringify({ ...anchor(), seq: 300, eventId: rows[299]!.eventId, eventHash: rows[299]!.eventHash })}\n`,
+    );
+    const events = { ...counted(rows), latest: () => observed };
+    const sources = collectVerifiedExecutionWindow({
+      events,
+      ...bounds,
+      anchorRoot: root,
+      now: hours(2),
+    });
+    expect(events.reads.newest).toBeGreaterThan(0);
+    expect(sources).toEqual(
+      collectVerifiedExecutionWindow({ events: counted(rows.slice(0, 306)), ...bounds }),
+    );
+  });
+
   it("reads the window newest first again when the carried window does not hold", () => {
     const rows = append([], 300);
     const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
@@ -435,6 +574,19 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     collect(0);
     const edits: (() => void)[] = [
       sql(`UPDATE header SET through_hash = 'sha256:${"f".repeat(64)}'`),
+      // A header whose sequence is not the sequence of the event it names.
+      sql("UPDATE header SET through_seq = through_seq - 1"),
+      // A header naming the event before the one it runs through, under that event's own hash.
+      edit((db) => {
+        const header = db.prepare("SELECT through_seq FROM header").get() as {
+          through_seq: number;
+        };
+        const before = rows[header.through_seq - 2]!;
+        db.prepare("UPDATE header SET through_event_id = ?, through_hash = ?").run(
+          before.eventId,
+          before.eventHash,
+        );
+      }),
       sql("UPDATE header SET project_id = 'prj_otherfixture'"),
       sql("UPDATE header SET maximum_events = 10"),
       // A changed member its hash does not match.
