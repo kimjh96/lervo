@@ -296,25 +296,21 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
   if (input.history === null || !input.history.complete)
     return unknownHealthMeasure("event_history_unavailable_or_bounded", [EVENTS]);
   const start = input.now.getTime() - 7 * DAY;
-  const events = input.history.events.filter(
+  const events = input.history.activity.filter(
     (e) => Date.parse(e.occurredAt) <= input.now.getTime(),
   );
   const lastInjectedAt =
     events.filter((e) => e.type === "context.injected").at(-1)?.occurredAt ?? null;
   const window = events.filter((e) => Date.parse(e.occurredAt) >= start);
-  const turns = window
-    .filter((e) => e.type === "terminal.turn.observed")
-    .map((e) => e.payload as { selectedCount?: unknown; pathMentionCount?: unknown });
-  const counted = (value: unknown) =>
-    Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0;
+  const turns = window.filter((e) => e.type === "terminal.turn.observed");
   const value = {
     windowStart: new Date(start).toISOString(),
     lastInjectedAt,
     referencedCount: window.filter((e) => e.type === "context.referenced").length,
     terminalPreparedCount: window.filter((e) => e.type === "terminal.context.prepared").length,
     turnCount: turns.length,
-    selectedTurnCount: turns.filter((turn) => counted(turn.selectedCount) > 0).length,
-    pathMentionCount: turns.reduce((sum, turn) => sum + counted(turn.pathMentionCount), 0),
+    selectedTurnCount: turns.filter((turn) => turn.selectedCount > 0).length,
+    pathMentionCount: turns.reduce((sum, turn) => sum + turn.pathMentionCount, 0),
     replay: input.findReplay ?? null,
     ...(input.governance == null ? {} : input.governance),
   };

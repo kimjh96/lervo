@@ -6,6 +6,7 @@ import {
   type HealthProjectionSources,
 } from "../src/repository-health-projection.js";
 import {
+  healthActivity,
   readHealthEventHistory,
   recordedConvergenceStops,
 } from "../src/repository-health-events.js";
@@ -83,7 +84,7 @@ function sources(): HealthProjectionSources {
       deferredDocumentCount: 0,
       coverage: { complete: true },
     } as unknown as RepositoryLayoutMigrationPlan,
-    history: { events: [], complete: true },
+    history: { events: [], activity: [], complete: true },
   };
 }
 
@@ -366,12 +367,12 @@ describe("health projection from recorded sources", () => {
 
   it("counts only the seven-day window and never calls bounded partial history zero", () => {
     const input = sources();
-    input.history!.events = [
+    input.history!.activity = [
       event("context.referenced", 1, "2026-10-01T00:00:00Z", {}),
       event("context.injected", 2, "2026-10-30T00:00:00Z", {}),
       event("context.referenced", 3, "2026-10-31T01:00:00Z", {}),
       event("terminal.context.prepared", 4, "2026-10-31T01:10:00Z", {}),
-    ];
+    ].map(healthActivity);
     expect(projectRepositoryHealth(input).measures.find.value).toMatchObject({
       referencedCount: 1,
       terminalPreparedCount: 1,
@@ -382,30 +383,36 @@ describe("health projection from recorded sources", () => {
       status: "unknown",
       value: null,
     });
-    let calls = 0;
-    const history = readHealthEventHistory(
-      {
-        list: ({ afterSeq = 0, limit = 1000 } = {}) => {
-          calls++;
-          return Array.from({ length: limit }, (_, i) =>
-            event("context.referenced", afterSeq + i + 1, healthNow.toISOString(), {}),
-          );
+    const endless = (type: string) => {
+      let calls = 0;
+      const history = readHealthEventHistory(
+        {
+          list: ({ afterSeq = 0, limit = 1000 } = {}) => {
+            calls++;
+            return Array.from({ length: limit }, (_, i) =>
+              event(type, afterSeq + i + 1, healthNow.toISOString(), {}),
+            );
+          },
         },
-      },
-      healthNow,
-    );
-    expect(history.complete).toBe(false);
-    expect(calls).toBeLessThanOrEqual(11);
+        healthNow,
+      );
+      return { complete: history.complete, calls };
+    };
+    // Stage records are kept whole up to their bound; activity only up to the scan bound.
+    expect(endless("repository.knowledge.stage.recorded")).toEqual({ complete: false, calls: 11 });
+    expect(endless("context.referenced")).toEqual({ complete: false, calls: 250 });
   });
 
   it("proves Find from terminal turns that select and cite governing documents", () => {
     const input = sources();
     const turn = (seq: number, selectedCount: number, pathMentionCount: number) =>
-      event("terminal.turn.observed", seq, "2026-10-30T00:00:00Z", {
-        selectedCount,
-        pathMentionCount,
-      });
-    input.history!.events = [turn(1, 0, 0), turn(2, 2, 0), turn(3, 0, 0)];
+      healthActivity(
+        event("terminal.turn.observed", seq, "2026-10-30T00:00:00Z", {
+          selectedCount,
+          pathMentionCount,
+        }),
+      );
+    input.history!.activity = [turn(1, 0, 0), turn(2, 2, 0), turn(3, 0, 0)];
     const unproven = projectRepositoryHealth(input).measures.find;
     expect(unproven).toMatchObject({
       status: "gap",
@@ -418,7 +425,7 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "3/4 changing turns missed governing canon",
     );
-    input.history!.events.push(turn(4, 1, 1));
+    input.history!.activity.push(turn(4, 1, 1));
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "within_target",
       value: { turnCount: 4, selectedTurnCount: 2, pathMentionCount: 1 },
@@ -447,8 +454,46 @@ describe("health projection from recorded sources", () => {
     expect(history.complete).toBe(true);
     expect(history.events.map((item) => item.type)).toEqual([
       "repository.knowledge.stage.recorded",
-      "terminal.turn.observed",
     ]);
+    expect(history.activity.map((item) => item.type)).toEqual(["terminal.turn.observed"]);
+  });
+
+  it("measures Find and the longest stop from more recent turns than the stage bound", () => {
+    // This repository on 2026-12-09: 24,841 turn events in eight days beside 1,722 stage records.
+    const input = sources();
+    const stored = [
+      event("repository.knowledge.stage.recorded", 1, "2026-10-30T00:00:00Z", {
+        obligationId: "one",
+        state: "attention_required",
+      }),
+      ...Array.from({ length: 24_000 }, (_, index) =>
+        event("terminal.turn.observed", index + 2, "2026-10-30T12:00:00Z", {
+          selectedCount: 1,
+          pathMentionCount: index % 2,
+        }),
+      ),
+      event("repository.knowledge.stage.recorded", 24_002, "2026-10-31T00:00:00Z", {
+        obligationId: "one",
+        state: "current",
+      }),
+    ];
+    input.history = readHealthEventHistory(
+      {
+        list: ({ afterSeq = 0, limit = 1000 } = {}) =>
+          stored.filter((item) => item.seq > afterSeq).slice(0, limit),
+      },
+      healthNow,
+    );
+    expect(input.history.complete).toBe(true);
+    const health = projectRepositoryHealth(input);
+    expect(health.measures.find).toMatchObject({
+      status: "within_target",
+      value: { turnCount: 24_000, selectedTurnCount: 24_000, pathMentionCount: 12_000 },
+    });
+    expect(health.measures.longestStop.value).toMatchObject({
+      since: "2026-10-30T00:00:00Z",
+      ageMilliseconds: 86_400_000,
+    });
   });
 
   it("produces identical bytes for equal Mac and WSL source values without host paths or environment", () => {

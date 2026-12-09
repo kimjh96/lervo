@@ -125,9 +125,11 @@ checked); see lervo knowledge convergence status.`
   after an hour so an idle repository's measure does not expire.
   The first two findings are gaps. A summary older than one day, or a failed
   rebuild, is unknown. This measure never invokes lint.
-- **Find:** the reader keeps whole stage history and only eight days of per-turn
-  activity, retaining at most 10,000 events from at most 250,000 scanned; overflow
-  or failed reads are unknown. It establishes recorded last injection, seven-day
+- **Find:** the reader keeps whole stage history, at most 10,000 stage records,
+  and every per-turn activity record of the last eight days in a reduced form.
+  A full read pages activity back from the head only to the window start, so
+  the 250,000-event scan bound follows the window, not the store's age; overflow
+  or failed reads are unknown ([ADR-0804](../../../decisions/execution/grounding/0804-bound-health-history-by-stages-and-the-activity-window.md)). It establishes recorded last injection, seven-day
   reference/preparation counts, and terminal turns with selected documents and
   path citations. Either managed injection with references or terminal selection
   with citations proves Find ([ADR-0550](../../../decisions/execution/grounding/0550-measure-find-on-terminal-turns-and-replay-past-changes.md)).

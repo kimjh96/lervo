@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e30ad3ae6f3bf936af81fdb4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Health keeps Find and the longest stop measured on a busy repository: stage records are kept whole and per-turn activity is read back only to its eight-day window."
