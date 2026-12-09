@@ -11,7 +11,7 @@ import {
   loadProjectManifest,
   resolveProjectPaths,
 } from "@lervo/project";
-import type { ProjectStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
@@ -25,13 +25,13 @@ afterEach(async () => {
 });
 
 /** A store with `opens` handles, as separate processes each open one. */
-async function store(opens: number): Promise<ProjectStorage[]> {
+async function store(opens: number): Promise<KnowledgeStoreStorage[]> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-fold-file-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_fold_file_0001" }));
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
-  const handles: ProjectStorage[] = [];
+  const handles: KnowledgeStoreStorage[] = [];
   for (let open = 0; open < opens; open += 1) {
     const events = await SQLiteEventStore.open({
       path: paths.eventDatabase,
@@ -41,7 +41,6 @@ async function store(opens: number): Promise<ProjectStorage[]> {
     opened.push(events);
     handles.push({
       manifest,
-      paths,
       events,
       artifacts: await FileSystemCas.open(paths.cas),
       writableEventSchemaVersion: 21,
@@ -59,7 +58,10 @@ async function directory(): Promise<string> {
 }
 
 /** `storage` with a count of the ledger rows its reads list. */
-function counted(storage: ProjectStorage): { storage: ProjectStorage; rows: () => number } {
+function counted(storage: KnowledgeStoreStorage): {
+  storage: KnowledgeStoreStorage;
+  rows: () => number;
+} {
   let rows = 0;
   const events = new Proxy(storage.events, {
     get(target, property) {
@@ -76,7 +78,7 @@ function counted(storage: ProjectStorage): { storage: ProjectStorage; rows: () =
   return { storage: { ...storage, events }, rows: () => rows };
 }
 
-const acknowledge = (storage: ProjectStorage, session: number) =>
+const acknowledge = (storage: KnowledgeStoreStorage, session: number) =>
   acknowledgeKnowledge(storage, {
     sessionDigest: `sha256:${session.toString(16).padStart(64, "0")}`,
     agentId: `agt_${"a".repeat(24)}`,
@@ -87,7 +89,7 @@ const acknowledge = (storage: ProjectStorage, session: number) =>
   });
 
 /** The store's ledger as a new process reads it: with no fold kept in memory from an earlier read. */
-async function readInNewProcess(storage: ProjectStorage) {
+async function readInNewProcess(storage: KnowledgeStoreStorage) {
   vi.resetModules();
   const { readKnowledgeStore } = await import("../src/knowledge-store.js");
   const { storage: read, rows } = counted(storage);
@@ -95,7 +97,7 @@ async function readInNewProcess(storage: ProjectStorage) {
 }
 
 /** The ledger folded from the store's first event, by a handle no fold was ever kept for. */
-async function foldedFromStart(storage: ProjectStorage) {
+async function foldedFromStart(storage: KnowledgeStoreStorage) {
   const { directory: _, ...unkept } = storage;
   return (await readInNewProcess(unkept)).ledger;
 }
@@ -106,7 +108,7 @@ async function foldedFromStart(storage: ProjectStorage) {
 // from it: it lists the event the kept fold ends at and what came after, not the store's history.
 it("folds a new process on from the fold kept beside the store, to the ledger a fresh fold reads", async () => {
   const [writer, reader] = await store(2);
-  const kept = { ...writer, directory: await directory() };
+  const kept = { ...writer!, directory: await directory() };
   for (let session = 1; session <= 300; session += 1) acknowledge(kept, session);
   expect(existsSync(ledgerFoldPath(kept.directory))).toBe(true);
 
@@ -127,7 +129,7 @@ it("keeps no fold for a store with fewer ledger events than one replacement cove
 });
 
 /** A store with a fold kept beside it and its ledger events' count. */
-async function keptStore(): Promise<{ storage: ProjectStorage; directory: string }> {
+async function keptStore(): Promise<{ storage: KnowledgeStoreStorage; directory: string }> {
   const [writer, reader] = await store(2);
   const storeDirectory = await directory();
   for (let session = 1; session <= 300; session += 1)
