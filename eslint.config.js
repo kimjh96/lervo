@@ -415,8 +415,6 @@ export default defineConfig(
       // A name pressed to rename it in place, which then turns into a NameField.
       "apps/ade/src/features/agents/view/AgentProfile.tsx",
       "apps/ade/src/features/workspace-header/view/ConversationTitle.tsx",
-      // A select field with a visible label.
-      "apps/ade/src/features/agents/view/RoleFields.tsx",
       // A pressable mark that opens a popover.
       "apps/ade/src/features/agents/view/ProfileMark.tsx",
       "apps/ade/src/features/conversation/view/OriginMarker.tsx",
@@ -430,8 +428,6 @@ export default defineConfig(
       // The disclosure row (pli_a62f7f35).
       "apps/ade/src/features/conversation/view/StatusLine.tsx",
       "apps/ade/src/features/conversation/view/ToolLine.tsx",
-      // A location chooser that opens the system folder panel.
-      "apps/ade/src/features/projects/view/AddProjectSheet.tsx",
       // A choice card.
       "apps/ade/src/features/start/view/FirstRunWelcome.tsx",
       // A fold mark inside a row's button, for the pointer only; the keys fold from the row.
