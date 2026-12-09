@@ -5,6 +5,9 @@ import {
   type KnowledgeRuleHeldKept,
 } from "@lervo/repository-knowledge";
 
+import { forgetRuleSource } from "./instruction-capture-rule-source.js";
+import { generatedRuleIdOf } from "./instruction-store-planning.js";
+
 export interface AppliedDurableInstruction {
   schemaVersion: 1;
   status: "applied" | "current";
@@ -29,12 +32,22 @@ export interface AppliedDurableInstruction {
   enforcementPlaced?: boolean;
 }
 
-/** Removes an applied candidate from the queue; `now` is kept for callers that record the time. */
+/**
+ * Settles an applied candidate, wherever its rule went: each rule it replaced is no longer in force,
+ * so this Mac forgets who said it and which sections it cited, and a later change to those sections
+ * never re-judges or names a retired rule; then the candidate leaves the queue. The sources are
+ * forgotten first, so a failure leaves the candidate queued for the next apply.
+ */
 export async function resolveAppliedCandidate(input: {
   repositoryRoot: string;
   candidate: DurableInstructionCandidateInspection;
-  now: Date;
+  /** The generated rule paths the candidate replaced. */
+  replacedPaths: readonly string[];
 }): Promise<void> {
+  for (const path of input.replacedPaths) {
+    const ruleId = generatedRuleIdOf(path);
+    if (ruleId !== undefined) await forgetRuleSource(input.repositoryRoot, ruleId);
+  }
   await removeDurableInstructionCandidate({
     repositoryRoot: input.repositoryRoot,
     candidateId: input.candidate.candidateId,
