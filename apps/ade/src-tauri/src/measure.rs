@@ -94,7 +94,12 @@ pub fn measure_store(
     window: WebviewWindow,
 ) -> Result<&'static str, String> {
     state.inner().as_ref().ok_or("measurement_off")?;
-    match persistent(&window) {
+    store_name(persistent(&window))
+}
+
+/// The answer `measure_store` gives for what the webview reported about its store.
+fn store_name(persistent: Option<bool>) -> Result<&'static str, String> {
+    match persistent {
         Some(false) => Ok(PRIVATE_STORE),
         Some(true) => Ok("persistent"),
         None => Err("measure_store_unread".to_owned()),
@@ -177,7 +182,17 @@ pub fn measure_opaque(
 
 #[cfg(test)]
 mod tests {
-    use super::{Measurement, scenario_name};
+    use super::{Measurement, PRIVATE_STORE, scenario_name, store_name};
+
+    /// A capture keeps a frame only for `PRIVATE_STORE`, so a store on disk, the user's, must
+    /// never answer it, and an unread store must refuse rather than pass.
+    #[test]
+    fn only_a_store_in_memory_answers_the_private_mark() {
+        assert_eq!(store_name(Some(false)), Ok(PRIVATE_STORE));
+        assert_eq!(store_name(Some(true)), Ok("persistent"));
+        assert_ne!(store_name(Some(true)), Ok(PRIVATE_STORE));
+        assert_eq!(store_name(None), Err("measure_store_unread".to_owned()));
+    }
 
     fn measuring(scenario: &str) -> Measurement {
         Measurement {

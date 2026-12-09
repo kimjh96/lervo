@@ -190,29 +190,57 @@ mod tests {
         windows.iter().filter(|w| w["create"] != false).count()
     }
 
+    /// Every Tauri configuration of the shell, with whether it must list the window.
+    const CONFIGURATIONS: [(&str, &str, bool); 3] = [
+        ("tauri.conf.json", include_str!("../tauri.conf.json"), true),
+        (
+            "tauri.macos.conf.json",
+            include_str!("../tauri.macos.conf.json"),
+            true,
+        ),
+        (
+            "tauri.bundle.conf.json",
+            include_str!("../tauri.bundle.conf.json"),
+            false,
+        ),
+    ];
+
     /// A platform's or the bundle's configuration replaces the whole window list, so each file
     /// that lists a window must leave it to `open`, or the configured window takes the label `open`
     /// needs. The bundle's applies only to a release build, where a second window would stop the
     /// start.
     #[test]
     fn every_configuration_leaves_the_window_to_the_shell() {
-        for (name, source, lists) in [
-            ("tauri.conf.json", include_str!("../tauri.conf.json"), true),
-            (
-                "tauri.macos.conf.json",
-                include_str!("../tauri.macos.conf.json"),
-                true,
-            ),
-            (
-                "tauri.bundle.conf.json",
-                include_str!("../tauri.bundle.conf.json"),
-                false,
-            ),
-        ] {
+        for (name, source, lists) in CONFIGURATIONS {
             let listed = windows(name, source);
             assert!(!lists || !listed.is_empty(), "{name} lists no window");
             assert_eq!(created(&listed), 0, "{name} creates its window");
         }
+    }
+
+    /// A configuration added beside these, such as `tauri.windows.conf.json`, joins the check
+    /// above instead of creating its window unseen.
+    #[test]
+    fn the_check_reads_every_configuration_beside_it() {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut present: Vec<String> = std::fs::read_dir(directory)
+            .expect("the shell's directory")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|name| name.starts_with("tauri") && name.ends_with(".conf.json"))
+            .collect();
+        present.sort();
+        let mut checked: Vec<String> = CONFIGURATIONS
+            .iter()
+            .map(|(name, _, _)| (*name).to_owned())
+            .collect();
+        checked.sort();
+        assert_eq!(present, checked);
     }
 
     #[test]
