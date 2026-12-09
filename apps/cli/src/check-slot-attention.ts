@@ -4,9 +4,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import type { HeavyCheckQueueAttentionItemV1 } from "@lervo/application-contract";
-
-import { openHostCheckSlots } from "./check-slot-host.js";
-import { type CheckSlotSnapshot, defaultCheckSlotDirectory } from "./check-slot-store.js";
+import {
+  type CheckSlotSnapshot,
+  defaultCheckSlotDirectory,
+  openHostCheckSlots,
+} from "@lervo/node-work-admission";
 
 /** A wait at least this long in the last hour keeps the item, even when nothing waits now. */
 const NOTABLE_WAIT_MS = 5000;

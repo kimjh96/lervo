@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { overlayStyles, useOverlayClosing } from "../Overlay";
 import { insideWindow, keepInView, MENU_GAP, MENU_MARGIN } from "../placement";
 import { menuStyles } from "../PopoverMenu";
 import { scrollEdgesClass, useScrollEdges } from "../scroll";
@@ -46,11 +47,13 @@ export function SuggestionList(props: {
     const row = document.getElementById(suggestionId(id, active));
     if (list !== null && row !== null) keepInView(list, row);
   }, [rows, id, active]);
-  // A list that closes stays until its sinking ends; under reduced motion it leaves at once.
+  // A list that closes stays until its glass has sunk, or the overlay's fallback ends it; under
+  // reduced motion it leaves at once.
   const [shown, setShown] = useState(props.open);
   if (props.open && !shown) setShown(true);
   if (!props.open && shown && matchMedia("(prefers-reduced-motion: reduce)").matches)
     setShown(false);
+  const closing = useOverlayClosing(shown && !props.open, () => setShown(false));
   // A closing list sinks where it was, with what it last showed: the field drops its query as it
   // closes, which would move the list to the window's corner and refill it with every agent.
   const [last, setLast] = useState({ anchor: props.anchor, items: props.items });
@@ -74,7 +77,7 @@ export function SuggestionList(props: {
       id={props.id}
       role="listbox"
       aria-label={props.label}
-      className={menuStyles.menu}
+      className={`${menuStyles.menu} ${overlayStyles.glass}`}
       data-above=""
       data-wide=""
       data-closing={props.open ? undefined : ""}
@@ -84,13 +87,11 @@ export function SuggestionList(props: {
         maxHeight: Math.max(0, anchor.top - MENU_GAP - MENU_MARGIN),
       }}
       // Only the list's own closing ends it, not a row's fade that bubbles here.
-      onAnimationEnd={(event) => {
-        if (!props.open && event.target === event.currentTarget) setShown(false);
-      }}
+      onAnimationEnd={closing.onAnimationEnd}
       // The field keeps the focus: a press on the list never takes it.
       onPointerDown={(event) => event.preventDefault()}
     >
-      <div ref={rows} className={`${menuStyles.rows} ${scrollEdgesClass}`}>
+      <div ref={rows} className={`${menuStyles.rows} ${overlayStyles.content} ${scrollEdgesClass}`}>
         {items.map((item, at) => {
           return (
             <div

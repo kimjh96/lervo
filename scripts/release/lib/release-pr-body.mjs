@@ -62,6 +62,15 @@ The fixed branch ref uses an exact predecessor lease. Superseded main, changed i
 
 ${managedEnd}
 `;
+  return keepUnmanagedBody({ generated, existingBody, managedStart, managedEnd });
+}
+
+/**
+ * The generated body for a new pull request; for an existing one, its body with only the block
+ * between the managed markers replaced, so text a person added outside it stays. A body whose
+ * markers are missing, repeated, or out of order has no known owner and throws.
+ */
+export function keepUnmanagedBody({ generated, existingBody, managedStart, managedEnd }) {
   if (existingBody === undefined) return generated;
   if (
     typeof existingBody !== "string" ||

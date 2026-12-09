@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c44af174be7f63b8bc1e9f25"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A --learned lesson named only by its paths no longer replaces an existing lesson; the command shows that lesson and asks for a subject"

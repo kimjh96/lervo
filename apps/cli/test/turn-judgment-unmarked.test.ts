@@ -111,28 +111,26 @@ describe("a turn whose prompt opened no open-turn marker", () => {
     ]);
   });
 
-  it("is judged again by the session's next Stop when its check did not finish", async () => {
+  it("is left with its range for the resident when its check did not finish", async () => {
     const first = await unmarkedTurn([prompt("p-1"), assistant("m1", "Running the checks now.")], {
       ask: async () => ({ status: "failed", reason: "timeout" }),
     });
     expect(await turnJudgmentAtStop(first.input, first.ports)).toBeNull();
-    expect(await record(first.root)).toMatchObject([
-      { status: "unchecked", reason: "timeout", transcript: { start: 0, end: 2 } },
-    ]);
+    const [unchecked] = await record(first.root);
+    expect(unchecked).toMatchObject({
+      status: "unchecked",
+      reason: "timeout",
+      transcript: { start: 0, end: 2 },
+    });
     first.transcript.lines.push(prompt("p-2"), assistant("m2", "다음 턴이에요."));
     const next = await setUp({ lines: [] });
     next.closeMarker();
     const later = new Date(now.getTime() + 60_000);
     next.ports.now = () => later;
-    expect(await turnJudgmentAtStop(first.input, next.ports)).toContain(
-      "of an earlier turn that ended at",
-    );
+    // The next Stop judges its own prompt's turn alone; the resident judges p-1 (ADR-0796).
+    expect(await turnJudgmentAtStop(first.input, next.ports)).toBeNull();
     const [earlier, own] = await readTurnJudgments(first.root, later);
-    expect(earlier).toMatchObject({
-      turnKey: promptKey("p-1"),
-      status: "judged",
-      violations: [{ quote: "Running the checks now." }],
-    });
+    expect(earlier).toEqual({ ...unchecked, status: "unchecked" });
     expect(own).toMatchObject({ turnKey: promptKey("p-2"), transcript: { start: 2, end: 4 } });
   });
 

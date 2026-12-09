@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import {
   checkDocumentFreshnessAtCommit,
   documentFreshnessUncheckedNotice,
+  DOCUMENT_FRESHNESS_COMMIT_GATE_MS,
 } from "@lervo/repository-knowledge";
 
 import { inspectKnowledgeGitHooks } from "./knowledge-git-hooks.js";
@@ -28,10 +29,14 @@ export type CommitPathScope = "staged" | "working_tree";
 const COMMIT_PATHS_TIMEOUT_MS = 1_000;
 const COMMIT_PATHS_MAX_BUFFER = 8 * 1024 * 1024;
 
-async function gitPaths(executionRoot: string, args: string[]): Promise<string[]> {
+async function gitPaths(
+  executionRoot: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<string[]> {
   const { stdout } = await run("git", args, {
     cwd: executionRoot,
-    timeout: COMMIT_PATHS_TIMEOUT_MS,
+    timeout: timeoutMs,
     maxBuffer: COMMIT_PATHS_MAX_BUFFER,
   });
   return stdout.split("\0").filter(Boolean);
@@ -41,12 +46,17 @@ async function gitPaths(executionRoot: string, args: string[]): Promise<string[]
 export async function commitPaths(
   executionRoot: string,
   scope: CommitPathScope,
+  timeoutMs: number = COMMIT_PATHS_TIMEOUT_MS,
 ): Promise<string[]> {
   if (scope === "staged")
-    return gitPaths(executionRoot, ["diff", "--cached", "--name-only", "-z", "--no-renames"]);
+    return gitPaths(
+      executionRoot,
+      ["diff", "--cached", "--name-only", "-z", "--no-renames"],
+      timeoutMs,
+    );
   const [tracked, untracked] = await Promise.all([
-    gitPaths(executionRoot, ["diff", "HEAD", "--name-only", "-z", "--no-renames"]),
-    gitPaths(executionRoot, ["ls-files", "--others", "--exclude-standard", "-z"]),
+    gitPaths(executionRoot, ["diff", "HEAD", "--name-only", "-z", "--no-renames"], timeoutMs),
+    gitPaths(executionRoot, ["ls-files", "--others", "--exclude-standard", "-z"], timeoutMs),
   ]);
   return [...new Set([...tracked, ...untracked])];
 }
@@ -54,13 +64,21 @@ export async function commitPaths(
 /**
  * The commit's freshness notice, or null when the commit makes no living document suspect. A
  * check that cannot run, including a path list Git could not produce, says so in one line and is
- * recorded as unchecked; it never reads as passed.
+ * recorded as unchecked; it never reads as passed. With `until`, an instant on the `performance.now()`
+ * clock, the path list and the check share the time left before it, and a check with none left is
+ * recorded as `deadline_exceeded` before it reads anything, so a caller stopped at that instant
+ * has its miss on record.
  */
 export async function freshnessNoticeAtCommit(input: {
   workingDirectory: string;
   now: Date;
   scope?: CommitPathScope;
-  listPaths?: (executionRoot: string, scope: CommitPathScope) => Promise<string[]>;
+  listPaths?: (
+    executionRoot: string,
+    scope: CommitPathScope,
+    timeoutMs: number,
+  ) => Promise<string[]>;
+  until?: number | undefined;
 }): Promise<string | null> {
   let roots: Awaited<ReturnType<typeof resolveTerminalRoots>>;
   try {
@@ -72,12 +90,18 @@ export async function freshnessNoticeAtCommit(input: {
   const scope = input.scope ?? "staged";
   try {
     const { evidenceRoot, executionRoot } = roots;
-    const paths = await (input.listPaths ?? commitPaths)(executionRoot, scope).catch(() => null);
+    const left = () => (input.until ?? Number.POSITIVE_INFINITY) - performance.now();
+    const listing = Math.min(COMMIT_PATHS_TIMEOUT_MS, left());
+    const paths =
+      listing <= 0
+        ? null
+        : await (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null);
     const checked = await checkDocumentFreshnessAtCommit({
       root: executionRoot,
       stateRoot: evidenceRoot,
       stagedPaths: paths,
       now: input.now,
+      deadlineMs: Math.min(DOCUMENT_FRESHNESS_COMMIT_GATE_MS, left()),
     });
     if (checked.notice === null || scope === "staged" || checked.status === "unchecked")
       return checked.notice;
@@ -101,6 +125,8 @@ export async function lervoCommitHookInstalled(workingDirectory: string): Promis
 
 /** The provider hook's own bound for the check, inside the knowledge hook's provider timeout. */
 const PROVIDER_HOOK_FRESHNESS_MS = 1500;
+/** Time kept back from that bound so a check past it records itself as unchecked before then. */
+const PROVIDER_HOOK_RECORD_MS = 250;
 
 /**
  * The freshness context the pre-tool hook adds to a `git commit` call where Lervo's `pre-commit`
@@ -114,9 +140,12 @@ export async function freshnessContextBeforeCommit(input: {
 }): Promise<string | null> {
   if (!input.calls.some((call) => call.kind === "action" && call.action === "commit")) return null;
   if (await lervoCommitHookInstalled(input.workingDirectory)) return null;
-  return withinTerminalDeadline(
-    performance.now() + PROVIDER_HOOK_FRESHNESS_MS,
-    "commit_freshness",
-    () => freshnessNoticeAtCommit({ ...input, scope: "working_tree" }),
+  const deadline = performance.now() + PROVIDER_HOOK_FRESHNESS_MS;
+  return withinTerminalDeadline(deadline, "commit_freshness", () =>
+    freshnessNoticeAtCommit({
+      ...input,
+      scope: "working_tree",
+      until: deadline - PROVIDER_HOOK_RECORD_MS,
+    }),
   ).catch(() => documentFreshnessUncheckedNotice("this commit", "deadline_exceeded"));
 }

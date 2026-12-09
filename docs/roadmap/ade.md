@@ -432,7 +432,7 @@ On 2026-11-23 the owner asked for ADE versions and release notes like the CLI's.
 - CLI preparation ignores ADE intents;
 - one ADE preparation has written `0.2.0` to every ADE manifest with its release notes and tagged `ade-v0.2.0`.
 - each ADE tag has a GitHub Release `@lervo/ade v<version>` with its notes, never marked "Latest" ([ADR-0630](../decisions/release/packaging/0630-publish-ade-release-notes-before-s3.md)), 0.2.0 and 0.2.1 included.
-- an ADE release is prepared inside its feature pull request by the `ade-release` workflow as `lervo-release[bot]`, and the release wait passes that head on its dispatched Code quality run ([ADR-0749](../decisions/release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md)).
+- an ADE release is prepared as `lervo-release[bot]` in one pull request that `ade-release-preparation.yml` opens from the ADE intents pending on `main`, and the release wait passes that head on its dispatched Code quality run ([ADR-0749](../decisions/release/packaging/0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md), [ADR-0803](../decisions/release/packaging/0803-open-the-ade-release-pull-request-from-main-like-the-cli-candidate.md)).
 
 On 2026-11-24 the owner asked why the ADE had no release notes: ADR-0615 had deferred GitHub Releases to S3, so the notes lived only in Git history. ADR-0630 publishes them now, after the host follower's release list widens past ADE releases. The widening shipped in v0.46.8 (#376) and passed its canary on both hosts. `@lervo/ade v0.2.0` and `v0.2.1` were then published from the notes at their tags. After that, `releases/latest` stayed `v0.46.8`, and a follower plan on both hosts selected no ADE release.
 
