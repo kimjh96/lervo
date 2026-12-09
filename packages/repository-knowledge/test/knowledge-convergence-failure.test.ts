@@ -229,3 +229,30 @@ it("retries a review context that could not load and names no document, keeping 
   expect(convergenceRetryLimit("review_context_unavailable")).toBeNull();
   expect(reevaluatedConvergenceFailure("review_context_unavailable")).toBe(false);
 });
+
+it("retries a review context that wraps one cause with nothing under it, as a layout conflict does", () => {
+  // The chain a real layout conflict throws: document storage's failure carries no cause, so the
+  // registry error wraps exactly one error, and that error is the original cause.
+  const wrapped = Object.assign(new Error("The review context could not be loaded."), {
+    code: "review_context_unavailable",
+    cause: Object.assign(new Error("private /path detail"), { code: "document_layout_conflict" }),
+  });
+  const code = normalizedConvergenceFailure(wrapped);
+  expect(code).toBe("review_context_load_failed");
+  const record = convergenceStageFailureRecord({
+    code,
+    error: wrapped,
+    evaluationContract: undefined,
+    state: {
+      snapshotHash: "sha256:s",
+      obligationId: "kconv_1",
+      baseline: { delegationHash: "sha256:d" },
+    } as never,
+    stage: "assessment",
+    now: new Date("2026-12-09T15:17:47.000Z"),
+  });
+  expect(record).toMatchObject({
+    code: "review_context_load_failed",
+    cause: { code: "document_layout_conflict", name: "Error" },
+  });
+});
