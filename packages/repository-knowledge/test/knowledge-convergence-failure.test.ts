@@ -181,3 +181,78 @@ it("makes a lint stop one of its own, which names the finding and no clock retri
   });
   expect(record).not.toHaveProperty("reevaluateAt");
 });
+
+it("retries a review context that could not load and names no document, keeping a named document content-bound", () => {
+  // The Mac's 12-09 assessment: the instruction set failed to load and no document was named.
+  // The registry error wraps the I/O error under it, which is the original cause.
+  const wrapped = Object.assign(new Error("The review context could not be loaded."), {
+    code: "review_context_unavailable",
+    cause: Object.assign(new Error("registry"), {
+      code: "document_layout_conflict",
+      cause: Object.assign(new Error("private /path detail"), { code: "EIO" }),
+    }),
+  });
+  const code = normalizedConvergenceFailure(wrapped);
+  expect(code).toBe("review_context_load_failed");
+  expect(convergenceRetryLimit(code)).toBe(4);
+  expect(reevaluatedConvergenceFailure(code)).toBe(true);
+  const record = convergenceStageFailureRecord({
+    code,
+    error: wrapped,
+    evaluationContract: undefined,
+    state: {
+      snapshotHash: "sha256:s",
+      obligationId: "kconv_1",
+      baseline: { delegationHash: "sha256:d" },
+    } as never,
+    stage: "assessment",
+    now: new Date("2026-12-09T15:17:47.000Z"),
+  });
+  // The record keeps the original cause's identifiers, never its message.
+  expect(record).toMatchObject({
+    code: "review_context_load_failed",
+    reevaluateAt: "2026-12-09T21:17:47.000Z",
+    cause: { code: "EIO", name: "Error" },
+  });
+  // A failure that wraps nothing comes from the repository's state, such as an empty instruction
+  // set; a document read failure names its document, in the error or a cause under it.
+  for (const named of [
+    Object.assign(new Error("No instruction applies."), { code: "review_context_unavailable" }),
+    { code: "review_context_unavailable", documentPath: "AGENTS.md" },
+    {
+      code: "review_context_unavailable",
+      cause: Object.assign(new Error("read"), { documentPath: "docs/a.md" }),
+    },
+  ]) {
+    expect(normalizedConvergenceFailure(named)).toBe("review_context_unavailable");
+  }
+  expect(convergenceRetryLimit("review_context_unavailable")).toBeNull();
+  expect(reevaluatedConvergenceFailure("review_context_unavailable")).toBe(false);
+});
+
+it("retries a review context that wraps one cause with nothing under it, as a layout conflict does", () => {
+  // The chain a real layout conflict throws: document storage's failure carries no cause, so the
+  // registry error wraps exactly one error, and that error is the original cause.
+  const wrapped = Object.assign(new Error("The review context could not be loaded."), {
+    code: "review_context_unavailable",
+    cause: Object.assign(new Error("private /path detail"), { code: "document_layout_conflict" }),
+  });
+  const code = normalizedConvergenceFailure(wrapped);
+  expect(code).toBe("review_context_load_failed");
+  const record = convergenceStageFailureRecord({
+    code,
+    error: wrapped,
+    evaluationContract: undefined,
+    state: {
+      snapshotHash: "sha256:s",
+      obligationId: "kconv_1",
+      baseline: { delegationHash: "sha256:d" },
+    } as never,
+    stage: "assessment",
+    now: new Date("2026-12-09T15:17:47.000Z"),
+  });
+  expect(record).toMatchObject({
+    code: "review_context_load_failed",
+    cause: { code: "document_layout_conflict", name: "Error" },
+  });
+});

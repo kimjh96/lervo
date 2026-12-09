@@ -15,9 +15,24 @@ export async function loadCanonicalReviewContext(input: Parameters<typeof loadCo
   return { documents, skipped };
 }
 
-/** Private CAS evidence may identify the failed repository document; events keep only the code. */
+/** How deep a failure's cause chain is read for its document and its original cause. */
+const MAXIMUM_CAUSE_DEPTH = 8;
+
+/**
+ * Private CAS evidence may identify the failed repository document; events keep only the code.
+ * ADR-0818: when the failure wraps another error, the deepest one is kept too, so a context load
+ * that names no document still leaves its original cause for diagnosis.
+ */
 export function reviewContextFailureDetail(error: unknown) {
-  for (let depth = 0; depth < 8 && error instanceof Error; depth++, error = error.cause) {
+  return { ...failedDocument(error), originalCause: originalCause(error) };
+}
+
+function failedDocument(error: unknown) {
+  for (
+    let depth = 0;
+    depth < MAXIMUM_CAUSE_DEPTH && error instanceof Error;
+    depth++, error = error.cause
+  ) {
     const detail = error as Error & { documentPath?: unknown; documentReason?: unknown };
     if (
       typeof detail.documentPath === "string" &&
@@ -31,4 +46,22 @@ export function reviewContextFailureDetail(error: unknown) {
       };
   }
   return { documentPath: null, documentReason: null };
+}
+
+/** The deepest error the failure wraps, or null when it wraps none. */
+function originalCause(error: unknown) {
+  let deepest: Error | null = null;
+  for (
+    let depth = 0, current = error instanceof Error ? error.cause : undefined;
+    depth < MAXIMUM_CAUSE_DEPTH && current instanceof Error;
+    depth++, current = current.cause
+  )
+    deepest = current;
+  if (deepest === null) return null;
+  const code = (deepest as Error & { code?: unknown }).code;
+  return {
+    name: deepest.name.slice(0, 100),
+    code: typeof code === "string" ? code.slice(0, 100) : null,
+    message: deepest.message.slice(0, 8192),
+  };
 }
