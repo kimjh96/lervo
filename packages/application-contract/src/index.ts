@@ -13,6 +13,7 @@ export * from "./session-block-attention.js";
 export * from "./every-reply-attention.js";
 export * from "./owner-rule-turn-attention.js";
 export * from "./owner-rule-enforcement-attention.js";
+export * from "./cited-section-attention.js";
 export * from "./owner-rule-denial-effect-attention.js";
 export * from "./conversation-cleanup-attention.js";
 export * from "./work-attention.js";

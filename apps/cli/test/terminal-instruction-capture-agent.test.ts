@@ -18,10 +18,8 @@ import {
   heldOwnerWordsPath,
   readDroppedOwnerWords,
 } from "../src/owner-words-held.js";
-import {
-  instructionCaptureAttentionItems,
-  readInstructionCaptureAttention,
-} from "../src/instruction-capture-attention.js";
+import { instructionCaptureAttentionItems } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { keepOwnerWords, settleOwnerWords } from "../src/owner-words.js";
 import { countTerminalText } from "../src/terminal-instruction-capture.js";
 

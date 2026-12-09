@@ -54,6 +54,8 @@ export function attentionLervoDebt(item: OperatingAttentionItemV1): LervoDebt | 
       return debt(item.reasonCode);
     case "captured_decision":
       return debt(item.heldKind);
+    case "cited_section_diverged":
+      return debt("cited_section_diverged");
     case "knowledge_convergence_continuity":
       return debt(item.findingCode);
     case "knowledge_convergence_owner":

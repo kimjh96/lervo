@@ -1,0 +1,238 @@
+// ADR-0809: an owner rule that takes content from canonical document sections is judged again when
+// one of them changes. The repository document is canonical, so the rule keeps only each section's
+// path, heading, and the hash of the text it last agreed with. A changed hash sends the rule, the
+// owner's words, and the sections as they are now to the same independent check intake runs.
+import {
+  durableInstructionCrossCheckRequest,
+  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  readCitedSection,
+  storedRuleText,
+  type CitedSectionText,
+  type GroundedDurableInstruction,
+} from "@lervo/repository-knowledge";
+import type { ProviderJsonRequest } from "@lervo/schemas";
+
+import {
+  citingRuleSources,
+  writeRuleSourceCitations,
+  type RuleSource,
+  type RuleSourceCitedSection,
+} from "./instruction-capture-rule-source.js";
+
+/** What the independent check answered about one rule; `deferred` stops the pass. */
+export type CitedRuleJudgment =
+  | { status: "judged"; verdict: "agree" | "disagree" | "unclear"; reasonIds: string[] }
+  | { status: "failed" }
+  | { status: "deferred"; reason: string };
+
+/**
+ * `reanchored`: the rule still agrees, so the new section text is what it is judged on now.
+ * `diverged`: it no longer agrees, or a section is gone; the rule stays in force and is shown as
+ * Lervo debt until a later judgment agrees or the rule is restated or retired. `failed`: the check
+ * gave no valid answer, so nothing changed and the next cycle asks again.
+ */
+export type CitedRuleOutcome = "reanchored" | "diverged" | "failed";
+
+/** A cited section's reason when it is no longer in the repository. */
+export const CITED_SECTION_MISSING = "cited_section_missing";
+
+/** At most this many rules are judged in one cycle; each is one provider call. */
+export const MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE = 2;
+
+function ruleInstruction(content: string): GroundedDurableInstruction | null {
+  const text = storedRuleText(content);
+  if (text === null) return null;
+  return {
+    disposition: "canonical",
+    speechAct: "directive",
+    authority: "explicit_user",
+    durability: "repository",
+    operation: "add",
+    scope: { kind: "repository", paths: [] },
+    title: text.title,
+    statement: text.statement,
+    exceptions: [...text.exceptions],
+    risk: "low",
+    conflict: "none",
+    confidence: "high",
+    reasonIds: [],
+  };
+}
+
+/** Each cited section as the repository holds it now; null where it is gone. */
+async function currentSections(
+  root: string,
+  source: RuleSource,
+): Promise<Array<{ cited: RuleSourceCitedSection; now: CitedSectionText | null }>> {
+  return Promise.all(
+    (source.citedSections ?? []).map(async (cited) => {
+      const read = await readCitedSection(root, { path: cited.path, heading: cited.heading });
+      return { cited, now: "refusal" in read ? null : read };
+    }),
+  );
+}
+
+const nowHash = (entry: { now: CitedSectionText | null }) => entry.now?.contentHash ?? null;
+
+/** Whether the rule must be judged on the sections as they are now. */
+function judgmentDue(sections: Awaited<ReturnType<typeof currentSections>>): boolean {
+  return sections.some(
+    (entry) =>
+      nowHash(entry) !== entry.cited.contentHash &&
+      // A divergence already judged on these exact bytes is not asked again.
+      (entry.cited.diverged === undefined || entry.cited.diverged.contentHash !== nowHash(entry)),
+  );
+}
+
+/** Whether any rule's cited sections changed since it last agreed with them: the cheap check. */
+export async function citedRuleJudgmentDue(root: string): Promise<boolean> {
+  for (const source of await citingRuleSources(root)) {
+    const sections = await currentSections(root, source);
+    if (judgmentDue(sections) || returned(sections)) return true;
+  }
+  return false;
+}
+
+/** Every section is back to the text the rule agreed with, and one still shows a divergence. */
+function returned(sections: Awaited<ReturnType<typeof currentSections>>): boolean {
+  return (
+    sections.some((entry) => entry.cited.diverged !== undefined) &&
+    sections.every((entry) => nowHash(entry) === entry.cited.contentHash)
+  );
+}
+
+/** The citations after a judgment: re-anchored on agreement, marked diverged otherwise. */
+function settled(
+  sections: Awaited<ReturnType<typeof currentSections>>,
+  outcome: { agreed: true } | { agreed: false; reasonIds: string[]; at: string },
+): RuleSourceCitedSection[] {
+  return sections.map(({ cited, now }) => {
+    const { diverged: _diverged, ...kept } = cited;
+    if (outcome.agreed) return { ...kept, contentHash: now!.contentHash };
+    if (now?.contentHash === cited.contentHash) return kept;
+    return {
+      ...kept,
+      diverged: {
+        contentHash: now?.contentHash ?? null,
+        at: outcome.at,
+        reasonIds: now === null ? [CITED_SECTION_MISSING] : outcome.reasonIds,
+      },
+    };
+  });
+}
+
+/**
+ * Judges again each rule whose cited sections changed since it last agreed with them, up to the
+ * cycle's limit, oldest rule ID first. A section that returned to the text the rule agreed with
+ * clears its divergence without a call. A rule no longer in force is not judged.
+ */
+export async function rejudgeCitedRules(input: {
+  repositoryRoot: string;
+  /** An active rule's stored text by its generated path; null when it is not in force. */
+  readRule: (path: string) => Promise<string | null>;
+  ask: (request: ProviderJsonRequest) => Promise<CitedRuleJudgment>;
+  /** Whether the budget still has room for one more call; a full budget ends the pass. */
+  canAsk?: () => boolean;
+  now: Date;
+  limit?: number;
+}): Promise<{
+  judged: Array<{ ruleId: string; outcome: CitedRuleOutcome }>;
+  deferred: string | null;
+}> {
+  const root = input.repositoryRoot;
+  const limit = input.limit ?? MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE;
+  const judged: Array<{ ruleId: string; outcome: CitedRuleOutcome }> = [];
+  for (const source of await citingRuleSources(root)) {
+    if (judged.length >= limit) break;
+    const sections = await currentSections(root, source);
+    const due = judgmentDue(sections);
+    const marked = sections.some((entry) => entry.cited.diverged !== undefined);
+    if (!due && !marked) continue;
+    if (!due && returned(sections)) {
+      // Every section is back to the text the rule agreed with: nothing diverges any more.
+      await writeRuleSourceCitations(root, source, settled(sections, { agreed: true }));
+      continue;
+    }
+    const content = await input.readRule(
+      `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${source.ruleId}.md`,
+    );
+    const instruction = content === null ? null : ruleInstruction(content);
+    if (instruction === null) {
+      // A rule out of force asks nothing of agents, so a divergence of it is no debt either.
+      if (marked)
+        await writeRuleSourceCitations(
+          root,
+          source,
+          sections.map(({ cited: { diverged: _diverged, ...kept } }) => kept),
+        );
+      continue;
+    }
+    if (!due) continue;
+    const at = input.now.toISOString();
+    if (sections.some((entry) => entry.now === null)) {
+      await writeRuleSourceCitations(
+        root,
+        source,
+        settled(sections, { agreed: false, reasonIds: [CITED_SECTION_MISSING], at }),
+      );
+      judged.push({ ruleId: source.ruleId, outcome: "diverged" });
+      continue;
+    }
+    if (input.canAsk !== undefined && !input.canAsk()) break;
+    const answer = await input.ask(
+      durableInstructionCrossCheckRequest({
+        ownerText: source.ownerWords.join("\n\n"),
+        precedingAgentTurn: null,
+        ownerQuotes: source.ownerWords,
+        instruction,
+        citedSections: sections.map((entry) => entry.now!),
+      }),
+    );
+    if (answer.status === "deferred") return { judged, deferred: answer.reason };
+    if (answer.status === "failed") {
+      judged.push({ ruleId: source.ruleId, outcome: "failed" });
+      continue;
+    }
+    const agreed = answer.verdict === "agree";
+    await writeRuleSourceCitations(
+      root,
+      source,
+      settled(
+        sections,
+        agreed
+          ? { agreed: true }
+          : {
+              agreed: false,
+              reasonIds: answer.reasonIds.length > 0 ? answer.reasonIds : [answer.verdict],
+              at,
+            },
+      ),
+    );
+    judged.push({ ruleId: source.ruleId, outcome: agreed ? "reanchored" : "diverged" });
+  }
+  return { judged, deferred: null };
+}
+
+/** The rules this Mac shows as diverged from a section they cite, for attention. */
+export async function divergedCitedRules(root: string): Promise<
+  Array<{
+    ruleId: string;
+    sections: Array<{ path: string; heading: string; at: string; reasonIds: string[] }>;
+  }>
+> {
+  return (await citingRuleSources(root)).flatMap((source) => {
+    const sections = (source.citedSections ?? []).flatMap((cited) =>
+      cited.diverged === undefined
+        ? []
+        : [
+            {
+              path: cited.path,
+              heading: cited.heading,
+              at: cited.diverged.at,
+              reasonIds: cited.diverged.reasonIds,
+            },
+          ],
+    );
+    return sections.length === 0 ? [] : [{ ruleId: source.ruleId, sections }];
+  });
+}

@@ -63,6 +63,20 @@ A failed call or invalid assessment counts as one attempt; the third failure dro
 
 A closed item carries `closed: {at, reasonId}`. It is no Lervo debt, attention does not show it, and `lervo knowledge instruction capture` lists it with its reason, in `closed` with `--json`. A closed held-rule file is kept 30 days from closing, and only the newest 64. While it exists, holding the same text again returns its capture ID and writes nothing, and intake reports `not_stored` with the closing reason. A deferred review changes nothing. A failed or invalid review closes nothing, and marks its items `reviewed.verdict: failed`, so they are tried again after an hour. `lervo knowledge instruction capture --reopen <capture-id>` brings a closed item back. It is held again from then, carries `reopenedAt`, keeps its `capturedAt`, and counts its 30 days from `reopenedAt`; no review closes it again. A dismissal or a reopening made while a cycle runs is kept: each takes a short lock on the state file (`state.lock` beside it), and the cycle's final write takes the same lock, reads the file again, and keeps every item dismissed or reopened since the cycle read it. Intake's `not_stored` answer for a closed text names the command. The cycle result reports `heldClosedCount`. No event records a review, and held text never enters one.
 
+## Cited-section judgment
+
+[ADR-0809](../../../decisions/knowledge/documents/capture/0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) judges again an owner rule whose [cited sections](../../execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#cited-canonical-sections) changed. `rejudgeCitedWithinBudget` in `packages/repository-knowledge-runtime/src/instruction-capture-cited-review.ts` runs after the held review when no call deferred and the budget has room. A cycle with nothing queued still runs it when a judgment is due. It reads each rule source with `citedSections` and hashes each section as it is now. A rule in force is due when a section's hash differs from its `contentHash` and from the `diverged.contentHash` it was last found at. Up to 2 due rules per cycle are sent to the intake cross-check (`durableInstructionCrossCheckInstruction`) with the stored rule, the owner's words from its source, and the current sections. The call is governed like an assessment, records usage with `stage: instruction_cited_rejudge`, and counts as one assessment against every budget.
+
+| Result                   | Effect                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| `agree`                  | Re-anchored: each `contentHash` becomes the current hash, and `diverged` is removed         |
+| `disagree` or `unclear`  | Each changed section gets `diverged: {contentHash, at, reasonIds}`; the rule stays in force |
+| Section gone             | `diverged` with `contentHash: null` and `cited_section_missing`, without a call             |
+| Failed or invalid answer | Nothing changes; a later cycle asks again                                                   |
+| Deferred call            | The pass stops and the cycle reports `deferred`, as for an assessment                       |
+
+A diverged section returns to the agreed text and its mark clears without a call. A rule out of force (dormant or retired) is not judged, and its marks clear. Attention shows each diverged rule as `cited_section_diverged` Lervo debt (`actionOwner: agent`) with `ruleId`, `title`, `sections` (`path`, `heading`, `reasonIds`), and `divergedAt`, never section text. The next step is to restate the rule through intake from the owner's words and the changed sections, or to retire it. No event records a judgment.
+
 ## Events
 
 Events contain identifiers, digests, classes, and counts. Turn text, provider output, rule text, and decision summaries never enter an event.

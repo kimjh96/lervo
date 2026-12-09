@@ -343,6 +343,7 @@ export {
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
 export {
+  citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
@@ -350,10 +351,21 @@ export {
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
+  writeRuleSourceCitations,
   type RuleSentenceLabel,
   type RuleSource,
+  type RuleSourceCitedSection,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
+export {
+  CITED_SECTION_MISSING,
+  citedRuleJudgmentDue,
+  divergedCitedRules,
+  MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE,
+  rejudgeCitedRules,
+  type CitedRuleJudgment,
+  type CitedRuleOutcome,
+} from "./instruction-capture-cited-rejudge.js";
 export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,

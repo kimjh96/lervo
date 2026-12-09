@@ -28,10 +28,8 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
-import {
-  instructionCaptureAttentionItems,
-  readInstructionCaptureAttention,
-} from "../src/instruction-capture-attention.js";
+import { instructionCaptureAttentionItems } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
 import { runCli } from "../src/main.js";
 import { prefetchRepositoryHealth } from "../src/repository-health-prefetch.js";

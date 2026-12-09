@@ -36,6 +36,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.captureSource} · ${item.title} · ${item.targetPath}`,
   captured_decision: (item) =>
     `${item.captureSource} · ${item.title} · captured ${item.capturedAt}`,
+  cited_section_diverged: (item) =>
+    `${item.ruleId} · ${item.sections.map((section) => `${section.path} — ${section.heading}`).join(", ")} · since ${item.divergedAt}`,
   terminal_texts_unread: (item) => `${item.count} read for no rule · since ${item.since}`,
   owner_words_dropped: (item) => `${item.count} given up for rules · since ${item.since}`,
   instruction_capture_blocked: (item) =>

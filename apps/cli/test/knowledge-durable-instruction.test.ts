@@ -41,8 +41,8 @@ import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruc
 import {
   instructionCaptureAttentionItems,
   instructionCaptureCompactLines,
-  readInstructionCaptureAttention,
 } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import { runCli } from "../src/main.js";

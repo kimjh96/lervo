@@ -19,6 +19,7 @@ import type {
   RuleComplianceUncheckedAttentionItemV1,
   TurnJudgmentsUnreadableAttentionItemV1,
 } from "./owner-rule-turn-attention.js";
+import type { CitedSectionDivergedAttentionItemV1 } from "./cited-section-attention.js";
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
 import type {
   DenialEffectsUnauditedAttentionItemV1,
@@ -477,6 +478,7 @@ export type OperatingAttentionItemV1 =
   | DocumentFreshnessBlockedAttentionItemV1
   | DurableInstructionCandidateAttentionItemV1
   | CapturedDecisionAttentionItemV1
+  | CitedSectionDivergedAttentionItemV1
   | InstructionCaptureBlockedAttentionItemV1
   | TerminalTextsUnreadAttentionItemV1
   | OwnerWordsDroppedAttentionItemV1

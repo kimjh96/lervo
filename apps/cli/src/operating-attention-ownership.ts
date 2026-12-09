@@ -61,6 +61,7 @@ export function attributeOperatingAttention(
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
     case "captured_decision":
+    case "cited_section_diverged":
     case "instruction_capture_blocked":
     case "terminal_texts_unread":
     case "owner_words_dropped":

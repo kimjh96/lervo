@@ -45,6 +45,23 @@ export interface RuleSourceMessage {
   saidAt: string | null;
 }
 
+/**
+ * ADR-0809: a canonical document section the rule takes content from. The repository document is
+ * canonical, so only its coordinates and the hash of the text the rule was last judged on are kept.
+ */
+export interface RuleSourceCitedSection {
+  path: string;
+  heading: string;
+  /** sha256 of the section text the rule last agreed with. */
+  contentHash: string;
+  /**
+   * Set when the section changed and the rule no longer agrees with the owner's words and the
+   * sections together, or the section is gone: the text it was judged on (`null` when gone), when,
+   * and the check's reasons. Cleared when a later judgment agrees.
+   */
+  diverged?: { contentHash: string | null; at: string; reasonIds: string[] };
+}
+
 export interface RuleSource {
   schemaVersion: 1;
   ruleId: string;
@@ -53,6 +70,8 @@ export interface RuleSource {
   sentences: { text: string; label: RuleSentenceLabel; message: number | null }[];
   /** The owner's words behind the rule, as quoted, or the message when none were quoted. */
   ownerWords: string[];
+  /** ADR-0809: sections the owner's words point to; absent when the rule cites none. */
+  citedSections?: RuleSourceCitedSection[];
 }
 
 /** A message of the owner's a rule was checked against, with the reply it answered. */
@@ -92,6 +111,8 @@ export async function recordRuleSource(
     turns: readonly RuleSourceTurn[];
     /** The sentences an agent quoted from the owner; none when the rule came from a message. */
     quotes: readonly string[];
+    /** ADR-0809: the canonical sections the rule was checked against. */
+    citedSections?: ReadonlyArray<{ path: string; heading: string; contentHash: string }>;
     now: Date;
   },
 ): Promise<void> {
@@ -107,6 +128,15 @@ export async function recordRuleSource(
     messages: input.turns.map(({ via, messageId, saidAt }) => ({ via, messageId, saidAt })),
     sentences,
     ownerWords: [...words],
+    ...(input.citedSections === undefined || input.citedSections.length === 0
+      ? {}
+      : {
+          citedSections: input.citedSections.map(({ path, heading, contentHash }) => ({
+            path,
+            heading,
+            contentHash,
+          })),
+        }),
   };
   await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
 }
@@ -121,8 +151,41 @@ function valid(value: unknown): value is RuleSource {
     typeof record.recordedAt === "string" &&
     Array.isArray(record.messages) &&
     Array.isArray(record.sentences) &&
-    Array.isArray(record.ownerWords)
+    Array.isArray(record.ownerWords) &&
+    (record.citedSections === undefined || Array.isArray(record.citedSections))
   );
+}
+
+/** ADR-0809: writes a judged rule's cited sections back, as the re-judgment settled them. */
+export async function writeRuleSourceCitations(
+  root: string,
+  source: RuleSource,
+  citedSections: readonly RuleSourceCitedSection[],
+): Promise<void> {
+  if (!RULE_ID.test(source.ruleId)) return;
+  await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, {
+    ...source,
+    citedSections: [...citedSections],
+  });
+}
+
+/** ADR-0809: every rule this Mac keeps a source for that cites a canonical document section. */
+export async function citingRuleSources(root: string): Promise<RuleSource[]> {
+  let names: string[];
+  try {
+    names = await readdir(resolve(root, RULE_SOURCE_ROOT));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const sources: RuleSource[] = [];
+  for (const name of names.sort()) {
+    const ruleId = /^(rule_[a-f0-9]{24})\.json$/u.exec(name)?.[1];
+    if (ruleId === undefined) continue;
+    const source = await readRuleSource(root, ruleId);
+    if (source !== null && (source.citedSections?.length ?? 0) > 0) sources.push(source);
+  }
+  return sources;
 }
 
 /** What this Mac keeps of who said a rule; null when it keeps nothing. */
