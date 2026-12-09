@@ -28,8 +28,9 @@ export const measure = (frame, probe) => {
  * frame to the last, or, for a space that closes and opens again to where it started, the range
  * it covers. A scene's mount is not a move. What a scene names `held` sits beside a place whose
  * space is held, and never moves at all, and an icon it names `centered` stays in its control's
- * middle. A probe a scene pairs in `rests` ends level with its pair once the place settles, and
- * one it pairs in `follows` moves through its range on its pair's clock.
+ * middle. A probe a scene pairs in `rests` ends level with its pair once the place settles, one
+ * it names in `settles` ends at the size it gives, and one it pairs in `follows` moves through its
+ * range on its pair's clock.
  */
 export function sizesMove(all, scene) {
   // A mount paints its space at once (rule 5); what follows it moves.
@@ -42,6 +43,16 @@ export function sizesMove(all, scene) {
       return `${probe} or ${pair} is missing at ${last.t} ms, so nothing was measured`;
     const off = measure(last, probe) - measure(last, pair);
     if (Math.abs(off) > 0.25) return `${probe} rests ${fixed(off)} px from ${pair} at ${last.t} ms`;
+  }
+  // A probe a scene names in `settles` ends at the size it names, such as a mark's cut at the
+  // radius of the mark beside it and its strong border, so a cut that only moves smoothly to the
+  // wrong size fails too (Orin, pli_98042205).
+  for (const [probe, size] of scene.settles ?? []) {
+    if (last.boxes[probe.split(".")[0]] === undefined)
+      return `${probe} is missing at ${last.t} ms, so nothing was measured`;
+    const value = measure(last, probe);
+    if (Math.abs(value - size) > 0.25)
+      return `${probe} rests at ${fixed(value)} px at ${last.t} ms, not at ${fixed(size)} px`;
   }
   // An icon a scene names `centered` keeps its middle on its control's in every frame, through
   // each swap, to within a quarter of a pixel.

@@ -3,8 +3,20 @@
 // conversation row, each arriving, leaving, or coming back while it leaves, read for the space it
 // opens and closes and for the fade that turns on that space's clock.
 
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { readTokensSync } from "./token-file.mjs";
+
 /** Each mark's place in a group of marks: the ring holds the group, which holds the places. */
 const GROUP_MARKS = "[data-tone] > span > span";
+
+const TOKENS = readTokensSync(REPOSITORY_ROOT, "motion rules scenes");
+const px = (token) => Number.parseFloat(token.$value);
+
+/**
+ * Where a mark's cut rests while the next mark of its group overlaps it: that mark's radius and its
+ * strong border, `--mark-cut` in `MarkStack.module.css`.
+ */
+const CUT = px(TOKENS.size.mark.sm) / 2 + px(TOKENS.border.width.strong);
 
 /** The row scenes, in the shape of `SCENES`. */
 export const ROW_SCENES = [
@@ -50,6 +62,7 @@ export const ROW_SCENES = [
     reading: { cuts: { cut: GROUP_MARKS } },
     probes: ["cut1.w", "group.w"],
     follows: [["cut1.w", "group.w"]],
+    settles: [["cut1.w", CUT]],
     rules: [4],
   },
   {
@@ -62,6 +75,7 @@ export const ROW_SCENES = [
     reading: { cuts: { cut: GROUP_MARKS } },
     probes: ["cut1.w", "group.w"],
     follows: [["cut1.w", "group.w"]],
+    settles: [["cut1.w", 0]],
     rules: [4],
   },
   {
@@ -78,6 +92,7 @@ export const ROW_SCENES = [
     reading: { cuts: { cut: GROUP_MARKS } },
     probes: ["cut1.w", "group.w"],
     follows: [["cut1.w", "group.w"]],
+    settles: [["cut1.w", CUT]],
     rules: [4],
   },
   {
