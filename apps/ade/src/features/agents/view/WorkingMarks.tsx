@@ -55,7 +55,10 @@ export function WorkingMarks(props: {
                 : intl.formatMessage({ id: "agents.inBackground" }, { names, count: shown.length })
             }
           >
-            <MarkStack agents={shown} />
+            <MarkStack
+              agents={shown}
+              placeOf={(agent) => (working.includes(agent.agentId) ? "working" : "left")}
+            />
           </StatusRing>
         </span>
       )}

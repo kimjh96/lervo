@@ -1,32 +1,52 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
-import { reducedMotion, useDepartingInPlace, useItemSpace } from "@lervo/ui";
+import {
+  reducedMotion,
+  useArrivals,
+  useDepartingInPlace,
+  useItemSpace,
+  usePlaceKeys,
+} from "@lervo/ui";
 
 import { AgentMark } from "./AgentMark";
 import styles from "./MarkStack.module.css";
 
 type StackedAgent = Pick<AgentSummary, "agentId" | "displayName" | "mark">;
 
+/** An agent with the key of its place in the group, fixed when the group lists it there. */
+type Placed = { readonly agent: StackedAgent; readonly key: string };
+
 const agentKey = (agent: StackedAgent) => agent.agentId;
+const placedKey = (placed: Placed) => placed.key;
+const unplaced = () => "";
 
 /**
  * Agents' marks in one overlapping group, the first in front (Lervo ADE agents, "Participants and
  * sessions"). The start card's participants, a conversation's header, and a working row in the
  * sidebar all show a group of agents this way. The marks the group shows first arrive with it; an
- * agent that joins later opens its own place and fades in, and one that leaves fades out and
- * closes its place, so the rest of the group slides instead of the whole group crossfading (owner,
- * 2026-11-29). A mark is cut around the next one while any mark after it stays.
+ * agent that joins later, or comes back after it left, opens its own place and fades in, and one
+ * that leaves fades out and closes its place, so the rest of the group slides instead of the whole
+ * group crossfading (owner, 2026-11-29). A mark is cut around the next one while any mark after it
+ * stays. An agent whose place, which `placeOf` names, moves it to another index leaves where it was
+ * and arrives at its new index, as a moved row does (ADE motion, "Moving a row"): a working row's
+ * agent that went on in the background swapped places with the next mark in one frame.
  */
-export function MarkStack(props: { agents: readonly StackedAgent[] }) {
-  const shown = useDepartingInPlace(props.agents, agentKey);
-  const [initial] = useState(() => new Set(props.agents.map(agentKey)));
+export function MarkStack(props: {
+  agents: readonly StackedAgent[];
+  placeOf?: (agent: StackedAgent) => string;
+}) {
+  const placeKey = usePlaceKeys(props.agents, props.placeOf ?? unplaced, agentKey);
+  // Each entry keeps the key it was listed with, so a moved agent's old place leaves under it.
+  const placed = props.agents.map((agent) => ({ agent, key: placeKey(agent) }));
+  const shown = useDepartingInPlace(placed, placedKey);
+  const arrives = useArrivals(placed, placedKey);
   return (
     <span className={styles.marks}>
-      {shown.map(({ item: agent, leaving }, index) => (
+      {shown.map(({ item: { agent, key }, leaving }, index) => (
         <StackedMark
-          key={agent.agentId}
-          arrived={!initial.has(agent.agentId)}
+          key={key}
+          arrived={arrives(key)}
           leaving={leaving}
           cut={shown.slice(index + 1).some((later) => !later.leaving)}
         >

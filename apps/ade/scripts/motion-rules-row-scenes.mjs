@@ -81,6 +81,32 @@ export const ROW_SCENES = [
     rules: [4],
   },
   {
+    // The third agent leaves, its mark is gone, and it joins again: it opens its place and fades
+    // in as any later arrival does. The group kept the agents it first showed, so this one came
+    // back whole at full width in one frame (pli_171c0b9e).
+    name: "mark-group",
+    label: "mark-group-comeback",
+    start: 1,
+    events: [
+      [0, 0],
+      [600, 1],
+    ],
+    until: 1000,
+    probes: ["group.w"],
+    rules: [4],
+  },
+  {
+    // Ada goes on in the background while Ben still works, so Ben comes first: Ada leaves her
+    // place and arrives after Ben, and Ben slides into the front instead of swapping with her in
+    // one frame (pli_171c0b9e). Ben's letter is the mark of color 3.
+    name: "mark-order",
+    events: [[0, 1]],
+    until: 400,
+    reading: { elements: { ben: '[data-color="3"]' } },
+    probes: ["ben.x"],
+    rules: [4],
+  },
+  {
     // Audit 11: a second agent joins the working line's opened list, and the divider between the
     // lead and the rest comes with it; the list grows instead of jumping.
     name: "agent-list",

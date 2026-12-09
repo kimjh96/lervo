@@ -157,6 +157,26 @@ const group = (count: number) => () => (
   </span>
 );
 
+/**
+ * Ada's and Ben's marks in the working ring, as `WorkingMarks` orders them: the `working` agents
+ * first, then the one whose work goes on in the background, each in its place.
+ */
+const placedGroup = (working: readonly string[]) => () => {
+  const agents = GROUP.slice(0, 2).toSorted(
+    (a, b) => Number(!working.includes(a.agentId)) - Number(!working.includes(b.agentId)),
+  );
+  return (
+    <span data-probe="group" style={{ display: "inline-flex" }}>
+      <StatusRing tone="working" label={WORKING}>
+        <MarkStack
+          agents={agents}
+          placeOf={(agent) => (working.includes(agent.agentId) ? "working" : "left")}
+        />
+      </StatusRing>
+    </span>
+  );
+};
+
 const TOOLS = {};
 const UNSURE = {};
 
@@ -225,6 +245,11 @@ export const SCENES: Record<string, Scene> = {
   "mark-group": {
     width: 240,
     states: [group(2), group(3)],
+  },
+  // Ada and Ben at work, then Ada gone on in the background, as a sidebar row orders them.
+  "mark-order": {
+    width: 240,
+    states: [placedGroup(["agt_Ada", "agt_Ben"]), placedGroup(["agt_Ben"])],
   },
   "first-attachment": {
     width: 480,

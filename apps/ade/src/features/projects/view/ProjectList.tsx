@@ -7,6 +7,7 @@ import {
   PopoverMenu,
   Presence,
   StatusDot,
+  useArrivals,
   useDepartingInPlace,
   useItemSpace,
 } from "@lervo/ui";
@@ -44,7 +45,7 @@ export function ProjectList(props: { context: ProjectMenuContext; current: Repos
   // A project removed while the list is open fades out where it was and closes its space; one
   // added opens its space as it fades in (ADE motion, "Coming and going" and "Space").
   const shown = useDepartingInPlace(others, entryKey);
-  const [initial] = useState(() => new Set(others.map(entryKey)));
+  const arrives = useArrivals(others, entryKey);
   const rename = (project: Repository) => {
     if (context.managed) useProjectStore.setState({ renaming: project.projectId });
   };
@@ -56,7 +57,7 @@ export function ProjectList(props: { context: ProjectMenuContext; current: Repos
             {shown.map(({ item: { project, index }, leaving }) => (
               <ProjectRow
                 key={project.projectId}
-                arrived={!initial.has(project.projectId)}
+                arrived={arrives(project.projectId)}
                 leaving={leaving}
               >
                 {/* motion: Renaming in place */}
