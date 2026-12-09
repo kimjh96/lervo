@@ -102,11 +102,19 @@ function leavesAsItWas(frames, scene) {
 /**
  * Part of rule 3: what a scene names in `inStep` breathes in step with what it names `with`: from
  * `from` on, each frame shows it within a frame of the other, no farther apart than the other moves
- * between its neighboring frames, so a breath that started later on a clock of its own fails.
+ * between its neighboring frames, so a breath that started later on a clock of its own fails. A
+ * scene names one such pair or a list of them, such as two rings that start together.
  */
 function breathesInStep(frames, scene) {
-  const step = scene.inStep;
-  if (step === undefined) return null;
+  for (const step of [scene.inStep ?? []].flat()) {
+    const apart = stepApart(frames, step);
+    if (apart !== null) return apart;
+  }
+  return null;
+}
+
+/** Where `step.value` first breathes more than a frame apart from `step.with`, or null. */
+function stepApart(frames, step) {
   const at = (index, value) => frames[index].values[step[value]] ?? 0;
   const read = frames.map((frame, index) => index).filter((index) => frames[index].t >= step.from);
   if (read.length === 0)

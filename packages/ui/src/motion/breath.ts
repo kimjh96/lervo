@@ -31,14 +31,21 @@ function transitionsOf(element: Element): Animation[] {
     );
 }
 
-/** Moves `element`'s breaths to the time of a breath that already runs elsewhere, if one does. */
+/**
+ * Moves `element`'s breaths to the time of a breath that already runs elsewhere, if one does. A
+ * breath that resumed in this same commit already counts as running while its play is pending, yet
+ * its time is still where it rested, so one that has played is joined first; a pending one is
+ * joined only when none has, so breaths that start together still share their phase. Taken in tree
+ * order alone, two rings that started together above a breathing one took each other's resting
+ * time and breathed apart from it (Bora, pli_e2774af5).
+ */
 function joinBreath(element: Element): void {
   const own = breathsOf(element);
   if (own.length === 0) return;
   const mine = new Set<Animation>(own);
   const running = document
     .getAnimations()
-    .find(
+    .filter(
       (animation) =>
         !mine.has(animation) &&
         animation instanceof CSSAnimation &&
@@ -46,8 +53,9 @@ function joinBreath(element: Element): void {
         animation.playState === "running" &&
         typeof animation.currentTime === "number",
     );
-  if (running === undefined) return;
-  for (const breath of own) breath.currentTime = running.currentTime;
+  const joined = running.find((animation) => !animation.pending) ?? running[0];
+  if (joined === undefined) return;
+  for (const breath of own) breath.currentTime = joined.currentTime;
 }
 
 /**

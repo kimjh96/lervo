@@ -114,4 +114,46 @@ export const RING_SCENES = [
     inStep: { value: "late", with: "first", from: settled(700, "enter") },
     rules: [3],
   },
+  {
+    // Two rings above a breathing one start working in one change. Each one's breath already runs
+    // while its play is pending, at the time it rested at, so a ring that took the first running
+    // breath in tree order took the other's and both breathed apart from the third (Bora,
+    // pli_e2774af5).
+    name: "rings-start-together",
+    label: "rings-start-together-in-step",
+    events: [[700, 1]],
+    until: 2000,
+    reading: {
+      marks: {
+        one: '[data-mark="one"] [data-tone]::after',
+        two: '[data-mark="two"] [data-tone]::after',
+        first: '[data-mark="first"] [data-tone]::after',
+      },
+    },
+    // Each ring is a place of its own: rule 3 reads "one", and the other two stand beside it.
+    beside: ["two", "first"],
+    inStep: ["one", "two"].map((value) => ({
+      value,
+      with: "first",
+      from: settled(700, "enter"),
+    })),
+    rules: [3],
+  },
+  {
+    // A ring drawn already working, as a new agent's row is, takes up the breath on the screen
+    // from its first frame rather than starting one of its own.
+    name: "ring-mounts-in-step",
+    label: "ring-mounts-in-step",
+    events: [[700, 1]],
+    until: 2000,
+    reading: {
+      marks: {
+        first: '[data-mark="first"] [data-tone]::after',
+        late: '[data-mark="late"] [data-tone]::after',
+      },
+    },
+    beside: ["first"],
+    inStep: { value: "late", with: "first", from: settled(700, "enter") },
+    rules: [3],
+  },
 ];

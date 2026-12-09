@@ -30,10 +30,26 @@ const tracks = new WeakMap<Animation, Track>();
  */
 export function hold(): void {
   for (const animation of document.getAnimations()) {
+    if (!starts.has(animation)) starts.set(animation, startsAt(animation));
     if (animation.playState === "paused" || animation.playState === "finished") continue;
     const rate = animation.playbackRate;
     if (Math.abs(rate) !== STILL) animation.playbackRate = (rate < 0 ? -1 : 1) * STILL;
   }
+}
+
+/** Where each animation the first hold that saw it found it starts, before any tick moves it. */
+const starts = new WeakMap<Animation, number>();
+
+/**
+ * Where an animation starts: at the time the page gave it while its play is still pending, since
+ * real time has not moved it yet, and otherwise at its beginning, since real time may have. A
+ * status ring drawn already breathing takes up the time of the breath on the screen before its
+ * first frame, which the app keeps; started at 0 here, it read as a breath of its own
+ * (pli_e2774af5).
+ */
+function startsAt(animation: Animation): number {
+  const time = animation.currentTime;
+  return animation.pending && typeof time === "number" ? time : 0;
 }
 
 /** How far an animation's own time may differ from the last tick's before it counts as a seek. */
@@ -50,7 +66,8 @@ export function tick(now: number): void {
     const sign = animation.playbackRate < 0 ? -1 : 1;
     let track = tracks.get(animation);
     if (track === undefined) {
-      track = { anchor: now, from: 0, sign, last: 0, seen: now };
+      const from = starts.get(animation) ?? 0;
+      track = { anchor: now, from, sign, last: from, seen: now };
       tracks.set(animation, track);
     } else if (track.sign !== sign) {
       track = { anchor: track.seen, from: track.last, sign, last: track.last, seen: track.seen };
