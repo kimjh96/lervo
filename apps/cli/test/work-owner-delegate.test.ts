@@ -397,7 +397,7 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
   it("says in the resident what did not read, by its code and its error's names, never its words", () => {
     const reported: string[] = [];
     const ports = residentRoomPorts(
-      () => false,
+      () => undefined,
       (message) => reported.push(message),
       () => undefined,
     );
@@ -410,6 +410,25 @@ describe("the work room calls the owner's delegate (ADR-0768)", () => {
     expect(reported).toEqual([
       "owner_delegate_unreadable error=Error cause=Error:ENOENT",
       "work_records_unreadable error=SyntaxError:7",
+    ]);
+  });
+
+  it("asks the resident's work link whether a turn runs with the time a record changed (pli_da69b098)", () => {
+    const asked: [string, string | undefined][] = [];
+    let link: { runs(sessionId: string, at?: string): boolean } | undefined;
+    const ports = residentRoomPorts(
+      () => link,
+      () => undefined,
+      () => undefined,
+    );
+    // Before the link is made, no turn is known to run.
+    expect(ports.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(false);
+    link = { runs: (sessionId, at) => (asked.push([sessionId, at]), at === undefined) };
+    expect(ports.runs("juno", "2026-12-02T10:01:00.000Z")).toBe(false);
+    expect(ports.runs("juno")).toBe(true);
+    expect(asked).toEqual([
+      ["juno", "2026-12-02T10:01:00.000Z"],
+      ["juno", undefined],
     ]);
   });
 

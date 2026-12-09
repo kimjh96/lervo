@@ -58,6 +58,7 @@ export const workRecordPayloadAllowlists = {
     "occurredAt",
   ],
   "plan.work.shown": ["itemId", "revision", "agentId", "workspaceId", "wait", "occurredAt"],
+  "plan.work.pushed": ["itemId", "commit", "ref", "landedRevision", "occurredAt"],
 } as const;
 export const workRecordPayloadSchemas = {
   "plan.work.changed": "planWorkChangedEventPayload",
@@ -70,4 +71,5 @@ export const workRecordPayloadSchemas = {
   "plan.work.next": "planWorkNextEventPayload",
   "plan.work.waiting": "planWorkWaitingEventPayload",
   "plan.work.shown": "planWorkShownEventPayload",
+  "plan.work.pushed": "planWorkPushedEventPayload",
 } as const;

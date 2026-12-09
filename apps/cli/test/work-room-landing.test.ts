@@ -1,0 +1,171 @@
+import { execFile } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import {
+  ownerWrote,
+  sha256,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkRecord,
+} from "@lervo/repository-knowledge";
+import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it } from "vitest";
+
+import { runWorkCommand } from "../src/work-command.js";
+import { landedBy, onDefaultBranch } from "../src/work-landed.js";
+import { closeLanded } from "../src/work-room-landing.js";
+import {
+  caller,
+  CONVERSATION,
+  io,
+  repository,
+  sessionOf,
+  useSessionFixture,
+} from "./agent-session-fixture.js";
+import { withLearned } from "./work-learned-fixture.js";
+
+useSessionFixture();
+
+const execute = promisify(execFile);
+/** The record of the owner's message, which Juno's turn is for. */
+const ROOT = `pli_${"1".repeat(24)}`;
+const party = (agentId: string): WorkAgent => ({
+  kind: "agent",
+  agentId,
+  workspaceId: CONVERSATION,
+});
+const digest = (agentId: string) => sha256(`claude\0${sessionOf(agentId)}`);
+const now = () => new Date().toISOString();
+
+/**
+ * pli_7b9dc1e7: on 2026-12-08 #1514 landed 13126c77b, which Orin's approval named and which is the
+ * child of the result f4b5c5bb0, and a look gave Orin a review of 13126c77b..f4b5c5bb0. Here the
+ * owner's message is Juno's work, Orin's review approves `approved`, the child of Juno's `result`.
+ */
+async function approvedChild(landing: "child" | "result alone") {
+  const { root, juno, orin } = await repository(22);
+  const store = async <T>(read: (storage: ProjectStorage) => T): Promise<T> => {
+    const storage = await openProjectStorage(root);
+    try {
+      return read(storage);
+    } finally {
+      await storage.close();
+    }
+  };
+  const git = async (...args: string[]) =>
+    (
+      await execute("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@lervo.invalid",
+        ...args,
+      ])
+    ).stdout.trim();
+  const commit = async (text: string) => {
+    await writeFile(resolve(root, "work.txt"), text);
+    await git("commit", "-q", "-am", text);
+    return git("rev-parse", "HEAD");
+  };
+  const run = async (agentId: string, ...args: string[]): Promise<WorkRecord> => {
+    const session = io(root);
+    const code = await runWorkCommand(
+      [...withLearned(args), "--json"],
+      session.value,
+      caller(agentId),
+    );
+    expect(code, session.stdout.join("") + session.stderr.join("")).toBe(0);
+    return (JSON.parse(session.stdout.join("")) as { record: WorkRecord }).record;
+  };
+  const ledger = () => store((storage) => readWorkLedger(storage));
+  const turn = (agentId: string, record: WorkRecord) =>
+    store((storage) =>
+      recordWorkCalled(storage, record, { now: now(), providerSessionDigest: digest(agentId) }),
+    );
+  const land = async () => {
+    await git("checkout", "-q", "main");
+    await git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature");
+    await git("checkout", "-q", "feature");
+  };
+
+  await store((storage) =>
+    moveWork(
+      storage,
+      (records) =>
+        ownerWrote(records, {
+          agent: party(juno),
+          itemId: ROOT,
+          title: "The owner's message",
+          startsTurn: true,
+          now: now(),
+        }),
+      { now: now(), providerSessionDigest: digest(juno) },
+    ),
+  );
+  const work = await run(
+    juno,
+    ...["assign", "--to", orin, "--title", "Write it", "--done-when", "It is written"],
+    ...["--parent", ROOT],
+  );
+  const review = await run(
+    juno,
+    ...["assign", "--to", juno, "--title", "Review it", "--done-when", "A verdict"],
+    ...["--reviews", work.itemId, "--parent", ROOT],
+  );
+  await git("checkout", "-q", "-b", "feature");
+  await writeFile(resolve(root, "work.txt"), "");
+  await git("add", ".");
+  const result = await commit("the result");
+  if (landing === "result alone") await land();
+  const approved = await commit("the result, fixed");
+  await turn(juno, review);
+  await run(juno, "done", review.itemId, "--approve", "--commit", approved);
+  await turn(orin, work);
+  await run(orin, "done", work.itemId, "--commit", result);
+  if (landing === "child") await land();
+  const look = async (): Promise<WorkLedger> =>
+    closeLanded(
+      {
+        ledger: () => ledger(),
+        move: (_root, decide) => store((storage) => moveWork(storage, decide, { now: now() })),
+        onMain: onDefaultBranch,
+        landed: landedBy,
+        now,
+      },
+      root,
+      await ledger(),
+    );
+  const reviewsOf = (records: WorkLedger) =>
+    [...records.records.values()].filter(({ reviews }) => reviews === work.itemId);
+  /** Juno takes the result it holds, as `lervo work done` with no commit does. */
+  const take = async () => {
+    const session = io(root);
+    const args = ["done", work.itemId, "--json"];
+    return { code: await runWorkCommand(args, session.value, caller(juno)), session };
+  };
+  return { look, reviewsOf, take, work, review, juno };
+}
+
+describe("a result whose approved child landed (pli_7b9dc1e7)", () => {
+  it("starts no review when main lands the approved child, and the result is taken", async () => {
+    const { look, reviewsOf, take, work, review } = await approvedChild("child");
+    const after = await look();
+    expect(reviewsOf(after).map(({ itemId }) => itemId)).toEqual([review.itemId]);
+    const taken = await take();
+    expect(taken.code, taken.session.stderr.join("")).toBe(0);
+    expect((await look()).records.get(work.itemId)).toMatchObject({ state: "done" });
+  });
+
+  it("gives the reviewer a review when the result landed without the approved child", async () => {
+    const { look, reviewsOf, take, work, review, juno } = await approvedChild("result alone");
+    const after = await look();
+    const started = reviewsOf(after).filter(({ itemId }) => itemId !== review.itemId);
+    expect(started).toMatchObject([{ worker: party(juno), state: "open" }]);
+    expect(after.records.get(work.itemId)).toMatchObject({ state: "open" });
+    expect((await take()).code).not.toBe(0);
+  });
+});

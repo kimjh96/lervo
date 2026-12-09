@@ -6,13 +6,18 @@ import {
   canonicalJson,
   sha256,
   documentFreshnessHeldStates,
+  documentFreshnessPriorityClass,
+  orderDocumentFreshnessFindings,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
+  type DocumentFreshnessFindingV1,
+  type DocumentFreshnessPolicy,
   type DocumentFreshnessSummary,
   type PrioritizedDocumentFreshnessFinding,
 } from "@lervo/repository-knowledge";
 
 import { convergenceEvaluationContract } from "./evaluation-contract.js";
+import { committedBlob } from "./freshness-commit.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
 
 const execute = promisify(execFile);
@@ -58,6 +63,41 @@ export async function workingBytes(root: string, path: string): Promise<Buffer |
   } catch {
     return null;
   }
+}
+
+/**
+ * The observed findings whose documents match their committed bytes, in priority order, with each
+ * finding's first-seen time and its document's bytes. Uncommitted edits belong to whoever is
+ * editing; such a document waits until they settle.
+ */
+export async function prioritizeCommittedFindings(input: {
+  root: string;
+  findings: readonly DocumentFreshnessFindingV1[];
+  firstSeenBefore: Record<string, string>;
+  policy: Pick<DocumentFreshnessPolicy, "safetyPatterns">;
+  now: Date;
+}) {
+  const firstSeen: Record<string, string> = {};
+  const contents = new Map<string, Buffer>();
+  const prioritized: PrioritizedDocumentFreshnessFinding[] = [];
+  for (const finding of input.findings) {
+    const bytes = await workingBytes(input.root, finding.documentPath);
+    const committed = await committedBlob(input.root, finding.documentPath);
+    if (bytes === null || committed === null || !bytes.equals(committed)) continue;
+    const detectedAt = input.firstSeenBefore[finding.findingDigest] ?? input.now.toISOString();
+    firstSeen[finding.findingDigest] = detectedAt;
+    const timed = { ...finding, detectedAt };
+    contents.set(finding.documentPath, bytes);
+    prioritized.push({
+      finding: timed,
+      priorityClass: documentFreshnessPriorityClass({
+        finding: timed,
+        content: bytes.toString("utf8"),
+        policy: input.policy,
+      }),
+    });
+  }
+  return { firstSeen, contents, ordered: orderDocumentFreshnessFindings(prioritized) };
 }
 
 const MAXIMUM_SUMMARY_DEBT = 8;
@@ -153,6 +193,21 @@ export function deferredWithoutProgress(outcome: {
     outcome.appliedCount === 0 &&
     outcome.tokensObserved === 0
   );
+}
+
+/**
+ * ADR-0791: page answers of findings this cycle still observed, at most one per finding, as an
+ * additive state field that is absent when no finding has any.
+ */
+export function activePageAnswers(
+  pageAnswers: FreshnessCycleState["pageAnswers"],
+  ordered: ReadonlyArray<{ finding: { findingDigest: string } }>,
+): Pick<FreshnessCycleState, "pageAnswers"> {
+  const kept = ordered.flatMap(({ finding }) => {
+    const answers = pageAnswers?.[finding.findingDigest];
+    return answers === undefined ? [] : [[finding.findingDigest, answers] as const];
+  });
+  return kept.length === 0 ? {} : { pageAnswers: Object.fromEntries(kept) };
 }
 
 /** Evidence recovery of findings this cycle still observed, the newest `maximum` kept. */

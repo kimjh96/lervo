@@ -4,7 +4,10 @@ import {
   capturePersistentRepositorySnapshot,
   defaultRepositorySnapshotPolicy,
   type RepositorySnapshot,
+  type RepositorySnapshotCacheTemperature,
 } from "@lervo/orchestrator";
+
+import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 
 const hookSnapshotDeadline = new AsyncLocalStorage<number>();
 
@@ -23,18 +26,43 @@ export function withTerminalSnapshotDeadline<T>(
  */
 export const TERMINAL_SNAPSHOT_PERSIST_MARGIN_MS = 500;
 
-/** Terminal hooks reuse private stat-identity hashes so a prompt or Stop never rehashes everything. */
+/**
+ * Terminal hooks reuse private stat-identity hashes so a prompt or Stop never rehashes everything.
+ * `onCacheTemperature` hears whether this capture found hashes to reuse.
+ */
 export function captureTerminalRepositorySnapshot(
   root: string,
   deadlineMs?: number,
+  onCacheTemperature?: (temperature: RepositorySnapshotCacheTemperature) => void,
 ): Promise<RepositorySnapshot> {
   deadlineMs ??= hookSnapshotDeadline.getStore();
-  return capturePersistentRepositorySnapshot(root, terminalRepositorySnapshotCachePath(root), {
-    ...defaultRepositorySnapshotPolicy,
-    ...(deadlineMs === undefined
-      ? {}
-      : { deadlineMs: deadlineMs - TERMINAL_SNAPSHOT_PERSIST_MARGIN_MS }),
-  });
+  return capturePersistentRepositorySnapshot(
+    root,
+    terminalRepositorySnapshotCachePath(root),
+    {
+      ...defaultRepositorySnapshotPolicy,
+      ...(deadlineMs === undefined
+        ? {}
+        : { deadlineMs: deadlineMs - TERMINAL_SNAPSHOT_PERSIST_MARGIN_MS }),
+    },
+    undefined,
+    onCacheTemperature === undefined ? undefined : { onCacheTemperature },
+  );
+}
+
+/**
+ * The hook's `repository_snapshot` stage: the capture, timed under the stage's deadline, with the
+ * stage's cold state taken from whether the capture found hashes to reuse.
+ */
+export function measureTerminalRepositorySnapshot(
+  root: string,
+  timing: TerminalStageObservationPort,
+): Promise<RepositorySnapshot> {
+  return timing.measure("repository_snapshot", () =>
+    captureTerminalRepositorySnapshot(root, timing.deadlineMs, (temperature) =>
+      timing.coldState?.("repository_snapshot", temperature),
+    ),
+  );
 }
 
 /**

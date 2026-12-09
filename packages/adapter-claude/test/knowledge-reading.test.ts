@@ -285,3 +285,58 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
     });
   });
 });
+
+describe("the files a Claude Code call surely writes (ADR-0761)", () => {
+  it("reads a file tool's text and a shell command's writes", () => {
+    const file = (name: string, content: string | null) => [{ name, path: true, content }];
+    expect(
+      claudeKnowledge.writtenFiles("Write", { file_path: "/repo/r.sh", content: "gh pr review" }),
+    ).toEqual(file("r.sh", "gh pr review"));
+    expect(
+      claudeKnowledge.writtenFiles("Edit", {
+        file_path: "/repo/r.sh",
+        old_string: "a",
+        new_string: "b",
+      }),
+    ).toEqual(file("r.sh", "b"));
+    expect(
+      claudeKnowledge.writtenFiles("MultiEdit", {
+        file_path: "/repo/r.sh",
+        edits: [{ new_string: "a" }, { new_string: "b" }],
+      }),
+    ).toEqual(file("r.sh", "a\nb"));
+    expect(
+      claudeKnowledge.writtenFiles("NotebookEdit", {
+        notebook_path: "/repo/n.ipynb",
+        new_source: "x",
+      }),
+    ).toEqual(file("n.ipynb", "x"));
+    expect(claudeKnowledge.writtenFiles("Bash", { command: "echo hi > ./r.sh" })).toEqual(
+      file("r.sh", "hi"),
+    );
+    expect(claudeKnowledge.writtenFiles("Read", { file_path: "/repo/r.sh" })).toEqual([]);
+  });
+
+  it("reads what a later call runs from a file an earlier call wrote", () => {
+    const earlier = claudeKnowledge.writtenFiles("Write", {
+      file_path: "/repo/r.sh",
+      content: "gh pr review 7 -a",
+    });
+    expect(claudeKnowledgeToolCalls("Bash", { command: "sh /repo/r.sh" }, cwd, earlier)).toEqual([
+      { kind: "action", action: "review", githubPost: true },
+    ]);
+    expect(claudeKnowledgeToolCalls("Bash", { command: "sh /repo/r.sh" }, cwd)).toEqual([]);
+    const writer = claudeKnowledge.writtenFiles("Write", {
+      file_path: "/repo/w.sh",
+      content: "printf 'gh pr review 7 -a' > s.sh",
+    });
+    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" }, writer)).toEqual([
+      { name: "s.sh", path: false, content: "gh pr review 7 -a" },
+    ]);
+    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" })).toEqual([]);
+    const copied = claudeKnowledge.writtenFiles("Bash", { command: "cp a ./hh" });
+    expect(claudeKnowledge.githubUnread("Bash", { command: "./hh pr review" }, copied)).toBe(
+      "hh pr review",
+    );
+  });
+});

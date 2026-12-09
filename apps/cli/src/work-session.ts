@@ -15,6 +15,8 @@ interface Given {
   /** The number of the message or call; null for a turn the provider began by itself. */
   readonly id: string | null;
   readonly afterStop: boolean;
+  /** When it was given or began, in epoch milliseconds; null when this process did not see that. */
+  readonly at: number | null;
 }
 
 export class WorkSession<End> {
@@ -46,21 +48,34 @@ export class WorkSession<End> {
     return this.given.some((item) => item.id === id) || this.taken?.of.has(id) === true;
   }
 
-  /** A message or a call is written to it. */
-  gave(id: string | null): void {
-    // The same number again is the same message.
-    if (id !== null) this.given = this.given.filter((item) => item.id !== id);
-    this.given.push({ id, afterStop: this.stopped });
+  /**
+   * When the turn that runs began, in epoch milliseconds: the first of what it is of. Null when no
+   * turn runs, or when this process did not see it begin, such as a turn the app named as running.
+   */
+  get since(): number | null {
+    if (!this.running || this.given.some(({ at }) => at === null)) return null;
+    return Math.min(...this.given.map(({ at }) => at!));
   }
 
-  /** Its provider began a turn, or the app says that one runs. */
-  began(): void {
-    if (!this.running) this.gave(null);
+  /** A message or a call is written to it at `at`. */
+  gave(id: string | null, at: number | null): void {
+    // The same number again is the same message, given when it first was.
+    const before = id === null ? undefined : this.given.find((item) => item.id === id);
+    if (id !== null) this.given = this.given.filter((item) => item.id !== id);
+    this.given.push({ id, afterStop: this.stopped, at: before === undefined ? at : before.at });
+  }
+
+  /**
+   * Its provider began a turn at `at`, or the app says that one runs, with `at` null: that turn
+   * began before this process could see it.
+   */
+  began(at: number | null): void {
+    if (!this.running) this.gave(null, at);
   }
 
   stop(): void {
     this.stopped = this.running;
-    this.given = this.given.map(({ id }) => ({ id, afterStop: false }));
+    this.given = this.given.map(({ id, at }) => ({ id, afterStop: false, at }));
     this.taken = null;
   }
 

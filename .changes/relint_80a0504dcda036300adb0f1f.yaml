@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_80a0504dcda036300adb0f1f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Intake of an owner rule the store already holds now says why each older rule it did not name stayed in force: the reason recorded when the rule was stated, or rule_changed if that older rule was rewritten since."

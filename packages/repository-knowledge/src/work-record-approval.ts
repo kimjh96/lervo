@@ -8,7 +8,8 @@ import { openReviews } from "./work-record-shown.js";
  * once every reviewer's last word approves its commit. A reviewer's problem stays until that
  * reviewer approves, whatever became of the review record.
  *
- * An approval of its commit is one that names it, or a commit that it lands as a merge. One that
+ * An approval of its commit is one that names it, a commit that it lands as a merge, or a later
+ * commit the default branch holds that carries it ({@link WorkLanded}). One that
  * names no commit approves only the result it speaks of: the one present when it was said, or else
  * the first one given after it (pli_a5c467f2). Neither ever matched before, so such a result never
  * closed. An approval of another commit, or of an earlier result, such as one before a fix, still
@@ -27,10 +28,11 @@ interface Word {
 }
 
 /**
- * Of each merge commit a result names, the commits it lands unchanged: the head it merged in, and
- * what that head carries through Git's own merges of the target (pli_9d2c82ed). Only Git can say,
- * so the caller that reads Git passes it; without it, an approval of a commit a merge landed is not
- * seen as one.
+ * Of each commit a result names, the commits whose approval covers it. For a merge commit, those it
+ * lands unchanged: the head it merged in, and what that head carries through Git's own merges of
+ * the target (pli_9d2c82ed). For any result, an approved later commit the default branch holds that
+ * carries it, since the result landed as part of that commit (pli_7b9dc1e7). Only Git can say, so
+ * the caller that reads Git passes it; without it, such an approval is not seen as one.
  */
 export type WorkLanded = ReadonlyMap<string, readonly string[]>;
 
