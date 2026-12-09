@@ -325,6 +325,13 @@ export {
   type UnreadTerminalTexts,
 } from "./instruction-capture-terminal.js";
 export {
+  countLongOwnerTurn,
+  readLongOwnerTurns,
+  type LongOwnerTurnCount,
+  type LongOwnerTurnKind,
+  type LongOwnerTurns,
+} from "./instruction-capture-long-turns.js";
+export {
   clearHeldOwnerRule,
   dismissHeldCapture,
   heldOwnerRuleClosure,
@@ -339,6 +346,7 @@ export {
 export {
   findOwnerTurnByDigest,
   findOwnerTurns,
+  MAXIMUM_OWNER_TURN_RECORD_BYTES,
   recordOwnerTurn,
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";

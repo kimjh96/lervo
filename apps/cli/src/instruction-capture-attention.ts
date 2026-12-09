@@ -6,6 +6,7 @@ import type {
   OperatingAttentionItemV1,
   OwnerWordsDroppedAttentionItemV1,
   TerminalTextsUnreadAttentionItemV1,
+  OwnerTurnsTooLongAttentionItemV1,
 } from "@lervo/application-contract";
 import type {
   DurableInstructionCandidateInspection,
@@ -19,9 +20,11 @@ import {
   type HeldCapture,
   type InstructionApplyFailure,
   type UnreadTerminalTexts,
+  type LongOwnerTurns,
 } from "@lervo/repository-knowledge-runtime";
 
 import { boundedAttentionLine } from "./attention-line.js";
+import { ownerTurnsTooLongItem } from "./long-owner-turns-attention.js";
 import {
   citedSectionDivergedItems,
   citedSectionDivergedStep,
@@ -50,6 +53,8 @@ export interface InstructionCaptureAttentionInput {
   authorityBlocked?: { since: string; queuedCount: number } | null;
   /** Texts in terminals that are read for no rule (ADR-0700). */
   terminalTexts?: UnreadTerminalTexts | null;
+  /** The owner's turns too long to keep or to assess, by count and size. */
+  longTurns?: LongOwnerTurns | null;
   /** The owner's words given up before the app said their agent got them (ADR-0700). */
   droppedWords?: DroppedOwnerWords | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */
@@ -216,6 +221,7 @@ export function instructionCaptureStep(
     | CitedSectionDivergedAttentionItemV1
     | InstructionCaptureBlockedAttentionItemV1
     | TerminalTextsUnreadAttentionItemV1
+    | OwnerTurnsTooLongAttentionItemV1
     | OwnerWordsDroppedAttentionItemV1,
 ) {
   const actor = "knowledge resident";
@@ -253,7 +259,9 @@ export function instructionCaptureStep(
         recommendation:
           item.kind === "terminal_texts_unread"
             ? "None: rules come from what the owner writes in the app"
-            : "None: the owner writes a rule again in the app if it still holds",
+            : item.kind === "owner_turns_too_long"
+              ? "None: an agent quotes a kept turn through intake; the owner repeats an unkept rule shorter"
+              : "None: the owner writes a rule again in the app if it still holds",
         inspectCommand: "lervo application attention --json",
       };
   }
@@ -272,6 +280,7 @@ export function instructionCaptureAttentionItems(
       : [blockedItem(input.authorityBlocked)]),
     ...(input.terminalTexts == null ? [] : [terminalTextsItem(input.terminalTexts)]),
     ...(input.droppedWords == null ? [] : [droppedWordsItem(input.droppedWords)]),
+    ...(input.longTurns == null ? [] : [ownerTurnsTooLongItem(input.longTurns)]),
   ];
 }
 

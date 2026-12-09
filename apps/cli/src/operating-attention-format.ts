@@ -8,6 +8,7 @@ import { formatRepositoryHealth } from "./repository-health-format.js";
 import { sessionBlockSummary } from "./session-block-attention.js";
 import { ownerRuleUnenforcedSummary } from "./owner-rule-enforcement-attention.js";
 import { denialEffectSummary } from "./denial-effect-attention.js";
+import { ownerTurnsTooLongDescription } from "./long-owner-turns-attention.js";
 
 type AttentionKind = OperatingAttentionItemV1["kind"];
 type AttentionOf<K extends AttentionKind> = Extract<OperatingAttentionItemV1, { kind: K }>;
@@ -40,6 +41,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.ruleId} · ${item.sections.map((section) => `${section.path} — ${section.heading}`).join(", ")} · since ${item.divergedAt}`,
   terminal_texts_unread: (item) => `${item.count} read for no rule · since ${item.since}`,
   owner_words_dropped: (item) => `${item.count} given up for rules · since ${item.since}`,
+  owner_turns_too_long: ownerTurnsTooLongDescription,
   instruction_capture_blocked: (item) =>
     `${item.reasonCode} · queued ${item.queuedCount} · since ${item.since}`,
   held_effect: (item) =>

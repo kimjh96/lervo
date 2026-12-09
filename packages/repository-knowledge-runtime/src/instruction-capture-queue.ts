@@ -10,6 +10,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
+import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 import { recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 import {
   boundedUtf8Tail,
@@ -177,21 +178,29 @@ export async function enqueueInstructionCapture(input: {
   now: Date;
 }): Promise<InstructionCaptureEnqueueResult> {
   if (input.ownerTurn.trim() === "") return { status: "skipped", reason: "empty_turn" };
-  if (Buffer.byteLength(input.ownerTurn) > MAXIMUM_CAPTURED_OWNER_TURN_BYTES)
-    return { status: "skipped", reason: "turn_too_large" };
   const precedingAgentTurn =
     input.precedingAgentTurn === null || input.precedingAgentTurn.trim() === ""
       ? null
       : boundedUtf8Tail(input.precedingAgentTurn, MAXIMUM_CAPTURED_AGENT_TURN_BYTES);
-  // Words the app numbered are the owner's own; an agent that records a rule quotes them.
-  if (input.messageId !== undefined && input.retained !== true)
-    await recordOwnerTurn(input.repositoryRoot, {
-      turn: input.ownerTurn,
-      precedingAgentTurn,
-      messageId: input.messageId,
-      ...(input.saidAt === undefined ? {} : { saidAt: input.saidAt }),
-      now: input.now,
-    });
+  // Words the app numbered are the owner's own; an agent that records a rule quotes them, so they
+  // are kept even when they are too long for Lervo to assess itself.
+  const kept =
+    input.messageId !== undefined && input.retained !== true
+      ? await recordOwnerTurn(input.repositoryRoot, {
+          turn: input.ownerTurn,
+          precedingAgentTurn,
+          messageId: input.messageId,
+          ...(input.saidAt === undefined ? {} : { saidAt: input.saidAt }),
+          now: input.now,
+        })
+      : null;
+  const bytes = Buffer.byteLength(input.ownerTurn);
+  if (bytes > MAXIMUM_CAPTURED_OWNER_TURN_BYTES) {
+    // A submitted rule's caller is told; any other turn is counted, once, where the owner sees it.
+    if (input.retained !== true && kept !== "too_long")
+      await countLongOwnerTurn(input.repositoryRoot, "unassessed", bytes, input.now);
+    return { status: "skipped", reason: "turn_too_large" };
+  }
   const promptDigest = sha256(input.ownerTurn);
   const conversation = input.conversation ?? null;
   const captureId = stableId("kcap", {

@@ -476,6 +476,15 @@ describe("attention authority at consequential effects", () => {
       count: 3,
       since: healthNow.toISOString(),
     },
+    owner_turns_too_long: {
+      ...base,
+      kind: "owner_turns_too_long",
+      state: "informational",
+      itemId: "owner_turns_too_long",
+      unkept: { count: 1, largestBytes: 300 * 1024 },
+      unassessed: { count: 2, largestBytes: 20 * 1024 },
+      since: healthNow.toISOString(),
+    },
     work_for_owner: {
       ...base,
       kind: "work_for_owner",
@@ -685,6 +694,7 @@ describe("attention authority at consequential effects", () => {
     ["conversation_cleanup_degraded", "owner", true],
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
+    ["owner_turns_too_long", "knowledge resident", false],
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],

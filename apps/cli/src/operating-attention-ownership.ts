@@ -65,6 +65,7 @@ export function attributeOperatingAttention(
     case "instruction_capture_blocked":
     case "terminal_texts_unread":
     case "owner_words_dropped":
+    case "owner_turns_too_long":
       ({ actor, waitingSince, recommendation, inspectCommand } = instructionCaptureStep(item));
       break;
     case "heavy_check_queue":
