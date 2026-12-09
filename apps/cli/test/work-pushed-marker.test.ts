@@ -24,7 +24,12 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { claimPushedHeads, gitPushReached, type PushReached } from "../src/work-pushed-marker.js";
+import {
+  claimPushedHeads,
+  gitPushReached,
+  type PushReached,
+  type PushRunning,
+} from "../src/work-pushed-marker.js";
 import { saveTurnEnd, type TurnAt } from "../src/work-room-turn-end.js";
 
 // ADR-0789, ADR-0795: the heads Lervo's pre-push hook names are claimed by the turn's end in that
@@ -129,6 +134,87 @@ describe("the pushed-heads marker (ADR-0789)", () => {
     await unsure?.release();
     expect(await readdir(lervo)).toHaveLength(1);
     expect(await commits(top)).toEqual([a, b]);
+  });
+
+  it("names the heads Git could not check, each once, and keeps none (ADR-0795)", async () => {
+    const { top } = await checkout([
+      `${a} ${ref} ${pushedAt} origin`,
+      `${b} ${ref} ${pushedAt} origin`,
+      `${a} ${ref} ${pushedAt} origin`,
+    ]);
+    const unsure = await claimPushedHeads(top, async (_directory, line) =>
+      line.commit === a ? null : true,
+    );
+    expect(unsure?.heads).toEqual([]);
+    expect(unsure?.unanswered).toEqual([{ commit: a, ref }]);
+    expect((await claimPushedHeads(top, reached))?.unanswered).toEqual([]);
+  });
+
+  it("keeps a line whose push still runs for the next end, before every later line (ADR-0795)", async () => {
+    // `a`'s push (process 4242) was still on its way when the end read it; `b`'s v4 line reached.
+    const { top, lervo } = await checkout([
+      `${a} ${ref} ${pushedAt} origin 4242`,
+      `${b} refs/heads/juno/other ${pushedAt} origin`,
+    ]);
+    const onItsWay = await claimPushedHeads(
+      top,
+      async (_directory, line) => line.commit === b,
+      (pusher) => pusher === 4242,
+    );
+    expect(onItsWay?.heads).toEqual([{ commit: b, ref: "refs/heads/juno/other" }]);
+    await onItsWay?.release();
+    expect(await readdir(lervo)).toEqual([
+      expect.stringMatching(/^pushed\.\d{13}\.\d+\.[a-f0-9]{16}$/u),
+    ]);
+    // A push after the release appends to a new marker, which reads after the kept line.
+    await writeFile(join(lervo, "pushed"), `${c} ${ref} ${pushedAt} origin 4343\n`);
+    const landed = await claimPushedHeads(top, reached, () => false);
+    expect(landed?.heads.map(({ commit }) => commit)).toEqual([a, c]);
+    await landed?.release();
+    expect(await readdir(lervo)).toEqual([]);
+  });
+
+  it("drops a line whose push ended without reaching its remote", async () => {
+    const { top, lervo } = await checkout([`${a} ${ref} ${pushedAt} origin 4242`]);
+    const failed = await claimPushedHeads(
+      top,
+      async () => false,
+      () => false,
+    );
+    expect(failed?.heads).toEqual([]);
+    await failed?.release();
+    expect(await readdir(lervo)).toEqual([]);
+  });
+
+  it("asks whether the push runs before asking Git, so a push ending between is not lost", async () => {
+    const { top } = await checkout([`${a} ${ref} ${pushedAt} origin 4242`]);
+    const asked: string[] = [];
+    await claimPushedHeads(
+      top,
+      async () => {
+        asked.push("git");
+        return false;
+      },
+      () => {
+        asked.push("running");
+        return false;
+      },
+    );
+    expect(asked).toEqual(["running", "git"]);
+  });
+
+  it("reads a pusher only after a remote, and only as a process ID", async () => {
+    const { top } = await checkout([
+      `${a} ${ref} ${pushedAt} origin 0`,
+      `${b} ${ref} ${pushedAt} origin 12345678901`,
+      `${c} ${ref} ${pushedAt} origin 77`,
+    ]);
+    const pushers: (number | null)[] = [];
+    await claimPushedHeads(top, async (_directory, line) => {
+      pushers.push(line.pusher);
+      return true;
+    });
+    expect(pushers).toEqual([77]);
   });
 
   it("reads claims in the order they were claimed, whatever time a line names", async () => {
@@ -256,7 +342,7 @@ describe("Git's answer to whether a push reached its remote (ADR-0795)", () => {
     await git(top, "init", "-q", "-b", "main");
     await git(top, "commit", "-q", "--allow-empty", "-m", "one");
     const head = (await git(top, "rev-parse", "HEAD")).stdout.trim();
-    return { top, line: { commit: head, ref, remote: "origin" } };
+    return { top, line: { commit: head, ref, remote: "origin", pusher: null } };
   }
 
   it("counts a branch deleted after its merge by the default branch holding its head", async () => {
@@ -288,8 +374,15 @@ function apply(ledger: WorkLedger, move: WorkMove): WorkLedger {
   return foldWorkLedger(move.events, ledger);
 }
 
-/** Juno holds `itemId`, which Yuna gave it, and its turn for it ends in `top`. */
-function room(top: string, refuse = false) {
+/**
+ * Juno holds `itemId`, which Yuna gave it, and its turn for it ends in `top`, where Git says what
+ * `git` holds of the remote and `running` says whether the push still runs.
+ */
+function room(
+  top: string,
+  refuse = false,
+  git: { reached: PushReached; running: PushRunning } = { reached, running: () => false },
+) {
   let ledger = apply(
     EMPTY_WORK_LEDGER,
     ownerWrote(EMPTY_WORK_LEDGER, {
@@ -315,7 +408,7 @@ function room(top: string, refuse = false) {
     landed: async () => ({ landed: new Map(), misses: new Map() }),
     pushed: async (sessionId: string) => {
       claims.push(sessionId);
-      return claimPushedHeads(top, reached);
+      return claimPushedHeads(top, git.reached, git.running);
     },
     mentioned: () => undefined,
     sessionDigest: async () => null,
@@ -352,6 +445,25 @@ describe("a turn's end that keeps its pushed heads (ADR-0789)", () => {
     expect(await readdir(lervo)).toEqual(["pushed"]);
     await saveTurnEnd(ports, turnAt, ended, "held", { earlier: [], since: at });
     expect(ledger().pushed.get(itemId)?.heads).toHaveLength(1);
+  });
+
+  it("keeps a push still on its way at the end with the record at the next end (ADR-0795)", async () => {
+    // The turn ended while `git push` (process 4242) sent `a`: the remote-tracking ref is not yet
+    // updated. The next end, after the push finished, finds it there.
+    const { top } = await checkout([`${a} refs/heads/juno/work ${pushedAt} origin 4242`]);
+    const git = {
+      reached: (async () => false) as PushReached,
+      running: (() => true) as PushRunning,
+    };
+    const { ports, turnAt, ledger } = room(top, false, git);
+    await saveTurnEnd(ports, turnAt, ended, "whole");
+    expect(ledger().pushed.get(itemId)).toBeUndefined();
+    git.reached = reached;
+    git.running = () => false;
+    await saveTurnEnd(ports, turnAt, ended, "whole");
+    expect(ledger().pushed.get(itemId)?.heads).toEqual([
+      { commit: a, ref: "refs/heads/juno/work" },
+    ]);
   });
 
   it("keeps the marker for the next end when the end is not written", async () => {

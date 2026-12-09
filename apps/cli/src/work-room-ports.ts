@@ -33,6 +33,7 @@ import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { claimPushedHeads } from "./work-pushed-marker.js";
+import { notePushedHeadsAnswer } from "./pushed-heads-unanswered.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
@@ -131,14 +132,41 @@ export function newWorkItemId(): string {
   return `pli_${randomBytes(12).toString("hex")}`;
 }
 
-async function worktreeOf(sessionId: string): Promise<string | null> {
+/** The repository a session's launch names, and the worktree the session works in. */
+async function checkoutOf(
+  sessionId: string,
+): Promise<{ readonly repositoryRoot: string; readonly worktree: string } | null> {
   const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
   if (record === null) return null;
   const repository = await resolveRegisteredRepository({
     registryPath: defaultRepositoryRegistryPath(),
     projectId: record.projectId,
   }).catch(() => null);
-  return repository === null ? null : worktreeOfRecord(repository.repositoryRoot, record);
+  if (repository === null) return null;
+  const worktree = await worktreeOfRecord(repository.repositoryRoot, record);
+  return worktree === null ? null : { repositoryRoot: repository.repositoryRoot, worktree };
+}
+
+async function worktreeOf(sessionId: string): Promise<string | null> {
+  return (await checkoutOf(sessionId))?.worktree ?? null;
+}
+
+/**
+ * The pushed heads of the session's worktree, claimed. ADR-0795: what Git could not answer is
+ * noted for the attention report until an end there gets the answer.
+ */
+async function pushedOf(sessionId: string) {
+  const checkout = await checkoutOf(sessionId).catch(() => null);
+  if (checkout === null) return null;
+  const claimed = await claimPushedHeads(checkout.worktree);
+  if (claimed !== null)
+    await notePushedHeadsAnswer(
+      checkout.repositoryRoot,
+      checkout.worktree,
+      claimed.unanswered.length,
+      new Date(),
+    ).catch(() => undefined);
+  return claimed;
 }
 
 /** A conversation as any of its sessions knows it. */
@@ -222,10 +250,7 @@ export function workRoomPorts(
     },
     landed: landedBy,
     onMain: onDefaultBranch,
-    pushed: async (sessionId) => {
-      const worktree = await worktreeOf(sessionId).catch(() => null);
-      return worktree === null ? null : claimPushedHeads(worktree);
-    },
+    pushed: pushedOf,
     lastMessage: async (sessionId, since, addressed) => {
       const transcript = await sessionTranscript(sessionId).catch(() => null);
       const sinceMs = since === null || Number.isNaN(Date.parse(since)) ? null : Date.parse(since);

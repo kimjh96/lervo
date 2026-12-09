@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_56345938ae40f280355ac50c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A push still sending when a turn ends stays a candidate for the next end, and a checkout whose pushed heads Git cannot answer for shows in the attention report until Git answers."

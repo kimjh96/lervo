@@ -43,12 +43,14 @@ const PUSH_INPUT = `input=$(mktemp "\${TMPDIR:-/tmp}/lervo-push.XXXXXX") || inpu
 [ -z "$input" ] || cat >"$input" || { rm -f "$input"; input=; }`;
 
 /**
- * Appends \`<commit> <remote ref> <time> <remote>\` for each head the push may send to
+ * Appends \`<commit> <remote ref> <time> <remote> <pusher>\` for each head the push may send to
  * \`lervo/pushed\` under the Git directory (ADR-0789, ADR-0795). Its first argument is the remote
  * Git pushes to; a push to a URL, which no remote-tracking ref follows, names nothing. A deletion's
  * zero commit, and a commit the default branch already held, which no landing of this push can
  * show, are skipped. The hook runs before anything is sent, so a line is a candidate the turn's end
- * checks against the remote-tracking ref. A failure keeps no head and never refuses the push.
+ * checks against the remote-tracking ref. The pusher is the hook's parent, the \`git push\` itself,
+ * which runs until the push is done, so an end that finds it running leaves the line for the next.
+ * A failure keeps no head and never refuses the push.
  */
 const PUSHED_MARKER = `lervo_pushed() {
   git config --get "remote.$1.url" >/dev/null 2>&1 || return 0
@@ -58,7 +60,7 @@ const PUSHED_MARKER = `lervo_pushed() {
   while read -r local_ref local_sha remote_ref remote_sha; do
     case "$local_sha" in *[!0]*) ;; *) continue ;; esac
     git merge-base --is-ancestor "$local_sha" ${DEFAULT_TRACKING_REF} 2>/dev/null && continue
-    printf '%s %s %s %s\\n' "$local_sha" "$remote_ref" "$at" "$1" >>"$marker" 2>/dev/null
+    printf '%s %s %s %s %s\\n' "$local_sha" "$remote_ref" "$at" "$1" "$PPID" >>"$marker" 2>/dev/null
   done
   return 0
 }
@@ -80,7 +82,7 @@ export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
   const push = hook === "pre-push";
   return `#!/bin/sh
-${KNOWLEDGE_GIT_HOOK_MARKER} v4 (${hook}). Lervo replaces this file on upgrade.
+${KNOWLEDGE_GIT_HOOK_MARKER} v5 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
 # Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.

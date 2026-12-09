@@ -94,6 +94,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.characters} of ${item.threshold} characters · ${item.rules} rules · largest ${item.largest.map((rule) => `${rule.ruleId} ${rule.characters}`).join(", ")} · ${item.unplaced} unplaced`,
   git_push_verify_skipped: (item) =>
     `${item.count} refused · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
+  pushed_heads_unanswered: (item) =>
+    `${item.heads} heads in ${item.checkouts} checkouts unchecked · since ${item.firstAt}`,
   heavy_check_queue: (item) =>
     `${item.holding} of ${item.cap} held · ${item.waiting} waiting · last hour ${item.lastHourWaited} waited, longest ${Math.round(item.lastHourLongestWaitMs / 1000)}s, ${item.lastHourGaveUp} gave up · since ${item.since}`,
   cli_resident_stale: (item) =>

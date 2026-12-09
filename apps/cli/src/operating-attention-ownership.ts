@@ -12,6 +12,7 @@ import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
 import { denialEffectStep } from "./denial-effect-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
+import { pushedHeadsUnansweredStep } from "./pushed-heads-unanswered.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
@@ -84,6 +85,10 @@ export function attributeOperatingAttention(
     case "git_push_verify_skipped":
     case "repository_rule_set_missed":
       ({ actor, waitingSince, recommendation } = hookStep(item));
+      break;
+    // ADR-0795: each turn end in the checkout asks Git again; nothing waits on the owner.
+    case "pushed_heads_unanswered":
+      ({ actor, waitingSince, recommendation } = pushedHeadsUnansweredStep(item));
       break;
     // ADR-0728 and ADR-0729: an agent's to act on in a reviewed change; never the owner's wait.
     case "conversation_language_mismatch":

@@ -1,6 +1,7 @@
 import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js";
 import { readStructuralConceptsNearBound } from "./structural-concept-attention.js";
 import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
+import { readPushedHeadsUnanswered } from "./pushed-heads-unanswered.js";
 import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
 import { readSessionBlockRecord } from "./session-block-size.js";
 import { readEveryReplyAttention } from "./every-reply-attention.js";
@@ -139,6 +140,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       conceptsNearBound,
       gitPushVerifySkipped,
+      pushedHeadsUnanswered,
       repositoryRuleSetMisses,
       sessionBlock,
       ownerRules,
@@ -175,6 +177,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       readStructuralConceptsNearBound(input.repositoryRoot),
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
+      readPushedHeadsUnanswered(input.repositoryRoot).catch(() => null),
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
@@ -239,6 +242,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       structuralConceptsNearBound: conceptsNearBound,
       gitPushVerifySkipped,
+      pushedHeadsUnanswered,
       repositoryRuleSetMisses,
       sessionBlock,
       ...ownerRules,

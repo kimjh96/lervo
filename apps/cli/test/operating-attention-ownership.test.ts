@@ -271,6 +271,18 @@ describe("attention authority at consequential effects", () => {
       agentIds: ["agt_0123456789abcdef01234567"],
       unattributed: 1,
     },
+    pushed_heads_unanswered: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "pushed_heads_unanswered",
+      state: "observed",
+      itemId: "pushed_heads_unanswered",
+      checkouts: 1,
+      heads: 2,
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+    },
     conversation_language_mismatch: {
       ...base,
       actionOwner: "agent",
@@ -632,6 +644,8 @@ describe("attention authority at consequential effects", () => {
     ["git_hook_skipped_user_owned", "repository upgrade", false],
     // ADR-0704: the provider hook refused each push before it ran, so nothing waits on anyone.
     ["git_push_verify_skipped", "provider hook", false],
+    // ADR-0795: each turn end in the checkout asks Git again; nothing waits on the owner.
+    ["pushed_heads_unanswered", "turn end", false],
     // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
     ["repository_rule_set_missed", "knowledge hook", false],
     // ADR-0728: agents shorten a long block; only the owner upgrades the provider CLI.

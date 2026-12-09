@@ -1,4 +1,5 @@
-// ADR-0704: what the attention report shows of agents' pushes that told Git to run no hook.
+// What the attention report shows of agents' pushes: those that told Git to run no hook (ADR-0704),
+// and pushed heads whose check against the remote has not finished (ADR-0795).
 import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 
 /**
@@ -17,4 +18,22 @@ export interface GitPushVerifySkippedAttentionItemV1 extends OperatingAttentionI
   agentIds: string[];
   /** Attempts from sessions no launch record names to an agent. */
   unattributed: number;
+}
+
+/**
+ * ADR-0795: pushed heads whose turn's end could not get Git's answer to whether they reached their
+ * remote, in checkouts where no later end has had it yet. Each end kept none of them and asks Git
+ * again, so nothing is lost; the item says the check has not finished. One item per repository.
+ */
+export interface PushedHeadsUnansweredAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "pushed_heads_unanswered";
+  state: "observed";
+  /** Checkouts whose latest end could not get an answer. */
+  checkouts: number;
+  /** Heads those ends could not check, counted per checkout. */
+  heads: number;
+  /** The first unanswered end of the checkout waiting longest. */
+  firstAt: string;
+  /** The latest unanswered end. */
+  since: string;
 }

@@ -46,6 +46,10 @@ import { sessionBlockAttentionItems } from "./session-block-attention.js";
 import type { SessionBlockRecord } from "./session-block-size.js";
 import type { RepositoryRuleSetMiss } from "./repository-rule-set-misses.js";
 import type { GitPushVerifySkippedAttempt } from "./push-verify-skipped.js";
+import {
+  pushedHeadsUnansweredAttentionItems,
+  type UnansweredCheckout,
+} from "./pushed-heads-unanswered.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { workAttentionItems, type WorkAttention } from "./work-attention-items.js";
 import {
@@ -223,6 +227,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   structuralConceptsNearBound?: readonly StructuralConceptNearBound[] | null;
   /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
+  /** ADR-0795: checkouts whose latest turn end could not get Git's answer on its pushed heads. */
+  pushedHeadsUnanswered?: readonly UnansweredCheckout[] | null;
   /** ADR-0719: hooks that found the built set of the rules for every action unusable. */
   repositoryRuleSetMisses?: readonly RepositoryRuleSetMiss[] | null;
   /** ADR-0728: the newest hosted launch's session block measure and provider support. */
@@ -294,6 +300,7 @@ export function createOperatingAttentionReport(
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
+        ...pushedHeadsUnansweredAttentionItems(input.pushedHeadsUnanswered),
         ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),
         ...sessionBlockAttentionItems(input.sessionBlock),
         ...(input.everyReply ?? []),

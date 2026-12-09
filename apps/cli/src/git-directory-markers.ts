@@ -3,7 +3,7 @@
 // under the Git directory, which is not repository content, and each reader claims a marker by
 // renaming it before it reads, so a line a hook appends meanwhile starts a new marker.
 import { randomBytes } from "node:crypto";
-import { lstat, readdir, readFile, rename } from "node:fs/promises";
+import { lstat, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 
 /**
@@ -85,4 +85,45 @@ export async function claimMarkerFiles(directory: string, name: string): Promise
     () => false,
   );
   return renamed ? [...claimed, own] : claimed;
+}
+
+/** The place a claim file's name holds, or null for a claim from before places. */
+function placeOf(path: string): number | null {
+  const matched = new RegExp(`\\.(\\d{${CLAIM_PLACE_DIGITS},15})\\.\\d+\\.[a-f0-9]{16}$`, "u").exec(
+    path,
+  );
+  return matched === null ? null : Number(matched[1]);
+}
+
+/**
+ * Removes the `claimed` files of the marker `name` in `directory`, first leaving `kept`, lines of
+ * theirs still to be read, in a claim of their own at the newest place among them. A marker claimed
+ * later takes a later place, so the next reader reads the kept lines before every line appended
+ * since, in the order they were written. The kept file is renamed into place whole, so no reader
+ * sees part of it. When it cannot be written, nothing is removed and every line is read again.
+ */
+export async function releaseClaimedFiles(
+  directory: string,
+  name: string,
+  claimed: readonly string[],
+  kept: readonly string[],
+): Promise<void> {
+  if (kept.length > 0) {
+    const places = claimed.map(placeOf).filter((place) => place !== null);
+    const place = places.length === 0 ? Date.now() : Math.max(...places);
+    const hex = randomBytes(8).toString("hex");
+    const writing = resolve(directory, `${name}.keeping.${hex}`);
+    await writeFile(writing, `${kept.join("\n")}\n`, { flag: "wx" });
+    await rename(
+      writing,
+      resolve(
+        directory,
+        `${name}.${String(place).padStart(CLAIM_PLACE_DIGITS, "0")}.${process.pid}.${hex}`,
+      ),
+    ).catch(async (error: unknown) => {
+      await rm(writing, { force: true });
+      throw error;
+    });
+  }
+  await Promise.all(claimed.map((path) => rm(path, { force: true })));
 }

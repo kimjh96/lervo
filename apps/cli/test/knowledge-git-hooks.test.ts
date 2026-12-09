@@ -237,7 +237,7 @@ describe("the repository's own hook after Lervo's gate", () => {
       await execute("git", ["-C", root, "add", "file.txt"], { env });
       return run(["commit", "-qm", "x"]);
     };
-    return { root, commit, run };
+    return { root, commit, run, env, identity };
   }
 
   it("lets the repository hook decide once the gate allows, is missing, or fails", async () => {
@@ -387,6 +387,39 @@ describe("the repository's own hook after Lervo's gate", () => {
     expect((await rejecting.run(["push", "-q", "origin", "main"])).ran).toBe(false);
     expect(await rejecting.marker()).toContain(rejecting.head);
     expect((await claimPushedHeads(rejecting.root))!.heads).toEqual([]);
+  }, 30_000);
+
+  it("keeps a push still on its way for the end after it finishes (ADR-0795)", async () => {
+    const { root, head, remote, env, identity, marker } = await pushing(
+      "exit 0",
+      "#!/bin/sh\nexit 0\n",
+    );
+    // The remote holds the push until the test lets it go, as a slow network would.
+    const go = resolve(remote, "go");
+    await writeFile(
+      resolve(remote, "hooks/pre-receive"),
+      `#!/bin/sh\ncat >/dev/null\nwhile [ ! -e "${go}" ]; do sleep 0.05; done\n`,
+      { mode: 0o755 },
+    );
+    const push = execFile("git", ["-C", root, ...identity, "push", "-q", "origin", "main"], {
+      env,
+    });
+    const done = new Promise<number | null>((settle) => push.on("exit", settle));
+    let written: string | null = null;
+    for (let tries = 0; written === null && tries < 400; tries += 1) {
+      written = await marker();
+      if (written === null) await new Promise((wait) => setTimeout(wait, 25));
+    }
+    // The line names the `git push` that ran the hook, which still runs.
+    expect(written!.trimEnd().split(" ").at(-1)).toBe(String(push.pid));
+    const onItsWay = (await claimPushedHeads(root))!;
+    expect(onItsWay.heads).toEqual([]);
+    await onItsWay.release();
+    await writeFile(go, "");
+    expect(await done).toBe(0);
+    expect((await claimPushedHeads(root))!.heads).toEqual([
+      { commit: head, ref: "refs/heads/main" },
+    ]);
   }, 30_000);
 
   it("names nothing a push to a URL sends, which no remote of the checkout records", async () => {
