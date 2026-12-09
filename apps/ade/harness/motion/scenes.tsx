@@ -7,7 +7,15 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
+import {
+  InputCard,
+  InputField,
+  ListRow,
+  PinIcon,
+  Presence,
+  ViewPresence,
+  Waiting,
+} from "@lervo/ui";
 import { FrameBox } from "../../src/app/FrameBox";
 import { useLaunchViewLeaves } from "../../src/app/launch";
 import "../../src/app/launch.css";
@@ -29,6 +37,7 @@ import { RING_SCENES } from "./ring-scenes";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
 const PINNED = "Pinned";
+const ROW_TITLE = "Fix the sidebar";
 const ASK = "What should Lervo do?";
 const REMOVE = "Remove this conversation";
 const REMOVING = "Removing";
@@ -116,17 +125,30 @@ export const SUMMARY = {
   mark: null,
 } as unknown as AgentSummary;
 
-/** A sidebar row's signs, as `WorkspaceList` draws them: the working marks, then the pin. */
+/**
+ * A sidebar row with its signs, as `WorkspaceList` draws them: the working marks, then the pin,
+ * after the label of a `ListRow`. Drawn alone, the signs sat on a line box, where the marks moved
+ * its baseline and took the pin 1.14 px down when the first agent started; the row centers them.
+ */
 function signs(): ReactNode {
   return (
-    <span className={list.signs} data-probe="signs">
-      <WorkingMarks workspace={ROW} />
-      <Presence as="span" className={list.sign}>
-        <span role="img" aria-label={PINNED} data-probe="pin">
-          <PinIcon size="sm" />
-        </span>
-      </Presence>
-    </span>
+    <div data-probe="row">
+      <ListRow
+        current={false}
+        label={ROW_TITLE}
+        onClick={() => {}}
+        trailing={
+          <span className={list.signs} data-probe="signs">
+            <WorkingMarks workspace={ROW} />
+            <Presence as="span" className={list.sign}>
+              <span role="img" aria-label={PINNED} data-probe="pin">
+                <PinIcon size="sm" />
+              </span>
+            </Presence>
+          </span>
+        }
+      />
+    </div>
   );
 }
 

@@ -198,8 +198,9 @@ function sizesMove(all, scene) {
     if (Math.abs(off) > 0.25) return `${probe} rests ${fixed(off)} px from ${pair} at ${last.t} ms`;
   }
   // An icon a scene names `centered` keeps its middle on its control's in every frame, through
-  // each swap, to within a quarter of a pixel.
-  for (const [inner, outer] of scene.centered ?? []) {
+  // each swap, to within a quarter of a pixel. A pair that names the axis "y", such as a row's
+  // signs, keeps only its vertical middle, since the signs end the row rather than sit in it.
+  for (const [inner, outer, axes = "xy"] of scene.centered ?? []) {
     const off = (frame) => {
       const [a, b] = [frame.boxes[inner], frame.boxes[outer]];
       if (a === undefined || b === undefined) return null;
@@ -208,7 +209,8 @@ function sizesMove(all, scene) {
     if (!frames.some((frame) => off(frame) !== null))
       return `no frame holds ${inner} inside ${outer}, so nothing was measured`;
     for (const frame of frames) {
-      const [x, y] = off(frame) ?? [0, 0];
+      const [across, down] = off(frame) ?? [0, 0];
+      const [x, y] = [axes.includes("x") ? across : 0, down];
       if (Math.abs(x) > 0.25 || Math.abs(y) > 0.25)
         return `${inner} sits ${fixed(x)}, ${fixed(y)} px from the middle of ${outer} at ${frame.t} ms`;
     }

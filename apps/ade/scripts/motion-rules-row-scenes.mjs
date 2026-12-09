@@ -3,6 +3,16 @@
 // leaving, or coming back while it leaves, read for the space it opens and closes and for the fade
 // that turns on that space's clock.
 
+/**
+ * A sidebar row's signs and pin keep the row's vertical middle while marks come and go. Drawn on a
+ * line box instead of in the row, the first mark moved the signs' baseline and took them 1.14 px
+ * down, under rule 4's still distance (pli_d18b0e1b).
+ */
+const SIGNS_LEVEL = [
+  ["signs", "row", "y"],
+  ["pin", "row", "y"],
+];
+
 /** The row scenes, in the shape of `SCENES`. */
 export const ROW_SCENES = [
   {
@@ -11,6 +21,7 @@ export const ROW_SCENES = [
     events: [[0, 1]],
     until: 400,
     probes: ["signs.w", "pin.x"],
+    centered: SIGNS_LEVEL,
     rules: [4],
   },
   {
@@ -21,6 +32,7 @@ export const ROW_SCENES = [
     events: [[0, 0]],
     until: 400,
     probes: ["signs.w", "pin.x"],
+    centered: SIGNS_LEVEL,
     rules: [4],
   },
   {
@@ -35,6 +47,7 @@ export const ROW_SCENES = [
     ],
     until: 600,
     probes: ["signs.w", "pin.x"],
+    centered: SIGNS_LEVEL,
     rules: [4],
   },
   {
