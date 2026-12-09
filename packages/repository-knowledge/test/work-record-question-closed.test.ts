@@ -7,6 +7,7 @@ import { workChangedElsewhere } from "../src/work-record-elsewhere.js";
 import { finishWork } from "../src/work-record-moves.js";
 import {
   answeredBy,
+  answersQuestion,
   askOwner,
   questionClosed,
   withdrawQuestion,
@@ -138,6 +139,9 @@ describe("a question another agent ended (pli_d1c21572)", () => {
     room.calls();
     expect(room.ask(other, work, haru).ok).toBe(true);
     expect(room.record(work)).toMatchObject({ with: haru, question: true });
+    // Only the conversation the question was asked of answers: agent and conversation both match.
+    expect(answersQuestion(room.record(work), haru)).toBe(true);
+    expect(answersQuestion(room.record(work), agent("haru", "wsp_third"))).toBe(false);
     room.apply(written(returnWork(room.ledger, { itemId: work, by: haru }), "t1"));
     expect(room.record(work)).toMatchObject({ with: other, question: false });
     expect(answeredBy(room.ledger, room.record(work))).toEqual(haru);
