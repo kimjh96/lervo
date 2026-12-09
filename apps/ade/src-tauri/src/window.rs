@@ -243,6 +243,45 @@ mod tests {
         assert_eq!(present, checked);
     }
 
+    /// The keys `base` sets that `window` leaves out.
+    fn missing_keys(base: &serde_json::Value, window: &serde_json::Value) -> Vec<String> {
+        base.as_object()
+            .map(|keys| {
+                keys.keys()
+                    .filter(|key| window.get(key.as_str()).is_none())
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// A configuration that lists the window replaces the base's whole list, so its window sets
+    /// every key the base's sets, or that platform's window loses it: `acceptFirstMouse` lived only
+    /// in the base, and the macOS window never acted on the first click (pli_43091e77).
+    #[test]
+    fn every_listed_window_keeps_the_base_window_keys() {
+        let (base_name, base_source, _) = CONFIGURATIONS[0];
+        let base = windows(base_name, base_source);
+        let base_window = base.first().expect("the base lists the window");
+        for (name, source, _) in CONFIGURATIONS {
+            for window in windows(name, source) {
+                assert_eq!(
+                    missing_keys(base_window, &window),
+                    Vec::<String>::new(),
+                    "{name} drops what the base window sets"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_that_drops_a_base_key_is_named() {
+        let base = serde_json::json!({ "title": "Lervo", "acceptFirstMouse": true });
+        let platform = serde_json::json!({ "title": "Lervo", "transparent": true });
+        assert_eq!(missing_keys(&base, &platform), vec!["acceptFirstMouse"]);
+        assert!(missing_keys(&base, &base).is_empty());
+    }
+
     #[test]
     fn a_window_without_create_counts_as_created() {
         let listed = windows(
