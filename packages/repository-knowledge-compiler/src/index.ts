@@ -8,6 +8,7 @@ export {
   providerNativeResponseSchema,
   createNoCapabilityProviderJsonRunner,
   createProcessDocumentNormalizationCompiler,
+  PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH,
   documentNormalizationProviderResponseSchema,
 } from "./process-compiler.js";
 export * from "./repository-knowledge-worker-host.js";

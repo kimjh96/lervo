@@ -4,6 +4,7 @@ import {
   parseDurableInstructionCrossCheckResponse,
   replacedRuleTexts,
   wholeReplacedRuleTexts,
+  type CitedSectionText,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 
@@ -51,12 +52,20 @@ export async function crossCheckCapturedInstruction(input: {
   /** Reads a replaced rule's whole text as planning did, for an amendment (ADR-0707). */
   readRule?: (path: string) => Promise<string | null>;
   sourceRevision: string;
+  /** ADR-0809: the canonical sections the owner's words point to, as they are now. */
+  citedSections?: readonly CitedSectionText[];
+  /**
+   * ADR-0809: the rule this one restates from the same words, since a section it cites changed;
+   * it is judged by the sections, not as a rule the owner's words end.
+   */
+  restates?: { path: string; text: string };
 }): Promise<CapturedInstructionCrossCheck> {
   const texts = input.ruleTexts ?? input.catalogEntries;
+  const replacedPaths = input.replacedPaths.filter((path) => path !== input.restates?.path);
   const replaces =
     input.readRule === undefined
-      ? replacedRuleTexts(input.replacedPaths, texts)
-      : await wholeReplacedRuleTexts(input.replacedPaths, input.readRule, texts);
+      ? replacedRuleTexts(replacedPaths, texts)
+      : await wholeReplacedRuleTexts(replacedPaths, input.readRule, texts);
   const laterRules = replacedRuleTexts(input.laterPaths ?? [], texts).filter(
     (rule) => rule.text !== null,
   );
@@ -81,6 +90,8 @@ export async function crossCheckCapturedInstruction(input: {
         instruction: input.instruction,
         replaces,
         laterRules,
+        ...(input.citedSections === undefined ? {} : { citedSections: input.citedSections }),
+        ...(input.restates === undefined ? {} : { restates: input.restates }),
       }),
   });
   if (call.status !== "assessed") return call;

@@ -5,7 +5,12 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { registerAgent } from "@lervo/agent-workforce";
-import { listDurableInstructionCandidates, measureProcessCost } from "@lervo/repository-knowledge";
+import {
+  generatedRuleReader,
+  listDurableInstructionCandidates,
+  measureProcessCost,
+  readCitedSection,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
@@ -1809,4 +1814,166 @@ describe("owner-turn capture on a host that does not own convergence (ADR-0467, 
       expect(serialized).not.toContain(PRECEDING_AGENT_TURN);
     },
   );
+});
+
+describe("restating an owner rule whose cited section diverged (ADR-0809)", () => {
+  const POLICY = "docs/policy.md";
+  const OWNER = "Follow the Review section of docs/policy.md for every change.";
+  const policy = (review: string) =>
+    `# Policy\n\n## Review\n\n${review}\n\n## Naming\n\nName by role.\n`;
+  const rule = (title: string, statement: string) => ({
+    schemaVersion: 1,
+    captureClass: "durable_instruction",
+    durableInstruction: canonicalRule(title, statement),
+    decision: null,
+    reasonIds: [],
+  });
+  const ruleAt = (ruleId: string) => `docs/instructions/generated/${ruleId}.md`;
+
+  /** A rule stored and applied from the owner's words and the section they cite. */
+  async function citedRule() {
+    const f = await captureFixture();
+    await mkdir(resolve(f.root, "docs"), { recursive: true });
+    await writeFile(resolve(f.root, POLICY), policy("Every change gets one review."));
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "agree",
+        response: rule("Review every change", "Every change gets one review."),
+      },
+    ]);
+    const section = await readCitedSection(f.root, { path: POLICY, heading: "Review" });
+    if ("refusal" in section) throw new Error(section.refusal);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn: OWNER,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      citedSections: [section],
+      now: new Date(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [stored] = await listDurableInstructionCandidates(f.root);
+    await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: stored!.candidateId,
+      now: new Date(),
+    });
+    // A cited rule taken from the queue keeps the section it was checked against.
+    expect((await readRuleSource(f.root, stored!.ruleId))?.citedSections).toEqual([
+      { path: POLICY, heading: "Review", contentHash: section.contentHash },
+    ]);
+    // The section changes, and the resident's check finds the rule no longer agrees.
+    await writeFile(resolve(f.root, POLICY), policy("Every change gets two reviews."));
+    await f.plan([{ ownerTurn: OWNER, crossCheck: "disagree" }]);
+    await f.cycle();
+    const [queued] = await listQueuedInstructionCaptures(f.root);
+    expect(queued).toMatchObject({ restates: stored!.ruleId, retained: true });
+    return { f, oldRuleId: stored!.ruleId };
+  }
+
+  it("stores the restated rule in place of the old one, cited at the sections as they are now", async () => {
+    const { f, oldRuleId } = await citedRule();
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "agree",
+        response: rule("Review every change", "Every change gets two reviews."),
+      },
+    ]);
+    const before = (await f.calls()).length;
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    // The assessment and the check both read the section as it is now; the check is told which
+    // rule is restated, so it judges by the section and not by new owner words.
+    expect((await f.calls()).slice(before)).toEqual([
+      expect.objectContaining({
+        task: "instruction_capture_assessment",
+        citedSectionCount: 1,
+        restatedRuleTitle: "Review every change",
+      }),
+      expect.objectContaining({
+        task: "durable_instruction_cross_check",
+        citedSectionCount: 1,
+        restates: ruleAt(oldRuleId),
+      }),
+    ]);
+    const [restated] = await listDurableInstructionCandidates(f.root);
+    await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: restated!.candidateId,
+      now: new Date(),
+    });
+    const read = generatedRuleReader(f.root);
+    expect(await read(ruleAt(oldRuleId))).toBeNull();
+    expect(await read(ruleAt(restated!.ruleId))).toContain("Every change gets two reviews.");
+    const section = await readCitedSection(f.root, { path: POLICY, heading: "Review" });
+    expect(await readRuleSource(f.root, restated!.ruleId)).toMatchObject({
+      ownerWords: [OWNER],
+      citedSections: [
+        {
+          path: POLICY,
+          heading: "Review",
+          contentHash: (section as { contentHash: string }).contentHash,
+        },
+      ],
+    });
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+  });
+
+  it("holds the restatement with a reason after two disagreements and never retires the old rule", async () => {
+    const { f, oldRuleId } = await citedRule();
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "disagree",
+        response: rule("Review every change", "Every change gets three reviews."),
+      },
+    ]);
+    await f.cycle();
+    await f.cycle();
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    // The check's rejection shows what was proposed; the record shows the rule it was to restate.
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({
+        kind: "cross_check_disagreement",
+        statement: "Every change gets three reviews.",
+      }),
+      expect.objectContaining({
+        kind: "owner_words_unmatched",
+        title: "Review every change",
+        statement: "Every change gets one review.",
+        reasonIds: ["cross_check_disagreed"],
+      }),
+    ]);
+    // The old rule stays in force and is still shown as diverged.
+    expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).toContain(
+      "Every change gets one review.",
+    );
+    expect((await readRuleSource(f.root, oldRuleId))?.citedSections).toEqual([
+      expect.objectContaining({
+        diverged: expect.objectContaining({ reasonIds: ["fixture_cross_check"] }),
+      }),
+    ]);
+  });
+
+  it("holds a restatement that comes out as the rule it already is", async () => {
+    const { f, oldRuleId } = await citedRule();
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "agree",
+        response: rule("Review every change", "Every change gets one review."),
+      },
+    ]);
+    await f.cycle();
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({ reasonIds: ["restatement_unchanged"] }),
+    ]);
+    expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).not.toBeNull();
+  });
 });

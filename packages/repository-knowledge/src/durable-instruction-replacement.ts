@@ -41,8 +41,9 @@ const ruleIdOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1,
  * unrelated owner rules, and they were gone until someone noticed (issue #830). A rule is
  * deleted only when the new rule declares the `replace` operation and its own text names the
  * older rule's ID, or it keeps the older rule's title, so it is an amendment of that rule
- * (ADR-0707). Every other rule the list would delete stays, is returned in `heldPaths`, and is
- * reported as `replacement_not_declared` or `replacement_not_named`.
+ * (ADR-0707), or it restates that rule because a section the rule cites changed (ADR-0809), which
+ * names it as plainly. Every other rule the list would delete stays, is returned in `heldPaths`,
+ * and is reported as `replacement_not_declared` or `replacement_not_named`.
  */
 export async function planDurableInstructionReplacements(input: {
   /** Reads a generated rule's current text by its path, or null when there is none. */
@@ -55,6 +56,8 @@ export async function planDurableInstructionReplacements(input: {
   title: string;
   /** The new rule's title, statement, and exceptions, where a replaced rule must be named. */
   text: string;
+  /** ADR-0809: the generated rule this one restates from the same owner words; it is named. */
+  restates?: string;
 }): Promise<{
   operations: KnowledgeFileOperation[];
   heldPaths: string[];
@@ -82,7 +85,9 @@ export async function planDurableInstructionReplacements(input: {
     const held =
       input.operation !== "replace"
         ? "replacement_not_declared"
-        : input.text.includes(ruleIdOf(path)) || keepsRuleTitle(content, input.title)
+        : path === input.restates ||
+            input.text.includes(ruleIdOf(path)) ||
+            keepsRuleTitle(content, input.title)
           ? null
           : "replacement_not_named";
     if (held !== null) {

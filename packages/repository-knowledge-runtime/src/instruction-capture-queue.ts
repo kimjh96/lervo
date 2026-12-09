@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
   MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
   MAXIMUM_CAPTURED_OWNER_TURN_BYTES,
+  MAXIMUM_CITED_SECTIONS,
   sha256,
   stableId,
   type InstructionCaptureSurface,
@@ -13,6 +14,11 @@ import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 import { recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 import {
+  CAPTURE_ID,
+  validCapture,
+  type QueuedInstructionCapture,
+} from "./instruction-capture-queue-record.js";
+import {
   boundedUtf8Tail,
   INSTRUCTION_CAPTURE_ROOT,
   readPrivate,
@@ -21,6 +27,7 @@ import {
 
 // Stable facade: callers keep importing the capture root, text bound, and agent-turn store here.
 export { boundedUtf8Tail, INSTRUCTION_CAPTURE_ROOT } from "./instruction-capture-private-file.js";
+export type { QueuedInstructionCapture } from "./instruction-capture-queue-record.js";
 export {
   readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
@@ -39,107 +46,6 @@ export const MAXIMUM_QUEUED_CAPTURES = 32;
 export const MAXIMUM_RETAINED_CAPTURES = 32;
 export const CAPTURE_RETENTION_MILLISECONDS = 24 * 3_600_000;
 const MAXIMUM_RETRY_DELAY_MILLISECONDS = 24 * 3_600_000;
-const CAPTURE_ID = /^kcap_[a-f0-9]{24}$/u;
-
-export interface QueuedInstructionCapture {
-  schemaVersion: 1;
-  captureId: string;
-  source: InstructionCaptureSurface;
-  provider: "codex" | "claude" | null;
-  ownerTurn: string;
-  precedingAgentTurn: string | null;
-  /** sha256 of the owner turn; the only coordinate events may carry. */
-  promptDigest: string;
-  conversation: { conversationEventId: string; agentId: string | null } | null;
-  /**
-   * ADR-0693 decision 2: the agent the owner's turn is addressed to, when the turn was typed into
-   * a session that runs as that agent, so its preceding turn is that agent's own.
-   */
-  addressedAgentId?: string;
-  /** The number the app gave the owner's words; none for a turn typed in a terminal. */
-  messageId?: string;
-  /** When the owner sent the numbered words, which may be well before `enqueuedAt`. */
-  saidAt?: string;
-  enqueuedAt: string;
-  expiresAt: string;
-  attempts: number;
-  /**
-   * ADR-0561: an explicitly submitted owner rule whose grounding or fidelity check could not
-   * finish. It never expires, is never evicted, and is retried with backoff until it is stored.
-   */
-  retained?: true;
-  /**
-   * The retained turn is the owner's own, checked when it was queued. A retained record without it
-   * holds whatever an agent submitted before that check, so it waits unassessed.
-   */
-  ownerVerified?: true;
-  /** With `ownerVerified`: the app's numbers of the owner's messages the text came from. */
-  messageIds?: string[];
-  /** What the agent asked to store, held visibly if the owner's words alone state no rule. */
-  proposedRule?: { title: string; statement: string };
-  /** Why the rule is not stored, once it is settled and only waits for room to be held. */
-  waitsForRoom?: string;
-  /** The earliest retry time of a retained record after a failed attempt. */
-  nextAttemptAt?: string;
-  /**
-   * ADR-0561: the independent cross-check rejected this turn's first normalization. The turn
-   * regenerates once with these reasons as evidence; a second disagreement holds it as debt.
-   */
-  crossCheckDisagreement?: { reasonIds: string[] };
-}
-
-function validCapture(value: unknown): value is QueuedInstructionCapture {
-  const item = value as Partial<QueuedInstructionCapture> | null;
-  return (
-    item !== null &&
-    typeof item === "object" &&
-    item.schemaVersion === 1 &&
-    typeof item.captureId === "string" &&
-    CAPTURE_ID.test(item.captureId) &&
-    (item.source === "terminal_prompt" || item.source === "conversation") &&
-    typeof item.ownerTurn === "string" &&
-    item.ownerTurn.trim() !== "" &&
-    Buffer.byteLength(item.ownerTurn) <= MAXIMUM_CAPTURED_OWNER_TURN_BYTES &&
-    (item.precedingAgentTurn === null ||
-      (typeof item.precedingAgentTurn === "string" &&
-        Buffer.byteLength(item.precedingAgentTurn) <= MAXIMUM_CAPTURED_AGENT_TURN_BYTES)) &&
-    item.promptDigest === sha256(item.ownerTurn) &&
-    typeof item.enqueuedAt === "string" &&
-    Number.isFinite(Date.parse(item.enqueuedAt)) &&
-    typeof item.expiresAt === "string" &&
-    Number.isFinite(Date.parse(item.expiresAt)) &&
-    Number.isSafeInteger(item.attempts) &&
-    (item.attempts ?? -1) >= 0 &&
-    (item.retained === undefined || item.retained === true) &&
-    (item.ownerVerified === undefined || item.ownerVerified === true) &&
-    (item.saidAt === undefined || typeof item.saidAt === "string") &&
-    (item.messageIds === undefined ||
-      (Array.isArray(item.messageIds) &&
-        item.messageIds.every((id) => typeof id === "string" && /^msg_[a-f0-9]{24}$/u.test(id)))) &&
-    (item.proposedRule === undefined ||
-      (typeof item.proposedRule === "object" &&
-        item.proposedRule !== null &&
-        typeof item.proposedRule.title === "string" &&
-        typeof item.proposedRule.statement === "string")) &&
-    (item.waitsForRoom === undefined || typeof item.waitsForRoom === "string") &&
-    (item.addressedAgentId === undefined ||
-      (typeof item.addressedAgentId === "string" &&
-        /^agt_[a-z0-9]{24}$/u.test(item.addressedAgentId))) &&
-    (item.messageId === undefined ||
-      (typeof item.messageId === "string" && /^msg_[a-f0-9]{24}$/u.test(item.messageId))) &&
-    (item.nextAttemptAt === undefined ||
-      (typeof item.nextAttemptAt === "string" &&
-        Number.isFinite(Date.parse(item.nextAttemptAt)))) &&
-    (item.crossCheckDisagreement === undefined ||
-      (typeof item.crossCheckDisagreement === "object" &&
-        item.crossCheckDisagreement !== null &&
-        Array.isArray(item.crossCheckDisagreement.reasonIds) &&
-        item.crossCheckDisagreement.reasonIds.length <= 8 &&
-        item.crossCheckDisagreement.reasonIds.every(
-          (reason) => typeof reason === "string" && reason.length <= 160,
-        )))
-  );
-}
 
 export type InstructionCaptureEnqueueResult =
   | { status: "queued"; captureId: string }
@@ -175,9 +81,22 @@ export async function enqueueInstructionCapture(input: {
   messageIds?: readonly string[];
   /** With `retained`, the rule the agent asked to store. */
   proposedRule?: { title: string; statement: string };
+  /**
+   * ADR-0809: with `retained`, the sections the owner's words point to, with the hash of the text
+   * they hold now. The record keeps the path and heading; the hashes make text that changed again
+   * a new record, and the same text the same one.
+   */
+  citedSections?: ReadonlyArray<{ path: string; heading: string; contentHash: string }>;
+  /** ADR-0809: with `citedSections`, the rule ID these words restate. */
+  restates?: string;
   now: Date;
 }): Promise<InstructionCaptureEnqueueResult> {
   if (input.ownerTurn.trim() === "") return { status: "skipped", reason: "empty_turn" };
+  const citedSections =
+    input.retained === true && input.citedSections !== undefined && input.citedSections.length > 0
+      ? input.citedSections.slice(0, MAXIMUM_CITED_SECTIONS)
+      : null;
+  const restates = citedSections === null ? undefined : input.restates;
   const precedingAgentTurn =
     input.precedingAgentTurn === null || input.precedingAgentTurn.trim() === ""
       ? null
@@ -211,6 +130,8 @@ export async function enqueueInstructionCapture(input: {
     // A submitted rule is its own record: the same words, captured and assessed as an ordinary turn,
     // never stand for it.
     ...(input.retained === true ? { submitted: input.proposedRule ?? null } : {}),
+    ...(citedSections === null ? {} : { citedSections }),
+    ...(restates === undefined ? {} : { restates }),
     // The same words typed in the owner's terminal and in an agent's session are two turns.
     ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
     ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
@@ -266,6 +187,10 @@ export async function enqueueInstructionCapture(input: {
     ...(input.retained === true && input.proposedRule !== undefined
       ? { proposedRule: input.proposedRule }
       : {}),
+    ...(citedSections === null
+      ? {}
+      : { citedSections: citedSections.map(({ path, heading }) => ({ path, heading })) }),
+    ...(restates === undefined ? {} : { restates }),
   };
   await writePrivate(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name, record);
   return { status: "queued", captureId };

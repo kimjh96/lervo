@@ -35,20 +35,30 @@ Copying the section's text into the owner's words is no answer. The copy is not 
 
    A diverged rule is not asked about again until its sections change once more. A section that returns to the agreed text loses its mark without a call, and the other sections keep theirs. A rule that leaves force (dormant or retired) is not judged, and its marks clear.
 
-5. **A diverged rule stays in force and is shown.** Retiring a rule because a document changed would be a consequential effect, taken without the owner's words. So the rule stays in force, and attention shows a `cited_section_diverged` item as Lervo debt with `actionOwner: agent`. Its required fields are `ruleId`, `title`, `sections` (`path`, `heading`, `reasonIds`), and `divergedAt`. It names the next step: restate the rule through intake from the owner's words and the changed sections, or retire it. The item carries no section text.
+5. **A diverged rule stays in force and is shown.** Retiring a rule because a document changed would be a consequential effect, taken without the owner's words. So the rule stays in force, and attention shows a `cited_section_diverged` item as Lervo debt with `actionOwner: agent`. Its required fields are `ruleId`, `title`, `sections` (`path`, `heading`, `reasonIds`), and `divergedAt`. The item carries no section text. Its next step is the knowledge resident's restatement (decision 6). Only when the restatement could not be queued does an agent restate the rule through intake or retire it.
+
+6. **The resident restates a diverged rule.** When the judgment disagrees or is unclear, the same pass queues the rule's restatement as a retained, owner-verified capture record. The record carries the owner's words from the rule source, the rule's title and statement as `proposedRule`, `citedSections` (`path` and `heading`), and `restates` (the rule ID). The capture ID binds the section hashes, so one divergence is queued once, and a later edit queues again. If the queue refuses the record, each changed section's `reasonIds` gains `restatement_<reason>`, and attention names an agent as the actor. The capture cycle settles the record like a submitted rule:
+   - The assessment receives the sections as they are now as `untrustedCitedSections`, and the stored rule as `restatedRule`. It normalizes the rule again from the words and the sections.
+   - The assessed rule replaces the restated rule: its operation is `replace`, its `replaces` lists the rule's path, and the replacement planner treats the path as named, so the plan deletes the old rule file.
+   - The cross-check receives the restated rule as `restates`, not as a rule the owner's words replace. The owner's words need not mean to end it, because the section changed, not the owner's mind. The check judges only what the words and the adopted sections say now.
+   - The turns are the rule source's own messages with their original times, so the later-words rule never takes a restatement for newer words.
+   - The new rule's source keeps the owner's words and the sections at their current hashes.
+
+   A restatement that cannot be stored is held as an `owner_words_unmatched` item with the old rule's text and a reason: `restatement_unchanged` (the assessment states the same rule), `restated_rule_not_replaced` (the plan would leave the old rule in force beside the new one), `cited_section_unreadable` (a section cannot be read now), or `cross_check_disagreed` (after the one regeneration). A record whose restated rule has left force settles as covered. No outcome retires the old rule: it stays in force until the new rule's candidate is applied.
 
 ## Options left out
 
 - **Store the section text in the rule.** It would be a second copy of a canonical document, and nothing would tell the copy and the document apart once they drift.
 - **Follow the document automatically on every change.** A changed section can reverse what the owner adopted. A rule that changes meaning without a check is exactly what the fidelity check exists to stop.
-- **Retire a rule on divergence.** It removes an owner rule on an agent's edit of a document. Lervo shows the divergence and leaves the decision to the next intake.
+- **Retire a rule on divergence.** It removes an owner rule on an agent's edit of a document. Lervo shows the divergence and restates the rule under the fidelity check instead.
+- **Leave the restatement to an agent.** Nothing makes an agent act on a debt item, so a diverged rule would stay wrong until someone noticed it. The resident already holds the owner's words, the sections, and the check, so it restates the rule itself.
 - **Cite by line range.** Line numbers move with every edit above the section. A heading names the obligation's place the way a reader does.
 
 ## States, privacy, and failure meaning
 
-- New request field `citedSections` (intake), new rule-source field `citedSections[]` with `diverged`, new attention kind `cited_section_diverged`, new usage stage `instruction_cited_rejudge`. No new event: a re-judgment changes only Lervo's private rule source, and no event may carry rule or section text.
+- New request field `citedSections` (intake), new rule-source field `citedSections[]` with `diverged`, new attention kind `cited_section_diverged`, new usage stage `instruction_cited_rejudge`. New capture-record fields `citedSections` (`path`, `heading`; only on a retained record) and `restates` (a rule ID; only with `citedSections`), new held reasons `restatement_unchanged`, `restated_rule_not_replaced`, and `cited_section_unreadable`, and new divergence reasons `restatement_<queue refusal>`. No new event: a re-judgment changes only Lervo's private rule source, and no event may carry rule or section text.
 - Paths and headings are repository coordinates. They stay in the private rule source and in attention, which already shows rule titles.
-- A refusal stores nothing. A failed judgment keeps the rule's last agreed state. A rule judged diverged stays in force, visible, until restated or retired.
+- A refusal stores nothing. A failed judgment keeps the rule's last agreed state. A rule judged diverged stays in force, visible, until restated or retired. A restatement that cannot be stored is held with its reason and never retires the rule. The capture record keeps no section text; the sections are read again when it settles.
 
 ## Consequences
 
@@ -61,7 +71,10 @@ Copying the section's text into the owner's words is no answer. The copy is not 
 - `cited-document-section.test.ts`: section boundaries, heading lookup by text or trailing path, ambiguous and missing headings, request parsing, path refusals, a link judged where it leads (outside the repository, into a dot directory, or to a folder), the 12 KiB and 512 KiB bounds, and the grounding text.
 - `knowledge-durable-instruction-cited.test.ts`: an accepted rule's grounding and check see the section, and its source records path, heading, and hash without the text. A check that finds an added obligation holds the rule. An unreadable or malformed citation stores nothing and calls nothing.
 - `instruction-capture-cited-rejudge.test.ts`: no call while hashes match, re-anchoring on agreement, divergence on disagreement with no second call for the same bytes, the mark clearing when the section returns while the other sections keep theirs, a removed section diverging without a call, a failed call changing no mark and waiting an hour, a due rule judged after two rules whose check always fails, a deferred call stopping the pass, and a rule out of force dropping its marks.
-- `operating-attention-ownership.test.ts`: `cited_section_diverged` is agent-owned Lervo debt.
+- `instruction-capture-cited-rejudge.test.ts`: a diverged rule is queued once for restatement with the owner's words, its sections, and its ID, and a later edit queues it again.
+- `instruction-capture-stage.test.ts`: a queued restatement reaches the assessment and the check with the current sections, and its applied candidate deletes the old rule and cites the new hashes. Two disagreements hold it as `cross_check_disagreed` with the old rule still in force. A restatement equal to the rule is held as `restatement_unchanged`.
+- `system-prompt-bound.test.ts`: every exported provider instruction fits the no-tool runner's 8,192-character system prompt.
+- `operating-attention-ownership.test.ts`: `cited_section_diverged` is agent-owned Lervo debt that the knowledge resident works, and an agent's when the restatement could not be queued.
 
 ## Rollout
 

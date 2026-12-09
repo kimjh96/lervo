@@ -1,6 +1,7 @@
 // ADR-0809: an owner rule whose cited canonical section changed and that the independent check
-// found no longer states what the section says. The rule stays in force; an agent restates it from
-// the owner's words and the changed sections, or retires it.
+// found no longer states what the section says. The rule stays in force while the knowledge resident
+// restates it from the owner's words and the changed sections; an agent restates or retires it only
+// when the restatement could not be queued.
 import type { CitedSectionDivergedAttentionItemV1 } from "@lervo/application-contract";
 import type { divergedCitedRules } from "@lervo/repository-knowledge-runtime";
 
@@ -38,17 +39,32 @@ function citedSectionDivergedItem(
     requiresUserAction: false,
     blocking: false,
     instruction: boundedAttentionLine(
-      `Lervo debt: a document section this owner rule takes its content from changed, and the independent check found the rule no longer states what it says (${reasons}). The rule stays in force. Read it with lervo knowledge rules show ${rule.ruleId}, then restate it with the owner's words and the sections through lervo knowledge instruction intake, or retire it.`,
+      restatementQueued(rule.sections)
+        ? `Lervo debt: a document section this owner rule takes its content from changed, and the independent check found the rule no longer states what it says (${reasons}). The rule stays in force while the knowledge resident restates it from the owner's words and the sections as they are now; a restatement it cannot store is held with its reason in lervo knowledge instruction capture.`
+        : `Lervo debt: a document section this owner rule takes its content from changed, and the independent check found the rule no longer states what it says (${reasons}). The knowledge resident could not queue its restatement. The rule stays in force. Read it with lervo knowledge rules show ${rule.ruleId}, then restate it with the owner's words and the sections through lervo knowledge instruction intake, or retire it.`,
     ),
   };
 }
 
-/** Until Lervo restates such a rule itself, an agent does, as with a held rule. */
+/** A restatement the resident could not queue is named on the sections as `restatement_<reason>`. */
+function restatementQueued(sections: readonly { reasonIds: readonly string[] }[]): boolean {
+  return !sections.some((section) => section.reasonIds.some((id) => id.startsWith("restatement_")));
+}
+
+/** The resident restates the rule; an agent does only when the restatement could not be queued. */
 export function citedSectionDivergedStep(item: CitedSectionDivergedAttentionItemV1) {
-  return {
-    actor: "agent",
-    waitingSince: item.divergedAt,
-    recommendation: "Restate the rule from the owner's words and the changed sections",
-    inspectCommand: `lervo knowledge rules show ${item.ruleId}`,
-  };
+  return restatementQueued(item.sections)
+    ? {
+        actor: "knowledge resident",
+        waitingSince: item.divergedAt,
+        recommendation: "Restate the rule from the owner's words and the changed sections",
+        inspectCommand: "lervo knowledge instruction capture",
+      }
+    : {
+        actor: "agent",
+        waitingSince: item.divergedAt,
+        recommendation:
+          "Restate the rule through intake from the owner's words and the changed sections, or retire it",
+        inspectCommand: `lervo knowledge rules show ${item.ruleId}`,
+      };
 }
