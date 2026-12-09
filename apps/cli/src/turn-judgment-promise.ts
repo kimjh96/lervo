@@ -15,7 +15,7 @@ import type { TurnJudgmentRule } from "./turn-judgment-rules.js";
 /**
  * `skip`: the turn is not judged for promises, because no agent with a conversation ran it or the
  * repository keeps no work records. `unreadable`: it is, and its records could not be read. `read`
- * holds the records open now and, for earlier turns, those closed since the earliest ended.
+ * holds the records open now and, for turns judged after they ended, those closed since.
  */
 export type TurnPromiseWork =
   | { status: "skip" }

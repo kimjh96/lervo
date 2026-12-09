@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8559555db52fb87eaf394b95"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A fresh context server reads the work history page by page at a tool call, stops at the 500 ms budget, and goes on at the next call, so a busy host no longer kills it at the run limit; its exit line names recent event-loop stalls."

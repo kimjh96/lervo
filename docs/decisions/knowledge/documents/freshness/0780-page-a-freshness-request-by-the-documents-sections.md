@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md) (a request the document keeps over the bound is deferred with `freshness_request_over_budget`), [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md) (only changed paths are split)
+Amended by: [ADR-0790](0790-page-one-changed-paths-diff-by-its-hunks.md) (parts that cannot carry every path are joined within the document's share, and a path over a page beside them goes in pieces of its diff), [ADR-0791](0791-carry-answered-freshness-pages-across-days.md) (section pages that cost more than a day are asked over several days)
 Related: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md)
 
 ## Context
@@ -27,7 +28,7 @@ ADR-0751 gives the document at most half of a request and windows it at the line
 ## Consequences
 
 - A finding on a document of any size is judged when each path's whole evidence fits beside one part and today's budget holds one candidate budget per page. The integration case settles a 44,207-byte document whose finding names no line.
-- A document of `N` request halves costs about `N` candidate budgets to generate and as many to review. A finding whose page count costs more than `maximumTokensPerDay` is still deferred with `freshness_request_over_budget`. Carrying answered pages across days is a follow-up.
+- A document of `N` request halves costs about `N` candidate budgets to generate and as many to review. A finding whose page count costs more than `maximumTokensPerDay` is asked over several days ([ADR-0791](0791-carry-answered-freshness-pages-across-days.md)).
 - One changed path whose whole diff is over a request with no document line beside it is still deferred with `freshness_request_over_budget`. Splitting one path's diff by hunk is a follow-up.
 - A finding with an unresolved reference whose window is over half a request is still deferred with `freshness_request_over_budget`, as before this decision.
 - An edit proposed from a page of sections has seen only those sections. Its cross-check reads the same page, and the generation instruction already keeps each hunk's `before` inside one carried range.

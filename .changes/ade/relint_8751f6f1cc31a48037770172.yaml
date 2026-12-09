@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8751f6f1cc31a48037770172"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The sheet, the image viewer, and the menu open and close by one shared overlay motion, and the viewer's images cross in place."

@@ -144,7 +144,10 @@ export interface ResidentRetention {
   run(): Promise<void>;
   /** A resident's start: the first slice after the start delay, whatever the fence says. */
   start(): void;
-  /** Arms the next slice when the last pass or a denied turn asks for one; never disarms. */
+  /**
+   * Arms the next slice when the last pass or a denied turn asks for one, unless a slice runs or
+   * started meanwhile and arms its own; never disarms.
+   */
   afterCycle(): Promise<void>;
   settled(): Promise<void>;
 }
@@ -172,6 +175,7 @@ export function residentRetention(input: {
   let backoff = PAUSE;
   let failures = 0;
   let running: Promise<void> | null = null;
+  let slicesStarted = 0;
   // A lost record costs only attention's detail, never the next slice.
   const record = (cause: CasRetentionWaitCause | null, detail?: CasRetentionWaitDetail) =>
     input.recordWait(cause, now(), detail).catch(() => undefined);
@@ -204,21 +208,28 @@ export function residentRetention(input: {
   };
   return {
     run() {
-      if (running === null && !input.cycleRunning())
+      if (running === null && !input.cycleRunning()) {
+        slicesStarted++;
         running = slice().finally(() => {
           running = null;
         });
+      }
       return running ?? Promise.resolve();
     },
     start() {
       if (!input.stopped()) input.arm(now() + startDelay());
     },
     async afterCycle() {
+      const since = slicesStarted;
       const at = await input.pendingAfterCycle(now(), startDelay()).catch(() => null);
       if (at === null) return;
       // While live work holds, the backoff stands; a full cycle does not reset it.
       const live = await input.liveWorkPending().catch(() => false);
-      if (!input.stopped()) input.arm(Math.max(at, now() + (live ? backoff : 0)));
+      // A slice that runs, or started while this was worked out, arms from what it found. This
+      // answer predates it: armed now, it could name the moment that started the slice, which
+      // ADR-0602 refuses as a spin, or fire during the slice and make the slice's own arm one.
+      if (input.stopped() || running !== null || slicesStarted !== since) return;
+      input.arm(Math.max(at, now() + (live ? backoff : 0)));
     },
     settled: () => running ?? Promise.resolve(),
   };

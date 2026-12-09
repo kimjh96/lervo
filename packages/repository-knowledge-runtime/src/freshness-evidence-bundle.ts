@@ -56,6 +56,11 @@ export interface FreshnessEvidenceBundleV1 {
     renamedTo: string | null;
     diff: string | null;
     excerpts: string[];
+    /**
+     * Additive (ADR-0790): present on a page that carries one piece of a diff over a request
+     * alone; `diff` is then that piece, and other pages carry the rest.
+     */
+    diffPart?: { number: number; count: number };
   }>;
   deletedPaths: Array<{
     path: string;

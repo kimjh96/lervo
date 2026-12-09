@@ -58,7 +58,7 @@ export async function reviewUnlessUsagePaused(
   context: FreshnessGenerationContext,
   state: FreshnessCycleState,
   candidate: DocumentFreshnessCandidateV1,
-  options: { now: Date; maximumTokens: number },
+  options: { now: Date; maximumTokens: number; tokensAvailable?: number },
 ): Promise<{
   candidate: DocumentFreshnessCandidateV1;
   tokensObserved: number;
@@ -73,7 +73,12 @@ export async function reviewUnlessUsagePaused(
     Date.parse(unpaid.until) > options.now.getTime()
   )
     return { candidate, tokensObserved: 0, deferred: "freshness_provider_usage_unavailable" };
-  const review = await reviewPendingFreshnessAssessment(context, candidate, options.maximumTokens);
+  const review = await reviewPendingFreshnessAssessment(
+    context,
+    candidate,
+    options.maximumTokens,
+    options.tokensAvailable,
+  );
   state.usageUnavailable = nextUsageUnavailable(
     state.usageUnavailable,
     context.provider,

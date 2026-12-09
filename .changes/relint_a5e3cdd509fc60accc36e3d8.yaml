@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a5e3cdd509fc60accc36e3d8"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An approval of a later commit the default branch holds that carries a result now covers it at a look as at lervo work done, so landing an approved fix on top of a result no longer gives its reviewer a review of what landed."

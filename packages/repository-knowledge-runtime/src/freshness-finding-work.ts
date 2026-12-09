@@ -24,6 +24,16 @@ const FRESHNESS_REQUEST_PAGING = "lervo.document-freshness.request-pages.v1";
  * ADR-0751 deferred it, so a recovery exhausted before section pages opens again once.
  */
 const FRESHNESS_DOCUMENT_PAGING = "lervo.document-freshness.document-pages.v1";
+/**
+ * ADR-0790: a path whose diff fits no page alone is cut into pieces of its hunks where ADR-0751
+ * deferred it, so a recovery exhausted before diff pieces opens again once.
+ */
+const FRESHNESS_DIFF_PIECES = "lervo.document-freshness.diff-pieces.v1";
+/**
+ * ADR-0791: pages a day's budget cannot pay are asked on later days where ADR-0754 deferred them,
+ * so a recovery exhausted before pages across days opens again once.
+ */
+const FRESHNESS_PAGES_ACROSS_DAYS = "lervo.document-freshness.pages-across-days.v1";
 
 export function freshnessRecoveryKey(
   entry: PrioritizedDocumentFreshnessFinding,
@@ -39,6 +49,8 @@ export function freshnessRecoveryKey(
       DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
       FRESHNESS_REQUEST_PAGING,
       FRESHNESS_DOCUMENT_PAGING,
+      FRESHNESS_DIFF_PIECES,
+      FRESHNESS_PAGES_ACROSS_DAYS,
     ]),
   );
 }
@@ -236,6 +248,8 @@ export async function processFreshnessFindings(input: {
         candidate.state === "superseded" &&
         candidate.rejection?.reasonCode === "candidate_invalid",
     );
+    const digest = entry.finding.findingDigest;
+    const pageAnswers = state.pageAnswers?.[digest];
     const outcome = await generateWithEvidencePaging({
       context,
       workKey,
@@ -258,6 +272,7 @@ export async function processFreshnessFindings(input: {
           (admission.admitted.length - index - 1) * policy.maximumTokensPerCandidate,
         ...(predecessor === undefined ? {} : { predecessorCandidateId: predecessor.candidateId }),
         ...(regeneration === undefined ? {} : { regeneration }),
+        ...(pageAnswers === undefined ? {} : { pageAnswers }),
       },
     });
     if (outcome === null) continue;
@@ -270,7 +285,16 @@ export async function processFreshnessFindings(input: {
     }
     if (outcome.status === "skipped_for_budget") {
       skippedForBudget += 1;
+      // ADR-0791: the pages answered so far wait for a later day; today pays what they spent.
+      if (outcome.carried !== undefined)
+        state.pageAnswers = { ...state.pageAnswers, [digest]: outcome.carried };
+      tokensObserved += outcome.tokensObserved ?? 0;
+      state.budget.tokensUsed += outcome.tokensObserved ?? 0;
       continue;
+    }
+    if (state.pageAnswers?.[digest] !== undefined) {
+      const { [digest]: _settled, ...rest } = state.pageAnswers;
+      state.pageAnswers = rest;
     }
     delete recovery[workKey];
     candidateCount += 1;

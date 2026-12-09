@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f768f73e085a6f9d8d0d1103"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Menus, notices, and other changing content cross their old and new content on one clock instead of arriving late"
