@@ -30,7 +30,7 @@ export const workUsage = [
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
   "    --rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",
-  "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson, replacing one you were shown; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
+  "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson: a new one named from its files, or the one --learned-subject names, which it replaces; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
 export const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
