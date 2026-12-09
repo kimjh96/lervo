@@ -50,16 +50,25 @@ describe("code-quality workflow", () => {
       await readFile(resolve(repositoryRoot, "apps/ade/package.json"), "utf8"),
     );
     const suites = workflow.jobs.layout.strategy.matrix.suite;
-    const run = suites.map((suite) => scripts[`test:${suite}`]).join(" && ");
+    // Each suite runs its checks through `run-checks.mjs`, which keeps going after one fails: a
+    // `&&` chain hid check-image-viewer's failure behind check-layout's on main (pli_d5510744).
+    const checks = suites.flatMap((suite) => {
+      const [node, runner, ...names] = scripts[`test:${suite}`].split(" ");
+      assert.deepEqual([node, runner], ["node", "scripts/run-checks.mjs"], `test:${suite}`);
+      for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
+      return names;
+    });
     for (const check of [
       "check-layout",
       "check-views",
+      "check-image-viewer",
       "check-main-area",
       "check-questions",
+      "check-popovers",
       "check-status-line",
       "check-motion-rules",
     ]) {
-      assert.match(run, new RegExp(`node scripts/${check}\\.mjs`, "u"), check);
+      assert.ok(checks.includes(`${check}.mjs`), check);
     }
   });
 

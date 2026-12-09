@@ -8,6 +8,7 @@ import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
 import type { OwnerWords } from "./owner-words.js";
 import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
+import type { NoticeKeeping } from "./work-notices-kept.js";
 import type { HostedProviderSummary } from "./hosted-session-adapters.js";
 import type { HostedTurnUsageOutcome } from "./hosted-turn-usage-events.js";
 import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-service.js";
@@ -61,6 +62,11 @@ export interface CoreLinkHandlers {
   loadRoomContext?(sessionId: string): Promise<RoomContext | null>;
   /** Checks again after a turn that ended unchecked, and resumes its agent (#819). */
   turnChecks?: Omit<TurnCheckRetryPorts, "deliver">;
+  /**
+   * Holds the lines that say something was not saved until a link takes them, across cores
+   * (pli_baf3597a); absent, they wait in memory alone.
+   */
+  readonly keptNotices?: NoticeKeeping;
   /** The records of work and the turns they start; absent, the core starts none. */
   workLink?(notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void): WorkLink;
   /** Holds what the owner said in the app, by its number, until its agent got it. */

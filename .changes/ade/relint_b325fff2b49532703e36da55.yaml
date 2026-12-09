@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b325fff2b49532703e36da55"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The status line's dot breathes by the shared breath and a closing menu's rows leave by the shared leave, so each loop and fade has one definition in the shared motion stylesheet"

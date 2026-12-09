@@ -5,6 +5,7 @@
 // surely wrote: its text, where the call shows it, is read where a later call runs the file.
 import { basename } from "node:path";
 
+import { ghWritesOperands } from "./shell-github.js";
 import { SHELLS } from "./shell-program-kinds.js";
 
 /**
@@ -21,6 +22,8 @@ const READ_ONLY = new Set(
  * does: those words are the command it runs, read as their own statement, not files it writes.
  */
 const RUNS_AFTER_DASHES = new Set(["lervo"]);
+/** `gh`'s options whose value names a repository or a host, never a file it writes. */
+const GH_NAMES = new Set(["-R", "--repo", "--hostname"]);
 /** A redirection that writes a file: `>`, `>>`, `>|`, `&>`, or `&>>`, with an optional descriptor. */
 const WRITES = /^\d*(?:&>>|&>|>>|>\||>)(.*)$/u;
 
@@ -39,8 +42,27 @@ function namedFile(word: string | undefined): NamedFile | null {
 }
 
 /**
+ * The operands a statement's program may write as files. None for a program in `READ_ONLY`, nor
+ * for a `gh` command that writes no local file (`ghWritesOperands`): `gh pr checks 1 --repo
+ * o/lervo` and `gh repo edit o/lervo` write no `lervo`. Before `--` for a program that runs the
+ * words after it. Each other one otherwise, but for the repository or host a `gh` option names:
+ * `gh release download -O ./lervo` may write one.
+ */
+function writtenOperands(words: readonly string[]): string[] {
+  const program = words[0];
+  if (program === undefined || READ_ONLY.has(program)) return [];
+  if (program === "gh" && !ghWritesOperands(words)) return [];
+  const dashes = RUNS_AFTER_DASHES.has(program) ? words.indexOf("--") : -1;
+  const operands = words.slice(1, dashes === -1 ? undefined : dashes);
+  return operands.filter(
+    (word, at) =>
+      !word.startsWith("-") && !(program === "gh" && GH_NAMES.has(operands[at - 1] ?? "")),
+  );
+}
+
+/**
  * The files a statement writes: each file it redirects its output to, other than a descriptor or
- * a device, and each operand of a program not in `READ_ONLY`.
+ * a device, and each operand its program may write (`writtenOperands`).
  */
 export function shellWrittenFiles(
   words: readonly string[],
@@ -54,11 +76,7 @@ export function shellWrittenFiles(
     if (target !== undefined && !target.startsWith("&") && !target.startsWith("/dev/"))
       targets.push(target);
   });
-  if (words[0] !== undefined && !READ_ONLY.has(words[0])) {
-    const dashes = RUNS_AFTER_DASHES.has(words[0]) ? words.indexOf("--") : -1;
-    const operands = words.slice(1, dashes === -1 ? undefined : dashes);
-    targets.push(...operands.filter((word) => !word.startsWith("-")));
-  }
+  targets.push(...writtenOperands(words));
   return targets.flatMap((target) => namedFile(target) ?? []);
 }
 

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fb8e1b4018dd91ca0016908f"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Views cross on one clock: the old view leaves as the new one arrives, and a copy still leaving restarts on the new view's clock"
