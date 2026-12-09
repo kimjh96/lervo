@@ -13,6 +13,11 @@ import {
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { ClaimLog, claimLogPath } from "../src/claim-log.js";
+import {
+  hostedLaunchRecordsPath,
+  latestHostedLaunch,
+  recordHostedLaunch,
+} from "../src/hosted-launch-records.js";
 import { terminalProviderSessionDigest } from "../src/terminal-event-coordinates.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
@@ -161,6 +166,29 @@ describe("claims at first write in a conversation's worktree", () => {
     expect(await write(second.sessionId, second.worktree, `${second.worktree}/src/b.ts`)).toBe(
       "{}\n",
     );
+  });
+
+  it("names the room a holder's seat takes part in, which work records address, not the seat", async () => {
+    const { first, second } = app;
+    // The first conversation's lead writes as a member's seat in a room: its workspace is the
+    // seat's own, and only its launch record names the room.
+    const room = `wsp_${"a".repeat(24)}`;
+    const path = hostedLaunchRecordsPath();
+    await recordHostedLaunch(path, {
+      ...(await latestHostedLaunch(path, first.workspaceId))!,
+      room,
+    });
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+
+    const answer = await write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`);
+    expect(denial(answer)).toContain("is claimed by Arin (Developer)");
+    expect(claimLogEntries(second.sessionId)).toMatchObject([
+      { code: "path_leased", holder: { agentId: first.leadAgentId, workspaceId: room } },
+    ]);
+    // The workforce's own record keeps the workspace whose lease held the path.
+    expect(await eventsOf(app.repository, "assignment.claim.refused")).toMatchObject([
+      { payload: { code: "path_leased", holderWorkspaceId: first.workspaceId } },
+    ]);
   });
 
   it("names the held file when a claimed directory contains it", async () => {

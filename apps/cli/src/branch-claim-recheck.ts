@@ -13,7 +13,7 @@ import {
 } from "./branch-claim-message.js";
 import { trackingTip } from "./branch-claim-snapshot.js";
 import { landedPush } from "./branch-push-reflog.js";
-import { baseBranches, workspaceWriter, type BranchClaimant } from "./branch-claim.js";
+import { baseBranches, type BranchClaimant } from "./branch-claim.js";
 import { foreignDroppedCommits, worktreeThatMade } from "./branch-dropped-commits.js";
 import { findBranchHolders, liveConversationWorktrees } from "./branch-holders.js";
 import type { ClaimBranch, ClaimHolder } from "./claim-contract.js";
@@ -22,7 +22,7 @@ import {
   findClaimingConversation,
   type ClaimingConversationPorts,
 } from "./claim-conversation.js";
-import { describeHolder } from "./claim-holder.js";
+import { describeHolder, workspaceWriter } from "./claim-holder.js";
 import { deferralCode } from "./claim-deferral.js";
 import { ClaimLog, claimLogPath, type ClaimLogEntry } from "./claim-log.js";
 
