@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-0796](0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) (a `Stop` judges only its own turn)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (Budget from the time left), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md) (run limit)
 Related: [ADR-0773](0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md), [ADR-0734](../../../execution/providers/hooks/0734-drain-abandoned-work-up-to-the-run-limit.md)
 

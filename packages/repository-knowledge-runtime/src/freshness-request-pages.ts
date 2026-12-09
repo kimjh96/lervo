@@ -295,8 +295,8 @@ export function freshnessPagedExplanation(explanations: readonly string[]): stri
 }
 
 /**
- * Whether `candidate` is a generated no-change whose independent review today's budget can pay:
- * one candidate budget for each request its answer was asked over.
+ * Whether `candidate` is a generated no-change whose independent review today's budget can pay a
+ * page of: ADR-0791 reviews the pages today cannot pay on a later day.
  */
 export function freshnessReviewDue(
   candidate: DocumentFreshnessCandidateV1,
@@ -306,7 +306,6 @@ export function freshnessReviewDue(
   return (
     candidate.state === "generated" &&
     candidate.operation === "no_change_needed" &&
-    tokensUsed + policy.maximumTokensPerCandidate * (candidate.requestPages ?? 1) <=
-      policy.maximumTokensPerDay
+    tokensUsed + policy.maximumTokensPerCandidate <= policy.maximumTokensPerDay
   );
 }

@@ -13,6 +13,7 @@ export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export {
   moveWork,
   readWorkLedger,
+  readWorkLedgerWithin,
   recordWorkCalled,
   WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,

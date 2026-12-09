@@ -276,8 +276,10 @@ function workChangeWithin(
   providerSessionId: string,
 ): Promise<string | null> {
   if (session === null) return Promise.resolve(null);
-  return withinTerminalDeadline(performance.now() + WORK_CHANGE_BUDGET_MS, "work_change", () =>
-    workChangeBeforeTool({ ...session!, provider, providerSessionId }),
+  // The read stops at the budget too, so it leaves nothing running for the server to wait on.
+  const deadlineMs = performance.now() + WORK_CHANGE_BUDGET_MS;
+  return withinTerminalDeadline(deadlineMs, "work_change", () =>
+    workChangeBeforeTool({ ...session!, provider, providerSessionId, deadlineMs }),
   ).catch(() => null);
 }
 
