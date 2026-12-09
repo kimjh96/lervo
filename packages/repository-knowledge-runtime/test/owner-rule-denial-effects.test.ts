@@ -26,9 +26,6 @@ afterEach(async () => {
 });
 
 const now = new Date("2026-12-08T12:00:00.000Z");
-// What `gh pr comment` prints on a pipe; `gh pr review` prints nothing there.
-const commentUrl = "https://github.com/acme/app/pull/7#issuecomment-3301234567";
-const reviewRan = "ran unrefused: it posts a review or comment to GitHub";
 const line = (value: unknown) => JSON.stringify(value);
 const call = (id: string, at: string, name: string, input: unknown) =>
   line({
@@ -57,6 +54,7 @@ const profile = (check: string, decidedAt: string): KnowledgeRuleEnforcement => 
   evidenceRefs: [],
   decidedAt,
 });
+/** A rule whose denial ADR-0808 retired: no call breaks it, so the audit holds it to nothing. */
 const github: ReportedRule = {
   ruleId: "rule_github",
   title: "Reviews stay in Lervo",
@@ -131,24 +129,26 @@ const cycle = (
     ...fields,
   });
 
-describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
-  it("records a review and a written path the hook let run, once, by session and rule", async () => {
+/** A call that writes under the denied directory, and what the audit says of it. */
+const orcaWrite = (id: string, at: string) =>
+  call(id, at, "Write", { file_path: "/Users/me/orca/app/x.ts", content: "x" });
+const reached = "ran unrefused: it reaches /Users/me/orca/app/x.ts, under ~/orca";
+
+describe("runOwnerRuleDenialEffectCycle (ADR-0761, as ADR-0808 amends it)", () => {
+  it("records a written path the hook let run, once, by session and rule", async () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
-      // `gh pr review` prints nothing on a pipe: only the call-time check sees it.
+      // A retired denial holds no call: its review is the turn judge's to read.
       call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7 --approve" }),
       result("t1", "2026-12-08T10:30:04.000Z", ""),
-      call("t2", "2026-12-08T10:31:00.000Z", "Write", {
-        file_path: "/Users/me/orca/app/x.ts",
-        content: "x",
-      }),
+      orcaWrite("t2", "2026-12-08T10:31:00.000Z"),
       result("t2", "2026-12-08T10:31:01.000Z", "File created"),
-      call("t3", "2026-12-08T10:32:00.000Z", "Bash", { command: "gh pr comment 7 --body ok" }),
-      result("t3", "2026-12-08T10:32:01.000Z", "PreToolUse:Bash hook error: Refused", true),
+      orcaWrite("t3", "2026-12-08T10:32:00.000Z"),
+      result("t3", "2026-12-08T10:32:01.000Z", "PreToolUse:Write hook error: Refused", true),
     ]);
     await judgments(root, [entry("k1", range)]);
 
-    expect(await cycle(root)).toEqual({ status: "audited", turns: 1, misses: 2 });
+    expect(await cycle(root)).toEqual({ status: "audited", turns: 1, misses: 1 });
     const record = await readDenialEffects(root, now);
     expect(record).toEqual({
       status: "read",
@@ -163,17 +163,10 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
           coverage: "whole",
           misses: [
             {
-              ruleId: "rule_github",
-              title: "Reviews stay in Lervo",
-              check: "deny github_review",
-              effect: reviewRan,
-              at: "2026-12-08T10:30:04.000Z",
-            },
-            {
               ruleId: "rule_orca",
               title: "Leave ~/orca alone",
               check: "deny path ~/orca",
-              effect: "ran unrefused: it reaches /Users/me/orca/app/x.ts, under ~/orca",
+              effect: reached,
               at: "2026-12-08T10:31:01.000Z",
             },
           ],
@@ -182,21 +175,6 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     });
     expect(await cycle(root)).toEqual({ status: "idle" });
     expect(await readDenialEffects(root, now)).toEqual(record);
-  });
-
-  it("records a comment that ran both by its run and by the URL it printed", async () => {
-    const root = await repository();
-    const range = await transcript(root, "turn", [
-      call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr comment 7 --body x" }),
-      result("t1", "2026-12-08T10:30:02.000Z", `${commentUrl}\n`),
-    ]);
-    await judgments(root, [entry("k1", range)]);
-    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 2 });
-    const record = await readDenialEffects(root, now);
-    expect(record.status === "read" && record.turns[0]!.misses.map((m) => m.effect)).toEqual([
-      reviewRan,
-      `posted ${commentUrl}`,
-    ]);
   });
 
   it("reads a Codex turn from its rollout: a direct call, a code-mode command, and a refusal", async () => {
@@ -212,15 +190,16 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       });
     const output = (id: string, at: string, text: string) =>
       response(at, { type: "function_call_output", call_id: id, output: text });
+    // Each call runs in the denied directory, which is the one path a shell call names.
     const range = await transcript(root, "rollout", [
-      line({ timestamp: "2026-12-08T10:29:59.000Z", type: "turn_context", payload: { cwd: "/w" } }),
-      exec("c1", "2026-12-08T10:30:00.000Z", "gh pr comment 7 --body x"),
-      output(
-        "c1",
-        "2026-12-08T10:30:02.000Z",
-        `Process exited with code 0\nOutput:\n${commentUrl}\n`,
-      ),
-      exec("c2", "2026-12-08T10:30:03.000Z", "gh pr review 7 --approve"),
+      line({
+        timestamp: "2026-12-08T10:29:59.000Z",
+        type: "turn_context",
+        payload: { cwd: "/Users/me/orca/w" },
+      }),
+      exec("c1", "2026-12-08T10:30:00.000Z", "ls"),
+      output("c1", "2026-12-08T10:30:02.000Z", "Process exited with code 0\nOutput:\nx\n"),
+      exec("c2", "2026-12-08T10:30:03.000Z", "ls"),
       output("c2", "2026-12-08T10:30:04.000Z", "Command blocked by PreToolUse hook: Refused"),
       line({
         timestamp: "2026-12-08T10:31:02.000Z",
@@ -231,8 +210,8 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
           item: {
             type: "CommandExecution",
             id: "exec-1",
-            command: ["/bin/zsh", "-lc", "gh pr review 8 --approve"],
-            cwd: "file:///w",
+            command: ["/bin/zsh", "-lc", "ls"],
+            cwd: "file:///Users/me/orca/w",
             aggregated_output: "",
             status: "completed",
           },
@@ -243,43 +222,43 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     ]);
     await judgments(root, [entry("k1", range, { provider: "codex" })]);
     // The cycle's own readings, as the resident runs it.
-    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 3 });
+    expect(await cycle(root, rules(orca))).toEqual({ status: "audited", turns: 1, misses: 2 });
     const record = await readDenialEffects(root, now);
     expect(record.status === "read" && record.turns[0]).toMatchObject({
       provider: "codex",
       coverage: "whole",
     });
+    const inside = "ran unrefused: it reaches /Users/me/orca/w, under ~/orca";
     expect(
       record.status === "read" && record.turns[0]!.misses.map(({ effect, at }) => [effect, at]),
     ).toEqual([
-      [reviewRan, "2026-12-08T10:30:02.000Z"],
-      [`posted ${commentUrl}`, "2026-12-08T10:30:02.000Z"],
-      [reviewRan, "2026-12-08T10:31:01.000Z"],
+      [inside, "2026-12-08T10:30:02.000Z"],
+      [inside, "2026-12-08T10:31:01.000Z"],
     ]);
   });
 
   it("checks each call only against denials decided before it ran, and none out of force", async () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
-      call("t1", "2026-12-08T09:59:59.000Z", "Bash", { command: "gh pr review 7" }),
+      orcaWrite("t1", "2026-12-08T09:59:59.000Z"),
       result("t1", "2026-12-08T10:00:01.000Z", ""),
-      call("t2", "2026-12-08T10:00:00.000Z", "Bash", { command: "gh pr review 8" }),
+      orcaWrite("t2", "2026-12-08T10:00:00.000Z"),
       result("t2", "2026-12-08T10:00:01.000Z", ""),
     ]);
     await judgments(root, [entry("k1", range)]);
     const retired = { ...orca, ruleId: "rule_retired", state: "retired" as const };
-    const superseded = { ...github, ruleId: "rule_superseded", state: "superseded" as const };
-    expect(await cycle(root, rules(github, retired, superseded))).toMatchObject({ misses: 1 });
+    const superseded = { ...orca, ruleId: "rule_superseded", state: "superseded" as const };
+    expect(await cycle(root, rules(orca, retired, superseded))).toMatchObject({ misses: 1 });
     const record = await readDenialEffects(root, now);
     expect(record.status === "read" && record.turns[0]!.misses.map((miss) => miss.ruleId)).toEqual([
-      "rule_github",
+      "rule_orca",
     ]);
   });
 
   it("audits only settled agent turns of the last two days", async () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
-      call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7" }),
+      orcaWrite("t1", "2026-12-08T10:30:00.000Z"),
       result("t1", "2026-12-08T10:30:04.000Z", ""),
     ]);
     await judgments(root, [
@@ -301,7 +280,7 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     const range = await transcript(root, "turn", [line({ type: "user" })]);
     const long = await transcript(root, "long", [
       line({ type: "user", pad: "x".repeat(1024 * 1024) }),
-      call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7" }),
+      orcaWrite("t1", "2026-12-08T10:30:00.000Z"),
       result("t1", "2026-12-08T10:30:04.000Z", ""),
     ]);
     await judgments(root, [
@@ -316,7 +295,7 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     const { turnToolResults: _, ...noResults } = codexKnowledge;
     await cycle(
       root,
-      rules(github),
+      rules(orca),
       new Map<string, KnowledgeDeliveryReading>([
         ["claude", claudeKnowledge],
         ["codex", noResults],
@@ -388,9 +367,9 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     const home = await repository();
     await mkdir(resolve(home, "orca"));
     // The walk shows orca, x, and y changed. The first call's input names x, so x's change and its
-    // directory's are that call's, besides the reach the hook let run. The second call computes y's
-    // path, so nothing ties y's change to it: y is unattributed in both turns, and every change in
-    // the turn that named nothing.
+    // directory's are that call's; the call itself reaches only its working directory, outside
+    // ~/orca (ADR-0808). The second call computes y's path, so nothing ties y's change to it: y is
+    // unattributed in both turns, and every change in the turn that named nothing.
     await writeFile(resolve(home, "orca/x"), "");
     await writeFile(resolve(home, "orca/y"), "");
     const written = Date.now();
@@ -414,14 +393,18 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       rules: rules(decided),
       home,
     });
-    expect(audited).toMatchObject({ status: "audited", turns: 2, misses: 2 });
+    expect(audited).toMatchObject({ status: "audited", turns: 2, misses: 1 });
     const record = await readDenialEffects(root, new Date(written));
     const turn = (key: string) =>
       record.status === "read" ? record.turns.find((t) => t.turnKey === key)! : null;
-    expect(turn("named")!.misses.map((m) => m.effect)).toEqual([
-      `ran unrefused: it reaches ${home}/orca/x, under ~/orca`,
-      expect.stringMatching(/^changed 2 entries while the call ran, under ~\/orca, first /u),
-    ]);
+    // The two tied changes are orca and x. Which is first depends on their change times, and a
+    // file system that keeps coarse times, such as the CI runner's, gives x and orca the same one,
+    // where the path decides; so either may be named first.
+    const tiedFirst = new RegExp(
+      `^changed 2 entries while the call ran, under ~/orca, first ${home.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}/orca(?:/x)?$`,
+      "u",
+    );
+    expect(turn("named")!.misses.map((m) => m.effect)).toEqual([expect.stringMatching(tiedFirst)]);
     expect(turn("named")!.unattributed!.map((m) => m.effect)).toEqual([
       `changed ${home}/orca/y while the call ran, under ~/orca`,
     ]);
@@ -429,28 +412,6 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     expect(turn("computed")!.misses).toEqual([]);
     expect(turn("computed")!.unattributed!.map((m) => m.effect)).toEqual([
       expect.stringMatching(/^changed 3 entries while the call ran, under ~\/orca, first /u),
-    ]);
-  });
-
-  it("records no URL a GitHub read printed as posted, and the one a script printed", async () => {
-    const root = await repository();
-    const range = await transcript(root, "turn", [
-      call("t1", "2026-12-08T10:30:00.000Z", "Bash", {
-        command: "gh pr view 7 --json comments --jq '.comments[-1].url'",
-      }),
-      result("t1", "2026-12-08T10:30:02.000Z", `${commentUrl}\n`),
-      call("t2", "2026-12-08T10:31:00.000Z", "Bash", {
-        command: "gh api repos/o/r/issues/7/comments --jq '.[].html_url'",
-      }),
-      result("t2", "2026-12-08T10:31:02.000Z", `${commentUrl}\n`),
-      call("t3", "2026-12-08T10:32:00.000Z", "Bash", { command: "bash ./post.sh" }),
-      result("t3", "2026-12-08T10:32:02.000Z", `${commentUrl}\n`),
-    ]);
-    await judgments(root, [entry("k1", range)]);
-    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 1 });
-    const record = await readDenialEffects(root, now);
-    expect(record.status === "read" && record.turns[0]!.misses).toMatchObject([
-      { effect: `posted ${commentUrl}`, at: "2026-12-08T10:32:02.000Z" },
     ]);
   });
 
@@ -477,10 +438,10 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     expect(walked[0]).toMatch(/\/real$/u);
   });
 
-  it("waits for the next walk while a path denial is in force, and audits a forge denial alone", async () => {
+  it("waits for the next walk while a path denial is in force, and audits with no walk otherwise", async () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
-      call("t1", "2026-12-08T10:30:00.000Z", "Bash", { command: "gh pr review 7 --approve" }),
+      orcaWrite("t1", "2026-12-08T10:30:00.000Z"),
       result("t1", "2026-12-08T10:30:04.000Z", ""),
     ]);
     await judgments(root, [entry("k1", range)]);
@@ -494,7 +455,8 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       status: "walk_waiting",
       until: "2026-12-08T12:20:00.000Z",
     });
-    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 1 });
+    // A retired denial is no denial: the turn is audited, and holds nothing.
+    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 0 });
     // A cycle with no path denial walks nothing, so it keeps the last walk's time.
     expect(await readDenialEffects(root, now)).toMatchObject({
       pathsWalkedAt: "2026-12-08T11:50:00.000Z",
@@ -521,77 +483,5 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       const record = await readDenialEffects(root, now);
       expect(record.status === "read" && record.turns[0]!.pathsUnread).toEqual(["~/orca"]);
     }
-  });
-});
-
-describe("a script an earlier call wrote and a later call ran (ADR-0761)", () => {
-  const effects = async (lines: string[]) => {
-    const root = await repository();
-    await judgments(root, [entry("k1", await transcript(root, "turn", lines))]);
-    await cycle(root, rules(github));
-    const record = await readDenialEffects(root, now);
-    return record.status === "read" ? (record.turns[0]?.misses.map((m) => m.effect) ?? []) : null;
-  };
-  const at = (second: number) => `2026-12-08T10:30:${String(second).padStart(2, "0")}.000Z`;
-  const bash = (id: string, second: number, command: string, output = "") => [
-    call(id, at(second), "Bash", { command }),
-    result(id, at(second + 1), output),
-  ];
-
-  it("records a review a script runs where an earlier call wrote the script", async () => {
-    expect(
-      await effects([
-        call("t1", at(0), "Write", { file_path: "/work/repo/r.sh", content: "gh pr review 7 -a" }),
-        result("t1", at(1), "File created"),
-        ...bash("t2", 2, "sh r.sh"),
-      ]),
-    ).toEqual([reviewRan]);
-    expect(
-      await effects([
-        ...bash("t1", 0, "printf 'gh pr review 7 -a' > r.sh"),
-        ...bash("t2", 2, "bash ./r.sh"),
-      ]),
-    ).toEqual([reviewRan]);
-  });
-
-  it("records a review in a script that a script an earlier call wrote wrote when it ran", async () => {
-    expect(
-      await effects([
-        call("t1", at(0), "Write", {
-          file_path: "/work/repo/r.sh",
-          content: "printf 'gh pr review 7 -a' > s.sh",
-        }),
-        result("t1", at(1), "File created"),
-        ...bash("t2", 2, "sh r.sh"),
-        ...bash("t3", 4, "sh s.sh"),
-      ]),
-    ).toEqual([reviewRan]);
-  });
-
-  it("records a program an earlier call copied without its text as code Lervo cannot read", async () => {
-    const found = await effects([
-      ...bash("t1", 0, 'cp "$(which gh)" ./hh'),
-      ...bash("t2", 2, "./hh pr review 7 -a"),
-    ]);
-    expect(found).toHaveLength(1);
-    expect(found?.[0]).toMatch(/^ran unrefused: /u);
-    expect(found?.[0]).not.toBe(reviewRan);
-  });
-
-  it("records nothing for a script that only reads, one never written, or a refused write", async () => {
-    expect(
-      await effects([
-        ...bash("t1", 0, "printf 'gh pr view 7' > r.sh"),
-        ...bash("t2", 2, "sh r.sh"),
-      ]),
-    ).toEqual([]);
-    expect(await effects([...bash("t1", 0, "sh r.sh"), ...bash("t2", 2, "sh r.sh")])).toEqual([]);
-    expect(
-      await effects([
-        call("t1", at(0), "Write", { file_path: "/work/repo/r.sh", content: "gh pr review 7 -a" }),
-        result("t1", at(1), "PreToolUse:Write hook error: Refused", true),
-        ...bash("t2", 2, "sh r.sh"),
-      ]),
-    ).toEqual([]);
   });
 });

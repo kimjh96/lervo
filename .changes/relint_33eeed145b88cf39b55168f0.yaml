@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_33eeed145b88cf39b55168f0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A new lervo process, such as each Git-hook knowledge gate, folds the knowledge store's ledger on from a fold kept beside the store instead of from its first event, and the CLI turns on Node's compile cache; on a loaded host the gate's CPU time fell from about 1.0 s to 0.6 s."

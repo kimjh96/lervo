@@ -83,7 +83,7 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
       { ruleId: first, points: ["ci=pnpm ade:check", "review"] },
       {
         ruleId: second,
-        points: ["tool_call=deny pull_request_title", "ci=title job"],
+        points: ["tool_call=deny path ~/orca", "ci=title job"],
         noMechanism: ["review"],
       },
     ]);
@@ -113,7 +113,7 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
       [second]: expect.objectContaining({
         points: [
           { point: "ci", check: "title job" },
-          { point: "tool_call", check: "deny pull_request_title" },
+          { point: "tool_call", check: "deny path ~/orca" },
         ],
       }),
     });
@@ -200,7 +200,7 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
     const root = await migrated();
     const denied = await profilesFile(root, [
       { ruleId: first, points: ["review"] },
-      { ruleId: second, points: ["tool_call=deny pull_request_title", "ci=title job"] },
+      { ruleId: second, points: ["tool_call=deny path ~/orca", "ci=title job"] },
     ]);
     expect((await run(root, ["set", "--from", denied, "--evidence", evidence])).status).toBe(0);
     const before = await deliverable(root);
@@ -217,13 +217,13 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
             points: ["tool_call=titles are read by the turn judge", "ci=title job"],
           },
         ],
-        "it leaves out tool_call: deny pull_request_title, which the rule's profile denies now",
+        "it leaves out tool_call: deny path ~/orca, which the rule's profile denies now",
       ],
-      [[{ ruleId: second, none: "policy" }], "it leaves out tool_call: deny pull_request_title"],
+      [[{ ruleId: second, none: "policy" }], "it leaves out tool_call: deny path ~/orca"],
       [
         [
           { ruleId: first, points: ["review", "work_record"] },
-          { ruleId: second, points: ["tool_call=deny pull_request_title", "ci=title job"] },
+          { ruleId: second, points: ["tool_call=deny path ~/orca", "ci=title job"] },
         ],
         `Rule ${first}'s enforcement profile was not stored: point work_record names no denial`,
       ],
@@ -247,7 +247,7 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
     const one = ["set", second, "--point", "ci=title job", "--evidence", evidence];
     const kept = await run(root, one);
     expect(kept.status).toBe(1);
-    expect(kept.stderr).toContain("it leaves out tool_call: deny pull_request_title");
+    expect(kept.stderr).toContain("it leaves out tool_call: deny path ~/orca");
     expect((await deliverable(root)).version).toBe(before.version);
 
     // A denial named again, beside a new check, keeps it; --drop-denial drops it on purpose.
@@ -258,7 +258,7 @@ describe("lervo knowledge rules enforcement set --from (ADR-0743)", () => {
       },
       {
         ruleId: second,
-        points: ["ci=title job", "tool_call=deny pull_request_title", "turn_words"],
+        points: ["ci=title job", "tool_call=deny path ~/orca", "turn_words"],
       },
     ]);
     expect((await run(root, ["set", "--from", moved, "--evidence", evidence])).status).toBe(0);

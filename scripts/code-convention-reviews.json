@@ -66,13 +66,6 @@
       "disposition": "cohesive"
     },
     {
-      "path": "packages/adapter-contract/src/shell-execution.ts",
-      "contentHash": "sha256:c29821165635d1160d22ba3b6013f52e53b81c1f858e5a0eb801333eea493f85",
-      "responsibility": "Recursive reading of what one shell command runs",
-      "rationale": "The read functions call each other through every way one command runs another and share one Reading state and one depth bound, so splitting them would make modules import each other. Options, fixed files, assignments, wrappers, statements, substitutions, GitHub commands, program kinds, and written files are in the shell-* modules; this one keeps the recursive dispatch, the interpreter reading, and the reading of a file an earlier call wrote, which add to the same state.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "packages/application-contract/src/operating-attention.ts",
       "contentHash": "sha256:dc1120323581ed9513111474973507f17533524baf691f5d67e9b5f62e0f12d9",
       "responsibility": "Operating attention report V1 contract",

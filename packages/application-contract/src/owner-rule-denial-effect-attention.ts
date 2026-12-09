@@ -17,14 +17,14 @@ export interface OwnerRuleDenialMissedAttentionItemV1 extends OperatingAttention
   provider: string;
   ruleId: string;
   title: string;
-  /** The denial's exact check text, such as `deny github_review`. */
+  /** The denial's exact check text, such as `deny path ~/orca`. */
   check: string;
   /** Effects of the session the denial refuses, across its audited turns. */
   count: number;
   firstAt: string;
   /**
-   * The first effect, at most 300 characters: `ran unrefused: <what the check refuses>`,
-   * `posted <url>`, or `changed <path> while the call ran, under <dir>`.
+   * The first effect, at most 300 characters: `ran unrefused: <what the check refuses>` or
+   * `changed <path> while the call ran, under <dir>`.
    */
   firstEffect: string;
 }

@@ -1,17 +1,17 @@
-// ADR-0761, the after-the-fact audit of denied effects: each agent turn the judgment record names
-// is read once, after it settles, through its provider's `turnToolResults`, and checked against
-// the `tool_call` denials that were in force when each call ran. The evidence is a call that ran
-// though the call-time check, read again the same way, refuses it; a review or comment URL a call
-// printed; and an entry under a denied directory the file system shows changed while a call ran
-// that the call's own evidence ties to it. A change nothing ties to a call is kept apart as
-// unattributed. The forge is never read (ADR-0700). A turn the audit could not read whole is kept as such, so
-// attention names it instead of passing it.
+// The after-the-fact audit of denied effects (ADR-0761, as ADR-0808 amends it): each agent turn
+// the judgment record names is read once, after it settles, through its provider's
+// `turnToolResults`, and checked against the `deny path` checks that were in force when each call
+// ran. The evidence is a call that ran though the call-time check, read again the same way,
+// refuses it; and an entry under a denied directory the file system shows changed while a call
+// ran that the call's own evidence ties to it. A change nothing ties to a call is kept apart as
+// unattributed. A turn the audit could not read whole is kept as such, so attention names it
+// instead of passing it.
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
-import type { KnowledgeDeliveryReading, KnowledgeWrittenFile } from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import {
   knowledgeRuleCallDenial,
   knowledgeRuleEffects,
@@ -19,7 +19,7 @@ import {
   type KnowledgeRuleEffectMiss,
 } from "@lervo/repository-knowledge";
 
-import { addWrittenFiles, readCallForDenials } from "./denial-call-reading.js";
+import { readCallForDenials } from "./denial-call-reading.js";
 import { deniedDirectoryChanges, type DeniedDirectoryChanges } from "./denied-directory-changes.js";
 import { followedPath } from "./followed-path.js";
 import {
@@ -283,22 +283,18 @@ async function auditTurn(
     at: miss.at ?? entry.at,
   });
   const where = { home, realPath: followedPath, changes: walks.changes };
-  const written: KnowledgeWrittenFile[] = [];
   for (const result of results.call(reading, transcript.lines)) {
-    // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse,
-    // and with what the turn's earlier calls wrote, which a script this call runs may be.
-    const { facts, readsGitHubOnly } = readCallForDenials(
+    // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse.
+    const { facts } = readCallForDenials(
       reading,
       result.toolName,
       result.input,
       result.workingDirectory ?? root,
       home,
-      written,
     );
-    if (result.ran) addWrittenFiles(reading, result.toolName, result.input, written);
     // A call the transcript gives no time is checked against the rules in force when the turn ended.
     const inForce = inForceAt(rules, result.calledAt ?? result.answeredAt ?? entry.at);
-    const found = knowledgeRuleEffects(inForce, [{ ...result, facts, readsGitHubOnly }], where);
+    const found = knowledgeRuleEffects(inForce, [{ ...result, facts }], where);
     misses.push(...found.misses.map(kept));
     unattributed.push(...found.unattributed.map(kept));
   }

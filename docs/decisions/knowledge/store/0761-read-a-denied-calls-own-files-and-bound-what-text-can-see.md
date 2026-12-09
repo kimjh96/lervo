@@ -1,7 +1,8 @@
 # ADR-0761: Read a denied call's own files, and bound what its text can show
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-12-07
+Superseded by: [ADR-0808](0808-stop-reading-command-text-in-owner-rule-denials.md) (no owner-rule denial reads command or program text; the shell and program reading below and its two specifications are deleted)
 Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) (what a `deny` check reads), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (Refusing a denied call)
 Related: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)
 
@@ -38,7 +39,7 @@ Orin sent that fix back on 2026-12-08 because zsh runs code inside a word in two
 
 ### What the shell makes of a word is read as the shell makes it
 
-The reading reads a word as the shell makes it, not as it is spelled: a substitution is one word, a glob qualifier's code is read as a substitution, a word braces or a glob make is read as an expansion where a program reads options, and another language's code the shell makes is code Lervo cannot see, while code the shell keeps as written has its own `$`. Each rule, and what was observed in zsh, is in [how a denied call's shell words are read](../../../specifications/knowledge/knowledge-store/denied-call-shell-words.md).
+The reading reads a word as the shell makes it, not as it is spelled: a substitution is one word, a glob qualifier's code is read as a substitution, a word braces or a glob make is read as an expansion where a program reads options, and another language's code the shell makes is code Lervo cannot see, while code the shell keeps as written has its own `$`. Each rule, and what was observed in zsh, is in how a denied call's shell words are read (`denied-call-shell-words.md`, deleted by ADR-0808).
 
 ### Grep's `glob` is read as Glob's `pattern`
 
@@ -50,7 +51,7 @@ A GitHub denial refuses a call that runs a file it also writes. A statement writ
 
 ### What a program runs
 
-The reading reads the code a program runs besides its operands: through an option, a subcommand, a variable it is given, an interpreter's options, the files it reads by a fixed name, and its input. A program it does not model is refused under a GitHub denial when its operands, its assignments, or its input name `gh` or `api.github.com`. Each program and variable it reads, and how, is listed in [what a denied call's programs run](../../../specifications/knowledge/knowledge-store/denied-call-programs.md), which each send-back extends.
+The reading reads the code a program runs besides its operands: through an option, a subcommand, a variable it is given, an interpreter's options, the files it reads by a fixed name, and its input. A program it does not model is refused under a GitHub denial when its operands, its assignments, or its input name `gh` or `api.github.com`. Each program and variable it reads, and how, is listed in what a denied call's programs run (`denied-call-programs.md`, deleted by ADR-0808), which each send-back extends.
 
 ### What text cannot show
 
@@ -68,7 +69,7 @@ Owner rules stay open by default (Invariant 10), and a path denial guards agains
 - `npm run build $O`, `npm run build "$O"`, `printf … | xargs npm run build`, `node $O a.js`, and `node -e 0 $O` are refused under a GitHub denial, since an expansion there may be any option. `npm run build -- $O`, `node a.js $O`, `perl -e '$x'`, and `awk '$1 > 0' f` pass: the expansion is an argument, or `$` is the language's own.
 - `python3 -c "$CODE"`, `python3 <<<"$C"`, and `awk "{print $1}" f` are refused under a GitHub denial; `perl -e '$x=1'`, `awk -v x="$Y" '{print x}' f`, and `python3 <<'EOF'` pass.
 - `npm login --no-browser` and `npm run build --no-shell` pass; `npm --no-scr ./s.sh run build` is refused.
-- What a word braces, a glob, a substitution, or a glob qualifier makes is refused or passed as the [examples of how shell words are read](../../../specifications/knowledge/knowledge-store/denied-call-shell-words.md#examples) list.
+- What a word braces, a glob, a substitution, or a glob qualifier makes is refused or passed as the examples of how shell words are read (`denied-call-shell-words.md`, deleted by ADR-0808) list.
 - `npm -scr=./s.sh run build`, `npm --no-node-o run build`, `npm setScript x y && npm run x`, and `npm config del script-shell && npm run build` are refused under a GitHub denial. `npm -g ls && npm run build` and `npm in x && npm run build` pass, since npm reads `-g` as `--global` and `in` as `install`.
 - A call that writes a script and runs it in a later call passes the text check. The effect audit reads the script where the later call runs it, as code it cannot see when the earlier call did not show its text, and a change under a denied directory is a miss only when the call names it. A breach raises `owner_rule_denial_missed`, and a turn not read whole, such as a Codex turn, raises `denial_effects_unaudited`.
 - A call that changes `package.json` and runs a package manager, as `sed -i … package.json && pnpm i` does, is refused under a GitHub denial, and so is one that writes a Makefile and runs `make`. Split into two calls, each passes the text check, and the effect audit reads the second as above.

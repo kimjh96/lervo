@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
-Amends: [ADR-0437](../../knowledge/repository/0437-stream-validated-recent-execution-evidence.md) (which execution events each collection validates), [ADR-0554](0554-bound-what-a-reader-retains-never-history-length.md) (anchors are no longer only in memory)
+Amends: [ADR-0437](../../../knowledge/repository/0437-stream-validated-recent-execution-evidence.md) (which execution events each collection validates), [ADR-0554](../0554-bound-what-a-reader-retains-never-history-length.md) (anchors are no longer only in memory)
 Amended by: [ADR-0794](0794-carry-the-verified-execution-window-forward-with-its-anchor.md) (a resumed collection carries its window forward instead of reading it newest first)
-Related: [ADR-0507](0507-verify-event-history-at-the-point-of-use.md), [ADR-0776](../../operations/trace/0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md), `pli_76f2dada`
+Related: [ADR-0507](../0507-verify-event-history-at-the-point-of-use.md), [ADR-0776](../../../operations/trace/0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md), `pli_76f2dada`
 
 ## Context
 

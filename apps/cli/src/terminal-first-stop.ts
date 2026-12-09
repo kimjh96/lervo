@@ -2,7 +2,6 @@
 // judgment against the owner rules (ADR-0738), and the turn's records, in one answer.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
-import { abandonTerminalWork } from "./terminal-abandoned-work.js";
 import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { TerminalHookServices } from "./terminal-hook-command.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
@@ -15,6 +14,7 @@ import {
 } from "./terminal-stop-decision.js";
 import { completeTerminalHookTurn } from "./terminal-stop-hook.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
+import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { turnJudgmentAtStop } from "./turn-judgment-stop.js";
 import type { CliIo } from "./types.js";
@@ -29,7 +29,7 @@ export interface ServedAnswer {
 /**
  * A turn's first `Stop`: its checks, its judgment against the owner rules (ADR-0738), which runs
  * beside the checks and records within the time the handler has left, and its records. The
- * answer waits for the judgment.
+ * answer waits for the judgment; a served hook hands that waiting answer on and ends (ADR-0799).
  */
 export async function answerFirstStop({
   io,
@@ -61,23 +61,27 @@ export async function answerFirstStop({
   served: ServedAnswer;
 }): Promise<number> {
   const openAsk = services.openTurnJudgmentAsk;
+  // A served process drains its reads before the next hook, even when this hook fails before
+  // them, and serves the next hook while its provider calls run (ADR-0799).
   const judgment =
     openAsk === undefined
       ? Promise.resolve(null)
-      : turnJudgmentAtStop(
-          {
-            evidenceRoot: root,
-            executionRoot,
-            provider,
-            providerSessionId: input.providerSessionId,
-            lastAssistantMessage: input.lastAssistantMessage ?? null,
-            ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
-            startedAt,
-          },
-          { ...defaultTurnJudgmentStopPorts, openAsk },
+      : parkedTurnJudgment(openAsk, (parked) =>
+          turnJudgmentAtStop(
+            {
+              evidenceRoot: root,
+              executionRoot,
+              provider,
+              providerSessionId: input.providerSessionId,
+              lastAssistantMessage: input.lastAssistantMessage ?? null,
+              ...(input.transcriptPath === undefined
+                ? {}
+                : { transcriptPath: input.transcriptPath }),
+              startedAt,
+            },
+            { ...defaultTurnJudgmentStopPorts, openAsk: parked },
+          ),
         );
-  // A served process waits for it before the next hook, even when this hook fails before it.
-  abandonTerminalWork(judgment, "turn_judgment");
   // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
   const claims = await timing.measure("stop_reconciliation", () =>
     reconcileStop(input, provider, io.cwd, startedAt, false),
@@ -110,7 +114,7 @@ export async function answerFirstStop({
     answer !== undefined && expectation.workspaceBinding?.executionKind !== "worker"
       ? () => {
           served.answered = true;
-          void served.finalBlock!.then((block) => answer(stopAnswer(block)));
+          answer(served.finalBlock!.then(stopAnswer));
         }
       : undefined;
   return await completeTerminalHookTurn({

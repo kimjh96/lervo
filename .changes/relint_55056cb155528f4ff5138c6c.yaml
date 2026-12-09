@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_55056cb155528f4ff5138c6c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A served Stop frees its context-server or lane slot while its turn judgment's model calls run, and hands its answer to the server, which writes it when the judgment ends."
