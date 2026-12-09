@@ -24,12 +24,12 @@ export async function reviewKeptRules(
   context: InstructionCaptureContext,
   state: InstructionCaptureState,
   now: Date,
-  options: { catalog: DurableInstructionCatalogInspection | null; heldRoom: boolean },
+  options: { readCatalog: () => Promise<DurableInstructionCatalogInspection>; heldRoom: boolean },
 ): Promise<{ deferred: string | null; closedCount: number }> {
   const review = options.heldRoom
-    ? await reviewHeldWithinBudget(context, state, now, options.catalog)
+    ? await reviewHeldWithinBudget(context, state, now, options.readCatalog)
     : { deferred: null, closedCount: 0 };
   if (review.deferred !== null) return review;
-  const cited = await rejudgeCitedWithinBudget(context, state, now, options.catalog);
+  const cited = await rejudgeCitedWithinBudget(context, state, now, options.readCatalog);
   return { deferred: cited.deferred, closedCount: review.closedCount };
 }

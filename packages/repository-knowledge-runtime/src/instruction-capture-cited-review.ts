@@ -11,7 +11,7 @@ import {
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 import {
-  runGovernedCaptureCall,
+  runGovernedCaptureCallOnAdmission,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { rejudgeCitedRules, type CitedRuleJudgment } from "./instruction-capture-cited-rejudge.js";
@@ -19,10 +19,7 @@ import {
   captureBudgetAvailable,
   type InstructionCaptureState,
 } from "./instruction-capture-state.js";
-import {
-  inspectStoreAwareInstructionCatalog,
-  readStoreInstructionPlanning,
-} from "./instruction-store-planning.js";
+import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
 
 export const CITED_RULE_REJUDGE_STAGE = "instruction_cited_rejudge";
 
@@ -35,26 +32,26 @@ export async function rejudgeCitedWithinBudget(
   context: InstructionCaptureContext,
   state: InstructionCaptureState,
   now: Date,
-  prepared: DurableInstructionCatalogInspection | null,
+  readCatalog: () => Promise<DurableInstructionCatalogInspection>,
 ): Promise<{ deferred: string | null; judgedCount: number }> {
   const root = context.storage.paths.repositoryRoot;
   if (!captureBudgetAvailable(state.budget)) return { deferred: null, judgedCount: 0 };
   const store = await readStoreInstructionPlanning(root);
-  let catalog = prepared;
   const ask = async (request: ProviderJsonRequest): Promise<CitedRuleJudgment> => {
-    catalog ??= await inspectStoreAwareInstructionCatalog(root);
-    const call = await runGovernedCaptureCall({
+    // The catalog is a whole-repository read, so it is read only once the call is admitted.
+    const call = await runGovernedCaptureCallOnAdmission<never>({
       context,
-      call: {
-        captureId: stableId("kcap", { citedRejudge: request }),
-        runPrefix: "capturecited",
-        turnEventPrefix: "kcit",
-        stage: CITED_RULE_REJUDGE_STAGE,
-      },
+      call: { runPrefix: "capturecited", turnEventPrefix: "kcit", stage: CITED_RULE_REJUDGE_STAGE },
       systemPrompt: durableInstructionCrossCheckInstruction,
-      catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
-      sourceRevision: catalog.sourceSnapshotId,
-      request: async () => request,
+      async prepare() {
+        const catalog = await readCatalog();
+        return {
+          captureId: stableId("kcap", { citedRejudge: request }),
+          catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
+          sourceRevision: catalog.sourceSnapshotId,
+          request: async () => request,
+        };
+      },
     });
     if (call.status === "deferred") return call;
     state.budget.assessmentsThisHour += 1;

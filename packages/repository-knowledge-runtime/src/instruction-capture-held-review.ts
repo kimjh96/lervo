@@ -18,16 +18,12 @@ import {
 } from "@lervo/repository-knowledge";
 
 import {
-  runGovernedCaptureCall,
+  runGovernedCaptureCallOnAdmission,
   type InstructionCaptureAssessmentCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { readHeldOwnerRules, recordHeldOwnerRuleReview } from "./instruction-capture-held-rule.js";
-import {
-  generatedRuleIdOf,
-  inspectStoreAwareInstructionCatalog,
-  readStoreInstructionPlanning,
-} from "./instruction-store-planning.js";
+import { generatedRuleIdOf, readStoreInstructionPlanning } from "./instruction-store-planning.js";
 import {
   captureBudgetAvailable,
   type HeldCapture,
@@ -131,57 +127,66 @@ async function record(
  * Reviews up to eight held items in one governed, budgeted call, oldest first. The caller counts the
  * call against the capture budget. A review that cannot run leaves every item held as it was; one
  * that fails or answers out of contract marks them for a retry in an hour, never closes one.
+ *
+ * The catalog is a whole-repository read, so it is read only once the call is admitted: a review
+ * deferred for the foreground or for capacity reads nothing, and the next cycle asks again
+ * (pli_d7c085ae).
  */
 export async function reviewHeldCaptures(input: {
   context: InstructionCaptureContext;
-  catalog: DurableInstructionCatalogInspection;
+  readCatalog(): Promise<DurableInstructionCatalogInspection>;
   state: InstructionCaptureState;
   now: Date;
 }): Promise<HeldCaptureReviewOutcome> {
   const root = input.context.storage.paths.repositoryRoot;
-  const entries = input.catalog.semanticCatalog.canonicalInstructions.entries;
-  const catalogDigest = durableInstructionCatalogDigest(entries);
   const at = input.now.toISOString();
   const items = await reviewable(root, input.state);
-  // An open item whose rules did not change is judged as it was: its day starts over, so the next
-  // cycles do not read the catalog again only to find the same.
-  for (const target of items)
-    if (dueBeforeCatalog(target.item, input.now) && !due(target.item, catalogDigest, input.now))
-      await record(root, input.state, target, {
-        reviewed: { at, catalogDigest, verdict: "open" },
-      });
-  const batch = items
-    .filter(({ item }) => due(item, catalogDigest, input.now))
-    .slice(0, MAXIMUM_HELD_ITEMS_PER_REVIEW);
-  if (batch.length === 0) return { status: "idle" };
+  if (!items.some(({ item }) => dueBeforeCatalog(item, input.now))) return { status: "idle" };
+  let catalogDigest = "";
+  let batch: Reviewable[] = [];
   let plan: HeldCaptureReviewPlan<ReviewedItem> | undefined;
-  const rules = await coveringRules(root, input.catalog);
-  const call = await runGovernedCaptureCall({
+  const call = await runGovernedCaptureCallOnAdmission({
     context: input.context,
-    call: {
-      captureId: stableId("kcap", {
-        heldReview: batch.map(({ item }) => item.captureId),
-        catalogDigest,
-      }),
-      runPrefix: "capturereview",
-      turnEventPrefix: "krev",
-      stage: HELD_CAPTURE_REVIEW_STAGE,
-    },
+    call: { runPrefix: "capturereview", turnEventPrefix: "krev", stage: HELD_CAPTURE_REVIEW_STAGE },
     systemPrompt: heldCaptureReviewInstruction,
-    catalogEntries: entries,
-    sourceRevision: input.catalog.sourceSnapshotId,
-    request: async () => {
-      plan = heldCaptureReviewRequest({
-        held: batch.map((target) => ({
-          ...target,
-          title: target.item.title,
-          statement: target.item.statement,
-        })),
-        rules,
-      });
-      return plan.request;
+    async prepare() {
+      const catalog = await input.readCatalog();
+      const entries = catalog.semanticCatalog.canonicalInstructions.entries;
+      catalogDigest = durableInstructionCatalogDigest(entries);
+      // An open item whose rules did not change is judged as it was: its day starts over, so the
+      // next cycles do not read the catalog again only to find the same.
+      for (const target of items)
+        if (dueBeforeCatalog(target.item, input.now) && !due(target.item, catalogDigest, input.now))
+          await record(root, input.state, target, {
+            reviewed: { at, catalogDigest, verdict: "open" },
+          });
+      batch = items
+        .filter(({ item }) => due(item, catalogDigest, input.now))
+        .slice(0, MAXIMUM_HELD_ITEMS_PER_REVIEW);
+      if (batch.length === 0) return null;
+      const rules = await coveringRules(root, catalog);
+      return {
+        captureId: stableId("kcap", {
+          heldReview: batch.map(({ item }) => item.captureId),
+          catalogDigest,
+        }),
+        catalogEntries: entries,
+        sourceRevision: catalog.sourceSnapshotId,
+        request: async () => {
+          plan = heldCaptureReviewRequest({
+            held: batch.map((target) => ({
+              ...target,
+              title: target.item.title,
+              statement: target.item.statement,
+            })),
+            rules,
+          });
+          return plan.request;
+        },
+      };
     },
   });
+  if (call === null) return { status: "idle" };
   if (call.status === "deferred") return call;
   const tokens = call.status === "assessed" ? (call.usage?.totalTokens ?? 0) : 0;
   let verdicts: HeldCaptureReviewResult<ReviewedItem> | null = null;
@@ -222,12 +227,10 @@ export async function reviewHeldWithinBudget(
   context: InstructionCaptureContext,
   state: InstructionCaptureState,
   now: Date,
-  prepared: DurableInstructionCatalogInspection | null,
+  readCatalog: () => Promise<DurableInstructionCatalogInspection>,
 ): Promise<{ deferred: string | null; closedCount: number }> {
   if (!captureBudgetAvailable(state.budget)) return { deferred: null, closedCount: 0 };
-  const catalog =
-    prepared ?? (await inspectStoreAwareInstructionCatalog(context.storage.paths.repositoryRoot));
-  const review = await reviewHeldCaptures({ context, catalog, state, now });
+  const review = await reviewHeldCaptures({ context, readCatalog, state, now });
   if (review.status === "deferred") return { deferred: review.reason, closedCount: 0 };
   if (review.status === "idle") return { deferred: null, closedCount: 0 };
   state.budget.assessmentsThisHour += 1;
