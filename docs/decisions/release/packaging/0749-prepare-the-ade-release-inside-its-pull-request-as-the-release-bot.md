@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
-Amended by: [ADR-0788](../../operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (the bot's ADE preparation is judged as it is and tagged before it merges)
+Amended by: [ADR-0788](../../operations/services/continuous-integration/0788-tag-the-ade-release-before-it-merges-and-drop-the-merge-command-hooks.md) (the bot's ADE preparation is judged as it is and tagged before it merges), [ADR-0803](0803-open-the-ade-release-pull-request-from-main-like-the-cli-candidate.md) (the bot prepares the ADE release on `lervo/release-ade` from `main`, and the in-PR workflow and its label are gone)
 Amends: [ADR-0615](0615-version-the-ade-apart-from-the-cli.md) (a workflow prepares the ADE release inside the feature pull request as `lervo-release[bot]`), [ADR-0725](../../operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) and [ADR-0746](../../operations/services/continuous-integration/0746-wait-for-current-main-only-on-pull-requests-that-carry-a-release.md) (the way to bring a stale head up to date depends on its tip)
 
 ## Context

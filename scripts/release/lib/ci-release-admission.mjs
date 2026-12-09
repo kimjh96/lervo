@@ -120,7 +120,7 @@ export function blockedPreparationNotice({ result, revision, eventName }) {
   const dispatched = eventName === "workflow_dispatch";
   const hint =
     dispatched && busyMainReasons.has(result.reason)
-      ? "; a dispatch prepares only from main's head once its push Code quality run passed. Close a stale lervo/release-cli candidate instead: the next passed main check prepares from its own commit"
+      ? "; a dispatch prepares only from main's head once its push Code quality run passed. Close a stale lervo/release-cli or lervo/release-ade candidate instead: the next passed main check prepares from its own commit"
       : "";
   return {
     annotation: `::${dispatched ? "error" : "warning"} title=Release preparation blocked::${result.reason} for ${revision}; nothing was prepared${hint}\n`,

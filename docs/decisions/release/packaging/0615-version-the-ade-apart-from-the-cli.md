@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-23
 Amends: [ADR-0221](0221-reviewed-cli-release-preparation.md) (ADE intents in `.changes/ade/`), [ADR-0613](../../execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md) (the ADE keeps versions and release notes before S3 distributes it)
-Amended by: [ADR-0630](0630-publish-ade-release-notes-before-s3.md) (ADE releases publish their notes on GitHub before S3), [ADR-0712](../../operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (the ADE tag names the commit that prepared the release, not the pushed head), [ADR-0749](0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (a labelled or dispatched workflow prepares the ADE release inside the feature pull request as `lervo-release[bot]`)
+Amended by: [ADR-0630](0630-publish-ade-release-notes-before-s3.md) (ADE releases publish their notes on GitHub before S3), [ADR-0712](../../operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (the ADE tag names the commit that prepared the release, not the pushed head), [ADR-0749](0749-prepare-the-ade-release-inside-its-pull-request-as-the-release-bot.md) (a labelled or dispatched workflow prepares the ADE release inside the feature pull request as `lervo-release[bot]`), [ADR-0803](0803-open-the-ade-release-pull-request-from-main-like-the-cli-candidate.md) (the bot opens one ADE release pull request from the ADE intents pending on `main`)
 
 ## Context
 
