@@ -1,5 +1,8 @@
 import { canonicalJson, sha256 } from "./integrity.js";
 
+/** This module, whose rules a ledger fold applies; see `KNOWLEDGE_STORE_FOLD_MODULES`. */
+export const KNOWLEDGE_STORE_LEDGER_MODULE: string = import.meta.url;
+
 /**
  * ADR-0687: Lervo knowledge lives in the Lervo store, not the repository. The store is the fold of
  * its own events: every accepted write is an immutable version with a manifest of item content
