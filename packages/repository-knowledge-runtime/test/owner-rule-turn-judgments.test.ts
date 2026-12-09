@@ -518,6 +518,31 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     expect(evidence.actionsNotShown).toBeGreaterThan(0);
   });
 
+  it("shows a review a call posts to GitHub and the title it sets, which no denial refuses (ADR-0808)", () => {
+    const bash = (id: string, command: string) =>
+      assistant(id, { type: "tool_use", name: "Bash", input: { command } });
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript: {
+        lines: [
+          bash("b1", "gh pr review 7 --approve"),
+          bash("b2", 'gh pr create --title "Fix the thing" --body x'),
+          bash("b3", "gh pr create --fill"),
+        ],
+        end: 0,
+        earlierNotRead: false,
+      },
+      lastMessage: "Done.",
+      executionRoot: "/repo",
+      openWork: [],
+    });
+    expect(evidence.actions).toEqual([
+      "review, posted to GitHub",
+      'pull_request, title "Fix the thing"',
+      "pull_request, title unknown",
+    ]);
+  });
+
   it("judges a provider without a transcript reading on its last message alone", () => {
     expect(
       turnJudgmentEvidence({

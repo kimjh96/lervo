@@ -90,16 +90,6 @@ export interface KnowledgeTurnToolResult {
   readonly answeredAt: string | null;
 }
 
-/**
- * A file one tool call surely wrote (ADR-0761): its file name, whether the call named it as a
- * path, and the text it wrote where the call shows it, else null.
- */
-export type KnowledgeWrittenFile = {
-  readonly name: string;
-  readonly path: boolean;
-  readonly content: string | null;
-};
-
 /** How a provider session can lose what it was told earlier. */
 export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
 
@@ -119,54 +109,17 @@ export interface KnowledgeDeliveryReading {
    */
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
   /**
-   * What one tool call does, in order; empty for a call delivery has nothing to say about.
-   * `written` are the files earlier calls of the same turn surely wrote, which the call's reading
-   * reads where it runs one (ADR-0761); the pre-tool hook gives none.
+   * What one tool call does, in order, read from its direct statements; empty for a call delivery
+   * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
-  toolCalls(
-    toolName: string,
-    input: unknown,
-    workingDirectory: string,
-    written?: readonly KnowledgeWrittenFile[],
-  ): KnowledgeToolCall[];
+  toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
   /**
-   * The files one tool call surely writes, by file name, with the text it writes where the call
-   * shows it whole, as a file tool's content or a shell `printf … > file`, else null (ADR-0761).
-   * A file a later call of the same turn runs is read as that call's code. An edit that shows only
-   * part of the file, such as a replaced string, gives that part: what runs is not wholly read,
-   * but a `gh` the edit adds is. `earlier`, the files the turn's earlier calls wrote, are read
-   * where the call runs one, so a file a script an earlier call wrote writes when it runs is one
-   * this call writes too.
-   */
-  writtenFiles(
-    toolName: string,
-    input: unknown,
-    earlier?: readonly KnowledgeWrittenFile[],
-  ): KnowledgeWrittenFile[];
-  /**
-   * Every absolute path one tool call reaches, inside the checkout or not: the directory it runs
-   * in, the paths its tool fields name, and the absolute or home paths of its shell words, with
-   * `~` and `$HOME` read as `home` (ADR-0743). A rule about a directory reads it.
+   * Every absolute path one tool call reaches by its structured fields: the directory it runs in,
+   * and the paths a file tool's path fields, a search's pattern, or a patch's file headers name,
+   * with `~` read as `home`. A shell command's text is never read for paths (ADR-0808). A rule
+   * about a directory reads it.
    */
   namedPaths(toolName: string, input: unknown, workingDirectory: string, home: string): string[];
-  /**
-   * The first code one tool call runs that Lervo cannot see, such as code fed to a shell on a
-   * pipe, else the first text it cannot read as statements that names GitHub, such as Python code
-   * that runs `gh`, or null (ADR-0743). A rule that denies a GitHub effect refuses such a call,
-   * since it cannot tell the call stays clear of it. `written` is as for `toolCalls`: a file an
-   * earlier call wrote whose text it did not show is code Lervo cannot see.
-   */
-  githubUnread(
-    toolName: string,
-    input: unknown,
-    written?: readonly KnowledgeWrittenFile[],
-  ): string | null;
-  /**
-   * Whether one tool call only reads GitHub: every statement it runs is a `gh` read, such as
-   * `gh pr view` or a `GET` with `gh api`, or a text filter of one's output, and Lervo reads all of
-   * it (ADR-0761). The audit of denied effects counts no URL such a call printed as posted.
-   */
-  githubReadsOnly(toolName: string, input: unknown): boolean;
   /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a

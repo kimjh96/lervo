@@ -155,10 +155,6 @@ describe("codexTurnToolResults", () => {
       { kind: "action", action: "review", githubPost: true },
     ]);
     expect(results[1]!.output).toBe("Success.");
-    expect(codexKnowledge.writtenFiles("apply_patch", results[1]!.input)).toEqual([
-      { name: "x.sh", path: true, content: "gh pr review 7\n" },
-      { name: "b.md", path: true, content: "b" },
-    ]);
     expect(codexKnowledge.toolCalls("apply_patch", results[1]!.input, "/work/repo")).toEqual([
       {
         kind: "write",

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_737d8d1755ffdea675b8aae3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-rule denials no longer read command text, so calls like node -e or sed -i are no longer refused: deny path reads only path fields and a shell call's directory, and the review and title denials only deliver their rule."

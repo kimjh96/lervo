@@ -84,99 +84,43 @@ describe("Codex knowledge reading (ADR-0687)", () => {
 describe("where a Codex tool call reaches (ADR-0743)", () => {
   const home = "/Users/noel";
 
-  it("reads a shell command's paths, a patch's files, and otherwise the working directory", () => {
-    expect(codexNamedPaths("Bash", { command: "ls $HOME/orca" }, cwd, home)).toEqual([
+  it("reads a patch's files, and otherwise the working directory alone (ADR-0808)", () => {
+    // A shell command's text is not read for paths: only where the call runs.
+    expect(codexNamedPaths("Bash", { command: "ls $HOME/orca" }, cwd)).toEqual(["/repo"]);
+    expect(codexNamedPaths("Bash", { command: ["bash", "-lc", "cd ~/orca"] }, cwd)).toEqual([
       "/repo",
-      "/Users/noel/orca",
-    ]);
-    // A command array is read as its words quoted, so `bash -lc`'s script is one word, read as a
-    // relative path too, and as the statements it runs, which reach a home path.
-    expect(codexNamedPaths("Bash", { command: ["bash", "-lc", "cd ~/orca"] }, cwd, home)).toEqual([
-      "/repo",
-      "/repo/cd ~/orca",
-      "/Users/noel/orca",
     ]);
     const patch = ["*** Begin Patch", "*** Add File: /Users/noel/orca/a.md", "+x", "*** End Patch"];
-    expect(codexNamedPaths("apply_patch", { command: patch.join("\n") }, cwd, home)).toEqual([
+    expect(codexNamedPaths("apply_patch", { command: patch.join("\n") }, cwd)).toEqual([
       "/repo",
       "/Users/noel/orca/a.md",
     ]);
-    expect(codexNamedPaths("web_search", { query: "x" }, cwd, home)).toEqual(["/repo"]);
+    expect(codexNamedPaths("web_search", { query: "x" }, cwd)).toEqual(["/repo"]);
     expect(codexKnowledge.namedPaths("Bash", { command: "pwd" }, cwd, home)).toEqual(["/repo"]);
   });
 
-  it("reads an argument vector's words as written, and the code it cannot read that names GitHub", () => {
+  it("reads Codex's own `<shell> -lc <script>` vector as the script, and other words as written", () => {
     const review = [{ kind: "action", action: "review", githubPost: true }];
     expect(
       codexKnowledgeToolCalls("Bash", { command: ["bash", "-lc", "gh pr review 1"] }, cwd),
     ).toEqual(review);
     expect(
-      codexKnowledgeToolCalls("Bash", { command: ["sh", "-c", "eval 'gh pr review 1'"] }, cwd),
+      codexKnowledgeToolCalls("Bash", { command: ["zsh", "-c", "gh pr review 1"] }, cwd),
     ).toEqual(review);
+    expect(codexKnowledgeToolCalls("Bash", { command: ["gh", "pr", "review", "1"] }, cwd)).toEqual(
+      review,
+    );
+    // A vector of another shape is its words quoted, so a fourth word is no script.
+    expect(
+      codexKnowledgeToolCalls("Bash", { command: ["bash", "-lc", "gh pr review 1", "x"] }, cwd),
+    ).toEqual([]);
     // A word holding a quote or `$` stays one word, never shell text of its own.
     expect(
       codexKnowledgeToolCalls("Bash", { command: ["echo", "it's $(gh pr review 1)"] }, cwd),
     ).toEqual([]);
+    // What another program runs is not read.
     expect(
-      codexKnowledge.githubUnread("Bash", { command: ["python3", "-c", "x('gh pr review 1')"] }),
-    ).toBe("python3\n-c\nx('gh pr review 1')");
-    expect(codexKnowledge.githubUnread("Bash", { command: ["gh", "pr", "view"] })).toBeNull();
-    expect(codexKnowledge.githubUnread("web_search", { query: "gh" })).toBeNull();
-  });
-
-  it("reads a Bash call that only reads GitHub as one, from a string or a vector (ADR-0761)", () => {
-    const vector = ["gh", "api", "repos/o/r/issues/7/comments", "--jq", ".[].html_url"];
-    expect(codexKnowledge.githubReadsOnly("Bash", { command: vector })).toBe(true);
-    expect(codexKnowledge.githubReadsOnly("Bash", { command: "gh pr view 7" })).toBe(true);
-    expect(codexKnowledge.githubReadsOnly("Bash", { command: ["bash", "./post.sh"] })).toBe(false);
-    expect(codexKnowledge.githubReadsOnly("apply_patch", { input: "gh pr view" })).toBe(false);
-  });
-});
-
-describe("the files a Codex call surely writes (ADR-0761)", () => {
-  it("reads the lines a patch adds to each file it adds or updates, and a shell's writes", () => {
-    const patch = [
-      "*** Begin Patch",
-      "*** Add File: scripts/r.sh",
-      "+gh pr review 7 -a",
-      "*** Update File: a.sh",
-      "*** Move to: b.sh",
-      "@@",
-      "-old",
-      "+new",
-      " kept",
-      "*** Delete File: c.sh",
-      "-gone",
-      "*** End Patch",
-    ].join("\n");
-    expect(codexKnowledge.writtenFiles("apply_patch", { input: patch })).toEqual([
-      { name: "r.sh", path: true, content: "gh pr review 7 -a" },
-      { name: "b.sh", path: false, content: "new" },
-    ]);
-    expect(
-      codexKnowledge.writtenFiles("Bash", { command: ["bash", "-lc", "echo hi > r.sh"] }),
-    ).toEqual([{ name: "r.sh", path: false, content: "hi" }]);
-    expect(codexKnowledge.writtenFiles("web_search", { query: "x" })).toEqual([]);
-  });
-
-  it("reads what a later call runs from a file an earlier call wrote", () => {
-    const earlier = codexKnowledge.writtenFiles("apply_patch", {
-      input: "*** Add File: r.sh\n+gh pr review 7 -a",
-    });
-    expect(codexKnowledgeToolCalls("Bash", { command: ["sh", "r.sh"] }, cwd, earlier)).toEqual([
-      { kind: "action", action: "review", githubPost: true },
-    ]);
-    const writer = codexKnowledge.writtenFiles("apply_patch", {
-      input: "*** Add File: w.sh\n+printf 'gh pr review 7 -a' > s.sh",
-    });
-    expect(codexKnowledge.writtenFiles("Bash", { command: ["sh", "w.sh"] }, writer)).toEqual([
-      { name: "s.sh", path: false, content: "gh pr review 7 -a" },
-    ]);
-    expect(codexKnowledge.writtenFiles("Bash", { command: ["sh", "w.sh"] })).toEqual([]);
-    expect(
-      codexKnowledge.githubUnread("Bash", { command: ["./r.sh"] }, [
-        { name: "r.sh", path: false, content: null },
-      ]),
-    ).toBe("r.sh");
+      codexKnowledgeToolCalls("Bash", { command: ["python3", "-c", "x('gh pr review 1')"] }, cwd),
+    ).toEqual([]);
   });
 });

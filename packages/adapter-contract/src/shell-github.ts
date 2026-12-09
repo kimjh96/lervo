@@ -1,14 +1,7 @@
 // What a `gh` command sends to GitHub, read from its words alone: the pull request a `gh api` call
 // merges (ADR-0725), whether it posts a review or a comment, and the title a `gh pr create`,
-// `gh pr edit`, or `gh api` call sets (ADR-0743), and whether its words can be read at all
-// (ADR-0761). Nothing here runs `gh` or reads the network.
-/** `gh`'s own commands; another first word is an alias or an extension, which Lervo cannot read. */
-const GH_COMMANDS = new Set(
-  "agent-task alias api attestation auth browse cache co codespace completion config copilot ext extension extensions gist gpg-key help issue label org pr preview project release repo ruleset run search secret ssh-key status variable version workflow".split(
-    " ",
-  ),
-);
-
+// `gh pr edit`, or `gh api` call sets, which the turn judgment reads (ADR-0808). Only the
+// statement's own words are read. Nothing here runs `gh` or reads the network.
 /** `gh api`'s options whose value is the next word. */
 const API_TAKES_VALUE = new Set([
   "-X",
@@ -76,31 +69,6 @@ function apiRequest(words: readonly string[]): { endpoint: string | undefined; m
   return { endpoint, method: (method ?? (fields ? "POST" : "GET")).toUpperCase() };
 }
 
-/** An expansion: text the shell fills in that Lervo does not see. */
-const EXPANSION = /[$`]/u;
-
-/**
- * Whether a `gh api` call's target is text Lervo cannot see (ADR-0761): a request other than `GET`
- * to an endpoint with an expansion in it, or a GraphQL call whose query is not written out, so
- * that it could post a review or comment Lervo cannot tell from the words. A query read from a
- * file (`-F query=@file`) is repository code, as a script file is.
- */
-export function apiTargetUnseen(words: readonly string[]): boolean {
-  const { endpoint, method } = apiRequest(words);
-  if (endpoint === undefined) return false;
-  if (endpoint !== "graphql") return method !== "GET" && EXPANSION.test(endpoint);
-  if (words.some((word) => word === "--input" || word.startsWith("--input="))) return true;
-  const queries = words.flatMap((word, at) => {
-    const field = API_FIELDS.has(word)
-      ? words[at + 1]
-      : /^(?:--(?:raw-)?field=|-[fF])(.+)$/u.exec(word)?.[1];
-    return field?.startsWith("query=") === true ? [field.slice("query=".length)] : [];
-  });
-  return queries.some(
-    (query) => !query.startsWith("@") && (!query.includes("{") || /\$\(|`/u.test(query)),
-  );
-}
-
 /**
  * A `gh api` call that merges a pull request (ADR-0725): a request to `…/pulls/<number>/merge`
  * whose method is not `GET`, or a GraphQL `mergePullRequest` mutation. The repository is the one
@@ -134,113 +102,6 @@ export function apiPostsReview(words: readonly string[]): boolean {
   const { endpoint, method } = apiRequest(words);
   if (endpoint === "graphql") return words.some((word) => REVIEW_OR_COMMENT_MUTATION.test(word));
   return method !== "GET" && method !== "DELETE" && REVIEW_OR_COMMENT.test(endpoint ?? "");
-}
-
-/**
- * Whether a `gh api` call only reads (ADR-0761): a `GET` to an endpoint written out, never a
- * GraphQL call, which could hold a mutation, and never one with a field or `--input`, which
- * `gh api` sends as a `POST` unless a method is named.
- */
-export function apiReads(words: readonly string[]): boolean {
-  const { endpoint, method } = apiRequest(words);
-  return (
-    endpoint !== undefined &&
-    endpoint !== "graphql" &&
-    method === "GET" &&
-    !EXPANSION.test(endpoint)
-  );
-}
-
-/** `gh` commands that only read, by command, with the subcommands that do; none posts or edits. */
-const GH_READS = new Map<string, ReadonlySet<string> | "any">([
-  ["pr", new Set(["view", "list", "diff", "checks", "status"])],
-  ["issue", new Set(["view", "list", "status"])],
-  ["run", new Set(["view", "list"])],
-  ["repo", new Set(["view", "list"])],
-  ["release", new Set(["view", "list"])],
-  ["workflow", new Set(["view", "list"])],
-  ["search", "any"],
-  ["status", "any"],
-]);
-
-/**
- * Whether one statement's words, program first and options after the command, are a `gh` read
- * (ADR-0761): it posts, edits, and writes no file but its output.
- */
-export function ghReads(words: readonly string[]): boolean {
-  if (words[0] !== "gh") return false;
-  if (words[1] === "api") return apiReads(words);
-  const reads = GH_READS.get(words[1] ?? "");
-  return reads === "any" || reads?.has(words[2] ?? "") === true;
-}
-
-/**
- * The `gh` commands with subcommands that write local files, each with its other subcommands,
- * whose operands are names: they send to or read from GitHub, or, as `pr checkout`, `issue
- * develop`, and gh's shipped alias `co` for `pr checkout` do, write only the repository's own
- * files, as `git checkout` does, under a branch they name. The ones left out write files their
- * operands may name: `repo clone`; `repo fork` and `repo create` when they clone
- * (`repoClones`); `gist clone`; `release`, `run`, and `attestation` `download`; `codespace cp`;
- * and `extension` `create`, `install`, and `upgrade`.
- */
-const EXTENSION_NAMES = "browse exec list remove search";
-const GH_NAME_ONLY: ReadonlyMap<string, string> = new Map([
-  [
-    "repo",
-    "archive autolink delete deploy-key edit gitignore license list rename set-default sync unarchive view",
-  ],
-  ["gist", "create delete edit list rename view"],
-  ["release", "create delete delete-asset edit list upload verify verify-asset view"],
-  ["run", "cancel delete list rerun view watch"],
-  ["attestation", "trusted-root verify"],
-  ["codespace", "code create delete edit jupyter list logs ports rebuild ssh stop view"],
-  ["extension", EXTENSION_NAMES],
-  ["ext", EXTENSION_NAMES],
-  ["extensions", EXTENSION_NAMES],
-  [
-    "pr",
-    "checkout checks close comment create diff edit list lock merge ready reopen review revert status unlock update-branch view",
-  ],
-  [
-    "issue",
-    "close comment create delete develop edit list lock pin reopen status transfer unlock unpin view",
-  ],
-]);
-
-/** A `--clone` or `-c` that tells `gh` not to clone: a value `strconv.ParseBool` reads as false. */
-const NO_CLONE = /^(?:--clone|-c)=(?:0|f|F|false|FALSE|False)$/u;
-
-/**
- * Whether a `gh repo fork` or `gh repo create` clones the repository into a directory its operands
- * may name, as the last `--clone`, or `-c` for `create`, before `--` says; neither clones without
- * one when no terminal asks. A `-c` joined to another option, `-cd x`, is `-c`.
- */
-function repoClones(words: readonly string[]): boolean {
-  const end = words.indexOf("--");
-  const said = words
-    .slice(3, end === -1 ? undefined : end)
-    .filter(
-      (word) => /^--clone(?:=|$)/u.test(word) || (words[2] === "create" && /^-c/u.test(word)),
-    );
-  const last = said.at(-1);
-  return last !== undefined && !NO_CLONE.test(last);
-}
-
-/**
- * Whether a `gh` statement's operands, program first and options after the command, may name
- * files it writes (ADR-0761): an alias or an extension, which Lervo cannot read; `copilot`, which
- * runs an agent that may write any file; a subcommand that writes local files its operands may
- * name, such as `gh repo clone o/r x` or `gh release download -O ./x`; and a subcommand Lervo
- * does not know of a command that has one. Every other `gh` command's operands are names:
- * `gh repo edit o/r`, `gh api repos/o/r`, `gh pr checkout 1 -b x`.
- */
-export function ghWritesOperands(words: readonly string[]): boolean {
-  const command = words[1] ?? "";
-  if (!GH_COMMANDS.has(command) || command === "copilot") return true;
-  if (command === "repo" && (words[2] === "fork" || words[2] === "create"))
-    return repoClones(words);
-  const names = GH_NAME_ONLY.get(command);
-  return names !== undefined && !names.split(" ").includes(words[2] ?? "");
 }
 
 /**
@@ -310,16 +171,4 @@ export function pullRequestTitle(words: readonly string[]): string | null {
     else if (/^-t./u.test(word)) title = word.slice(2);
   }
   return title;
-}
-
-/**
- * A `gh` command Lervo cannot read: one whose command or subcommand is an expansion, which could
- * be `pr review`, or a `gh api` call whose target it cannot see, is hidden; an alias or an
- * extension is unread. Null for a `gh` command the actions read.
- */
-export function ghUnreadable(words: readonly string[]): "hidden" | "unread" | null {
-  if (EXPANSION.test(words[1] ?? "") || (words[1] !== "api" && EXPANSION.test(words[2] ?? "")))
-    return "hidden";
-  if (words[1] === "api") return apiTargetUnseen(words) ? "hidden" : null;
-  return /^[a-z]/u.test(words[1] ?? "") && !GH_COMMANDS.has(words[1]!) ? "unread" : null;
 }

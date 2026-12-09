@@ -122,12 +122,18 @@ function shown(path: string, executionRoot: string): string {
   return inside === "" ? "." : inside.startsWith("..") || isAbsolute(inside) ? path : inside;
 }
 
-/** One classified call as the judgment reads it. */
+/**
+ * One classified call as the judgment reads it, with a review it posts to GitHub and the pull
+ * request title it sets, which the review and title rules are judged on (ADR-0808).
+ */
 export function turnActionText(call: KnowledgeToolCall, executionRoot: string): string {
   const text =
     call.kind === "action"
       ? [
           call.action,
+          call.githubPost === true ? "posted to GitHub" : null,
+          call.title === undefined ? null : `title ${JSON.stringify(call.title)}`,
+          call.titleUnknown === true ? "title unknown" : null,
           call.hooksSkipped === true ? "without Git hooks" : null,
           call.pullRequest === undefined ? null : `pull request #${call.pullRequest}`,
           call.branch === undefined ? null : `branch ${call.branch}`,

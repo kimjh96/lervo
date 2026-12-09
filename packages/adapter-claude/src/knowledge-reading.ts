@@ -4,20 +4,13 @@
 // without loading the adapter.
 import { isAbsolute, resolve } from "node:path";
 
-import type {
-  KnowledgeDeliveryReading,
-  KnowledgeToolCall,
-  KnowledgeWrittenFile,
-} from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
   braceWords,
   namedPath,
+  shellCommandWords,
   shellConsequentialActions,
-  shellExecution,
-  shellGitHubReadsOnly,
-  shellGitHubUnread,
-  shellNamedPaths,
-  writtenFile,
+  shellStatements,
 } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
@@ -65,17 +58,14 @@ function shellReadPaths(words: readonly string[], directory: string): string[] {
 }
 
 /**
- * What one `Bash` command does: its reads, writes, and consequential actions, in order, in every
- * statement it runs, a `bash -c` script or a `$(…)` included (ADR-0743).
+ * What one `Bash` command does: its reads, writes, and consequential actions, in order, in its
+ * direct statements (ADR-0743). What another program it runs does is not read (ADR-0808).
  */
-function shellCalls(
-  command: string,
-  workingDirectory: string,
-  earlier: readonly KnowledgeWrittenFile[],
-): KnowledgeToolCall[] {
+function shellCalls(command: string, workingDirectory: string): KnowledgeToolCall[] {
   const calls: KnowledgeToolCall[] = [];
   let directory = workingDirectory;
-  for (const { words } of shellExecution(command, earlier).statements) {
+  for (const statement of shellStatements(command)) {
+    const words = shellCommandWords(statement.words);
     if (words[0] === "cd" && words[1] !== undefined) {
       directory = absolute(words[1], directory) ?? directory;
       continue;
@@ -102,7 +92,6 @@ export function claudeKnowledgeToolCalls(
   toolName: string,
   input: unknown,
   workingDirectory: string,
-  written: readonly KnowledgeWrittenFile[] = [],
 ): KnowledgeToolCall[] {
   if (toolName === "Read") {
     const path = stringField(input, "file_path");
@@ -119,40 +108,9 @@ export function claudeKnowledgeToolCalls(
   }
   if (toolName === "Bash") {
     const command = stringField(input, "command");
-    return command === null ? [] : shellCalls(command, workingDirectory, written);
+    return command === null ? [] : shellCalls(command, workingDirectory);
   }
   return [];
-}
-
-/** The text a file tool writes into its file: the whole file, or the parts an edit replaces. */
-function writtenText(toolName: string, input: unknown): string {
-  if (toolName === "Write") return stringField(input, "content") ?? "";
-  if (toolName === "Edit") return stringField(input, "new_string") ?? "";
-  if (toolName === "NotebookEdit") return stringField(input, "new_source") ?? "";
-  const edits = ((input ?? {}) as { edits?: unknown }).edits;
-  return Array.isArray(edits)
-    ? edits.map((edit: unknown) => stringField(edit, "new_string") ?? "").join("\n")
-    : "";
-}
-
-/**
- * The files a Claude Code tool call surely writes (ADR-0761): a file tool's file, with the text it
- * writes, and the files a shell command writes, with the text where the command shows it, read
- * with the files earlier calls wrote so a script one of them wrote writes its files too.
- */
-export function claudeWrittenFiles(
-  toolName: string,
-  input: unknown,
-  earlier: readonly KnowledgeWrittenFile[] = [],
-): KnowledgeWrittenFile[] {
-  if (toolName === "Bash") {
-    const command = stringField(input, "command");
-    return command === null ? [] : [...shellExecution(command, earlier).written];
-  }
-  if (!(WRITE_TOOLS as readonly string[]).includes(toolName)) return [];
-  const target = stringField(input, "file_path") ?? stringField(input, "notebook_path");
-  const file = writtenFile(target ?? undefined, writtenText(toolName, input));
-  return file === null ? [] : [file];
 }
 
 /** The tool fields that name a file or directory a Claude Code tool reads or writes. */
@@ -161,9 +119,9 @@ const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
 const GLOB_FIELDS: Readonly<Record<string, string>> = { Glob: "pattern", Grep: "glob" };
 
 /**
- * Every absolute path a Claude Code tool call reaches (ADR-0743): the directory it runs in, and
- * the paths its fields or its shell words name, with `~` read as `home`; for Glob, its pattern
- * from its directory, which a `path` denial matches as a glob.
+ * Every absolute path a Claude Code tool call names (ADR-0743): the directory it runs in, and the
+ * paths its path fields name, with `~` read as `home`; for Glob, its pattern from its directory,
+ * which a `path` denial matches as a glob. A shell command's text is not read (ADR-0808).
  */
 export function claudeNamedPaths(
   toolName: string,
@@ -171,10 +129,6 @@ export function claudeNamedPaths(
   workingDirectory: string,
   home: string,
 ): string[] {
-  if (toolName === "Bash") {
-    const command = stringField(input, "command");
-    if (command !== null) return shellNamedPaths(command, workingDirectory, home);
-  }
   const paths = new Set([resolve(workingDirectory)]);
   for (const field of PATH_FIELDS) {
     const value = stringField(input, field);
@@ -226,15 +180,6 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
   namedPaths: claudeNamedPaths,
-  writtenFiles: claudeWrittenFiles,
-  githubUnread: (toolName, input, written = []) => {
-    const command = toolName === "Bash" ? stringField(input, "command") : null;
-    return command === null ? null : shellGitHubUnread(command, written);
-  },
-  githubReadsOnly: (toolName, input) => {
-    const command = toolName === "Bash" ? stringField(input, "command") : null;
-    return command !== null && shellGitHubReadsOnly(command);
-  },
   modelContexts: claudeModelContexts,
   turnMessages: claudeTurnMessages,
   turnToolResults: claudeTurnToolResults,
