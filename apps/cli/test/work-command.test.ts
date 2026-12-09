@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -10,6 +10,8 @@ import {
   type ProjectStorage,
 } from "@lervo/project-storage";
 import {
+  answeredKey,
+  EMPTY_WORK_LEDGER,
   foldWorkLedger,
   ownerStopped,
   ownerWrote,
@@ -27,7 +29,7 @@ import {
   recordAgentMemory,
   recordWorkCalled,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { markMemoryShown } from "../src/agent-memory-seen.js";
@@ -40,7 +42,16 @@ import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-f
 import { runHandedProgram, writeHandedRunEnd } from "../src/work-wait-runner.js";
 import { withLearned } from "./work-learned-fixture.js";
 import { ownWorkText } from "../src/work-command-text.js";
-import { persistWorkWords, readWorkWords, workWordsDirectory } from "../src/work-words-store.js";
+import { keptWordsFor } from "../src/work-move-words.js";
+import { problemsOf } from "../src/work-problem-reason.js";
+import {
+  KEPT_EXCHANGES,
+  keepWorkWords,
+  persistWorkWords,
+  readWorkWords,
+  wordsFile,
+  workWordsDirectory,
+} from "../src/work-words-store.js";
 import { ownWork } from "../src/work-own-records.js";
 import {
   caller,
@@ -89,6 +100,7 @@ const ROOT = `pli_${"1".repeat(24)}`;
 
 interface Answer {
   code: number;
+  problems?: unknown[];
   record?: WorkRecord;
   changed?: boolean;
   error?: { code: string; message: string; involves?: string[] };
@@ -585,6 +597,286 @@ describe("lervo work (ADR-0700)", () => {
       [reason, true],
       ["#1383 has a new head; I review it when it comes back.", undefined],
     ]);
+  });
+
+  // pli_dddb9e67: only the room's turn call read a kept reason, so after a compaction the worker's
+  // list said its record was its move with no word of the problem that made it so.
+  it("lists each problem standing on the caller's move with its kept reason", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const verdict = ["--title", "Review it", "--done-when", "A verdict", "--parent", ROOT];
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      ...verdict,
+      "--reviews",
+      own.record!.itemId,
+    );
+    expect(review.code, review.text).toBe(0);
+    await at.turn(at.orin, review.record!);
+    const reason = "R4: the parser drops the last line; keep it and add a test.";
+    expect((await at.run(at.orin, "done", "--problem", reason)).code).toBe(0);
+    const directory = workWordsDirectory(caller(at.juno));
+    // The list reads the words where the command's own environment keeps them, not the process's.
+    const text = async () => {
+      const session = io(at.root);
+      vi.stubEnv("LERVO_USER_STATE_DIRECTORY", resolve(at.root, "another-host"));
+      try {
+        expect(await runWorkCommand(["list"], session.value, caller(at.juno))).toBe(0);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      return session.stdout.join("");
+    };
+    const found = `${at.orin} found a problem:\n  ${reason}`;
+    expect(await text()).toBe(
+      [
+        "Your move:",
+        `- ${ROOT} "The owner's message": yours to do; ${found}`,
+        `- ${own.record!.itemId} "Write it": yours to do`,
+        `- ${review.record!.itemId} "Review it": a result to take or send back; ${found}`,
+        "",
+      ].join("\n"),
+    );
+    const standing = (itemId: string) => ({
+      itemId,
+      reasons: [{ by: party(at.orin), text: reason }],
+      lost: [],
+    });
+    expect(await at.run(at.juno, "list")).toMatchObject({
+      problems: [standing(ROOT), standing(review.record!.itemId)],
+    });
+    // A problem whose reason this host lost says so, instead of passing as a move with none.
+    await rm(resolve(directory, `${ROOT}.json`));
+    expect(await text()).toContain(
+      `- ${ROOT} "The owner's message": yours to do; ${at.orin} found a problem; its reason was not kept on this host\n`,
+    );
+    expect((await at.run(at.juno, "list")).problems).toContainEqual({
+      itemId: ROOT,
+      reasons: [],
+      lost: [party(at.orin)],
+    });
+    // So does the review, whose own change is the verdict, not a call for the problem.
+    await rm(resolve(directory, `${review.record!.itemId}.json`));
+    expect((await at.run(at.juno, "list")).problems).toContainEqual({
+      itemId: review.record!.itemId,
+      reasons: [],
+      lost: [party(at.orin)],
+    });
+  });
+
+  // Orin, #1588: the list's floor was the revision before the last call, so of two problems given
+  // before the worker's next turn it showed only the later one, while the call carried both.
+  it("lists every problem given since the caller last answered the record, before and after its call", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const review = (name: string) =>
+      at.run(
+        at.juno,
+        "assign",
+        "--to",
+        at.orin,
+        ...["--title", `Review ${name}`, "--done-when", "A verdict", "--parent", ROOT],
+        ...["--reviews", own.record!.itemId],
+      );
+    const first = await review("one");
+    const second = await review("two");
+    expect([first.code, second.code]).toEqual([0, 0]);
+    await at.turn(at.orin, first.record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-A: first defect")).code).toBe(0);
+    await at.turn(at.orin, second.record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-B: second defect")).code).toBe(0);
+    const both = ["REASON-A: first defect", "REASON-B: second defect"];
+    const listed = async () => {
+      const { problems } = await at.run(at.juno, "list");
+      const root = (problems as { itemId: string; reasons: { text: string }[] }[]).find(
+        ({ itemId }) => itemId === ROOT,
+      );
+      return root?.reasons.map(({ text }) => text) ?? null;
+    };
+    // Before the call reaches Juno: the list shows what the call will carry.
+    const ledger = await at.store((storage) => readWorkLedger(storage));
+    const exchanges = await readWorkWords(ROOT, workWordsDirectory(caller(at.juno)));
+    const call = keptWordsFor(exchanges, ledger.called.get(ROOT) ?? 0, party(at.juno));
+    expect(call.map(({ text }) => text)).toEqual(both);
+    expect(await listed()).toEqual(both);
+    // After it reached Juno's session, a session that lost its words still reads both.
+    await at.turn(
+      at.juno,
+      (await at.store((storage) => readWorkLedger(storage))).records.get(ROOT)!,
+    );
+    expect(await listed()).toEqual(both);
+  });
+
+  // Orin, #1588: the list's floor rose with every change of the caller's, so a wait or a step given
+  // under the record hid a problem the caller had not answered. Only a result given or sent back is.
+  it("keeps a problem listed through moves that do not answer it, and drops it once the caller answers", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      ...["--title", "Review it", "--done-when", "A verdict", "--parent", ROOT],
+      ...["--reviews", own.record!.itemId],
+    );
+    expect(review.code, review.text).toBe(0);
+    const reviewId = review.record!.itemId;
+    await at.turn(at.orin, review.record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-A: first defect")).code).toBe(0);
+    const ledger = () => at.store((storage) => readWorkLedger(storage));
+    const listed = async () => {
+      const { problems } = await at.run(at.juno, "list");
+      return Object.fromEntries(
+        (problems as { itemId: string; reasons: { text: string }[] }[]).map(
+          ({ itemId, reasons }) => [itemId, reasons.map(({ text }) => text)],
+        ),
+      );
+    };
+    // A step given under the record and a wait on it answer nothing: the problem still stands.
+    await at.turn(at.juno, (await ledger()).records.get(ROOT)!);
+    const step = ["--title", "Check the fix", "--done-when", "Checked", "--parent", ROOT];
+    const given = await at.run(at.juno, "assign", "--to", at.orin, ...step);
+    expect(given.code, given.text).toBe(0);
+    const waited = await at.run(at.juno, "wait", ROOT, "--for", own.record!.itemId);
+    expect(waited.code, waited.text).toBe(0);
+    expect((await ledger()).causes.get(ROOT)).toBe("waits_for");
+    const first = ["REASON-A: first defect"];
+    expect(await listed()).toMatchObject({ [ROOT]: first, [reviewId]: first });
+    // One whose reason this host lost still says so after them, though its last change is the wait.
+    const words = resolve(workWordsDirectory(caller(at.juno)), `${ROOT}.json`);
+    const kept = await readFile(words);
+    await rm(words);
+    expect((await at.run(at.juno, "list")).problems).toContainEqual({
+      itemId: ROOT,
+      reasons: [],
+      lost: [party(at.orin)],
+    });
+    await writeFile(words, kept);
+    // A result sent back answers the review: the next round lists only its own problem there.
+    const back = await at.run(at.juno, "return", reviewId);
+    expect(back.code, back.text).toBe(0);
+    const answered = (await ledger()).answered.get(answeredKey(reviewId, party(at.juno)));
+    expect(answered).toBe((await ledger()).records.get(reviewId)!.revision);
+    expect(await listed()).not.toHaveProperty(reviewId);
+    const again = await at.run(at.orin, "done", reviewId, "--problem", "REASON-B: second defect");
+    expect(again.code, again.text).toBe(0);
+    // Juno answers the parent only by its own result, so both rounds stay listed there.
+    expect(await listed()).toMatchObject({
+      [ROOT]: ["REASON-A: first defect", "REASON-B: second defect"],
+      [reviewId]: ["REASON-B: second defect"],
+    });
+    // The first round's reason gone from the review, a problem the caller answered is not said lost.
+    const directory = workWordsDirectory(caller(at.juno));
+    const exchanges = await readWorkWords(reviewId, directory);
+    await writeFile(
+      resolve(directory, `${reviewId}.json`),
+      wordsFile(
+        reviewId,
+        exchanges.filter(({ revision }) => revision > answered!),
+      ),
+    );
+    expect((await readWorkWords(reviewId, directory)).length).toBeLessThan(exchanges.length);
+    expect((await at.run(at.juno, "list")).problems).toContainEqual({
+      itemId: reviewId,
+      reasons: [{ by: party(at.orin), text: "REASON-B: second defect" }],
+      lost: [],
+    });
+  });
+
+  // A reviewer's problem calls the requester's record, never its own, so a record holding the
+  // caller's problem reaches it only by a later hand-over or question, among three or more agents.
+  it("never says the caller's own problem was lost", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "lervo-own-problem-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const [juno, orin] = [party("agt_juno"), party("agt_orin")];
+    const ledger = {
+      ...EMPTY_WORK_LEDGER,
+      problemsGiven: new Map([
+        [
+          ROOT,
+          [
+            { revision: 3, by: juno },
+            { revision: 4, by: orin },
+          ],
+        ],
+      ]),
+    };
+    const record = { itemId: ROOT } as WorkRecord;
+    expect(await problemsOf(ledger, [record], juno, directory)).toEqual([
+      { itemId: ROOT, reasons: [], lost: [orin] },
+    ]);
+  });
+
+  // Orin, #1588 (1588f): a host keeps a record's newest eight words, so turns' words kept after a
+  // problem pushed its reason out, and a later problem's reason then hid that it was lost.
+  it("says a problem's reason was lost beside another problem's kept reason", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const ask = ["--title", "Write it", "--done-when", "It is written"];
+    const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+    const review = (name: string) =>
+      at.run(
+        at.juno,
+        "assign",
+        "--to",
+        at.orin,
+        ...["--title", `Review ${name}`, "--done-when", "A verdict", "--parent", ROOT],
+        ...["--reviews", own.record!.itemId],
+      );
+    const first = await review("one");
+    const second = await review("two");
+    await at.turn(at.orin, first.record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-A: first defect")).code).toBe(0);
+    const directory = workWordsDirectory(caller(at.juno));
+    // Each turn that reaches the record keeps its words there, one exchange per turn.
+    const by = { agentId: at.orin, workspaceId: party(at.orin).workspaceId };
+    for (let turn = 1; turn <= KEPT_EXCHANGES - 1; turn += 1)
+      await keepWorkWords(
+        [ROOT],
+        () => ({
+          revision: turn,
+          cause: null,
+          by,
+          at: `2026-12-09T00:0${turn}:00.000Z`,
+          text: `turn words ${turn}`,
+        }),
+        directory,
+      );
+    await at.turn(at.orin, second.record!);
+    expect((await at.run(at.orin, "done", "--problem", "REASON-B: second defect")).code).toBe(0);
+    const reasons = (await readWorkWords(ROOT, directory)).filter(({ reason }) => reason === true);
+    expect(reasons.map(({ text }) => text)).toEqual(["REASON-B: second defect"]);
+    expect((await at.run(at.juno, "list")).problems).toContainEqual({
+      itemId: ROOT,
+      reasons: [{ by: party(at.orin), text: "REASON-B: second defect" }],
+      lost: [party(at.orin)],
+    });
+    const session = io(at.root);
+    expect(await runWorkCommand(["list"], session.value, caller(at.juno))).toBe(0);
+    expect(session.stdout.join("")).toContain(
+      [
+        `- ${ROOT} "The owner's message": yours to do; ${at.orin} found a problem:`,
+        "  REASON-B: second defect",
+        `${at.orin} found a problem; its reason was not kept on this host`,
+      ].join("\n"),
+    );
+    // Both lost, the list names their giver once.
+    await rm(resolve(directory, `${ROOT}.json`));
+    expect((await at.run(at.juno, "list")).problems).toContainEqual({
+      itemId: ROOT,
+      reasons: [],
+      lost: [party(at.orin)],
+    });
   });
 
   // pli_9d2c82ed: #1112 was approved at its head, took main twice, and landed by a merge commit.
