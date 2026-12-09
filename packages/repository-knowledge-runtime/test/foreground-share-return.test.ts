@@ -3,14 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
+import { KNOWLEDGE_FOREGROUND_YIELD } from "../src/foreground-share.js";
 import {
-  FOREGROUND_SHARE_SPACING_MS,
-  KNOWLEDGE_FOREGROUND_YIELD,
-  latestForegroundShareGrant,
-  recordForegroundShareGrant,
-} from "../src/foreground-share.js";
-import {
-  FOREGROUND_SHARE_WAIT_MS,
   recordForegroundShareClassGrant,
   type ForegroundShareClass,
 } from "../src/foreground-share-fairness.js";
@@ -26,90 +20,78 @@ const start = Date.parse("2026-12-07T09:00:00.000Z");
 /** One host's admission while a foreground turn runs; `unused` ends a granted call without one. */
 async function host() {
   const directory = await mkdtemp(join(tmpdir(), "lervo-share-return-"));
+  const acquire = (shareClass: ForegroundShareClass, time: number, repositoryRoot: string) =>
+    acquireKnowledgeProviderAdmission({
+      repositoryRoot,
+      provider: "claude",
+      shareClass,
+      liveWorkPending: async () => true,
+      directory,
+      now: () => new Date(time),
+    });
   const ask = async (
     shareClass: ForegroundShareClass,
     time: number,
-    unused = false,
     repositoryRoot = "/repo/a",
   ): Promise<"granted" | string> => {
     try {
-      const admission = await acquireKnowledgeProviderAdmission({
-        repositoryRoot,
-        provider: "claude",
-        shareClass,
-        liveWorkPending: async () => true,
-        directory,
-        now: () => new Date(time),
-      });
+      const admission = await acquire(shareClass, time, repositoryRoot);
       if (admission === null) return "none";
-      await admission.release(unused ? { unused: true } : undefined);
+      await admission.release();
       return "granted";
     } catch (error) {
       return (error as { code?: string }).code ?? String(error);
     }
   };
-  return { ask, directory };
+  return { acquire, ask, directory };
 }
 
-it("gives the share back when an admitted call made none", async () => {
-  const { ask } = await host();
-  expect(await ask("owner_turns", start, true)).toBe("granted");
-  expect(await ask("maintenance", start + 1, false, "/repo/other")).toBe("granted");
-  // The call that ran spends the share as before.
-  expect(await ask("owner_turns", start + 2)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+/**
+ * Convergence was served; owner turns take the share while convergence is refused beside them, so
+ * convergence waits. Whether owner turns then yield to it depends on whether their grant counted.
+ */
+async function ownerTurnsHeldWhileConvergenceWaits(unused: boolean) {
+  const { acquire, ask } = await host();
+  expect(await ask("convergence", start, "/repo/c")).toBe("granted");
+  const held = await acquire("owner_turns", start + 1, "/repo/a");
+  expect(held).not.toBeNull();
+  expect(await ask("convergence", start + 2, "/repo/c")).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  await held!.release(unused ? { unused: true } : undefined);
+  // The refused repository is the oldest waiter, so it asks next; only the class order decides.
+  return ask("owner_turns", start + 3, "/repo/c");
+}
+
+it("gives the class's grant back when an admitted call made none", async () => {
+  // Owner turns were never served, so waiting convergence does not come before them.
+  expect(await ownerTurnsHeldWhileConvergenceWaits(true)).toBe("granted");
 });
 
-it("leaves the share where an earlier call left it, with the waiting class still first", async () => {
-  const { ask } = await host();
-  expect(await ask("owner_turns", start)).toBe("granted");
-  expect(await ask("convergence", start + 60_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
-  const open = start + FOREGROUND_SHARE_SPACING_MS;
-  // Convergence takes the open share but makes no call: it still waits, and owner turns yield.
-  expect(await ask("convergence", open, true)).toBe("granted");
-  expect(await ask("owner_turns", open + 1)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
-  expect(await ask("convergence", open + 2)).toBe("granted");
-  expect(await ask("owner_turns", open + 3)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+it("counts the grant of a call that ran, so the waiting class comes first", async () => {
+  expect(await ownerTurnsHeldWhileConvergenceWaits(false)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
 });
 
 it("keeps a refusal made while the returned grant was held, so that class still waits", async () => {
-  const { ask, directory } = await host();
-  expect(await ask("convergence", start, false, "/repo/c")).toBe("granted");
-  expect(await ask("owner_turns", start + 60_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
-  // Past the wait, the refusal above no longer keeps owner turns waiting.
-  const t = start + FOREGROUND_SHARE_WAIT_MS + 2 * 60_000;
-  const held = await acquireKnowledgeProviderAdmission({
-    repositoryRoot: "/repo/a",
-    provider: "claude",
-    shareClass: "owner_turns",
-    liveWorkPending: async () => true,
-    directory,
-    now: () => new Date(t),
-  });
+  const { acquire, ask } = await host();
+  expect(await ask("convergence", start, "/repo/c")).toBe("granted");
+  const held = await acquire("owner_turns", start + 1, "/repo/a");
   expect(held).not.toBeNull();
-  // Refused while the grant is held, owner turns wait again; the unused grant goes back.
-  expect(await ask("owner_turns", t + 1, false, "/repo/b")).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  // Refused while the grant is held, owner turns wait; the unused grant goes back.
+  expect(await ask("owner_turns", start + 2, "/repo/b")).toBe(KNOWLEDGE_FOREGROUND_YIELD);
   await held!.release({ unused: true });
   // Convergence was served more recently than owner turns, so it yields to them.
-  expect(await ask("convergence", t + 2, false, "/repo/c")).toBe(KNOWLEDGE_FOREGROUND_YIELD);
-  expect(await ask("owner_turns", t + 3, false, "/repo/b")).toBe("granted");
+  expect(await ask("convergence", start + 3, "/repo/c")).toBe(KNOWLEDGE_FOREGROUND_YIELD);
+  expect(await ask("owner_turns", start + 4, "/repo/b")).toBe("granted");
 });
 
 it("never undoes a grant made after the one it returns", async () => {
   const { directory } = await host();
   const db = await openAdmissionDatabase(directory);
   try {
-    const later = start + FOREGROUND_SHARE_SPACING_MS;
-    const grant = foregroundShareBeforeGrant(db, {
-      repositoryHash: "a",
-      shareClass: "owner_turns",
-      grantedAt: start,
-    });
-    recordForegroundShareGrant(db, "a", start);
+    const later = start + 60_000;
+    const grant = foregroundShareBeforeGrant(db, { shareClass: "owner_turns", grantedAt: start });
     recordForegroundShareClassGrant(db, "owner_turns", start);
-    recordForegroundShareGrant(db, "b", later);
     recordForegroundShareClassGrant(db, "owner_turns", later);
     returnForegroundShareGrant(db, grant);
-    expect(latestForegroundShareGrant(db)).toBe(later);
     expect(
       db
         .prepare("SELECT granted_at FROM foreground_share_classes WHERE share_class=?")
