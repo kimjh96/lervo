@@ -81,44 +81,6 @@
   );
 }
 
-/* Held down, a control's fill under the pointer takes a step of the primary text color: lighter in
-   dark mode and darker in light (ADE design system, "States"). */
-.button:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover)
-  );
-}
-
-.button[data-variant="secondary"]:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-selected-filled)
-  );
-}
-
-.button[data-row][data-variant="quiet"]:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover-filled)
-  );
-}
-
-.button[data-variant="primary"]:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    color-mix(
-      in srgb,
-      var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
-      var(--color-accent)
-    )
-  );
-}
-
 .button:disabled {
   opacity: var(--opacity-disabled);
   cursor: default;

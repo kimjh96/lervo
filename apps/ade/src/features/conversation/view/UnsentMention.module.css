@@ -1,34 +1,3 @@
-/* A name that called nobody: the backed pill's shape in the failed color. Its tint stays at 10%
-   resting and 15% while pressed, open, or under the pointer, the most that keeps the text at 4.5:1
-   on the darkest conversation backdrop in both modes (Mira, 2026-12-03). */
-.unsent {
-  padding-inline: var(--space-4);
-  border-radius: var(--radius-sm);
-  color: var(--color-status-failed);
-  font-weight: var(--font-weight-medium);
-  background: color-mix(
-    in srgb,
-    var(--color-status-failed) calc(var(--opacity-tint-unsent) * 100%),
-    transparent
-  );
-  box-decoration-break: clone;
-  cursor: pointer;
-}
-
-.unsent:hover,
-.unsent[aria-expanded="true"] {
-  background: color-mix(
-    in srgb,
-    var(--color-status-failed) calc(var(--opacity-tint-unsent-active) * 100%),
-    transparent
-  );
-}
-
-.unsent:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-}
-
 /* The popover (`Popover` in `@lervo/ui`), as narrow as its words. */
 .popover {
   max-width: var(--layout-popover-width);

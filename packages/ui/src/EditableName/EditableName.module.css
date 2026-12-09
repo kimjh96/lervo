@@ -1,0 +1,54 @@
+/* The name and its field share the type of what holds them and one place: both reach out by the
+   fill's padding, so the fill grows around the words and renaming never moves a glyph (ADE craft
+   rules, 12). */
+.name {
+  max-width: calc(100% + var(--space-8) * 2);
+  margin-block: calc(var(--space-2) * -1);
+  margin-inline: calc(var(--space-8) * -1);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font: inherit;
+  /* The fill hugs the words' own height, not the line that holds them (Mira, 2026-12-06). */
+  line-height: 1;
+  white-space: nowrap;
+  text-align: start;
+  text-overflow: ellipsis;
+  background: transparent;
+  cursor: text;
+  /* The fill under the pointer changes as a control's colors do, never at once. */
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+/* Under the pointer the name shows the fill its field edits in. */
+.name:hover {
+  background: var(--color-surface-hover-filled);
+}
+
+/* The keyboard's ring sits inside the fill, where the field it opens draws it. */
+.name:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* The field is as wide as its words, as the name it replaces was, in the fill with the whole name
+   selected and the caret. A press draws no ring, though a text field matches `:focus-visible` on
+   every press; only a field the keyboard opened draws it, until its first key. */
+.field {
+  field-sizing: content;
+  background: var(--color-surface-hover-filled);
+  outline: none;
+  transition: none;
+}
+
+.field:focus-visible {
+  outline: none;
+}
+
+.field[data-keyboard-focus] {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}

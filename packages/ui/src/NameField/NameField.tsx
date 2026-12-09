@@ -17,7 +17,11 @@ export function NameField(props: {
   className: string | undefined;
   maxLength?: number | undefined;
   keyboard?: boolean | undefined;
-  onDone: (name: string | null) => void;
+  /**
+   * Receives the new name, or null, and whether the field ended because focus left it; Return and
+   * Escape end it with the focus still in it, for its place to put back where the name shows.
+   */
+  onDone: (name: string | null, left: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [ring, setRing] = useState(props.keyboard === true);
@@ -26,11 +30,11 @@ export function NameField(props: {
     input.current?.focus();
     input.current?.select();
   }, []);
-  const finish = (value: string | null) => {
+  const finish = (value: string | null, left: boolean) => {
     if (finished.current) return;
     finished.current = true;
     const name = value?.replace(/\s+/gu, " ").trim() ?? "";
-    props.onDone(name.length > 0 && name !== props.name ? name : null);
+    props.onDone(name.length > 0 && name !== props.name ? name : null, left);
   };
   return (
     <input
@@ -41,12 +45,16 @@ export function NameField(props: {
       maxLength={props.maxLength}
       spellCheck={false}
       data-keyboard-focus={ring ? "" : undefined}
-      onBlur={(event) => finish(event.currentTarget.value)}
+      onBlur={(event) => finish(event.currentTarget.value, true)}
       onKeyDown={(event) => {
         setRing(false);
         if (event.nativeEvent.isComposing) return;
-        if (event.key === "Enter") finish(event.currentTarget.value);
-        else if (event.key === "Escape") finish(null);
+        if (event.key === "Enter") {
+          // Return ends the field and does nothing more: a name its place focuses again would
+          // otherwise take the same key as a press and open it again.
+          event.preventDefault();
+          finish(event.currentTarget.value, false);
+        } else if (event.key === "Escape") finish(null, false);
       }}
     />
   );

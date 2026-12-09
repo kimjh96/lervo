@@ -9,6 +9,7 @@ import {
   LervoMark,
   ListRow,
   Mark,
+  MarkButton,
   PaneHeader,
   PlusIcon,
   SectionHeading,
@@ -163,6 +164,26 @@ export const entries: readonly Entry[] = [
       {
         name: "Agent",
         render: () => <Mark id="agt_elio" name="Elio" src={null} size="md" shape="round" />,
+      },
+    ],
+  },
+  {
+    module: "MarkButton",
+    name: "Mark button",
+    purpose:
+      "A project's or an agent's mark that changes its image when pressed: the mark is the whole button, and a press leaves the image as it is.",
+    use: [
+      "The mark at the head of an agent's profile, which opens the menu that changes its image",
+    ],
+    avoid: ["A mark beside a name in a list, which opens nothing", "An action with words"],
+    variants: [
+      {
+        name: "Agent",
+        render: () => (
+          <MarkButton label="Change Elio's image" onClick={() => undefined}>
+            <Mark id="agt_elio" name="Elio" src={null} size="md" shape="round" />
+          </MarkButton>
+        ),
       },
     ],
   },
