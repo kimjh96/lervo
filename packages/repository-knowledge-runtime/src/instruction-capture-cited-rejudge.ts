@@ -29,7 +29,8 @@ export type CitedRuleJudgment =
  * `reanchored`: the rule still agrees, so the new section text is what it is judged on now.
  * `diverged`: it no longer agrees, or a section is gone; the rule stays in force and is shown as
  * Lervo debt until a later judgment agrees or the rule is restated or retired. `failed`: the check
- * gave no valid answer, so nothing changed and the next cycle asks again.
+ * gave no valid answer, so the sections are unchanged and the rule is asked again only after
+ * `FAILED_CITED_JUDGMENT_RETRY_MILLISECONDS`.
  */
 export type CitedRuleOutcome = "reanchored" | "diverged" | "failed";
 
@@ -38,6 +39,19 @@ export const CITED_SECTION_MISSING = "cited_section_missing";
 
 /** At most this many rules are judged in one cycle; each is one provider call. */
 export const MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE = 2;
+
+/**
+ * A rule whose judgment failed waits this long, as a held rule's failed review does, so a rule the
+ * check cannot answer never takes every cycle's calls and hourly budget from the rules after it.
+ */
+export const FAILED_CITED_JUDGMENT_RETRY_MILLISECONDS = 3_600_000;
+
+/** Whether the rule's last judgment failed too recently to ask again. */
+function waitingAfterFailure(source: RuleSource, now: Date): boolean {
+  if (source.citedJudgmentFailedAt === undefined) return false;
+  const since = now.getTime() - Date.parse(source.citedJudgmentFailedAt);
+  return Number.isFinite(since) && since < FAILED_CITED_JUDGMENT_RETRY_MILLISECONDS;
+}
 
 function ruleInstruction(content: string): GroundedDurableInstruction | null {
   const text = storedRuleText(content);
@@ -84,21 +98,36 @@ function judgmentDue(sections: Awaited<ReturnType<typeof currentSections>>): boo
   );
 }
 
-/** Whether any rule's cited sections changed since it last agreed with them: the cheap check. */
-export async function citedRuleJudgmentDue(root: string): Promise<boolean> {
+/**
+ * Whether any rule's cited sections changed since it last agreed with them, and it is not waiting
+ * after a failed judgment, or a section shows a divergence it no longer has: the cheap check.
+ */
+export async function citedRuleJudgmentDue(root: string, now: Date): Promise<boolean> {
   for (const source of await citingRuleSources(root)) {
     const sections = await currentSections(root, source);
-    if (judgmentDue(sections) || returned(sections)) return true;
+    if (returned(sections)) return true;
+    if (judgmentDue(sections) && !waitingAfterFailure(source, now)) return true;
   }
   return false;
 }
 
-/** Every section is back to the text the rule agreed with, and one still shows a divergence. */
+/** A section still shows a divergence while it holds the text the rule agreed with again. */
 function returned(sections: Awaited<ReturnType<typeof currentSections>>): boolean {
-  return (
-    sections.some((entry) => entry.cited.diverged !== undefined) &&
-    sections.every((entry) => nowHash(entry) === entry.cited.contentHash)
+  return sections.some(
+    (entry) => entry.cited.diverged !== undefined && nowHash(entry) === entry.cited.contentHash,
   );
+}
+
+/** The citations with the divergence cleared from each section back at the agreed text. */
+function withoutReturned(
+  sections: Awaited<ReturnType<typeof currentSections>>,
+): RuleSourceCitedSection[] {
+  return sections.map((entry) => {
+    if (entry.cited.diverged === undefined || nowHash(entry) !== entry.cited.contentHash)
+      return entry.cited;
+    const { diverged: _diverged, ...kept } = entry.cited;
+    return kept;
+  });
 }
 
 /** The citations after a judgment: re-anchored on agreement, marked diverged otherwise. */
@@ -123,8 +152,9 @@ function settled(
 
 /**
  * Judges again each rule whose cited sections changed since it last agreed with them, up to the
- * cycle's limit, oldest rule ID first. A section that returned to the text the rule agreed with
- * clears its divergence without a call. A rule no longer in force is not judged.
+ * cycle's limit, in rule ID order. A section that returned to the text the rule agreed with clears
+ * its divergence without a call. A rule no longer in force is not judged, and a rule whose last
+ * judgment failed waits `FAILED_CITED_JUDGMENT_RETRY_MILLISECONDS` while the rules after it are.
  */
 export async function rejudgeCitedRules(input: {
   repositoryRoot: string;
@@ -148,10 +178,15 @@ export async function rejudgeCitedRules(input: {
     const due = judgmentDue(sections);
     const marked = sections.some((entry) => entry.cited.diverged !== undefined);
     if (!due && !marked) continue;
-    if (!due && returned(sections)) {
-      // Every section is back to the text the rule agreed with: nothing diverges any more.
-      await writeRuleSourceCitations(root, source, settled(sections, { agreed: true }));
-      continue;
+    if (returned(sections)) {
+      // A section back at the text the rule agreed with diverges no more, whatever the others do.
+      await writeRuleSourceCitations(
+        root,
+        source,
+        withoutReturned(sections),
+        source.citedJudgmentFailedAt,
+      );
+      if (!due) continue;
     }
     const content = await input.readRule(
       `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${source.ruleId}.md`,
@@ -178,6 +213,7 @@ export async function rejudgeCitedRules(input: {
       judged.push({ ruleId: source.ruleId, outcome: "diverged" });
       continue;
     }
+    if (waitingAfterFailure(source, input.now)) continue;
     if (input.canAsk !== undefined && !input.canAsk()) break;
     const answer = await input.ask(
       durableInstructionCrossCheckRequest({
@@ -190,6 +226,7 @@ export async function rejudgeCitedRules(input: {
     );
     if (answer.status === "deferred") return { judged, deferred: answer.reason };
     if (answer.status === "failed") {
+      await writeRuleSourceCitations(root, source, withoutReturned(sections), at);
       judged.push({ ruleId: source.ruleId, outcome: "failed" });
       continue;
     }

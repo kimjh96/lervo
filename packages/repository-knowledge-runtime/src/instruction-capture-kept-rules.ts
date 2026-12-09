@@ -13,7 +13,7 @@ export async function keptRuleWorkDue(
   state: InstructionCaptureState,
   now: Date,
 ): Promise<boolean> {
-  return (await heldCaptureReviewDue(root, state, now)) || (await citedRuleJudgmentDue(root));
+  return (await heldCaptureReviewDue(root, state, now)) || (await citedRuleJudgmentDue(root, now));
 }
 
 /**

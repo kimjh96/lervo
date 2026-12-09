@@ -2,7 +2,7 @@
 // owner's words point at the section ("follow this section"), the section holds the obligations,
 // and the repository document stays canonical: a rule records only the section's path, heading,
 // and content hash, and is judged again when the section's bytes change.
-import { readFile } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -37,6 +37,11 @@ export const MAXIMUM_CITED_SECTIONS = 8;
  * bounds at 16 KiB; 12 KiB of sections leaves room for eight quoted sentences.
  */
 export const CITED_SECTIONS_MAXIMUM_BYTES = 12 * 1024;
+/**
+ * A cited document is read whole to find its heading, and the resident reads it each cycle to see
+ * whether the section changed, so a larger file is refused before it is read.
+ */
+export const CITED_DOCUMENT_MAXIMUM_BYTES = 512 * 1024;
 const MAXIMUM_HEADING_LENGTH = 300;
 
 function validPath(path: string): boolean {
@@ -122,19 +127,48 @@ export function citedSectionHash(text: string): string {
   return sha256(text);
 }
 
+/**
+ * The document the path names once every link on the way is followed, when it is a regular file
+ * that still meets the path rules inside the repository; a link can name any file, so only the
+ * resolved path is judged.
+ */
+async function citedDocument(
+  repositoryRoot: string,
+  path: string,
+): Promise<{ file: string } | { refusal: CitedSectionRefusal }> {
+  if (!validPath(path)) return { refusal: "cited_section_invalid" };
+  let root: string;
+  let file: string;
+  try {
+    root = await realpath(repositoryRoot);
+    file = await realpath(resolve(repositoryRoot, path));
+  } catch {
+    return { refusal: "cited_section_not_found" };
+  }
+  const inside = relative(root, file);
+  if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+    return { refusal: "cited_section_invalid" };
+  if (!validPath(inside.split(sep).join("/"))) return { refusal: "cited_section_invalid" };
+  try {
+    const found = await stat(file);
+    if (!found.isFile()) return { refusal: "cited_section_not_found" };
+    if (found.size > CITED_DOCUMENT_MAXIMUM_BYTES) return { refusal: "cited_sections_too_large" };
+  } catch {
+    return { refusal: "cited_section_not_found" };
+  }
+  return { file };
+}
+
 /** Reads one cited section from the repository's working tree; a refusal when it is not there. */
 export async function readCitedSection(
   repositoryRoot: string,
   cited: CitedSection,
 ): Promise<CitedSectionText | { refusal: CitedSectionRefusal }> {
-  if (!validPath(cited.path)) return { refusal: "cited_section_invalid" };
-  const absolute = resolve(repositoryRoot, cited.path);
-  const inside = relative(repositoryRoot, absolute);
-  if (inside.startsWith(`..${sep}`) || isAbsolute(inside))
-    return { refusal: "cited_section_invalid" };
+  const document = await citedDocument(repositoryRoot, cited.path);
+  if ("refusal" in document) return document;
   let content: string;
   try {
-    content = await readFile(absolute, "utf8");
+    content = await readFile(document.file, "utf8");
   } catch {
     return { refusal: "cited_section_not_found" };
   }

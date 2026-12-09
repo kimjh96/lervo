@@ -19,12 +19,12 @@ An agent submits most rules, so its request is never taken as the owner's words.
 
 An owner can adopt a canonical repository document section as a rule's content ([ADR-0809](../../../../decisions/knowledge/documents/capture/0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md)). The request file then carries `citedSections`: one to eight `{path, heading}` entries beside `ownerWords`, which stay required. `path` is a repository-relative Markdown path outside dot directories. `heading` is a heading's text, or the trailing part of its heading path joined with `>`, and must match exactly one heading. A section runs from its heading line to the next heading of the same or a higher level. Intake reads every section before any provider call, and refuses with `not_stored`, storing and asking nothing:
 
-| Reason                      | Meaning                                                                                      |
-| --------------------------- | -------------------------------------------------------------------------------------------- |
-| `cited_section_invalid`     | The path is absolute, leaves the repository, names a dot directory, or is not Markdown       |
-| `cited_section_not_found`   | The file is missing, or no heading or more than one matches                                  |
-| `cited_sections_too_large`  | The sections are over 12 KiB together                                                        |
-| `cited_sections_not_queued` | Grounding or the check could not run; background retry cannot keep sections, so submit again |
+| Reason                      | Meaning                                                                                                                       |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `cited_section_invalid`     | The path is absolute, leaves the repository, names a dot directory, or is not Markdown, as written or where its links resolve |
+| `cited_section_not_found`   | The file is missing or not a regular file, or no heading or more than one matches                                             |
+| `cited_sections_too_large`  | The sections are over 12 KiB together, or a cited document is over 512 KiB, checked before it is read                         |
+| `cited_sections_not_queued` | Grounding or the check could not run; background retry cannot keep sections, so submit again                                  |
 
 Grounding restates the rule from the quotes followed by each section, labeled with its path and heading. The [fidelity check](#fidelity-check) gets the sections as `untrustedCitedSections`, and disagrees with `cited_section_obligation_added`, `cited_section_obligation_dropped`, `cited_section_obligation_changed`, or `cited_section_not_adopted`. A stored rule's [source](#who-said-it) keeps `citedSections`: each section's `path`, `heading`, and `contentHash` (`sha256` of the section text, heading line included), never the text. The section text reaches the provider only in the transient grounding and check requests. The resident judges the rule again when a section's hash changes ([runtime, "Cited-section judgment"](../../../knowledge/instruction-capture/runtime.md#cited-section-judgment)).
 

@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  CITED_DOCUMENT_MAXIMUM_BYTES,
   CITED_SECTIONS_MAXIMUM_BYTES,
   citedSectionsGroundingRequest,
   citedSectionText,
@@ -98,6 +99,47 @@ describe("cited canonical document sections (ADR-0809)", () => {
     );
     expect(
       await readCitedSections(root, [{ path: "docs/large.md", heading: "Large" }]),
+    ).toMatchObject({ status: "refused", reasonId: "cited_sections_too_large" });
+  });
+
+  it("judges where a link leads, not the path's words (Orin's review of 89a2a3372)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-cited-section-"));
+    const outside = await mkdtemp(resolve(tmpdir(), "lervo-cited-outside-"));
+    roots.push(root, outside);
+    await mkdir(resolve(root, "docs"), { recursive: true });
+    await mkdir(resolve(root, ".lervo/state"), { recursive: true });
+    await writeFile(resolve(outside, "secret.md"), DOCUMENT);
+    await writeFile(resolve(root, ".lervo/state/private.md"), DOCUMENT);
+    await writeFile(resolve(root, "docs/convention.md"), DOCUMENT);
+    await symlink(resolve(outside, "secret.md"), resolve(root, "docs/shared.md"));
+    await symlink(resolve(root, ".lervo/state"), resolve(root, "docs/state"));
+    await symlink(resolve(root, "docs/convention.md"), resolve(root, "docs/alias.md"));
+    await symlink(resolve(root, "docs"), resolve(root, "docs/folder.md"));
+    for (const [path, reasonId] of [
+      ["docs/shared.md", "cited_section_invalid"],
+      ["docs/state/private.md", "cited_section_invalid"],
+      ["docs/folder.md", "cited_section_invalid"],
+    ] as const)
+      expect(await readCitedSections(root, [{ path, heading: "Tests" }])).toMatchObject({
+        status: "refused",
+        reasonId,
+      });
+    // A link that stays inside the repository's documents reads as its target.
+    expect(
+      await readCitedSections(root, [{ path: "docs/alias.md", heading: "Tests" }]),
+    ).toMatchObject({ status: "read", sections: [{ path: "docs/alias.md", heading: "Tests" }] });
+  });
+
+  it("refuses a document too large to read every cycle before reading it", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-cited-section-"));
+    roots.push(root);
+    await mkdir(resolve(root, "docs"), { recursive: true });
+    await writeFile(
+      resolve(root, "docs/huge.md"),
+      `## Tests\n\nShort.\n\n## Rest\n\n${"x".repeat(CITED_DOCUMENT_MAXIMUM_BYTES)}\n`,
+    );
+    expect(
+      await readCitedSections(root, [{ path: "docs/huge.md", heading: "Tests" }]),
     ).toMatchObject({ status: "refused", reasonId: "cited_sections_too_large" });
   });
 

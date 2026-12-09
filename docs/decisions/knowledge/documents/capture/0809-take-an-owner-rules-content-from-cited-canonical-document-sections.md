@@ -16,9 +16,9 @@ Copying the section's text into the owner's words is no answer. The copy is not 
 ## Decision
 
 1. **An intake request may cite sections.** The request file takes `citedSections`: one to eight `{path, heading}` entries. `path` is a repository-relative Markdown path outside dot directories. `heading` names one heading, either by its text or by the trailing part of its heading path joined with `>` (`Tests > Split signals`), long enough to match exactly one heading. A section runs from its heading line up to the next heading of the same or a higher level. Intake reads each section from the working tree before any provider call. The cited sections together are bounded at 12 KiB, inside the grounding request's 16 KiB. Refusals return `not_stored`, ask nothing, and store nothing:
-   - `cited_section_invalid`: the path is absolute, leaves the repository, names a dot directory, or is not Markdown.
-   - `cited_section_not_found`: the file is missing, or no heading or more than one matches.
-   - `cited_sections_too_large`: the sections are over 12 KiB together.
+   - `cited_section_invalid`: the path is absolute, leaves the repository, names a dot directory, or is not Markdown. The path is judged as written and again where it resolves, symbolic links followed, so a link cannot lead to a file outside the repository or under a dot directory.
+   - `cited_section_not_found`: the file is missing or not a regular file, or no heading or more than one matches.
+   - `cited_sections_too_large`: the sections are over 12 KiB together, or a cited document is over 512 KiB. The document size is checked before the file is read.
    - `cited_sections_not_queued`: grounding or the check could not run. Background retry keeps only the owner's words, so a rule that needs its sections is not queued. The agent submits it again.
 
    The owner's quoted words stay required. A citation never stands in for them. It only says which canonical text those words adopt.
@@ -30,10 +30,10 @@ Copying the section's text into the owner's words is no answer. The copy is not 
 4. **A changed section is judged again.** In each resident capture cycle, after the owner's turns and the held review, and while the capture budget has room, Lervo reads the cited sections of every rule in force whose source cites one. A rule is due when a section's current hash differs from the agreed one and from the hash it was last found diverged at. Up to two due rules per cycle are judged with the intake cross-check: the stored rule, the owner's words from its source, and the sections as they are now. The call is governed like an assessment, records usage with `stage: instruction_cited_rejudge`, and counts as one assessment against every capture budget. Outcomes:
    - `agree`: the rule is re-anchored. Each section's `contentHash` becomes its current hash.
    - `disagree` or `unclear`: each changed section is marked `diverged: {contentHash, at, reasonIds}`. A section that is gone is marked with `contentHash: null` and `cited_section_missing`, without a call.
-   - A failed call or invalid answer changes nothing, so a later cycle asks again.
+   - A failed call or invalid answer changes no mark. The source records `citedJudgmentFailedAt`, and the rule waits an hour before it is asked again, as a failed held review does. Without the wait, rules whose check always fails would take both slots of every cycle in rule ID order, and the rules after them would never be judged. Any judgment clears the field.
    - A deferred call stops the pass and defers the cycle as a deferred assessment does.
 
-   A diverged rule is not asked about again until its sections change once more. When every section returns to the agreed text, the mark clears without a call. A rule that leaves force (dormant or retired) is not judged, and its marks clear.
+   A diverged rule is not asked about again until its sections change once more. A section that returns to the agreed text loses its mark without a call, and the other sections keep theirs. A rule that leaves force (dormant or retired) is not judged, and its marks clear.
 
 5. **A diverged rule stays in force and is shown.** Retiring a rule because a document changed would be a consequential effect, taken without the owner's words. So the rule stays in force, and attention shows a `cited_section_diverged` item as Lervo debt with `actionOwner: agent`. Its required fields are `ruleId`, `title`, `sections` (`path`, `heading`, `reasonIds`), and `divergedAt`. It names the next step: restate the rule through intake from the owner's words and the changed sections, or retire it. The item carries no section text.
 
@@ -58,9 +58,9 @@ Copying the section's text into the owner's words is no answer. The copy is not 
 
 ## Verification
 
-- `cited-document-section.test.ts`: section boundaries, heading lookup by text or trailing path, ambiguous and missing headings, request parsing, path refusals, the 12 KiB bound, and the grounding text.
+- `cited-document-section.test.ts`: section boundaries, heading lookup by text or trailing path, ambiguous and missing headings, request parsing, path refusals, a link judged where it leads (outside the repository, into a dot directory, or to a folder), the 12 KiB and 512 KiB bounds, and the grounding text.
 - `knowledge-durable-instruction-cited.test.ts`: an accepted rule's grounding and check see the section, and its source records path, heading, and hash without the text. A check that finds an added obligation holds the rule. An unreadable or malformed citation stores nothing and calls nothing.
-- `instruction-capture-cited-rejudge.test.ts`: no call while hashes match, re-anchoring on agreement, divergence on disagreement with no second call for the same bytes, the mark clearing when the section returns, a removed section diverging without a call, a failed call changing nothing, a deferred call stopping the pass, and a rule out of force dropping its marks.
+- `instruction-capture-cited-rejudge.test.ts`: no call while hashes match, re-anchoring on agreement, divergence on disagreement with no second call for the same bytes, the mark clearing when the section returns while the other sections keep theirs, a removed section diverging without a call, a failed call changing no mark and waiting an hour, a due rule judged after two rules whose check always fails, a deferred call stopping the pass, and a rule out of force dropping its marks.
 - `operating-attention-ownership.test.ts`: `cited_section_diverged` is agent-owned Lervo debt.
 
 ## Rollout

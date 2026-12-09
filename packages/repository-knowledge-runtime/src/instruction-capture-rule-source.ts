@@ -72,6 +72,11 @@ export interface RuleSource {
   ownerWords: string[];
   /** ADR-0809: sections the owner's words point to; absent when the rule cites none. */
   citedSections?: RuleSourceCitedSection[];
+  /**
+   * When the last judgment of the changed sections gave no valid answer, so the rule waits before
+   * it is asked again and other due rules get the cycle's calls. Cleared by a judgment.
+   */
+  citedJudgmentFailedAt?: string;
 }
 
 /** A message of the owner's a rule was checked against, with the reply it answered. */
@@ -161,11 +166,15 @@ export async function writeRuleSourceCitations(
   root: string,
   source: RuleSource,
   citedSections: readonly RuleSourceCitedSection[],
+  /** Set when this judgment failed; any other write clears it. */
+  judgmentFailedAt?: string,
 ): Promise<void> {
   if (!RULE_ID.test(source.ruleId)) return;
+  const { citedJudgmentFailedAt: _failed, ...kept } = source;
   await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, {
-    ...source,
+    ...kept,
     citedSections: [...citedSections],
+    ...(judgmentFailedAt === undefined ? {} : { citedJudgmentFailedAt: judgmentFailedAt }),
   });
 }
 
