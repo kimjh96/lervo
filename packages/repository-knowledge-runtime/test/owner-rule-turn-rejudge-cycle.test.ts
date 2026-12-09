@@ -220,7 +220,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     });
   });
 
-  it("judges a turn with the context its prompt was given, and selects by whether it acted (ADR-0798)", async () => {
+  it("judges a turn with the context its prompt was given, whether or not it acted (ADR-0798)", async () => {
     const idle = await context(false);
     const root = idle.storage.paths.repositoryRoot;
     const given = JSON.stringify({
@@ -277,7 +277,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       ],
       { now, waitMs: 1_000 },
     );
-    const selected: [string, boolean][] = [];
+    const selected: string[] = [];
     const contexts: unknown[] = [];
     const ask: OwnerRuleTurnResidentAsk = async (_entry, { request }) => {
       contexts.push(
@@ -291,13 +291,8 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     };
     const options = {
       ask,
-      rules: async (
-        _root: string,
-        judged: TurnJudgmentEntry,
-        _also: readonly string[],
-        acted: boolean,
-      ) => {
-        selected.push([judged.turnKey, acted]);
+      rules: async (_root: string, judged: TurnJudgmentEntry) => {
+        selected.push(judged.turnKey);
         return rules;
       },
     };
@@ -309,10 +304,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       status: "judged",
       turnKey: "acted",
     });
-    expect(selected).toEqual([
-      ["words", false],
-      ["acted", true],
-    ]);
+    expect(selected).toEqual(["words", "acted"]);
     expect(contexts).toEqual([["Lervo work: 1 is yours."], ["Lervo work: 1 is yours."]]);
   });
 

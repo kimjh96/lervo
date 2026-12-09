@@ -130,12 +130,11 @@ describe("a held turn's correction (ADR-0764)", () => {
       rule("rule_scoped", { scope: { ...unscoped, paths: ["apps/**"] } }),
       rule("rule_retired", { state: "retired" }),
     ];
-    const ids = (recorded: string[], also: string[], acted = false) =>
+    const ids = (recorded: string[], also: string[]) =>
       rulesJudgedAgain(
         rules,
         { rules: recorded.map((ruleId) => ({ ruleId, contentHash: "h", result: "kept" })) },
         also,
-        acted,
       ).map((item) => item.ruleId);
     expect(ids([], [])).toEqual(["rule_wide"]);
     expect(ids([], ["rule_scoped"])).toEqual(["rule_wide", "rule_scoped"]);
@@ -143,7 +142,7 @@ describe("a held turn's correction (ADR-0764)", () => {
     expect(ids(["rule_scoped"], ["rule_retired"])).toEqual(["rule_scoped", "rule_retired"]);
   });
 
-  it("judges a turn that recorded no rule against the rules its Stop would have sent (ADR-0798)", () => {
+  it("judges a turn that recorded no rule against every rule for every action, whatever its points (ADR-0798)", () => {
     const unscoped = { paths: [], roles: [], phases: [], actions: [] };
     const profiled = (ruleId: string, points: { point: string; check: string }[]) =>
       ({
@@ -157,18 +156,16 @@ describe("a held turn's correction (ADR-0764)", () => {
       profiled("rule_review", [{ point: "review", check: "" }]),
       profiled("rule_call", [{ point: "tool_call", check: "lervo work assign" }]),
     ];
-    const ids = (recorded: string[], also: string[], acted: boolean) =>
+    const ids = (recorded: string[], also: string[]) =>
       rulesJudgedAgain(
         rules,
         { rules: recorded.map((ruleId) => ({ ruleId, contentHash: "h", result: "kept" })) },
         also,
-        acted,
       ).map((item) => item.ruleId);
-    // A review-only rule is never the judge's; a tool_call rule only once a call delivered it.
-    expect(ids([], [], false)).toEqual(["rule_words"]);
-    expect(ids([], [], true)).toEqual(["rule_words", "rule_call"]);
+    // A point adds a check elsewhere and never takes a rule from the turn judge.
+    expect(ids([], [])).toEqual(["rule_words", "rule_review", "rule_call"]);
     // What the turn recorded, and what a hold named, are judged as they were.
-    expect(ids(["rule_review"], [], false)).toEqual(["rule_review"]);
-    expect(ids([], ["rule_review"], false)).toEqual(["rule_words", "rule_review"]);
+    expect(ids(["rule_review"], [])).toEqual(["rule_review"]);
+    expect(ids(["rule_call"], ["rule_review"])).toEqual(["rule_review", "rule_call"]);
   });
 });

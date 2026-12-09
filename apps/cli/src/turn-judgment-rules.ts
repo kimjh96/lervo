@@ -4,17 +4,15 @@
 // `knowledge.turn.rules_checked` will record them; and the narrower rules come from the store:
 // every one of them once the turn made a call that is not only a file tool's, since what such a
 // call does is not read from its text, and otherwise those its file tools' writes select by path.
-// ADR-0743: of those, the judge receives a rule with a `turn_words` point in every turn, a rule
-// checked through a `tool_call` point only in a turn whose calls or writes delivered it, and no
-// rule whose profile has neither.
+// ADR-0798: the judge receives every one of them, whatever points its enforcement profile names. A
+// point adds a check where it runs and never takes a rule from the turn judge, and a rule the turn
+// gave no occasion to break is judged `kept`.
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleBlock,
-  knowledgeRuleJudgedAtStop,
   knowledgeRuleRepositoryWide,
   knowledgeScopeMatch,
   type KnowledgeDeliveryTrigger,
-  type KnowledgeRuleEnforcement,
   type KnowledgeRuleProfile,
   type OwnerRuleTurnSubject,
   type TerminalIntegrationProvider,
@@ -57,14 +55,6 @@ export interface TurnJudgmentRulePorts {
     triggers: readonly KnowledgeDeliveryTrigger[];
     everyRule: boolean;
   }): Promise<{ named: TurnJudgmentRule[]; scoped: TurnJudgmentRule[] } | null>;
-  /**
-   * Each rule's enforcement profile for its current text, null for a rule with none; null when
-   * the store cannot be read, and then every selected rule is sent as before ADR-0743.
-   */
-  enforcement(input: {
-    evidenceRoot: string;
-    executionRoot: string;
-  }): Promise<Map<string, KnowledgeRuleEnforcement | null> | null>;
 }
 
 const ACTOR = { role: null, phase: null } as const;
@@ -134,16 +124,6 @@ export const defaultTurnJudgmentRulePorts: TurnJudgmentRulePorts = {
       await storage.close().catch(() => undefined);
     }
   },
-  enforcement: async ({ evidenceRoot, executionRoot }) => {
-    const storage = await openReadOnlyKnowledgeStoreStorage(evidenceRoot).catch(() => null);
-    if (storage === null) return null;
-    try {
-      const { rules } = await readDeliverableKnowledgeRules(storage, executionRoot);
-      return new Map(rules.map((rule) => [rule.ruleId, rule.enforcement ?? null]));
-    } finally {
-      await storage.close().catch(() => undefined);
-    }
-  },
 };
 
 /**
@@ -181,10 +161,9 @@ export async function turnJudgmentRules(
   },
   ports: TurnJudgmentRulePorts = defaultTurnJudgmentRulePorts,
 ): Promise<{ selected: TurnJudgmentRule[]; byId: Map<string, TurnJudgmentRule> } | null> {
-  const [wide, written, enforcement] = await Promise.all([
+  const [wide, written] = await Promise.all([
     ports.repositoryWide(input).catch(() => null),
     ports.writesSelected(input),
-    ports.enforcement(input).catch(() => null),
   ]);
   if (wide === null) return null;
   const byId = new Map(wide.map((rule) => [rule.ruleId, rule]));
@@ -199,22 +178,12 @@ export async function turnJudgmentRules(
       : await ports.named({ ...input, ruleIds: missing, triggers, everyRule }).catch(() => null);
   if (read === null) return null;
   for (const rule of [...read.named, ...read.scoped]) byId.set(rule.ruleId, rule);
-  // What the turn's calls and writes delivered, which a `tool_call` point brings to the judge: the
-  // rules they selected by scope, and, once the turn made any call or write, every rule for every
-  // action, since delivery gives those to each call without a scope selecting them.
-  const acted = everyRule || triggers.length > 0 || written.length > 0;
-  const delivered = new Set([
+  // `include` only gives the hold a rule's text to quote; the turn is judged against the rest.
+  const chosen = new Set([
+    ...wide.map((rule) => rule.ruleId),
     ...written,
     ...read.scoped.map((rule) => rule.ruleId),
-    ...(acted ? wide.map((rule) => rule.ruleId) : []),
   ]);
-  const chosen = new Set(
-    [...wide.map((rule) => rule.ruleId), ...delivered].filter(
-      (ruleId) =>
-        enforcement === null ||
-        knowledgeRuleJudgedAtStop(enforcement.get(ruleId), delivered.has(ruleId)),
-    ),
-  );
   const selected = [...byId.values()]
     .filter((rule) => chosen.has(rule.ruleId))
     .sort((left, right) => (left.ruleId < right.ruleId ? -1 : 1));

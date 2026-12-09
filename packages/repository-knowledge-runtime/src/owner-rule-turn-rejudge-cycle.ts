@@ -15,7 +15,6 @@ import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
   knowledgeRuleBlock,
-  knowledgeRuleJudgedAtStop,
   knowledgeRuleRepositoryWide,
   sha256,
   TURN_PROMISE_REQUIREMENT,
@@ -35,11 +34,7 @@ import {
   namedCorrections,
   writeJudgedCorrection,
 } from "./owner-rule-turn-correction.js";
-import {
-  readTurnTranscript,
-  turnJudgmentEvidence,
-  turnJudgmentScope,
-} from "./owner-rule-turn-evidence.js";
+import { readTurnTranscript, turnJudgmentEvidence } from "./owner-rule-turn-evidence.js";
 import {
   judgedTurnEntry,
   judgeOwnerRuleTurn,
@@ -125,26 +120,21 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
 type DeliverableRule = Parameters<typeof knowledgeRuleRepositoryWide>[0];
 
 /**
- * The rules a turn is judged against again: those it recorded, or, when it recorded none, the
- * rules for every action its `Stop` would have given the judge (ADR-0743, as ADR-0798 applies it
- * here): `acted` is whether the turn ran a consequential action or a write, which delivered every
- * rule for every action to a call. And `also`, the rules a correction is judged against beside
- * them.
+ * The rules a turn is judged against again: those it recorded, or, when it recorded none, every
+ * rule for every action, whatever points its profile names, as its `Stop` gives them to the judge
+ * (ADR-0798). And `also`, the rules a correction is judged against beside them.
  */
 export function rulesJudgedAgain<Rule extends DeliverableRule>(
   rules: readonly Rule[],
   entry: Pick<TurnJudgmentEntry, "rules">,
   also: readonly string[],
-  acted: boolean,
 ): Rule[] {
   const recorded = new Set(entry.rules.map((rule) => rule.ruleId));
   const named = new Set(also);
   return rules.filter(
     (rule) =>
       named.has(rule.ruleId) ||
-      (recorded.size === 0
-        ? knowledgeRuleRepositoryWide(rule) && knowledgeRuleJudgedAtStop(rule.enforcement, acted)
-        : recorded.has(rule.ruleId)),
+      (recorded.size === 0 ? knowledgeRuleRepositoryWide(rule) : recorded.has(rule.ruleId)),
   );
 }
 
@@ -152,12 +142,11 @@ async function recordedRules(
   repositoryRoot: string,
   entry: TurnJudgmentEntry,
   also: readonly string[],
-  acted: boolean,
 ) {
   const storage = await openReadOnlyKnowledgeStoreStorage(repositoryRoot);
   try {
     const { rules } = await readDeliverableKnowledgeRules(storage, repositoryRoot);
-    return rulesJudgedAgain(rules, entry, also, acted).map((rule) => ({
+    return rulesJudgedAgain(rules, entry, also).map((rule) => ({
       ruleId: rule.ruleId,
       contentHash: rule.contentHash,
       text: knowledgeRuleBlock(rule),
@@ -260,14 +249,9 @@ export async function runOwnerRuleTurnRejudgeCycle(
   const { entry, range } = target;
   const reading = readings.get(entry.provider)!;
   const transcript = await readTurnTranscript(range.path, range.start, range.end);
-  const scope = turnJudgmentScope({ reading, transcript, executionRoot: root });
-  const acted = scope.everyRule || scope.triggers.length > 0;
-  const repositoryRules = await (options.rules ?? recordedRules)(
-    root,
-    entry,
-    target.also,
-    acted,
-  ).catch(() => null);
+  const repositoryRules = await (options.rules ?? recordedRules)(root, entry, target.also).catch(
+    () => null,
+  );
   let openWork: OwnerRuleTurnEvidence["openWork"] | "skip" | null;
   try {
     openWork = promiseWork(
