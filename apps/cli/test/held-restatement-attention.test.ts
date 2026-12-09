@@ -32,6 +32,17 @@ describe("a held restatement of a diverged owner rule (ADR-0809)", () => {
     expect(text).not.toContain("not in force");
   });
 
+  // Later owner words kept, or a full held-rule folder: the restatement is still not stored.
+  it.each([[["later_owner_words_kept"]], [["cross_check_disagreed", "held_rules_full"]]])(
+    "says the restated rule stays in force when the restatement is held for %j",
+    (reasonIds) => {
+      const text = instruction({ ...held, reasonIds, restates: "rule_0123456789abcdef01234567" });
+      expect(text).toContain(`(${reasonIds.join(", ")})`);
+      expect(text).toContain("The rule stays in force as it is.");
+      expect(text).not.toContain("not in force");
+    },
+  );
+
   it("keeps saying a submitted rule the owner's words did not confirm is not in force", () => {
     expect(instruction(held)).toContain("so it is not in force");
   });

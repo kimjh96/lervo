@@ -19,7 +19,10 @@ import {
   listQueuedInstructionCaptures,
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
 } from "../src/instruction-capture-queue.js";
-import { listAssessableInstructionCaptures } from "../src/instruction-capture-assessable.js";
+import {
+  listAssessableInstructionCaptures,
+  waitForRoomToHold,
+} from "../src/instruction-capture-assessable.js";
 import {
   dismissHeldCapture,
   holdOwnerRule,
@@ -2062,6 +2065,62 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
       expect.objectContaining({ reasonIds: ["cited_section_unreadable"] }),
     ]);
     expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).not.toBeNull();
+  });
+
+  it("holds a restatement the check finds against later owner words, still naming the rule it restates", async () => {
+    const { f, oldRuleId } = await citedRule();
+    // While the restatement waits for a retry, the owner states another rule, which is stored.
+    const later = "Name every branch by its role.";
+    await f.plan([
+      { ownerTurn: OWNER, fail: true },
+      { ownerTurn: later, crossCheck: "agree", response: rule("Branch names", later) },
+    ]);
+    await f.enqueue({ ownerTurn: later });
+    await f.cycle();
+    const [newer] = await listDurableInstructionCandidates(f.root);
+    await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: newer!.candidateId,
+      now: new Date(),
+    });
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "later_conflict",
+        response: rule("Review every change", "Every change gets two reviews."),
+      },
+    ]);
+    // The retry is due two minutes after the failed attempt.
+    await f.cycle(new Date(Date.now() + 3 * 60_000));
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    // The kept rule is the restatement of the old one, so attention says the old rule stays in
+    // force rather than calling an agent's submission not in force.
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({
+        title: "Review every change",
+        statement: "Every change gets two reviews.",
+        reasonIds: ["later_owner_words_kept"],
+        restates: oldRuleId,
+      }),
+    ]);
+    expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).toContain(
+      "Every change gets one review.",
+    );
+    expect(await divergedReasons(f, oldRuleId)).toContain("restatement_held_later_words");
+  });
+
+  it("keeps naming the restated rule while a settled restatement waits for room to be held", async () => {
+    const { f, oldRuleId } = await citedRule();
+    const [queued] = await listQueuedInstructionCaptures(f.root);
+    // The held-rule folder was full when the check disagreed, so the restatement waits in the queue.
+    await waitForRoomToHold(f.root, queued!, "cross_check_disagreed");
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({
+        kind: "owner_words_unmatched",
+        reasonIds: ["cross_check_disagreed", "held_rules_full"],
+        restates: oldRuleId,
+      }),
+    ]);
   });
 
   it("settles a restatement of a rule no longer in force without storing or holding it", async () => {
