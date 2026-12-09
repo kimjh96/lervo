@@ -11,11 +11,9 @@ import {
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
-import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
+import type { CapturedHeldCheck } from "./instruction-capture-held-check.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 import { recordRuleSource, type RuleSourceTurn } from "./instruction-capture-rule-source.js";
-import type { InstructionCaptureState } from "./instruction-capture-state.js";
-import type { StoreInstructionPlanning } from "./instruction-store-planning.js";
 
 /** Records the ADR-0457 conversation event for a candidate that came from a managed conversation. */
 export function recordConversationCandidate(input: {
@@ -46,7 +44,7 @@ export function recordConversationCandidate(input: {
 }
 
 /**
- * Stores a rule the cross-check agreed with as a candidate and records where it came from: the
+ * Stores a rule the cross-checks agreed with as a candidate and records where it came from: the
  * owner turns, the words it quotes, and the sections as they were checked (ADR-0809).
  */
 export async function storeCheckedInstruction(input: {
@@ -54,27 +52,17 @@ export async function storeCheckedInstruction(input: {
   capture: QueuedInstructionCapture;
   assessment: InstructionCaptureAssessment;
   catalog: DurableInstructionCatalogInspection;
-  state: InstructionCaptureState;
   now: Date;
   plan: DurableInstructionPlan;
   instruction: GroundedDurableInstruction;
-  store: StoreInstructionPlanning | null;
+  /** ADR-0782: the decision on each rule the plan holds, or null when there was none to make. */
+  checked: Extract<CapturedHeldCheck, { status: "checked" }> | null;
   turns: RuleSourceTurn[];
   sections: CitedSectionText[];
   quotes: string[];
-}): Promise<"instruction_candidate" | { deferred: string }> {
-  const { assessment, capture, catalog, plan, instruction, store, turns, sections } = input;
+}): Promise<"instruction_candidate"> {
+  const { assessment, capture, catalog, plan, instruction, checked, turns, sections } = input;
   const root = input.context.storage.paths.repositoryRoot;
-  // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
-  const checked = await checkCapturedHeldReplacements({
-    context: input.context,
-    captureId: capture.captureId,
-    plan,
-    readRule: store?.readRule ?? null,
-    sourceRevision: catalog.sourceSnapshotId,
-  });
-  if (checked?.status === "deferred") return { deferred: checked.reason };
-  if (checked !== null) input.state.budget.tokensToday += checked.tokens;
   const candidate = await storeDurableInstructionCandidate({
     repositoryRoot: root,
     candidate: createDurableInstructionCandidate({

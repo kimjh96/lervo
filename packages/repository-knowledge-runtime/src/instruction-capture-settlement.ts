@@ -18,6 +18,7 @@ import {
   rulePathsSaidAfter,
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
+import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 import {
   recordConversationCandidate,
@@ -197,11 +198,21 @@ async function materializeInstruction(input: {
     );
     return "rejected";
   }
+  // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
+  const checked = await checkCapturedHeldReplacements({
+    context: input.context,
+    captureId: capture.captureId,
+    plan,
+    readRule: store?.readRule ?? null,
+    sourceRevision: catalog.sourceSnapshotId,
+  });
+  if (checked?.status === "deferred") return { deferred: checked.reason };
+  if (checked !== null) input.state.budget.tokensToday += checked.tokens;
   return storeCheckedInstruction({
     ...input,
     plan,
     instruction,
-    store,
+    checked,
     turns,
     sections,
     quotes: restates?.source?.ownerWords ?? [],
