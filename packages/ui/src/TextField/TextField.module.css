@@ -68,9 +68,3 @@
 .field:disabled {
   opacity: var(--opacity-disabled);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .field {
-    transition: none;
-  }
-}

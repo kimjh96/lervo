@@ -160,8 +160,17 @@ export async function checkDocumentFreshnessAtCommit(input: {
 }): Promise<DocumentFreshnessCommitCheck> {
   const clock = input.clock ?? (() => performance.now());
   const started = clock();
-  const late = () => clock() - started > (input.deadlineMs ?? DOCUMENT_FRESHNESS_COMMIT_GATE_MS);
+  const deadlineMs = input.deadlineMs ?? DOCUMENT_FRESHNESS_COMMIT_GATE_MS;
+  const late = () => clock() - started > deadlineMs;
   const stateRoot = input.stateRoot ?? input.root;
+  // A caller with no time left gets the unchecked record, not a read it would be stopped in.
+  if (deadlineMs <= 0)
+    return unchecked(
+      stateRoot,
+      "deadline_exceeded",
+      sha256(canonicalJson({ staged: input.stagedPaths, at: input.now.toISOString() })),
+      input.now,
+    );
   if (input.stagedPaths === null)
     return unchecked(
       stateRoot,
@@ -173,11 +182,13 @@ export async function checkDocumentFreshnessAtCommit(input: {
   const web = readWeb(input.root) ?? (stateRoot === input.root ? null : readWeb(stateRoot));
   const changeDigest = sha256(canonicalJson({ base: web?.observedRevision ?? null, staged }));
   if (web === null) return unchecked(stateRoot, "relation_web_missing", changeDigest, input.now);
+  if (late()) return unchecked(stateRoot, "deadline_exceeded", changeDigest, input.now);
   // An unreadable policy keeps the default record roots and threshold; the notice still holds.
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
   );
   const sets = await readDocumentFreshnessSuspicionSets(stateRoot);
+  if (late()) return unchecked(stateRoot, "deadline_exceeded", changeDigest, input.now);
   const suspicions = documentFreshnessCommitSuspicions({
     web,
     stagedPaths: staged,
