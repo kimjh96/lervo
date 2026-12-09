@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d747fcef497c636d7910cc67"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Time each Stop reconciliation operation as a child stage of stop_reconciliation (stage catalog 4, event schema 27), and report a reconciliation that outlives its 6 s deadline as unchecked instead of letting it run on."

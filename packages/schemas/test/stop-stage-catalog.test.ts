@@ -96,3 +96,22 @@ it("accepts a catalog 3 stage as a parent only in catalog 3", () => {
   parented.stages[2]!.parentStageId = "stop_decision";
   expect(valid(name, parented)).toBe(false);
 });
+
+it("names a reconciliation operation only in catalog 4, and only inside stop_reconciliation", () => {
+  const name = "executionStagesObservedEventPayload";
+  expect(valid(name, payload(4, "stop_reconciliation", "reconciliation_lease"))).toBe(true);
+  expect(valid(name, payload(4, "stop_decision"))).toBe(true);
+  expect(valid(name, payload(3, "stop_reconciliation", "reconciliation_lease"))).toBe(false);
+  expect(valid(name, payload(2, "lifecycle_inspection", "reconciliation_lookup"))).toBe(false);
+  // Its time is part of the reconciliation's, so it hangs under no other stage.
+  expect(valid(name, payload(4, "stop_decision", "reconciliation_lease"))).toBe(false);
+  expect(valid(name, payload(4, "reconciliation_lookup"))).toBe(false);
+});
+
+it("carries catalog 4 only in a schema-27 envelope", () => {
+  const body = payload(4, "stop_reconciliation", "reconciliation_settlement");
+  expect(valid("event", envelope(27, body))).toBe(true);
+  expect(valid("event", envelope(26, body))).toBe(false);
+  expect(valid("event", envelope(25, body))).toBe(false);
+  expect(valid("event", envelope(27, payload(3, "stop_decision")))).toBe(true);
+});

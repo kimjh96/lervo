@@ -12,6 +12,7 @@ import {
   freshnessBlockAtStop,
   settleFreshnessAtReenteredStop,
 } from "./terminal-freshness-turn-end.js";
+import type { BudgetedTerminalStages } from "./terminal-hook-budget.js";
 import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
@@ -85,6 +86,8 @@ export function reconcileStop(
   workingDirectory: string,
   startedAt: number,
   stopHookActive: boolean,
+  /** The first `Stop`'s stages, which time each operation under `stop_reconciliation`. */
+  timing?: Pick<BudgetedTerminalStages, "observeChild">,
 ): Promise<string | null> {
   return reconcileAtStop({
     providerSessionId: input.providerSessionId,
@@ -92,6 +95,12 @@ export function reconcileStop(
     workingDirectory,
     stopHookActive,
     startedAt,
+    ...(timing === undefined
+      ? {}
+      : {
+          stages: (stage, operation) =>
+            timing.observeChild(stage, "stop_reconciliation", operation),
+        }),
   });
 }
 

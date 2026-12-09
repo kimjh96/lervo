@@ -435,6 +435,29 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "refused" }]);
   });
 
+  it("names every conflict when the claim log cannot settle, and leaves the final run for the resident", async () => {
+    const { first, second } = app;
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
+    // Another writer holds the claim log past the settlement's short wait.
+    const holder = new DatabaseSync(claimLogPath());
+    holder.exec("BEGIN EXCLUSIVE");
+    try {
+      // Which conflicts are new is unknown, so the first Stop never lets the turn end unchecked.
+      const held = await stop(second.sessionId, second.worktree);
+      expect(held.decision).toBe("block");
+      expect(held.reason).toContain("`src/a.ts` is claimed by Arin (Developer)");
+      expect(await stop(second.sessionId, second.worktree, true)).toEqual({});
+      expect(await turnCheckWaitOf(turnCheckWaitsPath(), second.sessionId)).toMatchObject({
+        workspaceId: second.workspaceId,
+        code: "workforce_busy",
+      });
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+  });
+
   it("settles nothing against a reconciliation that overflowed, and reports the overflow", async () => {
     const { first } = app;
     widening.failure = new AgentWorkforceError("workforce_busy", "busy");

@@ -1,8 +1,10 @@
 // The stage catalog a terminal observation is written in. Catalog 3 (schema 25) times each
-// operation of a terminal `Stop` under its own stage (pli_3c352860); a writer that has not selected
-// schema 25 records catalog 2, where those operations shared `lifecycle_inspection`.
+// operation of a terminal `Stop` under its own stage (pli_3c352860), and catalog 4 (schema 27) each
+// operation of its reconciliation as a child of `stop_reconciliation` (pli_4d81b213). A writer that
+// has not selected a catalog's schema records the next older one.
 import type { ExecutionStageOutcome } from "@lervo/execution-contract";
 import {
+  stopReconciliationStageIds,
   terminalStopStageIds,
   type ExecutionStagesObservedEventPayload,
   type TerminalStopStageId,
@@ -11,6 +13,7 @@ import {
 type StageObservation = ExecutionStagesObservedEventPayload["stages"][number];
 
 const catalog3Stages: ReadonlySet<string> = new Set(terminalStopStageIds);
+const catalog4Stages: ReadonlySet<string> = new Set(stopReconciliationStageIds);
 
 /**
  * Catalog 2 summed these under `lifecycle_inspection`. It never measured the session checkpoint or
@@ -32,17 +35,36 @@ const outcomeSeverity: Record<ExecutionStageOutcome, number> = {
 };
 
 /** The lowest catalog that names every recorded stage. */
-export function terminalStageCatalog(stages: readonly StageObservation[]): 2 | 3 {
+export function terminalStageCatalog(stages: readonly StageObservation[]): 2 | 3 | 4 {
+  if (stages.some((stage) => catalog4Stages.has(stage.stageId))) return 4;
   return stages.some((stage) => catalog3Stages.has(stage.stageId)) ? 3 : 2;
 }
 
 /**
- * Rewrites a catalog 3 observation as catalog 2: the four lifecycle operations become one
+ * Rewrites a catalog 4 observation as catalog 3: the reconciliation's operations go, since
+ * `stop_reconciliation` already holds their time, as catalog 3 recorded it.
+ */
+export function foldReconciliationStages(
+  payload: ExecutionStagesObservedEventPayload,
+): ExecutionStagesObservedEventPayload {
+  if (payload.stageCatalogVersion !== 4) return payload;
+  return {
+    ...payload,
+    stageCatalogVersion: 3,
+    stages: payload.stages
+      .filter((stage) => !catalog4Stages.has(stage.stageId))
+      .map((stage) => structuredClone(stage)),
+  };
+}
+
+/**
+ * Rewrites a catalog 3 or 4 observation as catalog 2: the four lifecycle operations become one
  * `lifecycle_inspection` with their summed duration and worst outcome, as catalog 2 recorded them.
  */
 export function foldTerminalStopStages(
-  payload: ExecutionStagesObservedEventPayload,
+  observed: ExecutionStagesObservedEventPayload,
 ): ExecutionStagesObservedEventPayload {
+  const payload = foldReconciliationStages(observed);
   if (payload.stageCatalogVersion !== 3) return payload;
   const stages: StageObservation[] = [];
   let lifecycle: StageObservation | undefined;

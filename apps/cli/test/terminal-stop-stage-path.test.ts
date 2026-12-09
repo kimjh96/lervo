@@ -1,7 +1,7 @@
 // ADR-0772 through the real hook path: a prompt and its `Stop` run through the CLI, and the
 // recorded stage observations name each `Stop` operation, or fold them for an older writer.
 import type { ExecutionStagesObservedEventPayload } from "@lervo/schemas";
-import { terminalStopStageIds } from "@lervo/schemas";
+import { stopReconciliationStageIds, terminalStopStageIds } from "@lervo/schemas";
 import { afterEach, expect, it } from "vitest";
 
 import {
@@ -61,4 +61,33 @@ it("records the same Stop as catalog 2 below writer schema 25", async () => {
   expect(stop.payload.stageCatalogVersion).toBe(2);
   expect(stop.stageIds).toContain("lifecycle_inspection");
   for (const stageId of terminalStopStageIds) expect(stop.stageIds).not.toContain(stageId);
+}, 60_000);
+
+it("times the Stop's reconciliation operations inside stop_reconciliation at writer schema 27", async () => {
+  const { prompt, stop } = await promptAndStop(27);
+  expect(stop.schemaVersion).toBe(27);
+  expect(stop.payload.stageCatalogVersion).toBe(4);
+  for (const stageId of terminalStopStageIds) expect(stop.stageIds, stageId).toContain(stageId);
+  // A session outside a conversation stops after the lookup, beside the branch check.
+  const children = stop.payload.stages.filter((item) =>
+    (stopReconciliationStageIds as readonly string[]).includes(item.stageId),
+  );
+  expect(children.map((item) => item.stageId).sort()).toEqual([
+    "reconciliation_branch_findings",
+    "reconciliation_lookup",
+  ]);
+  const parent = stop.payload.stages.find((item) => item.stageId === "stop_reconciliation")!;
+  for (const child of children) {
+    expect(child.parentStageId).toBe("stop_reconciliation");
+    expect(child.durationMs).toBeLessThanOrEqual(parent.durationMs);
+  }
+  expect(prompt.payload.stageCatalogVersion).toBe(2);
+}, 60_000);
+
+it("records the same Stop as catalog 3 at writer schema 26", async () => {
+  const { stop } = await promptAndStop(26);
+  expect(stop.schemaVersion).toBe(25);
+  expect(stop.payload.stageCatalogVersion).toBe(3);
+  for (const stageId of stopReconciliationStageIds) expect(stop.stageIds).not.toContain(stageId);
+  expect(stop.stageIds).toContain("stop_reconciliation");
 }, 60_000);

@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -71,3 +71,9 @@ export const stopStageCatalogEventSchemaVersion = 25 as const;
  * identity check after an admission probe did not finish, so nothing was observed to change.
  */
 export const identityCheckUnfinishedEventSchemaVersion = 26 as const;
+/**
+ * The writer version whose `execution.stages.observed` may use stage catalog 4, which times each
+ * operation of a terminal `Stop`'s reconciliation as a child of `stop_reconciliation`
+ * (pli_4d81b213).
+ */
+export const reconciliationStageCatalogEventSchemaVersion = 27 as const;

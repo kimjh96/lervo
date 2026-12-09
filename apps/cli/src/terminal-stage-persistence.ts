@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   hookDeliveryEventSchemaVersion,
+  reconciliationStageCatalogEventSchemaVersion,
   stopStageCatalogEventSchemaVersion,
 } from "@lervo/event-contract";
 import { inspectEventWriterCoordinate } from "@lervo/project";
@@ -13,7 +14,7 @@ import {
 } from "@lervo/schemas";
 
 import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
-import { foldTerminalStopStages } from "./terminal-stage-catalog.js";
+import { foldReconciliationStages, foldTerminalStopStages } from "./terminal-stage-catalog.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 
 function eventId(): string {
@@ -45,7 +46,12 @@ export async function recordTerminalStageObservation(input: {
 /** The oldest envelope version that carries every field and stage the payload records. */
 function stageEventSchemaVersion(
   payload: ExecutionStagesObservedEventPayload,
-): 2 | typeof hookDeliveryEventSchemaVersion | typeof stopStageCatalogEventSchemaVersion {
+):
+  | 2
+  | typeof hookDeliveryEventSchemaVersion
+  | typeof stopStageCatalogEventSchemaVersion
+  | typeof reconciliationStageCatalogEventSchemaVersion {
+  if (payload.stageCatalogVersion === 4) return reconciliationStageCatalogEventSchemaVersion;
   if (payload.stageCatalogVersion === 3) return stopStageCatalogEventSchemaVersion;
   return payload.delivery === undefined ? 2 : hookDeliveryEventSchemaVersion;
 }
@@ -61,7 +67,10 @@ async function persistTerminalStageObservation(
   if (writerVersion < 2) return null;
   const finalized = input.timing.finalize(input.observationId, input.hookEvent, input.outcome);
   if (finalized === null) return null;
-  // A `Stop`'s own stages are a schema-25 catalog; an older writer records them as catalog 2.
+  // A `Stop`'s reconciliation operations are a schema-27 catalog, and its own stages a schema-25
+  // one; an older writer records them as the catalog it reads.
+  if (writerVersion < reconciliationStageCatalogEventSchemaVersion)
+    finalized.payload = foldReconciliationStages(finalized.payload);
   if (writerVersion < stopStageCatalogEventSchemaVersion)
     finalized.payload = foldTerminalStopStages(finalized.payload);
   if (input.failureReason !== undefined) finalized.payload.failureReason = input.failureReason;

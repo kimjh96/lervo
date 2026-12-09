@@ -1,6 +1,12 @@
 import type { FromSchema } from "json-schema-to-ts";
 
 import { runIdSchema, sha256Schema } from "./common.js";
+import {
+  executionStageIds,
+  executionStageIdsV2,
+  executionStageIdsV3,
+  stopReconciliationStageIds,
+} from "./execution-stage-catalog.js";
 
 export const workIdSchema = {
   type: "string",
@@ -98,46 +104,6 @@ export const workCausalityRecordedEventPayloadSchema = {
   additionalProperties: false,
 } as const;
 
-export const executionStageIdsV1 = [
-  "ingress_integrity",
-  "repository_discovery",
-  "projection_admission",
-  "corpus_preparation",
-  "search",
-  "selection",
-  "exact_loading",
-  "context_assembly",
-  "event_commit",
-  "provider_start",
-  "context_injection",
-  "provider_turn",
-  "provider_stop",
-  "repository_snapshot",
-  "verification",
-  "lifecycle_inspection",
-  "total",
-] as const;
-
-export const executionStageIdsV2 = [...executionStageIdsV1, "query_projection"] as const;
-
-/**
- * Catalog 3 (schema 25) times each operation of a terminal `Stop` under its own stage, where
- * catalog 2 summed five of them under `lifecycle_inspection` and left two unmeasured
- * (pli_3c352860). `lifecycle_inspection` keeps only the lifecycle inspection itself.
- */
-export const terminalStopStageIds = [
-  "session_checkpoint",
-  "stop_reconciliation",
-  "turn_expectation",
-  "stop_decision",
-  "turn_governance",
-  "context_outcomes",
-] as const;
-
-export type TerminalStopStageId = (typeof terminalStopStageIds)[number];
-
-export const executionStageIds = [...executionStageIdsV2, ...terminalStopStageIds] as const;
-
 export const executionStageIdSchema = { type: "string", enum: executionStageIds } as const;
 
 export const executionStageObservationSchema = {
@@ -225,7 +191,7 @@ const executionStagesObservedProperties = {
     anyOf: [{ type: "string", enum: ["UserPromptSubmit", "Stop"] }, { type: "null" }],
   },
   observationSetId: { type: "string", pattern: "^stgobs_[a-f0-9]{24}$" },
-  stageCatalogVersion: { type: "integer", enum: [1, 2, 3] },
+  stageCatalogVersion: { type: "integer", enum: [1, 2, 3, 4] },
   environmentProfileDigest: sha256Schema,
   repositoryProfile: { type: "string", enum: ["small", "medium", "large", "custom"] },
   stages: {
@@ -292,6 +258,47 @@ export const executionStagesObservedEventPayloadSchema = {
       },
     },
   },
+  allOf: [
+    // Catalog 3 names no catalog 4 stage.
+    {
+      if: { properties: { stageCatalogVersion: { const: 3 } } },
+      then: {
+        properties: {
+          stages: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                stageId: { type: "string", enum: executionStageIdsV3 },
+                parentStageId: {
+                  anyOf: [{ type: "string", enum: executionStageIdsV3 }, { type: "null" }],
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    // A reconciliation operation is timed only inside `stop_reconciliation`.
+    {
+      properties: {
+        stages: {
+          type: "array",
+          items: {
+            if: {
+              type: "object",
+              properties: { stageId: { type: "string", enum: stopReconciliationStageIds } },
+              required: ["stageId"],
+            },
+            then: {
+              type: "object",
+              properties: { parentStageId: { const: "stop_reconciliation" } },
+            },
+          },
+        },
+      },
+    },
+  ],
   additionalProperties: false,
 } as const;
 
@@ -325,6 +332,25 @@ export const executionStagesObservedBeforeV25 = {
       payload: {
         type: "object",
         properties: { stageCatalogVersion: { type: "integer", maximum: 2 } },
+      },
+    },
+  },
+} as const;
+
+/** Keeps stage catalog 4 out of the envelope versions older readers accept. */
+export const executionStagesObservedBeforeV27 = {
+  if: {
+    properties: {
+      type: { const: "execution.stages.observed" },
+      schemaVersion: { type: "integer", maximum: 26 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: {
+        type: "object",
+        properties: { stageCatalogVersion: { type: "integer", maximum: 3 } },
       },
     },
   },

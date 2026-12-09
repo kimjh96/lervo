@@ -24,6 +24,7 @@ describe("event reader compatibility", () => {
   it("reads supported versions without changing their bytes", () => {
     for (const schemaVersion of [
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+      27,
     ]) {
       const source = event(schemaVersion);
       expect(readEventEnvelope(source)).toEqual(source);
@@ -47,7 +48,7 @@ describe("event reader compatibility", () => {
   });
 
   it("distinguishes unsupported versions from invalid supported envelopes", () => {
-    expect(() => readEventEnvelope(event(27))).toThrowError(
+    expect(() => readEventEnvelope(event(28))).toThrowError(
       expect.objectContaining({ code: "event_schema_unsupported" }),
     );
     expect(() => readEventEnvelope({ ...event(2), eventId: "invalid" })).toThrowError(

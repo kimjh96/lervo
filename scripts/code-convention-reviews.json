@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:0fcfe0c3d3b0cbffd6f4e973a3f6b7934ffa95ba74b7e9e040eefcd28f6711ac",
+      "contentHash": "sha256:69c276512490e2a0bc3d23e723055178e2c950e9f39b4e992403d08db523e17a",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"

@@ -126,6 +126,12 @@ export type BudgetedTerminalStages = TerminalStageObservationPort & {
    * before catalog 3 named them, and naming a stage must not change what the hook answers.
    */
   observe<T>(stage: ExecutionStageId, operation: () => Promise<T>): Promise<T>;
+  /** {@link observe} for a stage inside `parent`, such as a reconciliation's operation. */
+  observeChild<T>(
+    stage: ExecutionStageId,
+    parent: ExecutionStageId,
+    operation: () => Promise<T>,
+  ): Promise<T>;
 };
 
 /** Shared absolute deadlines prevent sequential stages from each spending a full hook budget. */
@@ -194,6 +200,7 @@ export function budgetTerminalStages(
     measure: (stage, operation) => measure(stage, operation),
     measureChild: (stage, parent, operation) => measure(stage, operation, parent),
     observe: (stage, operation) => timing.measure(stage, operation),
+    observeChild: (stage, parent, operation) => timing.measureChild(stage, parent, operation),
     settle: async () => {
       while (pending.size > 0) await Promise.allSettled([...pending]);
     },
