@@ -69,7 +69,7 @@ describe("CLI release in pull request workflow", () => {
     const [resolveStep, tooling, checkout] = job.steps;
     assert.match(resolveStep.run, /isCrossRepository == false/u);
     assert.match(resolveStep.run, /baseRefName == "main"/u);
-    assert.match(resolveStep.run, /IN\("main", "lervo\/release-cli"\)/u);
+    assert.match(resolveStep.run, /IN\("main", "lervo\/release-cli", "lervo\/release-ade"\)/u);
     assert.deepEqual(tooling.with, {
       ref: "${{ github.sha }}",
       path: "tooling",
@@ -294,7 +294,7 @@ describe("CLI release in pull request workflow", () => {
     const moved = repo.run({ PR_HEAD_SHA: repo.mainSha });
     assert.equal(moved.status, 1);
     assert.match(moved.stderr, /release_pull_request_superseded/u);
-    for (const ref of ["main", "lervo/release-cli"]) {
+    for (const ref of ["main", "lervo/release-cli", "lervo/release-ade"]) {
       const ineligible = repo.run({ PR_HEAD_REF: ref });
       assert.equal(ineligible.status, 1);
       assert.match(ineligible.stderr, /release_pull_request_ineligible/u);
