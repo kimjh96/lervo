@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7e9d80beb0293c8e31d7922e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Repository health keeps the recorded convergence measure while the knowledge resident only moves between idle, running and busy, so queued normalization work stays visible while the resident works on it; a stop or a recovery since the projection still reads as unknown."
