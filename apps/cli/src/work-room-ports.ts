@@ -33,7 +33,7 @@ import { readProblemReasons } from "./work-problem-reason.js";
 import { OwnerDelegates } from "./work-room-owner-delegate.js";
 import { landedBy, onDefaultBranch } from "./work-landed.js";
 import { claimPushedHeads } from "./work-pushed-marker.js";
-import { notePushedHeadsAnswer } from "./pushed-heads-unanswered.js";
+import { claimPushedHeadsNoted } from "./pushed-heads-unanswered.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
@@ -158,15 +158,7 @@ async function worktreeOf(sessionId: string): Promise<string | null> {
 async function pushedOf(sessionId: string) {
   const checkout = await checkoutOf(sessionId).catch(() => null);
   if (checkout === null) return null;
-  const claimed = await claimPushedHeads(checkout.worktree);
-  if (claimed !== null)
-    await notePushedHeadsAnswer(
-      checkout.repositoryRoot,
-      checkout.worktree,
-      claimed.unanswered.length,
-      new Date(),
-    ).catch(() => undefined);
-  return claimed;
+  return claimPushedHeadsNoted(checkout, claimPushedHeads, () => new Date());
 }
 
 /** A conversation as any of its sessions knows it. */
