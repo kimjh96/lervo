@@ -8,7 +8,19 @@ import { relative } from "node:path";
 
 import { controls, interfaceModules, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
+import { argumentsOf, simplesOf, splitOutside } from "./selectors.mjs";
 import { readSheet } from "./stylesheet-read.mjs";
+
+/**
+ * Whether a selector holds off a disabled control, as `:enabled` or a `:not()` that names
+ * `:disabled`, alone or among others such as `:not(:disabled, [aria-checked="true"])`.
+ */
+const holdsOffDisabled = (selector) =>
+  simplesOf(selector).some(
+    (simple) =>
+      simple === ":enabled" ||
+      (simple.startsWith(":not(") && argumentsOf(simple).includes(":disabled")),
+  );
 
 /**
  * Disabled controls that show it another way, each with why: a moved or deleted file's chip shows
@@ -44,9 +56,9 @@ export function disabledViolations(css, stylesheet, className) {
   );
   if (!dims) violations.push(`${stylesheet}: .${className} does not dim when disabled`);
   for (const { selector } of rules)
-    for (const part of selector.split(","))
-      if (own.test(part) && /:hover/u.test(part) && !/:not\(:disabled\)|:enabled/u.test(part))
-        violations.push(`${stylesheet}: ${part.trim()} changes under the pointer while disabled`);
+    for (const part of splitOutside(selector, /,/u))
+      if (own.test(part) && /:hover/u.test(part) && !holdsOffDisabled(part))
+        violations.push(`${stylesheet}: ${part} changes under the pointer while disabled`);
   return violations;
 }
 

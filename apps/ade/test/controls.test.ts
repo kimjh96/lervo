@@ -37,6 +37,18 @@ describe("the disabled control check", () => {
     ]);
   });
 
+  it("reads a selector list inside :not() as one guard", () => {
+    const css = `
+      .held:disabled, .lit:disabled { opacity: var(--opacity-disabled); }
+      .held:hover:not(:disabled, [aria-checked="true"]) { background: var(--color-surface-hover); }
+      .lit:hover:not([aria-checked="true"], .other) { background: var(--color-surface-hover); }
+    `;
+    expect(disabledViolations(css, "x.css", "held")).toEqual([]);
+    expect(disabledViolations(css, "x.css", "lit")).toEqual([
+      'x.css: .lit:hover:not([aria-checked="true"], .other) changes under the pointer while disabled',
+    ]);
+  });
+
   it("names a stylesheet it cannot read rather than passing it", () => {
     expect(disabledViolations(".a { opacity: 0", "x.css", "a")).toEqual([
       "x.css: cannot read the stylesheet: Unclosed block",
