@@ -28,7 +28,9 @@ describe("branch refusal messages", () => {
       "Lervo stopped this push. Branch `lervo/agent-memory-design` on `origin` belongs to the " +
         'conversation "Agent memory design" (`wsp_865`), where Noel (Core Engineer) has ' +
         "`noel/agent-memory-design` checked out, which tracks it, in `/w/noel-agent-memory`. Two " +
-        "conversations writing one branch overwrite each other's commits. Do not push to it " +
+        "conversations writing one branch overwrite each other's commits. No conversation has " +
+        "`lervo/agent-memory-design` checked out under its own name, so every one that tracks it " +
+        "holds it; the one that checks it out under that name owns it. Do not push to it " +
         "another way. Mention @Noel in the room with the change you need, or wait until that " +
         "conversation is retired.",
     );
