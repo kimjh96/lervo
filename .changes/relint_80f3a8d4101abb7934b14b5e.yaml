@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_80f3a8d4101abb7934b14b5e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "While team turns run, background knowledge runs one provider call at a time with no 15-minute spacing, so normalization and review keep advancing during a working day."

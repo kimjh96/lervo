@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_de579b663fcbe82834ce57a2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the owner's long messages for quoting, up to 192 KiB each, and show in attention how many were too long to keep or to assess, with their size."

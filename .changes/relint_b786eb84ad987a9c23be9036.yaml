@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b786eb84ad987a9c23be9036"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge convergence retention now retires the private checkouts convergence made in the store view, and state prune leaves the view to its lifecycle."
