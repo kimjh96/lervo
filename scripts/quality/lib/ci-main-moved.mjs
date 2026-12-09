@@ -83,15 +83,34 @@ export function mainMovedHolds(checkRuns) {
   );
 }
 
+const JOB_NOT_STARTED = ["queued", "waiting", "requested", "pending"];
+
+/**
+ * The verification job among a run's `jobs`. A check run the Actions token creates on the head, as
+ * a hold is, joins the run's job list under the same name, with no steps and no `runs-on` labels:
+ * on 2026-12-09 run 48189257786 listed hold 147921354532 as an in-progress `CI verification` job
+ * before its own verification job existed. A workflow job carries its labels from the time it is
+ * queued. A base-change run lists the job it calls under the caller's name.
+ */
+export function verificationJob(jobs) {
+  return (jobs ?? []).find(
+    (job) =>
+      (job.labels ?? []).length > 0 &&
+      (job.name === REQUIRED_CHECK || String(job.name).endsWith(` / ${REQUIRED_CHECK}`)),
+  );
+}
+
 /**
  * Whether the verification job of `run` may already have read the holds of its head. A hold opened
- * before that job started is seen by it; otherwise someone must wait for the run to end. A job the
- * list does not show counts as started, since the list may be cut off.
+ * before that job started is seen by it; otherwise someone must wait for the run to end. GitHub
+ * lists a job only once the jobs it needs have ended, so a list of all `totalCount` jobs without it
+ * means it has not started. A missing job counts as started only when the list may be cut off.
  */
-export function verificationMayHaveSettled(run, jobs) {
+export function verificationMayHaveSettled(run, jobs, totalCount) {
   if (run.status === "queued") return false;
-  const verification = (jobs ?? []).find((job) => job.name === REQUIRED_CHECK);
-  return !["queued", "waiting", "requested", "pending"].includes(verification?.status);
+  const verification = verificationJob(jobs);
+  if (verification) return !JOB_NOT_STARTED.includes(verification.status);
+  return !(Number.isInteger(totalCount) && (jobs ?? []).length >= totalCount);
 }
 
 /** The verification job's step that settles holds; a rerun keeps the definition its run started with. */
@@ -105,7 +124,7 @@ export const SETTLE_STEP = "Settle the holds a newer main opened on this head";
  * unreadable `settleSince` counts as not predating, so the pull request is held.
  */
 export function runPredatesSettle({ run, jobs, settleSince }) {
-  const steps = (jobs ?? []).find((job) => job.name === REQUIRED_CHECK)?.steps ?? [];
+  const steps = verificationJob(jobs)?.steps ?? [];
   if (steps.length > 0) return !steps.some((step) => step.name === SETTLE_STEP);
   const since = Date.parse(settleSince ?? "");
   return Number.isFinite(since) && Date.parse(run.created_at) < since;

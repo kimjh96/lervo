@@ -22,6 +22,7 @@ import {
   runPredatesSettle,
   settleDecision,
   sharedInput,
+  verificationJob,
   verificationMayHaveSettled,
   waitDecision,
 } from "../lib/ci-main-moved.mjs";
@@ -67,9 +68,36 @@ function prRun(overrides = {}) {
   };
 }
 
+/** A workflow job carries its `runs-on` labels; a check run the Actions token creates has none. */
+const labels = ["ubuntu-latest"];
+
 const settledJobs = {
-  jobs: [{ name: REQUIRED_CHECK, status: "completed", steps: [{ name: SETTLE_STEP }] }],
+  jobs: [{ name: REQUIRED_CHECK, status: "completed", labels, steps: [{ name: SETTLE_STEP }] }],
 };
+
+/**
+ * The 16 jobs run 48189257786 listed on 2026-12-09 while it was held: the hold check run
+ * 147921354532 in progress under the verification job's name, with no labels or steps, and no
+ * verification job yet, because the test shards it needs had not ended.
+ */
+const heldRunJobs = [
+  ["Plan verification", "completed"],
+  ["Reuse native runtime artifacts", "completed"],
+  ["ESLint and Prettier", "completed"],
+  ["Release manifest and SBOM", "completed"],
+  ["Native runtime artifacts", "completed", ["macos-15"]],
+  ["Withdraw a native build that did not reproduce", "completed"],
+  [REQUIRED_CHECK, "in_progress", []],
+  ["Tests (shard 3/6)", "in_progress"],
+  ["Tests (shard 6/6)", "in_progress"],
+  ["Tests (shard 1/6)", "queued"],
+  ["Tests (shard 5/6)", "in_progress"],
+  ["Tests (shard 2/6)", "queued"],
+  ["Tests (shard 4/6)", "queued"],
+  ["Skip the tests of a superseded main push", "completed"],
+  ["Cancel a superseded main push run", "completed"],
+  ["Distribution smoke checks", "completed"],
+].map(([name, status, runsOn = labels]) => ({ name, status, labels: runsOn, steps: [] }));
 
 function holdRoutes({
   before,
@@ -176,7 +204,7 @@ describe("which run verifies a held head", () => {
 
   it("knows whether the verification job may already have read the holds", () => {
     assert.equal(verificationMayHaveSettled({ status: "queued" }, []), false);
-    const job = (status) => [{ name: REQUIRED_CHECK, status }];
+    const job = (status) => [{ name: REQUIRED_CHECK, status, labels }];
     for (const status of ["queued", "waiting", "requested", "pending"])
       assert.equal(
         verificationMayHaveSettled({ status: "in_progress" }, job(status)),
@@ -187,9 +215,41 @@ describe("which run verifies a held head", () => {
     assert.equal(verificationMayHaveSettled({ status: "in_progress" }, []), true);
   });
 
+  it("does not take a hold check run listed among the jobs for the verification job", () => {
+    const running = { status: "in_progress" };
+    assert.equal(verificationMayHaveSettled(running, heldRunJobs, heldRunJobs.length), false);
+    const completedHold = { name: REQUIRED_CHECK, status: "completed", labels: [], steps: [] };
+    const queued = { name: REQUIRED_CHECK, status: "queued", labels };
+    assert.equal(verificationJob([completedHold, queued]), queued);
+    assert.equal(verificationMayHaveSettled(running, [completedHold, queued], 2), false);
+    assert.equal(verificationJob([completedHold]), undefined);
+  });
+
+  it("counts a missing verification job as started only when the job list may be cut off", () => {
+    const running = { status: "in_progress" };
+    const others = heldRunJobs.filter(({ name }) => name !== REQUIRED_CHECK);
+    assert.equal(verificationMayHaveSettled(running, others, others.length), false);
+    assert.equal(verificationMayHaveSettled(running, others, others.length + 1), true);
+    assert.equal(verificationMayHaveSettled(running, others), true);
+  });
+
+  it("finds the verification job a base-change run calls under the caller's name", () => {
+    const called = {
+      name: `Verify on the new base / ${REQUIRED_CHECK}`,
+      status: "in_progress",
+      labels,
+    };
+    assert.equal(verificationJob([{ name: "Verify on the new base", labels }, called]), called);
+    assert.equal(verificationMayHaveSettled({ status: "in_progress" }, [called], 1), true);
+    assert.equal(verificationJob([{ name: `x${REQUIRED_CHECK}`, labels }]), undefined);
+  });
+
   it("does not hold a head whose run started from a definition without the settle step", () => {
     const run = prRun({ created_at: "2026-12-08T11:00:00Z" });
-    const withSteps = (names) => [{ name: REQUIRED_CHECK, steps: names.map((name) => ({ name })) }];
+    const withSteps = (names) => [
+      { name: REQUIRED_CHECK, labels: [], steps: [] },
+      { name: REQUIRED_CHECK, labels, steps: names.map((name) => ({ name })) },
+    ];
     assert.equal(
       runPredatesSettle({ run, jobs: withSteps(["Set up Node"]), settleSince: since }),
       true,
@@ -460,7 +520,7 @@ describe("holding on a push", () => {
     const run = prRun({ status: "in_progress" });
     const { outcomes, posted } = await holdWith({
       run,
-      jobs: { jobs: [{ name: REQUIRED_CHECK, status: "queued", steps: [] }] },
+      jobs: { jobs: [{ name: REQUIRED_CHECK, status: "queued", labels, steps: [] }] },
     });
     assert.equal(outcomes[0].outcome, "pending");
     assert.equal(posted("/check-runs").length, 1);
@@ -468,12 +528,31 @@ describe("holding on a push", () => {
     assert.equal(posted("/rerun").length, 0);
   });
 
+  it("leaves a run to settle the hold while its job list shows only an earlier hold", async () => {
+    // Every hold of a running run used to start a wait that held a runner until the run ended:
+    // the hold's own check run looked like a started verification job.
+    const run = prRun({ status: "in_progress" });
+    const { outcomes, posted } = await holdWith({
+      run,
+      jobs: { total_count: heldRunJobs.length, jobs: heldRunJobs },
+    });
+    assert.equal(outcomes[0].outcome, "pending");
+    assert.equal(posted("/dispatches").length, 0);
+    const cutOff = await holdWith({
+      run,
+      jobs: { total_count: heldRunJobs.length + 1, jobs: heldRunJobs },
+    });
+    assert.equal(cutOff.outcomes[0].outcome, "wait");
+  });
+
   it("asks the wait to rerun a run whose verification already started", async () => {
     const run = prRun({ status: "in_progress" });
     const { outcomes, posted } = await holdWith({
       run,
       jobs: {
-        jobs: [{ name: REQUIRED_CHECK, status: "in_progress", steps: [{ name: SETTLE_STEP }] }],
+        jobs: [
+          { name: REQUIRED_CHECK, status: "in_progress", labels, steps: [{ name: SETTLE_STEP }] },
+        ],
       },
     });
     assert.equal(outcomes[0].outcome, "wait");
@@ -528,7 +607,9 @@ describe("holding on a push", () => {
     assert.equal(none.posted("/check-runs").length, 0);
     const old = await holdWith({
       jobs: {
-        jobs: [{ name: REQUIRED_CHECK, status: "completed", steps: [{ name: "Set up Node" }] }],
+        jobs: [
+          { name: REQUIRED_CHECK, status: "completed", labels, steps: [{ name: "Set up Node" }] },
+        ],
       },
     });
     assert.equal(old.outcomes[0].outcome, "predates");

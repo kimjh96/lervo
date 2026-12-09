@@ -5,9 +5,10 @@
 // `main` red at 16,498 bytes. Nothing here pushes to a head, so no approval goes stale.
 //
 //   hold    On a push to `main`: reruns the finished Code quality run of each open pull request
-//           head the push can turn red, or asks `wait` to rerun one still running, then opens the
-//           required check on that head as in progress. A head its pull request has left since
-//           it was listed is neither rerun nor held.
+//           head the push can turn red, or asks `wait` to rerun one whose verification job already
+//           started, then opens the required check on that head as in progress. A run whose
+//           verification job has not started settles the hold itself. A head its pull request has
+//           left since it was listed is neither rerun nor held.
 //   settle  In Code quality's verification job: completes the holds the tested base covers with
 //           this run's verdict. Otherwise it opens the hold again, newer than the job's own check
 //           run, and asks `wait` to rerun the run when the tested base lacks the hold's `main`.
@@ -79,7 +80,7 @@ async function dispatchWait(api, repository, runId) {
 }
 
 /** Starts or schedules the verification of `run`; returns who settles the hold. */
-async function verifyAgain({ api, repository, run, jobs, log }) {
+async function verifyAgain({ api, repository, run, jobs, totalCount, log }) {
   if (run.status === "completed") {
     try {
       await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
@@ -92,7 +93,7 @@ async function verifyAgain({ api, repository, run, jobs, log }) {
       return "wait";
     }
   }
-  if (!verificationMayHaveSettled(run, jobs)) return "pending";
+  if (!verificationMayHaveSettled(run, jobs, totalCount)) return "pending";
   await dispatchWait(api, repository, run.id);
   return "wait";
 }
@@ -119,12 +120,14 @@ async function holdOne({ api, repository, after, runUrl, pullRequest, settleSinc
     log(`#${pullRequest.number}: moved past ${headSha} since it was listed; not held`);
     return "superseded";
   }
-  const { jobs } = await api(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
+  const { jobs, total_count: totalCount } = await api(
+    `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
+  );
   if (runPredatesSettle({ run, jobs, settleSince })) {
     log(`#${pullRequest.number}: run ${run.id} predates ADR-0786 and settles nothing; not held`);
     return "predates";
   }
-  const outcome = await verifyAgain({ api, repository, run, jobs, log });
+  const outcome = await verifyAgain({ api, repository, run, jobs, totalCount, log });
   await openHold(api, repository, {
     headSha,
     mainSha: after,
