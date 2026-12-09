@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -164,6 +164,29 @@ describe("findBranchHolders", () => {
       "wsp_early:upstream",
       "wsp_b:upstream",
     ]);
+  });
+
+  it("reaches a conversation and the claimant through a symlinked worktree path", async () => {
+    // Git records each worktree's real path, but a conversation's record may name a symlink.
+    const linked = resolve(root, "linked");
+    await mkdir(linked);
+    await symlink(a, resolve(linked, "a"));
+    await symlink(b, resolve(linked, "b"));
+    const throughLinks = [
+      conversation("wsp_a", "agt_arin", resolve(linked, "a")),
+      conversation("wsp_b", "agt_noel", resolve(linked, "b")),
+    ];
+    const found = (claimant: string) =>
+      findBranchHolders({
+        repositoryRoot: repository,
+        claimantConversationId: claimant,
+        remote: "origin",
+        branch: "lervo/a",
+        workspaces: throughLinks,
+      }).then((holders) => holders.map(({ conversationId, via }) => `${conversationId}:${via}`));
+    expect(await found("wsp_x")).toEqual(["wsp_a:checked_out", "wsp_b:upstream"]);
+    expect(await found("wsp_a")).toEqual([]);
+    expect(await found("wsp_b")).toEqual(["wsp_a:checked_out"]);
   });
 
   it("matches an upstream only on the named remote", async () => {
