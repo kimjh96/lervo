@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0778](0778-resume-execution-evidence-verification-from-a-recorded-anchor.md) (a resumed collection no longer reads its window newest first)
+Amended by: [ADR-0813](0813-extend-the-carried-execution-window-from-its-own-head.md) (the window is carried from the event its header names, not only when that is the anchor)
 Related: [ADR-0437](../../knowledge/repository/0437-stream-validated-recent-execution-evidence.md), [ADR-0554](0554-bound-what-a-reader-retains-never-history-length.md), [ADR-0776](../../operations/trace/0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md), `pli_76f2dada`
 
 ## Context

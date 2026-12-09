@@ -10,7 +10,6 @@ import {
   EXECUTION_EVENT_SOURCE_ADAPTER,
   executionEventSource,
 } from "./execution-event-evidence.js";
-import type { ExecutionEvidenceAnchor } from "./execution-evidence-anchor.js";
 import type { RepositorySupplementalSource } from "./types.js";
 
 export const EXECUTION_EVIDENCE_WINDOW_PATH =
@@ -22,8 +21,16 @@ export interface ExecutionWindowBounds {
   maximumBytes: number;
 }
 
-/** A carried window: its members oldest first and the row that holds each one. */
+/** The verified event a carried window runs through. */
+export interface CarriedWindowHead {
+  seq: number;
+  eventId: string;
+  eventHash: string;
+}
+
+/** A carried window: the event it runs through, its members oldest first, and their rows. */
 export interface CarriedExecutionWindow {
+  through: CarriedWindowHead;
   bounds: ExecutionWindowBounds;
   sources: RepositorySupplementalSource[];
   rows: number[];
@@ -59,10 +66,11 @@ interface MemberRow {
 const hashOf = (content: string) => createHash("sha256").update(content).digest("hex");
 
 /**
- * ADR-0794: one private database beside the anchor holds the window a collection verified through
- * its anchor, so the next collection extends it with the events appended since instead of reading
- * it again. A change writes only the members that enter and leave. Losing it costs one
- * newest-first read of the window.
+ * ADR-0794: one private database beside the anchor holds the window a collection verified, so the
+ * next collection extends it with the events appended since instead of reading it again. The
+ * header names the event the window runs through; ADR-0813 extends from there even when the
+ * anchor moved without it. A change writes only the members that enter and leave. Losing it costs
+ * one newest-first read of the window.
  */
 function openWindow(root: string): DatabaseSync {
   const path = resolve(root, EXECUTION_EVIDENCE_WINDOW_PATH);
@@ -113,23 +121,49 @@ function newestMemberStands(
   return source?.title === newest.title && source.content === newest.content;
 }
 
+const headerHead = (header: HeaderRow): CarriedWindowHead => ({
+  seq: Number(header.through_seq),
+  eventId: header.through_event_id,
+  eventHash: header.through_hash,
+});
+
+const sameHead = (left: CarriedWindowHead, right: CarriedWindowHead) =>
+  left.seq === right.seq && left.eventId === right.eventId && left.eventHash === right.eventHash;
+
 const headerHolds = (
   header: HeaderRow | undefined,
-  anchor: ExecutionEvidenceAnchor,
+  projectId: string,
   bounds: ExecutionWindowBounds,
 ): header is HeaderRow =>
   header !== undefined &&
   header.adapter === EXECUTION_EVENT_SOURCE_ADAPTER &&
-  header.project_id === anchor.projectId &&
-  Number(header.through_seq) === anchor.seq &&
-  header.through_event_id === anchor.eventId &&
-  header.through_hash === anchor.eventHash &&
+  header.project_id === projectId &&
   Number(header.maximum_events) >= bounds.maximumEvents &&
   Number(header.maximum_bytes) >= bounds.maximumBytes;
 
 /**
+ * ADR-0813: whether the event the window runs through is still the store's event at that
+ * sequence, at or before `head`. Each hash covers its predecessor's, so the verified prefix the
+ * window extends is then the one this store holds, wherever the anchor stands.
+ */
+function windowHeadStands(
+  events: Pick<EventStore, "get">,
+  through: CarriedWindowHead,
+  head: EventEnvelope,
+): boolean {
+  if (!Number.isSafeInteger(through.seq) || through.seq < 1 || through.seq > head.seq) return false;
+  const stored = events.get(through.eventId);
+  return (
+    stored !== null &&
+    stored.seq === through.seq &&
+    stored.eventHash === through.eventHash &&
+    stored.projectId === head.projectId
+  );
+}
+
+/**
  * The header and the members from one snapshot. Read apart, a collection that moves the window
- * between the two reads would pair the header through the anchor with members through a later
+ * between the two reads would pair the header through one head with members through a later
  * head, and the events between them would be appended twice.
  */
 function readSnapshot(db: DatabaseSync): { header: HeaderRow | undefined; members: MemberRow[] } {
@@ -147,13 +181,14 @@ function readSnapshot(db: DatabaseSync): { header: HeaderRow | undefined; member
 }
 
 /**
- * The window carried through `anchor`, when the database holds one for this adapter, project, and
- * anchor, within bounds at least `bounds`, whose every member matches its hash and whose newest
- * member the store still holds unchanged. Anything else is null and costs one newest-first read.
+ * The carried window, when the database holds one for this adapter and `head`'s project, within
+ * bounds at least `bounds`, through an event the store still holds at or before `head`, whose
+ * every member matches its hash and whose newest member the store still holds unchanged. It need
+ * not run through the anchor (ADR-0813). Anything else is null and costs one newest-first read.
  */
 export function readCarriedExecutionWindow(input: {
   root: string;
-  anchor: ExecutionEvidenceAnchor;
+  head: EventEnvelope;
   events: Pick<EventStore, "get">;
   bounds: ExecutionWindowBounds;
 }): CarriedExecutionWindow | null {
@@ -161,7 +196,9 @@ export function readCarriedExecutionWindow(input: {
   try {
     db = openWindow(input.root);
     const { header, members } = readSnapshot(db);
-    if (!headerHolds(header, input.anchor, input.bounds)) return null;
+    if (!headerHolds(header, input.head.projectId, input.bounds)) return null;
+    const through = headerHead(header);
+    if (!windowHeadStands(input.events, through, input.head)) return null;
     // Positions only grow and only the oldest leave, so a held window is one unbroken run.
     const unbroken = members.every(
       (row, index) =>
@@ -171,6 +208,7 @@ export function readCarriedExecutionWindow(input: {
     const sources = members.map(memberSource);
     if (!newestMemberStands(input.events, sources)) return null;
     return {
+      through,
       bounds: {
         maximumEvents: Number(header.maximum_events),
         maximumBytes: Number(header.maximum_bytes),
@@ -187,15 +225,16 @@ export function readCarriedExecutionWindow(input: {
 
 /**
  * Records the window through `head`. With `carried`, the change applies only while the database
- * still holds the window through `from`; a collection that raced this one already moved it, and
- * this one writes nothing. A failed write only costs the next collection a read.
+ * still holds that window through the event it was read through; a collection that raced this one
+ * already moved it, and this one writes nothing. A failed write only costs the next collection a
+ * read.
  */
 export function writeCarriedExecutionWindow(input: {
   root: string;
   head: EventEnvelope;
   bounds: ExecutionWindowBounds;
   change: CarriedWindowChange;
-  carried: { from: ExecutionEvidenceAnchor; window: CarriedExecutionWindow } | null;
+  carried: CarriedExecutionWindow | null;
 }): void {
   try {
     applyInTransaction(input);
@@ -234,9 +273,10 @@ function applyChange(
   const { carried, change, head } = input;
   if (carried !== null) {
     const header = db.prepare("SELECT * FROM header WHERE id = 1").get() as HeaderRow | undefined;
-    if (!headerHolds(header, carried.from, carried.window.bounds)) return false;
+    if (!headerHolds(header, head.projectId, carried.bounds)) return false;
+    if (!sameHead(headerHead(header), carried.through)) return false;
   }
-  const rows = carried?.window.rows ?? [];
+  const rows = carried?.rows ?? [];
   if (change.keep === 0 || carried === null) db.exec("DELETE FROM members");
   else db.prepare("DELETE FROM members WHERE position < ?").run(rows[rows.length - change.keep]!);
   const insert = db.prepare(

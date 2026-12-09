@@ -409,6 +409,50 @@ describe("the verified window carried forward with the anchor (ADR-0794)", () =>
     }
   });
 
+  it.each([
+    { label: "ahead of", anchorSeq: (window: number) => window + 6 },
+    { label: "behind", anchorSeq: (window: number) => window - 6 },
+  ])(
+    "extends the window from its own head when a collection left the anchor $label it",
+    ({ anchorSeq }) => {
+      const rows = append([], 300);
+      const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
+      collectVerifiedExecutionWindow({
+        events: counted(rows),
+        ...bounds,
+        anchorRoot: root,
+        now: audited,
+      });
+      append(rows, 12);
+      // A collection that wrote only the anchor: one that lost the window to a racing one, or a
+      // build that keeps no window. The window still runs through 300.
+      const moved = rows[anchorSeq(300) - 1]!;
+      writeFileSync(
+        anchorFile(),
+        `${JSON.stringify({ ...anchor(), seq: moved.seq, eventId: moved.eventId, eventHash: moved.eventHash })}\n`,
+      );
+      append(rows, 6);
+      const events = counted(rows);
+      const sources = collectVerifiedExecutionWindow({
+        events,
+        ...bounds,
+        anchorRoot: root,
+        now: hours(1),
+      });
+      expect(events.reads.newest).toBe(0);
+      expect(events.reads.forwardFrom).toEqual([300]);
+      expect(new Set(sources.map((source) => source.path)).size).toBe(sources.length);
+      expect(sources).toEqual(collectVerifiedExecutionWindow({ events: counted(rows), ...bounds }));
+      expect(anchor()).toMatchObject({ seq: 318, auditedAt: audited.toISOString() });
+
+      append(rows, 3);
+      const next = counted(rows);
+      collectVerifiedExecutionWindow({ events: next, ...bounds, anchorRoot: root, now: hours(2) });
+      expect(next.reads.newest).toBe(0);
+      expect(next.reads.forwardFrom).toEqual([318]);
+    },
+  );
+
   it("reads the window newest first again when the carried window does not hold", () => {
     const rows = append([], 300);
     const bounds = { maximumEvents: 50, maximumBytes: 64 * 1024 * 1024 };
