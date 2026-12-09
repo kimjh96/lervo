@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+
 import {
   canonicalJson,
   documentFreshnessCrossCheckNotice,
@@ -204,7 +206,11 @@ async function applyEdit(input: {
     paths: [candidate.documentPath],
     subject:
       candidate.mechanical?.kind === "reverse_header"
-        ? `docs: add reverse header lines to ADR-${candidate.mechanical.adr}`
+        ? `docs: add reverse header lines to ${
+            candidate.mechanical.adr === null
+              ? posix.basename(candidate.documentPath)
+              : `ADR-${candidate.mechanical.adr}`
+          }`
         : `docs: refresh ${candidate.documentPath} from evidence`,
     beforeHash: expected,
     appliedHunkCount: input.hunkIds.size,

@@ -1,7 +1,7 @@
 // The detached holder of a host check slot (ADR-0717): it keeps the ticket fresh while the shell
 // runs and releases it within about a second of the shell's exit, however the shell ended, and
 // at the latest after an hour.
-import type { CheckSlotStore } from "./check-slot-store.js";
+import type { CheckSlotStore } from "@lervo/node-work-admission";
 
 /** How often the holder checks that the shell still runs. */
 const SHELL_CHECK_MS = 1000;

@@ -22,9 +22,3 @@
 .caret > svg {
   display: block;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .caret {
-    transition: none;
-  }
-}
