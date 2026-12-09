@@ -212,6 +212,37 @@ async function inspectPreparedRelease(repositoryRoot, baseRevision, breakingEvid
   };
 }
 
+// ADR-0767 tags a prepared candidate before it merges, so `main` can gain commits, including intent
+// for the next release, between the tag and the merge. That merge is complete when it brings only
+// what the tag changed: the tag commit is in history, nothing is uncommitted, and every changed path
+// is one the base left as it was at its merge base with the tag and now holds the tag commit's
+// bytes. A path the base changed after that merge base, such as the next release's work, is never
+// the tag's to restore, and a base that already holds the tag leaves no path to pass. The tag's own
+// admission already proved its preparation complete.
+async function inspectTaggedReleaseMerge(repositoryRoot, baseRevision, changedPaths) {
+  const { version } = await jsonFile(repositoryRoot, "apps/cli/package.json");
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/u.test(version)) return null;
+  const tagged = await optionalGit(repositoryRoot, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `refs/tags/v${version}^{commit}`,
+  ]);
+  if (tagged === null) return null;
+  if ((await optionalGit(repositoryRoot, ["merge-base", "--is-ancestor", tagged, "HEAD"])) === null)
+    return null;
+  if ((await git(repositoryRoot, ["status", "--porcelain", "--untracked-files=all"])) !== "")
+    return null;
+  const mergeBase = await optionalGit(repositoryRoot, ["merge-base", baseRevision, tagged]);
+  if (mergeBase === null) return null;
+  const unchanged = async (from, to) =>
+    (await optionalGit(repositoryRoot, ["diff", "--quiet", from, to, "--", ...changedPaths])) !==
+    null;
+  return (await unchanged(mergeBase, baseRevision)) && (await unchanged(tagged, "HEAD"))
+    ? { version, taggedRevision: tagged }
+    : null;
+}
+
 export async function inspectReleaseCompletion(input) {
   const repositoryRoot = resolve(input.repositoryRoot);
   const comparison = await resolveReleaseCompletionComparison(input);
@@ -248,6 +279,26 @@ export async function inspectReleaseCompletion(input) {
           intent.breakingEvidence,
         )
       : null;
+  const taggedRelease =
+    preparedRelease !== null && !preparedRelease.valid
+      ? await inspectTaggedReleaseMerge(
+          repositoryRoot,
+          comparison.baseRevision,
+          comparison.changedPaths,
+        )
+      : null;
+  if (taggedRelease !== null)
+    return {
+      schemaVersion: 1,
+      inspectionKind: "cli_release_completion",
+      valid: true,
+      disposition: "release_tagged",
+      comparison: publicComparison,
+      releaseIntent: intent,
+      preparedRelease: null,
+      taggedRelease,
+      diagnostics: [],
+    };
   const valid = preparedRelease?.valid === true;
   return {
     schemaVersion: 1,

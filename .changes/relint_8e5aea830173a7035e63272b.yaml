@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8e5aea830173a7035e63272b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Document freshness now judges a finding whose one changed path has a diff over a request alone, by cutting the diff into pieces of hunks or rows on their own pages, instead of deferring it as over budget in every cycle. Long documents also cost far fewer section pages."

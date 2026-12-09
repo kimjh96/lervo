@@ -30,6 +30,7 @@ const evidence: OwnerRuleTurnEvidence = {
   basis: "turn",
   messages: ["Now the diffs.", "`pnpm test`와 v0.88.0을 확인했어요."],
   actions: ["read apps/cli/src/a.ts", "push"],
+  actionsCut: [],
   actionsNotShown: 0,
   earlierTurnNotRead: false,
   openWork: [{ itemId: "pli_1", title: "Ship it", state: "yours to do" }],
@@ -61,6 +62,17 @@ describe("owner rule turn judgment contract (ADR-0738)", () => {
         givenContext: evidence.givenContext,
       },
     });
+  });
+
+  it("tells the judge which actions were cut, so a rule needing their end is not judged on the rest", () => {
+    const judgment = ownerRuleTurnJudgmentRequest({
+      rules,
+      evidence: { ...evidence, actionsCut: [1] },
+    });
+    expect(judgment.untrustedTurn).toMatchObject({ actionsCut: [1] });
+    expect(ownerRuleTurnJudgmentInstruction).toContain(
+      "the end of an action cut short (actionsCut lists their positions)",
+    );
   });
 
   it("reads one answer per listed rule and refuses anything outside the contract", () => {

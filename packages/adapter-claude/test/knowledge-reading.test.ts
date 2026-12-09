@@ -5,6 +5,7 @@ import {
   claudeKnowledgeToolCalls,
   claudeModelContexts,
   claudeNamedPaths,
+  claudeTurnCall,
   claudeTurnPromptContexts,
 } from "../src/knowledge-reading.js";
 
@@ -206,31 +207,43 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
     expect(claudeNamedPaths("WebFetch", { url: "https://example.com" }, cwd, home)).toEqual([
       "/repo",
     ]);
-    expect(claudeNamedPaths("Bash", { command: "cd ~/orca && ls" }, cwd, home)).toEqual([
-      "/Users/noel/orca",
-    ]);
+    // A shell command's text is not read for paths (ADR-0808): only where the call runs.
+    expect(claudeNamedPaths("Bash", { command: "cd ~/orca && ls" }, cwd, home)).toEqual(["/repo"]);
     expect(claudeKnowledge.namedPaths("Bash", { command: "ls" }, cwd, home)).toEqual(["/repo"]);
   });
 
-  it("reads actions every statement runs, and the code it cannot read that names GitHub", () => {
-    expect(claudeKnowledgeToolCalls("Bash", { command: "bash -lc 'gh pr review 1'" }, cwd)).toEqual(
-      [{ kind: "action", action: "review", githubPost: true }],
-    );
+  it("reads the actions a command's own statements run, and not what another program runs", () => {
+    expect(claudeKnowledgeToolCalls("Bash", { command: "gh pr review 1 -a" }, cwd)).toEqual([
+      { kind: "action", action: "review" },
+    ]);
     expect(
-      claudeKnowledge.githubUnread("Bash", { command: "node -e \"x('gh pr review 1')\"" }),
-    ).toBe("node\n-e\nx('gh pr review 1')");
-    expect(claudeKnowledge.githubUnread("Bash", { command: "gh pr view 1" })).toBeNull();
-    expect(claudeKnowledge.githubUnread("Write", { file_path: "gh", content: "gh" })).toBeNull();
+      claudeKnowledgeToolCalls("Bash", { command: "node -e \"x('gh pr review 1')\"" }, cwd),
+    ).toEqual([]);
   });
 
-  it("reads a Bash call that only reads GitHub as one, and nothing else (ADR-0761)", () => {
-    const read = { command: "gh pr view 7 --json comments --jq '.comments[-1].url'" };
-    expect(claudeKnowledge.githubReadsOnly("Bash", read)).toBe(true);
-    expect(claudeKnowledge.githubReadsOnly("Bash", { command: "bash ./post.sh" })).toBe(false);
-    expect(claudeKnowledge.githubReadsOnly("Bash", {})).toBe(false);
+  it("gives the turn judgment each call as written, without the content a file tool writes (ADR-0808)", () => {
+    const curl =
+      'curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews -d \'{"event":"APPROVE"}\'';
+    expect(claudeTurnCall("Bash", { command: curl })).toEqual({
+      text: `Bash ${JSON.stringify({ command: curl })}`,
+      filesOnly: false,
+    });
+    expect(claudeTurnCall("Write", { file_path: "/repo/a.md", content: "secret body" })).toEqual({
+      text: 'Write {"file_path":"/repo/a.md"}',
+      filesOnly: true,
+    });
     expect(
-      claudeKnowledge.githubReadsOnly("Write", { file_path: "x", content: "gh pr view" }),
-    ).toBe(false);
+      claudeTurnCall("Edit", { file_path: "a.ts", old_string: "x", new_string: "y" }).text,
+    ).toBe('Edit {"file_path":"a.ts"}');
+    expect(claudeTurnCall("Read", { file_path: "/repo/a.md" })).toEqual({
+      text: 'Read {"file_path":"/repo/a.md"}',
+      filesOnly: true,
+    });
+    expect(claudeTurnCall("WebFetch", { url: "https://x" })).toEqual({
+      text: 'WebFetch {"url":"https://x"}',
+      filesOnly: false,
+    });
+    expect(claudeKnowledge.turnCall("Glob", { pattern: "*.ts" }).filesOnly).toBe(true);
   });
 });
 
@@ -305,60 +318,5 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
       command: "y",
       run_in_background: true,
     });
-  });
-});
-
-describe("the files a Claude Code call surely writes (ADR-0761)", () => {
-  it("reads a file tool's text and a shell command's writes", () => {
-    const file = (name: string, content: string | null) => [{ name, path: true, content }];
-    expect(
-      claudeKnowledge.writtenFiles("Write", { file_path: "/repo/r.sh", content: "gh pr review" }),
-    ).toEqual(file("r.sh", "gh pr review"));
-    expect(
-      claudeKnowledge.writtenFiles("Edit", {
-        file_path: "/repo/r.sh",
-        old_string: "a",
-        new_string: "b",
-      }),
-    ).toEqual(file("r.sh", "b"));
-    expect(
-      claudeKnowledge.writtenFiles("MultiEdit", {
-        file_path: "/repo/r.sh",
-        edits: [{ new_string: "a" }, { new_string: "b" }],
-      }),
-    ).toEqual(file("r.sh", "a\nb"));
-    expect(
-      claudeKnowledge.writtenFiles("NotebookEdit", {
-        notebook_path: "/repo/n.ipynb",
-        new_source: "x",
-      }),
-    ).toEqual(file("n.ipynb", "x"));
-    expect(claudeKnowledge.writtenFiles("Bash", { command: "echo hi > ./r.sh" })).toEqual(
-      file("r.sh", "hi"),
-    );
-    expect(claudeKnowledge.writtenFiles("Read", { file_path: "/repo/r.sh" })).toEqual([]);
-  });
-
-  it("reads what a later call runs from a file an earlier call wrote", () => {
-    const earlier = claudeKnowledge.writtenFiles("Write", {
-      file_path: "/repo/r.sh",
-      content: "gh pr review 7 -a",
-    });
-    expect(claudeKnowledgeToolCalls("Bash", { command: "sh /repo/r.sh" }, cwd, earlier)).toEqual([
-      { kind: "action", action: "review", githubPost: true },
-    ]);
-    expect(claudeKnowledgeToolCalls("Bash", { command: "sh /repo/r.sh" }, cwd)).toEqual([]);
-    const writer = claudeKnowledge.writtenFiles("Write", {
-      file_path: "/repo/w.sh",
-      content: "printf 'gh pr review 7 -a' > s.sh",
-    });
-    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" }, writer)).toEqual([
-      { name: "s.sh", path: false, content: "gh pr review 7 -a" },
-    ]);
-    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" })).toEqual([]);
-    const copied = claudeKnowledge.writtenFiles("Bash", { command: "cp a ./hh" });
-    expect(claudeKnowledge.githubUnread("Bash", { command: "./hh pr review" }, copied)).toBe(
-      "hh pr review",
-    );
   });
 });

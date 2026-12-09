@@ -5,6 +5,7 @@ import { openProcessCostScopes, type OpenProcessCostScope } from "@lervo/reposit
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import type { TerminalContextKind } from "./terminal-context-request.js";
 import type { TerminalContextOverrunReason } from "./terminal-context-server.js";
+import { recentEventLoopStalls, type EventLoopStall } from "./terminal-event-loop-stalls.js";
 
 export interface TerminalContextExitLine {
   at: string;
@@ -17,6 +18,11 @@ export interface TerminalContextExitLine {
     open: readonly OpenProcessCostScope[];
     /** Open scopes past the listed ones. */
     openOmitted: number;
+    /**
+     * The process's latest event-loop stalls of a second or more, oldest first: synchronous work
+     * that held every scope, including work that ended before the exit (pli_c65a9dd1).
+     */
+    stalls: readonly EventLoopStall[];
   };
 }
 
@@ -29,8 +35,9 @@ export function terminalContextExitLine(
   at: Date = new Date(),
 ): TerminalContextExitLine {
   const { scopes: open, omitted: openOmitted } = openProcessCostScopes();
+  const stalls = recentEventLoopStalls();
   return {
     at: at.toISOString(),
-    contextServerExit: { lane, reason, kind, running, open, openOmitted },
+    contextServerExit: { lane, reason, kind, running, open, openOmitted, stalls },
   };
 }

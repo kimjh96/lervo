@@ -1,6 +1,5 @@
 import { motion } from "@lervo/design-tokens";
 
-import { fadeItem } from "./item-fade";
 import { reducedMotion } from "./reduced-motion";
 
 /** What marks a Presence layer, so a place tells its own layers from those of a nested place. */
@@ -130,11 +129,20 @@ export function restartLeaving(
  * Turns content that comes back while it leaves around on a new clock (ADE motion, rule 3): it
  * ends its leaving and fades in from the opacity on screen over the whole of `enter`, as the
  * content it replaces leaves over the same time. Returns the fade, or nothing when it is whole.
+ *
+ * The fade names its whole end instead of ending at the value beneath it, as a list row's return
+ * (`fadeItem`) does. Ending its leaving mark starts the content's own CSS arrival again beneath the
+ * fade, such as an image's `lervo-appear`, and an end taken from beneath followed that arrival up
+ * from nothing: an image moved back to while it left showed 0.88 of an image at 48 ms (#1548).
  */
 export function turnAround(element: HTMLElement): Animation | null {
   const opacity = Number(getComputedStyle(element).opacity);
   unmarkLeaving(element);
-  return fadeItem(element, "return", opacity);
+  if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return null;
+  return element.animate([{ opacity }, { opacity: 1 }], {
+    duration: motion.enterMs,
+    easing: motion.fadeEasing,
+  });
 }
 
 /** Ends an element's leaving mark, and gives back the inline values its leaving held. */
