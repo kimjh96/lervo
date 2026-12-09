@@ -10,7 +10,7 @@ import styles from "./EditableName.module.css";
  * a heading's name stays a heading's.
  *
  * At rest it reads as the name. Under the pointer it takes the quiet fill the field shows,
- * reaching out by its padding so not one glyph moves, and a press steps that fill. The keyboard's
+ * reaching out by its padding so not one glyph moves, and a press keeps that fill. The keyboard's
  * focus draws the ring inside the fill, and a field the keyboard opened, by Return or Space, keeps
  * the ring until its first key (ADE patterns, "Focus is always visible"; mockup ade-text-field).
  * Return or Escape gives the focus back to the name.

@@ -1,19 +1,21 @@
 /* A sub-conversation's title follows its parent's, quieter, with a small chevron between
-   (ADR-0666). */
+   (ADR-0666). The title's fill reaches out by its padding, so the gap before it is that padding,
+   and the fill stops at the chevron rather than over it (Bora, #1572). */
 .trail {
   display: inline-flex;
-  gap: var(--space-6);
+  gap: var(--space-8);
   align-items: center;
   min-width: 0;
   max-width: 100%;
   color: var(--color-text-tertiary);
 }
 
-/* The parent and its chevron, which come and go together in their own place. */
+/* The parent and its chevron, which come and go together in their own place, the chevron as far
+   from the parent's words as from the title's. */
 .parentTrail {
   display: inline-flex;
   flex: none;
-  gap: var(--space-6);
+  gap: var(--space-8);
   align-items: center;
   /* The parent's words read regular beside the bold title, and never wrap. */
   font-weight: var(--font-weight-regular);

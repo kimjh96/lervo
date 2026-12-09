@@ -89,14 +89,6 @@
   transition: opacity var(--motion-duration-leave) var(--motion-easing-fade);
 }
 
-.remove:active {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-opaque)
-  );
-}
-
 /* The remove button fades in on hover, and on keyboard focus within the thumbnail, so Tab
    reaches it right after the thumbnail; it fades out as the pointer leaves. */
 .tile:hover .remove,

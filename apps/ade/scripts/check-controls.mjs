@@ -3,9 +3,14 @@
 // as if it could act. On 2026-12-04 a sheet's "Remove Role" and "Edit Role", the project sheet's
 // location, and a question's options stayed at full strength while disabled and still lit up on
 // hover.
+//
+// It also keeps a held control in its hover look (ADE design system, "States"): no stylesheet
+// styles `:active`. Until pli_f72d03f2 a held control mixed a step of its own into its fill, which
+// the color transition faded in, so a press read as a flicker (Mira).
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
+import { interfaceFiles } from "./interface-sources.mjs";
 import { controls, interfaceModules, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
 import { argumentsOf, simplesOf, splitOutside } from "./selectors.mjs";
@@ -62,6 +67,22 @@ export function disabledViolations(css, stylesheet, className) {
   return violations;
 }
 
+/**
+ * The rules of one stylesheet that style a control while it is held down, read as CSS resolves
+ * them, so a nested `&:active` counts. A stylesheet the check cannot read is named rather than
+ * passed.
+ */
+export function heldViolations(css, stylesheet) {
+  const { source, unread } = readSheet(css);
+  if (unread.length > 0)
+    return unread.map((reason) => `${stylesheet}: cannot read the stylesheet: ${reason}`);
+  return rulesOf(source)
+    .filter(({ selector }) => /:active\b/u.test(selector))
+    .map(
+      ({ selector }) => `${stylesheet}: ${selector} styles a held control, which keeps its hover`,
+    );
+}
+
 /** Every violation in the interface's components. */
 export async function checkControls(root) {
   const { sources, sourceOf } = await interfaceModules(root);
@@ -90,6 +111,10 @@ export async function checkControls(root) {
         relative(root, stylesheet),
         className,
       ),
+    );
+  for await (const stylesheet of interfaceFiles(root, /\.css$/u))
+    violations.push(
+      ...heldViolations(await readFile(stylesheet, "utf8"), relative(root, stylesheet)),
     );
   return violations.sort();
 }

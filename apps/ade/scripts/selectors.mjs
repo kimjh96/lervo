@@ -1,5 +1,5 @@
-// Reading CSS selector text for the ADE's stylesheet checks (check-controls, check-pressed,
-// check-settings, check-motion): seeing only its top level, splitting a selector list or a selector only outside
+// Reading CSS selector text for the ADE's stylesheet checks (check-controls, check-settings,
+// check-motion): seeing only its top level, splitting a selector list or a selector only outside
 // brackets, parentheses, and quotes, naming its simple selectors and the classes of its subject, and
 // weighing it as the cascade does.
 

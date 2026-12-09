@@ -38,18 +38,6 @@
   );
 }
 
-/* Held down, the deeper tint lifts by the pressed step instead of taking a step of the primary
-   text color: the deeper tint is already the most that keeps the words at 4.5:1, and a step of
-   the primary text color brought the failed color to 3.9:1 in light mode (ADE design system,
-   "States"). A lighter tint only raises the words' contrast, in both modes. */
-.mention:active {
-  background: color-mix(
-    in srgb,
-    var(--mention-color) calc((var(--mention-active) - var(--opacity-tint-pressed)) * 100%),
-    transparent
-  );
-}
-
 .mention:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);

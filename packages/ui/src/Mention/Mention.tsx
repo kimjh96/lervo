@@ -5,9 +5,8 @@ import styles from "./Mention.module.css";
 /**
  * A team agent's @Name in running text that opens a popover about it: a tinted pill that wraps
  * with the line. `backed` is the link's tint, for a name a work record backs; `unsent` is the
- * failed color's, for a name that called nobody (Mira, 2026-12-03). Under the pointer and while
- * its popover is open the tint deepens, and a press lifts it a step, which keeps the words above
- * 4.5:1.
+ * failed color's, for a name that called nobody (Mira, 2026-12-03). Under the pointer, while held,
+ * and while its popover is open the tint deepens, which keeps the words at 4.5:1 or more.
  *
  * It is a button in the text: a press, Return, or Space calls `onPress`, and the place that holds
  * it opens and closes the popover, hangs it from `ref`, and reports it through `expanded`.

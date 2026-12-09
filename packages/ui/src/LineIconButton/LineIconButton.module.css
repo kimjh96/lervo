@@ -31,15 +31,6 @@
   background: var(--color-surface-hover-filled);
 }
 
-/* Held down, the quiet fill takes a step of the primary text color (ADE design system, "States"). */
-.button:active {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-hover-filled)
-  );
-}
-
 .button:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);

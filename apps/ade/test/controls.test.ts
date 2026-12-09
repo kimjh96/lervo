@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The control check is a plain build script without type declarations.
-import { checkControls, disabledViolations } from "../scripts/check-controls.mjs";
+import { checkControls, disabledViolations, heldViolations } from "../scripts/check-controls.mjs";
 
 describe("the disabled control check", () => {
   it("finds no disabled control that looks as if it could act", async () => {
@@ -52,6 +52,24 @@ describe("the disabled control check", () => {
   it("names a stylesheet it cannot read rather than passing it", () => {
     expect(disabledViolations(".a { opacity: 0", "x.css", "a")).toEqual([
       "x.css: cannot read the stylesheet: Unclosed block",
+    ]);
+    expect(heldViolations(".a { opacity: 0", "x.css")).toEqual([
+      "x.css: cannot read the stylesheet: Unclosed block",
+    ]);
+  });
+});
+
+describe("the held control check", () => {
+  it("rejects a held look, flat or nested, and passes a hover that holds while pressed", () => {
+    const css = `
+      .flat:active:not(:disabled) { background: var(--color-surface-selected); }
+      .nested { cursor: pointer; &:active { filter: brightness(0.9); } }
+      .hover:hover:not(:disabled) { background: var(--color-surface-hover); }
+      .activeLook[data-active] { background: var(--color-surface-selected); }
+    `;
+    expect(heldViolations(css, "x.css")).toEqual([
+      "x.css: .flat:active:not(:disabled) styles a held control, which keeps its hover",
+      "x.css: .nested:active styles a held control, which keeps its hover",
     ]);
   });
 });

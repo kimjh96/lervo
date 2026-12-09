@@ -9,11 +9,6 @@
   cursor: pointer;
 }
 
-/* Held down, the mark darkens a step, as a photo does when pressed (ADE design system, "States"). */
-.button:active {
-  filter: brightness(var(--filter-image-pressed));
-}
-
 .button:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);

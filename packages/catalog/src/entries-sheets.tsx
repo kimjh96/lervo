@@ -151,7 +151,7 @@ export const sheetEntries: readonly Entry[] = [
     module: "EditableName",
     name: "Editable name",
     purpose:
-      "A name pressed to rename it where it shows, in the type of what holds it. Under the pointer it takes the quiet fill its field edits in, a press steps that fill, and the keyboard's focus draws the ring inside it; Return or Space opens the field with the ring until its first key.",
+      "A name pressed to rename it where it shows, in the type of what holds it. Under the pointer it takes the quiet fill its field edits in, a press keeps that fill, and the keyboard's focus draws the ring inside it; Return or Space opens the field with the ring until its first key.",
     use: ["A conversation's title in its header", "An agent's name at the head of its profile"],
     avoid: [
       "A name that cannot change, which stays text",
