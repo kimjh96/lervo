@@ -51,7 +51,7 @@ const NORMALIZATION_ADAPTER_VERSION = "3";
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 /** The longest system prompt the no-tool runner sends; a longer one fails every call that uses it. */
-export const PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH = 8_192;
+const PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH = 8_192;
 
 /**
  * Runs one provider turn with the no-tool provider boundary. The caller owns the response schema and validation;

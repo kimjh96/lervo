@@ -1,17 +1,32 @@
 import * as knowledge from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH } from "../src/index.js";
+import { createNoCapabilityProviderJsonRunner } from "../src/index.js";
+import * as processHost from "../src/process-host.js";
+import { strategyFor } from "./provider-strategies.js";
 
-// The runner refuses a longer system prompt before it starts the provider, so an instruction that
-// grows past the bound fails every call that uses it; each one is held to the bound here.
+// The runner refuses a system prompt it cannot send before it starts the provider, so an
+// instruction that grows past its bound fails every call that uses it; each one is offered here.
 const instructions = Object.entries(knowledge).filter(
   (entry): entry is [string, string] =>
     /Instruction$/u.test(entry[0]) && typeof entry[1] === "string",
 );
 
+const runnerFor = (systemPrompt: string) =>
+  createNoCapabilityProviderJsonRunner({ strategy: strategyFor("claude"), systemPrompt });
+
+beforeEach(() => {
+  vi.spyOn(processHost, "runProcess").mockImplementation(async () => ({
+    status: "completed",
+    exitCode: 0,
+    stderr: "",
+    stdout: "1.2.3",
+  }));
+});
+afterEach(() => vi.restoreAllMocks());
+
 describe("provider system prompts", () => {
-  it("finds the instructions it checks", () => {
+  it("finds the instructions it offers", () => {
     expect(instructions.map(([name]) => name)).toEqual(
       expect.arrayContaining([
         "instructionCaptureAssessmentInstruction",
@@ -20,9 +35,13 @@ describe("provider system prompts", () => {
     );
   });
 
-  it.each(instructions)("%s fits the no-tool runner's system prompt", (_name, instruction) => {
-    expect(instruction).toBe(instruction.trim());
-    expect(instruction.length).toBeGreaterThan(0);
-    expect(instruction.length).toBeLessThanOrEqual(PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH);
+  it("refuses a system prompt one character too long", async () => {
+    await expect(runnerFor("x".repeat(8_193))).rejects.toMatchObject({
+      code: "knowledge_compile_failed",
+    });
+  });
+
+  it.each(instructions)("the no-tool runner accepts %s", async (_name, instruction) => {
+    await expect(runnerFor(instruction)).resolves.toBeDefined();
   });
 });

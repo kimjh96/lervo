@@ -73,7 +73,7 @@ Copying the section's text into the owner's words is no answer. The copy is not 
 - `instruction-capture-cited-rejudge.test.ts`: no call while hashes match, re-anchoring on agreement, divergence on disagreement with no second call for the same bytes, the mark clearing when the section returns while the other sections keep theirs, a removed section diverging without a call, a failed call changing no mark and waiting an hour, a due rule judged after two rules whose check always fails, a deferred call stopping the pass, and a rule out of force dropping its marks.
 - `instruction-capture-cited-rejudge.test.ts`: a diverged rule is queued once for restatement with the owner's words, its sections, and its ID, and a later edit queues it again.
 - `instruction-capture-stage.test.ts`: a queued restatement reaches the assessment and the check with the current sections, and its applied candidate deletes the old rule and cites the new hashes. Two disagreements hold it as `cross_check_disagreed` with the old rule still in force. A restatement equal to the rule is held as `restatement_unchanged`.
-- `system-prompt-bound.test.ts`: every exported provider instruction fits the no-tool runner's 8,192-character system prompt.
+- `system-prompt-bound.test.ts`: the no-tool runner accepts every exported provider instruction as its system prompt and refuses one of 8,193 characters.
 - `operating-attention-ownership.test.ts`: `cited_section_diverged` is agent-owned Lervo debt that the knowledge resident works, and an agent's when the restatement could not be queued.
 
 ## Rollout
