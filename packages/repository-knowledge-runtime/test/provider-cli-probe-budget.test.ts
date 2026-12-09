@@ -60,7 +60,6 @@ function input() {
     activeCalls: 0,
     reason: null,
     nextReprobeAt: null,
-    foregroundShareNextAt: null,
   });
   const release = vi.fn(async () => {});
   vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValue({

@@ -3,6 +3,7 @@ import type { AgentWorkspace, WorkforceAssignment } from "@lervo/agent-workforce
 import { convergenceWorkspaceRetirement } from "../src/workspace-retention.js";
 
 describe("convergence workspace retirement decision", () => {
+  const runRoots = ["/repository", "/repository/.lervo/state/knowledge/store-view/tree"];
   const ownedRoot = "/repository/.lervo/state/knowledge/convergence-workspaces";
   const workspace = (overrides: Partial<AgentWorkspace> = {}) =>
     ({
@@ -30,8 +31,7 @@ describe("convergence workspace retirement decision", () => {
     w: AgentWorkspace,
     a: WorkforceAssignment | undefined,
     obligationSettled = false,
-  ) =>
-    convergenceWorkspaceRetirement({ workspace: w, assignment: a, obligationSettled, ownedRoot });
+  ) => convergenceWorkspaceRetirement({ workspace: w, assignment: a, obligationSettled, runRoots });
 
   it("retires settled, closed, and superseded checkouts", () => {
     expect(
@@ -45,6 +45,35 @@ describe("convergence workspace retirement decision", () => {
       decide(workspace(), assignment({ status: "leased", lease: { generation: 2 } } as never)),
     ).toBe("lease_superseded");
     expect(decide(workspace(), assignment({ lastLeaseGeneration: 2 }))).toBe("lease_superseded");
+  });
+
+  it("retires a checkout convergence made in the checkout's view under store authority", () => {
+    const view = `${runRoots[1]}/.lervo/state/knowledge/convergence-workspaces`;
+    expect(
+      decide(
+        workspace({
+          state: "integrated",
+          ownerWorkspacePath: `${view}/asn_0123456789abcdef01234567/lease-1/integrator`,
+          executionKind: "integrator",
+        }),
+        assignment({ status: "completed" }),
+        true,
+      ),
+    ).toBe("obligation_settled");
+    // Another checkout's view, and a path that only resembles the view's, stay out of reach.
+    for (const root of [
+      "/other/.lervo/state/knowledge/store-view/tree",
+      "/repository/.lervo/state/knowledge/store-view/tree/nested",
+    ])
+      expect(
+        decide(
+          workspace({
+            ownerWorkspacePath: `${root}/.lervo/state/knowledge/convergence-workspaces/asn_0123456789abcdef01234567/lease-1/worker`,
+          }),
+          assignment({ status: "completed" }),
+          true,
+        ),
+      ).toBeNull();
   });
 
   it("retains every checkout a later effect can still read", () => {

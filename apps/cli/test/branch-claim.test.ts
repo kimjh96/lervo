@@ -132,16 +132,19 @@ describe("a branch another live conversation holds", () => {
     }
   });
 
-  it("resolves a push with no refspec from the upstream, and refuses a tracker's holder", async () => {
+  it("resolves a push with no refspec from the upstream, and lets one of two conversations push", async () => {
     await git(app.repository, "config", "push.default", "upstream");
     await git(app.second.worktree, "branch", `--set-upstream-to=origin/${logFormat}`);
     try {
-      expect(denial(await bash(app.second, "git push"))).toContain(`Branch \`${logFormat}\``);
+      // The second conversation only tracks the first's branch: it is refused and told why.
+      const refused = denial(await bash(app.second, "git push"));
+      expect(refused).toContain(`Branch \`${logFormat}\``);
+      expect(refused).toContain(`"Log format" (\`${app.first.workspaceId}\`)`);
+      expect(refused).toContain("has it checked out in");
       expect(denial(await bash(app.second, "git push origin"))).toContain("Log format");
-      // The second conversation now tracks the first's branch, so it holds it against the first.
-      const reason = denial(await bash(app.first, "git push"));
-      expect(reason).toContain('"Retry budget"');
-      expect(reason).toContain("which tracks it");
+      // The first has the branch checked out under its own name, so a tracker does not hold it.
+      expect(await bash(app.first, "git push")).toBe("{}\n");
+      expect(await bash(app.first, `git push origin HEAD:${logFormat}`)).toBe("{}\n");
     } finally {
       await git(app.second.worktree, "branch", "--unset-upstream");
       await git(app.repository, "config", "--unset", "push.default");

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 import { registerAgent } from "@lervo/agent-workforce";
@@ -1389,11 +1390,8 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
     await share?.release();
     expect(share).not.toBeNull();
-    const granted = await knowledgeProviderAdmissionState({
-      provider: "claude",
-      directory: f.admissionDirectory,
-    });
-    expect(granted.foregroundShareNextAt).not.toBeNull();
+    const granted = shareGrants(f.admissionDirectory);
+    expect(granted).toEqual([{ share_class: "owner_turns", granted_at: expect.any(Number) }]);
     const quantum = { remaining: 1 };
     const result = await workerTurn(f, quantum)(true);
     // The assessment and its cross-check run now, instead of waiting for a share every repository
@@ -1407,13 +1405,19 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await readdir(resolve(f.root, KEPT_ROOT)).catch(() => [])).toEqual([]);
     // Neither spent the worker turn's call or took the share: convergence keeps both.
     expect(quantum.remaining).toBe(1);
-    const state = await knowledgeProviderAdmissionState({
-      provider: "claude",
-      directory: f.admissionDirectory,
-    });
-    expect(state.foregroundShareNextAt).toBe(granted.foregroundShareNextAt);
+    expect(shareGrants(f.admissionDirectory)).toEqual(granted);
     expect((await readInstructionCaptureState(f.root)).budget.assessmentsToday).toBe(1);
   });
+
+  /** The foreground share's class grants (ADR-0755): a call outside the share adds none. */
+  function shareGrants(directory: string) {
+    const db = new DatabaseSync(resolve(directory, "admission.sqlite"));
+    try {
+      return db.prepare("SELECT share_class, granted_at FROM foreground_share_classes").all();
+    } finally {
+      db.close();
+    }
+  }
 
   /**
    * A queued turn whose cross-check the provider's usage limit deferred, so it is kept, and the

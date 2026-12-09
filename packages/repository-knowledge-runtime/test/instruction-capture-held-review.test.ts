@@ -28,6 +28,7 @@ import {
 } from "../src/instruction-capture-held-rule.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
+import { openAdmissionDatabase } from "../src/provider-admission-database.js";
 import {
   emptyInstructionCaptureState,
   readInstructionCaptureState,
@@ -109,6 +110,19 @@ async function reviewFixture(plan: Record<string, unknown>) {
     cycle,
     admitProvider,
   };
+}
+
+/** When the host last granted the owner-turns share class a call, or null when it never did. */
+async function ownerTurnsGrantedAt(directory: string): Promise<number | null> {
+  const db = await openAdmissionDatabase(directory);
+  try {
+    const row = db
+      .prepare("SELECT granted_at FROM foreground_share_classes WHERE share_class=?")
+      .get("owner_turns") as { granted_at: number | null } | undefined;
+    return row?.granted_at ?? null;
+  } finally {
+    db.close();
+  }
 }
 
 /** Three rephrasings and one open rule held as files, and the pill color held by a cycle. */
@@ -294,16 +308,8 @@ describe("held-capture review (ADR-0710)", () => {
     // A day later the open items are due by date, but the rules did not change: no call is needed.
     await f.cycle(new Date("2026-12-05T02:00:00.000Z"), true);
     expect(await f.calls()).toHaveLength(1);
-    // Another repository's turn-time call right after still finds the share unspent. Admission
-    // reads the host clock, as the review's own admission did.
-    const other = await acquireKnowledgeProviderAdmission({
-      repositoryRoot: "/repo/other",
-      provider: "claude",
-      liveWorkPending: async () => true,
-      directory: f.admissionDirectory,
-    });
-    expect(other).not.toBeNull();
-    await other?.release();
+    // The share admitted the review, which gave its grant back: owner turns were never served.
+    expect(await ownerTurnsGrantedAt(f.admissionDirectory)).toBeNull();
   });
 
   it("spends the foreground share on a review that calls", { timeout: 60_000 }, async () => {
@@ -314,15 +320,8 @@ describe("held-capture review (ADR-0710)", () => {
     expect(await f.calls()).toEqual([
       expect.objectContaining({ task: "held_capture_review", heldCount: 5 }),
     ]);
-    // The call took the share, so another repository's turn-time call right after waits its spacing.
-    await expect(
-      acquireKnowledgeProviderAdmission({
-        repositoryRoot: "/repo/other",
-        provider: "claude",
-        liveWorkPending: async () => true,
-        directory: f.admissionDirectory,
-      }),
-    ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
+    // The call kept its grant, so owner turns count as served in the class order.
+    expect(await ownerTurnsGrantedAt(f.admissionDirectory)).not.toBeNull();
   });
 
   it("keeps the record of a closed rule for 30 days, then removes it", async () => {
