@@ -4,36 +4,26 @@
 // skipped part of it while a slow frame was drawn. The scenario opens the project list and the Add
 // Project menu, which is the shared popover, cold and again, and reports each opening's steps.
 
+import { largestOfAll, largestStep, type OpeningFrame } from "./opening-steps";
 import { nextPaint, type Report, rounded, startScreen, waitFor } from "./page";
 
-/** The keyframes an opening plays: content fades in, and glass rises. */
-const OPENINGS = new Set(["lervo-appear", "lervo-glass-open"]);
 /** How long an opening is watched after its first frame: longer than `motion.duration.enter`. */
 const WATCH_MS = 400;
 const SETTLE_FRAMES = 20;
 /** The project list's last row, which opens the Add Project menu (`projects.add`). */
 const ADD_PROJECT = "Add Project";
-
-/** One frame of an opening: when it was drawn, and the opening's time in it, if it had begun. */
-interface Frame {
-  at: number;
-  time: number | null;
-}
-
-function openingOf(surface: Element): Animation | null {
-  for (const animation of surface.getAnimations({ subtree: true }))
-    if (animation instanceof CSSAnimation && OPENINGS.has(animation.animationName))
-      return animation;
-  return null;
-}
+const OPENINGS = ["listCold", "menuCold", "menuWarm", "listWarm"];
 
 /**
- * The first element in what `nodes` add, if any: the surface the press opened, whether a presence
- * layer or a glass surface portalled on its own, as the popover menu is. A surface that plays no
- * opening shows at once, so the scenario reports it rather than waiting for a motion that never plays.
+ * The motion an added element opens with: the first animation in its subtree that ends, whatever
+ * plays it (a CSS keyframe or the Web Animations API) and whatever its name, so a renamed keyframe
+ * is still watched; a loop such as a spinner never ends and is not an opening.
  */
-function addedSurface(nodes: NodeList): Element | null {
-  for (const node of nodes) if (node instanceof Element) return node;
+function openingOf(element: Element): Animation | null {
+  for (const animation of element.getAnimations({ subtree: true })) {
+    const end = Number(animation.effect?.getComputedTiming().endTime ?? 0);
+    if (Number.isFinite(end) && end > 0) return animation;
+  }
   return null;
 }
 
@@ -42,33 +32,30 @@ async function settle(): Promise<void> {
 }
 
 /**
- * Runs `open` and records, frame by frame, the opening of the first surface it adds. The largest step
- * between two frames' opening times is how much of the motion one frame skipped; at 60 Hz a whole
- * motion steps by about 17 ms.
+ * Runs `open` and records, frame by frame, the first opening among the elements it adds, in the
+ * order they were added: a live region or another still element added first does not stand for
+ * the surface. The largest step between two frames' opening times is how much of the motion one
+ * frame skipped; at 60 Hz a whole motion steps by about 17 ms. An opening that showed no motion is
+ * reported as not measured, never as a step of nothing.
  */
 async function opening(name: string, open: () => void): Promise<Report> {
   await settle();
-  let surface: Element | null = null;
-  let addedAt = Number.NaN;
+  const added: Element[] = [];
   const observer = new MutationObserver((records) => {
-    for (const record of records) {
-      if (surface !== null) return;
-      surface = addedSurface(record.addedNodes);
-      if (surface !== null) addedAt = performance.now();
-    }
+    for (const record of records)
+      for (const node of record.addedNodes) if (node instanceof Element) added.push(node);
   });
   observer.observe(document.body, { childList: true, subtree: true });
   const openedAt = performance.now();
   open();
-  const frames: Frame[] = [];
-  let enters = false;
+  const frames: OpeningFrame[] = [];
+  let motion: Animation | null = null;
   const deadline = openedAt + 5000;
   while (performance.now() < deadline) {
     const at = await nextPaint();
-    const added: Element | null = surface;
-    if (added === null) continue;
-    const time = openingOf(added)?.currentTime ?? null;
-    if (time !== null) enters = true;
+    if (added.length === 0) continue;
+    for (const element of added) motion ??= openingOf(element);
+    const time = motion?.currentTime ?? null;
     frames.push({ at, time: time === null ? null : Number(time) });
     const first = frames[0];
     if (first !== undefined && at - first.at > WATCH_MS) break;
@@ -76,18 +63,13 @@ async function opening(name: string, open: () => void): Promise<Report> {
   observer.disconnect();
   const first = frames[0];
   if (first === undefined) return { [`${name}Error`]: "nothing_added" };
-  let largestStep = 0;
-  let previous: Frame | null = null;
-  for (const frame of frames) {
-    if (frame.time !== null)
-      largestStep = Math.max(largestStep, frame.time - (previous?.time ?? 0));
-    previous = frame;
-  }
+  const step = largestStep(frames);
   return {
-    [`${name}Enters`]: enters,
-    [`${name}AddedMs`]: rounded(addedAt - openedAt),
-    [`${name}FirstFrameMs`]: rounded((frames[1]?.at ?? Number.NaN) - first.at),
-    [`${name}LargestStepMs`]: rounded(largestStep),
+    ...(step === null
+      ? { [`${name}Error`]: "no_opening" }
+      : { [`${name}LargestStepMs`]: rounded(step) }),
+    // From the press to the first frame that showed what it added.
+    [`${name}FirstFrameMs`]: rounded(first.at - openedAt),
     [`${name}Frames`]: frames
       .slice(0, 12)
       .map(
@@ -135,12 +117,15 @@ export async function openings(theme: "light" | "dark"): Promise<Report> {
   await listOpen(false);
   const listAgain = await opening("listWarm", press(row));
   const report: Report = { theme, ...list, ...menu, ...menuAgain, ...listAgain };
-  // The largest step of every opening; an opening that was not measured leaves none to judge.
-  const names = ["listCold", "menuCold", "menuWarm", "listWarm"];
-  const steps = names.flatMap((name) => {
+  // The largest step of every opening; one opening that was not measured leaves none to judge,
+  // and the scenario names it as a problem.
+  const steps = OPENINGS.map((name) => {
     const step = report[`${name}LargestStepMs`];
-    return typeof step === "number" ? [step] : [];
+    return typeof step === "number" ? step : null;
   });
-  if (steps.length === names.length) report.largestStepMs = Math.max(...steps);
+  const largest = largestOfAll(steps);
+  if (largest !== null) report.largestStepMs = largest;
+  const missed = OPENINGS.filter((_, index) => steps[index] === null);
+  if (missed.length > 0) report.problems = `${missed.join(", ")} not measured`;
   return report;
 }
