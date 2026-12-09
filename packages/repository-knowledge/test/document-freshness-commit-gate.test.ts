@@ -209,6 +209,18 @@ describe("ADR-0716 commit check", () => {
     ).toEqual(["relation_web_missing", "deadline_exceeded"]);
   });
 
+  it("records a caller with no time left as past the bound before reading anything", async () => {
+    // No web is stored, so a check that read one would report relation_web_missing instead.
+    const root = await checkout();
+    for (const stagedPaths of [["packages/hub/src/server.ts"], null])
+      expect(
+        await checkDocumentFreshnessAtCommit({ root, stagedPaths, now, deadlineMs: 0 }),
+      ).toMatchObject({ status: "unchecked", reasonCode: "deadline_exceeded" });
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["deadline_exceeded", "deadline_exceeded"]);
+  });
+
   it("reads the main checkout's web and state for a linked worktree", async () => {
     const main = await checkout();
     const worktree = await checkout();

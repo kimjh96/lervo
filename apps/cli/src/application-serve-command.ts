@@ -36,6 +36,7 @@ import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
 import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
 import { residentWorkLink } from "./work-link-resident.js";
+import { KeptNotices, keptNoticesPath } from "./work-notices-kept.js";
 import { notingJoinFailures, RoomJoinFailures } from "./room-join-failures.js";
 
 const transcripts = new WorkspaceTranscripts();
@@ -127,6 +128,9 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     keepOwnerWords,
     settleOwnerWords,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
+    keptNotices: new KeptNotices(keptNoticesPath(), (message) => {
+      process.stderr.write(`${message}\n`);
+    }),
     workLink: (notice) =>
       residentWorkLink(
         (message) => {
