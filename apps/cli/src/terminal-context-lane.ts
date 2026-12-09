@@ -13,6 +13,7 @@ import {
   serveAcceptedTerminalContext,
   type TerminalContextRunner,
 } from "./terminal-context-server.js";
+import { parkedTerminalWorkSettled } from "./terminal-parked-work.js";
 
 /**
  * The lane's side of its IPC channel: `process` in a lane process. `send` always gets a callback:
@@ -27,7 +28,7 @@ export interface TerminalContextLaneChannel {
 
 export interface TerminalContextLane {
   busy(): boolean;
-  /** Resolves once the request the lane holds, if any, has answered and drained. */
+  /** Resolves once the request the lane holds, if any, drained, and its parked work ended. */
   finish(): Promise<void>;
 }
 
@@ -129,7 +130,10 @@ export function serveTerminalContextLane(input: {
   send({ type: "ready" });
   return {
     busy: () => busy,
+    // A Stop's answer that waits for its judgment holds no slot, but ends with the lane (ADR-0799).
     finish: () =>
-      busy ? new Promise<void>((resolveIdle) => (idle = resolveIdle)) : Promise.resolve(),
+      (busy ? new Promise<void>((resolveIdle) => (idle = resolveIdle)) : Promise.resolve()).then(
+        parkedTerminalWorkSettled,
+      ),
   };
 }
