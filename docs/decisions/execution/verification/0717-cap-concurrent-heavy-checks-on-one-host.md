@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-04
+Amended by: [ADR-0793](0793-run-background-verification-suites-under-a-host-check-slot.md) (background verification suites take a slot)
 Related: [ADR-0675](../../knowledge/maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context
@@ -68,7 +69,7 @@ The whole command holds the slot while it runs, because the shell runs it as one
 - **Claude Code sessions in `default`, `acceptEdits`, or `plan` mode.** Claude Code refuses the replaced shape there, so their heavy checks run without a slot, and the hook's context says so.
 - **A heavy check combined with other work.** A command that also runs anything outside the short commands above runs without a slot, and the hook's context says so.
 - **Heavy work a command starts indirectly.** A `git push` whose pre-push hook runs checks, this repository's `node scripts/quality/pre-push-check.mjs`, a script whose name is not listed, `bash -c "…"`, and a job the command sends to the background with `&` are not seen or outlive the slot.
-- **Processes outside agent sessions.** CI runners and a person's own terminal take no slot unless they prefix the command.
+- **Processes outside agent sessions.** CI runners and a person's own terminal take no slot unless they prefix the command. The resident's suites take one (ADR-0793).
 
 ## Rejected alternatives
 
@@ -85,9 +86,9 @@ The whole command holds the slot while it runs, because the shell runs it as one
 
 ## Verification
 
-- `apps/cli/test/check-slot-admission.test.ts`: the cap, the oldest-first order, and removal of dead and silent holders, with fake holders.
+- `packages/node-work-admission/test/check-slot-admission.test.ts`: the cap, the oldest-first order, and removal of dead and silent holders, with fake holders.
 - `apps/cli/test/check-slot-acquire.test.ts`: a wait that gives up runs nothing; a signal's own status and line; a busy database waited out, and a wait that stays busy given up; a holder that survives a busy first refresh, gives the slot back after an hour, and when the shell's ID belongs to a later process.
-- `apps/cli/test/check-slot-store.test.ts`: two stores on one database never admit past the cap, a waiting ticket learns its place, a gave-up wait leaves no row, and wait records keep only counts and durations.
+- `packages/node-work-admission/test/check-slot-store.test.ts`: two stores on one database never admit past the cap, a waiting ticket learns its place, a gave-up wait leaves no row, and wait records keep only counts and durations.
 - `apps/cli/test/heavy-check-shell.test.ts`: in `sh`, `bash`, and `zsh`, the replaced command with a stand-in slot step runs the original after 0, runs nothing after 75, 129, 130, or 143 and ends with that status, runs it with the no-slot line after 2 or when the runtime is gone, and runs it after 1 with stderr closed.
 - `apps/cli/test/heavy-check-shape.test.ts`: every listed shape is heavy, also past prefix commands; the exclusions are not; a command that also runs a server is not check-only.
 - `apps/cli/test/heavy-check-rewrite.test.ts` and `packages/adapter-claude/test/knowledge-reading.test.ts`: the replaced command through the hook runtime, the wait budget from the tool's timeout, a build followed by a server left unslotted, the permission modes, and Claude Code's answer shape.

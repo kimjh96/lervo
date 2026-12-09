@@ -6,9 +6,10 @@
 // list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
 // keeps a line the person opens or closes where it stands (`layout-following.mjs`), plays a
-// sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`), and
+// sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
 // keeps a renamed title's fill off its parent's chevron and its open field's fill under a press
-// (`layout-title.mjs`), and keeps a held mention's hover tint with its words at 4.5:1
+// (`layout-title.mjs`), keeps a held mention's hover tint with its words at 4.5:1
+// (`layout-mention-tints.mjs`), and closes mention suggestions every way a person does
 // (`layout-mentions.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
@@ -25,11 +26,12 @@ import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { arrivalChecks } from "./layout-arrivals.mjs";
-import { mentionChecks } from "./layout-mentions.mjs";
+import { mentionTintChecks } from "./layout-mention-tints.mjs";
 import { titleChecks } from "./layout-title.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { mentionChecks } from "./layout-mentions.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
 import { unsureChecks } from "./layout-unsure.mjs";
@@ -356,6 +358,7 @@ Object.assign(
   followingChecks,
   arrivalChecks,
   titleChecks,
+  mentionTintChecks,
   mentionChecks,
 );
 

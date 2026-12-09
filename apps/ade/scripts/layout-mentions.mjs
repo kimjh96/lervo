@@ -1,89 +1,100 @@
-// The layout check's mentions (ADE design system, "States"): a held mention keeps the tint it has
-// under the pointer, and its words stay at 4.5:1 or more over it, in light and dark, for a backed
-// and an unsent name. Until pli_f72d03f2 a held name took a tint of its own, which the color
-// transition faded in, so a press read as a flicker (Mira).
-/* global document, getComputedStyle -- handed to the page */
+// The layout check's mention suggestions (Lervo ADE rooms, "Mentions"; ADE motion, "Overlays"): with
+// motion on, the list the reply card's `@` opens rises on the overlay glass, and every way a person
+// closes it sinks it and takes it off the page: a pointer or Return or Tab choosing, Escape, the
+// focus leaving the card, and deleting the `@`. Until 2026-12-09 the list kept only the menu's
+// class after the menu's motion moved to the overlay glass, so no closing animation ran, its end
+// never came, and a closed list stayed on screen for good.
+/* global document, Element -- handed to the page */
 import assert from "node:assert/strict";
 
-/** Longer than a mention's color change. */
-const SETTLED_MS = 400;
+const LIST = "#mention-suggestions";
+const FIELD = "textarea";
+/** Longer than the closing and the overlay's fallback, so a list that stays has stayed. */
+const GONE_MS = 1500;
+/** Longer than a list takes to start rising once it shows. */
+const RISE_MS = 500;
 
-/** The least contrast a mention's words keep (WCAG AA for text). */
-const LEAST_CONTRAST = 4.5;
+/** Records each animation that starts on the list, by name, from before the list opens. */
+const keepListAnimations = (page) =>
+  page.evaluate((selector) => {
+    const listening = globalThis.__listAnimations !== undefined;
+    globalThis.__listAnimations = [];
+    if (listening) return;
+    document.addEventListener(
+      "animationstart",
+      (event) => {
+        if (event.target instanceof Element && event.target.matches(selector))
+          globalThis.__listAnimations.push(event.animationName);
+      },
+      true,
+    );
+  }, LIST);
 
-/**
- * The mention's tint and words, and the backdrop under it, as the page computes them, each as
- * `[red, green, blue, alpha]` with channels from 0 to 1.
- */
-const colorsOf = (page, selector) =>
-  page.evaluate((at) => {
-    const parse = (color) => {
-      const srgb = /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/u.exec(
-        color,
-      );
-      if (srgb !== null) return [srgb[1], srgb[2], srgb[3], srgb[4] ?? 1].map(Number);
-      const rgb = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/u.exec(color);
-      if (rgb === null) throw new Error(`cannot read the color ${color}`);
-      return [rgb[1] / 255, rgb[2] / 255, rgb[3] / 255, Number(rgb[4] ?? 1)];
-    };
-    const mention = document.querySelector(at);
-    const style = getComputedStyle(mention);
-    return {
-      tint: parse(style.backgroundColor),
-      words: parse(style.color),
-      backdrop: parse(getComputedStyle(mention.parentElement).backgroundColor),
-    };
-  }, selector);
+const listAnimations = (page) => page.evaluate(() => globalThis.__listAnimations);
 
-/** `top` laid over the opaque `bottom`. */
-const over = (top, bottom) =>
-  bottom.map((channel, index) => top[index] * top[3] + channel * (1 - top[3]));
-
-const luminance = (color) => {
-  const [red, green, blue] = color.map((channel) =>
-    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-  );
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-};
-
-/** The contrast of the words over the tint on the backdrop. */
-function contrastOf({ tint, words, backdrop }) {
-  const ground = luminance(over(tint, backdrop));
-  const ink = luminance(over(words, over(tint, backdrop)));
-  return (Math.max(ground, ink) + 0.05) / (Math.min(ground, ink) + 0.05);
+/** Mounts a fresh reply card with motion on, types `@`, and waits for the list to show. */
+async function opened(page) {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => globalThis.__layout.mentions());
+  await keepListAnimations(page);
+  await page.click(FIELD);
+  await page.keyboard.type("@");
+  await page.waitForSelector(LIST, { state: "visible", timeout: 2000 });
+  // Closed before its first frame, the list would never start to rise; `closed` judges whether
+  // it did, so a list without the glass still fails there on what a person sees.
+  await page
+    .waitForFunction(() => globalThis.__listAnimations.includes("lervo-glass-open"), undefined, {
+      timeout: RISE_MS,
+    })
+    .catch(() => undefined);
 }
 
-const TONES = {
-  backed: '[role="button"]:not([data-unsent])',
-  unsent: '[role="button"][data-unsent]',
-};
+/**
+ * Asserts the list left the page, and that it rose and sank on the overlay glass as every menu
+ * does, so its own closing ended it rather than the overlay's fallback alone.
+ */
+async function closed(page, how) {
+  await page
+    .waitForSelector(LIST, { state: "detached", timeout: GONE_MS })
+    .catch(() => assert.fail(`the list stayed after ${how}`));
+  const names = await listAnimations(page);
+  for (const motion of ["lervo-glass-open", "lervo-glass-close"])
+    assert.ok(names.includes(motion), `no ${motion} around ${how}: ${JSON.stringify(names)}`);
+}
+
+const fieldText = (page) => page.inputValue(FIELD);
 
 /** The checks; each opens the layout page itself. */
-export const mentionChecks = Object.fromEntries(
-  ["light", "dark"].flatMap((scheme) =>
-    Object.entries(TONES).map(([tone, selector]) => [
-      `a held ${tone} mention keeps its hover tint and its words at 4.5:1 in ${scheme}`,
-      async (page) => {
-        await page.emulateMedia({ colorScheme: scheme });
-        await page.evaluate(() => globalThis.__layout.mentions());
-        await page.mouse.move(0, 0);
-        await page.waitForTimeout(SETTLED_MS);
-        const rest = await colorsOf(page, selector);
-        await page.hover(selector);
-        await page.waitForTimeout(SETTLED_MS);
-        const hover = await colorsOf(page, selector);
-        await page.mouse.down();
-        await page.waitForTimeout(SETTLED_MS);
-        const held = await colorsOf(page, selector);
-        await page.mouse.up();
-        assert.notDeepEqual(hover.tint, rest.tint, "a mention under the pointer looks as at rest");
-        assert.deepEqual(held.tint, hover.tint, "a held mention leaves its hover tint");
-        const contrast = contrastOf(held);
-        assert.ok(
-          contrast >= LEAST_CONTRAST,
-          `a held mention's words are at ${contrast.toFixed(2)}:1, under ${LEAST_CONTRAST}:1`,
-        );
-      },
-    ]),
-  ),
-);
+export const mentionChecks = {
+  "mention suggestions close when a pointer chooses one": async (page) => {
+    await opened(page);
+    await page.click(`${LIST} [role="option"] >> nth=1`);
+    await closed(page, "a pointer chose Ben");
+    assert.equal(await fieldText(page), "@Ben ");
+  },
+  "mention suggestions close when Return or Tab chooses one": async (page) => {
+    for (const key of ["Enter", "Tab"]) {
+      await opened(page);
+      await page.keyboard.press(key);
+      await closed(page, `${key} chose Ada`);
+      assert.equal(await fieldText(page), "@Ada ", `${key} wrote the mention`);
+    }
+  },
+  "mention suggestions close on Escape, on leaving the card, and on deleting the @": async (
+    page,
+  ) => {
+    await opened(page);
+    await page.keyboard.press("Escape");
+    await closed(page, "Escape");
+    assert.equal(await fieldText(page), "@", "Escape kept what was typed");
+
+    await opened(page);
+    await page.click("[data-elsewhere]");
+    await closed(page, "the focus left the card");
+
+    await opened(page);
+    await page.keyboard.press("Backspace");
+    await closed(page, "deleting the @");
+    assert.equal(await fieldText(page), "");
+  },
+};
