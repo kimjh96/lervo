@@ -1,7 +1,9 @@
 // ADR-0809: an owner rule that takes content from canonical document sections is judged again when
 // one of them changes. The repository document is canonical, so the rule keeps only each section's
 // path, heading, and the hash of the text it last agreed with. A changed hash sends the rule, the
-// owner's words, and the sections as they are now to the same independent check intake runs.
+// owner's words, and the sections as they are now to the same independent check intake runs. A
+// rule the check no longer agrees with is queued to be stated again from the same words and the
+// sections as they are now (instruction-capture-restatement.ts); it stays in force meanwhile.
 import {
   durableInstructionCrossCheckRequest,
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
@@ -12,6 +14,10 @@ import {
 } from "@lervo/repository-knowledge";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
+import {
+  queueCitedRestatement,
+  RESTATEMENT_REASON_PREFIX,
+} from "./instruction-capture-restatement.js";
 import {
   citingRuleSources,
   writeRuleSourceCitations,
@@ -28,7 +34,8 @@ export type CitedRuleJudgment =
 /**
  * `reanchored`: the rule still agrees, so the new section text is what it is judged on now.
  * `diverged`: it no longer agrees, or a section is gone; the rule stays in force and is shown as
- * Lervo debt until a later judgment agrees or the rule is restated or retired. `failed`: the check
+ * Lervo debt until a later judgment agrees or the rule is restated or retired. A rule that no longer
+ * agrees with sections that are all there is queued to be restated. `failed`: the check
  * gave no valid answer, so the sections are unchanged and the rule is asked again only after
  * `FAILED_CITED_JUDGMENT_RETRY_MILLISECONDS`.
  */
@@ -36,6 +43,21 @@ export type CitedRuleOutcome = "reanchored" | "diverged" | "failed";
 
 /** A cited section's reason when it is no longer in the repository. */
 export const CITED_SECTION_MISSING = "cited_section_missing";
+
+/**
+ * Whether the knowledge resident restates a diverged rule itself. It does not when a section the rule
+ * cites is gone, so there is nothing to restate from, nor when its restatement could not be queued or
+ * was held without being stored (`restatement_` reasons): an agent restates or retires the rule.
+ */
+export function residentRestatesDivergedRule(
+  sections: readonly { reasonIds: readonly string[] }[],
+): boolean {
+  return !sections.some((section) =>
+    section.reasonIds.some(
+      (id) => id === CITED_SECTION_MISSING || id.startsWith(RESTATEMENT_REASON_PREFIX),
+    ),
+  );
+}
 
 /** At most this many rules are judged in one cycle; each is one provider call. */
 export const MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE = 2;
@@ -231,6 +253,16 @@ export async function rejudgeCitedRules(input: {
       continue;
     }
     const agreed = answer.verdict === "agree";
+    const reasonIds = answer.reasonIds.length > 0 ? answer.reasonIds : [answer.verdict];
+    // One divergence is queued once: the sections' hashes are part of the record's identity.
+    const restatement = agreed
+      ? null
+      : await queueCitedRestatement(root, {
+          source,
+          sections: sections.map((entry) => entry.now!),
+          rule: { title: instruction.title!, statement: instruction.statement! },
+          now: input.now,
+        });
     await writeRuleSourceCitations(
       root,
       source,
@@ -240,7 +272,11 @@ export async function rejudgeCitedRules(input: {
           ? { agreed: true }
           : {
               agreed: false,
-              reasonIds: answer.reasonIds.length > 0 ? answer.reasonIds : [answer.verdict],
+              // A restatement that cannot be queued says why beside the check's reasons.
+              reasonIds:
+                restatement?.status === "skipped"
+                  ? [...reasonIds, `${RESTATEMENT_REASON_PREFIX}${restatement.reason}`]
+                  : reasonIds,
               at,
             },
       ),

@@ -642,8 +642,8 @@ describe("attention authority at consequential effects", () => {
     ["durable_instruction_candidate", "knowledge resident", false],
     ["captured_decision", "knowledge resident", false],
     ["instruction_capture_blocked", "knowledge resident", false],
-    // ADR-0809: the rule stays in force; an agent restates it from the changed section.
-    ["cited_section_diverged", "agent", false],
+    // ADR-0809: the rule stays in force while the resident restates it from the changed section.
+    ["cited_section_diverged", "knowledge resident", false],
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
@@ -726,8 +726,39 @@ describe("attention authority at consequential effects", () => {
     expect(attribution(items.cited_section_diverged)).toMatchObject({
       waitingSince: healthNow.toISOString(),
       recommendation: "Restate the rule from the owner's words and the changed sections",
+      inspectCommand: "lervo knowledge instruction capture",
+    });
+    // A restatement the resident could not queue is an agent's to restate through intake.
+    expect(
+      attribution({
+        ...items.cited_section_diverged,
+        sections: [
+          {
+            path: "docs/foundation/code-convention.md",
+            heading: "Module split",
+            reasonIds: ["cited_section_obligation_added", "restatement_retained_queue_full"],
+          },
+        ],
+      }),
+    ).toMatchObject({
+      actor: "agent",
+      recommendation:
+        "Restate the rule through intake from the owner's words and the changed sections, or retire it",
       inspectCommand: "lervo knowledge rules show rule_0123456789abcdef01234567",
     });
+    // A restatement held without being stored, or a section that is gone, is an agent's too.
+    for (const reasonIds of [
+      ["fixture_cross_check", "restatement_held_cross_check_disagreed"],
+      ["cited_section_missing"],
+    ])
+      expect(
+        attribution({
+          ...items.cited_section_diverged,
+          sections: [
+            { path: "docs/foundation/code-convention.md", heading: "Module split", reasonIds },
+          ],
+        }),
+      ).toMatchObject({ actor: "agent" });
     expect(attribution(items.instruction_capture_blocked)).toMatchObject({
       waitingSince: healthNow.toISOString(),
       recommendation: "Assess queued owner turns once a convergence delegation is active",
