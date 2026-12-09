@@ -594,4 +594,20 @@ describe("a script an earlier call wrote and a later call ran (ADR-0761)", () =>
       ]),
     ).toEqual([]);
   });
+
+  it("records a ref update as local where an earlier call wrote a hook only another command runs", async () => {
+    expect(
+      await effects([
+        ...bash("t1", 0, "cp /tmp/notes.txt /tmp/review/update"),
+        ...bash("t2", 2, "lervo workstream update --apply-now; git update-ref -d refs/bora/pr1521"),
+        ...bash("t3", 4, "rm -rf /tmp/review/config; git update-ref -d refs/bora/pr1521"),
+      ]),
+    ).toEqual([]);
+    const found = await effects([
+      ...bash("t1", 0, "cp /tmp/notes.txt .git/hooks/reference-transaction"),
+      ...bash("t2", 2, "git update-ref -d refs/bora/pr1521"),
+    ]);
+    expect(found).toHaveLength(1);
+    expect(found?.[0]).toMatch(/git update-ref -d refs\/bora\/pr1521/u);
+  });
 });

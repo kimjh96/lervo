@@ -49,15 +49,67 @@ const GIT_COMMANDS = new Set(
     " ",
   ),
 );
-/** The hooks git runs from a repository's hooks directory, and the configuration it reads. */
-const GIT_FIXED = [
-  ..."applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman post-index-change"
-    .split(" ")
-    .map((name) => ({ name, path: false })),
+/** What `git push` into a repository on this host runs there, through its `receive-pack`. */
+const GIT_RECEIVES = "push send-pack receive-pack";
+/**
+ * The hooks git runs from a repository's hooks directory, each with the commands that run it
+ * (githooks(5), git 2.50), and the commands that run another's work: `pull` merges or rebases,
+ * the sequencer commits for `cherry-pick`, `revert`, and `rebase`, and `clone`, `worktree add`,
+ * and `bisect` check out. A `*` hook runs under any command: one that updates a ref, writes or
+ * reads the index, or runs `gc --auto`.
+ */
+const GIT_HOOKS: Readonly<Record<string, string>> = {
+  "applypatch-msg": "am rebase",
+  "pre-applypatch": "am rebase",
+  "post-applypatch": "am rebase",
+  "pre-commit": "commit",
+  "pre-merge-commit": "merge pull",
+  "prepare-commit-msg": "commit merge pull cherry-pick revert rebase",
+  "commit-msg": "commit merge pull cherry-pick revert rebase",
+  "post-commit": "commit pull cherry-pick revert rebase",
+  "pre-rebase": "rebase pull",
+  "post-checkout": "checkout switch clone worktree bisect rebase pull",
+  "post-merge": "merge pull",
+  "pre-push": "push",
+  "pre-receive": GIT_RECEIVES,
+  update: GIT_RECEIVES,
+  "proc-receive": GIT_RECEIVES,
+  "post-receive": GIT_RECEIVES,
+  "post-update": GIT_RECEIVES,
+  "push-to-checkout": GIT_RECEIVES,
+  "post-rewrite": "commit am rebase pull",
+  "sendemail-validate": "send-email",
+  "p4-changelist": "p4",
+  "p4-prepare-changelist": "p4",
+  "p4-post-changelist": "p4",
+  "p4-pre-submit": "p4",
+  "reference-transaction": "*",
+  "post-index-change": "*",
+  "fsmonitor-watchman": "*",
+  "pre-auto-gc": "*",
+};
+/**
+ * Commands that may run any hook: `git hook run` names the hook, and `submodule` runs git's
+ * commands in each submodule, as a command git does not ship may as an alias.
+ */
+const GIT_ANY_HOOK = new Set(["hook", "submodule"]);
+/** The configuration git reads under every command. */
+const GIT_CONFIGURATION = [
   // Written as a path only: `config` alone is too common a file name to be git's.
   { name: "config", path: true },
   { name: ".gitconfig", path: false },
 ];
+
+/** The hooks `git <command>` may run and the configuration it reads, each by its fixed name. */
+function gitFixed(command: string | undefined): { name: string; path: boolean }[] {
+  const any = command !== undefined && (GIT_ANY_HOOK.has(command) || !GIT_COMMANDS.has(command));
+  const hooks = Object.entries(GIT_HOOKS).flatMap(([hook, commands]) =>
+    any || commands === "*" || (command !== undefined && commands.split(" ").includes(command))
+      ? [{ name: hook, path: false }]
+      : [],
+  );
+  return [...hooks, ...GIT_CONFIGURATION];
+}
 
 /** Where git's command word is: past its own options and their values. */
 function gitCommandAt(words: readonly string[]): number {
@@ -154,7 +206,7 @@ export function gitCode(words: readonly string[]): ProgramCode {
     fills: [],
     values,
     files,
-    fixed: GIT_FIXED,
+    fixed: gitFixed(command),
     writes: [],
     hidden: [],
     interpreter: null,

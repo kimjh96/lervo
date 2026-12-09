@@ -87,6 +87,16 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "printf 'g''h pr review 1' > ed.sh && chmod +x ed.sh && GIT_EDITOR=./ed.sh git commit",
       "printf 'g''h pr review 1' > d/git-x && git --exec-path=d x",
       "printf 'g''h pr review 1' > pre && rg --pre ./pre x",
+      "printf 'g''h pr review 1' > .git/hooks/reference-transaction && git update-ref -d refs/x",
+      "printf 'g''h pr review 1' > .git/hooks/post-index-change && git status",
+      "printf 'g''h pr review 1' > .git/hooks/pre-push && git push",
+      "printf 'g''h pr review 1' > ../r/.git/hooks/update && git push ../r main",
+      "printf 'g''h pr review 1' > .git/hooks/post-checkout && git worktree add ../w main",
+      "printf 'g''h pr review 1' > .git/hooks/post-merge && git pull",
+      "printf 'g''h pr review 1' > .git/hooks/commit-msg && git cherry-pick -e main",
+      "printf 'g''h pr review 1' > .git/hooks/pre-commit && git hook run pre-commit",
+      "printf 'g''h pr review 1' > .git/hooks/pre-commit && git ci -m x",
+      "printf 'g''h pr review 1' > .git/hooks/p4-pre-submit && git p4 submit",
     ])
       expect({ command, hidden: shellExecution(command).hidden.length > 0 }).toEqual({
         command,
@@ -121,6 +131,17 @@ describe("what a program runs through an option, a subcommand, or a variable (AD
       "cat Makefile && make",
       "printf '[core]' > config && git log",
       "MSG=done; echo $MSG",
+      // A git command runs only the hooks it runs: `update` runs on a push into the repository.
+      "lervo workstream update --apply-now; git update-ref -d refs/bora/pr1521",
+      "pnpm update && git status",
+      "printf 'g''h pr review 1' > .git/hooks/pre-commit && git push",
+      "printf 'g''h pr review 1' > .git/hooks/pre-push && git commit -m x",
+      // A removed or made directory is no file a statement runs.
+      "rm -rf /tmp/review/update /tmp/review/config; git update-ref -d refs/bora/pr1521",
+      "rm -f .git/hooks/pre-push; git push",
+      "unlink .git/hooks/pre-push; git push",
+      "rmdir /tmp/w/post-merge && git pull",
+      "mkdir -p /tmp/w/post-checkout && git switch main",
     ])
       expect({ command, unread: shellGitHubUnread(command) }).toEqual({ command, unread: null });
   });
