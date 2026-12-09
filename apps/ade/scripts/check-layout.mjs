@@ -6,7 +6,9 @@
 // list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
 // (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
 // keeps a line the person opens or closes where it stands (`layout-following.mjs`), and plays a
-// sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`).
+// sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`), and
+// lets a message's arrival fade run to its end however late its row paints
+// (`layout-message-fade.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -25,6 +27,7 @@ import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
 import { followingChecks } from "./layout-following.mjs";
 import { listWidthChecks } from "./layout-list-width.mjs";
+import { messageFadeChecks } from "./layout-message-fade.mjs";
 import { speakerChecks } from "./layout-speakers.mjs";
 import { toolLineChecks } from "./layout-tool-lines.mjs";
 import { unsureChecks } from "./layout-unsure.mjs";
@@ -350,6 +353,7 @@ Object.assign(
   footerNoticeChecks,
   followingChecks,
   arrivalChecks,
+  messageFadeChecks,
 );
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));

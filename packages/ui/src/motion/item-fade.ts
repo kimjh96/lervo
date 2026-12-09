@@ -55,14 +55,21 @@ export function fadeItem(
  * which a virtual list places: it fades in and rises `motion.rise` when it mounts as an arrival or
  * becomes one while shown (ADE motion, "A message arrives live"). The rise moves `translate`, so
  * it adds to the transform that places the item instead of replacing it.
+ *
+ * `arrived` only starts the fade, once; a fade that has started runs to its end. The store counts
+ * an arrival for a fixed time from when the item came, not from when its row first paints, so a row
+ * painted late, such as while a conversation opens and its list measures, was still mid-fade when
+ * `arrived` went false, and cancelling the fade then made the message jump to its place (owner,
+ * 2026-12-09; pli_3b8112ba). The fade ends with the item, which is its only other way to stop.
  */
 export function useItemFade<T extends HTMLElement>(arrived: boolean): RefObject<T | null> {
   const element = useRef<T>(null);
+  const started = useRef(false);
   useLayoutEffect(() => {
     const item = element.current;
-    if (!arrived || item === null) return;
-    const fade = fadeItem(item, "arrive", 0, true);
-    return () => fade?.cancel();
+    if (!arrived || started.current || item === null) return;
+    started.current = true;
+    fadeItem(item, "arrive", 0, true);
   }, [arrived]);
   return element;
 }
