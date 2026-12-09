@@ -1186,6 +1186,9 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
+      '@lervo/node-work-admission':
+        specifier: workspace:*
+        version: link:../node-work-admission
       '@lervo/orchestrator':
         specifier: workspace:*
         version: link:../orchestrator

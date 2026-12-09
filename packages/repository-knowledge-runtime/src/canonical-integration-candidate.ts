@@ -126,6 +126,7 @@ export async function prepareCanonicalGitIntegration(
                     ...(input.signal === undefined ? {} : { signal: input.signal }),
                   },
                   environment,
+                  context,
                 ),
             );
             verificationFailure.observe(observed.result, observed.resultArtifact.contentHash);
