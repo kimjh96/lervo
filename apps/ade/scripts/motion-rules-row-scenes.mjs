@@ -38,6 +38,20 @@ export const ROW_SCENES = [
     rules: [4],
   },
   {
+    // The row's agent starts and stops before a frame paints: its mark closes from the opening's
+    // first width, 0, and must stay shut instead of laying out empty at full width until it
+    // unmounts, then shutting in one frame (Mira, pli_a17f07ea).
+    name: "sidebar-marks",
+    label: "sidebar-marks-blink",
+    events: [
+      [0, 1],
+      [0, 0],
+    ],
+    until: 400,
+    probes: ["signs.w", "pin.x"],
+    rules: [4],
+  },
+  {
     // Audit 11: a second agent joins the working line's opened list, and the divider between the
     // lead and the rest comes with it; the list grows instead of jumping.
     name: "agent-list",

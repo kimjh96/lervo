@@ -89,6 +89,14 @@ export function closedMargins(element: Element, axis: SpaceAxis): Margins {
   return index >= 0 && index < siblings.length - 1 ? [0, -gap] : NO_MARGINS;
 }
 
+/** Whether a move leaves its margins where they are, as one that names none does. */
+function sameMargins(margins: { from: Margins; to: Margins } | undefined): boolean {
+  return (
+    margins === undefined ||
+    margins.from.every((value, index) => Math.abs(value - (margins.to[index] ?? 0)) < 0.5)
+  );
+}
+
 /** Each element's latest move, which alone ends the clipping when it is cancelled. */
 const latestMove = new WeakMap<HTMLElement, Animation>();
 
@@ -99,7 +107,10 @@ const latestMove = new WeakMap<HTMLElement, Animation>();
  * animation, as a place whose old content still lays out at its full size needs; otherwise the
  * element returns to its natural size when the motion ends. An element that opens or closes moves its margins with its
  * size, so they never jump when it mounts or unmounts. Nothing moves under reduced motion, without
- * the Web Animations API, or when the sizes match.
+ * the Web Animations API, or when neither the size nor the margins change and nothing is held.
+ * A held move whose sizes match still holds: an item that starts leaving before its opening's
+ * first frame closes from 0 to 0, and without the hold it laid out at its full size, empty, until
+ * it unmounted, then shut in one frame (Mira, pli_a17f07ea).
  */
 export function moveSpace(
   element: HTMLElement,
@@ -113,7 +124,7 @@ export function moveSpace(
   },
 ): Animation | null {
   if (reducedMotion() || typeof element.animate !== "function") return null;
-  if (Math.abs(move.from - move.to) < 0.5) return null;
+  if (!move.hold && Math.abs(move.from - move.to) < 0.5 && sameMargins(move.margins)) return null;
   const block = move.axis === "block";
   const frame = (size: number, margins: Margins | undefined) => ({
     [block ? "height" : "width"]: `${size}px`,

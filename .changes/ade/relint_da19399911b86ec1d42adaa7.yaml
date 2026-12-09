@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_da19399911b86ec1d42adaa7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A mark that starts and stops before a frame paints stays shut instead of leaving an empty slot"

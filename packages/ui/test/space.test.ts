@@ -81,6 +81,30 @@ describe("space motion", () => {
     expect(style.size).toBe(0);
   });
 
+  it("holds a place shut that starts closing before it opened, and skips a still move", () => {
+    // A mark that arrives and leaves before a frame reads its opening's width, 0, as where it
+    // closes from: the 0 -> 0 close must still hold it shut until it unmounts (Mira, pli_a17f07ea).
+    const moves: unknown[] = [];
+    const fake = {
+      style: { setProperty: () => undefined, removeProperty: () => undefined },
+      animate: (keyframes: unknown) => {
+        moves.push(keyframes);
+        return { addEventListener: () => undefined, cancel: () => undefined };
+      },
+    } as unknown as HTMLElement;
+    expect(
+      moveSpace(fake, { axis: "inline", from: 0, to: 0, duration: 200, hold: true }),
+    ).not.toBeNull();
+    expect(moves).toEqual([[{ width: "0px" }, { width: "0px" }]]);
+    expect(
+      moveSpace(fake, { axis: "inline", from: 18, to: 18, duration: 200, hold: false }),
+    ).toBeNull();
+    const margins = { from: [-6, 0] as const, to: [0, 0] as const };
+    expect(
+      moveSpace(fake, { axis: "inline", from: 18, to: 18, duration: 200, hold: false, margins }),
+    ).not.toBeNull();
+  });
+
   it("moves a place's height over leave when its own content changes it, and not otherwise", () => {
     expect(resizeMove(null, 52)).toBeNull();
     expect(resizeMove(28, 28.2)).toBeNull();
