@@ -1,5 +1,13 @@
+import { useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { Button, DisclosureCaret, LineButton, Presence, useResizeSpace } from "@lervo/ui";
+import {
+  Button,
+  DisclosureCaret,
+  LineButton,
+  Presence,
+  useBreath,
+  useResizeSpace,
+} from "@lervo/ui";
 
 import type { Notice, NoticeKind } from "../model/notices";
 import styles from "./FooterNotices.module.css";
@@ -74,9 +82,13 @@ export function NoticeLine(props: {
   const action = actionOf(notice);
   // A line whose action wraps to a second row, or back, opens or closes like a disclosure.
   const line = useResizeSpace<HTMLDivElement>();
+  // A wait's dot breathes on the phase every breath on the screen shares.
+  const tone = toneOf(notice);
+  const dot = useRef<HTMLSpanElement>(null);
+  useBreath(dot, tone === "waiting");
   const content = (
     <>
-      <span className={styles.dot} data-tone={toneOf(notice)} />
+      <span ref={dot} className={styles.dot} data-tone={tone} />
       <span className={styles.text}>
         <FormattedMessage {...sentences[notice.kind]} />
       </span>

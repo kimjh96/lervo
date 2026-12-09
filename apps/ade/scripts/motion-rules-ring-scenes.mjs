@@ -1,6 +1,6 @@
 // The motion rules check's status ring scenes (ADE motion, "Working status"), from
 // `harness/motion/ring-scenes.tsx`: each change a ring makes, read for its cut, the strength it
-// rests at and when, and the strength it leaves at.
+// rests at and when, the strength it leaves at, and whether it breathes in step with another.
 
 import { REPOSITORY_ROOT } from "./interface-sources.mjs";
 import { readTokensSync } from "./token-file.mjs";
@@ -96,4 +96,22 @@ export const RING_SCENES = [
     leavesAs: { value: "ring", as: "whole", from: 600 },
     rules: [3],
   })),
+  {
+    // A ring that starts working while another breathes takes up the breath the other is in, so
+    // every breath on the screen keeps one phase; on a clock of its own it breathed apart from the
+    // first by as long as it waited (Mira, pli_673a6e24).
+    name: "rings-in-step",
+    label: "rings-breathe-in-step",
+    events: [[700, 1]],
+    until: 2000,
+    reading: {
+      marks: {
+        first: '[data-mark="first"] [data-tone]::after',
+        late: '[data-mark="late"] [data-tone]::after',
+      },
+    },
+    beside: ["first"],
+    inStep: { value: "late", with: "first", from: settled(700, "enter") },
+    rules: [3],
+  },
 ];

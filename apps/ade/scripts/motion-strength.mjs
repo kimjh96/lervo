@@ -1,6 +1,7 @@
 // Rule 3's checks on a value whose strength changes over time, such as a status ring (ADE motion,
 // "The six motion rules" and "Working status"): it is never cut, it moves straight to the strength
-// it rests at and arrives on its token's time, and it leaves at the strength it had.
+// it rests at and arrives on its token's time, it leaves at the strength it had, and it breathes in
+// step with every other breath.
 
 import { isCut } from "./frame-cut.mjs";
 import { fixed, SHOWS, WHOLE } from "./frame-opacity.mjs";
@@ -98,9 +99,37 @@ function leavesAsItWas(frames, scene) {
     : `${leave.value} keeps ${fixed(share(apart, leave.value))} of what it showed at ${apart.t} ms, and ${leave.as}, which only fades, ${fixed(share(apart, leave.as))}`;
 }
 
+/**
+ * Part of rule 3: what a scene names in `inStep` breathes in step with what it names `with`: from
+ * `from` on, each frame shows it within a frame of the other, no farther apart than the other moves
+ * between its neighboring frames, so a breath that started later on a clock of its own fails.
+ */
+function breathesInStep(frames, scene) {
+  const step = scene.inStep;
+  if (step === undefined) return null;
+  const at = (index, value) => frames[index].values[step[value]] ?? 0;
+  const read = frames.map((frame, index) => index).filter((index) => frames[index].t >= step.from);
+  if (read.length === 0)
+    return `${step.value} is never read from ${step.from} ms, so no step was tested`;
+  for (const index of read) {
+    const near = Math.max(
+      ...[index - 1, index + 1]
+        .filter((other) => other >= 0 && other < frames.length)
+        .map((other) => Math.abs(at(other, "with") - at(index, "with"))),
+    );
+    const apart = Math.abs(at(index, "value") - at(index, "with"));
+    if (apart > near + REST_STEP)
+      return `${step.value} shows ${fixed(at(index, "value"))} at ${frames[index].t} ms and ${step.with}, which breathed first, ${fixed(at(index, "with"))}: more than a frame apart`;
+  }
+  return null;
+}
+
 /** The first of rule 3's strength checks that a scene breaks, as one sentence, or null. */
 export function strengthChanges(frames, scene) {
   return (
-    changesOverTime(frames, scene) ?? restsStraight(frames, scene) ?? leavesAsItWas(frames, scene)
+    changesOverTime(frames, scene) ??
+    restsStraight(frames, scene) ??
+    leavesAsItWas(frames, scene) ??
+    breathesInStep(frames, scene)
   );
 }

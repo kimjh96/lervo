@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c1f9e12f94b37155f1cdc894"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Status rings and status dots that start breathing take up the phase of a breath that already runs, so every breath on the screen breathes in step"

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { motion, sizes } from "@lervo/design-tokens";
-import { Popover, Presence, usePopover, useScrollFocus } from "@lervo/ui";
+import { Popover, Presence, useBreath, usePopover, useScrollFocus } from "@lervo/ui";
 
 import type { BackgroundLine } from "../model/background-line";
 import {
@@ -92,6 +92,9 @@ function Line(props: {
   const form = content.forms[Math.min(index, content.forms.length - 1)] ?? [];
   // The dot takes the tone of the words that show, which the sentence tells as they come in.
   const [tone, setTone] = useState(content.tone);
+  // Its breath keeps the phase every breath on the screen shares, the agents' rings' too.
+  const dot = useRef<HTMLSpanElement>(null);
+  useBreath(dot, tone === "working");
   const [open, setOpen] = useState(false);
   const listId = useId();
   const line = useRef<HTMLDivElement>(null);
@@ -114,7 +117,7 @@ function Line(props: {
     <div ref={line} className={styles.line}>
       {/* The dot comes and goes with the line alone; the announcement says who is on it. */}
       <span className={styles.who}>
-        <span className={styles.dot} data-tone={tone} aria-hidden="true" />
+        <span ref={dot} className={styles.dot} data-tone={tone} aria-hidden="true" />
       </span>
       <div ref={room} className={styles.room}>
         {/* The sentence renders once its forms are measured, in the same commit, before the first

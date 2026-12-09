@@ -1,7 +1,7 @@
 // The motion harness's status ring scenes (ADE motion, "Working status"): an agent's ring as it
 // works, needs the person, leaves work in the background, goes, and comes back, and a working or
 // background ring that goes beside a ring at full strength, so the check can read the first against
-// a ring that only fades.
+// a ring that only fades, and a ring that starts working beside one that already breathes.
 import type { ComponentProps, ReactNode } from "react";
 
 import { StatusRing } from "@lervo/ui";
@@ -22,6 +22,17 @@ export const RING_SCENES: Record<
       <span style={{ display: "flex", gap: "var(--space-24)" }}>
         <span data-mark="breathing">{ring(tone)}</span>
         <span data-mark="whole">{ring(tone === null ? null : "attention")}</span>
+      </span>
+    )),
+  },
+  // A ring that starts working while another breathes: the second starts later, so on a clock of
+  // its own it would breathe out of step with the first (pli_673a6e24).
+  "rings-in-step": {
+    width: 120,
+    states: (["attention", "working"] as const).map((late) => () => (
+      <span style={{ display: "flex", gap: "var(--space-24)" }}>
+        <span data-mark="first">{ring("working")}</span>
+        <span data-mark="late">{ring(late)}</span>
       </span>
     )),
   },
