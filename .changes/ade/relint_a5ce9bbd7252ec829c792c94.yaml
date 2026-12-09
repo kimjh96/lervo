@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a5ce9bbd7252ec829c792c94"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The ADE status line shows its state with one dot that stays, and the motion check reads keyframe stops as CSS does"

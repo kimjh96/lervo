@@ -6,7 +6,8 @@
 //
 //   hold    On a push to `main`: reruns the finished Code quality run of each open pull request
 //           head the push can turn red, or asks `wait` to rerun one still running, then opens the
-//           required check on that head as in progress.
+//           required check on that head as in progress. A head its pull request has left since
+//           it was listed is neither rerun nor held.
 //   settle  In Code quality's verification job: completes the holds the tested base covers with
 //           this run's verdict. Otherwise it opens the hold again, newer than the job's own check
 //           run, and asks `wait` to rerun the run when the tested base lacks the hold's `main`.
@@ -14,13 +15,16 @@
 //           fails the holds. When a call still fails after its retries, it fails the job instead
 //           of admitting it.
 //   wait    Dispatched with a run id: waits for that run to end, then reruns it when a hold of its
-//           head is still open, or fails the holds when GitHub will not run it again.
+//           head is still open, or fails the holds when GitHub will not run it again. A run whose
+//           pull request moved to another head is not rerun: the rerun would cancel the run of
+//           the current head.
 import { appendFileSync } from "node:fs";
 
 import {
   PULL_REQUEST_FILE_LIMIT,
   affectedPullRequests,
   changedPaths,
+  headSuperseded,
   isRevision,
   newestPullRequestRun,
   runPredatesSettle,
@@ -108,6 +112,12 @@ async function holdOne({ api, repository, after, runUrl, pullRequest, settleSinc
   if (!run) {
     log(`#${pullRequest.number}: no Code quality pull request run to verify ${headSha}; not held`);
     return "unheld";
+  }
+  // A push moved the pull request after it was listed. Its new head's own run started after this
+  // push to `main`, so it tests the new `main`; a rerun here would cancel that run.
+  if (headSuperseded(run)) {
+    log(`#${pullRequest.number}: moved past ${headSha} since it was listed; not held`);
+    return "superseded";
   }
   const { jobs } = await api(`repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`);
   if (runPredatesSettle({ run, jobs, settleSince })) {
@@ -288,6 +298,13 @@ export async function wait({
     if (!RERUNNABLE_WORKFLOWS.includes(workflow) || run.event !== "pull_request")
       throw new Error(`ci_main_moved_run_unexpected: ${run.path} ${run.event}`);
     if (run.status === "completed") {
+      // The holds on a replaced head block nothing; the current head's own run settles its holds.
+      if (headSuperseded(run)) {
+        log(
+          `Run ${runId} tested ${run.head_sha}, which no open pull request carries now; not rerun`,
+        );
+        return "superseded";
+      }
       const holds = await holdsOf(api, repository, run.head_sha);
       if (waitDecision(holds) === "settled") {
         log(`Run ${runId} settled every hold of ${run.head_sha}`);

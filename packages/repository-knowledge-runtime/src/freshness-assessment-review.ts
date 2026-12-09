@@ -1,10 +1,13 @@
 // The independent review of a no-change answer: what the reviewer is asked and how its answer is
 // read (ADR-0604), over each request the answer was asked over (ADR-0754).
-import { ReviewAnswerInvalidError, stableId } from "@lervo/repository-knowledge";
+import { ReviewAnswerInvalidError, sha256, stableId } from "@lervo/repository-knowledge";
 import { providerOutputSchema } from "@lervo/schemas";
 
 import { freshnessEstimatedRequestTokens } from "./freshness-call-estimate.js";
-import type { FreshnessEvidenceBundleV1 } from "./freshness-evidence-bundle.js";
+import {
+  freshnessBundleBytes,
+  type FreshnessEvidenceBundleV1,
+} from "./freshness-evidence-bundle.js";
 import {
   freshnessBundleCallSource,
   freshnessCallAbandoned,
@@ -32,10 +35,11 @@ const PROMPT =
 /**
  * ADR-0754: told only on a page of a split request, whose evidence and coverage are the page's own,
  * so the reviewer never reads the paths other pages carry as missing evidence. ADR-0780: a page may
- * carry some sections of the document instead, so other sections are never read as missing.
+ * carry some sections of the document instead, so other sections are never read as missing, and
+ * ADR-0790 one part of a path's diff, so the other parts are never read as missing.
  */
 const PAGE_PROMPT =
-  "This request is one page, named by untrustedSourceData.page, of a split request: it carries some of the changed and deleted paths, each with its whole evidence, or some sections of the document; other pages carry the rest and are reviewed on their own. The complete relevant evidence is what this page carries, and its coverage counts this page's evidence. Agree when nothing on this page invalidates the document text this page carries.";
+  "This request is one page, named by untrustedSourceData.page, of a split request: it carries some of the changed and deleted paths, each with its whole evidence, or one part of one changed path's diff, named by its diffPart, or some sections of the document; other pages carry the rest and are reviewed on their own. The complete relevant evidence is what this page carries, and its coverage counts this page's evidence. Agree when nothing on this page invalidates the document text this page carries.";
 
 /** The review's system prompt for `page`: the page sentence only on a page of a split request. */
 export function freshnessAssessmentReviewPrompt(page: FreshnessEvidenceBundleV1): string {
@@ -77,6 +81,10 @@ function wellFormedReview(value: unknown): { agrees: boolean } | null {
  * `budget`. The review stops at the first page with no verdict, a disagreement, or an agreement
  * whose usage is unknown; that page's answer is the review's. `observed` covers every page asked,
  * each call whose usage is unknown charged its request's size, never the whole budget.
+ * ADR-0791: a page `reviewed` names agreed on an earlier day is not asked again, except the last,
+ * whose answer is the review's. Before a page `tokensAvailable` cannot pay one request for, the
+ * review stops with the pages agreed so far carried to a later day. `agreed` names every page
+ * whose review agreed with known usage, earlier days included.
  */
 export async function reviewOverPages(input: {
   context: FreshnessGenerationContext;
@@ -84,11 +92,19 @@ export async function reviewOverPages(input: {
   generationId: string;
   spent: number;
   budget: number;
+  maximumTokens: number;
+  reviewed?: readonly string[];
+  tokensAvailable?: number;
 }) {
   const { context, pages } = input;
+  const agreed = [...(input.reviewed ?? [])];
   let observed = 0;
   let reviewed;
   for (const [index, page] of pages.entries()) {
+    const pageHash = pages.length === 1 ? null : sha256(freshnessBundleBytes(page));
+    if (pageHash !== null && index < pages.length - 1 && agreed.includes(pageHash)) continue;
+    if (observed + input.maximumTokens > (input.tokensAvailable ?? Number.POSITIVE_INFINITY))
+      return { carried: true as const, agreed, observed };
     const prompt = freshnessAssessmentReviewPrompt(page);
     const ask = () =>
       generateFreshnessProposal({
@@ -113,7 +129,12 @@ export async function reviewOverPages(input: {
       value.usage?.totalTokens ?? estimate;
     let result = await ask();
     if (result.status === "deferred")
-      return { deferred: result.reason, abandoned: freshnessCallAbandoned(result), observed };
+      return {
+        deferred: result.reason,
+        abandoned: freshnessCallAbandoned(result),
+        observed,
+        agreed,
+      };
     let answer = result.status === "generated" ? wellFormedReview(result.value) : null;
     observed += charge(result);
     if (answer === null && input.spent + observed < input.budget) {
@@ -124,8 +145,9 @@ export async function reviewOverPages(input: {
         observed += charge(again);
       }
     }
-    reviewed = { result, answer, observed };
+    reviewed = { result, answer, observed, agreed };
     if (answer === null || !answer.agrees || result.usage === null) return reviewed;
+    if (pageHash !== null && !agreed.includes(pageHash)) agreed.push(pageHash);
   }
   if (reviewed === undefined) throw new Error("a freshness assessment has no request to review");
   return reviewed;

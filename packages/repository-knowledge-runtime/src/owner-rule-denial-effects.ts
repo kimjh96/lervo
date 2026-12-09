@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
-import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import type { KnowledgeDeliveryReading, KnowledgeWrittenFile } from "@lervo/adapter-contract";
 import {
   knowledgeRuleCallDenial,
   knowledgeRuleEffects,
@@ -19,7 +19,7 @@ import {
   type KnowledgeRuleEffectMiss,
 } from "@lervo/repository-knowledge";
 
-import { readCallForDenials } from "./denial-call-reading.js";
+import { addWrittenFiles, readCallForDenials } from "./denial-call-reading.js";
 import { deniedDirectoryChanges, type DeniedDirectoryChanges } from "./denied-directory-changes.js";
 import { followedPath } from "./followed-path.js";
 import {
@@ -283,15 +283,19 @@ async function auditTurn(
     at: miss.at ?? entry.at,
   });
   const where = { home, realPath: followedPath, changes: walks.changes };
+  const written: KnowledgeWrittenFile[] = [];
   for (const result of results.call(reading, transcript.lines)) {
-    // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse.
+    // Read as the pre-tool hook read it before it ran, so the check finds what it would refuse,
+    // and with what the turn's earlier calls wrote, which a script this call runs may be.
     const { facts, readsGitHubOnly } = readCallForDenials(
       reading,
       result.toolName,
       result.input,
       result.workingDirectory ?? root,
       home,
+      written,
     );
+    if (result.ran) addWrittenFiles(reading, result.toolName, result.input, written);
     // A call the transcript gives no time is checked against the rules in force when the turn ended.
     const inForce = inForceAt(rules, result.calledAt ?? result.answeredAt ?? entry.at);
     const found = knowledgeRuleEffects(inForce, [{ ...result, facts, readsGitHubOnly }], where);

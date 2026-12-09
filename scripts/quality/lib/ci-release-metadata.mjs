@@ -17,6 +17,8 @@ const preparedReleaseCommit = "lervo-release[bot]\0chore(cli): prepare release";
  * `exact` requires the committed files to equal this build's. It applies when the tree's CLI
  * version has no release tag yet, because such a tree is a release candidate that the tag may
  * name, and when the verified change edits the files, because only exact bytes may be committed.
+ * An edit that leaves the files byte-identical to the tag of the tree's version is the merge of
+ * that tagged release (ADR-0767): the tag's own run verified those bytes, so it is `generated`.
  * A pull request run is the exception to the first rule: no tag can name a pull request merge
  * commit, so one that keeps its base's untagged version, leaves the files alone, and is not a
  * prepared release head is `generated` (ADR-0588). `generated` also applies to every tree whose
@@ -28,14 +30,33 @@ const preparedReleaseCommit = "lervo-release[bot]\0chore(cli): prepare release";
  * otherwise.
  */
 export function planReleaseMetadataVerification({ git, revision, paths, pullRequest }) {
-  if (paths === null || paths.some((path) => RELEASE_METADATA_FILES.includes(path))) return "exact";
+  if (paths === null) return "exact";
   const version = cliVersion(git, revision);
   if (version === null) return "exact";
+  const tagged = taggedCommit(git, version);
+  // A release merge under ADR-0767 edits the files to the bytes its tag already verified. When
+  // `main` moved after preparation, this tree differs from the tagged one, so exact would fail.
+  if (paths.some((path) => RELEASE_METADATA_FILES.includes(path)))
+    return tagged !== null && carriesTaggedMetadata(git, revision, tagged) ? "generated" : "exact";
+  if (tagged !== null) return "generated";
+  return pullRequest && unpreparedPullRequest(git, pullRequest, version) ? "generated" : "exact";
+}
+
+function taggedCommit(git, version) {
   try {
-    git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]);
-    return "generated";
+    return git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]).trim();
   } catch {
-    return pullRequest && unpreparedPullRequest(git, pullRequest, version) ? "generated" : "exact";
+    return null;
+  }
+}
+
+// True only when the committed files are byte-identical to the ones the version's tag names.
+function carriesTaggedMetadata(git, revision, tagged) {
+  try {
+    git(["diff", "--quiet", tagged, revision, "--", ...RELEASE_METADATA_FILES]);
+    return true;
+  } catch {
+    return false;
   }
 }
 

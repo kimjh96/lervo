@@ -203,6 +203,11 @@ describe("freshness document pages", () => {
       });
     }
     for (const page of pages) expect(page.changedPaths).toHaveLength(1);
+    // Sections that cannot carry both paths share a page while each path still fits beside them
+    // whole, rather than every section going over two pages of its own.
+    expect(pages.length).toBeLessThan(150);
+    for (const page of pages)
+      expect(page.document.text.match(/^## /gmu)!.length).toBeGreaterThan(1);
     // Every line goes with each path exactly once.
     const byPath = (path: string) =>
       pages

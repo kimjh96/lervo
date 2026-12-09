@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_79b805f067deb0f6b14d8b0d"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A changed view in the main area keeps arriving until its own fade ends, so a conversation placed on a late first frame no longer fades again inside it"
