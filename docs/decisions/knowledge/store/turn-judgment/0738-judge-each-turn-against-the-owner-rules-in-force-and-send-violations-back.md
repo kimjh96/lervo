@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
-Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770, ADR-0808
+Amended by: ADR-0744, ADR-0745, ADR-0747, ADR-0753, ADR-0757, ADR-0764, ADR-0770, ADR-0808, ADR-0817
 Amends: [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (what follows delivery), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (hooks read the turn's own messages)
 Related: [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [ADR-0608](../../semantics/0608-build-every-provider-output-schema-through-one-checked-helper.md)
 
@@ -51,11 +51,11 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 - **The judgment.** One call with no tools reads the rules and the turn as data. For each rule it answers one of:
   - `kept`;
   - `violated`, with the index of the message or action and the shortest exact quote from it;
-  - `not_judgeable`, when the turn's words and actions cannot show whether the rule was kept. Examples are a rule about the ADE's craft or a rule about a design principle.
+  - `not_judgeable`, when the turn's words and actions cannot show whether the rule was kept, as for a rule about the ADE's craft or a design principle.
 
   It judges meaning in any language. Code, identifiers, commands, paths, version names, hashes, and quoted text are not the agent's own words.
 
-- **The check.** For each `violated` answer, a second, independent call reads the rule and only the named message or action. It answers `violation` or `no_violation`.
+- **The check.** For each `violated` answer, a second, independent call reads the rule and only the named message or action, and answers `violation` or `no_violation`.
 - **The decision, in code.** A violation counts only when all of these hold:
   - the check agrees;
   - the quote appears in the named message;
@@ -64,9 +64,9 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   No keyword, pattern, or character count ever decides a violation or skips a judgment.
 
 - **Contracts.** Both response contracts are built with `providerOutputSchema` (ADR-0608).
-- **Who answers.** Both calls run through the host's no-capability provider adapter, the same one scope derivation uses, on the provider's fast tier.
-- **Budget from the time left.** They run as part of the turn, not as background work, so the foreground share of ADR-0675 does not apply. Claude Code ends a `Stop` handler at its 30-second timeout, and on 2026-12-06 Lervo's `Stop` already reached 30.4 seconds once and passed 10 seconds 181 times in 28,848 runs (Orin, review of #1288). The judgment therefore takes the time left until the handler is ended, less a 3-second margin for its answer; a served `Stop` ends at the context server's 25-second `Stop` run limit (amended 2026-12-06 and by ADR-0784). Below 8 seconds it makes no call and records the turn `unchecked` (`budget`). The checks run in parallel within the same deadline.
-- **Written before it is asked.** Before the first call, the turn's entry is written to the judgment record as `pending`. A judgment that finishes replaces it. A handler that the provider ends at its timeout leaves `pending`, and the next reader counts a `pending` entry older than 60 seconds as `unchecked` (`hook_ended`). A turn is never left with no entry.
+- **Who answers.** Both calls run through the host's no-capability provider adapter, as scope derivation does, on the owner's `background` route (ADR-0817); the provider's fast tier only when that route names no model.
+- **Budget from the time left.** They run as part of the turn, not as background work, so the foreground share of ADR-0675 does not apply. Claude Code ends a `Stop` handler at its 30-second timeout, and on 2026-12-06 Lervo's `Stop` already reached 30.4 seconds once and passed 10 seconds 181 times in 28,848 runs (Orin, review of #1288). The judgment therefore takes the time left before the handler is ended, less a 3-second answer margin; a served `Stop` ends at the context server's 25-second `Stop` run limit (amended 2026-12-06 and by ADR-0784). Below 8 seconds it makes no call and records the turn `unchecked` (`budget`). The checks run in parallel within the same deadline.
+- **Written before it is asked.** Before the first call, the turn's entry is written to the judgment record as `pending`. A judgment that finishes replaces it. A handler the provider ends at its timeout leaves `pending`, and the next reader counts a `pending` entry older than 60 seconds as `unchecked` (`hook_ended`). A turn is never left with no entry.
 - **One writer at a time.** Every `Stop` of the host writes the same file, about 105 times an hour. Each write holds `withSqliteFileLock` on the file, reads it, merges only its own entries, and writes it back, as the scope attempt record does (#1260). Waiting for the lock counts against the judgment's time left.
 
 ### A violation is sent back in the same turn
@@ -82,15 +82,15 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
   - the provider and model;
   - for each rule: its ID, its content hash, and its outcome;
   - for each confirmed violation: the quote, at most 300 characters, and the digests of both responses.
-- **No weight raise yet.** A turn judgment writes no `knowledge.rule.violation_observed` event, so it never raises a rule to `required`. Counted at the audit's rate, the language rule would pass three violations within the first hour of the release and send every session through the acknowledgement gate, on a judgment whose rate of wrong holds is not yet measured. The raise keeps its present sources: check results, review findings, and the owner restating a rule. Whether confirmed turn violations should count is a later decision, made on the record this decision keeps.
+- **No weight raise yet.** A turn judgment writes no `knowledge.rule.violation_observed` event, so it never raises a rule to `required`. Counted at the audit's rate, the language rule would pass three violations within the first hour of the release and send every session through the acknowledgement gate, on a judgment whose wrong-hold rate is unmeasured. The raise keeps its present sources: check results, review findings, and the owner restating a rule. Whether confirmed turn violations should count is a later decision, made on the record this decision keeps.
 - **The attention report.** It shows one `owner_rule_violated` item per agent and rule while the last day holds a confirmed violation. The item is `observed`, non-blocking, `actionOwner: agent`, and `requiresUserAction: false`. It carries the count, the first and newest times, and the newest quote.
 - **The audit view.** `lervo knowledge rules violations [--agent <id>] [--since <time>]` prints the judgments.
 
 ### A judgment that could not finish is said, then finished later
 
 - **What counts as unfinished.** A call that fails, times out, or answers outside its contract. So does a transcript that cannot be read.
-- **What Lervo does.** It records the judgment as `unchecked` with its reason, and lets the turn end, since a turn is never held for Lervo's own failure.
-- **Later, as foreground work of the same agent.** An `unchecked` turn is judged again by the next `Stop` of the same session, within that `Stop`'s time left, oldest first, before the new turn's own judgment is held to its budget. That call is the session's own turn work, so it is outside the foreground share as the first one was. A violation it confirms is recorded the same way, and that `Stop` holds its turn once with it, naming the earlier turn.
+- **What Lervo does.** It records the judgment `unchecked` with its reason and lets the turn end; a turn is never held for Lervo's own failure.
+- **Later, as foreground work of the same agent.** An `unchecked` turn is judged again by the next `Stop` of the same session, within that `Stop`'s time left, oldest first, before the new turn's own judgment is held to its budget. As the session's own turn work, it is outside the foreground share like the first. A violation it confirms is recorded the same way, and that `Stop` holds its turn once with it, naming the earlier turn.
 - **A session with no next turn.** The knowledge resident judges its `unchecked` turns while turns run too, one call at a time, never through the share ([ADR-0745](0745-judge-unchecked-turns-while-turns-run.md)).
 - **The backlog's bound.** An entry still `unchecked` after 24 hours, or at once without a transcript range (ADR-0745), becomes `unjudged` and is never judged; `rule_compliance_unchecked` names how many turns went unjudged.
 - **Visible.** `rule_compliance_unchecked` (`observed`, non-blocking) counts the turns still unchecked. A judgment is never passed as kept (`rule_71ba2fb394f82b0827829cd2`).
@@ -110,7 +110,7 @@ Orin's audit of 2026-12-06 (pli_3e825cd9) sorted the 23 rules in force by whethe
 - **Every turn end.**
   - A clean turn ends about 10 seconds later with 23 rules (amended 2026-12-06).
   - A turn with a violation is held once and ends about 10 seconds later.
-  - Input per judgment: about 4,500 tokens of fixed instruction and provider overhead, as the trial showed, plus the turn's evidence. On 2026-12-06 that evidence was about 1,000 characters of words, 900 of actions, and 5,500 of rules with no narrower scope at the median, about 8,000 tokens a judgment in all, and about 10,000 at the 90th percentile. At 105 turns an hour that is about 850,000 to 1,000,000 fast-tier input tokens an hour, plus one check per suspected violation. As derivation narrows the unplaced rules, the rules' share falls.
+  - Input per judgment: about 4,500 tokens of fixed instruction and provider overhead, as the trial showed, plus the turn's evidence. On 2026-12-06 that evidence was about 1,000 characters of words, 900 of actions, and 5,500 of rules with no narrower scope at the median, about 8,000 tokens a judgment in all, and about 10,000 at the 90th percentile. At 105 turns an hour that is about 850,000 to 1,000,000 input tokens an hour, plus one check per suspected violation. As derivation narrows the unplaced rules, the rules' share falls.
 - **Rules that cannot be judged from a turn.** Eleven of the 23, in the coverage table. They stay with reviews and checks. Their `not_judgeable` answers are counted per rule, so a rule that is never judgeable is visible.
 - **Unchecked turns.** A provider outage leaves turns unchecked, said and judged later by the same session or the resident, never passed. After 24 hours they are counted as unjudged.
 - **No change to rule weights.** Confirmed turn violations do not raise rules to `required` under this decision.
