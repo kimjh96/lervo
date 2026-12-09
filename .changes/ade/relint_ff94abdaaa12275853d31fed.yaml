@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ff94abdaaa12275853d31fed"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The working line's opened list drops its count heading; the line above already names who works."

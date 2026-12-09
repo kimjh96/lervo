@@ -74,6 +74,11 @@ appendFileSync(
     ].map((change) => change.path),
     // ADR-0780: the document line ranges a windowed request or a document page carried.
     sections: request.untrustedSourceData?.document?.sections ?? null,
+    // ADR-0790: each changed path's diff as the page carried it, and the part of it, if one.
+    diffs: (request.untrustedSourceData?.changedPaths ?? []).map((change) => ({
+      diff: change.diff ?? null,
+      diffPart: change.diffPart ?? null,
+    })),
     // ADR-0754: what a page's coverage counts against its own evidence, and the system prompt.
     selectedCount: request.untrustedSourceData?.coverage?.selectedCount ?? null,
     evidenceCount: (request.untrustedSourceData?.evidence ?? []).length,

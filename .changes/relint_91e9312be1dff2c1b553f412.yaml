@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_91e9312be1dff2c1b553f412"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The resident no longer reports that its retention deadline came back in the past when a full cycle ends while a retention-only slice runs or has just started; that slice now arms the next retention deadline itself."

@@ -39,10 +39,12 @@ import {
   admitRequest,
   proposeOverPages,
   type FreshnessFindingOutcome,
+  type FreshnessPageAnswers,
 } from "./freshness-candidate-request.js";
 
 export type {
   FreshnessFindingOutcome,
+  FreshnessPageAnswers,
   FreshnessRequestDeferral,
 } from "./freshness-candidate-request.js";
 
@@ -111,7 +113,6 @@ async function proposedFreshnessCandidate(
     receiptHash: stored.contentHash,
     estimatedTokens,
     policy,
-    requests: pages.length,
     tokensAvailable: input.tokensAvailable ?? Number.POSITIVE_INFINITY,
   });
   if ("withheld" in admission) return { outcome: admission.withheld };
@@ -124,8 +125,18 @@ async function proposedFreshnessCandidate(
     bundleHash: stored.contentHash,
     pages,
     maximumTokens: policy.maximumTokensPerCandidate,
+    ...(input.pageAnswers === undefined ? {} : { carried: input.pageAnswers }),
+    ...(input.tokensAvailable === undefined ? {} : { tokensAvailable: input.tokensAvailable }),
   });
   if ("deferred" in asked) return { outcome: asked.deferred };
+  if ("carried" in asked)
+    return {
+      outcome: {
+        status: "skipped_for_budget",
+        carried: asked.carried,
+        tokensObserved: asked.spent,
+      },
+    };
   const paged = pages.length > 1 && asked.request === bundle;
   const sent = new Set(asked.request.evidence.map((item) => `${item.path}\0${item.hash}`));
   let candidate = buildDocumentFreshnessCandidate({
@@ -191,6 +202,8 @@ export async function generateFreshnessCandidate(input: {
   regeneration?: FreshnessRegenerationEvidence;
   /** ADR-0754: the tokens today's budget has left for this finding; unbounded when absent. */
   tokensAvailable?: number;
+  /** ADR-0791: the pages earlier days answered for this finding, used for the same bundle only. */
+  pageAnswers?: FreshnessPageAnswers;
 }): Promise<FreshnessFindingOutcome> {
   const { context, entry } = input;
   const storage = context.storage;

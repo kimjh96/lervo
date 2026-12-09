@@ -2,7 +2,8 @@
 // whole evidence. Every page repeats the document window, the finding's reasons, and the related
 // documents; each changed or deleted path, with its replacements, is on exactly one page. ADR-0780:
 // when no such split fits, the document window is split into parts of whole sections instead, and
-// each part goes with every path whose evidence fits beside it.
+// each part goes with every path whose evidence fits beside it. ADR-0790: a path whose diff fits no
+// page alone is cut into pieces of its hunks, each on its own page.
 import {
   DOCUMENT_FRESHNESS_EXPLANATION_BYTES,
   type DocumentFreshnessCandidateV1,
@@ -15,6 +16,7 @@ import {
   type FreshnessDocumentLine,
   type FreshnessDocumentParts,
 } from "./freshness-document-pages.js";
+import { freshnessDiffPieces } from "./freshness-diff-pieces.js";
 import type { FreshnessEvidenceBundleV1 } from "./freshness-evidence-bundle.js";
 import { freshnessGenerationRequestBytes } from "./freshness-generation.js";
 
@@ -99,14 +101,44 @@ function pageCoverage(
   };
 }
 
-/** Pages of the bundle's paths, each with the whole document window; null unless two or more. */
+/** The lines of a unit's diff: no unit is cut into more pieces than that. */
+const diffLines = (unit: PathUnit) =>
+  unit.changed.reduce((sum, change) => sum + (change.diff ?? "").split("\n").length, 0);
+
+/** The most pages `units` can make: one per unit, or one per diff line of a unit cut in pieces. */
+const mostPages = (units: readonly PathUnit[]) =>
+  units.reduce((sum, unit) => sum + Math.max(1, diffLines(unit)), 0);
+
+/**
+ * ADR-0790: `unit` as pieces of its one diff that each `fits` alone, every piece with the unit's
+ * deleted entries. Null when the unit has no diff to cut, or one row of it does not fit.
+ */
+function pathPieces(unit: PathUnit, fits: (piece: PathUnit) => boolean): PathUnit[] | null {
+  const [change] = unit.changed;
+  if (unit.changed.length !== 1 || change === undefined || change.diff === null) return null;
+  const piece = (diff: string, diffPart: PageNumber): PathUnit => ({
+    ...unit,
+    changed: [{ ...change, diff, diffPart }],
+  });
+  // Measured with the largest part number it could carry, as pages are.
+  const widest = { number: diffLines(unit), count: diffLines(unit) };
+  const pieces = freshnessDiffPieces(change.diff, (diff) => fits(piece(diff, widest)));
+  if (pieces === null || pieces.length < 2) return null;
+  return pieces.map((diff, index) => piece(diff, { number: index + 1, count: pieces.length }));
+}
+
+/**
+ * Pages of the bundle's paths, each with the whole document window; null unless two or more. A
+ * path that fits no page alone is cut into pieces, each on its own page (ADR-0790).
+ */
 function pathPages(
   bundle: FreshnessEvidenceBundleV1,
   units: readonly PathUnit[],
   bound: number,
 ): FreshnessEvidenceBundleV1[] | null {
   // Measured with the largest page number it could carry, so numbering never pushes it over.
-  const widest = { number: units.length, count: units.length };
+  const most = mostPages(units);
+  const widest = { number: most, count: most };
   const fits = (candidate: readonly PathUnit[]) =>
     freshnessGenerationRequestBytes(pageOf(bundle, candidate, widest)) <= bound;
   const groups: PathUnit[][] = [];
@@ -114,7 +146,11 @@ function pathPages(
     const last = groups.at(-1);
     if (last !== undefined && fits([...last, unit])) last.push(unit);
     else if (fits([unit])) groups.push([unit]);
-    else return null;
+    else {
+      const pieces = pathPieces(unit, (piece) => fits([piece]));
+      if (pieces === null) return null;
+      groups.push(...pieces.map((piece) => [piece]));
+    }
   }
   if (groups.length < 2) return null;
   return groups.map((group, index) =>
@@ -130,8 +166,11 @@ interface DocumentPage {
 
 /**
  * ADR-0780: pages of the document window's parts. Consecutive parts share a page while it carries
- * every path; a part that cannot carry every path goes with its paths over pages, as ADR-0754
- * splits them. Null when one part with one path is over the bound, or the window has one part.
+ * every path. Parts that cannot carry every path are joined while their window stays within the
+ * document's share of a request and no path that fit beside them whole would be cut, and go with
+ * their paths over pages, as ADR-0754 splits them; a path over a page beside them alone goes in
+ * pieces of its diff (ADR-0790). Null when one part
+ * with one row of a path's diff is over the bound, or the window has one part.
  *
  * Null as well for a bundle with unresolved references: `references_resolve` passes an edit only
  * when no reference is left in the whole document, and a page that does not carry every referenced
@@ -144,33 +183,68 @@ function documentPages(
 ): FreshnessEvidenceBundleV1[] | null {
   if (bundle.unresolvedReferences.length > 0) return null;
   // ADR-0751: the document's share of a request is half of it.
-  const parts = freshnessDocumentParts(bundle.document, Math.floor(bound / 2));
+  const share = Math.floor(bound / 2);
+  const parts = freshnessDocumentParts(bundle.document, share);
   if (parts === null || parts.parts.length < 2) return null;
-  const most = parts.parts.length * Math.max(1, units.length);
+  const most = parts.parts.length * mostPages(units);
   const widest = { number: most, count: most };
   const render = (page: DocumentPage, number: PageNumber) =>
     documentPageOf(bundle, parts, page, number);
   const fits = (page: DocumentPage) =>
     freshnessGenerationRequestBytes(render(page, widest)) <= bound;
+  /**
+   * Whether `part` joins the held parts: their window stays within the document's share, and no
+   * path that fits a page beside the held parts whole must be cut beside the joined ones.
+   */
+  const joins = (held: FreshnessDocumentLine[], part: readonly FreshnessDocumentLine[]) => {
+    const lines = [...held, ...part];
+    if (Buffer.byteLength(freshnessDocumentPartWindow(parts, lines).text, "utf8") > share)
+      return false;
+    return units.every(
+      (unit) => !fits({ lines: held, units: [unit] }) || fits({ lines, units: [unit] }),
+    );
+  };
+  /** `lines` with its paths over pages: whole paths while they fit, else a path's pieces. */
+  const split = (lines: FreshnessDocumentLine[]): DocumentPage[] | null => {
+    const pages: DocumentPage[] = [];
+    for (const unit of units) {
+      const open = pages.at(-1);
+      if (open !== undefined && fits({ lines, units: [...open.units!, unit] }))
+        open.units!.push(unit);
+      else if (fits({ lines, units: [unit] })) pages.push({ lines, units: [unit] });
+      else {
+        const pieces = pathPieces(unit, (piece) => fits({ lines, units: [piece] }));
+        if (pieces === null) return null;
+        pages.push(...pieces.map((piece) => ({ lines, units: [piece] })));
+      }
+    }
+    return pages.length === 0 ? null : pages;
+  };
   const pages: DocumentPage[] = [];
+  // The joined parts that cannot carry every path, split once no further part joins them.
+  let held: FreshnessDocumentLine[] | null = null;
+  const release = () => {
+    if (held === null) return true;
+    const splitPages = split(held);
+    held = null;
+    if (splitPages === null) return false;
+    pages.push(...splitPages);
+    return true;
+  };
   for (const part of parts.parts) {
     const last = pages.at(-1);
     const joined = last === undefined ? null : { lines: [...last.lines, ...part], units: null };
-    if (last !== undefined && last.units === null && fits(joined!)) last.lines = joined!.lines;
-    else if (fits({ lines: part, units: null })) pages.push({ lines: [...part], units: null });
-    else {
-      const split: DocumentPage[] = [];
-      for (const unit of units) {
-        const open = split.at(-1);
-        if (open !== undefined && fits({ lines: part, units: [...open.units!, unit] }))
-          open.units!.push(unit);
-        else if (fits({ lines: part, units: [unit] })) split.push({ lines: part, units: [unit] });
-        else return null;
-      }
-      if (split.length === 0) return null;
-      pages.push(...split);
+    if (held !== null && joins(held, part)) held.push(...part);
+    else if (held === null && last?.units === null && fits(joined!)) last.lines = joined!.lines;
+    else if (fits({ lines: part, units: null })) {
+      if (!release()) return null;
+      pages.push({ lines: [...part], units: null });
+    } else {
+      if (!release()) return null;
+      held = [...part];
     }
   }
+  if (!release()) return null;
   if (pages.length < 2) return null;
   return pages.map((page, index) => render(page, { number: index + 1, count: pages.length }));
 }
@@ -221,8 +295,8 @@ export function freshnessPagedExplanation(explanations: readonly string[]): stri
 }
 
 /**
- * Whether `candidate` is a generated no-change whose independent review today's budget can pay:
- * one candidate budget for each request its answer was asked over.
+ * Whether `candidate` is a generated no-change whose independent review today's budget can pay a
+ * page of: ADR-0791 reviews the pages today cannot pay on a later day.
  */
 export function freshnessReviewDue(
   candidate: DocumentFreshnessCandidateV1,
@@ -232,7 +306,6 @@ export function freshnessReviewDue(
   return (
     candidate.state === "generated" &&
     candidate.operation === "no_change_needed" &&
-    tokensUsed + policy.maximumTokensPerCandidate * (candidate.requestPages ?? 1) <=
-      policy.maximumTokensPerDay
+    tokensUsed + policy.maximumTokensPerCandidate <= policy.maximumTokensPerDay
   );
 }

@@ -17,6 +17,7 @@ import {
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
+import { holdEventLoopWatch } from "./terminal-event-loop-stalls.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
@@ -158,6 +159,9 @@ export function serveAcceptedTerminalContext(
     input.onOutcome?.("served", request);
     const committedAt = performance.now();
     const current = request;
+    // The stall watch looks while this request runs or drains, and an overrun's exit line below
+    // reads it; an idle process arms no timer (ADR-0602).
+    const releaseWatch = holdEventLoopWatch();
     // What the run left running, once it answered; until then, the hook itself.
     let running = (): readonly TerminalWorkName[] => ["hook"];
     // A run that never settles would keep the server busy forever; the caller exits instead.
@@ -212,6 +216,7 @@ export function serveAcceptedTerminalContext(
         settle(reason !== null);
         if (reason !== null)
           input.onOverrun?.(reason, current.kind, reason === "left_running" ? [] : running());
+        releaseWatch();
       });
   }
 }
