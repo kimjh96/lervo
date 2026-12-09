@@ -186,18 +186,19 @@ async function zoomFailures(page) {
         const box = range.getBoundingClientRect();
         if (box.width === 0) continue;
         const words = `"${text.textContent.trim().slice(0, 30)}"`;
-        if (box.right > right + 1) {
-          failures.push(`zoom ${section.id}: ${words} runs past the window`);
-          continue;
-        }
+        // A text's range spans all its words, those a box cuts at an ellipsis too, so it shows only
+        // up to the edge of the box that clips it.
+        let shown = box.right;
         for (let clip = element; clip !== section; clip = clip.parentElement) {
           const style = getComputedStyle(clip);
           if (!/hidden|clip/u.test(style.overflowX)) continue;
           const edge = clip.getBoundingClientRect().right;
           if (box.right > edge + 1 && style.textOverflow !== "ellipsis")
             failures.push(`zoom ${section.id}: ${words} is cut without an ellipsis`);
+          shown = Math.min(shown, edge);
           break;
         }
+        if (shown > right + 1) failures.push(`zoom ${section.id}: ${words} runs past the window`);
       }
     }
     if (document.documentElement.scrollWidth > innerWidth + 1) {
