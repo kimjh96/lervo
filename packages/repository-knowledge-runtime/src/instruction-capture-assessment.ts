@@ -124,7 +124,7 @@ interface GovernedCallIdentity {
    * A scope call for an owner rule text an applied statement marked and no derivation has
    * decided (ADR-0733), or an enforcement call of a text no derivation has run on (ADR-0769). It
    * does not spend the cycle's provider quantum and is admitted outside the foreground share's
-   * spacing; the caller bounds it to two calls per text.
+   * class order; the caller bounds it to two calls per text.
    */
   placement?: boolean;
   /**
@@ -137,12 +137,12 @@ interface GovernedCallIdentity {
   /**
    * The ADR-0561 cross-check of the owner rule this turn's assessment planned. It is admitted
    * while a turn runs on a placement call's terms and does not spend the cycle's provider quantum,
-   * so the rule settles in the cycle that assessed it instead of waiting a second share interval
+   * so the rule settles in the cycle that assessed it instead of waiting for a second share
    * behind which every later owner turn queues (ADR-0755). Each assessment gets at most one.
    */
   crossCheck?: boolean;
   /**
-   * The ADR-0467 assessment of one queued owner turn. The host's one share every 15 minutes,
+   * The ADR-0467 assessment of one queued owner turn. The host's one foreground share,
    * split between every repository and every class, gave owner turns fewer calls than they
    * arrive, so the queue only grew. It is admitted while a turn runs on a placement call's terms
    * and does not spend the cycle's provider quantum; capture's own budgets (four a cycle, twelve

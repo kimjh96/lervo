@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-07
 Amended: 2026-12-08 (the cross-check runs outside the share, `pli_08f5e775`)
-Amended by: [ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md) (the assessment runs outside the share too)
+Amended by: [ADR-0787](0787-assess-owner-turns-outside-the-foreground-share.md) (the assessment runs outside the share too), [ADR-0805](0805-run-background-knowledge-one-call-at-a-time-while-turns-run.md) (a refusal keeps a class waiting for five minutes)
 Amends: [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (who gets an open share)
 Related: [ADR-0467](../../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md), [ADR-0733](../../store/0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0745](../../store/turn-judgment/0745-judge-unchecked-turns-while-turns-run.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md), [background convergence admission](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md), `pli_741cfffd`
 

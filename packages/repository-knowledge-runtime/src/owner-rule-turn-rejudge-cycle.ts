@@ -1,6 +1,6 @@
 // ADR-0738, "A session with no next turn", as ADR-0745 changed it: the knowledge resident judges
 // a turn its `Stop` left `unchecked`, whether or not a turn runs. While one runs, its calls are
-// admitted one at a time outside the foreground share's spacing and never take the share; with
+// admitted one at a time outside the foreground share's class order and never take the share; with
 // none running, under the idle two-call limit of ADR-0675. One turn per run, oldest first, and a
 // resident cycle runs it until none is due (ADR-0773); a call that is deferred leaves the turn
 // unchecked for a later run or the session's next `Stop`, and names why the host held it. An

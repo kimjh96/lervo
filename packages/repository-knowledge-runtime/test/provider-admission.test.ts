@@ -84,14 +84,15 @@ it("yields to live work beyond its share and never guesses an unknown provider r
     liveWorkPending: async () => true,
   });
   expect(shared).not.toBeNull();
-  await shared!.release();
+  // The share's one call is in flight: another repository's call yields to the running turn.
   await expect(
     acquireKnowledgeProviderAdmission({
       ...input,
-      repositoryRoot: "/repo/a",
+      repositoryRoot: "/repo/b",
       liveWorkPending: async () => true,
     }),
   ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
+  await shared!.release();
   await pauseKnowledgeProvider({
     ...input,
     reason: "quota",
@@ -195,7 +196,7 @@ it("atomically advances a due pause re-probe before another repository can claim
   await admitted!.release();
 });
 
-it("admits one foreground-share call at a time, at most one per share interval", async () => {
+it("admits one foreground-share call at a time, the next as soon as the last ends (ADR-0805)", async () => {
   const input = await host();
   const start = new Date("2026-11-29T09:00:00.000Z").getTime();
   const at = (minutes: number) => () => new Date(start + minutes * 60_000);
@@ -209,9 +210,8 @@ it("admits one foreground-share call at a time, at most one per share interval",
   expect(first).not.toBeNull();
   expect(await knowledgeProviderAdmissionState({ ...input, now: new Date(start) })).toMatchObject({
     activeCalls: 1,
-    foregroundShareNextAt: new Date(start + 15 * 60_000).toISOString(),
   });
-  // Another repository's turn runs too: the share is spent, whoever asks.
+  // Another repository's turn runs too: the share's one call is in flight, whoever asks.
   await expect(
     acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/b", now: at(1) }),
   ).rejects.toMatchObject(yielded);
@@ -222,22 +222,22 @@ it("admits one foreground-share call at a time, at most one per share interval",
     now: at(1),
   });
   expect(idle).not.toBeNull();
-  // The interval passed, but another call is in flight: the share runs one call at a time.
+  // The first call ended, but another call is in flight: the share runs one call at a time.
   await first!.release();
   await expect(
-    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", now: at(16) }),
+    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", now: at(2) }),
   ).rejects.toMatchObject(yielded);
   await idle!.release();
-  const second = await acquireKnowledgeProviderAdmission({
-    ...live,
-    repositoryRoot: "/repo/a",
-    now: at(16),
-  });
-  expect(second).not.toBeNull();
-  await second!.release();
-  await expect(
-    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", now: at(30) }),
-  ).rejects.toMatchObject(yielded);
+  // Nothing is in flight: the turn still runs, and the next call needs no interval behind the last.
+  for (const minute of [2, 2, 3]) {
+    const next = await acquireKnowledgeProviderAdmission({
+      ...live,
+      repositoryRoot: "/repo/a",
+      now: at(minute),
+    });
+    expect(next).not.toBeNull();
+    await next!.release();
+  }
 });
 
 it("keeps a running turn from taking a share while the provider is paused", async () => {
@@ -255,9 +255,7 @@ it("keeps a running turn from taking a share while the provider is paused", asyn
       liveWorkPending: async () => true,
     }),
   ).rejects.toMatchObject({ code: "knowledge_provider_paused" });
-  expect(await knowledgeProviderAdmissionState(input)).toMatchObject({
-    foregroundShareNextAt: null,
-  });
+  expect(await knowledgeProviderAdmissionState(input)).toMatchObject({ activeCalls: 0 });
 });
 
 it("reports a full host as capacity, never as a foreground yield", async () => {
@@ -271,25 +269,38 @@ it("reports a full host as capacity, never as a foreground yield", async () => {
   await second!.release();
 });
 
-it("admits a new owner rule's placement calls outside the share's spacing, one at a time, never while paused (ADR-0733)", async () => {
+it("admits a new owner rule's placement calls outside the share's class order, one at a time, never while paused (ADR-0733)", async () => {
   const input = await host();
   const start = new Date("2026-12-06T09:00:00.000Z").getTime();
   const at = (minutes: number) => () => new Date(start + minutes * 60_000);
   const live = { ...input, liveWorkPending: async () => true };
   const yielded = { code: "knowledge_foreground_yield" };
-  // Capture spent the share a minute ago.
+  // Convergence waits for the share, so owner-turn work yields it.
   const capture = await acquireKnowledgeProviderAdmission({
     ...live,
-    repositoryRoot: "/repo/a",
+    repositoryRoot: "/repo/b",
+    shareClass: "owner_turns",
     now: at(0),
   });
   expect(capture).not.toBeNull();
-  await capture!.release();
-  const spentUntil = new Date(start + 15 * 60_000).toISOString();
   await expect(
-    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", now: at(1) }),
+    acquireKnowledgeProviderAdmission({
+      ...live,
+      repositoryRoot: "/repo/a",
+      shareClass: "convergence",
+      now: at(0),
+    }),
   ).rejects.toMatchObject(yielded);
-  // The proposal and its check of the captured rule are admitted, and the share stays as it was.
+  await capture!.release();
+  await expect(
+    acquireKnowledgeProviderAdmission({
+      ...live,
+      repositoryRoot: "/repo/a",
+      shareClass: "owner_turns",
+      now: at(1),
+    }),
+  ).rejects.toMatchObject(yielded);
+  // The proposal and its check of the captured rule skip the class order and take no grant.
   for (const minute of [1, 2]) {
     const placement = await acquireKnowledgeProviderAdmission({
       ...live,
@@ -302,10 +313,17 @@ it("admits a new owner rule's placement calls outside the share's spacing, one a
   }
   expect(
     await knowledgeProviderAdmissionState({ ...input, now: new Date(start + 120_000) }),
-  ).toMatchObject({
-    activeCalls: 0,
-    foregroundShareNextAt: spentUntil,
-  });
+  ).toMatchObject({ activeCalls: 0 });
+  const grants = new DatabaseSync(resolve(input.directory, "admission.sqlite"));
+  expect(
+    grants
+      .prepare("SELECT share_class, granted_at FROM foreground_share_classes ORDER BY share_class")
+      .all(),
+  ).toEqual([
+    { share_class: "convergence", granted_at: null },
+    { share_class: "owner_turns", granted_at: start },
+  ]);
+  grants.close();
   // One call at a time: another repository's idle call in flight holds a placement call.
   const other = await acquireKnowledgeProviderAdmission({
     ...input,
@@ -355,8 +373,8 @@ it.each(["owner_rule_turn_rejudge", "owner_rule_cross_check", "owner_turn_assess
         purpose,
         now: at(minute),
       });
-    // With the share unspent, a judgment and its two checks run while the turn runs, and none of
-    // them takes the share.
+    // With no call in flight, a judgment and its two checks run while the turn runs, and none of
+    // them takes a class grant.
     for (const minute of [0, 1, 2]) {
       const call = await rejudge("/repo/a", minute);
       expect(call).not.toBeNull();
@@ -364,8 +382,8 @@ it.each(["owner_rule_turn_rejudge", "owner_rule_cross_check", "owner_turn_assess
     }
     expect(
       await knowledgeProviderAdmissionState({ ...input, now: new Date(start + 120_000) }),
-    ).toMatchObject({ activeCalls: 0, foregroundShareNextAt: null });
-    // The running turn's own knowledge work still finds the share unspent.
+    ).toMatchObject({ activeCalls: 0 });
+    // The running turn's own knowledge work still finds the share open.
     const capture = await acquireKnowledgeProviderAdmission({
       ...live,
       repositoryRoot: "/repo/a",
@@ -375,7 +393,7 @@ it.each(["owner_rule_turn_rejudge", "owner_rule_cross_check", "owner_turn_assess
     // One call at a time: the capture in flight holds the rejudgment, which leaves no waiting row.
     await expect(rejudge("/repo/b", 3)).rejects.toMatchObject(yielded);
     await capture!.release();
-    // A spent share does not hold it.
+    // Once the capture ends, it runs.
     const spent = await rejudge("/repo/b", 4);
     expect(spent).not.toBeNull();
     await spent!.release();

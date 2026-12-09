@@ -12,11 +12,8 @@ import {
   queryKnowledgeProviderAdmissionState,
 } from "./provider-admission-query.js";
 import {
-  foregroundShareNextAt,
-  latestForegroundShareGrant,
   isOutsideSharePurpose,
   KNOWLEDGE_FOREGROUND_YIELD,
-  recordForegroundShareGrant,
   type KnowledgeProviderAdmissionMode,
   type OutsideSharePurpose,
 } from "./foreground-share.js";
@@ -63,7 +60,8 @@ function pauseBypassed(
 
 /**
  * How a call is admitted: by the host's idle limit, the foreground share, or, while a turn runs,
- * as a placement, a turn rejudgment, or a captured rule's cross-check outside the share's spacing.
+ * as a placement, a turn rejudgment, or an owner turn's assessment or cross-check outside the
+ * share's class order.
  */
 function admissionMode(
   liveWorkPending: boolean,
@@ -72,17 +70,6 @@ function admissionMode(
   if (!liveWorkPending) return "idle";
   if (isOutsideSharePurpose(purpose)) return purpose;
   return "foreground_share";
-}
-
-/**
- * Whether a call the foreground share would admit is refused: the share is spent, or it is open
- * and goes to a class that waits and was served less recently (ADR-0755).
- */
-function shareRefuses(db: DatabaseSync, shareClass: ForegroundShareClass, now: number): boolean {
-  return (
-    foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null ||
-    foregroundShareYields(db, shareClass, now)
-  );
 }
 
 /** Drops the requests of dead owners and of waiters that stopped asking. */
@@ -123,31 +110,32 @@ function withdrawWaitingRequest(db: DatabaseSync, repositoryHash: string): false
 
 /**
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
- * While a foreground turn runs, it admits only the foreground share: one call at a time, at most
- * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
- * stays host capacity (ADR-0675). A placement call for a new owner rule text skips the interval
- * and leaves the share untouched, but still runs one at a time and waits for a pause (ADR-0733);
- * so does a call that judges an unchecked turn again (ADR-0745), and the cross-check of a rule an
- * owner-turn assessment planned (ADR-0755). An open share goes first to the
- * class that waits for it and was served least recently, so owner-turn work, which asks first in
- * every worker turn, cannot take every share from convergence (ADR-0755).
+ * While a foreground turn runs, it admits only the foreground share: one background call at a
+ * time, with no spacing between calls (ADR-0675, ADR-0805). A call the share refuses throws
+ * `knowledge_foreground_yield`; null stays host capacity. An open share goes first to the class
+ * that waits for it and was served least recently, so owner-turn work, which asks first in every
+ * worker turn, cannot take every share from convergence (ADR-0755). A placement call for a new
+ * owner rule text skips the class order and records no class grant, but still runs one at a time
+ * and waits for a pause (ADR-0733); so does a call that judges an unchecked turn again
+ * (ADR-0745), and an owner turn's assessment and the cross-check of the rule it planned
+ * (ADR-0755, ADR-0787).
  */
 export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
   /**
    * `owner_rule_placement`: a scope call for an owner rule text an applied statement marked
-   * and no derivation has decided, which a running turn's share spacing does not hold
-   * (ADR-0733). Pauses and the one-call limit still apply, and it records no share grant.
+   * and no derivation has decided, which a running turn's share class order does not hold
+   * (ADR-0733). Pauses and the one-call limit still apply, and it records no class grant.
    */
   /**
    * `owner_rule_turn_rejudge`: a call that judges a turn its `Stop` left unchecked (ADR-0738).
    * Turns run nearly all day, so it is admitted while one runs on the placement's terms: outside
-   * the share's spacing, one call at a time, pauses applied, and no share grant (ADR-0745).
+   * the share's class order, one call at a time, pauses applied, and no class grant (ADR-0745).
    *
    * `owner_turn_assessment` and `owner_rule_cross_check`: an owner turn's assessment and the
    * ADR-0561 cross-check of the rule it planned, on the same terms; capture's own budgets bound
-   * them instead of the share's spacing (ADR-0755, ADR-0787).
+   * them (ADR-0755, ADR-0787).
    */
   purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose;
   /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */
@@ -168,7 +156,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
     db.exec("BEGIN IMMEDIATE");
     transactionOpen = true;
     const mode = admissionMode(liveWorkPending, input.purpose);
-    if (mode === "foreground_share" && shareRefuses(db, shareClass, now)) {
+    if (mode === "foreground_share" && foregroundShareYields(db, shareClass, now)) {
       recordForegroundShareRefusal(db, shareClass, now);
       transactionOpen = withdrawWaitingRequest(db, repositoryHash);
       throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
@@ -234,10 +222,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
     db.prepare(
       "UPDATE requests SET nonce=?, acquired_at=?, expires_at=? WHERE repository_hash=? AND nonce IS NULL",
     ).run(nonce, now, now + 10 * 60_000, repositoryHash);
-    if (mode === "foreground_share") {
-      recordForegroundShareGrant(db, repositoryHash, now);
-      recordForegroundShareClassGrant(db, shareClass, now);
-    }
+    if (mode === "foreground_share") recordForegroundShareClassGrant(db, shareClass, now);
     if (input.purpose === "pause_reprobe" && pause?.reset_at === null)
       db.prepare(
         "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
@@ -326,7 +311,6 @@ export async function knowledgeProviderAdmissionState(input: {
   observedAt: string | null;
   reason: "quota" | "authentication" | null;
   nextReprobeAt: string | null;
-  foregroundShareNextAt: string | null;
 }> {
   const db = await database(admissionDirectory(input.directory));
   try {
