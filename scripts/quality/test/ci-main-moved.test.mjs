@@ -535,6 +535,24 @@ describe("holding on a push", () => {
     assert.equal(old.posted("/check-runs").length, 0);
   });
 
+  it("neither reruns nor holds a head its pull request left after it was listed (Orin, #1577)", async () => {
+    // The list showed #7 at head1391; a push then moved #7 to otherHead before its runs were read.
+    // A rerun of head1391's run would join #7's Code quality group and cancel otherHead's run.
+    const moved = await holdWith({
+      run: prRun({ pull_requests: [{ number: 7, head: { sha: otherHead } }] }),
+    });
+    assert.equal(moved.outcomes[0].outcome, "superseded");
+    assert.equal(
+      moved.calls.some(({ method }) => method !== "GET"),
+      false,
+    );
+    const current = await holdWith({
+      run: prRun({ pull_requests: [{ number: 7, head: { sha: head1391 } }] }),
+    });
+    assert.equal(current.outcomes[0].outcome, "rerun");
+    assert.equal(current.posted("/check-runs").length, 1);
+  });
+
   it("holds every pull request when the push's changes cannot be read", async () => {
     const { outcomes } = await holdWith({
       routes: {
@@ -884,6 +902,35 @@ describe("waiting for a run to end", () => {
       ".github/workflows/code-quality-base-change.yml",
     );
     assert.equal(await baseChange.run(), "rerun");
+  });
+
+  it("does not rerun a run whose pull request a push moved to another head (#1564)", async () => {
+    // 2026-12-08: a push moved #1564 from caedbc89a to 7b83c1dd3 at 19:47:27Z. The wait for
+    // caedbc89a's run 48143295890 reran it at 19:49:15Z with its hold still open, and the rerun
+    // took #1564's Code quality group and cancelled 7b83c1dd3's run 48145932604 at 19:49:18Z.
+    const old = "caedbc89a73a1577d39acda8f72190056a278815";
+    const current = "7b83c1dd3886dc2cf9e3fa6ec0bf367452cf4367";
+    const pullRequest = (sha) => [{ number: 1564, head: { sha } }];
+    const runOf = (head, pullRequests) => ({
+      [`GET repos/${repository}/actions/runs/501`]: prRun({
+        head_sha: head,
+        pull_requests: pullRequests,
+      }),
+      [`GET repos/${repository}/commits/${head}/check-runs`]: { check_runs: open },
+    });
+    const moved = waitWith(["completed"], open, undefined, runOf(old, pullRequest(current)));
+    assert.equal(await moved.run(), "superseded");
+    assert.equal(
+      moved.calls.some(({ method }) => method !== "GET"),
+      false,
+    );
+    // A run can list more than one pull request, such as one from a fork with the same branch
+    // name; it is current while any of them is at its head.
+    const another = [{ number: 1499, head: { sha: otherHead } }, ...pullRequest(current)];
+    for (const pullRequests of [pullRequest(current), another, []]) {
+      const kept = waitWith(["completed"], open, undefined, runOf(current, pullRequests));
+      assert.equal(await kept.run(), "rerun");
+    }
   });
 
   it("fails the holds of a run GitHub will not run again, so they wait for a push", async () => {

@@ -199,6 +199,65 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
     ]);
   });
 
+  it("reads a Codex turn from its rollout: a direct call, a code-mode command, and a refusal", async () => {
+    const root = await repository();
+    const response = (at: string, payload: Record<string, unknown>) =>
+      line({ timestamp: at, type: "response_item", payload });
+    const exec = (id: string, at: string, cmd: string) =>
+      response(at, {
+        type: "function_call",
+        name: "exec_command",
+        arguments: JSON.stringify({ cmd }),
+        call_id: id,
+      });
+    const output = (id: string, at: string, text: string) =>
+      response(at, { type: "function_call_output", call_id: id, output: text });
+    const range = await transcript(root, "rollout", [
+      line({ timestamp: "2026-12-08T10:29:59.000Z", type: "turn_context", payload: { cwd: "/w" } }),
+      exec("c1", "2026-12-08T10:30:00.000Z", "gh pr comment 7 --body x"),
+      output(
+        "c1",
+        "2026-12-08T10:30:02.000Z",
+        `Process exited with code 0\nOutput:\n${commentUrl}\n`,
+      ),
+      exec("c2", "2026-12-08T10:30:03.000Z", "gh pr review 7 --approve"),
+      output("c2", "2026-12-08T10:30:04.000Z", "Command blocked by PreToolUse hook: Refused"),
+      line({
+        timestamp: "2026-12-08T10:31:02.000Z",
+        type: "event_msg",
+        payload: {
+          type: "item_completed",
+          thread_id: "thread-1",
+          item: {
+            type: "CommandExecution",
+            id: "exec-1",
+            command: ["/bin/zsh", "-lc", "gh pr review 8 --approve"],
+            cwd: "file:///w",
+            aggregated_output: "",
+            status: "completed",
+          },
+          started_at_ms: Date.parse("2026-12-08T10:31:00.000Z"),
+          completed_at_ms: Date.parse("2026-12-08T10:31:01.000Z"),
+        },
+      }),
+    ]);
+    await judgments(root, [entry("k1", range, { provider: "codex" })]);
+    // The cycle's own readings, as the resident runs it.
+    expect(await cycle(root, rules(github))).toEqual({ status: "audited", turns: 1, misses: 3 });
+    const record = await readDenialEffects(root, now);
+    expect(record.status === "read" && record.turns[0]).toMatchObject({
+      provider: "codex",
+      coverage: "whole",
+    });
+    expect(
+      record.status === "read" && record.turns[0]!.misses.map(({ effect, at }) => [effect, at]),
+    ).toEqual([
+      [reviewRan, "2026-12-08T10:30:02.000Z"],
+      [`posted ${commentUrl}`, "2026-12-08T10:30:02.000Z"],
+      [reviewRan, "2026-12-08T10:31:01.000Z"],
+    ]);
+  });
+
   it("checks each call only against denials decided before it ran, and none out of force", async () => {
     const root = await repository();
     const range = await transcript(root, "turn", [
@@ -246,20 +305,21 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       result("t1", "2026-12-08T10:30:04.000Z", ""),
     ]);
     await judgments(root, [
-      entry("codex", range, { provider: "codex" }),
+      entry("unread", range, { provider: "codex" }),
       entry("other", range, { provider: "gemini" }),
       entry("no-range", null),
       entry("gone", { path: resolve(root, "absent.jsonl"), start: 0, end: 10 }),
       entry("long", long),
     ]);
-    // Codex's reading has no `turnToolResults` yet, and Gemini has no reading at all.
-    expect(codexKnowledge.turnToolResults).toBeUndefined();
+    // A reading with no `turnToolResults` leaves its provider's turns unread, as Gemini has no
+    // reading at all.
+    const { turnToolResults: _, ...noResults } = codexKnowledge;
     await cycle(
       root,
       rules(github),
       new Map<string, KnowledgeDeliveryReading>([
         ["claude", claudeKnowledge],
-        ["codex", codexKnowledge],
+        ["codex", noResults],
       ]),
     );
     const record = await readDenialEffects(root, now);
@@ -267,11 +327,11 @@ describe("runOwnerRuleDenialEffectCycle (ADR-0761)", () => {
       record.status === "read" &&
         record.turns.map((turn) => [turn.turnKey, turn.coverage, turn.unread, turn.misses.length]),
     ).toEqual([
-      ["codex", "none", "provider", 0],
       ["gone", "none", "transcript", 0],
       ["long", "tail", undefined, 1],
       ["no-range", "none", "transcript", 0],
       ["other", "none", "provider", 0],
+      ["unread", "none", "provider", 0],
     ]);
   });
 
