@@ -3,6 +3,7 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
+import { captureScenes } from "./capture";
 import { longConversation } from "./layout";
 import {
   LOG,
@@ -285,6 +286,7 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "long-conversation-dark": () => longConversation("dark"),
   streaming,
   keystroke,
+  ...captureScenes,
 };
 
 /** Runs `scenario` and hands its report to the shell, which writes it where the harness reads. */
@@ -297,5 +299,8 @@ export async function runMeasurement(scenario: string, host: HostMessages): Prom
   } catch (error) {
     report = { error: error instanceof Error ? error.message : "measure_failed" };
   }
-  await invoke("measure_report", { report: JSON.stringify({ scenario, ...report }) });
+  // The store the webview keeps the page's state in, as the shell reads it from the webview, tells
+  // a capture whether this window is apart from the user's (`measure.rs`).
+  const store = await invoke<string>("measure_store").catch(() => "unread");
+  await invoke("measure_report", { report: JSON.stringify({ scenario, store, ...report }) });
 }

@@ -8,7 +8,6 @@ import { shellApplication } from "./platform/application";
 import { shellChoosers } from "./platform/choosers";
 import { webClipboard } from "./platform/clipboard";
 import { shellFiles } from "./platform/files";
-import { bindFirstClick } from "./platform/first-click";
 import { canvasImages } from "./platform/images";
 import { shellMenus } from "./platform/menus";
 import { tauriNotifier } from "./platform/notifications";
@@ -29,7 +28,6 @@ const container = document.getElementById("root");
 if (container === null) throw new Error("index.html has no #root element.");
 
 bindVisibility();
-bindFirstClick();
 
 const notifier = tauriNotifier();
 const host = new SessionHostClient(tauriTransport());

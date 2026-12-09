@@ -6,9 +6,30 @@
 //! was short of memory. The window therefore goes on screen fully transparent, so WebKit draws
 //! into it, and turns opaque when the page reports its first frame, or after a bound.
 
-use serde_json::json;
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
-use tauri::{Emitter, Runtime, Webview, WebviewWindow, Window, WindowEvent};
+use tauri::{Runtime, Webview, WebviewWindow, Window};
+
+/// Opens the window `tauri.conf.json` describes, which each configuration, the platform ones
+/// included, leaves to the shell (`create: false`) so that a measured window opens shaped apart
+/// from the user's (`measure`).
+pub fn open<R: Runtime>(
+    app: &tauri::App<R>,
+    measurement: Option<&crate::measure::Measurement>,
+) -> tauri::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    match measurement {
+        Some(measurement) => measurement.shape(window).build()?,
+        None => window.build()?,
+    };
+    Ok(())
+}
 
 /// How long a transparent window waits for its page's first frame before it turns opaque anyway.
 const PAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
@@ -98,56 +119,121 @@ pub fn apply_development_appearance<R: Runtime>(app: &tauri::App<R>) {
     }
 }
 
-/// The page event that reports a click which brought the window forward, at its place in the
-/// page's coordinates.
-pub const ACTIVATED_BY_CLICK: &str = "lervo:activated-by-click";
-
-/// How recent the last left mouse press must be for an activation to count as a click.
-#[cfg(target_os = "macos")]
-const CLICK_WINDOW_SECONDS: f64 = 0.5;
-
-/// Reports a click that brought the window forward. WebKit spends that click on activating the
-/// window and never shows it to the page, so the page replays it (ADE design patterns, "The first
-/// click acts"). It counts as a click when the left button went down within the last half second
-/// and the pointer is over the window's content: a quick click is often released before the window
-/// becomes key, and Command-Tab or a click in the Dock leave the pointer elsewhere or no press.
-pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
-    if !matches!(event, WindowEvent::Focused(true)) || !clicked_just_now() {
-        return;
+#[cfg(test)]
+mod tests {
+    /// The windows a configuration's source lists, or none when it lists no window.
+    fn windows(name: &str, source: &str) -> Vec<serde_json::Value> {
+        let config: serde_json::Value = serde_json::from_str(source).expect(name);
+        config["app"]["windows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
     }
-    let (Ok(cursor), Ok(origin), Ok(size), Ok(scale)) = (
-        window.cursor_position(),
-        window.inner_position(),
-        window.inner_size(),
-        window.scale_factor(),
-    ) else {
-        return;
-    };
-    let (dx, dy) = (
-        cursor.x - f64::from(origin.x),
-        cursor.y - f64::from(origin.y),
-    );
-    if dx < 0.0 || dy < 0.0 || dx >= f64::from(size.width) || dy >= f64::from(size.height) {
-        return;
+
+    /// The windows among `windows` that Tauri would create before `open` does.
+    fn created(windows: &[serde_json::Value]) -> usize {
+        windows.iter().filter(|w| w["create"] != false).count()
     }
-    let _ = window.emit(
-        ACTIVATED_BY_CLICK,
-        json!({ "x": dx / scale, "y": dy / scale }),
-    );
-}
 
-/// Whether the left mouse button went down within `CLICK_WINDOW_SECONDS`.
-#[cfg(target_os = "macos")]
-fn clicked_just_now() -> bool {
-    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
-    CGEventSource::seconds_since_last_event_type(
-        CGEventSourceStateID::CombinedSessionState,
-        CGEventType::LeftMouseDown,
-    ) < CLICK_WINDOW_SECONDS
-}
+    /// Every Tauri configuration of the shell, with whether it must list the window.
+    const CONFIGURATIONS: [(&str, &str, bool); 3] = [
+        ("tauri.conf.json", include_str!("../tauri.conf.json"), true),
+        (
+            "tauri.macos.conf.json",
+            include_str!("../tauri.macos.conf.json"),
+            true,
+        ),
+        (
+            "tauri.bundle.conf.json",
+            include_str!("../tauri.bundle.conf.json"),
+            false,
+        ),
+    ];
 
-/// Elsewhere a click that activates a window reaches the page, so nothing needs replaying.
-#[cfg(not(target_os = "macos"))]
-fn clicked_just_now() -> bool {
-    false
+    /// A platform's or the bundle's configuration replaces the whole window list, so each file
+    /// that lists a window must leave it to `open`, or the configured window takes the label `open`
+    /// needs. The bundle's applies only to a release build, where a second window would stop the
+    /// start.
+    #[test]
+    fn every_configuration_leaves_the_window_to_the_shell() {
+        for (name, source, lists) in CONFIGURATIONS {
+            let listed = windows(name, source);
+            assert!(!lists || !listed.is_empty(), "{name} lists no window");
+            assert_eq!(created(&listed), 0, "{name} creates its window");
+        }
+    }
+
+    /// A configuration added beside these, such as `tauri.windows.conf.json`, joins the check
+    /// above instead of creating its window unseen.
+    #[test]
+    fn the_check_reads_every_configuration_beside_it() {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut present: Vec<String> = std::fs::read_dir(directory)
+            .expect("the shell's directory")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|name| name.starts_with("tauri") && name.ends_with(".conf.json"))
+            .collect();
+        present.sort();
+        let mut checked: Vec<String> = CONFIGURATIONS
+            .iter()
+            .map(|(name, _, _)| (*name).to_owned())
+            .collect();
+        checked.sort();
+        assert_eq!(present, checked);
+    }
+
+    /// The keys `base` sets that `window` leaves out.
+    fn missing_keys(base: &serde_json::Value, window: &serde_json::Value) -> Vec<String> {
+        base.as_object()
+            .map(|keys| {
+                keys.keys()
+                    .filter(|key| window.get(key.as_str()).is_none())
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// A configuration that lists the window replaces the base's whole list, so its window sets
+    /// every key the base's sets, or that platform's window loses it: `acceptFirstMouse` lived only
+    /// in the base, and the macOS window never acted on the first click (pli_43091e77).
+    #[test]
+    fn every_listed_window_keeps_the_base_window_keys() {
+        let (base_name, base_source, _) = CONFIGURATIONS[0];
+        let base = windows(base_name, base_source);
+        let base_window = base.first().expect("the base lists the window");
+        for (name, source, _) in CONFIGURATIONS {
+            for window in windows(name, source) {
+                assert_eq!(
+                    missing_keys(base_window, &window),
+                    Vec::<String>::new(),
+                    "{name} drops what the base window sets"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_that_drops_a_base_key_is_named() {
+        let base = serde_json::json!({ "title": "Lervo", "acceptFirstMouse": true });
+        let platform = serde_json::json!({ "title": "Lervo", "transparent": true });
+        assert_eq!(missing_keys(&base, &platform), vec!["acceptFirstMouse"]);
+        assert!(missing_keys(&base, &base).is_empty());
+    }
+
+    #[test]
+    fn a_window_without_create_counts_as_created() {
+        let listed = windows(
+            "bundle",
+            r#"{ "app": { "windows": [{ "label": "main" }, { "label": "b", "create": false }] } }"#,
+        );
+        assert_eq!(created(&listed), 1);
+        assert_eq!(created(&windows("none", "{}")), 0);
+    }
 }

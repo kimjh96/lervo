@@ -33,15 +33,15 @@ fn main() -> ExitCode {
         .plugin(material::plugin())
         .plugin(measure::plugin(measurement.as_ref()))
         .manage(relay)
-        .manage(measurement)
+        .manage(measurement.clone())
         .manage(app_update::LaunchPlan::from_arguments(std::env::args_os()))
-        .setup(|_app| {
+        .setup(move |app| {
+            window::open(app, measurement.as_ref())?;
             #[cfg(debug_assertions)]
-            window::apply_development_appearance(_app);
+            window::apply_development_appearance(app);
             Ok(())
         })
         .on_page_load(window::on_page_load)
-        .on_window_event(window::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::host_connect,
             commands::host_send,
@@ -55,6 +55,7 @@ fn main() -> ExitCode {
             measure::measure_report,
             measure::measure_hide,
             measure::measure_opaque,
+            measure::measure_store,
             notifications::notify,
             files::pasted_files,
             files::describe_files,

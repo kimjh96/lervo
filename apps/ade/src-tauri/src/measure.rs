@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::window::Color;
-use tauri::{Runtime, WebviewWindow};
+use tauri::{Manager, Runtime, Theme, WebviewWindow, WebviewWindowBuilder};
 
 /// A scenario name the page understands, such as `cold-start` or `idle-hidden`.
 fn scenario_name(value: &str) -> bool {
@@ -39,7 +39,35 @@ impl Measurement {
             main_epoch_ms,
         })
     }
+
+    /// The appearance the scenario names with its `-light` or `-dark` end.
+    fn theme(&self) -> Option<Theme> {
+        if self.scenario.ends_with("-light") {
+            Some(Theme::Light)
+        } else if self.scenario.ends_with("-dark") {
+            Some(Theme::Dark)
+        } else {
+            None
+        }
+    }
+
+    /// Shapes the measured window apart from the user's own: its page keeps its state in a store
+    /// of its own that lives only in memory, so a measurement or capture never reads or writes the
+    /// projects and lists the user's window keeps in the app's WebKit store, and a cold start
+    /// starts from none. A scenario that names an appearance opens this window in it, native
+    /// material included, and leaves the system's appearance alone (ADE craft rules, 17).
+    pub fn shape<'a, R: Runtime, M: Manager<R>>(
+        &self,
+        window: WebviewWindowBuilder<'a, R, M>,
+    ) -> WebviewWindowBuilder<'a, R, M> {
+        window.incognito(true).theme(self.theme())
+    }
 }
+
+/// What `measure_store` answers when the page's WebKit store lives only in memory.
+/// `scripts/capture-window.mjs` finds it in a shell before it opens one, because an older shell
+/// measured in the user's own WebKit store, and keeps a frame only when the page reports it.
+const PRIVATE_STORE: &str = "lervo-measure-private-store";
 
 /// The plugin that tells the page its scenario, before any page script runs.
 pub fn plugin<R: Runtime>(measurement: Option<&Measurement>) -> TauriPlugin<R> {
@@ -53,6 +81,66 @@ pub fn plugin<R: Runtime>(measurement: Option<&Measurement>) -> TauriPlugin<R> {
             .build(),
         None => builder.build(),
     }
+}
+
+/// Names the WebKit store the page keeps its state in, as the webview itself reports it:
+/// `PRIVATE_STORE` for one that lives only in memory, `persistent` for one on disk, which is the
+/// user's. A capture keeps a frame only for the first, so a window that stops being shaped apart
+/// fails instead of passing on a mark.
+/// It runs on the main thread, where AppKit and WebKit must be read.
+#[tauri::command]
+pub fn measure_store(
+    state: tauri::State<'_, Option<Measurement>>,
+    window: WebviewWindow,
+) -> Result<&'static str, String> {
+    state.inner().as_ref().ok_or("measurement_off")?;
+    store_name(persistent(&window))
+}
+
+/// The answer `measure_store` gives for what the webview reported about its store.
+fn store_name(persistent: Option<bool>) -> Result<&'static str, String> {
+    match persistent {
+        Some(false) => Ok(PRIVATE_STORE),
+        Some(true) => Ok("persistent"),
+        None => Err("measure_store_unread".to_owned()),
+    }
+}
+
+/// Whether the window's webview keeps its website data on disk. The shell finds its `NSWindow`
+/// among the application's windows by pointer and its `WKWebView` among that window's views, and
+/// reads `configuration.websiteDataStore.persistent` by key, so it dereferences no raw pointer.
+#[cfg(target_os = "macos")]
+fn persistent(window: &WebviewWindow) -> Option<bool> {
+    use objc2::runtime::{AnyClass, NSObjectProtocol};
+    use objc2_foundation::{NSNumber, NSObjectNSKeyValueCoding, ns_string};
+
+    let main_thread = objc2::MainThreadMarker::new()?;
+    let pointer = window.ns_window().ok()?;
+    let ns_window = objc2_app_kit::NSApplication::sharedApplication(main_thread)
+        .windows()
+        .iter()
+        .find(|ns_window| {
+            objc2::rc::Retained::as_ptr(ns_window).cast::<std::ffi::c_void>()
+                == pointer.cast_const()
+        })?;
+    let web_view = AnyClass::get(c"WKWebView")?;
+    let mut views = vec![ns_window.contentView()?];
+    while let Some(view) = views.pop() {
+        if view.isKindOfClass(web_view) {
+            return view
+                .valueForKeyPath(ns_string!("configuration.websiteDataStore.persistent"))?
+                .downcast::<NSNumber>()
+                .ok()
+                .map(|persistent| persistent.boolValue());
+        }
+        views.extend(view.subviews().iter());
+    }
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn persistent(_window: &WebviewWindow) -> Option<bool> {
+    None
 }
 
 /// Writes the page's report, a JSON document of at most 1 MiB, where the harness reads it.
@@ -94,7 +182,36 @@ pub fn measure_opaque(
 
 #[cfg(test)]
 mod tests {
-    use super::scenario_name;
+    use super::{Measurement, PRIVATE_STORE, scenario_name, store_name};
+
+    /// A capture keeps a frame only for `PRIVATE_STORE`, so a store on disk, the user's, must
+    /// never answer it, and an unread store must refuse rather than pass.
+    #[test]
+    fn only_a_store_in_memory_answers_the_private_mark() {
+        assert_eq!(store_name(Some(false)), Ok(PRIVATE_STORE));
+        assert_eq!(store_name(Some(true)), Ok("persistent"));
+        assert_ne!(store_name(Some(true)), Ok(PRIVATE_STORE));
+        assert_eq!(store_name(None), Err("measure_store_unread".to_owned()));
+    }
+
+    fn measuring(scenario: &str) -> Measurement {
+        Measurement {
+            scenario: scenario.to_owned(),
+            out: "/tmp/report.json".into(),
+            main_epoch_ms: 0,
+        }
+    }
+
+    #[test]
+    fn opens_in_the_appearance_the_scenario_names() {
+        assert_eq!(measuring("start-light").theme(), Some(tauri::Theme::Light));
+        assert_eq!(
+            measuring("long-conversation-dark").theme(),
+            Some(tauri::Theme::Dark)
+        );
+        assert_eq!(measuring("cold-start").theme(), None);
+        assert_eq!(measuring("darkish").theme(), None);
+    }
 
     #[test]
     fn accepts_only_plain_scenario_names() {

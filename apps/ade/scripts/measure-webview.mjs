@@ -12,11 +12,11 @@
 // With LERVO_MEASURE_VMMAP=1 it writes `vmmap --summary` of the WebContent process to stderr as it
 // samples, which separates the JavaScript heap from graphics memory.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 
@@ -65,8 +65,6 @@ const budgets = {
   echoP95Ms: Math.round(1.5 * FRAME_MS),
 };
 
-const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
-
 /** CPU seconds from `ps`'s `[[hh:]mm:]ss.cc` time. */
 function cpuSeconds(value) {
   return value
@@ -106,31 +104,10 @@ function processRole(process, shellPid) {
   return "other";
 }
 
-function environment(extra) {
-  // An enclosing agent session's markers would reach the scripted core's providers.
-  const kept = Object.entries(process.env).filter(
-    ([name]) => !/^(CLAUDE|CLAUDECODE|OTEL_)/u.test(name),
-  );
-  return { ...Object.fromEntries(kept), ...extra };
-}
-
-async function waitForFile(path, limitMs, isReady = existsSync) {
-  const deadline = Date.now() + limitMs;
-  while (!isReady(path)) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${path}`);
-    await sleep(100);
-  }
-}
-
 async function measure(scenario) {
-  const state = mkdtempSync(join(tmpdir(), "lervo-measure-"));
+  const { state, close } = await serveScriptedCore(scriptedCore);
   const report = join(state, "report.json");
-  const core = spawn(scriptedCore, ["serve", state], { env: environment({}), stdio: "ignore" });
   try {
-    // Seeding the 100,000-item conversation takes a few seconds before the socket appears.
-    await waitForFile(state, 60_000, (path) =>
-      readdirSync(path, { recursive: true }).some((name) => String(name).endsWith(".sock")),
-    );
     const webkitBefore = new Set(
       processes()
         .filter((process) => process.command.includes("com.apple.WebKit"))
@@ -199,9 +176,7 @@ async function measure(scenario) {
       window.kill("SIGTERM");
     }
   } finally {
-    core.kill("SIGTERM");
-    await sleep(500);
-    rmSync(state, { recursive: true, force: true });
+    await close();
   }
 }
 
