@@ -1,19 +1,18 @@
 // ADR-0738, "Against which rules": the rules a turn selected. The built set of rules for every
 // action holds the rules placed in `every_reply` and the rules with no narrower scope not yet
 // placed; the rules the turn's writes selected come from its running turn file, as
-// `knowledge.turn.rules_checked` will record them; and the rules its consequential actions and
-// writes select by scope, as delivery selects them before each call, come from the store.
-// ADR-0743: of those, the judge receives a rule with a `turn_words` point in every turn, a rule
-// checked through a `tool_call` point only in a turn whose calls or writes delivered it, and no
-// rule whose profile has neither.
+// `knowledge.turn.rules_checked` will record them; and the narrower rules come from the store:
+// every one of them once the turn made a call that is not only a file tool's, since what such a
+// call does is not read from its text, and otherwise those its file tools' writes select by path.
+// ADR-0798: the judge receives every one of them, whatever points its enforcement profile names. A
+// point adds a check where it runs and never takes a rule from the turn judge, and a rule the turn
+// gave no occasion to break is judged `kept`.
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleBlock,
-  knowledgeRuleJudgedAtStop,
   knowledgeRuleRepositoryWide,
   knowledgeScopeMatch,
   type KnowledgeDeliveryTrigger,
-  type KnowledgeRuleEnforcement,
   type KnowledgeRuleProfile,
   type OwnerRuleTurnSubject,
   type TerminalIntegrationProvider,
@@ -46,23 +45,16 @@ export interface TurnJudgmentRulePorts {
     providerSessionId: string;
   }): Promise<string[]>;
   /**
-   * The full text of the named rules, and of the narrower rules `triggers` select by scope; null
-   * when the store cannot be read.
+   * The full text of the named rules, and of the narrower rules `triggers` select by scope, or of
+   * every narrower rule when `everyRule`; null when the store cannot be read.
    */
   named(input: {
     evidenceRoot: string;
     executionRoot: string;
     ruleIds: readonly string[];
     triggers: readonly KnowledgeDeliveryTrigger[];
+    everyRule: boolean;
   }): Promise<{ named: TurnJudgmentRule[]; scoped: TurnJudgmentRule[] } | null>;
-  /**
-   * Each rule's enforcement profile for its current text, null for a rule with none; null when
-   * the store cannot be read, and then every selected rule is sent as before ADR-0743.
-   */
-  enforcement(input: {
-    evidenceRoot: string;
-    executionRoot: string;
-  }): Promise<Map<string, KnowledgeRuleEnforcement | null> | null>;
 }
 
 const ACTOR = { role: null, phase: null } as const;
@@ -72,17 +64,21 @@ const subject = (rule: KnowledgeRuleProfile): TurnJudgmentRule => ({
   text: knowledgeRuleBlock(rule),
 });
 
-/** The narrower rules in force that any of `triggers` selects, as delivery selects them. */
+/**
+ * The narrower rules in force that any of `triggers` selects, as delivery selects them, or all of
+ * them when `everyRule`.
+ */
 export function rulesSelectedBy(
   rules: readonly KnowledgeRuleProfile[],
   triggers: readonly KnowledgeDeliveryTrigger[],
+  everyRule = false,
 ): KnowledgeRuleProfile[] {
   return rules.filter(
     (rule) =>
       rule.state !== "superseded" &&
       rule.state !== "retired" &&
       !knowledgeRuleRepositoryWide(rule) &&
-      triggers.some((trigger) => knowledgeScopeMatch(rule, trigger, ACTOR) !== null),
+      (everyRule || triggers.some((trigger) => knowledgeScopeMatch(rule, trigger, ACTOR) !== null)),
   );
 }
 
@@ -114,7 +110,7 @@ export const defaultTurnJudgmentRulePorts: TurnJudgmentRulePorts = {
   },
   writesSelected: ({ evidenceRoot, provider, providerSessionId }) =>
     runningTurnRuleIds(evidenceRoot, provider, providerSessionId).catch(() => []),
-  named: async ({ evidenceRoot, executionRoot, ruleIds, triggers }) => {
+  named: async ({ evidenceRoot, executionRoot, ruleIds, triggers, everyRule }) => {
     const storage = await openReadOnlyKnowledgeStoreStorage(evidenceRoot).catch(() => null);
     if (storage === null) return null;
     try {
@@ -122,18 +118,8 @@ export const defaultTurnJudgmentRulePorts: TurnJudgmentRulePorts = {
       const wanted = new Set(ruleIds);
       return {
         named: rules.filter((rule) => wanted.has(rule.ruleId)).map(subject),
-        scoped: rulesSelectedBy(rules, triggers).map(subject),
+        scoped: rulesSelectedBy(rules, triggers, everyRule).map(subject),
       };
-    } finally {
-      await storage.close().catch(() => undefined);
-    }
-  },
-  enforcement: async ({ evidenceRoot, executionRoot }) => {
-    const storage = await openReadOnlyKnowledgeStoreStorage(evidenceRoot).catch(() => null);
-    if (storage === null) return null;
-    try {
-      const { rules } = await readDeliverableKnowledgeRules(storage, executionRoot);
-      return new Map(rules.map((rule) => [rule.ruleId, rule.enforcement ?? null]));
     } finally {
       await storage.close().catch(() => undefined);
     }
@@ -167,45 +153,37 @@ export async function turnJudgmentRules(
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
     now: Date;
-    /** The turn's consequential actions and writes, which select narrower rules by scope. */
+    /** The writes of the turn's file tools, which select narrower rules by path. */
     triggers?: readonly KnowledgeDeliveryTrigger[];
+    /** Whether the turn made a call that is not only a file tool's, which selects every narrower rule. */
+    everyRule?: boolean;
     include?: readonly string[];
   },
   ports: TurnJudgmentRulePorts = defaultTurnJudgmentRulePorts,
 ): Promise<{ selected: TurnJudgmentRule[]; byId: Map<string, TurnJudgmentRule> } | null> {
-  const [wide, written, enforcement] = await Promise.all([
+  const [wide, written] = await Promise.all([
     ports.repositoryWide(input).catch(() => null),
     ports.writesSelected(input),
-    ports.enforcement(input).catch(() => null),
   ]);
   if (wide === null) return null;
   const byId = new Map(wide.map((rule) => [rule.ruleId, rule]));
   const triggers = input.triggers ?? [];
+  const everyRule = input.everyRule ?? false;
   const missing = [...new Set([...written, ...(input.include ?? [])])].filter(
     (ruleId) => !byId.has(ruleId),
   );
   const read =
-    missing.length === 0 && triggers.length === 0
+    missing.length === 0 && triggers.length === 0 && !everyRule
       ? { named: [], scoped: [] }
-      : await ports.named({ ...input, ruleIds: missing, triggers }).catch(() => null);
+      : await ports.named({ ...input, ruleIds: missing, triggers, everyRule }).catch(() => null);
   if (read === null) return null;
   for (const rule of [...read.named, ...read.scoped]) byId.set(rule.ruleId, rule);
-  // What the turn's calls and writes delivered, which a `tool_call` point brings to the judge: the
-  // rules they selected by scope, and, once the turn made any call or write, every rule for every
-  // action, since delivery gives those to each call without a scope selecting them.
-  const acted = triggers.length > 0 || written.length > 0;
-  const delivered = new Set([
+  // `include` only gives the hold a rule's text to quote; the turn is judged against the rest.
+  const chosen = new Set([
+    ...wide.map((rule) => rule.ruleId),
     ...written,
     ...read.scoped.map((rule) => rule.ruleId),
-    ...(acted ? wide.map((rule) => rule.ruleId) : []),
   ]);
-  const chosen = new Set(
-    [...wide.map((rule) => rule.ruleId), ...delivered].filter(
-      (ruleId) =>
-        enforcement === null ||
-        knowledgeRuleJudgedAtStop(enforcement.get(ruleId), delivered.has(ruleId)),
-    ),
-  );
   const selected = [...byId.values()]
     .filter((rule) => chosen.has(rule.ruleId))
     .sort((left, right) => (left.ruleId < right.ruleId ? -1 : 1));

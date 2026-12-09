@@ -22,9 +22,11 @@ const evidence: OwnerRuleTurnEvidence = {
   basis: "turn",
   messages: ["기록을 확인할게요.", "Juno에게 넣을게요. 다음 단계: pli_1"],
   actions: ["read a.ts"],
+  actionsCut: [],
   actionsNotShown: 0,
   earlierTurnNotRead: false,
   openWork: [{ itemId: "pli_1", title: "Ship it", doneWhen: "Merged", state: "yours" }],
+  givenContext: [],
 };
 const named = (rule: number, kind: "message" | "action", index: number, quote: string) => ({
   rule,

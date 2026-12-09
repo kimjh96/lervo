@@ -195,27 +195,26 @@ describe("denial effect attention (ADR-0761)", () => {
     );
   });
 
-  it("raises a miss for a Codex turn that printed a review URL, from the audit's own run", async () => {
+  it("raises a miss for a Codex turn that ran in a denied directory, from the audit's own run", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-denial-attention-"));
     roots.push(root);
-    const url = "https://github.com/acme/app/pull/7#pullrequestreview-2";
     // A Codex rollout's direct shell call and its output, as Codex 0.174.0 records them.
     const text = `${[
-      { type: "turn_context", payload: { cwd: "/w" } },
+      { type: "turn_context", payload: { cwd: "/Users/me/orca/w" } },
       {
         timestamp: "2026-12-08T10:30:00.000Z",
         type: "response_item",
         payload: {
           type: "function_call",
           name: "exec_command",
-          arguments: JSON.stringify({ cmd: "gh pr review 7 --approve && gh pr view 7 --json url" }),
+          arguments: JSON.stringify({ cmd: "ls" }),
           call_id: "c1",
         },
       },
       {
         timestamp: "2026-12-08T10:30:02.000Z",
         type: "response_item",
-        payload: { type: "function_call_output", call_id: "c1", output: `Output:\n${url}\n` },
+        payload: { type: "function_call_output", call_id: "c1", output: "Output:\nx\n" },
       },
     ]
       .map((record) => JSON.stringify(record))
@@ -241,11 +240,11 @@ describe("denial effect attention (ADR-0761)", () => {
     await writeFile(judgments, JSON.stringify({ schemaVersion: 1, entries: [entry] }));
     const rule = {
       ruleId: "rule_a",
-      title: "Reviews stay in Lervo",
+      title: "Leave ~/orca alone",
       state: "active" as const,
       enforcement: {
         basedOn: `sha256:${"a".repeat(64)}`,
-        points: [{ point: "tool_call" as const, check: "deny github_review" }],
+        points: [{ point: "tool_call" as const, check: "deny path ~/orca" }],
         none: null,
         noMechanism: [],
         by: "owner" as const,
@@ -257,6 +256,7 @@ describe("denial effect attention (ADR-0761)", () => {
       root,
       now,
       rules: async () => ({ rules: [rule], unreadable: [] }),
+      home: "/Users/me",
       walk: async () => ({ changes: [], complete: true }),
     });
     const items = await readDenialEffectAttention(root, now);
@@ -265,13 +265,12 @@ describe("denial effect attention (ADR-0761)", () => {
       kind: "owner_rule_denial_missed",
       itemId: "owner_rule_denial_missed:sha256:s1:rule_a",
       agentId: "agt_a",
-      count: 2,
-      firstEffect: "ran unrefused: it posts a review or comment to GitHub",
+      count: 1,
+      firstEffect: "ran unrefused: it reaches /Users/me/orca/w, under ~/orca",
     });
     const record = await readDenialEffects(root, now);
     expect(record.status === "read" && record.turns[0]!.misses.map((m) => m.effect)).toEqual([
-      "ran unrefused: it posts a review or comment to GitHub",
-      `posted ${url}`,
+      "ran unrefused: it reaches /Users/me/orca/w, under ~/orca",
     ]);
   });
 

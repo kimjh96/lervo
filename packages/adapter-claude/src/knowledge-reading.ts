@@ -7,17 +7,14 @@ import { isAbsolute, resolve } from "node:path";
 import type {
   KnowledgeDeliveryReading,
   KnowledgeToolCall,
-  KnowledgeWrittenFile,
+  KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
 import {
   braceWords,
   namedPath,
+  shellCommandWords,
   shellConsequentialActions,
-  shellExecution,
-  shellGitHubReadsOnly,
-  shellGitHubUnread,
-  shellNamedPaths,
-  writtenFile,
+  shellStatements,
 } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
@@ -30,8 +27,9 @@ import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages
  * longer output is saved to a file and the model sees a 2,000-character preview.
  */
 export const CLAUDE_CONTEXT_CHARACTER_LIMIT = 9000;
+const READ_TOOLS = ["Read", "Grep", "Glob"] as const;
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"] as const;
-export const CLAUDE_KNOWLEDGE_TOOLS = ["Read", "Grep", "Glob", "Bash", ...WRITE_TOOLS].join("|");
+export const CLAUDE_KNOWLEDGE_TOOLS = [...READ_TOOLS, "Bash", ...WRITE_TOOLS].join("|");
 const MAXIMUM_REASON_CHARACTERS = CLAUDE_CONTEXT_CHARACTER_LIMIT;
 
 /** Shell commands that read every operand. */
@@ -65,17 +63,14 @@ function shellReadPaths(words: readonly string[], directory: string): string[] {
 }
 
 /**
- * What one `Bash` command does: its reads, writes, and consequential actions, in order, in every
- * statement it runs, a `bash -c` script or a `$(…)` included (ADR-0743).
+ * What one `Bash` command does: its reads, writes, and consequential actions, in order, in its
+ * direct statements (ADR-0743). What another program it runs does is not read (ADR-0808).
  */
-function shellCalls(
-  command: string,
-  workingDirectory: string,
-  earlier: readonly KnowledgeWrittenFile[],
-): KnowledgeToolCall[] {
+function shellCalls(command: string, workingDirectory: string): KnowledgeToolCall[] {
   const calls: KnowledgeToolCall[] = [];
   let directory = workingDirectory;
-  for (const { words } of shellExecution(command, earlier).statements) {
+  for (const statement of shellStatements(command)) {
+    const words = shellCommandWords(statement.words);
     if (words[0] === "cd" && words[1] !== undefined) {
       directory = absolute(words[1], directory) ?? directory;
       continue;
@@ -102,7 +97,6 @@ export function claudeKnowledgeToolCalls(
   toolName: string,
   input: unknown,
   workingDirectory: string,
-  written: readonly KnowledgeWrittenFile[] = [],
 ): KnowledgeToolCall[] {
   if (toolName === "Read") {
     const path = stringField(input, "file_path");
@@ -119,40 +113,9 @@ export function claudeKnowledgeToolCalls(
   }
   if (toolName === "Bash") {
     const command = stringField(input, "command");
-    return command === null ? [] : shellCalls(command, workingDirectory, written);
+    return command === null ? [] : shellCalls(command, workingDirectory);
   }
   return [];
-}
-
-/** The text a file tool writes into its file: the whole file, or the parts an edit replaces. */
-function writtenText(toolName: string, input: unknown): string {
-  if (toolName === "Write") return stringField(input, "content") ?? "";
-  if (toolName === "Edit") return stringField(input, "new_string") ?? "";
-  if (toolName === "NotebookEdit") return stringField(input, "new_source") ?? "";
-  const edits = ((input ?? {}) as { edits?: unknown }).edits;
-  return Array.isArray(edits)
-    ? edits.map((edit: unknown) => stringField(edit, "new_string") ?? "").join("\n")
-    : "";
-}
-
-/**
- * The files a Claude Code tool call surely writes (ADR-0761): a file tool's file, with the text it
- * writes, and the files a shell command writes, with the text where the command shows it, read
- * with the files earlier calls wrote so a script one of them wrote writes its files too.
- */
-export function claudeWrittenFiles(
-  toolName: string,
-  input: unknown,
-  earlier: readonly KnowledgeWrittenFile[] = [],
-): KnowledgeWrittenFile[] {
-  if (toolName === "Bash") {
-    const command = stringField(input, "command");
-    return command === null ? [] : [...shellExecution(command, earlier).written];
-  }
-  if (!(WRITE_TOOLS as readonly string[]).includes(toolName)) return [];
-  const target = stringField(input, "file_path") ?? stringField(input, "notebook_path");
-  const file = writtenFile(target ?? undefined, writtenText(toolName, input));
-  return file === null ? [] : [file];
 }
 
 /** The tool fields that name a file or directory a Claude Code tool reads or writes. */
@@ -161,9 +124,9 @@ const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
 const GLOB_FIELDS: Readonly<Record<string, string>> = { Glob: "pattern", Grep: "glob" };
 
 /**
- * Every absolute path a Claude Code tool call reaches (ADR-0743): the directory it runs in, and
- * the paths its fields or its shell words name, with `~` read as `home`; for Glob, its pattern
- * from its directory, which a `path` denial matches as a glob.
+ * Every absolute path a Claude Code tool call names (ADR-0743): the directory it runs in, and the
+ * paths its path fields name, with `~` read as `home`; for Glob, its pattern from its directory,
+ * which a `path` denial matches as a glob. A shell command's text is not read (ADR-0808).
  */
 export function claudeNamedPaths(
   toolName: string,
@@ -171,10 +134,6 @@ export function claudeNamedPaths(
   workingDirectory: string,
   home: string,
 ): string[] {
-  if (toolName === "Bash") {
-    const command = stringField(input, "command");
-    if (command !== null) return shellNamedPaths(command, workingDirectory, home);
-  }
   const paths = new Set([resolve(workingDirectory)]);
   for (const field of PATH_FIELDS) {
     const value = stringField(input, field);
@@ -194,15 +153,43 @@ export function claudeNamedPaths(
 }
 
 /**
- * Claude Code records each hook's added context as an `attachment` of type
- * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
- * or any other record, contributes nothing.
+ * A Claude Code tool call as the turn judgment reads it (ADR-0808): its name and its input as
+ * written, a shell command whole. A file edit keeps only its path fields, so the content it writes
+ * is never read; it and the read tools run no action.
  */
-export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
+export function claudeTurnCall(toolName: string, input: unknown): KnowledgeTurnCall {
+  const writes = (WRITE_TOOLS as readonly string[]).includes(toolName);
+  const shown = writes
+    ? Object.fromEntries(
+        PATH_FIELDS.flatMap((field) => {
+          const value = stringField(input, field);
+          return value === null ? [] : [[field, value]];
+        }),
+      )
+    : (input ?? {});
+  return {
+    text: `${toolName} ${JSON.stringify(shown)}`,
+    filesOnly: writes || (READ_TOOLS as readonly string[]).includes(toolName),
+  };
+}
+
+/**
+ * Claude Code records each hook's added context as an `attachment` of type
+ * `hook_additional_context`, whose `content` is what the model received, and names the hook in
+ * `hookEvent`. A line that is not JSON, or any other record, contributes nothing; with `events`,
+ * neither does a context another hook added.
+ */
+function hookContexts(
+  transcriptLines: readonly string[],
+  events: ReadonlySet<string> | null,
+): string[] {
   const contexts: string[] = [];
   for (const line of transcriptLines) {
     if (!line.includes('"hook_additional_context"')) continue;
-    let record: { type?: unknown; attachment?: { type?: unknown; content?: unknown } };
+    let record: {
+      type?: unknown;
+      attachment?: { type?: unknown; hookEvent?: unknown; content?: unknown };
+    };
     try {
       record = JSON.parse(line) as typeof record;
     } catch {
@@ -210,12 +197,26 @@ export function claudeModelContexts(transcriptLines: readonly string[]): string[
     }
     if (record.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
       continue;
+    if (events !== null && !events.has(String(record.attachment.hookEvent))) continue;
     const content = record.attachment.content;
     if (typeof content === "string") contexts.push(content);
     else if (Array.isArray(content))
       for (const part of content) if (typeof part === "string") contexts.push(part);
   }
   return contexts;
+}
+
+/** Every hook context Claude Code recorded as given to the model. */
+export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
+  return hookContexts(transcriptLines, null);
+}
+
+/** The hooks that add context when a prompt arrives or a session starts (ADR-0798). */
+const PROMPT_HOOK_EVENTS: ReadonlySet<string> = new Set(["UserPromptSubmit", "SessionStart"]);
+
+/** The hook context Claude Code recorded as given with a prompt or at a session's start. */
+export function claudeTurnPromptContexts(transcriptLines: readonly string[]): string[] {
+  return hookContexts(transcriptLines, PROMPT_HOOK_EVENTS);
 }
 
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
@@ -225,17 +226,10 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  turnCall: claudeTurnCall,
   namedPaths: claudeNamedPaths,
-  writtenFiles: claudeWrittenFiles,
-  githubUnread: (toolName, input, written = []) => {
-    const command = toolName === "Bash" ? stringField(input, "command") : null;
-    return command === null ? null : shellGitHubUnread(command, written);
-  },
-  githubReadsOnly: (toolName, input) => {
-    const command = toolName === "Bash" ? stringField(input, "command") : null;
-    return command !== null && shellGitHubReadsOnly(command);
-  },
   modelContexts: claudeModelContexts,
+  turnPromptContexts: claudeTurnPromptContexts,
   turnMessages: claudeTurnMessages,
   turnToolResults: claudeTurnToolResults,
   turnPrompt: claudeTurnPrompt,

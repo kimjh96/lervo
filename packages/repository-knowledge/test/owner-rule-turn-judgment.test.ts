@@ -30,9 +30,11 @@ const evidence: OwnerRuleTurnEvidence = {
   basis: "turn",
   messages: ["Now the diffs.", "`pnpm test`와 v0.88.0을 확인했어요."],
   actions: ["read apps/cli/src/a.ts", "push"],
+  actionsCut: [],
   actionsNotShown: 0,
   earlierTurnNotRead: false,
   openWork: [{ itemId: "pli_1", title: "Ship it", state: "yours to do" }],
+  givenContext: ['Lervo work: 1 is yours.\n- pli_1 "Ship it": yours to do'],
 };
 
 describe("owner rule turn judgment contract (ADR-0738)", () => {
@@ -55,8 +57,22 @@ describe("owner rule turn judgment contract (ADR-0738)", () => {
     // Rules and turn travel as untrusted data, by position; nothing asks for a rule ID back.
     expect(judgment).toMatchObject({
       untrustedRules: [{ position: 0 }, { position: 1 }],
-      untrustedTurn: { messages: [{ position: 0, text: "Now the diffs." }, { position: 1 }] },
+      untrustedTurn: {
+        messages: [{ position: 0, text: "Now the diffs." }, { position: 1 }],
+        givenContext: evidence.givenContext,
+      },
     });
+  });
+
+  it("tells the judge which actions were cut, so a rule needing their end is not judged on the rest", () => {
+    const judgment = ownerRuleTurnJudgmentRequest({
+      rules,
+      evidence: { ...evidence, actionsCut: [1] },
+    });
+    expect(judgment.untrustedTurn).toMatchObject({ actionsCut: [1] });
+    expect(ownerRuleTurnJudgmentInstruction).toContain(
+      "the end of an action cut short (actionsCut lists their positions)",
+    );
   });
 
   it("reads one answer per listed rule and refuses anything outside the contract", () => {

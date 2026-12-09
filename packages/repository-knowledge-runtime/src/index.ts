@@ -190,10 +190,13 @@ export {
   readTurnTranscript,
   TURN_ACTION_CHARACTERS,
   TURN_ACTIONS_CHARACTERS,
+  TURN_GIVEN_CONTEXT_CHARACTERS,
+  TURN_GIVEN_CONTEXTS_CHARACTERS,
   TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
+  type TurnJudgmentScope,
   type TurnTranscript,
 } from "./owner-rule-turn-evidence.js";
 export {

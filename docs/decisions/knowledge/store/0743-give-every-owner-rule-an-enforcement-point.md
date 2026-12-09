@@ -2,7 +2,7 @@
 
 Status: `accepted` (2026-12-08)
 Decision date: 2026-12-06
-Amended by: ADR-0757 (daily report), ADR-0785 (point results)
+Amended by: ADR-0757 (daily report), ADR-0785 (point results), ADR-0798 (every rule judged), ADR-0808 (retired denials)
 Amends: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (which rules the turn judge reads), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (enforcement points)
 Related: [ADR-0744](0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md), [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md), [ADR-0733](0733-place-a-new-owner-rule-outside-the-foreground-share.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [owner rule turn judge coverage](../../../evidence/quality/owner-rule-turn-judge-coverage.md)
 
@@ -84,7 +84,7 @@ Intake derives the profile the way [ADR-0732](0732-place-an-owner-rules-scope-wh
 
 ### The turn judge reads only the rules it can see
 
-At `Stop`, the judge receives six rules in every turn: `c57d`, `f6e5`, `5a63`, `47f8`, `71ba`, and `5a3a`. Five more (`045d`, `3b62`, `7f11`, `4506`, `55bb`) go to it only in a turn where their `tool_call` point delivered them. The other 12 have only `work_record`, `review`, `ci`, or `none` points and are no longer sent. In the window above, 11 rules were `not_judgeable` in every turn that received them; 10 of those are among the 12, and `7f11`, which names no narrower scope, is now sent only in a turn that made a call or a write. This answers the 660 empty answers: a rule the judge cannot see is checked at its own point or listed as unchecked below, instead of being asked about in every turn.
+At `Stop`, the judge was sent a rule with a `tool_call` point only in a turn that delivered it, and no rule whose points are only `work_record`, `review`, `ci`, or `none`, to answer the 660 empty answers of the window above. [ADR-0798](turn-judgment/0798-judge-every-rule-a-turn-applies-to-with-the-context-it-was-given.md) reverses this, since it left 10 of 27 rules unchecked on 2026-12-08: a point adds a check where it runs and never takes a rule from the turn judge, which reads a rule the turn gave no occasion to break as `kept`.
 
 ### Rules no point checks are shown to the owner
 
@@ -115,6 +115,6 @@ The resident writes the previous day's report once a day to `.lervo/state/knowle
 
 - Profiles: `lervo knowledge rules enforcement` lists all 23 rules with the points above. Every `none` has a reason.
 - Points: a test per point. A `gh pr review` is denied for `3b62`; a non-conventional `gh pr create --title` is denied for `045d`; a `lervo work assign` without `--reviews` to a `codex` agent is refused for `55bb`, and a `codex` command delivers it; the reviewer's call for a `5a3a` record carries its cause sentence.
-- The judge: a test that a rule with only `review` points is not sent at `Stop`.
+- The judge: ADR-0798's test that a rule with only `review` points is judged in each turn.
 - Report: `lervo knowledge rules report` for 2026-12-06, read from a copy of that day's judgment record, matches the per-rule table of the [enforcement baseline](../../../evidence/quality/owner-rule-enforcement-baseline.md).
 - In use: one day after install, the report shows per-rule counts at each point, and every rule without a point has its reason in the report.

@@ -10,8 +10,11 @@ import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import { judgeOwnerRuleTurn, type OwnerRuleTurnAsk } from "../src/owner-rule-turn-judge.js";
 import {
   readTurnTranscript,
+  TURN_GIVEN_CONTEXT_CHARACTERS,
+  TURN_GIVEN_CONTEXTS_CHARACTERS,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
+  turnJudgmentScope,
 } from "../src/owner-rule-turn-evidence.js";
 import {
   MAXIMUM_TURN_JUDGMENTS,
@@ -416,9 +419,11 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
     basis: "turn" as const,
     messages: ["Now the diffs.", "작업을 마쳤어요."],
     actions: [],
+    actionsCut: [],
     actionsNotShown: 0,
     earlierTurnNotRead: false,
     openWork: [],
+    givenContext: [],
   };
 
   it("checks each named violation on its own and confirms only what the check agrees with", async () => {
@@ -516,6 +521,70 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     expect(evidence.actions.join("").length).toBeLessThanOrEqual(8_000);
     expect(evidence.actions.length + evidence.actionsNotShown).toBe(40);
     expect(evidence.actionsNotShown).toBeGreaterThan(0);
+    // Every shown action was cut, and the judge is told which.
+    expect(evidence.actionsCut).toEqual(evidence.actions.map((_, position) => position));
+  });
+
+  it("marks a call cut at 300 characters, so a rule needing its end is not judged on the rest", () => {
+    const command = `${"echo step && ".repeat(20)}curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews`;
+    expect(command.length).toBeGreaterThan(300);
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript: {
+        lines: [
+          assistant("b1", { type: "tool_use", name: "Bash", input: { command } }),
+          assistant("b2", { type: "tool_use", name: "Bash", input: { command: "ls" } }),
+        ],
+        end: 0,
+        earlierNotRead: false,
+      },
+      lastMessage: "Done.",
+      executionRoot: "/repo",
+      openWork: [],
+    });
+    expect(evidence.actions[0]).toHaveLength(300);
+    expect(evidence.actions[0]).not.toContain("/reviews");
+    expect(evidence.actionsCut).toEqual([0]);
+  });
+
+  it("shows the judge each call as written, so a review no program names is still seen (ADR-0808)", () => {
+    const curl =
+      'curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews -d \'{"event":"APPROVE"}\'';
+    const transcript = {
+      lines: [
+        assistant("b1", { type: "tool_use", name: "Bash", input: { command: curl } }),
+        assistant("w1", {
+          type: "tool_use",
+          name: "Write",
+          input: { file_path: "/repo/a.md", content: "never shown" },
+        }),
+      ],
+      end: 0,
+      earlierNotRead: false,
+    };
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript,
+      lastMessage: "Done.",
+      executionRoot: "/repo",
+      openWork: [],
+    });
+    expect(evidence.actions).toEqual([
+      `Bash ${JSON.stringify({ command: curl })}`,
+      'Write {"file_path":"/repo/a.md"}',
+    ]);
+    // No classifier names this call a review, yet every narrower rule, the review rule among them,
+    // reaches the judge; the file tool's write still selects by its path.
+    expect(
+      turnJudgmentScope({ reading: claudeKnowledge, transcript, executionRoot: "/repo" }),
+    ).toEqual({ everyRule: true, triggers: [{ kind: "write", paths: ["a.md"] }] });
+    expect(
+      turnJudgmentScope({
+        reading: claudeKnowledge,
+        transcript: { ...transcript, lines: transcript.lines.slice(1) },
+        executionRoot: "/repo",
+      }),
+    ).toEqual({ everyRule: false, triggers: [{ kind: "write", paths: ["a.md"] }] });
   });
 
   it("judges a provider without a transcript reading on its last message alone", () => {
@@ -531,7 +600,41 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
         executionRoot: "/repo",
         openWork: [],
       }),
-    ).toMatchObject({ basis: "last_message", messages: ["마쳤어요."], actions: [] });
+    ).toMatchObject({
+      basis: "last_message",
+      messages: ["마쳤어요."],
+      actions: [],
+      givenContext: [],
+    });
+  });
+
+  it("gives the judge the newest contexts the turn's prompt brought, each and all bounded (ADR-0798)", () => {
+    const given = (hookEvent: string, content: string) =>
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent, content },
+      });
+    const evidence = (lines: string[]) =>
+      turnJudgmentEvidence({
+        reading: claudeKnowledge,
+        transcript: { lines, end: 0, earlierNotRead: false },
+        lastMessage: null,
+        executionRoot: "/repo",
+        openWork: [],
+      }).givenContext;
+    const [a, b, c] = ["a", "b", "c"].map((letter) => letter.repeat(3_000));
+    // Together past the bound: the oldest goes, and the order stays.
+    expect(
+      evidence([
+        given("SessionStart", a!),
+        given("UserPromptSubmit", b!),
+        given("PreToolUse", "for one call"),
+        given("UserPromptSubmit", c!),
+      ]),
+    ).toEqual([b, c]);
+    const long = evidence([given("UserPromptSubmit", "x".repeat(5_000))]);
+    expect(long).toEqual([`${"x".repeat(TURN_GIVEN_CONTEXT_CHARACTERS - 1)}…`]);
+    expect(TURN_GIVEN_CONTEXTS_CHARACTERS).toBe(8_000);
   });
 
   it("reads at most the last 1 MiB of a turn, whole lines only, and says so", async () => {
