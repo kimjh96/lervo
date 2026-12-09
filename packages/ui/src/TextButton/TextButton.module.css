@@ -3,8 +3,8 @@
   display: inline-flex;
   gap: var(--space-8);
   align-items: center;
-  /* The words start where the sentence puts them; the padding is only the press fill's and the
-     focus ring's room, so neither touches a letter. */
+  /* The words start where the sentence puts them; the padding is only the focus ring's room, so
+     the ring never touches a letter. */
   margin-inline: calc(var(--space-2) * -1);
   padding: 0 var(--space-2);
   border: 0;
@@ -31,16 +31,6 @@
 
 .text[data-tone="quiet"]:hover:not(:disabled) {
   color: var(--color-text-primary);
-}
-
-/* Held down, the words take a step of the primary text color behind them, over no fill, as a
-   control without a hover fill does (ADE design system, "States"). */
-.text:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    transparent
-  );
 }
 
 .text:disabled {

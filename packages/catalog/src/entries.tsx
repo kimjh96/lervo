@@ -171,7 +171,7 @@ export const entries: readonly Entry[] = [
     module: "MarkButton",
     name: "Mark button",
     purpose:
-      "A project's or an agent's mark that changes its image when pressed: the mark is the whole button, and a press darkens it a step.",
+      "A project's or an agent's mark that changes its image when pressed: the mark is the whole button, and a press leaves the image as it is.",
     use: [
       "The mark at the head of an agent's profile, which opens the menu that changes its image",
     ],

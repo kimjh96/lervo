@@ -1,7 +1,7 @@
-// The layout check's mentions (ADE design system, "States"): a held mention shows its own tint,
-// apart from its rest and its hover, and its words stay at 4.5:1 or more over it, in light and
-// dark, for a backed and an unsent name. Until #1575's fix a held backed name took its deeper tint
-// less the whole pressed step, which is its resting tint, so a press read as the pointer leaving.
+// The layout check's mentions (ADE design system, "States"): a held mention keeps the tint it has
+// under the pointer, and its words stay at 4.5:1 or more over it, in light and dark, for a backed
+// and an unsent name. Until pli_f72d03f2 a held name took a tint of its own, which the color
+// transition faded in, so a press read as a flicker (Mira).
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -62,7 +62,7 @@ const TONES = {
 export const mentionChecks = Object.fromEntries(
   ["light", "dark"].flatMap((scheme) =>
     Object.entries(TONES).map(([tone, selector]) => [
-      `a held ${tone} mention shows its own tint and keeps its words at 4.5:1 in ${scheme}`,
+      `a held ${tone} mention keeps its hover tint and its words at 4.5:1 in ${scheme}`,
       async (page) => {
         await page.emulateMedia({ colorScheme: scheme });
         await page.evaluate(() => globalThis.__layout.mentions());
@@ -76,12 +76,8 @@ export const mentionChecks = Object.fromEntries(
         await page.waitForTimeout(SETTLED_MS);
         const held = await colorsOf(page, selector);
         await page.mouse.up();
-        assert.notDeepEqual(held.tint, rest.tint, "a held mention looks as it does at rest");
-        assert.notDeepEqual(
-          held.tint,
-          hover.tint,
-          "a held mention looks as it does under the pointer",
-        );
+        assert.notDeepEqual(hover.tint, rest.tint, "a mention under the pointer looks as at rest");
+        assert.deepEqual(held.tint, hover.tint, "a held mention leaves its hover tint");
         const contrast = contrastOf(held);
         assert.ok(
           contrast >= LEAST_CONTRAST,

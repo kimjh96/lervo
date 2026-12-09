@@ -65,11 +65,11 @@ describe("the design value check", () => {
     const css = `
       .a { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
       .b { background: color-mix(in srgb, var(--color-accent) calc(var(--opacity-tint-mention) * 100%), transparent); }
-      .b:active { background: color-mix(in srgb, var(--color-accent) calc((var(--opacity-tint-mention-active) - var(--opacity-tint-pressed)) * 100%), transparent); }
+      .b:hover { background: color-mix(in srgb, var(--color-accent) calc((var(--opacity-tint-mention-active) - var(--opacity-tint-hover)) * 100%), transparent); }
       .b[x] { background: color-mix(in srgb, var(--color-accent) calc((var(--opacity-tint-mention) - 0.1) * 100%), transparent); }
-      .b[y] { background: color-mix(in srgb, var(--color-accent) calc((var(--opacity-tint-mention) - var(--opacity-tint-pressed) / 2) * 100%), transparent); }
+      .b[y] { background: color-mix(in srgb, var(--color-accent) calc((var(--opacity-tint-mention) - var(--opacity-tint-hover) / 2) * 100%), transparent); }
       .b[z] { background: color-mix(in srgb, var(--color-accent) calc(var(--opacity-tint-mention, 0.1) * 100%), transparent); }
-      .b[w] { background: color-mix(in srgb, var(--color-accent) calc((var(--opacity-tint-mention) - var(--opacity-tint-pressed) / 3) * 100%), transparent); }
+      .b[w] { background: color-mix(in srgb, var(--color-accent) calc(var(--opacity-tint-mention) / 2 * 100%), transparent); }
       .c { max-height: 50vh; height: 100vh; }
       @keyframes rise { from { transform: scale(0.98); } to { transform: scale(1); } }
       .d { filter: brightness(1.08); backdrop-filter: blur(0) saturate(1); }
@@ -77,6 +77,7 @@ describe("the design value check", () => {
       .f { transform: scale(var(--motion-scale)); }
     `;
     expect(stylesheetViolations(css, "x.css", new Set())).toEqual([
+      "x.css: background mixes a color at a strength that is not a token",
       "x.css: background mixes a color at a strength that is not a token",
       "x.css: background mixes a color at a strength that is not a token",
       "x.css: background mixes a color at a strength that is not a token",

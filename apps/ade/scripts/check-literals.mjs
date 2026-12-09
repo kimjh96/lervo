@@ -25,10 +25,10 @@ const SCROLL_EDGE = new Map([
 ]);
 const VIEWPORT = /(?<![\w.])(\d*\.?\d+)(vh|vw|dvh|svh|lvh)\b/gu;
 /**
- * One token in a mix strength, or half of it, such as half the pressed step. A fallback, as in
- * `var(--x, 0.1)`, is a literal and does not count (Bora, #1575).
+ * One token in a mix strength. A fallback, as in `var(--x, 0.1)`, is a literal and does not count
+ * (Bora, #1575), and neither does a share of a token, such as half of it.
  */
-const TOKEN_TERM = String.raw`var\(--[\w-]+\)(?:\s*/\s*2)?`;
+const TOKEN_TERM = String.raw`var\(--[\w-]+\)`;
 /** A mix strength made of tokens alone: one token, or tokens added and subtracted, times 100%. */
 const TOKEN_STRENGTH = new RegExp(
   String.raw`calc\(\s*(?:${TOKEN_TERM}|\(\s*${TOKEN_TERM}(?:\s*[-+]\s*${TOKEN_TERM})+\s*\))\s*\*\s*100%\s*\)`,
@@ -93,8 +93,8 @@ export function stylesheetViolations(css, file, breakpoints) {
     if (SIZING.test(property) && /^var\(--type-[a-z-]+-line-height\)$/u.test(value.trim()))
       violations.push(`${file}: ${property} uses a unitless line height as a length`);
     // A mix's strength is a token, written `calc(var(--token) * 100%)` (2026-12-04, mention fills,
-    // veils, and tints at 5% to 55%), or a sum or difference of tokens, such as a mention's tint
-    // lifted by half the pressed step (2026-12-08); a number in the sum is still a literal.
+    // veils, and tints at 5% to 55%), or a sum or difference of tokens; a number in the sum is
+    // still a literal.
     for (const mix of colorMixes(value))
       if (PERCENT.test(mix.replaceAll(TOKEN_STRENGTH, "")))
         violations.push(`${file}: ${property} mixes a color at a strength that is not a token`);

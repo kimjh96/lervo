@@ -118,24 +118,12 @@
 }
 
 /* Under the pointer the accent takes a step of the primary text color, as the input card's send
-   button does, and another while held down (ADE design system, "States"). */
+   button does, and keeps it while held down (ADE design system, "States"). */
 .primary:hover:not(:disabled) {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
     var(--color-accent)
-  );
-}
-
-.primary:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    color-mix(
-      in srgb,
-      var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
-      var(--color-accent)
-    )
   );
 }
 
@@ -151,14 +139,6 @@
 
 .secondary:hover:not(:disabled) {
   background: var(--color-surface-selected);
-}
-
-.secondary:active:not(:disabled) {
-  background: color-mix(
-    in srgb,
-    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
-    var(--color-surface-selected)
-  );
 }
 
 /* A disabled button dims, whichever its fill, and no longer changes under the pointer (ADE craft

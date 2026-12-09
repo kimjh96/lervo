@@ -5,7 +5,7 @@ import styles from "./MarkButton.module.css";
 /**
  * A project's or an agent's mark that changes its image when pressed, such as at the head of an
  * agent's profile. The mark, `children`, is the whole button: no fill or edge is added around it,
- * a press darkens it a step as a pressed photo does, and the keyboard's focus rings it. `onClick`
+ * a press leaves the image as it is, and the keyboard's focus rings it. `onClick`
  * receives the press, so the place that holds it can hang a menu from it and tell a key's press,
  * which has no pointer detail.
  */
